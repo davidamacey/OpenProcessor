@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.routers.curation._item_models import ItemDoc
 from src.services.curation.audit import DEFAULT_MIN_PER_CLASS, DEFAULT_SAMPLE_SIZE
 
 
@@ -46,13 +45,6 @@ class AuditStartResponse(BaseModel):
     strata: list[AuditStratum]
 
 
-class AuditQueueResponse(BaseModel):
-    total: int
-    page: int
-    page_size: int
-    items: list[ItemDoc]
-
-
 class AuditClassStat(BaseModel):
     name: str = Field(description='The class NAME.')
     n: int = Field(description='Audited crops.')
@@ -64,7 +56,7 @@ class AuditClassStat(BaseModel):
 
 
 class AuditReport(BaseModel):
-    audited: int = Field(description='Crops a human has labelled.')
+    audited: int = Field(description='Crops a human has labeled.')
     pending: int = Field(description='Drawn crops still waiting for a human.')
     min_per_class: int
     detector: list[AuditClassStat] = Field(

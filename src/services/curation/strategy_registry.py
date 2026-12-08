@@ -1,12 +1,7 @@
 """Single source of truth for ``GET /curation/methods``.
 
-Phase 0 reports only what exists in production today: the real
-``cluster_methods`` registry entries (``ivf`` / ``ahc`` / ``hdbscan``), all
-``status='stable'`` except ``ivf`` which also carries ``default=True``
-(mirrors :data:`src.services.curation.clustering.methods.DEFAULT_METHOD` — that
-constant does NOT move).
-
-Phase 1 adds placeholder entries for the new ``crop_scores/`` scorers
+Clustering is not an axis here: ``POST /curation/projects/{project}/clusters/runs`` takes its
+method in the request. Phase 1 adds placeholder entries for the new ``crop_scores/`` scorers
 (``uniqueness`` / ``mistakenness`` / ``near_dup``). Their ``status`` tracks
 the ``OP_SCORES_ENABLED`` feature flag: ``'disabled'`` until an operator
 opts in, ``'shadow'`` (computed + logged, not selectable — ``OP_SCORES_SHADOW``)
@@ -37,20 +32,18 @@ threshold) — it stays at whatever the flag-driven status says
 validation history — the flag is a master kill switch, not a per-method
 opt-in).
 
-This module is deliberately dependency-light (no OpenSearch, no faiss) so
-``GET /curation/methods`` never fails or blocks — it just reflects config + the
-static cluster-method registry.
+``GET /curation/methods`` reflects config, the flags and the static review-sort and scorer
+registries, plus the record's field coverage (:mod:`src.services.curation.field_coverage`).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.services.curation.axis_copy import axis_copy, detection_profile_strategies
-from src.services.curation.field_coverage import _COVERAGE_TOTAL_KEY, _compute_field_coverage
+from src.services.curation.field_coverage import coverage_total, field_coverage
 from src.services.curation.strategy_builders import (
-    _cluster_strategies,
     _export_strategies,
     _overlay_strategies,
     _prompt_pack_strategies,
@@ -66,40 +59,37 @@ from src.services.curation.strategy_flags import (
     _viz_projection_enabled,
 )
 from src.services.curation.vlm_strategies import vlm_strategies
+from src.services.embedding_spaces.readers import item_vector_field
 
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
 
 
-async def get_registry(opensearch: Any | None = None) -> dict[str, Any]:
+async def get_registry(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
     """Full ``/curation/methods`` payload: every strategy across every axis.
 
-    ``opensearch`` is optional so every existing caller (docs, scripts,
-    other tests) that only wants the config/flag-driven shape keeps
-    working without a client. When provided, each entry that declares a
-    ``requires_field`` gets a real ``field_coverage`` (exists-count) and
-    ``field_coverage_total`` (pool size) computed via
-    :func:`_compute_field_coverage` -- Phase 6's fix for the frontend
-    conflating "coverage unknown" with "coverage zero". Entries with no
-    ``requires_field`` (cluster methods, the ``'default'``/``'recent'``
-    sorts) always carry ``field_coverage: None`` -- coverage doesn't apply
-    to a field every crop always has.
+    Each entry that declares a ``requires_field`` gets a ``field_coverage`` (``0`` when the record
+    shows no item of the project carrying the field, else ``None``) and a ``field_coverage_total``
+    (the project's item total), so the frontend can tell "coverage unknown" from "coverage zero".
+    Entries with no ``requires_field`` (the ``'default'``/``'recent'`` sorts) always carry
+    ``field_coverage: None``: coverage doesn't apply to a field every crop always has.
     """
-    # Fetched at most once per request (None if opensearch is None) so
-    # every axis's 'default' flag below reflects a single consistent
-    # settings-doc snapshot, and this endpoint issues one settings lookup
-    # total rather than one per axis.
-    settings_doc: dict[str, Any] | None = None
-    if opensearch is not None:
-        try:
-            from src.clients.curation_opensearch.settings_doc import get_curation_settings
+    # Fetched once per request so every axis's 'default' flag below reflects a single consistent
+    # settings-doc snapshot, and this endpoint issues one settings lookup total rather than one per axis.
+    settings_doc: dict[str, Any] | None
+    try:
+        from src.services.curation.settings_store import get_curation_settings
 
-            settings_doc = await get_curation_settings(opensearch)
-        except Exception as exc:
-            logger.warning('curation_methods_settings_lookup_failed', error=str(exc))
-            settings_doc = None
+        settings_doc = await get_curation_settings()
+    except Exception as exc:
+        logger.warning('curation_methods_settings_lookup_failed', error=str(exc))
+        settings_doc = None
 
-    cluster_default = await resolve_effective_default('cluster', settings_doc=settings_doc)
     sort_default = await resolve_effective_default('sort', settings_doc=settings_doc)
     detection_profile_default = await resolve_effective_default(
         'detection_profile', settings_doc=settings_doc
@@ -107,33 +97,19 @@ async def get_registry(opensearch: Any | None = None) -> dict[str, Any]:
     prompt_pack_default = await resolve_effective_default('prompt_pack', settings_doc=settings_doc)
 
     strategies = [
-        *_cluster_strategies(cluster_default),
         *_sort_strategies(sort_default),
         *_score_strategies(),
-        *_overlay_strategies(),
+        *_overlay_strategies(await item_vector_field()),
         *_export_strategies(),
         *detection_profile_strategies(detection_profile_default),
         *_prompt_pack_strategies(prompt_pack_default),
-        *await vlm_strategies(opensearch),
+        *await vlm_strategies(),
     ]
 
     fields = frozenset(e['requires_field'] for e in strategies if e.get('requires_field'))
 
-    coverage: dict[str, int | None] = {}
-    if opensearch is not None and fields:
-        try:
-            coverage = await _compute_field_coverage(opensearch, fields)
-        except Exception as exc:
-            # Defense in depth: _compute_field_coverage already catches
-            # per-query failures internally and never raises in practice,
-            # but this module's whole reason for being dependency-light is
-            # "GET /curation/methods never fails or blocks" -- honor that even
-            # against a totally broken client (e.g. one whose .count
-            # attribute isn't even callable).
-            logger.warning('curation_methods_field_coverage_failed', error=str(exc))
-            coverage = {}
-
-    total = coverage.get(_COVERAGE_TOTAL_KEY)
+    coverage = await field_coverage(session, project_id, fields)
+    total = await coverage_total(session, project_id) if fields else None
     for entry in strategies:
         # Whether PUT /settings (and any per-run override) can select this
         # axis; read-only axes (e.g. detection_profile) only report state.

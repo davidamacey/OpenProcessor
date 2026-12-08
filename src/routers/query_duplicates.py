@@ -1,18 +1,18 @@
 """
-Duplicate group routes of the data retrieval API.
+Duplicate group routes of the data retrieval API, answered from the core library's current
+image-level near-duplicate run.
 
 - GET /query/duplicates - List duplicate groups
 - GET /query/duplicates/stats - Duplicate detection statistics
 - GET /query/duplicates/{group_id} - Get duplicate group members
 """
 
-import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
-from src.core.dependencies import VisualSearchDep
-from src.routers._errors import server_error
+from src.core.db_session import DbSessionDep
+from src.routers.core_binding import bind_core
 from src.schemas.query import (
     DuplicateGroupDetailResponse,
     DuplicateGroupMember,
@@ -20,50 +20,38 @@ from src.schemas.query import (
     DuplicateGroupSummary,
     DuplicateStatsResponse,
 )
+from src.services import core_duplicates
+from src.services.core_paging import require_depth
 
 
-logger = logging.getLogger(__name__)
-
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(bind_core)])
 
 
 @router.get('/duplicates', response_model=DuplicateGroupsResponse)
 async def list_duplicate_groups(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     page: Annotated[int, Query(ge=0, description='Page number (0-indexed)')] = 0,
     size: Annotated[int, Query(ge=1, le=100, description='Page size')] = 50,
     min_size: Annotated[int, Query(ge=2, description='Minimum group size')] = 2,
 ) -> DuplicateGroupsResponse:
     """
-    List duplicate groups.
+    List duplicate groups, largest first.
 
-    Returns groups of near-duplicate images detected during ingestion.
-    Each group has a primary image (best quality) and duplicates.
-
-    Args:
-        page: Page number (0-indexed)
-        size: Page size (max 100)
-        min_size: Minimum group size to include (default: 2)
-
-    Returns:
-        Paginated list of duplicate groups.
+    The groups of the library's current near-duplicate run; each has a primary image (the most
+    central member). `group_id` is the group's id in that run's lineage. A page is found by a
+    keyset walk, so `page * size` is at most 10,000; a deeper page is a 400. While no run exists
+    (or the run was made in another encoder's space) the list is empty.
     """
-    try:
-        from src.services.duplicate_detection.service import DuplicateDetectionService
-
-        dup_service = DuplicateDetectionService(search_service.opensearch)
-
-        # Get groups
-        groups = await dup_service.get_duplicate_groups(
-            min_size=min_size,
-            page=page,
-            size=size,
-        )
-
-        # Get stats
-        stats = await dup_service.get_stats()
-
-        group_summaries = [
+    require_depth(page, size)
+    groups = await core_duplicates.groups(session, page, size, min_size)
+    stats = await core_duplicates.stats(session)
+    return DuplicateGroupsResponse(
+        status='success',
+        total_groups=stats.duplicate_groups,
+        total_duplicates=stats.grouped_images,
+        page=page,
+        size=size,
+        groups=[
             DuplicateGroupSummary(
                 group_id=g.group_id,
                 primary_image_id=g.primary_image_id,
@@ -71,108 +59,59 @@ async def list_duplicate_groups(
                 member_count=g.member_count,
             )
             for g in groups
-        ]
-
-        return DuplicateGroupsResponse(
-            status='success',
-            total_groups=stats.get('duplicate_groups', 0),
-            total_duplicates=stats.get('grouped_images', 0),
-            page=page,
-            size=size,
-            groups=group_summaries,
-        )
-
-    except Exception as e:
-        logger.error(f'List duplicates failed: {e}')
-        raise server_error(500, 'Query failed', e) from e
+        ],
+    )
 
 
 @router.get('/duplicates/stats', response_model=DuplicateStatsResponse)
-async def get_duplicate_stats(
-    search_service: VisualSearchDep,
-) -> DuplicateStatsResponse:
+async def get_duplicate_stats(session: DbSessionDep) -> DuplicateStatsResponse:
     """
-    Get duplicate detection statistics.
-
-    Returns overall statistics about duplicate groups:
-    - Total images and how many are grouped
-    - Number of duplicate groups
-    - Average group size
-
-    Returns:
-        Duplicate detection statistics.
+    Duplicate detection statistics of the library's current near-duplicate run: the photos, how
+    many sit in a duplicate group, the number of groups and their average size.
     """
-    try:
-        from src.services.duplicate_detection.service import DuplicateDetectionService
-
-        dup_service = DuplicateDetectionService(search_service.opensearch)
-        stats = await dup_service.get_stats()
-
-        return DuplicateStatsResponse(
-            status='success',
-            total_images=stats.get('total_images', 0),
-            grouped_images=stats.get('grouped_images', 0),
-            ungrouped_images=stats.get('ungrouped_images', 0),
-            duplicate_groups=stats.get('duplicate_groups', 0),
-            average_group_size=stats.get('average_group_size', 0),
-        )
-
-    except Exception as e:
-        logger.error(f'Get duplicate stats failed: {e}')
-        raise server_error(500, 'Stats retrieval failed', e) from e
+    stats = await core_duplicates.stats(session)
+    return DuplicateStatsResponse(
+        status='success',
+        total_images=stats.total_images,
+        grouped_images=stats.grouped_images,
+        ungrouped_images=max(0, stats.total_images - stats.grouped_images),
+        duplicate_groups=stats.duplicate_groups,
+        average_group_size=(
+            stats.grouped_images / stats.duplicate_groups if stats.duplicate_groups else 0
+        ),
+    )
 
 
 @router.get('/duplicates/{group_id}', response_model=DuplicateGroupDetailResponse)
 async def get_duplicate_group(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     group_id: Annotated[str, Path(description='Duplicate group ID')],
 ) -> DuplicateGroupDetailResponse:
     """
-    Get members of a duplicate group.
-
-    Returns all images in a duplicate group, sorted by:
-    1. Primary first
-    2. Then by similarity score (highest first)
-
-    Args:
-        group_id: Duplicate group ID
-
-    Returns:
-        Group members with metadata.
+    Members of a duplicate group: the primary first, then by similarity to it. A group the current
+    run does not hold answers `status` `not_found`.
     """
-    try:
-        from src.services.duplicate_detection.service import DuplicateDetectionService
-
-        dup_service = DuplicateDetectionService(search_service.opensearch)
-        members = await dup_service.get_group_members(group_id, include_primary=True)
-
-        if not members:
-            return DuplicateGroupDetailResponse(
-                status='not_found',
-                group_id=group_id,
-                error=f'Duplicate group {group_id} not found',
-            )
-
-        member_list = [
+    members = await core_duplicates.group_members(session, group_id)
+    if not members:
+        return DuplicateGroupDetailResponse(
+            status='not_found',
+            group_id=group_id,
+            error=f'Duplicate group {group_id} not found',
+        )
+    return DuplicateGroupDetailResponse(
+        status='success',
+        group_id=group_id,
+        member_count=len(members),
+        members=[
             DuplicateGroupMember(
-                image_id=m.get('image_id', ''),
-                image_path=m.get('image_path'),
-                is_primary=m.get('is_duplicate_primary', False),
-                duplicate_score=m.get('duplicate_score'),
-                width=m.get('width'),
-                height=m.get('height'),
-                indexed_at=m.get('indexed_at'),
+                image_id=m.image_id,
+                image_path=m.image_path,
+                is_primary=m.is_primary,
+                duplicate_score=m.duplicate_score,
+                width=m.width,
+                height=m.height,
+                indexed_at=m.indexed_at,
             )
             for m in members
-        ]
-
-        return DuplicateGroupDetailResponse(
-            status='success',
-            group_id=group_id,
-            member_count=len(member_list),
-            members=member_list,
-        )
-
-    except Exception as e:
-        logger.error(f'Get duplicate group failed for {group_id}: {e}')
-        raise server_error(500, 'Query failed', e) from e
+        ],
+    )

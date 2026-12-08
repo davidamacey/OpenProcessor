@@ -79,7 +79,7 @@ describe('/classes Proposals section', () => {
     expect(start).toBeGreaterThan(-1);
     expect(fn).toMatch(/undoStore\.recordWrites\(res\.updated_ids\)/);
     expect(fn).toMatch(/res\.updated/);
-    expect(fn).toMatch(/res\.conflicts\.length/);
+    expect(fn).not.toMatch(/res\.conflicts|res\.failed/);
     expect(fn).toMatch(/res\.skipped\.length/);
   });
 

@@ -1,0 +1,3 @@
+# Lane P5 step 7 (chapter 6): OCR is installed on every profile and the PE line follows the installed pe group; the two tests are renamed to say so.
+tests/installer/test_gpu_plan.py::test_minimal_profile_has_no_ocr_model_and_the_off_line_says_so	python: tests/installer/test_gpu_plan.py::test_minimal_profile_lists_the_ocr_models_and_the_off_line_never_names_ocr
+tests/installer/test_gpu_plan.py::test_the_minimal_profile_has_no_pe_encoder_memory_line	python: tests/installer/test_gpu_plan.py::test_the_pe_line_appears_exactly_when_the_pe_group_is_installed

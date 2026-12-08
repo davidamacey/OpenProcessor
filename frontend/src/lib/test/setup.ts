@@ -15,3 +15,26 @@ import { testProject } from './fixtures/projects';
 projectsStore.select(
   testProject({ slug: 'default', prefix: API_PREFIX, is_default: true }),
 );
+
+// jsdom has no IntersectionObserver. A list's foot (`InfiniteFooter`) observes its sentinel, so an
+// inert default keeps every list test mounting; a test that drives the sentinel stubs its own.
+class InertIntersectionObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+globalThis.IntersectionObserver ??=
+  InertIntersectionObserver as unknown as typeof IntersectionObserver;
+
+// Nor does it have ResizeObserver, which a virtual list (`VirtualList`) and `bind:clientWidth`
+// read. An inert default keeps every list test mounting; a test that needs a laid-out list
+// (`laidOut()` in `$lib/test/layout`) stubs its own.
+class InertResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+globalThis.ResizeObserver ??= InertResizeObserver as unknown as typeof ResizeObserver;

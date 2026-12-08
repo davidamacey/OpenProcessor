@@ -5,7 +5,7 @@ Core-Set Approach" (ICLR 2018) — the standard greedy k-center algorithm.
 This is the real technique behind "diversity sampling" / "subpart
 diversity" in tools like LightlyStudio. Produces a selection
 order, **never** a ``cluster_id`` — it's an overlay, not an assignment.
-This module is pure math: no OpenSearch, no
+This module is pure math: no database, no
 faiss, no I/O of any kind, so it's directly unit-testable.
 
 **Why plain numpy, not faiss (house convention check):**

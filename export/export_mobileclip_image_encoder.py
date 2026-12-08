@@ -15,7 +15,8 @@ Key steps:
 1. Load model with proper configuration (image_mean=0, image_std=1)
 2. CRITICAL: Call reparameterize_model() before export
 3. Export to ONNX with dynamic batch size
-4. Convert to TensorRT plan for maximum throughput
+4. Convert to TensorRT plan for maximum throughput; the plan takes UINT8 pixels (the frame engine
+   sends uint8 like for every model it calls) and does ``v / 255`` in its graph
 5. Validate output matches PyTorch
 
 Run from: api container
@@ -29,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from onnx_cache import reuse_or_build
 from torch import nn
 from trt_build_settings import max_batch, workspace_bytes
 
@@ -73,8 +75,9 @@ class MobileCLIPImageEncoder(nn.Module):
     Wrapper for MobileCLIP2-S2 image encoder with L2 normalization.
 
     This wrapper:
-    1. Takes preprocessed images [B, 3, 256, 256] in [0, 1] range
-    2. Encodes to 768-dim embedding
+    1. Takes preprocessed images [B, 3, 256, 256] in [0, 1] range (the build puts the
+       uint8 input and ``/ 255`` in front of this graph)
+    2. Encodes to 512-dim embedding
     3. L2-normalizes output (critical for cosine similarity)
     """
 
@@ -303,7 +306,13 @@ def _build_engine(
         # kernel for them and stops with "Could not find any implementation
         # for node .../reparam_conv/Conv + PWN(...)" otherwise (#224).
         print('  Baking FP16 (onnxconverter-common, TRT 11 typed builds)...')
-        onnx_path = bake_fp16_onnx(onnx_path)
+        onnx_path = bake_fp16_onnx(onnx_path, reuse=True)
+
+    # After the bake, which keeps the graph input float32; ``v / 255`` is MobileCLIP2-S2's whole
+    # normalisation (mean 0, std 1), so no mean and std.
+    from uint8_input import add_uint8_input_reusing
+
+    onnx_path = add_uint8_input_reusing(onnx_path, Path(onnx_path).with_suffix('.u8.onnx'))
 
     print('  Parsing ONNX model...')
     with Path(onnx_path).open('rb') as f:
@@ -386,19 +395,11 @@ def convert_to_tensorrt(
     print(f'  Max batch size: {max_batch_size}')
 
     try:
-        import tensorrt as trt  # noqa: F401  # availability probe: absence selects the trtexec fallback below
+        import tensorrt as trt  # noqa: F401  # availability probe: absence is reported below
     except ImportError as e:
         print('\n  ⚠ TensorRT not available in this container')
-        print('  To convert to TensorRT, use the Triton container:')
-        print('    docker compose exec triton-server trtexec \\')
-        print(f'      --onnx={onnx_path} \\')
-        print(f'      --saveEngine={plan_path} \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Bake reduced precision into the ONNX first (onnxconverter-common,
-        # see the "Baking FP16" step above) if you want a non-FP32 engine.
-        print(f'      --minShapes=images:1x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'      --optShapes=images:8x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'      --maxShapes=images:{max_batch_size}x3x{IMAGE_SIZE}x{IMAGE_SIZE}')
+        print('  Run this export in the export image (./openprocessor export): the Triton')
+        print('  image carries no trtexec.')
         raise RuntimeError('TensorRT not available in this container') from e
 
     errors = []
@@ -444,7 +445,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--max-batch-size',
         type=int,
-        default=max_batch('mobileclip2_s2_image_encoder', 128),
+        default=max_batch('mobileclip2_s2_image_encoder'),
         help='Maximum batch size for TensorRT engine',
     )
     return parser.parse_args()
@@ -486,7 +487,12 @@ def main() -> None:
     encoder.eval()
 
     # Export to ONNX
-    onnx_path = export_to_onnx(model, onnx_output)
+    onnx_path = reuse_or_build(
+        Path(onnx_output),
+        lambda: export_to_onnx(model, onnx_output),
+        inputs=[Path(checkpoint_path)],
+        params=f'mobileclip image encoder {model_name} opset {ONNX_OPSET_VERSION} size {IMAGE_SIZE}',
+    )
 
     # Validate ONNX
     if not validate_onnx(encoder, onnx_path):
@@ -520,7 +526,7 @@ def main() -> None:
         print(f'  TensorRT: {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: images [B, 3, {IMAGE_SIZE}, {IMAGE_SIZE}] FP32, normalized [0, 1]')
+    print(f'  - Input: images [B, 3, {IMAGE_SIZE}, {IMAGE_SIZE}] UINT8 (v / 255 in the graph)')
     print(f'  - Output: image_embeddings [B, {EMBEDDING_DIM}] FP32, L2-normalized')
     print(f'  - Dynamic batch: 1 to {args.max_batch_size}')
 
@@ -530,16 +536,8 @@ def main() -> None:
         print('  Plan file: 1/model.plan')
         print('\n  Next: Create config.pbtxt and restart Triton')
     else:
-        print('\nTo convert ONNX to TensorRT plan in Triton container:')
-        print('  docker compose exec triton-server trtexec \\')
-        print(f'    --onnx=/models/{checkpoint_name}_image_encoder.onnx \\')
-        print(f'    --saveEngine=/models/{checkpoint_name}_image_encoder/1/model.plan \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Bake reduced precision into the ONNX first (ModelOpt AutoCast)
-        # if you want a non-FP32 engine.
-        print(f'    --minShapes=images:1x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'    --optShapes=images:8x3x{IMAGE_SIZE}x{IMAGE_SIZE} \\')
-        print(f'    --maxShapes=images:{args.max_batch_size}x3x{IMAGE_SIZE}x{IMAGE_SIZE}')
+        print('\nNo plan was built. Run this export in the export image (./openprocessor export):')
+        print('the Triton image carries no trtexec.')
 
 
 if __name__ == '__main__':

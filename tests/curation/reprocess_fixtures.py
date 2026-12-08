@@ -5,14 +5,13 @@ image root and an ingest service with fake Triton/PE."""
 from __future__ import annotations
 
 import io
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.engine_fakes import DetectionsEngine
 from src.config import DetectionProfile, RegionStatus, get_curation_config
-from src.config.region_fields import get_region_fields
 from src.services.curation.ingest import CurationIngestService
 
 
@@ -22,17 +21,12 @@ if TYPE_CHECKING:
     import pytest
 
 
-F = get_region_fields()
-
 IMPORT = 'import'
 
+#: The network input size of the primary profile these tests build.
+NET = 320
 
-def items_index() -> str:
-    return get_curation_config().items_index
-
-
-def images_index() -> str:
-    return get_curation_config().images_index
+NOW = '2026-11-19T00:00:00+00:00'
 
 
 def box(
@@ -83,16 +77,16 @@ def item(
         'class_source': class_source,
         'class_validated': class_validated,
         'test_holdout': test_holdout,
-        F.boxes: list(boxes),
-        F.count: sum(1 for b in boxes if b['state'] == 'accepted'),
-        F.rejected_count: sum(1 for b in boxes if b['state'] == 'rejected'),
+        'region_boxes': list(boxes),
+        'region_count': sum(1 for b in boxes if b['state'] == 'accepted'),
+        'region_rejected_count': sum(1 for b in boxes if b['state'] == 'rejected'),
     }
     if status is not None:
-        doc[F.status] = status
+        doc['region_status'] = status
     if validated is not None:
-        doc[F.validated] = validated
+        doc['region_validated'] = validated
     if verifier is not None:
-        doc[F.verifier] = verifier
+        doc['region_verifier'] = verifier
     if class_id is not None:
         doc['class_id'] = class_id
         doc['class_name'] = class_name
@@ -102,28 +96,34 @@ def item(
     return doc
 
 
-def make_fake(
-    items: list[dict[str, Any]], images: list[dict[str, Any]] | None = None
-) -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            items_index(): {d['crop_id']: d for d in items},
-            images_index(): {d['image_id']: d for d in images or []},
-        }
-    )
+class WrittenVectors:
+    """What the embed pass stored through the record, by wire id (the write itself is a database
+    statement, tested under ``tests/db``): ``crops`` and ``frames`` hold a vector each, ``boxes``
+    one per box id."""
 
+    def __init__(self) -> None:
+        self.crops: dict[str, list[float]] = {}
+        self.boxes: dict[str, dict[str, list[float]]] = {}
+        self.frames: dict[str, list[float]] = {}
 
-def docs(fake: QueryFakeOpenSearch) -> dict[str, dict[str, Any]]:
-    return fake.docs(items_index())
+    async def write(self, writes: Any) -> None:
+        self.crops.update({cid: vector for cid, (_box, vector) in writes.crops.items()})
+        for cid, entries in writes.boxes.items():
+            self.boxes.setdefault(cid, {}).update({bid: vec for bid, _box, vec in entries})
+        self.frames.update(writes.frames)
 
 
 def servable_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Declare ``tmp_path`` the only configured source root (the guard every
-    stored ``image_path`` must pass before a reprocess reads it)."""
+    stored ``image_path`` must pass before a reprocess reads it), also the root the photo keys
+    (``file_key``, ``key_path``) are made against."""
+    from src.config import curation_accessors
     from src.services.curation import image_serving
 
     root = tmp_path.resolve()
-    monkeypatch.setattr(image_serving, '_configured_roots', lambda config=None: (root,))  # noqa: ARG005
+    monkeypatch.setattr(image_serving, '_configured_roots', lambda *_args, **_kwargs: (root,))
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
+    curation_accessors.base_curation_config.cache_clear()
     return root
 
 
@@ -135,44 +135,31 @@ def jpeg_bytes(size: tuple[int, int] = (400, 300), seed: int = 0) -> bytes:
     return buf.getvalue()
 
 
-class FakeInferResult:
-    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
-        self._outputs = outputs
-
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._outputs[name]
-
-
 class FakeTriton:
-    """End2end detections (x1, y1, x2, y2, score, class_id) in network-input
-    coordinates; ``detections`` can be swapped between calls."""
+    """The detections the fake frame engine answers (x1, y1, x2, y2, score, class_id), box
+    coordinates as fractions of the network input; ``detections`` can be swapped between calls."""
 
     def __init__(self, detections: list[tuple[float, float, float, float, float, int]]) -> None:
         self.detections = detections
         self.calls = 0
 
-    async def get_model_input_datatype(self, model_name: str) -> str:  # noqa: ARG002
-        return 'UINT8'
+    async def is_model_ready(self, model_name: str) -> bool:
+        return True
 
-    async def infer(self, model_name: str, inputs: list, outputs: list) -> FakeInferResult:  # noqa: ARG002
-        self.calls += 1
-        batch = int(inputs[0].shape()[0]) if hasattr(inputs[0], 'shape') else 1
-        n = len(self.detections)
-        boxes = np.array([d[:4] for d in self.detections], dtype=np.float32).reshape(1, n, 4)
-        return FakeInferResult(
-            {
-                'num_dets': np.tile(np.array([[n]], dtype=np.int32), (batch, 1)),
-                'det_boxes': np.tile(boxes, (batch, 1, 1)),
-                'det_scores': np.tile(
-                    np.array([d[4] for d in self.detections], dtype=np.float32).reshape(1, n),
-                    (batch, 1),
-                ),
-                'det_classes': np.tile(
-                    np.array([d[5] for d in self.detections], dtype=np.float32).reshape(1, n),
-                    (batch, 1),
-                ),
-            }
-        )
+    async def load_model(self, model_name: str) -> None:
+        return None
+
+
+class _TritonEngine(DetectionsEngine):
+    """The frame engine of the reprocess tests: it answers the detections the test sets on its
+    ``FakeTriton`` and counts each photo as one call."""
+
+    def __init__(self, triton: FakeTriton) -> None:
+        super().__init__(triton, NET)
+
+    async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> Any:
+        self.triton.calls += 1
+        return await super().infer(model, inputs, outputs, **kw)
 
 
 class FakePE:
@@ -180,13 +167,65 @@ class FakePE:
         self.crop_calls = 0
         self.frame_calls = 0
 
-    async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
+    async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> np.ndarray:
         self.crop_calls += len(crops)
         return np.tile(np.array([0.0, 0.0, 1.0], dtype=np.float32), (len(crops), 1))
 
-    async def embed_whole_frame_image(self, img: Any) -> np.ndarray:  # noqa: ARG002
+    async def embed_whole_frame_image(self, img: Any) -> np.ndarray:
         self.frame_calls += 1
         return np.array([0.0, 1.0, 0.0], dtype=np.float32)
+
+
+class FakeEngineRoute:
+    """The embed pass's route in a test: no engine call is made; ``pe`` makes the vectors (its
+    ``embed_whole_frame_image`` answers the frame, its ``embed_crops`` one row per box; each box
+    arrives as a ``(1, 1, 4)`` array of its stored ``bbox_norm``)."""
+
+    frame_engine = None
+
+    def __init__(self, pe: Any) -> None:
+        self.pe = pe
+
+
+_VECTOR_SOURCE: list[Any] = []
+
+
+def set_vector_source(pe: Any | None) -> None:
+    """The vector source the edit routes embed through (``None``: no engine is open)."""
+    _VECTOR_SOURCE[:] = [pe]
+
+
+def source_route() -> FakeEngineRoute | None:
+    pe = _VECTOR_SOURCE[0] if _VECTOR_SOURCE else None
+    return None if pe is None else FakeEngineRoute(pe)
+
+
+async def fake_embed_on_gpu(
+    route: Any, _photo: Any, boxes: Any, *, frame: bool = True, specs: Any = None
+) -> Any:
+    from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
+
+    whole = await route.pe.embed_whole_frame_image(None) if frame else None
+    rows = (
+        np.asarray(
+            await route.pe.embed_crops([np.asarray(b, np.float32).reshape(1, 1, 4) for b in boxes])
+        )
+        if len(boxes)
+        else np.zeros((0, 0), np.float32)
+    )
+    return StoredBoxVectors(frame=whole, boxes=rows)
+
+
+async def fake_photo_file_for_key(key: str) -> Any:
+    """A file the test wrote under a configured root; ``None`` for a key no root serves or a
+    file that is gone."""
+    from src.clients import photo_path_keys
+
+    try:
+        path = photo_path_keys.key_path(key)
+    except photo_path_keys.UnservablePathError:
+        return None
+    return object() if path.is_file() else None
 
 
 class _Entry:
@@ -206,42 +245,36 @@ class FakeRegistry:
         return next((c for c in self.classes if c.class_id == class_id), None)
 
 
-def make_service(
-    fake: QueryFakeOpenSearch, triton: FakeTriton, pe: FakePE | None = None
-) -> CurationIngestService:
+def make_service(triton: FakeTriton, pe: FakePE | None = None) -> CurationIngestService:
     profile = DetectionProfile(
         name='primary',
         detector_model='primary_end2end',
         assigns_class=True,
         detector_version='1',
-        input_size=320,
+        input_size=NET,
         confidence_floor=0.5,
         batch_limit=8,
     )
-    return CurationIngestService(
-        opensearch=fake,
+    svc = CurationIngestService(
         triton_pool=triton,
-        registry=FakeRegistry(),
+        registry=cast('Any', FakeRegistry()),
         profile=profile,
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
     )
+    svc.frame_engine = _TritonEngine(triton)
+    return svc
 
 
 __all__ = [
     'IMPORT',
-    'F',
     'FakePE',
     'FakeRegistry',
     'FakeTriton',
     'RegionStatus',
     'box',
-    'docs',
-    'images_index',
     'item',
-    'items_index',
     'jpeg_bytes',
-    'make_fake',
     'make_service',
     'servable_root',
 ]

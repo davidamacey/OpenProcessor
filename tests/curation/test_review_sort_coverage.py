@@ -1,36 +1,27 @@
 """Review sorts whose backing field no item carries.
 
-A tab's default (or the deployment-pinned) sort on a field with 0%
+A queue's default (or the deployment-pinned) sort on a field with 0%
 coverage orders nothing: every item is "missing" and the queue falls back
 to crop_id order silently. The review queue must instead fall back to the
-tab's next sensible sort and say so (``sort_fallback_reason``), and
+queue's next sensible sort and say so (``sort_fallback_reason``), and
 ``PUT /settings`` must refuse to pin such a sort as the deployment default.
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from config_store.memory_settings import install as install_settings, revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from curation.test_curation_settings_client import FakeSettingsOpenSearch
-from src.config.curation_accessors import base_curation_config
-from src.services.curation.review_sorts import REVIEW_SORTS
+from tests.curation.field_coverage_fakes import Probe, install
 
 
-def test_classifier_blind_spots_default_label_has_no_stale_coco_name() -> None:
-    """R4: the tab is 'Classifier blind spots' now; its default sort's
-    served label must not still say 'COCO'."""
-    label = REVIEW_SORTS['classifier_blind_spots_default'].label
-    assert 'coco' not in label.lower()
-    assert 'classifier' in label.lower()
-
-
-ITEMS = base_curation_config().items_index
+PROJECT = uuid.uuid4()
 
 
 @pytest.fixture(autouse=True)
@@ -39,179 +30,134 @@ def _scores_flags_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
 
 
-def _item(crop_id: str, **fields: Any) -> dict[str, Any]:
-    return {'crop_id': crop_id, 'updated_at': '2026-09-01T00:00:00+00:00', **fields}
+@pytest.fixture
+def probe(monkeypatch: pytest.MonkeyPatch) -> Probe:
+    """The record's answer per field; every field not listed is "not counted" (``None``)."""
+    return install(monkeypatch)
 
 
-class _CoverageOpenSearch:
-    """``count`` answers exists-queries from a fixed per-field table."""
+def _absent(*fields: str) -> dict[str, bool]:
+    return dict.fromkeys(fields, False)
 
-    def __init__(self, coverage: dict[str, int], total: int = 10) -> None:
-        self.coverage = coverage
-        self.total = total
 
-    async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        query = body['query']
-        if 'exists' in query:
-            return {'count': self.coverage.get(query['exists']['field'], 0)}
-        return {'count': self.total}
+async def _build(sort: str | None, tab: str) -> tuple[str, str, str | None]:
+    from src.services.curation import review_sorts
 
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        """Coverage is one ``size: 0`` search with a ``filter: exists``
-        sub-agg per field (plus ``track_total_hits`` for the denominator)."""
-        aggs = {
-            name: {'doc_count': self.coverage.get(agg['filter']['exists']['field'], 0)}
-            for name, agg in (body.get('aggs') or {}).items()
-        }
-        return {'hits': {'total': {'value': self.total}}, 'aggregations': aggs}
+    return await review_sorts.build_sort(sort, tab=tab, session=None, project_id=PROJECT)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_zero_coverage_tab_default_falls_back_with_reason() -> None:
+async def test_zero_coverage_tab_default_falls_back_with_reason(probe: Probe) -> None:
     from src.services.curation import review_sorts
 
-    os_ = _CoverageOpenSearch({'cluster_distance': 5})
-    clause, applied, reason = await review_sorts.build_sort(None, tab='uncertainty', opensearch=os_)
-    assert applied == 'atypicality'
-    assert clause == review_sorts.get_review_sorts()['atypicality'].clause
+    probe.present = _absent('probe_pred_entropy')
+    order, applied, reason = await _build(None, 'disagreements')
+    assert applied == 'detector_disagreement_default'
+    assert order == review_sorts.get_review_sorts()['detector_disagreement_default'].order
     assert reason is not None
-    assert 'uncertainty_entropy' in reason
-    assert 'probe_pred_entropy' in reason
+    assert 'Model disagreement (most confident first)' in reason
 
 
 @pytest.mark.asyncio
-async def test_fallback_chain_ends_at_recent() -> None:
+async def test_the_sort_the_queue_applied_is_one_of_the_options_it_serves(probe: Probe) -> None:
+    """An empty disagreements queue with no probe run is read in its fallback order; the Sort select
+    shows the applied id, so that id must be among the options or the select reads blank."""
     from src.services.curation import review_sorts
 
-    os_ = _CoverageOpenSearch({})
-    for tab in ('all', 'outliers', 'uncertainty', 'model_disagreements', 'regions'):
-        _clause, applied, reason = await review_sorts.build_sort(None, tab=tab, opensearch=os_)
+    probe.present = _absent('probe_pred_entropy')
+    _order, applied, _reason = await _build(None, 'disagreements')
+    assert applied == 'detector_disagreement_default'
+    session: Any = None  # the field coverage is the fake's
+    plain = await review_sorts.sort_options('disagreements', session, PROJECT)
+    assert applied not in {o['id'] for o in plain}
+    served = await review_sorts.sort_options('disagreements', session, PROJECT, applied=applied)
+    assert applied in {o['id'] for o in served}
+    assert [o['id'] for o in served if o['id'] != applied] == [o['id'] for o in plain]
+
+
+@pytest.mark.asyncio
+async def test_fallback_chain_ends_at_recent(probe: Probe) -> None:
+    probe.present = _absent(
+        'detector_confidence', 'confidence', 'probe_pred_entropy', 'vlm_confidence'
+    )
+    for tab in ('to_label', 'check_machine', 'disagreements'):
+        _order, applied, reason = await _build(None, tab)
         assert applied == 'recent', tab
         assert reason, tab
 
 
 @pytest.mark.asyncio
-async def test_covered_default_is_kept() -> None:
-    from src.services.curation import review_sorts
+async def test_the_regions_queue_keeps_its_score_sort_the_record_does_not_count(
+    probe: Probe,
+) -> None:
+    """No index serves "has a region score", so the field is "not counted" and the sort is offered."""
+    probe.present = {}
+    assert (await _build(None, 'regions'))[1] == 'region_score'
 
-    os_ = _CoverageOpenSearch({'probe_pred_entropy': 1})
-    _clause, applied, reason = await review_sorts.build_sort(
-        None, tab='uncertainty', opensearch=os_
-    )
-    assert applied == 'uncertainty_entropy'
+
+@pytest.mark.asyncio
+async def test_covered_default_is_kept(probe: Probe) -> None:
+    probe.present = {'probe_pred_entropy': True}
+    _order, applied, reason = await _build(None, 'disagreements')
+    assert applied == 'disagreement_entropy_asc'
     assert reason is None
 
 
 @pytest.mark.asyncio
-async def test_unknown_coverage_never_triggers_a_fallback() -> None:
-    """A failing coverage count is 'unknown', not 'zero'."""
-    from src.services.curation import review_sorts
-
-    class _Broken:
-        async def count(self, **_kw: Any) -> dict[str, Any]:
-            raise RuntimeError('down')
-
-    _clause, applied, reason = await review_sorts.build_sort(
-        None, tab='uncertainty', opensearch=_Broken()
-    )
-    assert applied == 'uncertainty_entropy'
+async def test_unknown_coverage_never_triggers_a_fallback(probe: Probe) -> None:
+    """A field the record does not count is 'not counted', not 'zero'."""
+    probe.present = {}
+    _order, applied, reason = await _build(None, 'disagreements')
+    assert applied == 'disagreement_entropy_asc'
     assert reason is None
 
 
 @pytest.mark.asyncio
-async def test_zero_coverage_pinned_default_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import review_sorts
-
+async def test_zero_coverage_pinned_default_falls_back(
+    monkeypatch: pytest.MonkeyPatch, probe: Probe
+) -> None:
+    probe.present = _absent('probe_pred_entropy')
     monkeypatch.setattr(
         'src.services.curation.strategy_registry.resolve_effective_default',
         AsyncMock(return_value='uncertainty_entropy'),
     )
-    _clause, applied, reason = await review_sorts.build_sort(
-        None, tab='new_class_proposals', opensearch=_CoverageOpenSearch({})
-    )
+    _order, applied, reason = await _build(None, 'new_class_proposals')
     assert applied == 'recent'
     assert reason is not None
-    assert 'uncertainty_entropy' in reason
+    assert 'Uncertainty (probe entropy)' in reason
 
 
 @pytest.mark.asyncio
-async def test_explicit_sort_is_honored_even_at_zero_coverage() -> None:
-    from src.services.curation import review_sorts
-
-    _clause, applied, reason = await review_sorts.build_sort(
-        'uncertainty_entropy', tab='all', opensearch=_CoverageOpenSearch({})
-    )
+async def test_explicit_sort_is_honored_even_at_zero_coverage(probe: Probe) -> None:
+    probe.present = _absent('probe_pred_entropy')
+    _order, applied, reason = await _build('uncertainty_entropy', 'to_label')
     assert applied == 'uncertainty_entropy'
     assert reason is None
 
 
-@pytest.fixture
-def review_client(monkeypatch: pytest.MonkeyPatch):
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake = QueryFakeOpenSearch(
-        {ITEMS: {'a': _item('a', cluster_distance=0.3), 'b': _item('b', cluster_distance=0.1)}}
-    )
-    for mod in ('review', 'settings'):
-        monkeypatch.setattr(
-            f'src.routers.curation.{mod}.ensure_indexes', AsyncMock(return_value=None)
-        )
-    app = FastAPI()
+def _settings_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router, settings
 
-
-def test_review_route_reports_the_fallback(review_client: TestClient) -> None:
-    r = review_client.get('/curation/projects/default/review/uncertainty')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['sort_applied'] == 'atypicality'
-    assert 'uncertainty_entropy' in body['sort_fallback_reason']
-
-    r = review_client.get(
-        '/curation/projects/default/review/uncertainty/locate', params={'crop_id': 'a'}
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()['sort_applied'] == 'atypicality'
-    assert 'uncertainty_entropy' in r.json()['sort_fallback_reason']
-
-
-class _SettingsWithCoverage(FakeSettingsOpenSearch):
-    def __init__(self, coverage: dict[str, int]) -> None:
-        super().__init__()
-        self._cov = _CoverageOpenSearch(coverage)
-
-    async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        return await self._cov.count(index=index, body=body)
-
-    async def search(self, *, index: str, body: dict[str, Any], **kw: Any) -> dict[str, Any]:
-        aggs = body.get('aggs') or {}
-        if aggs and all('filter' in a for a in aggs.values()):
-            return await self._cov.search(index=index, body=body)
-        return await super().search(index=index, body=body, **kw)
-
-
-def _settings_client(monkeypatch: pytest.MonkeyPatch, fake: Any) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    for mod in ('review', 'settings'):
-        monkeypatch.setattr(
-            f'src.routers.curation.{mod}.ensure_indexes', AsyncMock(return_value=None)
-        )
     app = FastAPI()
-    from _curation_app import mount_curation_routers
-
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
+
+    async def no_database() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
+    monkeypatch.setattr(settings, 'current_project_id', lambda: PROJECT)
+    install_settings(monkeypatch)
+    return revision_aware(TestClient(app))
 
 
-def test_put_refuses_a_zero_coverage_sort_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _SettingsWithCoverage({})
-    client = _settings_client(monkeypatch, fake)
+def test_put_refuses_a_zero_coverage_sort_default(
+    monkeypatch: pytest.MonkeyPatch, probe: Probe
+) -> None:
+    probe.present = _absent('probe_pred_entropy')
+    client = _settings_client(monkeypatch)
     r = client.put(
         '/curation/projects/default/settings', json={'defaults': {'sort': 'uncertainty_entropy'}}
     )
@@ -224,9 +170,9 @@ def test_put_refuses_a_zero_coverage_sort_default(monkeypatch: pytest.MonkeyPatc
     assert r.status_code == 200, r.text
 
 
-def test_put_accepts_a_covered_sort_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _SettingsWithCoverage({'probe_pred_entropy': 3})
-    client = _settings_client(monkeypatch, fake)
+def test_put_accepts_a_covered_sort_default(monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
+    probe.present = {'probe_pred_entropy': True}
+    client = _settings_client(monkeypatch)
     r = client.put(
         '/curation/projects/default/settings', json={'defaults': {'sort': 'uncertainty_entropy'}}
     )

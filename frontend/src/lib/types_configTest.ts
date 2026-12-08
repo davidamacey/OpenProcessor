@@ -70,6 +70,8 @@ export interface PackTestPrompt {
  *  `mapRawCrop`. */
 export interface PackTestCropResult<P = unknown> {
   crop_id: string;
+  /** The item's served thumbnail, with its `c` cache key. */
+  thumbnail_url: string;
   box_id?: string | null;
   parsed?: Record<string, unknown> | boolean | null;
   preview_item?: Record<string, unknown> | null;
@@ -126,15 +128,21 @@ export interface RegionTestCandidate {
   bbox_in_parent: number[] | null;
   box_id: string | null;
   candidate_index: number;
-  cluster_distance: number | null;
-  cluster_id: number | null;
-  cluster_subid: string | null;
+  /** Where the serving region partition would place the candidate. */
+  cluster_assigned_by: string | null;
+  cluster_margin: number | null;
+  cluster_partition_id: string | null;
+  cluster_score: number | null;
+  cluster_state: string | null;
+  cluster_uid: string | null;
   confidence: string | null;
   detected_at: string | null;
   detector: string | null;
   detector_version: string | null;
   drop_reason: 'below_min_score' | 'nms' | 'over_max' | null;
   locked: boolean;
+  /** Served name: the read text, else the region name and order. */
+  display_name: string;
   mask_iou: number | null;
   mask_polygon: number[][] | null;
   mask_polygon_in_parent: number[][] | null;
@@ -147,7 +155,14 @@ export interface RegionTestCandidate {
   text_choice: string | null;
   text_confidence: number | null;
   text_disagreement: boolean | null;
-  text_engine_version: string | null;
+  text_frame: string | null;
+  text_conf_char_min: number | null;
+  text_reader: string | null;
+  text_reader_version: string | null;
+  text_tier: string | null;
+  text_frames: number | null;
+  text_frames_agree: number | null;
+  text_vote_id: string | null;
   text_ocr: string | null;
   text_raw: string | null;
   text_source: string | null;
@@ -180,6 +195,8 @@ export interface RegionTestVerify {
 /** `RegionTestResponse`; `preview` is `preview_item` mapped. */
 export interface RegionTestResponse {
   crop_id: string;
+  /** The tested item's served thumbnail, with its `c` cache key. */
+  thumbnail_url: string;
   item_eligible: boolean;
   /** The worker's own eligibility predicate; `reason` says why not. */
   testable: boolean;

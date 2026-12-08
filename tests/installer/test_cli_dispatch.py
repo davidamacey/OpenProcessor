@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ def _cli_sources() -> list[Path]:
 
 
 def test_every_repo_path_a_subcommand_runs_exists() -> None:
-    missing = []
+    missing: list[Any] = []
     for source in _cli_sources():
         lines = source.read_text().splitlines()
         for number, line in enumerate(lines, 1):
@@ -44,7 +45,7 @@ def test_bench_is_not_a_subcommand() -> None:
 
 def test_other_subcommands_still_dispatch() -> None:
     dispatch = CLI.read_text()
-    for name in ('profile', 'test', 'clean', 'curation', 'faces'):
+    for name in ('profile', 'test', 'clean', 'curation', 'faces', 'places'):
         assert re.search(rf'^\s*{name}\)', dispatch, re.MULTILINE), name
 
 

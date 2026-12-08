@@ -11,7 +11,10 @@ import type * as T from '$lib/types_assist';
 import { ASSIST_ACTIONS, ASSIST_STATUSES, MIN_AGREEMENT_RANGE } from '$lib/types_assist';
 
 type Schema = {
-  properties?: Record<string, { enum?: string[]; items?: { enum?: string[] } }>;
+  properties?: Record<
+    string,
+    { enum?: (string | number)[]; items?: { enum?: string[] } }
+  >;
   required?: string[];
 };
 const schemas = (spec as { components: { schemas: Record<string, Schema> } }).components
@@ -36,17 +39,14 @@ const CASES: [string, string[]][] = [
   ],
   [
     'AssistSample',
-    keys({ mode: true, size: true, seed: true, stratify_by: true } satisfies Record<
+    keys({ mode: true, size: true, seed: true } satisfies Record<
       keyof T.AssistSample,
       true
     >),
   ],
   [
     'AssistContext',
-    keys({ cluster_id: true, cluster_subid: true } satisfies Record<
-      keyof T.AssistContext,
-      true
-    >),
+    keys({ cluster_uid: true } satisfies Record<keyof T.AssistContext, true>),
   ],
   [
     'SegmentSpec',
@@ -69,7 +69,7 @@ const CASES: [string, string[]][] = [
   ],
   [
     'ClusterTarget',
-    keys({ kind: true, cluster_id: true, cluster_subid: true } satisfies Record<
+    keys({ kind: true, cluster_uid: true } satisfies Record<
       keyof T.AssistClusterTarget,
       true
     >),
@@ -100,7 +100,6 @@ const CASES: [string, string[]][] = [
       scope_digest: true,
       sampled: true,
       sample_seed: true,
-      strata: true,
       skipped: true,
       vlm: true,
       prompt_pack: true,
@@ -117,13 +116,6 @@ const CASES: [string, string[]][] = [
       box_not_found: true,
       not_found: true,
     } satisfies Record<keyof T.AssistSkipped, true>),
-  ],
-  [
-    'StratumInfo',
-    keys({ key: true, size: true, sampled: true } satisfies Record<
-      keyof T.AssistStratum,
-      true
-    >),
   ],
   [
     'AssistProgress',
@@ -233,16 +225,8 @@ const CASES: [string, string[]][] = [
       skipped_locked: true,
       updated: true,
       updated_ids: true,
-      conflicts: true,
       scope_now: true,
     } satisfies Record<keyof T.AssistApplyResponse, true>),
-  ],
-  [
-    'ApplyConflict',
-    keys({ crop_id: true, current_source: true } satisfies Record<
-      keyof T.AssistApplyConflict,
-      true
-    >),
   ],
   ['AssistRunList', keys({ runs: true } satisfies Record<keyof T.AssistRunList, true>)],
   [

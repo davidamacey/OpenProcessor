@@ -6,22 +6,31 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from src.config.settings import TritonModelConfig
 from src.schemas.curation.config_common import ActivateResponse, ActiveRef, ValidationReport
-from src.services.curation.region_impact import ActivationImpact  # noqa: TC001  # pydantic field type
+from src.services.curation.region_impact import ActivationImpact
 from src.utils.class_names import confine_labels_path
 
 
 ProfileSourceWire = Literal['env', 'registered', 'stored', 'template']
 
 FieldType = Literal[
-    'string', 'int', 'float', 'bool', 'enum', 'string_list', 'int_list', 'float_pair', 'rgb'
+    'string',
+    'int',
+    'float',
+    'bool',
+    'enum',
+    'string_list',
+    'int_list',
+    'float_pair',
+    'rgb',
+    'string_map',
 ]
 ChoicesFrom = Literal[
     'detectors',
     'segmenters',
-    'ocr_pipeline_models',
     'ocr_rec_models',
+    'ocr_line_reader_models',
+    'text_recognizers',
     'registry_classes',
     'text_reader_modes',
 ]
@@ -58,9 +67,11 @@ class RegionProfileBody(BaseModel):
     segmenter_version: str = '1'
     human_detector_name: str = 'human'
     human_detector_version: str = '1'
-    ocr_rec_model: str = 'paddleocr_rec_trt'
+    ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
-    ocr_pipeline_model: str = TritonModelConfig.OCR_PIPELINE_MODEL
+    text_recognizer: str = 'ocr'
+    text_line_reader_model: str = ''
+    text_line_reader_version: str = ''
     text_reader: str = 'vlm_then_ocr'
     text_crop_margin: float = 0.05
     text_crop_min_height: int = 56
@@ -76,6 +87,13 @@ class RegionProfileBody(BaseModel):
     text_format: str = ''
     text_placeholders: list[str] = Field(default_factory=list)
     text_reject_sequences: bool = False
+    text_confusables: dict[str, str] = Field(default_factory=dict)
+    identity_text: bool = False
+    text_confident_char_min: float = 0.0
+    text_vote_method: str = 'off'
+    text_vote_basis: str = 'capture_window'
+    text_vote_window_s: float = 5.0
+    text_vote_min_frames: int = 2
     segmenter_text_prompt: str = ''
     secondary_shape_groups: list[str] = Field(default_factory=list)
     parent_classes: list[str] = Field(default_factory=list)
@@ -106,6 +124,9 @@ class RegionProfileEffective(BaseModel):
 
 class RegionProfileSummary(BaseModel):
     name: str
+    profile_display_name: str = Field(
+        description='The name to show for the profile; `name` is the id. `display_name` is the label of its regions.'
+    )
     source: ProfileSourceWire
     read_only: bool
     revision: int | None
@@ -116,6 +137,7 @@ class RegionProfileSummary(BaseModel):
     text_reader: str
     reads_text: bool
     detector_model: str
+    detector_display_name: str = Field(description='The name to show; empty without a detector.')
     segmenter_text_prompt: str
     parent_classes: list[str]
     max_regions_per_item: int
@@ -143,6 +165,7 @@ class RegionProfileList(BaseModel):
 
 class RegionProfileDoc(BaseModel):
     name: str
+    profile_display_name: str = Field(description='The name to show; `name` is the id.')
     source: ProfileSourceWire
     read_only: bool
     revision: int | None

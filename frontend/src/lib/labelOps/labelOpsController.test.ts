@@ -11,13 +11,12 @@ function op(id: string, over: Partial<LabelOp> = {}): LabelOp {
     at: '2026-10-30T10:00:00+00:00',
     finished_at: '2026-10-30T10:00:05+00:00',
     class_name: 'widget_a',
-    target_cluster_id: null,
-    target_kind: null,
+    target_cluster_uid: null,
     label_source: 'human',
+    reason: null,
     target: 'selection',
     selected: 10,
     count: 10,
-    conflicts: 0,
     current: 10,
     status: 'written',
     undone: false,
@@ -35,15 +34,12 @@ function undoResult(
     op_id: 'a',
     dry_run: dry,
     status: 'written',
-    members_known: true,
     matched: 10,
     restored: 8,
     already_undone: 0,
     kept_changed: 1,
     kept_holdout: 0,
     kept_stale_class: 0,
-    conflicts: 1,
-    conflict_ids: ['c1'],
     ...over,
   };
 }
@@ -54,7 +50,8 @@ function make(over: Partial<LabelOpsDeps> = {}) {
       items: [op('a')],
       limit: 20,
       retention: 200,
-      next_after: null,
+      single_retention: 1000,
+      next_cursor: null,
     }),
     undo: vi.fn((_id: string, dry: boolean) => Promise.resolve(undoResult(dry))),
     ...over,
@@ -68,6 +65,7 @@ describe('LabelOpsController', () => {
     await ctl.load();
     expect(ctl.items.map((o) => o.op_id)).toEqual(['a']);
     expect(ctl.retention).toBe(200);
+    expect(ctl.singleRetention).toBe(1000);
     expect(ctl.loading).toBe(false);
   });
 
@@ -79,18 +77,19 @@ describe('LabelOpsController', () => {
     expect(ctl.loadError).toBe('index down');
   });
 
-  it('loads the first page without a cursor and follows next_after', async () => {
+  it('loads the first page without a cursor and follows next_cursor', async () => {
     const list = vi.fn().mockResolvedValue({
       items: [op('a')],
       limit: 20,
       retention: 200,
-      next_after: 'a',
+      single_retention: 1000,
+      next_cursor: 'a',
     });
     const { ctl } = make({ list });
     const signal = new AbortController().signal;
     await ctl.load(signal);
     expect(list).toHaveBeenCalledWith({ limit: 20 }, signal);
-    expect(ctl.nextAfter).toBe('a');
+    expect(ctl.nextCursor).toBe('a');
     expect(ctl.canLoadOlder).toBe(true);
   });
 
@@ -102,18 +101,20 @@ describe('LabelOpsController', () => {
         items: full,
         limit: 20,
         retention: 200,
-        next_after: 'o19',
+        single_retention: 1000,
+        next_cursor: 'o19',
       })
       .mockResolvedValueOnce({
         items: [op('p0')],
         limit: 20,
         retention: 200,
-        next_after: null,
+        single_retention: 1000,
+        next_cursor: null,
       });
     const { ctl } = make({ list });
     await ctl.load();
     await ctl.loadOlder();
-    expect(list).toHaveBeenLastCalledWith({ limit: 20, after: 'o19' });
+    expect(list).toHaveBeenLastCalledWith({ limit: 20, cursor: 'o19' });
     expect(ctl.items).toHaveLength(21);
     expect(ctl.canLoadOlder).toBe(false);
     await ctl.loadOlder();
@@ -127,21 +128,23 @@ describe('LabelOpsController', () => {
         items: [op('a')],
         limit: 20,
         retention: 200,
-        next_after: 'a',
+        single_retention: 1000,
+        next_cursor: 'a',
       })
       .mockRejectedValueOnce(new ApiError(500, '/x', { detail: 'index down' }))
       .mockResolvedValueOnce({
         items: [op('b')],
         limit: 20,
         retention: 200,
-        next_after: null,
+        single_retention: 1000,
+        next_cursor: null,
       });
     const { ctl } = make({ list });
     await ctl.load();
     await ctl.loadOlder();
     expect(ctl.olderError).toBe('index down');
     expect(ctl.items.map((o) => o.op_id)).toEqual(['a']);
-    expect(ctl.nextAfter).toBe('a');
+    expect(ctl.nextCursor).toBe('a');
     await ctl.loadOlder();
     expect(ctl.olderError).toBeNull();
     expect(ctl.items.map((o) => o.op_id)).toEqual(['a', 'b']);
@@ -156,23 +159,25 @@ describe('LabelOpsController', () => {
         items: [op('a')],
         limit: 20,
         retention: 200,
-        next_after: 'a',
+        single_retention: 1000,
+        next_cursor: 'a',
       })
       .mockReturnValueOnce(slow)
       .mockResolvedValueOnce({
         items: [op('n')],
         limit: 20,
         retention: 200,
-        next_after: null,
+        single_retention: 1000,
+        next_cursor: null,
       });
     const { ctl } = make({ list });
     await ctl.load();
     const pending = ctl.loadOlder();
     await ctl.load();
-    release({ items: [op('stale')], limit: 20, retention: 200, next_after: 'stale' });
+    release({ items: [op('stale')], limit: 20, retention: 200, next_cursor: 'stale' });
     await pending;
     expect(ctl.items.map((o) => o.op_id)).toEqual(['n']);
-    expect(ctl.nextAfter).toBeNull();
+    expect(ctl.nextCursor).toBeNull();
     expect(ctl.loadingOlder).toBe(false);
   });
 
@@ -184,25 +189,29 @@ describe('LabelOpsController', () => {
         items: page1,
         limit: 20,
         retention: 200,
-        next_after: 'o19',
+        single_retention: 1000,
+        next_cursor: 'o19',
       })
       .mockResolvedValueOnce({
         items: [op('p0')],
         limit: 20,
         retention: 200,
-        next_after: null,
+        single_retention: 1000,
+        next_cursor: null,
       })
       .mockResolvedValueOnce({
         items: page1,
         limit: 20,
         retention: 200,
-        next_after: 'o19',
+        single_retention: 1000,
+        next_cursor: 'o19',
       })
       .mockResolvedValueOnce({
         items: [op('p0')],
         limit: 20,
         retention: 200,
-        next_after: null,
+        single_retention: 1000,
+        next_cursor: null,
       });
     const { ctl } = make({ list });
     await ctl.load();
@@ -211,7 +220,7 @@ describe('LabelOpsController', () => {
     await ctl.startUndo();
     await ctl.confirmUndo();
     expect(list).toHaveBeenNthCalledWith(3, { limit: 20 });
-    expect(list).toHaveBeenNthCalledWith(4, { limit: 20, after: 'o19' });
+    expect(list).toHaveBeenNthCalledWith(4, { limit: 20, cursor: 'o19' });
     expect(ctl.items).toHaveLength(21);
     expect(ctl.canLoadOlder).toBe(false);
   });
@@ -224,7 +233,6 @@ describe('LabelOpsController', () => {
     expect(deps.undo).toHaveBeenCalledTimes(1);
     expect(deps.undo).toHaveBeenCalledWith('a', true);
     expect(ctl.phase).toBe('ready');
-    expect(ctl.result?.conflict_ids).toEqual(['c1']);
   });
 
   it('confirm is refused before a dry run was shown', async () => {
@@ -248,7 +256,7 @@ describe('LabelOpsController', () => {
     expect(deps.list).toHaveBeenCalledTimes(2);
   });
 
-  it('cancelling the dry run discards it without writing', async () => {
+  it('canceling the dry run discards it without writing', async () => {
     const { ctl, deps } = make();
     await ctl.load();
     ctl.open('a');
@@ -277,7 +285,7 @@ describe('LabelOpsController', () => {
         items: [op('a'), op('b')],
         limit: 20,
         retention: 5,
-        next_after: null,
+        next_cursor: null,
       }),
     });
     await ctl.load();

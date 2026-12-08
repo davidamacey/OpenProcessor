@@ -5,9 +5,9 @@ A high-performance FastAPI service providing comprehensive visual AI capabilitie
 - Object detection (YOLO11)
 - Face detection and recognition (SCRFD + ArcFace)
 - Image and text embeddings (MobileCLIP)
-- Visual similarity search (OpenSearch k-NN)
+- Visual similarity search (PostgreSQL vectors)
 - Data ingestion with duplicate detection
-- OCR text extraction (PP-OCRv5)
+- OCR text extraction (PP-OCRv6)
 - Clustering and album organization (FAISS IVF)
 
 All inference runs through NVIDIA Triton Inference Server for optimal GPU utilization.

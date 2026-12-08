@@ -2,14 +2,15 @@
   import { apiErrorText } from '$lib/api_errors';
   /**
    * The `by_source` ingest status table plus `total` and `by_day`
-   * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §A.2).
+   * (Ingest UI plan §A.2).
    * Refreshes every 10s while the page is visible, plus once whenever
    * `refreshToken` changes (the run panel bumps it, debounced, after
    * each completed chunk).
    */
   import { onDestroy, onMount } from 'svelte';
   import { getIngestStatus } from '$lib/api_ingest';
-  import type { IngestStatus } from '$lib/types_ingest';
+  import { humanizeId } from '$lib/humanizeId';
+  import type { IngestStatusResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     /** Bump this (e.g. a counter) to trigger an out-of-band refresh. */
@@ -17,7 +18,7 @@
   }
   let { refreshToken = 0 }: Props = $props();
 
-  let status = $state<IngestStatus | null>(null);
+  let status = $state<IngestStatusResponse | null>(null);
   let error = $state<string | null>(null);
   let intervalId: ReturnType<typeof setInterval> | undefined;
 
@@ -54,33 +55,35 @@
 </script>
 
 <div>
-  <h3 class="mb-2 text-sm font-semibold text-zinc-200">Ingest status</h3>
+  <h3 class="mb-2 text-body font-semibold text-fg-1">Ingest status</h3>
   {#if error}
-    <p class="text-xs text-red-300">Ingest status unavailable: {error}</p>
+    <p class="text-meta text-danger-text">Ingest status unavailable: {error}</p>
   {:else if !status}
-    <p class="text-xs text-zinc-500">Loading…</p>
+    <p class="text-meta text-fg-3">Loading…</p>
   {:else}
-    <p class="mb-2 text-xs text-zinc-400">
+    <p class="mb-2 text-meta text-fg-2">
       Total images:
-      <span class="font-mono text-zinc-200" data-testid="ingest-status-total"
-        >{status.total}</span
-      >
+      <span class="text-fg-1 tabular-nums" data-testid="ingest-status-total">
+        {status.total}
+      </span>
     </p>
     {#if status.by_source.length === 0}
-      <p class="text-xs text-zinc-500">No sources yet.</p>
+      {#if status.note}
+        <p class="text-meta text-fg-3" data-testid="ingest-status-note">{status.note}</p>
+      {/if}
     {:else}
-      <table class="w-full text-xs">
+      <table class="w-full text-meta">
         <thead>
-          <tr class="text-left text-zinc-500">
+          <tr class="text-left text-fg-3">
             <th class="pb-1 font-normal">Source</th>
             <th class="pb-1 font-normal">Images</th>
           </tr>
         </thead>
         <tbody>
           {#each status.by_source as bucket (bucket.key)}
-            <tr class="border-t border-zinc-800">
-              <td class="py-1 font-mono text-zinc-300">{bucket.key}</td>
-              <td class="py-1 font-mono text-zinc-300">{bucket.doc_count}</td>
+            <tr class="border-t border-line">
+              <td class="py-1 text-fg-2" title={bucket.key}>{humanizeId(bucket.key)}</td>
+              <td class="py-1 text-fg-2 tabular-nums">{bucket.doc_count}</td>
             </tr>
           {/each}
         </tbody>

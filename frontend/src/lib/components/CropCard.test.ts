@@ -1,5 +1,5 @@
 /**
- * Mount-based behavior tests for CropCard (docs/design/test-audit-2026-09-24.md
+ * Mount-based behavior tests for CropCard (test audit
  * P1-4/2.4). Previously every "component test" in this directory was a
  * regex scan over the .svelte source text — it passed as long as a line of
  * code existed, not whether it ran correctly. These mount the real
@@ -27,7 +27,6 @@ import { formatsFixture, reprocessFixture } from '$lib/test/fixtures/datasetImpo
 function baseCrop(overrides: Partial<Crop> = {}): Crop {
   return {
     id: 'c1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: 3,
     class_name: 'widget_a',
@@ -225,15 +224,15 @@ describe('CropCard — region sub-box editing follows the served region profile 
 
   afterEach(() => resetDeploymentSlots());
 
-  it('no region profile: no ✎ button and no region ring, even with region_* values on the item', () => {
+  it('no region profile: no edit button and no region ring, even with region_* values on the item', () => {
     installServedRegionProfile(null);
     const slots = mapCropSlots({ region_bbox_norm: [0.4, 0.4, 0.6, 0.6] }, [0, 0, 1, 1]);
     const el = renderCard({ crop: baseCrop({ slots } as Partial<Crop>) });
     expect(editButton(el)).toBeNull();
-    expect(el.textContent).not.toContain('✎');
+    expect(el.querySelector('button[aria-label^="Edit"]')).toBeNull();
   });
 
-  it('a served region profile: the ✎ button edits that region, labelled by the served singular noun (#36 item 10)', () => {
+  it('a served region profile: the edit button edits that region, labeled by the served singular noun (#36 item 10)', () => {
     installServedRegionProfile(WIDGET_TAG_PROFILE);
     const el = renderCard({ crop: baseCrop() });
     expect(editButton(el)?.getAttribute('aria-label')).toBe(
@@ -273,15 +272,31 @@ describe('CropCard — v0.4.0 embedding state badge', () => {
     el.querySelector('[data-testid="embedding-state-badge"]');
 
   it('shows the badge for a served failed state only', () => {
-    const el = renderCard({ crop: baseCrop({ embedding_state: 'failed' }) });
+    const el = renderCard({
+      crop: baseCrop({ embedding_states: { primary: 'failed' } }),
+    });
     // The card chip is the compact form; the full wording is its tooltip.
     expect(badge(el)?.textContent).toBe('Embed failed');
     expect(badge(el)?.getAttribute('title')).toContain('No vector: encoder failed');
     unmount(instance as never);
     instance = undefined;
     target.remove();
-    const embedded = renderCard({ crop: baseCrop({ embedding_state: 'embedded' }) });
+    const embedded = renderCard({
+      crop: baseCrop({ embedding_states: { primary: 'embedded' } }),
+    });
     expect(badge(embedded)).toBeNull();
+  });
+
+  it('names the space of each no-vector badge and shows nothing for a space with no state', () => {
+    const el = renderCard({
+      crop: baseCrop({
+        embedding_states: { primary: 'embedded', optional_space: 'deferred' },
+      }),
+    });
+    const badges = el.querySelectorAll('[data-testid="embedding-state-badge"]');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.getAttribute('data-space')).toBe('optional_space');
+    expect(badges[0]?.getAttribute('title')).toContain('optional_space:');
   });
 });
 
@@ -503,5 +518,21 @@ describe('CropCard — label confirmation (#119)', () => {
       }),
     });
     expect(chip(el)?.getAttribute('title')).toBe('Label source: Human-confirmed');
+  });
+});
+
+describe('CropCard — served rank and clarity words', () => {
+  it('shows the served rank_label and clarity_label, never the raw ratio', () => {
+    const el = renderCard({
+      crop: baseCrop({
+        crop_rank_in_image: 1,
+        rank_label: 'largest',
+        blur_lap_ratio: 0.14,
+        clarity_label: 'soft',
+      }),
+    });
+    const chip = el.querySelector('[data-testid="rank-clarity-chip"]');
+    expect(chip?.textContent?.replace(/\s+/g, ' ').trim()).toBe('largest · soft');
+    expect(el.textContent).not.toContain('b0.14');
   });
 });

@@ -18,7 +18,7 @@ measurements and release notes. User and operator guides live in the documentati
 | [../docs-site/docs/configuration/](../docs-site/docs/configuration/) | Basic and advanced settings |
 | [../docs-site/docs/cropwright/](../docs-site/docs/cropwright/) | The Cropwright web UI |
 | [CURATION.md](CURATION.md) | A map from each curation topic to its site page |
-| [../SECURITY.md](../SECURITY.md) | No authentication, LAN exposure, VLM URL policy, reporting |
+| [../SECURITY.md](../SECURITY.md) | Sign-in and its limits, LAN exposure, VLM URL policy, reporting |
 
 Build the site with `make docs-build`.
 
@@ -28,10 +28,11 @@ Build the site with `make docs-build`.
 
 | Document | What it covers |
 |---|---|
-| [VISION_AND_GOALS.md](VISION_AND_GOALS.md) | What the project is for, the v0.6.0 scope, what comes next and the standards the code is held to (canonical) |
+| [VISION_AND_GOALS.md](VISION_AND_GOALS.md) | What the project is for, the release scope, what comes next and the standards the code is held to (canonical) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Services, project isolation, data model, the multi-box region cascade, config store, workers |
-| [WHITEPAPER.md](WHITEPAPER.md) | Public systems whitepaper draft: GPU image prep, embedding and clustering research, auto-label loop, isolation; public-data numbers only |
-| [opensearch_schema_design.md](opensearch_schema_design.md) | Global and per-project index schemas, `region_boxes`, clustering |
+| [../docs-site/docs/architecture/frame-engine-and-ingest.mdx](../docs-site/docs/architecture/frame-engine-and-ingest.mdx) | The frame engine, the per-photo ingest flow, failure table, tests and the rules a change keeps |
+| [design/v070_rebuild/14_roadmap.md](design/v070_rebuild/14_roadmap.md) | The roadmap of the rebuild after this release (plans, not current behaviour); with plans [13](design/v070_rebuild/13_backend_speed_plan.md), [13a](design/v070_rebuild/13a_ingest_on_engine_plan.md) and [15](design/v070_rebuild/15_storage_plan.md) |
+| [WHITEPAPER.md](WHITEPAPER.md) | Public systems whitepaper draft: GPU image prep, embedding and clustering research, auto-label loop, isolation; public-data numbers only, measured on the 0.6 architecture |
 | [design/curation_api_contract.md](design/curation_api_contract.md) | Route table and wire models for `/curation` |
 | [design/curation_design_rationale.md](design/curation_design_rationale.md) | Why the subsystem is built the way it is |
 | [../contracts/README.md](../contracts/README.md) | Generated OpenAPI and TypeScript contracts, the source of truth for routes |
@@ -56,13 +57,11 @@ Build the site with `make docs-build`.
 
 | Document | What it covers |
 |---|---|
-| [OCR.md](OCR.md) | PP-OCRv5 detection and recognition setup |
+| [OCR.md](OCR.md) | PP-OCRv6 detection and recognition setup |
 | [FACE_RECOGNITION_IMPLEMENTATION.md](FACE_RECOGNITION_IMPLEMENTATION.md) | SCRFD and ArcFace |
 | [../export/README.md](../export/README.md) | Exporting models to TensorRT, PE-Core encoders |
-| [MIGRATION_TRITON_26.md](MIGRATION_TRITON_26.md) | Re-exporting engines for Triton 26.06 and TensorRT 11 |
 | [Technical/TRITON_BEST_PRACTICES.md](Technical/TRITON_BEST_PRACTICES.md) | Triton batching, instance groups, tuning |
 | [security/triton_cve_hardening.md](security/triton_cve_hardening.md) | Triton image CVE posture |
-| [image_size_audit.md](image_size_audit.md) | Docker image size audit (historical) and the #41 result |
 
 ---
 
@@ -71,6 +70,7 @@ Build the site with `make docs-build`.
 | Document | What it covers |
 |---|---|
 | [PERFORMANCE.md](PERFORMANCE.md) | The measurement log: setup, hardware, method and results for every benchmark. Cite it for any number |
+| [performance/rls_and_query_plans.md](performance/rls_and_query_plans.md) | Developer page: why plan tests run as the application role, JIT, the RLS-safe SQL patterns, writing a plan test |
 | [benchmarks/](benchmarks/) | Raw result JSON and parity references behind `PERFORMANCE.md` |
 | [../benchmarks/README.md](../benchmarks/README.md) | Benchmark tools: Go ingest benchmarks, `make bench-*`, wrk and httpx scripts |
 
@@ -105,7 +105,6 @@ Check the docs against the code:
 
 - [NVIDIA Triton Inference Server](https://docs.nvidia.com/deeplearning/triton-inference-server/)
 - [NVIDIA TensorRT](https://docs.nvidia.com/deeplearning/tensorrt/)
-- [OpenSearch documentation](https://opensearch.org/docs/latest/)
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - [InsightFace](https://github.com/deepinsight/insightface)
 - [Ultralytics YOLO](https://docs.ultralytics.com/)

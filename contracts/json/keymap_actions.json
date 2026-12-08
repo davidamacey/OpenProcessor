@@ -24,6 +24,50 @@
       "modifiable": false
     },
     {
+      "context": "global",
+      "default": [
+        "pagedown"
+      ],
+      "description": "Move to the next item of a list that loads as you scroll.",
+      "group": "next",
+      "id": "global.feed_next_item",
+      "label": "Next item in a long list",
+      "modifiable": true
+    },
+    {
+      "context": "global",
+      "default": [
+        "pageup"
+      ],
+      "description": "Move to the previous item of a list that loads as you scroll.",
+      "group": "prev",
+      "id": "global.feed_previous_item",
+      "label": "Previous item in a long list",
+      "modifiable": true
+    },
+    {
+      "context": "global",
+      "default": [
+        "shift+e"
+      ],
+      "description": "Make the tiles of the grids on this screen one step larger.",
+      "group": null,
+      "id": "global.tile_bigger",
+      "label": "Bigger tiles",
+      "modifiable": true
+    },
+    {
+      "context": "global",
+      "default": [
+        "shift+s"
+      ],
+      "description": "Make the tiles of the grids on this screen one step smaller.",
+      "group": null,
+      "id": "global.tile_smaller",
+      "label": "Smaller tiles",
+      "modifiable": true
+    },
+    {
       "context": "review",
       "default": [
         "n"
@@ -65,6 +109,17 @@
       "group": "discard",
       "id": "review.queue.discard",
       "label": "Discard",
+      "modifiable": true
+    },
+    {
+      "context": "review.queue",
+      "default": [
+        "shift+k"
+      ],
+      "description": "Keep the label against the model's disagreement and leave the Disagreements queue.",
+      "group": "keep",
+      "id": "review.queue.keep_label",
+      "label": "Keep my label",
       "modifiable": true
     },
     {
@@ -300,9 +355,198 @@
       "modifiable": true
     },
     {
-      "context": "cluster",
+      "context": "workspace",
+      "default": [
+        "["
+      ],
+      "description": "Switch to the previous Workspace view.",
+      "group": null,
+      "id": "workspace.view_prev",
+      "label": "Previous view",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "]"
+      ],
+      "description": "Switch to the next Workspace view.",
+      "group": null,
+      "id": "workspace.view_next",
+      "label": "Next view",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        ","
+      ],
+      "description": "Open the previous cluster in the Clusters list.",
+      "group": null,
+      "id": "workspace.scope_prev",
+      "label": "Previous cluster",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "."
+      ],
+      "description": "Open the next cluster in the Clusters list.",
+      "group": null,
+      "id": "workspace.scope_next",
+      "label": "Next cluster",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "l"
+      ],
+      "description": "In an open cluster: label the selected items, or the whole cluster when none are selected, then go to the next cluster.",
+      "group": null,
+      "id": "workspace.label_cluster",
+      "label": "Label this cluster",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "\\"
+      ],
+      "description": "Toggle the details panel.",
+      "group": null,
+      "id": "workspace.toggle_details",
+      "label": "Show or hide details",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "shift+o"
+      ],
+      "description": "Open the focused item's image in the editor.",
+      "group": null,
+      "id": "workspace.open_editor",
+      "label": "Open in the image editor",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "shift+space"
+      ],
+      "description": "Open the focused image or the focused item's image in the lightbox.",
+      "group": null,
+      "id": "workspace.lightbox",
+      "label": "Open the image full size",
+      "modifiable": true
+    },
+    {
+      "context": "workspace.items",
+      "default": [
+        "/"
+      ],
+      "description": "Open the class picker.",
+      "group": null,
+      "id": "workspace.class_picker",
+      "label": "Search all classes...",
+      "modifiable": true
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "escape"
+      ],
+      "description": "Step back one level: Review to its grid, the selection, the scope, then the details panel.",
+      "group": "cancel",
+      "id": "workspace.escape",
+      "label": "Back to the grid / clear selection / leave scope / close panel",
+      "modifiable": false
+    },
+    {
+      "context": "workspace.items",
+      "default": [
+        "space"
+      ],
+      "description": "Toggle the focused card or row in the selection.",
+      "group": null,
+      "id": "workspace.select_toggle",
+      "label": "Select or deselect the focused card or row",
+      "modifiable": true
+    },
+    {
+      "context": "workspace.items",
       "default": [
         "enter"
+      ],
+      "description": "Open Review at the focused card or row.",
+      "group": null,
+      "id": "workspace.open_review",
+      "label": "Open the focused card or row in Review",
+      "modifiable": false
+    },
+    {
+      "context": "workspace",
+      "default": [
+        "a",
+        "ctrl+a",
+        "meta+a"
+      ],
+      "description": "Select every loaded card or row; press again on a full page to select all matching.",
+      "group": null,
+      "id": "workspace.select_all",
+      "label": "Select all on the page",
+      "modifiable": true
+    },
+    {
+      "context": "table",
+      "default": [
+        "arrowup"
+      ],
+      "description": "Move focus to the previous table row.",
+      "group": null,
+      "id": "table.prev_row",
+      "label": "Previous row",
+      "modifiable": false
+    },
+    {
+      "context": "table",
+      "default": [
+        "arrowdown"
+      ],
+      "description": "Move focus to the next table row.",
+      "group": null,
+      "id": "table.next_row",
+      "label": "Next row",
+      "modifiable": false
+    },
+    {
+      "context": "table",
+      "default": [
+        "shift+arrowup"
+      ],
+      "description": "Move focus up and add the row to the selection.",
+      "group": null,
+      "id": "table.extend_prev",
+      "label": "Extend selection up",
+      "modifiable": true
+    },
+    {
+      "context": "table",
+      "default": [
+        "shift+arrowdown"
+      ],
+      "description": "Move focus down and add the row to the selection.",
+      "group": null,
+      "id": "table.extend_next",
+      "label": "Extend selection down",
+      "modifiable": true
+    },
+    {
+      "context": "cluster",
+      "default": [
+        "shift+enter"
       ],
       "description": "Confirm the selected crops.",
       "group": "confirm",
@@ -313,7 +557,7 @@
     {
       "context": "cluster",
       "default": [
-        "shift+enter"
+        "shift+g"
       ],
       "description": "Accept every VLM suggestion on the page.",
       "group": null,
@@ -368,7 +612,9 @@
     {
       "context": "cluster",
       "default": [
-        "z"
+        "z",
+        "ctrl+z",
+        "meta+z"
       ],
       "description": "Undo the last action.",
       "group": "undo",
@@ -396,17 +642,6 @@
       "group": null,
       "id": "cluster.unignore",
       "label": "Undo last ignore",
-      "modifiable": true
-    },
-    {
-      "context": "cluster",
-      "default": [
-        "a"
-      ],
-      "description": "Select every visible crop.",
-      "group": "select_all",
-      "id": "cluster.select_all",
-      "label": "Select all on page",
       "modifiable": true
     },
     {
@@ -440,28 +675,6 @@
       "group": null,
       "id": "cluster.move",
       "label": "Move selected to cluster...",
-      "modifiable": true
-    },
-    {
-      "context": "cluster",
-      "default": [
-        "escape"
-      ],
-      "description": "Cancel the current cluster interaction.",
-      "group": "cancel",
-      "id": "cluster.cancel",
-      "label": "Clear drag capture / close picker / clear selection",
-      "modifiable": false
-    },
-    {
-      "context": "clusters_search",
-      "default": [
-        "a"
-      ],
-      "description": "Select every search result.",
-      "group": "select_all",
-      "id": "clusters_search.select_all",
-      "label": "Select all results",
       "modifiable": true
     },
     {
@@ -507,6 +720,649 @@
       "id": "region_gallery.undo",
       "label": "Undo last region action",
       "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "v"
+      ],
+      "description": "Select, move and resize boxes.",
+      "group": null,
+      "id": "editor.tool_select",
+      "label": "Select and move tool",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "b"
+      ],
+      "description": "Draw one box, then go back to the select tool.",
+      "group": null,
+      "id": "editor.tool_draw",
+      "label": "Draw one box",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+b"
+      ],
+      "description": "Keep the draw tool on after each box.",
+      "group": null,
+      "id": "editor.tool_draw_sticky",
+      "label": "Draw boxes (stays on)",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "h"
+      ],
+      "description": "Drag to pan the image; holding space pans for a moment.",
+      "group": null,
+      "id": "editor.tool_pan",
+      "label": "Pan tool",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "="
+      ],
+      "description": "Zoom in at the cursor.",
+      "group": null,
+      "id": "editor.zoom_in",
+      "label": "Zoom in",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "-"
+      ],
+      "description": "Zoom out at the cursor.",
+      "group": null,
+      "id": "editor.zoom_out",
+      "label": "Zoom out",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "0"
+      ],
+      "description": "Fit the whole image in the view.",
+      "group": null,
+      "id": "editor.zoom_fit",
+      "label": "Fit image",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "1"
+      ],
+      "description": "Show the image at 100%.",
+      "group": null,
+      "id": "editor.zoom_actual",
+      "label": "Actual size (100%)",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "delete",
+        "backspace"
+      ],
+      "description": "Remove the selected object; undo brings it back.",
+      "group": null,
+      "id": "editor.delete",
+      "label": "Delete the selected box",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "tab"
+      ],
+      "description": "Select the next object.",
+      "group": null,
+      "id": "editor.next_box",
+      "label": "Select the next box",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+tab"
+      ],
+      "description": "Select the previous object.",
+      "group": null,
+      "id": "editor.prev_box",
+      "label": "Select the previous box",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "arrowup"
+      ],
+      "description": "Nudge the selected box by one screen pixel.",
+      "group": null,
+      "id": "editor.nudge_up",
+      "label": "Move box up",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "arrowdown"
+      ],
+      "description": "Nudge the selected box by one screen pixel.",
+      "group": null,
+      "id": "editor.nudge_down",
+      "label": "Move box down",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "arrowleft"
+      ],
+      "description": "Nudge the selected box by one screen pixel.",
+      "group": null,
+      "id": "editor.nudge_left",
+      "label": "Move box left",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "arrowright"
+      ],
+      "description": "Nudge the selected box by one screen pixel.",
+      "group": null,
+      "id": "editor.nudge_right",
+      "label": "Move box right",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+arrowup"
+      ],
+      "description": "Nudge the selected box by ten screen pixels.",
+      "group": null,
+      "id": "editor.nudge_up_far",
+      "label": "Move box up, far",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+arrowdown"
+      ],
+      "description": "Nudge the selected box by ten screen pixels.",
+      "group": null,
+      "id": "editor.nudge_down_far",
+      "label": "Move box down, far",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+arrowleft"
+      ],
+      "description": "Nudge the selected box by ten screen pixels.",
+      "group": null,
+      "id": "editor.nudge_left_far",
+      "label": "Move box left, far",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+arrowright"
+      ],
+      "description": "Nudge the selected box by ten screen pixels.",
+      "group": null,
+      "id": "editor.nudge_right_far",
+      "label": "Move box right, far",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "alt+shift+arrowup"
+      ],
+      "description": "Resize the selected box from its bottom-right corner by one screen pixel.",
+      "group": null,
+      "id": "editor.resize_up",
+      "label": "Move the bottom-right corner up",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "alt+shift+arrowdown"
+      ],
+      "description": "Resize the selected box from its bottom-right corner by one screen pixel.",
+      "group": null,
+      "id": "editor.resize_down",
+      "label": "Move the bottom-right corner down",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "alt+shift+arrowleft"
+      ],
+      "description": "Resize the selected box from its bottom-right corner by one screen pixel.",
+      "group": null,
+      "id": "editor.resize_left",
+      "label": "Move the bottom-right corner left",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "alt+shift+arrowright"
+      ],
+      "description": "Resize the selected box from its bottom-right corner by one screen pixel.",
+      "group": null,
+      "id": "editor.resize_right",
+      "label": "Move the bottom-right corner right",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+r"
+      ],
+      "description": "Edit the selected object's region boxes.",
+      "group": null,
+      "id": "editor.regions",
+      "label": "Edit region boxes",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "shift+l"
+      ],
+      "description": "Toggle the labels drawn on the boxes.",
+      "group": null,
+      "id": "editor.labels",
+      "label": "Show or hide box labels",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "ctrl+z",
+        "meta+z"
+      ],
+      "description": "Undo the last change to this image.",
+      "group": null,
+      "id": "editor.undo",
+      "label": "Undo",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "ctrl+shift+z",
+        "meta+shift+z"
+      ],
+      "description": "Redo the change you undid.",
+      "group": null,
+      "id": "editor.redo",
+      "label": "Redo",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "/"
+      ],
+      "description": "Pick the class of the selected box.",
+      "group": null,
+      "id": "editor.class_picker",
+      "label": "Search all classes...",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        ","
+      ],
+      "description": "Go to the previous image in the list you came from.",
+      "group": null,
+      "id": "editor.prev_image",
+      "label": "Previous image",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "."
+      ],
+      "description": "Go to the next image in the list you came from.",
+      "group": null,
+      "id": "editor.next_image",
+      "label": "Next image",
+      "modifiable": true
+    },
+    {
+      "context": "editor",
+      "default": [
+        "escape"
+      ],
+      "description": "Cancel the draw, then deselect, then go back to the Workspace.",
+      "group": null,
+      "id": "editor.cancel",
+      "label": "Cancel / deselect / back",
+      "modifiable": false
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "1"
+      ],
+      "description": "Pick the 1st most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_1",
+      "label": "Pick recent class 1",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "2"
+      ],
+      "description": "Pick the 2nd most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_2",
+      "label": "Pick recent class 2",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "3"
+      ],
+      "description": "Pick the 3rd most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_3",
+      "label": "Pick recent class 3",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "4"
+      ],
+      "description": "Pick the 4th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_4",
+      "label": "Pick recent class 4",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "5"
+      ],
+      "description": "Pick the 5th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_5",
+      "label": "Pick recent class 5",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "6"
+      ],
+      "description": "Pick the 6th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_6",
+      "label": "Pick recent class 6",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "7"
+      ],
+      "description": "Pick the 7th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_7",
+      "label": "Pick recent class 7",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "8"
+      ],
+      "description": "Pick the 8th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_8",
+      "label": "Pick recent class 8",
+      "modifiable": true
+    },
+    {
+      "context": "class_picker",
+      "default": [
+        "9"
+      ],
+      "description": "Pick the 9th most recently used class in the open picker.",
+      "group": null,
+      "id": "class_picker.recent_9",
+      "label": "Pick recent class 9",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowleft"
+      ],
+      "description": "Move focus to the photo before this one.",
+      "group": null,
+      "id": "library.move_left",
+      "label": "Previous photo",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowright"
+      ],
+      "description": "Move focus to the photo after this one.",
+      "group": null,
+      "id": "library.move_right",
+      "label": "Next photo",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowup"
+      ],
+      "description": "Move focus to the nearest photo in the row above.",
+      "group": null,
+      "id": "library.move_up",
+      "label": "Photo above",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowdown"
+      ],
+      "description": "Move focus to the nearest photo in the row below.",
+      "group": null,
+      "id": "library.move_down",
+      "label": "Photo below",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowleft"
+      ],
+      "description": "Move focus to the photo before and add it to the selection.",
+      "group": null,
+      "id": "library.extend_left",
+      "label": "Extend selection to the previous photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowright"
+      ],
+      "description": "Move focus to the photo after and add it to the selection.",
+      "group": null,
+      "id": "library.extend_right",
+      "label": "Extend selection to the next photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowup"
+      ],
+      "description": "Move focus to the row above and add the photos between to the selection.",
+      "group": null,
+      "id": "library.extend_up",
+      "label": "Extend selection up",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowdown"
+      ],
+      "description": "Move focus to the row below and add the photos between to the selection.",
+      "group": null,
+      "id": "library.extend_down",
+      "label": "Extend selection down",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "space"
+      ],
+      "description": "Toggle the focused photo in the selection.",
+      "group": null,
+      "id": "library.toggle_select",
+      "label": "Select or deselect the focused photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "ctrl+a",
+        "meta+a"
+      ],
+      "description": "Select every photo of the timeline.",
+      "group": null,
+      "id": "library.select_all",
+      "label": "Select all photos",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "escape"
+      ],
+      "description": "Clear the selection.",
+      "group": "cancel",
+      "id": "library.escape",
+      "label": "Clear the selection",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "f"
+      ],
+      "description": "Add the selected or focused photos to Favorites.",
+      "group": null,
+      "id": "library.favourite",
+      "label": "Add to Favorites",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "delete",
+        "backspace"
+      ],
+      "description": "Move the selected or focused photos to the Trash.",
+      "group": null,
+      "id": "library.trash",
+      "label": "Move to Trash",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "p"
+      ],
+      "description": "Mark the selected or focused photos as picks.",
+      "group": null,
+      "id": "library.pick",
+      "label": "Mark as pick",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "x"
+      ],
+      "description": "Mark the selected or focused photos as rejects.",
+      "group": null,
+      "id": "library.reject",
+      "label": "Mark as reject",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "u"
+      ],
+      "description": "Clear the pick or reject mark of the selected or focused photos.",
+      "group": null,
+      "id": "library.unflag",
+      "label": "Clear pick or reject",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "["
+      ],
+      "description": "Open the photo before this one in the viewer.",
+      "group": null,
+      "id": "library.viewer_previous",
+      "label": "Previous photo in the viewer",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "]"
+      ],
+      "description": "Open the photo after this one in the viewer.",
+      "group": null,
+      "id": "library.viewer_next",
+      "label": "Next photo in the viewer",
+      "modifiable": true
     }
   ],
   "contexts": [
@@ -519,16 +1375,17 @@
     },
     {
       "class_hotkeys_live": true,
-      "description": "Scan mode on any /review tab.",
+      "description": "Scan mode in the Review view, with the Workspace keys.",
       "id": "review",
       "includes": [
-        "global"
+        "global",
+        "workspace"
       ],
-      "label": "Review (every tab)"
+      "label": "Review"
     },
     {
       "class_hotkeys_live": true,
-      "description": "The core /review tabs.",
+      "description": "A plain Review queue.",
       "id": "review.queue",
       "includes": [
         "review"
@@ -537,7 +1394,7 @@
     },
     {
       "class_hotkeys_live": true,
-      "description": "The region tab, scan mode.",
+      "description": "The region queue, scan mode.",
       "id": "review.region",
       "includes": [
         "review"
@@ -555,16 +1412,52 @@
     },
     {
       "class_hotkeys_live": true,
-      "description": "A single cluster's crop grid.",
-      "id": "cluster",
+      "description": "Keys that work in every Workspace view.",
+      "id": "workspace",
       "includes": [
         "global"
       ],
-      "label": "Cluster"
+      "label": "Workspace"
     },
     {
       "class_hotkeys_live": true,
-      "description": "Semantic-search results on /clusters.",
+      "description": "Keys of the views that list items to open and select: Enter opens Review, Space selects, / assigns a class.",
+      "id": "workspace.items",
+      "includes": [
+        "workspace"
+      ],
+      "label": "Workspace items"
+    },
+    {
+      "class_hotkeys_live": true,
+      "description": "The Workspace Table view: row focus and selection.",
+      "id": "table",
+      "includes": [
+        "workspace.items"
+      ],
+      "label": "Workspace table"
+    },
+    {
+      "class_hotkeys_live": true,
+      "description": "The Workspace card grids: clusters, detections and a cluster's crops.",
+      "id": "cluster",
+      "includes": [
+        "workspace.items"
+      ],
+      "label": "Workspace grid"
+    },
+    {
+      "class_hotkeys_live": false,
+      "description": "The Workspace Map view; no class letters, so a key cannot label an area.",
+      "id": "map",
+      "includes": [
+        "workspace"
+      ],
+      "label": "Map"
+    },
+    {
+      "class_hotkeys_live": true,
+      "description": "Semantic-search results in the Workspace Clusters view.",
       "id": "clusters_search",
       "includes": [
         "global"
@@ -573,12 +1466,39 @@
     },
     {
       "class_hotkeys_live": false,
-      "description": "The region gallery on /clusters.",
+      "description": "The region gallery in the Workspace Clusters view.",
       "id": "region_gallery",
       "includes": [
         "global"
       ],
       "label": "Region gallery"
+    },
+    {
+      "class_hotkeys_live": true,
+      "description": "The image editor: draw, move and label the boxes of one image.",
+      "id": "editor",
+      "includes": [
+        "global"
+      ],
+      "label": "Image editor"
+    },
+    {
+      "class_hotkeys_live": false,
+      "description": "The open class picker: a digit picks one of the recently used classes.",
+      "id": "class_picker",
+      "includes": [
+        "global"
+      ],
+      "label": "Class picker"
+    },
+    {
+      "class_hotkeys_live": false,
+      "description": "The library's photo grids: move between photos, select them and act on the selection.",
+      "id": "library",
+      "includes": [
+        "global"
+      ],
+      "label": "Library"
     }
   ],
   "generated_by": "scripts/codegen/export_api_contracts.py",
@@ -634,5 +1554,51 @@
     ],
     "printable": "abcdefghijklmnopqrstuvwxyz0123456789`~/\\[];',.-=?"
   },
+  "groups": [
+    {
+      "id": "cancel",
+      "label": "Cancel or close"
+    },
+    {
+      "id": "skip",
+      "label": "Skip"
+    },
+    {
+      "id": "undo",
+      "label": "Undo"
+    },
+    {
+      "id": "confirm",
+      "label": "Confirm"
+    },
+    {
+      "id": "discard",
+      "label": "Discard"
+    },
+    {
+      "id": "keep",
+      "label": "Keep my label"
+    },
+    {
+      "id": "reject",
+      "label": "Reject"
+    },
+    {
+      "id": "ignore",
+      "label": "Ignore"
+    },
+    {
+      "id": "prev",
+      "label": "Previous item"
+    },
+    {
+      "id": "next",
+      "label": "Next item"
+    },
+    {
+      "id": "nudge",
+      "label": "Move the box"
+    }
+  ],
   "source": "src/config/keymap_actions.json"
 }

@@ -4,9 +4,8 @@ Northcutt/Jiang/Chuang, "Confident Learning" (JAIR 2021 / cleanlab):
 ``mistakenness = p(ŷ) - p(y_stored)`` for a crop where the probe's top-1
 prediction ``ŷ`` disagrees with the stored label ``y_stored``. This is the
 published formulation behind the existing (hand-rolled) "sort
-model_disagreements by entropy ascending" heuristic in the
-``review_queries`` module — that tab is untouched here; this scorer feeds
-the *new* additive ``/curation/scores/*`` surface instead.
+model_disagreements by entropy ascending" heuristic — that tab is untouched here; this scorer
+feeds the *new* additive ``/curation/scores/*`` surface instead.
 
 Two layers, because of a real persistence constraint:
 
@@ -38,14 +37,17 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 
 from src.services.curation.item_scores.base import ScoreResult
+from src.utils.class_names import normalize_class_name
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from src.db.session import OpenSession
 
 
 MISTAKENNESS_VERSION = 'v1'
+SIGNAL_CHUNK = 1_000
+"""Items whose probe rows are read per statement."""
 
 
 def compute_mistakenness_from_posterior(
@@ -96,9 +98,8 @@ def compute_mistakenness_from_margin(
 
 class MistakennessScorer:
     """``crop_scores`` registry entry. Ignores the shared embedding matrix —
-    reads ``probe_pred_class`` / ``probe_pred_confidence`` / ``probe_pred_margin``
-    / ``class_name`` per crop instead (the class-posterior blocker fix in
-    ``probe_predictions.py`` is what makes ``probe_pred_margin`` real)."""
+    reads the probe's class, confidence and margin and the item's class per crop instead (the
+    class-posterior blocker fix in ``probe_predictions.py`` is what makes ``margin`` real)."""
 
     name: ClassVar[str] = 'mistakenness'
     writes: ClassVar[tuple[str, ...]] = (
@@ -115,82 +116,55 @@ class MistakennessScorer:
         ids: list[str],
         embeddings: np.ndarray,  # noqa: ARG002 - protocol uniformity; not embedding-based
         *,
-        opensearch: AsyncOpenSearch | None = None,
+        open_session: OpenSession | None = None,
         progress: Any = None,  # noqa: ARG002 - protocol uniformity
     ) -> ScoreResult:
-        if opensearch is None:
-            raise ValueError('mistakenness scorer requires an opensearch client')
+        if open_session is None:
+            raise ValueError('mistakenness scorer requires a session')
+        now = now_iso()
         if not ids:
-            now = now_iso()
-            return ScoreResult(scorer=self.name, version=self.version, scored_at=now, fields={})
+            return ScoreResult(scorer=self.name, version=self.version, scored_at=now)
 
-        from src.clients.curation_opensearch.crops import mget_crops
+        from src.config.project_context import current_project_id
+        from src.db.repos.score_reads import probe_signals
 
-        docs = await mget_crops(
-            opensearch,
-            ids,
-            source_includes=[
-                'class_name',
-                'probe_pred_class',
-                'probe_pred_confidence',
-                'probe_pred_margin',
-                'probe_disagreement',
-            ],
-        )
-
+        project = current_project_id()
         scored_ids: list[str] = []
         agrees: list[bool] = []
         confs: list[float] = []
         margins: list[float] = []
-        out_of_scope = 0
-        for crop_id in ids:
-            doc = docs.get(crop_id)
-            if not doc:
-                continue
-            src = doc.get('_source') or {}
-            pred_class = src.get('probe_pred_class')
-            conf = src.get('probe_pred_confidence')
-            margin = src.get('probe_pred_margin')
-            if pred_class is None or conf is None or margin is None:
-                continue  # not yet probe-scored — skip, not zero (absence != agreement)
-            if 'probe_disagreement' in src and src['probe_disagreement'] is None:
-                # The probe cannot predict this item's class, so it has no
-                # evidence about the label either way.
-                out_of_scope += 1
-                continue
-            scored_ids.append(crop_id)
-            agrees.append(pred_class == src.get('class_name'))
-            confs.append(float(conf))
-            margins.append(float(margin))
+        for start in range(0, len(ids), SIGNAL_CHUNK):
+            chunk = ids[start : start + SIGNAL_CHUNK]
+            async with open_session() as session:
+                signals = await probe_signals(session, project, chunk)
+            for crop_id in chunk:
+                signal = signals.get(crop_id)
+                if signal is None:
+                    continue  # not yet probe-scored: skip, not zero (absence != agreement)
+                scored_ids.append(crop_id)
+                agrees.append(
+                    signal.class_name is not None
+                    and normalize_class_name(signal.probe_class)
+                    == normalize_class_name(signal.class_name)
+                )
+                confs.append(signal.confidence)
+                margins.append(signal.margin)
 
-        now = now_iso()
         if not scored_ids:
-            return ScoreResult(scorer=self.name, version=self.version, scored_at=now, fields={})
-
+            return ScoreResult(scorer=self.name, version=self.version, scored_at=now)
         scores = compute_mistakenness_from_margin(
             np.asarray(agrees, dtype=bool),
             np.asarray(confs, dtype=np.float32),
             np.asarray(margins, dtype=np.float32),
         )
-        fields: dict[str, dict[str, Any]] = {
-            crop_id: {
-                'mistakenness_score': float(scores[i]),
-                'mistakenness_method': 'confident_learning_margin_approx',
-                'mistakenness_version': self.version,
-                'mistakenness_scored_at': now,
-            }
-            for i, crop_id in enumerate(scored_ids)
-        }
+        by_crop = {crop_id: float(scores[i]) for i, crop_id in enumerate(scored_ids)}
         return ScoreResult(
             scorer=self.name,
             version=self.version,
             scored_at=now,
-            fields=fields,
-            n_scored=len(fields),
-            extra={
-                'n_skipped_unscored_by_probe': len(ids) - len(scored_ids) - out_of_scope,
-                'n_skipped_outside_probe_classes': out_of_scope,
-            },
+            scores=by_crop,
+            n_scored=len(by_crop),
+            extra={'n_skipped_unscored_by_probe': len(ids) - len(scored_ids)},
         )
 
 

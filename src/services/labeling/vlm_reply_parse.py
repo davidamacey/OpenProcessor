@@ -22,7 +22,6 @@ from src.services.labeling.vlm_models import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import RegionFields
     from src.services.labeling.vlm_attributes import AttributeSpec
 
 
@@ -79,7 +78,7 @@ def _coerce_bool(value: Any) -> bool | None:
     return None
 
 
-def _unwrap_nested_combined_entry(entry: dict[str, Any], fields: RegionFields) -> dict[str, Any]:
+def _unwrap_nested_combined_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """Unwrap a combined entry the VLM nested one level down under an invented key.
 
     Live evidence: a reasoning model sometimes wraps the whole per-image
@@ -88,7 +87,7 @@ def _unwrap_nested_combined_entry(entry: dict[str, Any], fields: RegionFields) -
 
         {"img": 2, "layout_analysis": {"region_visible": true, ...}}
 
-    Reading ``fields.visible`` straight off ``entry`` then finds nothing
+    Reading ``'region_visible'`` straight off ``entry`` then finds nothing
     and the caller's existing no-verdict handling fires even though the
     VLM did answer -- it just filed the answer under the wrong key. Only
     unwrap when the fix is unambiguous: ``entry`` lacks the top-level
@@ -97,12 +96,12 @@ def _unwrap_nested_combined_entry(entry: dict[str, Any], fields: RegionFields) -
     candidates leaves ``entry`` untouched so the existing no-verdict
     path applies rather than guessing.
     """
-    if fields.visible in entry:
+    if 'region_visible' in entry:
         return entry
     candidates = [
         value
         for key, value in entry.items()
-        if key != 'img' and isinstance(value, dict) and fields.visible in value
+        if key != 'img' and isinstance(value, dict) and 'region_visible' in value
     ]
     if len(candidates) != 1:
         return entry
@@ -116,7 +115,6 @@ def _combined_reply_from_entry(
     entry: dict[str, Any],
     *,
     img_id: str,
-    fields: RegionFields,
     class_names: list[str] | None,
     n_boxes: int,
     attribute_specs: Sequence[AttributeSpec] = (),
@@ -128,7 +126,7 @@ def _combined_reply_from_entry(
     pending rather than stamping ``no_region_visible`` or an accept off a
     reply that never answered). ``n_boxes`` candidate boxes were offered
     for this crop (numbered overlay); when ``n_boxes > 0`` the reply
-    must carry the list-shaped ``fields.boxes`` key or
+    must carry the list-shaped ``'region_boxes'`` key or
     :class:`~src.services.labeling.region_overlay.MultiRegionKeysMissingError`
     (a :class:`ValueError` subclass) is raised -- D-B, no flat-shape
     fallback. ``n_boxes == 0`` (no candidate offered) skips box-verdict
@@ -137,10 +135,10 @@ def _combined_reply_from_entry(
     Unwraps an unambiguous single-key nesting first (see
     :func:`_unwrap_nested_combined_entry`) before reading any field.
     """
-    entry = _unwrap_nested_combined_entry(entry, fields)
-    visible = _coerce_bool(entry.get(fields.visible))
+    entry = _unwrap_nested_combined_entry(entry)
+    visible = _coerce_bool(entry.get('region_visible'))
     if visible is None:
-        msg = f'{fields.visible} missing or not a boolean: {entry.get(fields.visible)!r}'
+        msg = f'region_visible missing or not a boolean: {entry.get("region_visible")!r}'
         raise ValueError(msg)
     class_id, class_raw = _coerce_class_answer(entry, class_names)
     class_conf_raw = entry.get('class_confidence')
@@ -154,7 +152,7 @@ def _combined_reply_from_entry(
         else ''
     )
     echoes = (picked_class,)
-    region_boxes = box_verdicts(entry, n_boxes, fields, echoes=echoes) if n_boxes > 0 else []
+    region_boxes = box_verdicts(entry, n_boxes, echoes=echoes) if n_boxes > 0 else []
     attributes, invalid = (
         parse_attributes(entry.get('attributes'), attribute_specs) if attribute_specs else ({}, 0)
     )
@@ -283,6 +281,43 @@ def _request_failed(chunk: list[ItemCrop]) -> list[VlmClassPrediction]:
         )
         for c in chunk
     ]
+
+
+def _extract_batch_array(raw: str) -> Any:
+    """The JSON array a batch reply carries, or ``None`` when it never resolves to one.
+
+    Tries the bare reply first, then every balanced ``[...]`` span embedded in reasoning
+    prose; a ``{"results"|"predictions"|"data": [...]}`` envelope is unwrapped.
+    """
+    candidates: list[str] = [raw]
+    depth = 0
+    start = -1
+    for i, ch in enumerate(raw):
+        if ch == '[':
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == ']' and depth > 0:
+            depth -= 1
+            if depth == 0 and start >= 0:
+                candidates.append(raw[start : i + 1])
+                start = -1
+
+    parsed: Any = None
+    for c in candidates:
+        try:
+            parsed = json.loads(c)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            for key in ('results', 'predictions', 'data'):
+                if key in parsed and isinstance(parsed[key], list):
+                    parsed = parsed[key]
+                    break
+        if isinstance(parsed, list):
+            break
+        parsed = None
+    return parsed
 
 
 def _align_batch_entries(parsed: list[Any], n: int) -> list[dict[str, Any] | None] | None:

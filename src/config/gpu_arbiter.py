@@ -7,7 +7,7 @@ stop/start to free GPUs for a run (a module-level container-name
 tuple), and the name of the trainer container to probe for
 reachability (a module-level constant). All three are host/deployment
 facts, not generic training-pipeline logic, so they live here rather
-than in ``src/services/training/gpu_arbiter.py``.
+than in the arbiter tick (``src/services/periodic/gpu_arbiter.py``).
 
 **Default is permissive/empty, deliberately.** A generic OSS install has
 no fixed GPU layout and no fixed set of sibling containers to coordinate
@@ -20,13 +20,10 @@ with, so:
 - ``containers=()`` means *nothing to stop/start* — GPU-arbiter container
   coordination becomes a no-op rather than an error when unconfigured
   (see ``tests/curation/test_gpu_arbiter_config.py``).
-- ``trainer_container=None`` means *skip the reachability probe* — a
-  generic install may not run a separate trainer container at all.
 
 Every field is settable from the environment via
 :meth:`GpuArbiterConfig.from_env` (``OP_GPU_ALLOWED_IDS``,
-``OP_GPU_ARBITER_CONTAINERS``, ``OP_GPU_ARBITER_TRAINER_CONTAINER``,
-``OP_BAKEOFF_JOBS_DIR``, ``OP_GPU_LABELS``, ``OP_TRAIN_DEFAULT_GPUS``),
+``OP_GPU_ARBITER_CONTAINERS``, ``OP_GPU_LABELS``, ``OP_TRAIN_DEFAULT_GPUS``),
 which is what :func:`get_gpu_arbiter_config` builds the process-wide
 default from — so a deployment pins its GPU policy in its env file, not
 in code.
@@ -38,14 +35,16 @@ separates containers). A bare ``name`` is unscoped and keeps the
 original semantics — stopped only when a claim spans more than one
 GPU. A scoped container is stopped whenever the training claim
 intersects its GPU set, regardless of claim size (see
-:func:`src.services.training.gpu_arbiter.containers_to_stop`).
+:func:`src.domain.gpu_claims.containers_to_stop`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cache
 
 from src.config.env import env_str
+from src.config.footprint import HOME_FOOTPRINTS, footprint
 
 
 def _parse_gpu_scope(name: str, raw_ids: str) -> frozenset[int]:
@@ -96,27 +95,6 @@ def _parse_container_gpus(raw: str) -> tuple[tuple[str, frozenset[int] | None], 
     return tuple(entries)
 
 
-def _default_bakeoff_jobs_dir() -> str:
-    """The ``default`` project's own ``bakeoff_jobs_dir`` (a
-    PROJECT_SCOPED_FIELDS entry, ``resources_for_new``) -- the one
-    default the router and arbiter share. P1R §6.1/D-A: ``default``
-    nests under ``state_dir/projects/default/bakeoff_jobs`` like every
-    other project.
-
-    Computed directly from ``resources_for_new('default', ...)``, never
-    ``get_curation_config()``: this is a dataclass ``default_factory``,
-    evaluated whenever ``GpuArbiterConfig()``/``.from_env()`` is
-    constructed -- including at API startup, before any project is
-    bound. Reading the *bound* project's config here would raise
-    ``ProjectNotBound`` and take the startup reconcile loop down with
-    it (this arbiter is process-global per projects_plan.md §5.3, not
-    itself project-scoped)."""
-    from src.config.curation_accessors import base_curation_config
-    from src.config.projects import DEFAULT_SLUG, resources_for_new
-
-    return str(resources_for_new(DEFAULT_SLUG, base_curation_config()).bakeoff_jobs_dir)
-
-
 def _parse_gpu_labels(raw: str) -> dict[int, str]:
     """Parse ``OP_GPU_LABELS`` (``id=label,id=label,...``) into ``{id: label}``."""
     labels: dict[int, str] = {}
@@ -145,9 +123,26 @@ def _parse_gpu_labels(raw: str) -> dict[int, str]:
     return labels
 
 
+def reject_arbiter_on_home_footprint() -> None:
+    """Refuse to start with the Docker-socket arbiter named on a home footprint.
+
+    ``tiny`` and ``small`` serve GPU claims with the home GPU sequencer, which needs no Docker socket; the arbiter
+    overlay would give a container root-equivalent control of the host for nothing there. The choice is made once,
+    from ``OP_FOOTPRINT`` (docs/design/deployment_profiles_plan.md section 6.4). Called at every process entry
+    point next to the retired-env guard, so the overlay's worker, the API and the beat all stop on it.
+    """
+    if footprint() in HOME_FOOTPRINTS and env_str('OP_GPU_ARBITER_CONTAINERS').strip():
+        msg = (
+            f'OP_GPU_ARBITER_CONTAINERS is set on the {footprint()} footprint: the home GPU sequencer '
+            'serves GPU claims there and the Docker-socket arbiter overlay is refused. Unset '
+            'OP_GPU_ARBITER_CONTAINERS and do not start docker-compose.gpu-arbiter.yml.'
+        )
+        raise RuntimeError(msg)
+
+
 @dataclass(frozen=True)
 class GpuArbiterConfig:
-    """Deployment facts for :mod:`src.services.training.gpu_arbiter`.
+    """Deployment facts for the GPU arbiter tick (:mod:`src.services.periodic.gpu_arbiter`).
 
     ``containers`` are stopped (in order) when a training/bake-off run
     claims all configured GPUs, and started (in the same order) when the
@@ -165,8 +160,6 @@ class GpuArbiterConfig:
     allowed_gpu_ids: frozenset[int] = field(default_factory=frozenset)
     containers: tuple[str, ...] = ()
     container_gpus: tuple[tuple[str, frozenset[int] | None], ...] = ()
-    trainer_container: str | None = None
-    bakeoff_jobs_dir: str = field(default_factory=_default_bakeoff_jobs_dir)
     gpu_labels: dict[int, str] = field(default_factory=dict)
     default_train_gpus: str | None = None
     bakeoff_host_gpus: str | None = None
@@ -186,14 +179,6 @@ class GpuArbiterConfig:
           entries keep the original behavior (stopped only when a claim
           spans more than one GPU). Restarted (in the same order) when the
           run releases the GPUs. Unset/empty = nothing to coordinate.
-        - ``OP_GPU_ARBITER_TRAINER_CONTAINER`` — trainer container name to
-          probe for reachability. Unset/empty = skip the probe.
-        - ``OP_BAKEOFF_JOBS_DIR`` — the bake-off job-queue directory the
-          reconcile loop watches and the bake-off router writes job files
-          into (the router reads this field, so the two cannot drift
-          apart). Unset = ``<CurationConfig.state_dir>/bakeoff_jobs``,
-          never ``None``: a queued bake-off must keep GPU-resident
-          containers stopped on the default config too.
         - ``OP_GPU_LABELS`` — comma-separated ``id=label`` pairs (e.g.
           ``0=RTX A6000,2=RTX A6000``) used to build human-readable
           ``/train/gpus`` option labels. Unset/empty = no labels (options
@@ -236,8 +221,6 @@ class GpuArbiterConfig:
             ids.add(gpu_id)
         container_gpus = _parse_container_gpus(env_str('OP_GPU_ARBITER_CONTAINERS', ''))
         containers = tuple(name for name, _ in container_gpus)
-        trainer = env_str('OP_GPU_ARBITER_TRAINER_CONTAINER') or None
-        jobs_dir = env_str('OP_BAKEOFF_JOBS_DIR') or _default_bakeoff_jobs_dir()
         gpu_labels = _parse_gpu_labels(env_str('OP_GPU_LABELS', ''))
         default_train_gpus = env_str('OP_TRAIN_DEFAULT_GPUS') or None
         bakeoff_host_gpus = env_str('OP_BAKEOFF_HOST_GPUS') or None
@@ -245,8 +228,6 @@ class GpuArbiterConfig:
             allowed_gpu_ids=frozenset(ids),
             containers=containers,
             container_gpus=container_gpus,
-            trainer_container=trainer,
-            bakeoff_jobs_dir=jobs_dir,
             gpu_labels=gpu_labels,
             default_train_gpus=default_train_gpus,
             bakeoff_host_gpus=bakeoff_host_gpus,
@@ -259,19 +240,15 @@ class GpuArbiterConfig:
         return gpu_id in self.allowed_gpu_ids
 
 
-_default_gpu_arbiter_config: GpuArbiterConfig | None = None
-
-
+@cache
 def get_gpu_arbiter_config() -> GpuArbiterConfig:
     """Module-level default ``GpuArbiterConfig`` instance.
 
     Built via :meth:`GpuArbiterConfig.from_env` on first use, so the
-    ``OP_GPU_*`` / ``OP_BAKEOFF_JOBS_DIR`` env vars take effect for every
+    ``OP_GPU_*`` env vars take effect for every
     consumer (the lifespan reconcile loop, training-job GPU validation,
     the bake-off router). Like the other ``OP_*`` config it is resolved
-    once per process — set the env before startup.
+    once per process (:func:`functools.cache`) — set the env before startup;
+    a test calls ``get_gpu_arbiter_config.cache_clear()``.
     """
-    global _default_gpu_arbiter_config  # noqa: PLW0603 - lazily-built module singleton
-    if _default_gpu_arbiter_config is None:
-        _default_gpu_arbiter_config = GpuArbiterConfig.from_env()
-    return _default_gpu_arbiter_config
+    return GpuArbiterConfig.from_env()

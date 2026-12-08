@@ -10,7 +10,7 @@
 import { humanizeId } from '$lib/humanizeId';
 
 /** Toast text for a `?crop_id=` deep link `/locate` says isn't in the
- *  queue. `/locate` documents two reasons (`not_found`, `filtered_out`);
+ *  queue. `/locate` documents three reasons (`not_found`, `filtered_out`, `region_profile_off`);
  *  anything else is shown as served. */
 export function locateMissMessage(reason: string | null | undefined): string {
   if (reason === 'not_found') {
@@ -18,6 +18,9 @@ export function locateMissMessage(reason: string | null | undefined): string {
   }
   if (reason === 'filtered_out') {
     return "That crop is not in this review queue — it doesn't match this tab's filters, or it was already reviewed.";
+  }
+  if (reason === 'region_profile_off') {
+    return 'That crop is not in this review queue — this project has no region profile switched on.';
   }
   if (reason) return `That crop is not in this review queue: ${reason}`;
   return 'That crop is not in this review queue (it may already be reviewed).';
@@ -55,13 +58,7 @@ export interface EmptyQueueInput {
   emptyState?: {
     has_probe_predictions: boolean;
     has_item_scores: boolean;
-    has_imported_labels?: boolean;
   } | null;
-  /** True on the `imported` tab, the only queue the served
-   *  `has_imported_labels` flag speaks to. */
-  importedTab?: boolean;
-  /** `datasetsAvailability.available === true`: the import page exists. */
-  datasetsAvailable?: boolean;
 }
 
 export interface EmptyQueueMessage {
@@ -72,7 +69,7 @@ export interface EmptyQueueMessage {
    *  a link target the page renders as an anchor. */
   /** A project section path; the page builds the full link with
    *  `projectHref()`. */
-  link?: { href: '/train' | '/settings' | '/datasets/import'; text: string };
+  link?: { href: '/train' | '/settings'; text: string };
 }
 
 /**
@@ -108,27 +105,15 @@ export function emptyQueueMessage(input: EmptyQueueInput): EmptyQueueMessage {
   } else if (input.emptyState?.has_item_scores === false && /score/.test(reasonText)) {
     link = { href: '/settings', text: 'Compute scores on /settings' };
   }
-  if (
-    input.importedTab &&
-    input.datasetsAvailable &&
-    input.emptyState?.has_imported_labels === false
-  ) {
-    link = { href: '/datasets/import', text: 'Import a labeled dataset' };
-  }
   return { title: `The ${input.label} queue is empty.`, lines, link };
 }
 
 /**
- * F8 D6: the item's position in the whole served queue, 1-based. A deep
- * link loads only the located page (`firstPage`), so the cursor's index
- * within the loaded buffer (e.g. 8) is not the queue position (the served
- * rank 67 → 68th). The served `/locate` places a crop at
- * `rank = (page - 1) * page_size + index`, so this is `rank + 1` for it.
+ * The item's position in the whole served queue, 1-based. A deep link loads
+ * only the page that starts at the located item (`firstIndex`, its served
+ * index), so the cursor's index within the loaded buffer is not the queue
+ * position.
  */
-export function queuePosition(
-  firstPage: number,
-  pageSize: number,
-  cursor: number,
-): number {
-  return (Math.max(1, firstPage) - 1) * pageSize + cursor + 1;
+export function queuePosition(firstIndex: number, cursor: number): number {
+  return firstIndex + cursor + 1;
 }

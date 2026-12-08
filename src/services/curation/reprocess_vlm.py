@@ -1,106 +1,83 @@
-"""The ``vlm`` scope: clear a VLM class answer so the VLM worker and
-auto-label select the item again.
+"""The ``vlm`` scope: clear a VLM class answer so the VLM worker and auto-label select the item again.
 
-An unlocked item whose ``class_source`` came from a VLM reply is put back to
-the class state recorded by the VLM writer's own pre-write snapshot
-(:func:`~src.domain.history.restore_class_state`), and its
-attempt markers are reset. An item with no VLM snapshot is left alone
-(nothing is invented), and a locked class (human, validated import,
-holdout) is never touched.
+On the record the VLM's answer is a ``class_opinions`` row (source ``vlm``); the item's class is the
+fold of its opinions and a person's claims. Deleting the opinion of an item whose class a VLM reply
+decided gives it the class it had without it (the detector's, an import's suggestion, ...) and the
+VLM stage sees it unanswered. A class a person decided (a claim) or the hold-out locks is never
+touched: the predicate is :data:`~src.db.queries.rerun_locks.CLASS_LOCKED`, and the opinion of an
+item whose class is not a VLM's is left alone.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.clients.occ import occ_skip_on_conflict_bulk
-from src.config import get_curation_config
-from src.config.vlm_class_attempt import VLM_CLASS_ATTEMPTED_AT_FIELD, VLM_CLASS_EMPTY_REASON_FIELD
-from src.domain.history import record_class_snapshot, restore_class_state
+from src.config.project_context import current_project_id
+from src.db.queries.item_filter import FilterSql
+from src.db.repos.items import lock_items
+from src.db.repos.rerun_reads import vlm_counts, vlm_eligible_page
+from src.db.repos.rerun_writes import delete_vlm_opinions
+from src.db.session import async_session_factory, project_tx
 from src.services.curation.class_sources import VLM_CLASS_SOURCES
-from src.services.curation.reprocess_locks import class_locked, class_locked_clause
+from src.services.curation.reprocess_models import ReprocessScopeResult
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Sequence
 
-REPROCESS_VLM_WRITER = 'reprocess:vlm'
-
-# Fields only a VLM reply writes; they describe the answer being cleared.
-_VLM_ANSWER_FIELDS = (
-    VLM_CLASS_ATTEMPTED_AT_FIELD,
-    VLM_CLASS_EMPTY_REASON_FIELD,
-    'vlm_raw_class',
-    'vlm_proposed_class',
-    'needs_new_class',
-)
+PAGE = 500
+_SOURCES = sorted(VLM_CLASS_SOURCES)
 
 
-def vlm_class_clause() -> dict[str, Any]:
-    return {'terms': {'class_source': sorted(VLM_CLASS_SOURCES)}}
+def keys_where(item_keys: Sequence[int]) -> FilterSql:
+    """The explicit items as a selection over ``item_state s``."""
+    return FilterSql('s.item_key = ANY(CAST(:vlm_keys AS bigint[]))', {'vlm_keys': list(item_keys)})
 
 
-def vlm_snapshot(history: list[dict[str, Any]] | None) -> dict[str, Any] | None:
-    """The newest restorable entry a VLM writer recorded: the class state
-    that writer replaced."""
-    for entry in reversed(history or []):
-        writer = entry.get('writer')
-        if isinstance(writer, str) and writer.startswith('vlm') and entry.get('restorable'):
-            typed: dict[str, Any] | None = entry
-            return typed
-    return None
-
-
-def vlm_restore_update(current: dict[str, Any], *, now: str) -> dict[str, Any] | None:
-    """The merge body clearing ``current``'s VLM answer, or ``None`` when
-    there is nothing to clear (locked, not a VLM class, no snapshot)."""
-    if class_locked(current) or current.get('class_source') not in VLM_CLASS_SOURCES:
-        return None
-    snapshot = vlm_snapshot(current.get('class_id_history'))
-    if snapshot is None:
-        return None
-    update = restore_class_state(snapshot)
-    update.update(dict.fromkeys(_VLM_ANSWER_FIELDS))
-    update['class_id_history'] = record_class_snapshot(
-        current, writer=REPROCESS_VLM_WRITER, restorable=False, now=now
+async def plan_vlm(where: FilterSql, *, not_found: int = 0) -> ReprocessScopeResult:
+    """The dry run: selected, class-locked and eligible items, in one statement."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        total, locked, eligible = await vlm_counts(session, project, where, _SOURCES)
+    return ReprocessScopeResult(
+        scope='vlm',
+        selected=total,
+        locked_skipped=locked,
+        not_found=not_found,
+        detail={'eligible': eligible},
     )
-    update['updated_at'] = now
-    return update
 
 
-async def apply_vlm(opensearch: AsyncOpenSearch, ids: list[str]) -> int:
-    """Clear the VLM answer on every id that is still eligible against its
-    fresh document; returns how many were rewritten."""
-    if not ids:
-        return 0
-    now = datetime.now(UTC).isoformat()
+async def apply_vlm(where: FilterSql) -> int:
+    """Clear the VLM answer of every eligible item ``where`` selects, a keyset page of
+    :data:`PAGE` items in a transaction each (the items locked first, the eligibility read again
+    under the lock); returns how many were rewritten."""
+    project = current_project_id()
+    done = 0
+    after = 0
+    while True:
+        async with async_session_factory()() as session, project_tx(session, project):
+            keys = await vlm_eligible_page(
+                session, project, where, _SOURCES, after=after, limit=PAGE
+            )
+            if not keys:
+                return done
+            held = await lock_items(session, keys)
+            again = keys_where(held)
+            now = await vlm_eligible_page(
+                session, project, again, _SOURCES, after=0, limit=len(held)
+            )
+            if now:
+                await delete_vlm_opinions(session, now)
+                await apply(
+                    session, project, item_keys=now, context=await fold_context(session, project)
+                )
+            done += len(now)
+        after = keys[-1]
+        if len(keys) < PAGE:
+            return done
 
-    def _merge(_doc_id: str, current: dict[str, Any]) -> dict[str, Any]:
-        return vlm_restore_update(current, now=now) or {}
 
-    cfg = get_curation_config()
-    updated = 0
-    for start in range(0, len(ids), 500):
-        result = await occ_skip_on_conflict_bulk(
-            opensearch,
-            doc_ids=ids[start : start + 500],
-            merger=_merge,
-            index=cfg.items_index,
-            refresh=False,
-            writer_id='reprocess_vlm',
-        )
-        updated += int(result.get('updated', 0))
-    if updated:
-        await opensearch.indices.refresh(index=cfg.items_index)
-    return updated
-
-
-__all__ = [
-    'REPROCESS_VLM_WRITER',
-    'apply_vlm',
-    'class_locked_clause',
-    'vlm_class_clause',
-    'vlm_restore_update',
-    'vlm_snapshot',
-]
+__all__ = ['apply_vlm', 'keys_where', 'plan_vlm']

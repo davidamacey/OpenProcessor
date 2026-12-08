@@ -1,7 +1,7 @@
 /** Display helpers for the combine surfaces. Formatting only. */
 import { humanizeId } from '$lib/humanizeId';
 
-/** The backend serves no labels for job status / phase, dedup / holdout
+/** The backend serves no labels for job status / phase, holdout
  *  values or issue codes (plan question P4-3): print the id humanized. */
 export function combineLabel(id: string | null | undefined): string {
   return id ? humanizeId(id) : '—';

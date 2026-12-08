@@ -4,13 +4,17 @@ import IngestRunPanel from './IngestRunPanel.svelte';
 import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
 import { resolveIngestConfig } from '$lib/ingest/ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
+import { directUpload } from '$lib/ingest/directUpload';
 import type { IngestFile } from '$lib/ingest/fileSource';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_ingest', async () => {
   const actual =
     await vi.importActual<typeof import('$lib/api_ingest')>('$lib/api_ingest');
   return { ...actual, ingestPathLookup: vi.fn(), ingestUpload: vi.fn() };
 });
+
+vi.mock('$lib/ingest/directUpload', () => ({ directUpload: vi.fn() }));
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -45,6 +49,13 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
       },
       results: [
         {
@@ -58,9 +69,12 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -82,6 +96,22 @@ describe('IngestRunPanel', () => {
     });
   });
 
+  it('says the next step beside a Start that cannot be pressed yet, at the standard size', () => {
+    instance = mount(IngestRunPanel, {
+      target,
+      props: { files: [], config: resolveIngestConfig(servedIngestConfig()) },
+    });
+    flushSync();
+    expect(
+      target.querySelector('[data-testid="ingest-start-hint"]')!.textContent,
+    ).toContain('choose the photos');
+    const start = [...target.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Start',
+    )!;
+    expect(start.classList.contains('btn-primary')).toBe(true);
+    expect(start.classList.contains('btn-sm')).toBe(false);
+  });
+
   it('renders CSV content including the header and a failed row', async () => {
     vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
     vi.mocked(ingestUpload).mockResolvedValue({
@@ -95,6 +125,13 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
       },
       results: [
         {
@@ -108,9 +145,12 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -176,7 +216,7 @@ describe('IngestRunPanel', () => {
     expect(target.textContent).toContain('upload/a.jpg');
   });
 
-  it('d72cc63: shows the served secondary-detector failures on ingested files', async () => {
+  it('shows the served failures of later detectors on ingested files', async () => {
     vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
     vi.mocked(ingestUpload).mockResolvedValue({
       status: 'success',
@@ -189,7 +229,13 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
-        secondary_detector_failures: 1,
+        detector_failures: 1,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
       },
       results: [
         {
@@ -206,7 +252,11 @@ describe('IngestRunPanel', () => {
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',
-          secondary_detector_error: 'DEADLINE_EXCEEDED after 30s',
+          refreshed: false,
+          human_geometry_kept: 0,
+          detector_errors: [
+            { detector: 1, model: 'coarse_model', error: 'DEADLINE_EXCEEDED after 30s' },
+          ],
         },
       ],
     });
@@ -225,11 +275,12 @@ describe('IngestRunPanel', () => {
       flushSync();
       expect(
         target.querySelector('[data-testid="ingest-secondary-failures"]')?.textContent,
-      ).toContain('secondary detector failed 1');
+      ).toContain('detector failed 1');
     });
     expect(target.textContent).toContain(
-      'secondary detector: DEADLINE_EXCEEDED after 30s',
+      'detector coarse_model failed: DEADLINE_EXCEEDED after 30s',
     );
+    expect(target.textContent).not.toContain('secondary detector');
   });
 
   it('shows the served embedding totals and the not-embedded files', async () => {
@@ -245,6 +296,13 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 2,
         n_embed_failed: 1,
         n_filtered: 4,
+        detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
       },
       results: [
         {
@@ -258,9 +316,12 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 2,
           n_embed_failed: 1,
           n_filtered: 4,
+          detector_errors: [],
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -292,5 +353,86 @@ describe('IngestRunPanel', () => {
       target.querySelector('[data-testid="ingest-not-embedded-chip"]'),
     ).not.toBeNull();
     expect(target.textContent).toContain('embedded 3 / not embedded 2');
+  });
+
+  describe('the upload function follows the served upload.direct', () => {
+    const answer: CurationBatchIngestResponse = {
+      status: 'partial',
+      summary: {
+        successful: 0,
+        duplicates: 0,
+        failed: 1,
+        crops_indexed: 0,
+        n_embedded: 0,
+        n_not_embedded: 0,
+        n_embed_failed: 0,
+        n_filtered: 0,
+        detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
+      },
+      results: [
+        {
+          status: 'failed',
+          image_id: '',
+          image_path: 'upload/a.jpg',
+          imohash: '',
+          n_crops: 0,
+          n_regions: 0,
+          n_embedded: 0,
+          n_not_embedded: 0,
+          n_embed_failed: 0,
+          n_filtered: 0,
+          detector_errors: [],
+          error: 'decode failed',
+          error_kind: 'decode_failed',
+          source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
+        },
+      ],
+    };
+
+    async function runPanel(direct: boolean): Promise<void> {
+      vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+      vi.mocked(ingestUpload).mockResolvedValue(answer);
+      vi.mocked(directUpload).mockResolvedValue(answer);
+      const base = servedIngestConfig();
+      instance = mount(IngestRunPanel, {
+        target,
+        props: {
+          files: [mkFile('a.jpg')],
+          config: resolveIngestConfig({
+            ...base,
+            upload: { ...base.upload, direct },
+          }),
+        },
+      });
+      flushSync();
+      [...target.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Start')
+        ?.click();
+      await vi.waitFor(() => {
+        flushSync();
+        expect(target.textContent).toContain('decode failed');
+      });
+    }
+
+    it('calls ingestUpload when direct is false', async () => {
+      await runPanel(false);
+      expect(ingestUpload).toHaveBeenCalledTimes(1);
+      expect(directUpload).not.toHaveBeenCalled();
+    });
+
+    it('calls the direct upload when direct is true and shows the same results', async () => {
+      await runPanel(true);
+      expect(directUpload).toHaveBeenCalledTimes(1);
+      expect(ingestUpload).not.toHaveBeenCalled();
+      expect(target.textContent).toContain('decode failed');
+    });
   });
 });

@@ -17,7 +17,7 @@ curation async pipeline:
    rather than hitting a live dev OpenSearch.
 2. ``test_worker_structlog_emits_request_id`` /
    ``test_worker_unbind_clears_request_id`` — pure-Python checks that
-   ``bind_request_id`` / ``unbind_contextvars`` propagate through
+   ``bind_contextvars`` / ``unbind_contextvars`` propagate through
    structlog's contextvars merge into a captured event dict. Mirrors
    the binding pattern the detection worker's consumers use.
 """
@@ -25,7 +25,6 @@ curation async pipeline:
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 import structlog
@@ -63,46 +62,6 @@ def test_request_id_is_generated_when_absent(client: TestClient) -> None:
     assert generated != '-'
 
 
-def test_bind_request_id_updates_context() -> None:
-    from src.core.logging import bind_request_id, get_request_id
-
-    assert get_request_id() == '-'
-    bind_request_id('ctx-abc')
-    try:
-        assert get_request_id() == 'ctx-abc'
-    finally:
-        _clear_request_id()
-    assert get_request_id() == '-'
-
-
-@pytest.mark.asyncio
-async def test_items_request_id_field_migration_is_idempotent() -> None:
-    """``ensure_items_request_id_field`` PUTs an additive keyword-field
-    mapping and reports it in ``fields_added`` — proves the migration
-    helper is wired to the configured items index and its response
-    shape, without requiring a live OpenSearch (the real acknowledged
-    round-trip is a plain additive ``PUT _mapping`` call, exercised
-    against opensearchpy's client contract by
-    ``tests/curation/test_ensure_indexes.py``'s other migration-helper
-    tests).
-    """
-    from src.clients.curation_opensearch.ensure_overlay_fields import ensure_items_request_id_field
-    from src.config import get_curation_config
-
-    fake_client = AsyncMock()
-    fake_client.indices.put_mapping = AsyncMock(return_value={'acknowledged': True})
-
-    result = await ensure_items_request_id_field(fake_client)
-
-    assert result['acknowledged'] is True
-    assert result['fields_added'] == ['request_id']
-    assert result['index'] == get_curation_config().items_index
-    fake_client.indices.put_mapping.assert_awaited_once()
-    call = fake_client.indices.put_mapping.await_args
-    assert call is not None
-    assert call.kwargs['body'] == {'properties': {'request_id': {'type': 'keyword'}}}
-
-
 def test_worker_structlog_emits_request_id() -> None:
     """Binding via :func:`structlog.contextvars.bind_contextvars` (the
     same call the detection worker's consumers make per task) propagates
@@ -112,8 +71,6 @@ def test_worker_structlog_emits_request_id() -> None:
     is wired up in :mod:`src.core.logging` and that worker emissions
     will carry ``request_id`` once the consumer binds it.
     """
-    from src.core.logging import bind_request_id
-
     # configure_logging() is invoked at FastAPI startup but not in pytest
     # context — apply a minimal capture chain that includes the
     # contextvars merge processor.
@@ -126,7 +83,7 @@ def test_worker_structlog_emits_request_id() -> None:
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
-            _capture,
+            _capture,  # type: ignore[list-item]
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.BoundLogger,
@@ -137,9 +94,9 @@ def test_worker_structlog_emits_request_id() -> None:
     log = structlog.get_logger('worker_test')
 
     try:
-        bind_request_id('testid_abc123')
+        structlog.contextvars.bind_contextvars(request_id='testid_abc123')
         log.info('stage_a_detect_took_ms', crop_id='crop-1', ms=42.0)
-        bind_request_id('testid_def456')
+        structlog.contextvars.bind_contextvars(request_id='testid_def456')
         log.info('stage_b_verify_took_ms', crop_id='crop-2', ms=99.0)
     finally:
         _clear_request_id()
@@ -167,7 +124,7 @@ def test_worker_unbind_clears_request_id() -> None:
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
-            _capture,
+            _capture,  # type: ignore[list-item]
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.BoundLogger,

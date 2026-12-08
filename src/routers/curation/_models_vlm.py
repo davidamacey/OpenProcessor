@@ -30,10 +30,9 @@ _STATUS = {
 
 
 async def _refresh() -> None:
-    from src.services.projects.guard import make_curation_opensearch
 
     try:
-        await refresh_vlm_state(await make_curation_opensearch())
+        await refresh_vlm_state()
     except Exception as exc:
         logger.warning('models_status_vlm_refresh_failed', error=str(exc))
 
@@ -44,7 +43,7 @@ async def _live_health(endpoint: VlmEndpoint) -> tuple[str, str | None]:
 
     try:
         await assert_may_connect(endpoint)
-        health = await labeler_for(endpoint, active_prompt_pack()).health()
+        health = await labeler_for(endpoint, active_prompt_pack(), usage_source=None).health()
     except Exception as exc:
         return 'unavailable', str(exc)
     return ('ready' if health.reachable else 'unavailable'), health.last_error
@@ -64,7 +63,7 @@ def _row(
     return {
         'name': endpoint.name,
         'model': endpoint.model_id,
-        'friendly_name': f'VLM ({endpoint.name})',
+        'friendly_name': f'{endpoint.display_name} (VLM)',
         'role': 'Open-vocabulary labeling and region verification',
         'kind': 'vlm',
         'model_type': 'Vision-Language Model',

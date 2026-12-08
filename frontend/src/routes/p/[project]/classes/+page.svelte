@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import { apiErrorText, ApiError } from '$lib/api_errors';
   import {
     classStillReferencedDetail,
@@ -7,7 +10,6 @@
     restoreClass,
     classMergedDetail,
     classMergedRestoreText,
-    syncClassesToOpensearch,
   } from '$lib/api_classes';
   import { getTestHoldoutStats } from '$lib/api_export';
   import AddClassModal from '$components/AddClassModal.svelte';
@@ -93,6 +95,7 @@
   });
 
   const activeRows = $derived(filtered.filter((c) => !c.deprecated));
+  const activeClassCount = $derived(allClasses.filter((c) => !c.deprecated).length);
   const deprecatedRows = $derived(filtered.filter((c) => c.deprecated));
 
   // ---- mutations ---------------------------------------------------------
@@ -221,19 +224,6 @@
     addOpen = true;
   }
 
-  async function syncToOpensearch(): Promise<void> {
-    busy = true;
-    try {
-      const res = await syncClassesToOpensearch();
-      const upserted = res.upserted ?? 0;
-      toastStore.success(`Synced ${upserted} classes to OpenSearch.`);
-    } catch (e) {
-      toastStore.error(`Sync failed: ${apiErrorText(e)}`);
-    } finally {
-      busy = false;
-    }
-  }
-
   onMount(() => void proposals.loadProposals());
 
   // L5 (visual audit 2026-09-24): `validated_count` includes the frozen
@@ -254,36 +244,37 @@
   });
 </script>
 
-<div class="mx-auto max-w-7xl p-6">
-  <!-- Header -->
-  <header class="mb-4 flex flex-wrap items-center gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">Class management</h1>
-    <span class="grow"></span>
-    <input
-      type="search"
-      bind:value={query}
-      placeholder="Filter by name, group, id…"
-      class="input w-64 placeholder:text-zinc-500"
-    />
-    <button class="btn" type="button" onclick={merge.openMerge} disabled={busy}
-      >Merge classes</button
-    >
-    <button
-      class="btn"
-      type="button"
-      onclick={() => void syncToOpensearch()}
-      disabled={busy}
-    >
-      Sync to OpenSearch
-    </button>
-    <button class="btn btn-primary" type="button" onclick={openAdd} disabled={busy}>
-      + Add Class
-    </button>
-  </header>
+<PageShell>
+  <PageHeader
+    title="Classes"
+    description="The classes your labels and models use: rename, merge, group them and give each a hotkey."
+  >
+    {#snippet actions()}
+      <input
+        type="search"
+        aria-label="Filter classes"
+        bind:value={query}
+        placeholder="Filter classes"
+        class="input w-64 placeholder:text-fg-3"
+      />
+      <Button
+        onclick={merge.openMerge}
+        disabled={busy || activeClassCount < 2}
+        disabledReason={busy
+          ? undefined
+          : 'Merging needs at least two classes. Add another class first.'}
+      >
+        Merge classes
+      </Button>
+      <Button variant="primary" icon="plus" onclick={openAdd} disabled={busy}>
+        Add class
+      </Button>
+    {/snippet}
+  </PageHeader>
 
   {#if reservedConflicts.length > 0}
     <div
-      class="mb-4 rounded-md border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-xs text-orange-200"
+      class="mb-4 rounded-md border border-warn/40 bg-warn/10 px-4 py-3 text-meta text-warn-text"
     >
       <strong>Reserved-hotkey conflict:</strong>
       {#each reservedConflicts as c, i (c.id)}{i > 0 ? ', ' : ''}<strong>{c.name}</strong>
@@ -310,6 +301,8 @@
     {changeGroup}
     {setHotkey}
     {deprecateClassAction}
+    mergeInto={merge.openMergeWithSource}
+    onadd={openAdd}
   />
 
   <DeprecatedClassesTable {deprecatedRows} {busy} {restoreClassAction} />
@@ -317,7 +310,7 @@
   <SeedFromDetectorPanel />
 
   <NewClassProposalsPanel p={proposals} {allClasses} />
-</div>
+</PageShell>
 
 <AddClassModal open={addOpen} onclose={() => (addOpen = false)} />
 

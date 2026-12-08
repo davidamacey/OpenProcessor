@@ -9,7 +9,7 @@ import { candidateLabel, candidateShapes } from './overlayShapes';
 import { refText } from './refText';
 
 describe('candidateShapes', () => {
-  it('emits the served source-frame boxes and polygons, labelled leg #index', () => {
+  it('emits the served source-frame boxes and polygons, labeled leg #index', () => {
     const shapes = candidateShapes(legsFixture());
     expect(shapes.map((s) => s.key)).toEqual([
       'detector:0:box',

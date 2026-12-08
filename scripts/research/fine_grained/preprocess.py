@@ -3,7 +3,7 @@
 Variants (plan section 3): ``centre`` is the production rule (shorter edge to the target, centre
 square), ``letterbox`` pads the longer edge to a square with mid-grey, ``margin10`` is ``centre``
 on the box grown by 10 % per side (the box change is :func:`grow_box`), ``whole`` is ``centre`` on
-the full frame. The resize filter is Pillow BILINEAR everywhere, as in ``src/utils/pe_preprocess.py``.
+the full frame. The resize filter is Pillow BILINEAR everywhere, as in ``scripts/bench/pe_preprocess.py``.
 """
 
 from __future__ import annotations

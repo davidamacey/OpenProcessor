@@ -24,32 +24,33 @@ Weights you download land in `pytorch_models/`, which both the export and the AP
 
 `triton-server` runs in explicit model-control mode with
 `--exit-on-error=false`, so a missing engine leaves that one model
-unloaded instead of stopping the server. The default `--load-model` list
-in `docker-compose.yml`:
+unloaded instead of stopping the server. The default `OP_TRITON_PRELOAD` list
+in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face models with faces off and the embedding family `OP_CORE_ENCODER` does not name, which loads on demand; see [Ingest load profile](../operations/ingest-load-profile.mdx)):
 
 | Model | Purpose |
 |---|---|
-| `yolov11_small_trt_end2end` | Object detection (TensorRT + EfficientNMS, normalized boxes) |
+| `yolov11_small_trt_end2end` | Object detection (TensorRT, fused `[300, 6]` output in letterboxed pixels) |
 | `scrfd_10g_bnkps` | Face detection + 5-point landmarks |
 | `arcface_w600k_r50` | Face embedding, 512-dim |
+| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | The frame engine's builds of the two face models: uint8 input `images`, normalization in the graph (SCRFD `(x-127.5)/128`, ArcFace `(x-127.5)/127.5` as InsightFace `ArcFaceONNX` does). The faces group builds them with `--uint8`; the face routes run on these, so Triton loads only them at start and the installer loads and requires only them; the FP32 pair above is built but loads on demand (`make load-face-models`) |
 | `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | CLIP image/text embeddings, 512-dim |
-| `paddleocr_det_trt`, `paddleocr_rec_trt` | PP-OCRv5 text detection / recognition |
-| `ocr_pipeline` | OCR orchestration (Triton Python backend, BLS) |
-| `pe_image_encoder` | PE-Core image embedding, 1024-dim (curation) |
-| `pe_text_encoder` | PE-Core text embedding for semantic search (ONNX Runtime, CPU) |
+| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | The frame engine's builds of the two OCR models: uint8 BGR input `x`, the normalization in the graph (detector: ImageNet mean/std; recognizer: `x/127.5 - 1`), and for the recognizer the arg-max over the 18,710 character probabilities in the graph (`indices` and `scores`, no probability tensor to the host). The `ocr` group builds only these two |
+| `pe_image_encoder` | PE-Core image embedding of whole frames, 1024-dim, 336 input (curation) |
+| `pe_crop_encoder` | The same PE-Core weights built at a 224 input: the embedding of each object crop (letterboxed whole), 1024-dim, a vector space of its own |
+| `pe_text_encoder` | PE-Core text embedding for semantic search (TensorRT FP16, GPU) |
 
 ## Core models
 
 | Step | Target | What it does |
 |---|---|---|
-| Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx`, `arcface_w600k_r50.onnx` and `mobileclip_s2.pt` into `pytorch_models/` |
-| YOLO11 detection | `make export-models` | Exports YOLO11 small to TensorRT and to a TensorRT end2end engine (EfficientNMS, GPU NMS, normalized boxes), writes `labels.txt` and `config.pbtxt` |
+| Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx` and `arcface_w600k_r50.onnx` into `pytorch_models/`; MobileCLIP's weights are not part of it (see the CLIP row) |
+| YOLO11 detection | `make export-models` | Exports YOLO11 small to one fused TensorRT engine (`output0` `[300, 6]`, boxes in letterboxed input pixels), writes `labels.txt` and `config.pbtxt` |
 | Faces | `make setup-face-pipeline` | `download-face-models`, `export-face-recognition` (ArcFace) and `export-scrfd` (SCRFD-10G), then loads both |
-| CLIP embeddings | `make export-mobileclip` | Exports the MobileCLIP image and text encoders, then restarts Triton |
-| OCR | `make setup-ocr` | `download-paddleocr` (PP-OCRv5 ONNX + dictionaries), `export-paddleocr` (det + rec to TensorRT), then restarts Triton |
+| CLIP embeddings | `make export-mobileclip` | Downloads `mobileclip_s2.pt` (Apple's research license, see `ATTRIBUTION.md`), exports the MobileCLIP image and text encoders, then restarts Triton. A core install builds them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE |
+| OCR | `make setup-ocr` | `download-paddleocr` (PP-OCRv6 ONNX + dictionaries), `export-paddleocr` (det + rec to TensorRT), then restarts Triton |
 
-`make export-small` is the same as `export-models`; `make export-all`
-builds nano through xlarge in every format, which takes a long time.
+`make export-all` builds nano through xlarge, which takes a long time;
+`make export-onnx` writes the fused ONNX only.
 `make export-status`, `make validate-exports` and `make models-list`
 show what exists and what Triton has loaded.
 
@@ -73,17 +74,21 @@ curl -X POST "http://localhost:4603/detect?model_name=yolo26_small_trt" -F "imag
 
 Set `YOLO_MODEL=yolo26_small_trt` to make it the default detector.
 Models load and unload at runtime through `POST /models/{name}/load` and
-`POST /models/{name}/unload`.
+`POST /models/{name}/unload`. Loading a model that is already loaded unloads it first, waits (up
+to 30 seconds) until it is no longer ready, then loads it: Triton in explicit mode crashed when a
+model was reloaded in place after its files changed. That model answers unavailable for a second
+or two; the export, promote, repair and setup steps follow the same rule.
 
 ## PE-Core encoders (required for curation)
 
 Curation stores a 1024-dim `pe_embedding` per item from Meta's
 PE-Core-L14-336. Semantic search, near-duplicate detection, residual
 clustering and the embedding plot all run on it. The Triton model names
-are fixed: `pe_image_encoder` (TensorRT, input `images [B,3,336,336]`,
-output `image_embeddings [B,1024]`) and `pe_text_encoder` (ONNX Runtime,
-one CPU instance, 0 GB of GPU memory). Both are already in Triton's
-`--load-model` list in `docker-compose.yml`.
+are `pe_image_encoder` (TensorRT, input `images [B,3,336,336]`,
+output `image_embeddings [B,1024]`, the vector of a whole frame), `pe_crop_encoder` (the same weights at
+`images [B,3,224,224]` by default or `[B,3,336,336]` with `PE_CROP_SIZE=336`, the vector of each object crop; `PE_CROP_MODEL` and `PE_CROP_SIZE`) and `pe_text_encoder` (a TensorRT
+FP16 plan, one GPU instance, about 0.7 GB of GPU memory). Both are already in Triton's
+default `OP_TRITON_PRELOAD` list in `docker-compose.yml`.
 
 ```bash
 make export-pe
@@ -96,16 +101,16 @@ make export-pe
 | `make pe-download` | Download and SHA-256 verify the pinned checkpoint into the HuggingFace cache (the repo is not gated) |
 | `make pe-export-image` | Image tower to `pytorch_models/pe_image_encoder.onnx` |
 | `make pe-build-trt` | Build the TensorRT plan in `models/pe_image_encoder` |
-| `make pe-export-text-triton` | Export the text tower (parity-gated against PyTorch) and install it as Triton's `pe_text_encoder` |
+| `make pe-export-crop` | Crop tower to `pytorch_models/pe_crop_encoder.onnx` (the same weights at 224) |
+| `make pe-build-crop-trt` | Build the TensorRT plan in `models/pe_crop_encoder` |
+| `make pe-export-text-triton` | Export the text tower, build its FP16 TensorRT plan, refuse it unless it matches the FP32 graph (median cosine 0.999, p01 0.995) and install it as Triton's `pe_text_encoder` |
 
 It then restarts Triton; restart `api` afterwards. If the TensorRT
-build fails on PE's attention-pool ops, run `make pe-build-ort` to serve
-the image ONNX through Triton's ONNX Runtime backend instead.
-`make pe-text-status` (`GET /health/pe_text`) shows which text backend
-the API is using: with `OP_PE_TEXT_BACKEND=auto` it uses an in-process
-ONNX Runtime session when `OP_PE_TEXT_ONNX_PATH` exists, else Triton's
-shared CPU instance if it is ready, else a lazily loaded in-process
-PyTorch encoder.
+build fails on PE's attention-pool ops, the install stops with the build log: there is no
+ONNX Runtime fallback.
+`make pe-text-status` (`GET /health/pe_text`) shows whether Triton's shared
+GPU `pe_text_encoder` is ready. Text encoding is Triton-only; the
+`OP_PE_TEXT_*` variables are retired.
 
 ## Your own models
 

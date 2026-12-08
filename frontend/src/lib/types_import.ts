@@ -5,12 +5,7 @@
  * Pinned field-for-field to the vendored OpenAPI (OpenProcessor f582aa05)
  * by `contract/datasetsContract.test.ts`.
  */
-import type {
-  EmbeddingState,
-  ItemOrigin,
-  ReviewStatus,
-  SelectionSample,
-} from '$lib/types_itemFilter';
+import type { ItemFilter, SelectionSample } from '$lib/types_itemFilter';
 
 /** `LabeledChoice`: a served vocabulary entry (`value` is the wire id). */
 export interface LabeledChoice {
@@ -78,8 +73,17 @@ export interface CocoAnnotationFile {
   split: string | null;
 }
 
+/** An export of a project of this deployment, named for the server (it resolves the folder). */
+export interface ExportSourceRef {
+  project: string;
+  profile_name: string | null;
+  export_name: string;
+}
+
+/** Where a dataset is: exactly one of `path` (a server path) and `export` (an export by name). */
 export interface DatasetSource {
-  path: string;
+  path?: string | null;
+  export?: ExportSourceRef | null;
   format: DatasetFormat | string;
   coco_annotations?: CocoAnnotationFile[];
 }
@@ -290,6 +294,7 @@ export interface NextStep {
   method: string;
   path: string;
   reason: string;
+  body: Record<string, unknown> | null;
 }
 
 export interface DatasetUndoReport {
@@ -332,6 +337,8 @@ export interface ImportActions {
 
 export interface DatasetImportJob {
   project: string;
+  /** The queued job running this import (`GET /jobs/{job_id}`). */
+  job_id: string;
   import_id: string;
   import_key: string;
   name: string;
@@ -387,7 +394,16 @@ export interface DatasetImportEntry {
 
 export type DatasetImportEntryPage = Page<DatasetImportEntry>;
 
-export interface DatasetUploadResponse {
+/** `DatasetUploadAccepted`: the 202 of `POST /datasets/uploads` (the archive is
+ *  stored, its extraction queued). Follow `job_id`. */
+export interface DatasetUploadAccepted {
+  upload_id: string;
+  job_id: string;
+  status: 'queued';
+}
+
+/** What the finished extraction job's `result` carries: the extracted dataset. */
+export interface DatasetUploadResult {
   upload_id: string;
   dataset_path: string;
   bytes: number;
@@ -411,55 +427,26 @@ export interface DatasetErrorDetail {
 /** An image's `open_vocab_status` (the reprocess filter's enum). */
 export type OpenVocabStatus = 'pending' | 'done' | 'skipped_gate' | 'failed';
 
-export type ReprocessScope = 'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed';
+export type ReprocessScope =
+  'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed' | 'faces' | 'ocr';
+/** The analyses a staged ingest can leave pending (`ReprocessFilter.analysis_pending`). */
+export type AnalysisScope = 'faces' | 'ocr';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
  *  (`ItemFilter`, `types_itemFilter.ts`). */
-export interface ReprocessFilter {
+export interface ReprocessFilter extends ItemFilter {
   all_images?: boolean;
-  class_id?: number | null;
-  class_names?: string[];
-  class_source?: string | null;
-  classifier_conf_lt?: number | null;
-  cluster_id?: number | null;
-  cluster_subid?: string | null;
-  conf_max?: number | null;
-  conf_min?: number | null;
-  dataset_split?: string | null;
+  analysis_pending?: AnalysisScope[];
   detector?: string[];
-  detector_class_names?: string[];
-  detector_conf_max?: number | null;
-  detector_conf_min?: number | null;
-  embedding_state?: EmbeddingState[];
-  exclude_class_names?: string[];
-  import_id?: string | null;
   include_detected?: boolean;
-  item_text?: string | null;
-  label_source?: string | null;
-  label_validated?: boolean | null;
-  max_area?: number | null;
-  max_rank?: number | null;
-  min_area?: number | null;
-  min_blur_ratio?: number | null;
   missing_provenance?: boolean;
   missing_status?: boolean;
-  needs_new_class?: boolean | null;
-  on_negative_frame?: boolean | null;
-  open_vocab_set?: string | null;
   open_vocab_status?: OpenVocabStatus[];
-  origin?: ItemOrigin[];
   profile_not?: string | null;
   profile_revision_below?: number | null;
-  proposed_by_import?: boolean | null;
   reason?: string[];
-  region_gate_skipped?: boolean | null;
   region_status?: string[];
-  review_dismissed?: boolean | null;
-  review_status?: ReviewStatus[];
-  review_tab?: string | null;
-  source?: string | null;
-  source_prompt?: string | null;
 }
 
 export interface ReprocessTargets {

@@ -1,0 +1,2 @@
+# Lane GF4: DerivedSpec.has_work had no production caller and is deleted.
+tests/test_frame_engine_wire.py::test_derived_work_is_a_cut_or_a_thumbnail	gone: the property it asserted was deleted unused (no production caller); parse_plan still takes derived_work from its caller

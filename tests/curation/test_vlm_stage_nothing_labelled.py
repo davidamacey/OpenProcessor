@@ -1,0 +1,88 @@
+"""A VLM stage that could label nothing says so (found running the selective recipe).
+
+An unreachable VLM, or crops whose image cannot be read, used to leave the
+auto-label job ``completed`` with ``predicted: 0``: indistinguishable from a
+run that had nothing to do. Now the stage reports ``failed`` and ``unreadable``
+counts, and a run in which every selected crop failed fails the job.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+from _class_registry_fake import InMemoryRegistry, use_registry
+
+from curation.autolabel_record_fakes import AutolabelRecord
+from src.services.labeling.vlm_client import VlmIdentity
+from src.services.labeling.vlm_models import VlmClassPrediction
+from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+
+
+pytestmark = pytest.mark.usefixtures('vlm_env_active')
+
+
+async def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: dict[str, VlmClassPrediction],
+    *,
+    unreadable: frozenset[str] = frozenset(),
+) -> Any:
+    from curation.vlm_record_world import VlmWorld, item
+    from src.routers.curation.pipeline_public import pipeline_auto_label
+    from src.services.curation import auto_label_run
+    from src.services.curation.autolabel import selection, vlm_stage
+
+    AutolabelRecord({None: list(answers)}).install(monkeypatch)
+    VlmWorld({cid: item() for cid in answers}).install(
+        monkeypatch, unreadable=tuple(unreadable), with_registry=False
+    )
+
+    class _Labeler:
+        identity = VlmIdentity('env@None', 'test-vlm')
+        model = 'fake-vlm'
+        _pack = GENERIC_ITEM_PACK
+
+        async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
+            return [answers[c.img_id] for c in crops]
+
+    monkeypatch.setattr(selection, 'classifier_class_sources', lambda: frozenset({'det_model'}))
+    monkeypatch.setattr(vlm_stage, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
+    monkeypatch.setattr(
+        auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
+    )
+    registry = InMemoryRegistry()
+    registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
+    use_registry(registry)
+    monkeypatch.setattr(
+        'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
+    )
+    return await pipeline_auto_label(run_vlm=True)
+
+
+def _failed(cid: str) -> VlmClassPrediction:
+    return VlmClassPrediction(img_id=cid, class_name='', confidence='low', failure='request_failed')
+
+
+@pytest.mark.asyncio
+async def test_every_request_failing_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(RuntimeError, match='labeled nothing'):
+        await _run(monkeypatch, {'a': _failed('a'), 'b': _failed('b')})
+
+
+@pytest.mark.asyncio
+async def test_every_image_unreadable_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    ok = VlmClassPrediction(img_id='a', class_name='sportscar', confidence='high')
+    with pytest.raises(RuntimeError, match='labeled nothing'):
+        await _run(monkeypatch, {'a': ok, 'b': ok}, unreadable=frozenset({'a', 'b'}))
+
+
+@pytest.mark.asyncio
+async def test_a_partial_failure_is_counted_not_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
+    ok = VlmClassPrediction(img_id='a', class_name='sportscar', confidence='high')
+    result = await _run(
+        monkeypatch, {'a': ok, 'b': _failed('b'), 'c': ok}, unreadable=frozenset({'c'})
+    )
+    stage = result['stages']['vlm']
+    assert (stage['predicted'], stage['failed'], stage['unreadable']) == (2, 1, 1)

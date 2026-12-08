@@ -8,6 +8,8 @@ from typing import Annotated
 from fastapi import Query
 from pydantic import BeforeValidator
 
+from src.domain.region_text import TextMatch
+
 
 def empty_as_unset(value: object) -> object:
     """The ``Any`` option an enum/bool filter spec serves is ``""``: it means unset."""
@@ -21,6 +23,17 @@ IncludeTest = Annotated[bool, Query()]
 TextQ = Annotated[
     str | None,
     Query(description='Regions tab only: case-insensitive substring search on any box text.'),
+]
+RegionTextMatchQ = Annotated[
+    TextMatch | None,
+    UnsetIfEmpty,
+    Query(
+        description=(
+            'Regions tab only, with `text`: `exact`, `fuzzy` (one edit) or `fragment` on the '
+            'folded box text; unset is a case-insensitive substring '
+            '(GET /review/tabs filter_specs, param region_text_match).'
+        )
+    ),
 ]
 BlurQ = Annotated[float | None, Query(ge=0.0, description='Clarity floor (null-safe).')]
 MistakeQ = Annotated[float | None, Query(ge=0.0, description='Mistakenness floor (null-safe).')]
@@ -43,20 +56,6 @@ CombineConflictQ = Annotated[
         description=(
             'Only items a project combine flagged: sources disagreed on the box and the '
             "first-listed source's label was kept (combine_conflict)."
-        )
-    ),
-]
-ImportIdQ = Annotated[
-    str | None,
-    Query(description='Imported tab only: items labeled by this dataset import.'),
-]
-DatasetSplitQ = Annotated[
-    str | None,
-    UnsetIfEmpty,
-    Query(
-        description=(
-            'Imported tab only: the split the import filed the frame under '
-            '(GET /review/tabs filter_specs, param dataset_split).'
         )
     ),
 ]
@@ -84,8 +83,6 @@ SortQ = Annotated[
 __all__ = [
     'BlurQ',
     'CombineConflictQ',
-    'DatasetSplitQ',
-    'ImportIdQ',
     'IncludeTest',
     'MistakeQ',
     'NearDupQ',

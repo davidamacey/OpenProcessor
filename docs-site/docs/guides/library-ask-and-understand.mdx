@@ -1,0 +1,47 @@
+---
+sidebar_position: 26
+title: Search and ask
+---
+
+# Search and ask
+
+One box finds photos by meaning ("beach in summer"), a person, a place, a camera, a keyword, a date, a
+note or text read in the picture.
+
+<Screenshot name="app/library-search-1440.webp" alt="Search results for the word dog, with filters at the right" caption="Search: the box, the chips it understood, the results and the filters" width={1440} height={900} />
+
+## Search
+
+1. Open **Search** in the sidebar and type what you remember: "pizza in Italy 2019", "Anna at the beach last
+   summer". Suggestions appear as you type.
+2. Read the **chips** under the box. Each is a part the search understood: a person, a place, a date, a
+   camera, an album, a keyword or a kind of thing. Remove a chip and its words go back into the search, so
+   nothing is hidden silently. Words no chip took are searched by meaning.
+3. "Anna or Ben", and "not" or "without" before a chip, work too. No model is used for this.
+4. Narrow with **Filters**: color, file size, plate text, and grouped filters. Press **Save this search**
+   to keep it under **Smart albums** as a saved search ([albums](./library-albums-and-sharing.mdx)).
+
+You can also search in Spanish, French, German, Portuguese or Chinese. Dates, months and seasons are
+understood in those languages. Words the search could not recognize are translated to English by your
+vision model, as text only. Set this in **Library settings** (`off`, `local` or `hosted_text_only`; the
+default is `local`). A one- or two-word foreign search is recognized less often than a sentence.
+
+## What is this?
+
+Press **What is this?** on a photo to read what your own vision model says the main plant, animal or
+landmark is, with the model's name and a caveat: it is often wrong. The answer is shown once and never
+saved with the photo.
+
+## Privacy
+
+- A picture goes only to a model that runs on this computer (a service of this stack, the Docker host or
+  loopback). A model on another machine gets no picture, and the button is hidden.
+- Translation sends at most 200 characters of the words that were not chips, to a model on this computer
+  unless you chose `hosted_text_only`. Nothing typed or translated is logged. Look-up answers are cleared
+  within an hour.
+
+## Limits
+
+- There is no chat: a sentence becomes chips; a model does not interpret it.
+- **What is this?** needs an active vision model on this host.
+- Developer view: [Sentence search and look-up, for developers](../developer-guide/library-understand-dev.mdx).

@@ -26,7 +26,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.bench.vectordb import dataset, hostinfo, phases_query, phases_write
 from scripts.bench.vectordb.arms import ARMS
 
@@ -40,6 +39,7 @@ ADAPTERS = {
     'milvus': ('scripts.bench.vectordb.adapters.milvus', 'MilvusAdapter'),
     'qdrant': ('scripts.bench.vectordb.adapters.qdrant', 'QdrantAdapter'),
     'pgvector': ('scripts.bench.vectordb.adapters.pgvector', 'PgvectorAdapter'),
+    'vchord': ('scripts.bench.vectordb.adapters.vchord', 'VchordAdapter'),
     'lancedb': ('scripts.bench.vectordb.adapters.lancedb', 'LanceAdapter'),
     'faiss_flat': ('scripts.bench.vectordb.adapters.faiss_flat', 'FaissFlatAdapter'),
 }

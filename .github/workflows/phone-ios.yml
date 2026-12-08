@@ -1,0 +1,126 @@
+name: Phone iOS
+
+# The Cropwright iPhone app (phone/ios/) and the Rust core it links (native/op_phone_core, native/op_phone_ffi).
+# Path-filtered like frontend.yml: a change elsewhere does not start a macOS runner. The core's own cargo tests
+# already run in ci.yml's `native` job (native/** is its filter), so this job builds the core only as the app
+# needs it (scripts/test.sh calls build_core.sh) and does not run them again. There is no signing here: a
+# release build is `bundle exec fastlane beta` (phone/ios/fastlane/), run by hand on the owner's word.
+# Two jobs on two runners, because one runner could not do both in an hour: the walk through every screen in every state
+# (the *ScreenshotTests classes, about half an hour on a runner) is the `screens` job, everything else is `test`.
+# Every test runs once. A stalled test fails by name after its time allowance (phone/ios/scripts/test.sh).
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'phone/ios/**'
+      - 'native/op_phone_core/**'
+      - 'native/op_phone_ffi/**'
+      - 'native/Cargo.toml'
+      - 'native/Cargo.lock'
+      - 'native/rust-toolchain.toml'
+      - 'contracts/**'
+      - '.github/workflows/phone-ios.yml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: iOS app (lint, unit tests, stub-mode UI tests)
+    # macos-26 carries Xcode 26 and the iPhone 17 simulator the scripts use; the app targets iOS 18.
+    # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain and the iOS targets
+        working-directory: native
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo --version
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: phone-ios-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}
+          restore-keys: |
+            phone-ios-${{ runner.os }}-
+
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+
+      - name: Lint, unit tests and UI tests
+        # Lower than the job's, so a stall fails this step (and the results are still uploaded) instead of the job.
+        timeout-minutes: 60
+        run: phone/ios/scripts/test.sh --skip-screens
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
+          OP_RESULTS_DIR: ${{ runner.temp }}/ios-results
+          OP_DERIVED_DATA: ${{ runner.temp }}/ios-derived
+          OP_SIM_PREFIX: opsim-ci
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-results
+          path: ${{ runner.temp }}/ios-results
+          retention-days: 14
+
+  screens:
+    name: iOS app (every screen in every state)
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain and the iOS targets
+        working-directory: native
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo --version
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: phone-ios-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}
+          restore-keys: |
+            phone-ios-${{ runner.os }}-
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Screen walk-through UI tests
+        timeout-minutes: 60
+        run: phone/ios/scripts/test.sh --screens-only
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
+          OP_RESULTS_DIR: ${{ runner.temp }}/ios-screens-results
+          OP_DERIVED_DATA: ${{ runner.temp }}/ios-derived
+          OP_SIM_PREFIX: opsim-ci
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-screens-results
+          path: ${{ runner.temp }}/ios-screens-results
+          retention-days: 14

@@ -25,7 +25,7 @@ takes 30-60 minutes, mostly image pulls and TensorRT export.
 
 | Tier | What you get |
 |---|---|
-| `core` | Triton, the API (port 4603), OpenSearch |
+| `core` | Triton, the API (port 4603), PostgreSQL, Valkey |
 | `curation` | curation workers, PE-Core embeddings, evaluator (implies `core`) |
 | `segmenter` | SAM 3 segmenter (gated HuggingFace token) |
 | `vlm` | local vLLM serving a catalog model |
@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setu
 ```
 
 The installer checks every file against the release's `SHA256SUMS` (integrity,
-not authenticity) and sizes the OpenSearch heap from your RAM. Cropwright is
+not authenticity). Cropwright is
 reachable on your LAN by default and the API stays on 127.0.0.1; pass
 `--local-only` to keep everything on 127.0.0.1. See
 [Network access](./installer.mdx#network-access).
@@ -56,7 +56,7 @@ cd openprocessor
 ```
 
 Expected: the pretty-printed API `/health` JSON. `status` is `ready` and
-both `triton` and `opensearch` report `"ok": true`:
+both `database` and `triton` report `"ok": true`:
 
 ```json
 {
@@ -64,8 +64,8 @@ both `triton` and `opensearch` report `"ok": true`:
     "version": "0.6.0",
     "api_version": "v1",
     "services": {
-        "triton": {"ok": true, "detail": "is_server_live OK", ...},
-        "opensearch": {"ok": true, "detail": "HTTP 200", ...}
+        "database": {"ok": true, ...},
+        "triton": {"ok": true, "detail": "is_server_live OK", ...}
     },
     ...
 }
@@ -84,7 +84,7 @@ Day-to-day commands, all run from the install directory:
 
 ```bash
 ./openprocessor status            # containers, health, GPU memory
-./openprocessor logs api -f       # live logs
+./openprocessor logs api-py -f    # live logs (the Python API; `api` is the Rust front)
 ./openprocessor sample coco       # public COCO sample (200 images), used in part 2
 ```
 
@@ -100,7 +100,7 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor
 `scripts/setup.sh` pulls the pre-built images, detects your GPU and picks a
 profile (`minimal`, `small`, `standard`, `full`), writes `.env` (it never overwrites an
 existing `.env` unless you pass `--force`, and a forced rewrite keeps your
-`OPENSEARCH_HEAP`), downloads the base weights, runs the one-time TensorRT
+settings), downloads the base weights, runs the one-time TensorRT
 export, starts the core services and runs smoke tests.
 
 Useful flags (all from `./scripts/setup.sh --help`):
@@ -117,7 +117,7 @@ Useful flags (all from `./scripts/setup.sh --help`):
 Manage a checkout with `make`:
 
 ```bash
-make up                # core stack (Triton + API + OpenSearch)
+make up                # core stack (Triton + API + PostgreSQL + Valkey)
 make curation-up       # the curation workers (compose profile "curation")
 make status            # health of all services
 make down
@@ -178,7 +178,7 @@ Curation needs the PE-Core encoders and the `curation` compose profile.
   make export-pe
   ```
 
-  Expected: `pe_image_encoder` and `pe_text_encoder` are READY in
+  Expected: `pe_image_encoder`, `pe_crop_encoder` and `pe_text_encoder` are READY in
   `make models-list`.
 
 #### Step 2: fetch a sample
@@ -241,14 +241,15 @@ classes).
 #### Step 5: ingest
 
 `--folder` is a path **inside the API container**, under `/data/source`. Use
-the path from step 3.
+the path from step 3. The script sends your API key (`export OP_API_KEY=...`; make
+one under Account, API keys, in Cropwright), and `-e OP_API_KEY` hands it to the container.
 
 ```bash
 SRC=/data/source/samples/coco_va_readme/images   # installed directory
 # SRC=/data/source/coco_va_readme/images         # source checkout
 
-docker compose -p openprocessor exec api python scripts/curation/bulk_ingest.py \
-  --project $P --folder $SRC
+docker compose -p openprocessor exec -e OP_API_KEY api-py python scripts/curation/bulk_ingest.py \
+  --project $P --folder $SRC --allow-insecure-http
 ```
 
 The script shows
@@ -315,7 +316,7 @@ one; drop `run_vlm=true` to cluster without a VLM.
   changing them (`./openprocessor start` or `make up`); a restart is not
   enough.
 - `GET /curation/projects/{project}/health` reports `degraded` until at
-  least one class exists and Triton and OpenSearch are reachable.
+  least one class exists and Triton and the database are reachable.
 
 <Screenshot
   name="project-switcher-1600.png"
@@ -337,7 +338,7 @@ import can be resumed or undone:
 
 ```bash
 make sample-coco-import        # public COCO fixture, four layouts under data/samples/import_fixture
-docker compose -p openprocessor exec api python scripts/curation/import_labeled_dataset.py \
+docker compose -p openprocessor exec api-py python scripts/curation/import_labeled_dataset.py \
   --project $P --dataset /data/source/import_fixture/yolo \
   --accept-suggestions --dry-run
 ```

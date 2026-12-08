@@ -17,16 +17,16 @@ Usage:
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
-import tritonclient.grpc as grpcclient
 import tritonclient.grpc.aio as grpcclient_aio
+from tritonclient.utils import InferenceServerException
 
-from src.clients.model_residency import ensure_loaded
-from src.utils.retry import is_retryable_error
-from src.utils.stage_timing import stage_timer
+from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, ensure_loaded
+from src.clients.triton_router import NoServerError, TritonRouter
+from src.utils.retry import RetryExhaustedError, is_retryable_error
 
 
 logger = logging.getLogger(__name__)
@@ -36,61 +36,30 @@ logger = logging.getLogger(__name__)
 MODEL_INFO_TTL_S = 30.0
 
 
-def uint8_images_input(tensor: np.ndarray) -> grpcclient.InferInput:
-    """The Triton ``images`` input for a uint8 NCHW pixel tensor.
-
-    The detector and PE engines scale the pixels themselves, so the request carries a
-    quarter of the bytes of the float tensor. Copies the tensor into the request, so it is
-    a CPU call: run it on the CPU pool for the multi-megabyte batches the ingest path sends.
-
-    Raises:
-        TypeError: ``tensor`` is not uint8 (a float tensor would be read as raw pixels).
-    """
-    if tensor.dtype != np.uint8:
-        msg = f'images must be uint8 pixels, got {tensor.dtype}'
-        raise TypeError(msg)
-    batch = np.ascontiguousarray(tensor)
-    with stage_timer('triton_request', nbytes=batch.nbytes):
-        inp = grpcclient.InferInput('images', list(batch.shape), 'UINT8')
-        inp.set_data_from_numpy(batch)
-    return inp
-
-
-def images_input(tensor: np.ndarray, datatype: str) -> grpcclient.InferInput:
-    """The Triton ``images`` input in the datatype the model declares.
-
-    ``UINT8`` sends the pixels as they are (built-in engines scale in the graph); ``FP32``
-    sends the same pixels divided by 255 (a promoted project model takes RGB in [0, 1]).
-
-    Raises:
-        ValueError: ``datatype`` is neither ``UINT8`` nor ``FP32``.
-        TypeError: ``tensor`` is not uint8.
-    """
-    if datatype == 'UINT8':
-        return uint8_images_input(tensor)
-    if datatype != 'FP32':
-        msg = f'model declares images datatype {datatype or "<none>"!r}; only UINT8 and FP32 are supported'
-        raise ValueError(msg)
-    if tensor.dtype != np.uint8:
-        msg = f'images must be uint8 pixels, got {tensor.dtype}'
-        raise TypeError(msg)
-    scaled = tensor.astype(np.float32) / np.float32(255.0)
-    with stage_timer('triton_request', nbytes=scaled.nbytes):
-        inp = grpcclient.InferInput('images', list(scaled.shape), 'FP32')
-        inp.set_data_from_numpy(scaled)
-    return inp
-
-
 # =============================================================================
 # gRPC Channel Options - Optimized for High Throughput ML Inference
 # =============================================================================
 # Based on Fortune 100 best practices (Google, NVIDIA, Netflix)
 # Reference: https://grpc.io/docs/guides/performance/
+RECONNECT_MAX_BACKOFF_MS = 3000
 GRPC_CHANNEL_OPTIONS = [
-    # Keep connections alive (prevents reconnection overhead)
+    # Keep connections alive (prevents reconnection overhead). The model server must permit
+    # these idle pings (compose Triton flags, the harness's fake server);
+    # tests/test_triton_keepalive.py pins them to these values.
     ('grpc.keepalive_time_ms', 30000),  # Send keepalive ping every 30s
     ('grpc.keepalive_timeout_ms', 10000),  # Wait 10s for keepalive response
     ('grpc.keepalive_permit_without_calls', 1),  # Allow keepalive when idle
+    # Bounded reconnect backoff: gRPC's default grows the delay between connect attempts
+    # towards 120 s, so a channel that failed repeatedly while the server restarted kept
+    # failing for tens of seconds after the server was back. Capped, a restarted server is
+    # reached within about RECONNECT_MAX_BACKOFF_MS.
+    ('grpc.initial_reconnect_backoff_ms', 250),
+    ('grpc.min_reconnect_backoff_ms', 250),
+    ('grpc.max_reconnect_backoff_ms', RECONNECT_MAX_BACKOFF_MS),
+    # Re-resolve the server's name at most once a second while connections fail (gRPC default:
+    # 30 s), so a model server recreated on a new address is found within the reconnect bound.
+    # Lookups only happen while failing, against the local resolver: no storm.
+    ('grpc.dns_min_time_between_resolutions_ms', 1000),
     # Handle large tensors (embeddings, image batches, raw detector heads).
     # The ceiling is dominated by *output* size, not input: a raw
     # (non-end2end) detector head can emit hundreds of MB for a full
@@ -179,6 +148,8 @@ class AsyncTritonPool:
         pool_size: int = 4,
         max_concurrent: int = 64,
         verbose: bool = False,
+        router: TritonRouter | None = None,
+        channel_options: Sequence[tuple[str, Any]] | None = None,
     ):
         """
         Initialize the async Triton connection pool.
@@ -188,20 +159,41 @@ class AsyncTritonPool:
             pool_size: Number of gRPC channels to create
             max_concurrent: Maximum concurrent requests (backpressure)
             verbose: Enable verbose Triton client logging
+            router: Picks the server of each call; ``pool_size`` channels are opened to every
+                server it knows. None is the single server at ``url``, as before routing.
+            channel_options: The gRPC channel arguments of every channel; None is
+                :data:`GRPC_CHANNEL_OPTIONS`, the model server's. A pool to another kind of server
+                passes the options that server's ping policy agrees with.
         """
         self.url = url
+        self.router = router or TritonRouter.single(url)
         self.pool_size = pool_size
         self.max_concurrent = max_concurrent
         self.verbose = verbose
+        self._channel_options = tuple(
+            GRPC_CHANNEL_OPTIONS if channel_options is None else channel_options
+        )
 
-        self._clients: list[grpcclient_aio.InferenceServerClient] = []
+        self._servers: dict[str, list[grpcclient_aio.InferenceServerClient]] = {}
+        self._indexes: dict[str, int] = {}
         self._semaphore: asyncio.Semaphore | None = None
-        self._index = 0
         self._lock: asyncio.Lock | None = None
         self._initialized = False
         self._stats = PoolStats()
-        self._input_datatypes: dict[tuple[str, str], tuple[float, str]] = {}
         self._output_shapes: dict[tuple[str, str], tuple[float, tuple[int, ...]]] = {}
+
+    @property
+    def _clients(self) -> list[grpcclient_aio.InferenceServerClient]:
+        """The channels to the pool's own ``url`` (the default server)."""
+        return self._servers.setdefault(self.url, [])
+
+    @_clients.setter
+    def _clients(self, clients: list[grpcclient_aio.InferenceServerClient]) -> None:
+        self._servers[self.url] = clients
+
+    def _first_server(self) -> grpcclient_aio.InferenceServerClient:
+        """One channel to the first server: liveness, readiness and load go there."""
+        return self._servers[self.router.urls()[0]][0]
 
     async def initialize(self) -> None:
         """
@@ -217,20 +209,8 @@ class AsyncTritonPool:
         self._semaphore = asyncio.Semaphore(self.max_concurrent)
         self._lock = asyncio.Lock()
 
-        for i in range(self.pool_size):
-            # CRITICAL: Different user-agent forces separate TCP connections
-            channel_args = [
-                *GRPC_CHANNEL_OPTIONS,
-                ('grpc.primary_user_agent', f'triton-pool-{i}'),
-            ]
-
-            client = grpcclient_aio.InferenceServerClient(
-                url=self.url,
-                verbose=self.verbose,
-                channel_args=channel_args,
-            )
-            self._clients.append(client)
-            self._stats.requests_per_channel[i] = 0
+        for server_url in self.router.urls():
+            self._open_channels(server_url)
 
         self._initialized = True
         logger.info(
@@ -238,15 +218,80 @@ class AsyncTritonPool:
             f'max_concurrent={self.max_concurrent}, url={self.url}'
         )
 
-    async def _get_client_index(self) -> int:
-        """Round-robin client selection."""
+    def _open_channels(self, server_url: str) -> None:
+        self._servers[server_url] = []
+        self._indexes[server_url] = 0
+        for i in range(self.pool_size):
+            # CRITICAL: Different user-agent forces separate TCP connections
+            channel_args = [
+                *self._channel_options,
+                ('grpc.primary_user_agent', f'triton-pool-{i}'),
+            ]
+            client = grpcclient_aio.InferenceServerClient(
+                url=server_url,
+                verbose=self.verbose,
+                channel_args=channel_args,
+            )
+            self._servers[server_url].append(client)
+            self._stats.requests_per_channel[self._channel_key(server_url, i)] = 0
+
+    def _channels(self, server_url: str) -> list[grpcclient_aio.InferenceServerClient]:
+        """One server's channels; a server a new router dropped is refused, never guessed at."""
+        try:
+            return self._servers[server_url]
+        except KeyError:
+            msg = f'server {server_url!r} is no longer in the serving profile'
+            raise NoServerError(msg) from None
+
+    async def adopt_router(self, router: TritonRouter) -> None:
+        """Serve with ``router`` from now on: open channels to its new servers, close the dropped.
+
+        The swap has no ``await`` in it, so no call sees a router without its channels; a call
+        already past routing on a dropped server finishes on the channel it holds, and a retry on
+        that server is refused (``NoServerError``).
+        """
+        if not self._initialized:
+            msg = 'AsyncTritonPool not initialized - call initialize() first'
+            raise RuntimeError(msg)
+        wanted = router.urls()
+        for server_url in wanted:
+            if server_url not in self._servers:
+                self._open_channels(server_url)
+        self.router = router
+        dropped = {u: self._servers.pop(u) for u in list(self._servers) if u not in wanted}
+        for server_url, clients in dropped.items():
+            self._indexes.pop(server_url, None)
+            await self._close_channels(server_url, clients)
+
+    @staticmethod
+    async def _close_channels(
+        server_url: str, clients: list[grpcclient_aio.InferenceServerClient]
+    ) -> None:
+        for i, client in enumerate(clients):
+            try:
+                await client.close()
+                logger.debug(f'Closed pool client {server_url}/{i}')
+            except Exception as e:
+                logger.warning(f'Error closing pool client {server_url}/{i}: {e}')
+
+    def _channel_key(self, server_url: str, index: int) -> int | str:
+        return index if server_url == self.url else f'{server_url}/{index}'
+
+    async def _get_client_index(self, server_url: str | None = None) -> int:
+        """Round-robin client selection among one server's channels."""
         if not self._initialized or self._lock is None:
             msg = 'AsyncTritonPool not initialized - call initialize() first'
             raise RuntimeError(msg)
+        server_url = server_url or self.url
         async with self._lock:
-            idx = self._index
-            self._index = (self._index + 1) % self.pool_size
+            idx = self._indexes.get(server_url, 0)
+            self._indexes[server_url] = (idx + 1) % self.pool_size
             return idx
+
+    async def _next_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
+        """A channel to the server the router picks for ``model_name`` (metadata reads)."""
+        with self.router.route(model_name) as route:
+            return self._channels(route.url)[await self._get_client_index(route.url)]
 
     async def infer(
         self,
@@ -275,10 +320,34 @@ class AsyncTritonPool:
         if not self._initialized or self._semaphore is None:
             raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
 
-        await ensure_loaded(self._clients[0], model_name)
+        with self.router.route(model_name) as route:
+            return await self._infer_on(
+                route.url, self._semaphore, model_name, inputs, outputs, timeout, retries
+            )
 
-        # Acquire semaphore (backpressure)
-        await self._semaphore.acquire()
+    async def _infer_on(
+        self,
+        server_url: str,
+        semaphore: asyncio.Semaphore,
+        model_name: str,
+        inputs: list,
+        outputs: list,
+        timeout: float,
+        retries: int,
+    ) -> Any:
+        await ensure_loaded(self._channels(server_url)[0], model_name)
+
+        # Backpressure, bounded: a call that finds no free slot within its own timeout fails like
+        # an exhausted retry (503) instead of waiting behind the others without limit.
+        try:
+            async with asyncio.timeout(timeout):
+                await semaphore.acquire()
+        except TimeoutError as exc:
+            msg = (
+                f'stage=triton_pool cause=semaphore waited_s={timeout:.1f} '
+                f'all {self.max_concurrent} call slots are busy'
+            )
+            raise RetryExhaustedError(msg) from exc
 
         # Track active requests
         self._stats.active_requests += 1
@@ -294,9 +363,9 @@ class AsyncTritonPool:
             for attempt in range(retries + 1):
                 try:
                     # Get client via round-robin
-                    client_idx = await self._get_client_index()
-                    client = self._clients[client_idx]
-                    self._stats.requests_per_channel[client_idx] += 1
+                    client_idx = await self._get_client_index(server_url)
+                    client = self._channels(server_url)[client_idx]
+                    self._stats.requests_per_channel[self._channel_key(server_url, client_idx)] += 1
 
                     # Execute inference
                     result = await client.infer(
@@ -331,40 +400,7 @@ class AsyncTritonPool:
 
         finally:
             self._stats.active_requests -= 1
-            self._semaphore.release()
-
-    async def stream_one(self, model_name: str, inputs: list, timeout: float = 120.0) -> Any:
-        """One request to a decoupled model (gRPC bidirectional stream), its one final response.
-
-        Decoupled models answer only on a stream; this opens one per request on a pooled
-        channel, under the same back-pressure as :meth:`infer`. No retry: the caller has a CPU
-        fallback for the image.
-        """
-        if not self._initialized or self._semaphore is None:
-            raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-
-        async def _requests() -> Any:
-            yield {'model_name': model_name, 'inputs': inputs}
-
-        async with self._semaphore:
-            client = self._clients[await self._get_client_index()]
-            responses = client.stream_infer(_requests(), stream_timeout=timeout)
-            async for result, error in responses:
-                if error is not None:
-                    raise error
-                return result
-        msg = f'{model_name}: stream closed without a response'
-        raise RuntimeError(msg)
-
-    async def get_model_parameters(self, model_name: str, timeout: float = 10.0) -> dict[str, str]:
-        """The string ``parameters`` of a model's Triton configuration."""
-        if not self._initialized:
-            raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        client = self._clients[await self._get_client_index()]
-        await ensure_loaded(client, model_name)
-        config = await client.get_model_config(model_name, as_json=True, client_timeout=timeout)
-        params = config.get('config', {}).get('parameters', {})
-        return {k: str(v.get('string_value', '')) for k, v in params.items()}
+            semaphore.release()
 
     async def get_model_output_names(self, model_name: str, timeout: float = 10.0) -> list[str]:
         """Output tensor names from the model's Triton metadata.
@@ -374,37 +410,6 @@ class AsyncTritonPool:
         Raises on any Triton error — callers decide how to degrade.
         """
         return await self._metadata_names(model_name, 'outputs', timeout)
-
-    async def get_model_input_names(self, model_name: str, timeout: float = 10.0) -> list[str]:
-        """Input tensor names from the model's Triton metadata, optional inputs included.
-
-        Lets callers send an optional input only when the loaded model files declare it.
-        Raises on any Triton error.
-        """
-        return await self._metadata_names(model_name, 'inputs', timeout)
-
-    async def get_model_input_datatype(
-        self, model_name: str, timeout: float = 10.0, *, input_name: str = 'images'
-    ) -> str:
-        """The datatype of the model's ``input_name`` input (``UINT8``, ``FP32``, ...), cached per
-        input for ``MODEL_INFO_TTL_S``. Raises when the model has no such input."""
-        now = time.monotonic()
-        key = (model_name, input_name)
-        cached = self._input_datatypes.get(key)
-        if cached is not None and cached[0] > now:
-            return cached[1]
-        if not self._initialized:
-            raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        client = self._clients[await self._get_client_index()]
-        await ensure_loaded(client, model_name)
-        metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
-        for tensor in metadata.get('inputs', []):
-            if tensor.get('name') == input_name:
-                datatype = str(tensor.get('datatype', ''))
-                self._input_datatypes[key] = (now + MODEL_INFO_TTL_S, datatype)
-                return datatype
-        msg = f"model '{model_name}' declares no '{input_name}' input"
-        raise ValueError(msg)
 
     async def get_model_output_shape(
         self, model_name: str, output_name: str, timeout: float = 10.0
@@ -419,7 +424,7 @@ class AsyncTritonPool:
             return cached[1]
         if not self._initialized:
             raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        client = self._clients[await self._get_client_index()]
+        client = await self._next_client(model_name)
         await ensure_loaded(client, model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         for tensor in metadata.get('outputs', []):
@@ -433,7 +438,7 @@ class AsyncTritonPool:
     async def _metadata_names(self, model_name: str, key: str, timeout: float) -> list[str]:
         if not self._initialized:
             raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        client = self._clients[await self._get_client_index()]
+        client = await self._next_client(model_name)
         await ensure_loaded(client, model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         return [str(t.get('name', '')) for t in metadata.get(key, [])]
@@ -461,41 +466,64 @@ class AsyncTritonPool:
 
         try:
             # Check first client (they all connect to same server)
-            return bool(await self._clients[0].is_server_live())
-        except Exception as e:
+            return bool(await self._first_server().is_server_live())
+        except (InferenceServerException, OSError) as e:
             logger.error(f'Health check failed: {e}')
             return False
 
-    async def is_model_ready(self, model_name: str) -> bool:
+    async def is_model_ready(
+        self, model_name: str, *, client_timeout: float = READY_TIMEOUT_S
+    ) -> bool:
         """Is ``model_name`` READY on the server -- ``False`` on any error
-        (not initialized, unreachable, unknown model) rather than raising,
-        so a startup gate can treat "can't tell" the same as "not ready"."""
+        (not initialized, unreachable, unknown model, no answer within ``client_timeout``) rather
+        than raising, so a startup gate can treat "can't tell" the same as "not ready"."""
         if not self._initialized:
             return False
         try:
-            return bool(await self._clients[0].is_model_ready(model_name))
-        except Exception as e:
+            return bool(
+                await self._first_server().is_model_ready(model_name, client_timeout=client_timeout)
+            )
+        except (InferenceServerException, OSError) as e:
             logger.warning(f'is_model_ready({model_name!r}) failed: {e}')
             return False
 
-    async def load_model(self, model_name: str) -> None:
-        """Ask the server (explicit model control) to load ``model_name``; raises on failure."""
+    async def probe_model_ready(
+        self, model_name: str, *, channel: int = 0, timeout: float | None = None
+    ) -> bool:
+        """Ask one channel of the first server whether ``model_name`` is READY.
+
+        Unlike :meth:`is_model_ready`, a call that could not be delivered (a refused or reset
+        connection, a GOAWAY, a timeout) raises: "the server answered not ready" and "the server
+        could not be asked" are different facts, and the caller decides what each one costs.
+        ``channel`` picks the channel (modulo the pool size), so a retry can use another one.
+
+        Raises:
+            RuntimeError: the pool is not initialized.
+            InferenceServerException: the call failed (``status()`` is the gRPC code).
+            OSError: the socket failed.
+        """
         if not self._initialized:
             raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        await self._clients[0].load_model(model_name)
+        clients = self._servers[self.router.urls()[0]]
+        return bool(
+            await clients[channel % len(clients)].is_model_ready(model_name, client_timeout=timeout)
+        )
+
+    async def load_model(self, model_name: str, *, client_timeout: float = LOAD_TIMEOUT_S) -> None:
+        """Ask the server (explicit model control) to load ``model_name``; raises on failure,
+        and when the server does not answer within ``client_timeout``."""
+        if not self._initialized:
+            raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
+        await self._first_server().load_model(model_name, client_timeout=client_timeout)
 
     async def close(self) -> None:
         """Close all client connections."""
         if not self._initialized:
             return
 
-        for i, client in enumerate(self._clients):
-            try:
-                await client.close()
-                logger.debug(f'Closed pool client {i}')
-            except Exception as e:
-                logger.warning(f'Error closing pool client {i}: {e}')
+        for server_url, clients in self._servers.items():
+            await self._close_channels(server_url, clients)
 
-        self._clients.clear()
+        self._servers.clear()
         self._initialized = False
         logger.info(f'AsyncTritonPool closed (final stats: {self.get_stats()})')

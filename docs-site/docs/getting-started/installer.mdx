@@ -25,15 +25,18 @@ The installer then:
    custom comma-separated list. Dependencies are added automatically; an invalid
    answer asks again and the third one exits with a usage error. The plan picks
    the `full` Triton profile only for a card with 40 GB or more free (see
-   [GPU sizing](../deployment/gpu-sizing.mdx));
+   [GPU sizing](../deployment/gpu-sizing.mdx)). It prints the plan: the placement,
+   a `MEM` line per placed service and an `OFF` line for what is left out. An
+   install recorded as 0.6.x or older is refused before anything is changed
+   ("this version cannot upgrade in place; export your datasets and import them");
 3. writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image
-   digests from `images.lock`, the GPU plan and the OpenSearch heap. It never
+   digests from `images.lock`, and the GPU plan. It never
    changes a value you set yourself;
 4. pulls the images and checks each digest against `images.lock`;
 5. exports the TensorRT engines inside the containers (engines already on disk
    that Triton loads are kept, not rebuilt), starts everything and runs a health
    check;
-6. prints a summary with the URLs, the OpenSearch heap and shard budget, the
+6. prints a summary with the URLs, the
    security note and the management commands.
 
 **Needs:** Linux, Docker with Compose v2, an NVIDIA GPU with the NVIDIA
@@ -47,17 +50,54 @@ Not sure which tiers to pick? See [Choose your path](./choose-your-path.mdx).
 
 | Tier | What you get | Extra images | Needs |
 |---|---|---|---|
-| `core` | Triton, the API (port 4603), OpenSearch | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
+| `core` | Triton, the API (port 4603), PostgreSQL, Valkey | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
 | `curation` | curation workers, PE-Core embeddings, evaluator | + ~0.3 GB | + ~2 GB VRAM; implies `core` |
 | `segmenter` | SAM 3 segmenter | + ~8 GB | 2-8 GB VRAM; a HuggingFace token with SAM 3 access (gated); implies `curation` |
 | `vlm` | local vLLM serving a model from the VLM catalog | + ~19 GB | ~23 GB VRAM for the default; implies `curation` |
 | `trainer` | training service + MLflow | + ~9 GB | at least 16 GB free VRAM while training; implies `curation` |
-| `cropwright` | the Cropwright web UI (a profile of the same compose project) | + ~65 MB | implies `curation` |
+| `cropwright` | the Cropwright web UI (a profile of the same compose project) | + ~65 MB | implies `core` only: the library needs no `curation` |
+| `render` | the render worker (`library-render`): memory slideshows as MP4 files with music beats | + its own image (CPU PyTorch, FFmpeg) | NVENC on the media card when it can, else libx264 on the CPU; implies `core` |
 
 Monitoring (Prometheus, Grafana, Loki, Alloy) is not a tier: add
 `--with-monitoring`. Its dashboards are default-open, so it is off unless you
 ask. See [Compose profiles](./compose-profiles.mdx) for what each profile
 starts.
+
+## Library, projects, or both
+
+The **photo library** (gallery, timeline, people, places, memories, search) works on its own, like a
+self-hosted photo app. The **projects** side (label your own classes, train a model) adds `curation`,
+`vlm` and `trainer`. Pick one now; widen later.
+
+| You want | `--tiers` |
+|---|---|
+| The photo library only | `core,cropwright,render` |
+| Library and projects | `core,curation,vlm,trainer,cropwright,render` |
+
+```bash
+./setup-openprocessor.sh --tiers core,cropwright,render                      # the library alone
+./setup-openprocessor.sh --tiers core,curation,vlm,trainer,cropwright,render # later: add the project tiers
+```
+
+Widening starts only the new containers and models; nothing is ingested again. Add `--dry-run` to see the GPU
+plan first: each `MEM` line is the planned card memory of one service, and the `OFF` line names what the plan
+leaves out (for example `curation (tier off), vlm (tier off)`); the `ENC` line names the library encoder. A card
+under 12 GB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
+and the library encoder you choose with `--encoder pe|mobileclip|both` (PE-Core where it fits, else
+MobileCLIP2-S2, whose weights are under Apple's research license: the option is your acceptance of it).
+With `--encoder both` both are built and `--serve pe|mobileclip` chooses which one serves; changing the
+serving encoder of an installed library is a re-embed.
+PE-Core is installed with the `curation` tier or as the library encoder; plate text needs the `curation` tier.
+
+With the project tiers off, creating a workspace is refused (HTTP 409 `project_tiers_off`) with one sentence
+that names the tiers and the installer command to run.
+
+**One folder for the model files.** `--model-cache DIR` (or `OP_MODEL_CACHE_DIR`) holds the Hugging Face
+hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`);
+installs that name the same folder share one copy, and it may sit on a NAS. The built engines (`./models`)
+and the data (`./data`) stay per install. Models are pinned to a commit; with all of them cached,
+`--offline-models` starts the stack with no call to the Hugging Face hub. Details:
+[INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
 
 ## Unattended install
 
@@ -74,6 +114,10 @@ consent variable is set:
 | `OP_ALLOW_PUBLIC_BIND=1` | a non-loopback `--bind` |
 | `OP_ALLOW_EXTERNAL_VLM=1` | a `--vlm-remote` URL outside private address space |
 | `OP_CONFIRM_PURGE=<project>` | `--purge-volumes` / `--purge-data` |
+
+Video analysis is the `video` tier: `--tiers core,video --accept-deepstream-licence`. Its engine image is
+built on your machine from NVIDIA's DeepStream container (never published), so the installer asks you to accept
+that license first; without it in an unattended run the tier stays off.
 
 Other common flags: `--all` (every tier), `--version vX.Y.Z` (pin a release),
 `--dir PATH`, `--project NAME`, `--port-base N`, `--sample-data`,
@@ -118,11 +162,13 @@ The `/OpenProcessor/` route of Cropwright's nginx proxies to the docs container
 
 ## Network access
 
-Cropwright is reachable on your LAN by default behind a shared HTTP basic-auth login (user `cropwright`,
-password in `secrets/cropwright/password`); the API stays on 127.0.0.1. `--local-only` keeps everything on
+Cropwright is reachable on your LAN by default where people sign in with their own accounts; the API stays on 127.0.0.1. `--local-only` keeps everything on
 loopback, and `--bind <ip>` publishes the backend ports after a warning and a typed `expose`. Never
-port-forward any OpenProcessor port to the public internet. The full rules, the password command and the
-re-run behaviour are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer).
+port-forward any OpenProcessor port to the public internet. The full rules and the
+re-run behavior are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer). To switch an
+existing install between this computer only and your network, with an https certificate made for you, run
+`./openprocessor network lan|local` or re-run the installer with `--lan` or `--local-only`
+([Use it from other computers on your network](../deployment/local-network.mdx)).
 
 ## Local VLM management
 
@@ -146,12 +192,6 @@ holds the GPUs, pauses the workers, rewrites the `VLM_*` keys in `.env` (restori
 anything fails), recreates the container, waits until the new model is
 served and probes it. See [VLM selection](../guides/vlm-selection.mdx).
 
-## OpenSearch heap sizing
-
-The installer sets `OPENSEARCH_HEAP` to half of host RAM (2 to 30 GB) and never
-overwrites a value you set. The table, the shard budget and the kernel setting are on
-[Memory, disk and storage](../deployment/sizing-and-storage.mdx#opensearch-heap-and-shards).
-
 ## Upgrade, repair, rollback, uninstall
 
 Run `./openprocessor upgrade`, `./setup-openprocessor.sh --repair`, `--rollback` and `--uninstall` from the
@@ -171,9 +211,4 @@ install directory. What each does, the backups and the data backup are in
 | 8 | health check or model setup failed: check `./openprocessor logs`, then `--repair` |
 | 9 | consent not given: re-run with `--yes` or the consent variable |
 
-There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--cpu --control-plane-only` is an optional
-mode (never the default) for a machine with no usable GPU. It starts only
-OpenSearch and the API, plus Cropwright if requested. It does not start Triton,
-the curation workers, the VLM, the segmenter, the trainer or monitoring. Use it
-to browse an existing index or when the models run elsewhere. Anything needing
-local inference answers 503 and the API reports `degraded`.
+There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: the API refuses to start without Triton, so there is no mode without it.

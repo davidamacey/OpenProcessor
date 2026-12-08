@@ -1,7 +1,7 @@
-"""Run the image-unit scopes (``detect``, ``embed``) over a list of images.
+"""Run the image-unit scopes (``detect``, ``open_vocab``, ``embed``, ``faces``, ``ocr``) over a list of images.
 
-Shared by the in-request path and the file-backed job, so both execute the
-same code on the same inputs: the images doc and the items on it are read
+Shared by the in-request path and the queued job, so both execute the
+same code on the same inputs: the stored photos and the items on them are read
 fresh per chunk, so a job that runs long after the request that planned it
 works from current state, not from anything the API process held.
 """
@@ -14,24 +14,29 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_curation_config
+from src.config.project_context import current_project_id
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.ingest_policy_store import get_ingest_policy
+from src.db.queries.rerun_locks import count_locked_on_photos
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import EmbeddingSpaceError
+from src.domain.staged_analysis import ANALYSIS_SCOPES
+from src.services.curation.reprocess_analysis import analyse_chunk
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
 from src.services.curation.reprocess_gpu_embed import gpu_embed_route
 from src.services.curation.reprocess_models import ReprocessScope, ReprocessScopeResult
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, active_set_for_run
-from src.services.curation.reprocess_targets import existing_images
+from src.services.curation.reprocess_targets import photos_for_image_ids
+from src.services.curation.training_protection import protected_by_models, protection_sentence
 from src.services.detection.segmenter_http import segment_image_http
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Coroutine
 
-    from opensearchpy import AsyncOpenSearch
-
+    from src.db.repos.rerun_reads import StoredPhoto
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.open_vocab_run import SegmentImage
     from src.services.curation.reprocess_embed import EmbedTarget
@@ -44,7 +49,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 """Chunks of a pure ``embed`` pass embedded at once: the next chunk starts on its images while the
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
-IMAGE_SCOPES: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'embed')
+IMAGE_SCOPES: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'embed', 'faces', 'ocr')
 
 
 def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:
@@ -53,34 +58,30 @@ def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:
 
 @dataclass
 class ChunkRead:
-    """What one chunk needs before it is processed: its images docs and, for the ``embed`` scope,
+    """What one chunk needs before it is processed: its stored photos and, for the ``embed`` scope,
     the targets read from them. A failed targets read is kept, not raised, so it fails only its
     own chunk when that chunk is reached."""
 
-    docs: dict[str, dict[str, Any]]
+    photos: list[StoredPhoto]
     targets: list[EmbedTarget] | BaseException | None = None
 
 
-async def read_chunk(
-    opensearch: AsyncOpenSearch, chunk: list[str], embed: EmbedSpec | None
-) -> ChunkRead:
-    docs = await existing_images(opensearch, chunk, index=get_curation_config().images_index)
-    if embed is None or not docs:
-        return ChunkRead(docs)
-    (targets,) = await asyncio.gather(
-        embed_targets(opensearch, docs, embed), return_exceptions=True
-    )
-    return ChunkRead(docs, targets)
+async def read_chunk(chunk: list[str], embed: EmbedSpec | None) -> ChunkRead:
+    photos = await photos_for_image_ids(chunk)
+    if embed is None or not photos:
+        return ChunkRead(photos)
+    (targets,) = await asyncio.gather(embed_targets(photos, embed), return_exceptions=True)
+    return ChunkRead(photos, targets)
 
 
 async def read_chunks(
-    opensearch: AsyncOpenSearch, image_ids: list[str], embed: EmbedSpec | None
+    image_ids: list[str], embed: EmbedSpec | None
 ) -> AsyncGenerator[tuple[list[str], ChunkRead]]:
     """``(chunk ids, their read)`` in order, reading chunk N+1 while the caller handles chunk N,
     so the pass does not wait on a read between chunks (#259). Closing it cancels the read ahead."""
 
     def start(at: int) -> asyncio.Task[ChunkRead]:
-        return asyncio.create_task(read_chunk(opensearch, image_ids[at : at + CHUNK], embed))
+        return asyncio.create_task(read_chunk(image_ids[at : at + CHUNK], embed))
 
     ahead = start(0) if image_ids else None
     try:
@@ -96,38 +97,34 @@ async def read_chunks(
 
 
 async def embed_image_chunk(
-    opensearch: AsyncOpenSearch,
-    pe: Any,
-    docs: dict[str, dict[str, Any]],
+    gpu: GpuEmbedRoute,
+    photos: list[StoredPhoto],
     spec: EmbedSpec,
     res: ReprocessScopeResult,
     targets: list[EmbedTarget] | BaseException | None = None,
-    gpu: GpuEmbedRoute | None = None,
     gate: asyncio.Semaphore | None = None,
 ) -> None:
-    """The ``embed`` scope over one chunk of existing images (``docs`` maps
-    image id to its images doc), accumulating into ``res``. ``targets`` is the
+    """The ``embed`` scope over one chunk of stored photos, accumulating into ``res``. ``targets`` is the
     chunk's already-read targets (:func:`read_chunk`); read here when absent.
-    ``gpu`` embeds large photos on the GPU decode; ``gate`` is the pass's shared in-flight bound
+    ``gpu`` is the frame-engine route every photo goes to; ``gate`` is the pass's shared in-flight bound
     of images. An encoder failure counts
-    every image of the chunk as failed."""
+    every image of the chunk as failed; a refusal of the project's space (``EmbeddingSpaceError``:
+    another encoder or size) is not a failure of the images, it ends the job with its text."""
     try:
         if isinstance(targets, BaseException):
             raise targets
-        policy = await get_ingest_policy(opensearch)
         counts = await reembed_items(
-            opensearch,
-            pe,
-            targets if targets is not None else await embed_targets(opensearch, docs, spec),
+            gpu,
+            targets if targets is not None else await embed_targets(photos, spec),
             parts=spec.part_set,
             only_missing=spec.only_missing,
-            place_in_clusters=policy.clustering.automatic,
-            gpu=gpu,
             gate=gate,
         )
+    except (EmbeddingSpaceError, EngineUnavailableError):
+        raise
     except Exception as exc:
         logger.warning('reprocess_embed_failed', error=str(exc))
-        res.failed += len(docs)
+        res.failed += len(photos)
         return
     res.queued += counts['images']
     res.failed += counts['missing_image']
@@ -136,21 +133,38 @@ async def embed_image_chunk(
 
 
 async def _detect_chunk(
-    opensearch: AsyncOpenSearch,
     service: CurationIngestService,
-    docs: dict[str, dict[str, Any]],
+    photos: list[StoredPhoto],
     res: ReprocessScopeResult,
+    models: set[str],
 ) -> None:
-    for image_id, doc in docs.items():
+    """Re-detect a chunk of stored photos. The chunk's protection read comes first and outside the
+    per-photo ``try``: a database error fails the job, it is never "not protected" (a photo a trained
+    model saw is not sent to the engine, gets no detection, and is counted ``protected_skipped``).
+    The same read gives ``locked_skipped``: the items a person decided, which the run leaves as
+    they are (their claims find their subject again)."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        protected = await protected_by_models(session, project, [p.image_id for p in photos])
+        open_photos = [p for p in photos if p.image_id not in protected]
+        res.locked_skipped += await count_locked_on_photos(
+            session, [p.photo_key for p in open_photos]
+        )
+    if protected:
+        res.add_count('protected_skipped', len(protected))
+        models.update(protected.values())
+        res.detail['protected_sentence'] = protection_sentence(sorted(models))
+    for photo in open_photos:
         try:
-            counts = await redetect_image(opensearch, service, image_id, doc)
+            counts = await redetect_image(service, photo)
+        except EngineUnavailableError:
+            raise
         except Exception as exc:
-            logger.warning('reprocess_detect_failed', image_id=image_id, error=str(exc))
+            logger.warning('reprocess_detect_failed', image_id=photo.image_id, error=str(exc))
             res.failed += 1
             continue
         res.queued += 1
-        res.locked_skipped += counts['locked_untouched']
-        for key in ('merged', 'refreshed', 'replaced', 'created', 'removed'):
+        for key in ('refreshed', 'created', 'removed'):
             res.add_count(key, counts[key])
 
 
@@ -196,7 +210,6 @@ class _ChunkWindow:
 
 
 async def process_images(
-    opensearch: AsyncOpenSearch,
     service: CurationIngestService,
     *,
     scopes: list[ReprocessScope],
@@ -212,18 +225,24 @@ async def process_images(
     every item on the images, every part, rewritten).
 
     Returns ``(per-scope results, cancelled)``. An image that does not exist
-    counts ``not_found``; one whose path is unservable or that raises counts
+    counts ``not_found``; one the engine cannot read or that raises counts
     ``failed`` for that scope; the rest continue.
+
+    Raises:
+        EngineUnavailableError: the engine cannot take photos now (down, or the models are
+            still loading). That is not a fact about the images, so none is counted failed: the
+            caller refuses (503) or waits and runs the pass again.
     """
     embed_spec = embed or EmbedSpec(parts=sorted(ALL_PARTS))
     results = {s: ReprocessScopeResult(scope=s, selected=len(image_ids)) for s in scopes}
     ov_pass: OpenVocabPass | None = None
     if 'open_vocab' in scopes:
-        ov, revision = await active_set_for_run(opensearch)
+        ov, revision = await active_set_for_run()
         ov_pass = await OpenVocabPass.start(
-            opensearch, ov, revision, segment or segment_image_http, results['open_vocab']
+            ov, revision, segment or segment_image_http, results['open_vocab']
         )
     cancelled = False
+    protected_models: set[str] = set()
     # Targets are read ahead only when nothing else runs first on a chunk: detect and open-vocab
     # change the items, and the embed must see them as they are after. The same rule lets chunks
     # overlap: only then is a chunk's embed independent of the one before it.
@@ -233,17 +252,18 @@ async def process_images(
     gpu = await gpu_embed_route(service) if 'embed' in scopes else None
     gate = new_image_gate() if 'embed' in scopes else None
     try:
-        async with aclosing(read_chunks(opensearch, image_ids, chunk_embed)) as chunks:
+        async with aclosing(read_chunks(image_ids, chunk_embed)) as chunks:
             async for chunk, read in chunks:
                 if should_cancel():
                     cancelled = True
                     break
-                docs = read.docs
-                missing = [i for i in chunk if i not in docs]
+                photos = read.photos
+                found = {p.image_id for p in photos}
+                missing = [i for i in chunk if i not in found]
                 for scope in scopes:
                     results[scope].not_found += len(missing)
                 if 'detect' in scopes:
-                    await _detect_chunk(opensearch, service, docs, results['detect'])
+                    await _detect_chunk(service, photos, results['detect'], protected_models)
                 if ov_pass is not None:
                     finished = 0
 
@@ -254,17 +274,18 @@ async def process_images(
                             on_progress(base + finished, _failed_images(results))
 
                     cancelled |= await ov_pass.run_images(
-                        opensearch, service, docs, should_cancel=should_cancel, on_image=_image_done
+                        service, photos, should_cancel=should_cancel, on_image=_image_done
                     )
-                if 'embed' in scopes and docs:
+                for analysis in ANALYSIS_SCOPES:
+                    if analysis in scopes:
+                        await analyse_chunk(service, analysis, photos, results[analysis])
+                if gpu is not None and photos:
                     embedding = embed_image_chunk(
-                        opensearch,
-                        service.pe_encoder,
-                        docs,
+                        gpu,
+                        photos,
                         embed_spec,
                         results['embed'],
                         read.targets,
-                        gpu,
                         gate,
                     )
                     window.start(len(chunk), embedding)
@@ -277,7 +298,7 @@ async def process_images(
         await window.abandon()
         raise
     if ov_pass is not None:
-        await ov_pass.finish(opensearch)
+        await ov_pass.finish()
     return [results[s] for s in scopes], cancelled
 
 

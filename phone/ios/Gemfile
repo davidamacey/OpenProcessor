@@ -1,0 +1,4 @@
+# fastlane, pinned exactly; the lock file pins everything it pulls in (https://docs.fastlane.tools/getting-started/ios/setup/#use-a-gemfile).
+source "https://rubygems.org"
+
+gem "fastlane", "2.242.0"

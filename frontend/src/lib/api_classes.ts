@@ -63,10 +63,10 @@ export async function getClasses(signal?: AbortSignal): Promise<ClassesResponse>
   type RawClass = {
     class_id: number;
     class_name: string;
+    display_name: string;
     group: string;
     sample_count: number;
     validated_count: number;
-    cluster_size: number;
     deprecated: boolean;
     added_at: string | null;
     hotkey_letter: string | null;
@@ -84,10 +84,10 @@ export async function getClasses(signal?: AbortSignal): Promise<ClassesResponse>
   const classes = res.classes.map((c) => ({
     id: c.class_id,
     name: c.class_name,
+    display_name: c.display_name,
     group: c.group || null,
     count: c.sample_count,
     validated_count: c.validated_count,
-    cluster_size: c.cluster_size,
     added_at: c.added_at ?? '',
     color: null,
     deprecated: c.deprecated,
@@ -294,6 +294,7 @@ export type ClassSourceRole =
   | 'label_import'
   | 'open_vocab'
   | 'propagated'
+  | 'detector'
   | (string & {});
 
 /** One `class_source` value this deployment can write. */
@@ -314,15 +315,5 @@ export async function getClassSources(signal?: AbortSignal): Promise<ClassSource
   );
   return (res.class_sources ?? []).filter(
     (c) => typeof c?.id === 'string' && c.id.length > 0 && typeof c.label === 'string',
-  );
-}
-
-export function syncClassesToOpensearch(
-  signal?: AbortSignal,
-): Promise<{ upserted: number; n_classes: number }> {
-  return apiFetch<{ upserted: number; n_classes: number }>(
-    `${scoped()}/classes/sync_to_opensearch`,
-    { method: 'POST' },
-    signal,
   );
 }

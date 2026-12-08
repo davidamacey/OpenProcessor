@@ -8,40 +8,39 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.clients.curation_opensearch.crops import mget_crops
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
 from src.services.curation.assist.chunk import suggested_name
-from src.services.curation.assist.slot_write import RunMeta, build_slot, write_slots
+from src.services.curation.assist.slot_write import RunMeta
+from src.services.curation.autolabel.progress import PauseRequestedError
 from src.services.curation.autolabel.run_params import labeler_resolution_args
 from src.services.curation.autolabel.run_state import Run, start_stage
 from src.services.curation.autolabel.run_vlm import job_endpoint, require_item_attributes
-from src.services.curation.autolabel.selection import unvalidated_count_query
+from src.services.curation.autolabel.selection import SelectionCursor, count_unvalidated_remaining
 from src.services.curation.vlm_class_batch import (
     ChunkResult,
     VlmContext,
     chunk_crops,
     class_context,
-    updates_from_predictions,
-    write_updates,
+    opinions_from_predictions,
 )
+from src.services.curation.vlm_record_write import (
+    read_crops,
+    write_assist_answers,
+    write_vlm_opinions,
+)
+from src.services.curation.vlm_rows import assist_answer_row
 from src.services.labeling.run_labeler import get_vlm_labeler, resolve_pack
 from src.services.labeling.vlm_factory import assert_may_connect
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from src.services.curation.class_write_guard import ClassWriteGuard
-
+    from src.db.queries.item_filter import FilterSql
 
 logger = get_logger(__name__)
 
 
 async def _build_vlm_context(
-    run: Run,
-    guard: ClassWriteGuard,
     *,
     prompt_pack: str | None,
     prompt_pack_revision: int | None,
@@ -63,7 +62,6 @@ async def _build_vlm_context(
     if attributes:
         require_item_attributes(pack)
     endpoint = await job_endpoint(
-        run.opensearch,
         vlm=vlm,
         acknowledge_external=acknowledge_external,
         pack=pack,
@@ -73,13 +71,15 @@ async def _build_vlm_context(
     )
     if endpoint is not None:
         await assert_may_connect(endpoint)
-    labeler = get_vlm_labeler(labeler_pack, labeler_revision, endpoint=endpoint)
-    ctx = await class_context(labeler, guard, revision=labeler_revision)
+    labeler = get_vlm_labeler(
+        labeler_pack, labeler_revision, endpoint=endpoint, usage_source='autolabel'
+    )
+    ctx = await class_context(labeler, revision=labeler_revision)
     if not attributes:
         return ctx, None
     identity = labeler.identity
     meta = RunMeta(
-        run_id=f'al_{uuid.uuid4().hex[:12]}',
+        run_id=str(uuid.uuid4()),
         created_at=now_iso(),
         vlm_endpoint=identity.endpoint_ref,
         vlm_model=identity.model,
@@ -89,17 +89,10 @@ async def _build_vlm_context(
     return ctx, meta
 
 
-async def _label_chunk(
-    run: Run, ctx: VlmContext, ids: list[str], meta: RunMeta | None
-) -> ChunkResult:
-    from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS
-
-    # A single mget_crops call per chunk instead of per-crop opensearch.get.
-    docs = await mget_crops(
-        run.opensearch, ids, source_includes=['image_path', 'bbox_norm', *DETECTOR_HINT_FIELDS]
-    )
-    crops = chunk_crops(docs, ctx)
-    unreadable = len(docs) - len(crops)
+async def _label_chunk(ctx: VlmContext, ids: list[str], meta: RunMeta | None) -> ChunkResult:
+    crops_by_id = await read_crops(ids)
+    crops = await chunk_crops(crops_by_id, ctx)
+    unreadable = len(ids) - len(crops)
     # No item classes yet (a fresh project, or only the region class): nothing to label as.
     if not crops or not ctx.class_names:
         return ChunkResult(0, 0, [], unreadable=unreadable)
@@ -111,14 +104,14 @@ async def _label_chunk(
         preds = await ctx.labeler.assist_batch(
             crops, ctx.class_names, class_catalog=ctx.class_catalog
         )
-    updates_by_id, proposals = updates_from_predictions(preds, ctx)
+    updates_by_id, proposals = opinions_from_predictions(preds, ctx)
     if updates_by_id:
-        await write_updates(run.opensearch, ctx, updates_by_id, writer_id='vlm_pipeline')
+        await write_vlm_opinions(ctx, updates_by_id, crops_by_id)
     if meta is not None:
-        await write_slots(
-            run.opensearch,
+        await write_assist_answers(
+            meta,
             {
-                p.img_id: build_slot(
+                p.img_id: assist_answer_row(
                     meta,
                     class_name=suggested_name(updates_by_id.get(p.img_id), p),
                     class_confidence=p.confidence,
@@ -127,6 +120,7 @@ async def _label_chunk(
                 for p in preds
                 if p.failure is None
             },
+            crops_by_id,
         )
     failed = sum(1 for p in preds if getattr(p, 'failure', None) == 'request_failed')
     return ChunkResult(len(preds), len(updates_by_id), proposals, failed, unreadable)
@@ -135,28 +129,44 @@ async def _label_chunk(
 async def _label_all(
     run: Run,
     ctx: VlmContext,
-    ids: list[str],
+    cursor: SelectionCursor,
     *,
+    total: int,
     batch_size: int,
     concurrency: int,
     meta: RunMeta | None,
 ) -> ChunkResult:
-    """Label ``ids`` in chunks. The VLM is the dominant cost at scale (often hours), so
-    progress is reported per chunk and an operator cancel is checked between chunks."""
-    chunks = [ids[i : i + batch_size] for i in range(0, len(ids), batch_size)]
-    sem = asyncio.Semaphore(concurrency)
-    start_stage(run, 'vlm', total=len(ids))
+    """Label the selection in chunks, a page read per chunk. The VLM is the dominant cost at scale
+    (often hours), so progress is reported per chunk and an operator cancel is checked between
+    chunks."""
+    start_stage(run, 'vlm', total=total)
+    results: list[ChunkResult] = []
+    stop: type[BaseException] | None = None
 
-    async def gated(chunk: list[str]) -> ChunkResult:
-        async with sem:
+    async def worker() -> None:
+        # A bounded set of workers pulls chunks, so a million-crop sweep is never a million
+        # tasks. A cancel or pause stops the taking of new chunks; chunks in flight finish.
+        nonlocal stop
+        while True:
             if run.progress is not None:
-                run.progress.raise_if_cancelled()
-            out = await _label_chunk(run, ctx, chunk, meta)
+                if run.progress.cancelled:
+                    stop = asyncio.CancelledError
+                    return
+                if run.progress.paused:
+                    stop = PauseRequestedError
+                    return
+            chunk = await cursor.take(batch_size)
+            if not chunk:
+                return
+            results.append(await _label_chunk(ctx, chunk, meta))
             if run.progress is not None:
                 run.progress.advance(len(chunk))
-            return out
 
-    results = await asyncio.gather(*[gated(c) for c in chunks])
+    async with asyncio.TaskGroup() as group:
+        for _ in range(min(concurrency, max(1, total))):
+            group.create_task(worker())
+    if stop is not None:
+        raise stop
     return ChunkResult(
         sum(r.predicted for r in results),
         sum(r.updated for r in results),
@@ -166,87 +176,47 @@ async def _label_all(
     )
 
 
-async def _remaining_unvalidated(run: Run) -> int:
-    try:
-        cnt_resp = await run.opensearch.count(
-            index=items_index(),
-            body={
-                'query': unvalidated_count_query(
-                    class_id=run.class_id,
-                    cluster_id=run.cluster_id,
-                    item_filter=run.scope_filter,
-                )
-            },
-        )
-        return int(cnt_resp.get('count', 0))
-    except Exception:
-        return -1
-
-
-async def _post_vlm_normalize(run: Run, unvalidated_ids: list[str]) -> dict[str, Any] | None:
-    """The VLM may have changed ``class_id`` without rewriting ``cluster_id``, which fragments
-    the labeler view: one last pass makes ``cluster_id`` equal ``class_id`` wherever a class
-    is set -- only on the selected items when the job is scoped."""
-    from src.services.curation.autolabel.job import with_elapsed_tick
-    from src.services.curation.clustering.id_normalize import force_cluster_id_equals_class_id
-
-    start_stage(run, 'finalize')
-    try:
-        scoped = run.cluster_id is not None or run.class_id is not None
-        return await with_elapsed_tick(
-            run.progress,
-            force_cluster_id_equals_class_id(
-                run.opensearch, crop_ids=unvalidated_ids if scoped else None
-            ),
-        )
-    except Exception as exc:
-        logger.warning('pipeline_post_normalize_failed', error=str(exc))
-        return None
-
-
 @dataclass(frozen=True)
 class VlmStageResult:
     """What the VLM stage reports back to the run."""
 
     stage: dict[str, Any]
-    post_normalize: dict[str, Any] | None
     remaining: int
 
 
 async def run_vlm_stage(
     run: Run,
     *,
-    guard: ClassWriteGuard,
-    unvalidated_ids: list[str],
+    cursor: SelectionCursor,
+    scope: FilterSql,
+    selected: int,
     batch_size: int,
     concurrency: int,
     context_args: dict[str, Any],
     attributes: bool = False,
 ) -> VlmStageResult:
-    ctx, meta = await _build_vlm_context(run, guard, attributes=attributes, **context_args)
+    ctx, meta = await _build_vlm_context(attributes=attributes, **context_args)
     labeled = await _label_all(
-        run, ctx, unvalidated_ids, batch_size=batch_size, concurrency=concurrency, meta=meta
+        run,
+        ctx,
+        cursor,
+        total=selected,
+        batch_size=batch_size,
+        concurrency=concurrency,
+        meta=meta,
     )
-    if (
-        unvalidated_ids
-        and ctx.class_names
-        and labeled.failed + labeled.unreadable >= len(unvalidated_ids)
-    ):
+    if cursor.taken and ctx.class_names and labeled.failed + labeled.unreadable >= cursor.taken:
         # Every selected crop failed: a "completed" run with predicted 0 would read as
         # "nothing to do". Fail closed with the counts.
         msg = (
             f'the VLM stage labeled nothing: {labeled.failed} request(s) failed and '
-            f'{labeled.unreadable} crop image(s) could not be read, of {len(unvalidated_ids)} '
+            f'{labeled.unreadable} crop image(s) could not be read, of {cursor.taken} '
             'selected. Check that the VLM endpoint is reachable and the source images are '
             'mounted in the worker.'
         )
         raise RuntimeError(msg)
-    try:
-        await run.opensearch.indices.refresh(index=items_index())
-    except OpenSearchException as exc:
-        logger.warning('pipeline_refresh_failed', error=str(exc))
-    post_normalize = await _post_vlm_normalize(run, unvalidated_ids)
-    remaining = await _remaining_unvalidated(run)
+    start_stage(run, 'finalize')
+    remaining = await count_unvalidated_remaining(scope)
     # How often the synonym/fuzzy force-fit was skipped: low-confidence replies fall through
     # to ``vlm_unmatched`` with the raw label kept for downstream clustering.
     logger.info(
@@ -263,4 +233,4 @@ async def run_vlm_stage(
         'new_class_proposals_total': len(labeled.proposals),
         'force_fit_bypass': dict(ctx.force_fit_bypass),
     }
-    return VlmStageResult(stage, post_normalize, remaining)
+    return VlmStageResult(stage, remaining)

@@ -1,0 +1,2 @@
+# Lane c12-layout6 (chapter 12): a photo shown whole is never letterboxed beside other photos, so the 2 by 2 grid test is renamed for its new rule.
+tests/domain/test_print_layout.py::test_a_photo_that_must_be_whole_gets_a_slot_of_its_shape_not_a_white_gap_in_a_grid	python: tests/domain/test_print_layout.py::test_a_photo_that_must_be_whole_gets_a_page_of_its_own_not_a_white_gap_in_a_grid

@@ -9,19 +9,41 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from src.domain.wire_ids import parse_dashed_set
 
 
 class LoopScope(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
-    cluster_ids: list[int] | None = Field(
+    cluster_uids: list[str] | None = Field(
         default=None,
-        description='Clusters to work on; null = every candidate cluster of the project.',
+        description=(
+            'Clusters (their `cluster_uid`) of the serving partition to work on; '
+            'null = every cluster of it.'
+        ),
     )
-    min_root_size: int = Field(
-        default=40, ge=1, description='Smaller clusters are left alone (no root).'
+    min_root_size: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            'Smaller clusters are left alone (no root). Null: the server sizes it from the '
+            'serving partition (40, or less when fewer than 10 clusters reach it) and the '
+            'stored run carries the number it chose.'
+        ),
     )
+
+    @field_validator('cluster_uids')
+    @classmethod
+    def _uids_are_uuids(cls, uids: list[str] | None) -> list[str] | None:
+        """Canonical lower-case uuid text, so the stored request matches the index's keywords."""
+        if uids is None:
+            return None
+        if parse_dashed_set(uids) is None:
+            msg = 'cluster_uids must be cluster uuids in the dashed lower-case form'
+            raise ValueError(msg)
+        return uids
 
 
 class LoopGate(BaseModel):
@@ -48,8 +70,8 @@ class LoopRecursion(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    max_depth: int = Field(default=3, ge=0, le=6)
-    branching: int = Field(default=4, ge=2, le=8)
+    max_depth: int = Field(default=3, ge=0, le=6, description='Levels a failing node is split.')
+    branching: int = Field(default=4, ge=2, le=8, description='Parts a failing node is split into.')
     min_node_size: int = Field(
         default=40, ge=2, description='Smaller failing nodes are left for review.'
     )
@@ -60,7 +82,7 @@ class LoopBudget(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    max_vlm_crops: int = Field(ge=1)
+    max_vlm_crops: int = Field(ge=1, description='Crops the VLM may label in one run.')
     max_vlm_requests: int | None = Field(
         default=None, ge=1, description='null = crops / images per call, plus the concurrency.'
     )
@@ -75,12 +97,20 @@ class LoopAudit(BaseModel):
     vlm: str | None = Field(
         default=None, description="The audit model's endpoint name; null = the audit is off."
     )
-    acknowledge_external: bool = False
-    rate: float = Field(default=0.01, gt=0, le=1)
-    min_per_batch: int = Field(default=30, ge=1)
+    acknowledge_external: bool = Field(
+        default=False, description='Confirms crops may go to an external audit endpoint.'
+    )
+    rate: float = Field(
+        default=0.01, gt=0, le=1, description='Share of propagated labels re-checked.'
+    )
+    min_per_batch: int = Field(default=30, ge=1, description='Fewest labels re-checked per batch.')
     max_crops: int = Field(default=500, ge=1, description="The audit's own crop budget.")
-    floor: float = Field(default=0.85, gt=0, lt=1)
-    on_fail: Literal['pause', 'rollback'] = 'pause'
+    floor: float = Field(
+        default=0.85, gt=0, lt=1, description='Agreement below which the audit fails.'
+    )
+    on_fail: Literal['pause', 'rollback'] = Field(
+        default='pause', description='What a failed audit does: pause the loop or roll back.'
+    )
 
 
 class AssistLoopRequest(BaseModel):
@@ -101,6 +131,13 @@ class AssistLoopRequest(BaseModel):
         default=None, description='Required to start; a dry run sizes the loop without one.'
     )
     audit: LoopAudit = Field(default_factory=LoopAudit)
+    on_budget: Literal['pause', 'complete'] = Field(
+        default='pause',
+        description=(
+            "'pause': a reached limit pauses the loop (raise it with the budget route, then "
+            "resume); 'complete': the nodes the budget cannot cover are left unvisited."
+        ),
+    )
     vlm_concurrency: int = Field(default=16, ge=1, le=128)
     node_concurrency: int = Field(default=8, ge=1, le=32)
     dry_run: bool = True
@@ -109,7 +146,16 @@ class AssistLoopRequest(BaseModel):
 # ---------------------------------------------------------------------- the record
 
 LoopStatus = Literal[
-    'dry_run', 'queued', 'running', 'paused', 'completed', 'cancelled', 'failed', 'interrupted'
+    'dry_run',
+    'queued',
+    'running',
+    'paused',
+    'cancelling',
+    'completed',
+    'completed_with_errors',
+    'cancelled',
+    'failed',
+    'interrupted',
 ]
 
 
@@ -165,6 +211,12 @@ class LoopPartition(BaseModel):
     eligible_items: int
 
 
+class LoopUnitBudget(BaseModel):
+    limit: int | None = Field(description='null: uncapped.')
+    reserved: int
+    spent: int
+
+
 class LoopPoolBudget(BaseModel):
     max_crops: int
     max_requests: int
@@ -172,12 +224,59 @@ class LoopPoolBudget(BaseModel):
     crops_reserved: int
     requests_spent: int
     requests_reserved: int
+    prompt_tokens: LoopUnitBudget | None = Field(
+        default=None, description='Reserved as an estimate; spent from the endpoint usage.'
+    )
+    completion_tokens: LoopUnitBudget | None = None
 
 
 class LoopBudgetView(BaseModel):
     vlm: LoopPoolBudget
     audit: LoopPoolBudget | None = None
     wall_s: float
+    max_wall_s: float | None = None
+    usage_missing: int = Field(
+        default=0, description='Answered calls whose response had no usage; charged in full.'
+    )
+
+
+class AssistLoopControl(BaseModel):
+    """What may be done with the loop now; decided by the backend."""
+
+    state: Literal[
+        'queued',
+        'running',
+        'pausing',
+        'paused',
+        'cancelling',
+        'completed',
+        'completed_with_errors',
+        'failed',
+        'cancelled',
+        'interrupted',
+    ] = Field(description="'pausing' is a running loop with a pause requested.")
+    can_pause: bool
+    can_resume: bool
+    can_cancel: bool
+    can_edit_budget: bool
+    can_rollback: bool
+    resume_blocked_reason: Literal['project_paused', 'vlm_unavailable'] | None = None
+
+
+class LoopBudgetLimit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    pool: Literal['vlm', 'audit']
+    unit: Literal['crops', 'requests', 'prompt_tokens', 'completion_tokens', 'wall_s']
+    limit_value: int | None = Field(
+        ge=0, description='null: uncapped (never for the vlm crop limit).'
+    )
+
+
+class AssistLoopBudgetEdit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    limits: list[LoopBudgetLimit] = Field(min_length=1, max_length=10)
 
 
 class LoopLevel(BaseModel):
@@ -218,10 +317,15 @@ class AssistLoopState(BaseModel):
         default=None,
         description=(
             "'done', 'budget_crops', 'budget_requests' or 'budget_time' (completed); "
-            "'vlm_failed' (failed: every VLM call of a node failed; resumable)."
+            "'vlm_failed' (failed)."
         ),
     )
-    pause_reason: str | None = Field(default=None, description="'user' or 'audit'.")
+    pause_reason: Literal['user', 'audit', 'budget', 'project_paused', 'vlm_unavailable'] | None = (
+        Field(default=None)
+    )
+    control: AssistLoopControl | None = Field(default=None, description='null on a dry run.')
+    iteration: int = 1
+    slices: int = Field(default=0, description='Deliveries of the loop job so far.')
     created_at: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
@@ -255,7 +359,9 @@ LoopDecision = Literal['pass', 'split', 'review_leaf', 'review_small', 'stale', 
 
 
 class LoopNode(BaseModel):
-    path: str = Field(description='r<cluster_id>, then .<child index> per level.')
+    path: str = Field(
+        description='r<display_no> (the cluster card number), then .<child index> per level.'
+    )
     level: int
     parent: str | None
     n: int = Field(description='Eligible members at the snapshot.')
@@ -276,12 +382,16 @@ class LoopNode(BaseModel):
 
 class LoopNodePage(BaseModel):
     nodes: list[LoopNode]
-    next_after: str | None = Field(default=None, description='Pass as `after` for the next page.')
+    next_cursor: str | None = Field(default=None, description='Pass as `cursor` for the next page.')
 
 
 class LoopMembersPage(BaseModel):
     crop_ids: list[str]
-    next_after: str | None = None
+    thumbnail_urls: list[str | None] = Field(
+        description='The served thumbnail of each `crop_ids` entry, in order, with its `c` cache '
+        'key; null for an item that is gone.'
+    )
+    next_cursor: str | None = None
 
 
 class LoopRollbackRequest(BaseModel):
@@ -298,16 +408,18 @@ class LoopRollbackResponse(BaseModel):
     matched: int = Field(description='Items the loop wrote that no rollback restored yet.')
     restored: int = Field(description='Restored, or that a dry run would restore.')
     kept_changed: int = Field(description='Left as they are: changed by someone since.')
-    conflicts: int
 
 
 __all__ = [
+    'AssistLoopBudgetEdit',
+    'AssistLoopControl',
     'AssistLoopList',
     'AssistLoopRequest',
     'AssistLoopState',
     'LoopAudit',
     'LoopAuditView',
     'LoopBudget',
+    'LoopBudgetLimit',
     'LoopBudgetView',
     'LoopDecision',
     'LoopGate',
@@ -328,6 +440,7 @@ __all__ = [
     'LoopScope',
     'LoopStatus',
     'LoopTotals',
+    'LoopUnitBudget',
     'LoopVlmPin',
     'LoopVote',
 ]

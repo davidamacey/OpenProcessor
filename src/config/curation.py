@@ -1,17 +1,12 @@
 """Generic curation/labeling subsystem configuration.
 
-Holds index names, filesystem roots and API-surface constants for the
+Holds filesystem roots and API-surface constants for the
 `curation` namespace (see
 ``docs/design/curation_design_rationale.md`` §2.1).
 
 ``CurationConfig`` replaces module-level constants and hardcoded
 enum values with typed, deployment-configurable settings.
-Index *values* are deployment data (a given operator's OpenSearch may
-already have data under different index names), so they live on this
-dataclass rather than in code. ``IndexRole`` + ``index_name()``
-(``src.config.curation_roles``) give a stable, typo-proof way to look a
-configured index name up by its logical role; the bound-project accessors
-live in ``src.config.curation_accessors``.
+The bound-project accessors live in ``src.config.curation_accessors``.
 """
 
 from __future__ import annotations
@@ -21,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.config.curation_roles import INDEX_ROLE_ATTR
+from src.config.box_limit import MAX_BOXES_PER_ITEM
 from src.config.env import (
     env_bool,
     env_float,
@@ -31,38 +26,51 @@ from src.config.env import (
     env_path,
     env_str,
 )
+from src.domain.accepted_formats import upload_extensions
+from src.domain.frame_engine_detectors import MAX_DETECTORS
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-# Items-index field holding the per-item encoder embedding
-# (``CurationConfig.encoder_embedding_dim`` wide). Queues that gate on "the
-# item has been embedded" must use this name -- the items index has no
-# generic ``embedding`` field.
-ITEM_EMBEDDING_FIELD = 'pe_embedding'
-
-# Minimum active-learning probe entropy (nats) for the 'all' review
-# tab's catch-all clause. Before this, the tab matched on `exists
-# probe_pred_entropy`, which after one probe run matches almost every
-# non-holdout item -- a no-op filter in practice. Tune per-deployment;
-# 1.0 nats is a reasonable default for a handful-of-classes cohort.
-PROBE_ENTROPY_REVIEW_MIN = 1.0
-
-
 # Identity sentinel: "derive this path from ``state_dir``" (compared with
 # ``is`` in ``CurationConfig.__post_init__``, never by value).
 _FOLLOWS_STATE_DIR = Path('<follows state_dir>')
-# "Take this from the ``default`` project's ``resources_for_new``" (an
-# index name can never contain ``<``; the path is compared with ``is``).
-_FROM_DEFAULT_PROJECT = '<from the default project>'
+# "Take this from the ``default`` project's ``resources_for_new``" (compared with ``is``).
 _FROM_DEFAULT_PROJECT_PATH = Path('<from the default project>')
+
+
+def _tile_url(url: str) -> str:
+    """``url`` when it is a tile template (``{z}``, ``{x}`` and ``{y}``); a deployment with a
+    malformed one must not start and silently show a grey map."""
+    if not all(token in url for token in ('{z}', '{x}', '{y}')):
+        msg = f'OP_MAP_TILE_URL must contain {{z}}, {{x}} and {{y}}: {url!r}'
+        raise ValueError(msg)
+    return url
+
+
+def _narrowed_upload_extensions(name: str, raw: str) -> tuple[str, ...]:
+    """The upload extensions a setting names: only photo and video types of the table of accepted formats
+    (``examples/formats/accepted.tsv``). The setting may narrow the table, never widen it, and an
+    empty list would refuse every photo, so a deployment that sets either must not start."""
+    named = tuple(dict.fromkeys(e.strip().lower() for e in raw.split(',') if e.strip()))
+    unknown = [e for e in named if e not in upload_extensions()]
+    if not named:
+        msg = f'{name} lists no extension, so every photo would be refused'
+        raise ValueError(msg)
+    if unknown:
+        msg = (
+            f'{name} names {", ".join(unknown)}, which the table of accepted photo and video types lacks; '
+            f'it may only narrow: {", ".join(upload_extensions())}'
+        )
+        raise ValueError(msg)
+    return named
 
 
 @dataclass(frozen=True)
 class CurationConfig:
-    """Index names, filesystem roots and API-surface config for curation.
+    """Filesystem roots and API-surface config for curation.
 
     Defaults are the generic OSS names. A deployment with existing data
     under different names (e.g. a proprietary-dataset overlay)
@@ -71,38 +79,10 @@ class CurationConfig:
     is not part of this generic module.
     """
 
-    # Index names are never configured by env: every project's names are
-    # ``{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`` (``resources_for_new``),
-    # resolved from the bound project. These fields exist so a caller can
-    # construct an explicit ``CurationConfig`` (unit tests, one-off tools);
-    # ``get_curation_config()`` always answers from the bound project. Left
-    # unset, an explicit instance takes the ``default`` project's names and
-    # data paths from ``resources_for_new`` (see __post_init__) -- there is
-    # no second naming path.
-    images_index: str = _FROM_DEFAULT_PROJECT
-    items_index: str = _FROM_DEFAULT_PROJECT
-    labels_confirmed_index: str = _FROM_DEFAULT_PROJECT
-    classes_index: str = _FROM_DEFAULT_PROJECT
-    # Single shared-defaults document (curation-strategy settings) — one
-    # doc, not a full index of many rows. See
-    # ``src.clients.curation_opensearch.settings_doc.CURATION_SETTINGS_DOC_ID`` for the
-    # fixed doc id this index always addresses.
-    # Shard folding (owner D4, projects_plan.md §2.3): SETTINGS folds onto
-    # CONFIGS's name for every project, ``default`` included --
-    # ``resources_for_new`` (via __post_init__ below) resolves the folded
-    # name; there is no second naming path.
-    settings_index: str = _FROM_DEFAULT_PROJECT
-    # Two deliberately distinct UMAP-state indexes (see
-    # ``src/services/curation/embedding_viz.py`` module docstring):
-    # the retired clustering reducer's fitted-manifold cache
-    # (``clustering/umap_state.py``) and the visualization-only
-    # projection's own metadata slot. UMAP_STATE keeps its own index;
-    # UMAP_VIZ_STATE folds onto CONFIGS's name (shard folding, owner D4).
-    umap_state_index: str = _FROM_DEFAULT_PROJECT
-    umap_viz_state_index: str = _FROM_DEFAULT_PROJECT
-    # Prompt packs, region profiles, activations, revision counter.
-    configs_index: str = _FROM_DEFAULT_PROJECT
-
+    # The project-scoped paths are never configured by env: ``get_curation_config()`` answers them
+    # from the bound project. Left unset, an explicit instance (unit tests, one-off tools) takes the
+    # ``default`` project's paths from ``resources_for_new`` (see __post_init__): there is no
+    # second naming path.
     class_registry_path: Path = _FROM_DEFAULT_PROJECT_PATH
     # Optional deployment-supplied VLM PromptPack (see
     # ``src.services.labeling.vlm_prompts.PromptPack.from_json`` and
@@ -122,42 +102,42 @@ class CurationConfig:
     # the `current` symlink target, or any dir pinned by a job/run/bake-off.
     export_keep_last: int = 5
     source_path_aliases: Mapping[str, Path] = field(default_factory=dict)
+    # OP_PHOTO_PATH_URL: the Rust front's internal listener; empty where nothing needs it.
+    photo_path_url: str = ''
     state_dir: Path = Path('/var/lib/openprocessor')
-    crop_cache_dir: Path = Path('/dev/shm/openprocessor_crops')  # nosec B108 — intentional tmpfs cache
-    # ST-1: crop-cache prune threshold. write_crop_cache had no cap, so a
-    # tmpfs mount without an OS-level size limit grows unbounded. 0 disables
-    # pruning (source_image_cache.maybe_prune_crop_cache becomes a no-op).
-    # One cap over every project's directory under crop_cache_dir; an evicted
-    # crop is a cache miss (re-cropped from the source image), not an error.
-    crop_cache_max_bytes: int = 3 * 1024**3
+    # Long-side caps in pixels. 0 = off (the crop at source size, the VLM payload at
+    # vlm_batch.VLM_CROP_SIZE).
+    crop_max_side: int = 0
+    vlm_crop_max_side: int = 0
     # BA-1: server-managed, content-addressed root for uploaded image
     # bytes (POST /ingest/upload). Added to _configured_roots() (see
     # image_serving.py) so the path guards accept it. Default lives
-    # under state_dir, following the crop_cache_dir precedent for a
-    # server-owned data directory that isn't a mounted source archive.
+    # under state_dir, as a server-owned data directory that isn't a
+    # mounted source archive.
     upload_root: Path = _FROM_DEFAULT_PROJECT_PATH
 
     # BA-2/BA-5: /ingest/upload + /ingest/batch request limits, served on
     # GET /ingest/config so a client never has to hardcode them.
     upload_max_images_per_request: int = 128
     upload_max_bytes_per_request: int = 512 * 1024 * 1024  # 512 MiB
-    upload_accepted_extensions: tuple[str, ...] = ('.jpg', '.jpeg', '.png')
+    upload_accepted_extensions: tuple[str, ...] = field(default_factory=upload_extensions)
     batch_max_items_per_request: int = 512
 
-    # POST /search/image: the query picture is decoded and encoded per request, so it has its own
-    # byte cap (read before any decode) and a decoded-pixel cap (read from the header), far below
-    # the ingest limits.
+    # POST /search/image: the query picture is encoded per request, so it has its own byte cap
+    # (checked before the engine sees it), far below the ingest limits.
     search_image_max_bytes: int = 20 * 1024 * 1024  # 20 MiB
-    search_image_max_pixels: int = 50_000_000  # 50 MP
 
     api_prefix: str = '/curation'
     api_tag: str = 'Curation'
 
+    # The map page's raster tiles. The BROWSER fetches them from this URL, so each tile request
+    # tells the tile server which area is on screen: point it at a self-hosted tile server to keep
+    # locations on the LAN. Placeholders {z}/{x}/{y} are required.
+    map_tile_url: str = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+    map_tile_attribution: str = '© OpenStreetMap contributors'
+
     embedding_dim: int = 512
     encoder_embedding_dim: int = 1024
-
-    hnsw_ef_construction: int = 128
-    hnsw_m: int = 16
 
     # Bake-off harness (src/routers/curation/bakeoff.py,
     # scripts/curation/bakeoff/). Previously hardcoded to owner-private
@@ -190,15 +170,13 @@ class CurationConfig:
     # ``resource_links``; an explicit URL is served verbatim (reverse proxy).
     grafana_url: str | None = None
     prometheus_url: str | None = None
-    dashboards_url: str | None = None
     # Host ports the services are published on (compose defaults; 0 =
     # disabled). Unset URLs are derived as <request host>:<port>.
     grafana_port: int = 4605
     prometheus_port: int = 4604
-    dashboards_port: int = 4608
     mlflow_port: int = 4609
     # Gateway mode (``OP_GATEWAY_SUBPATHS``): the frontend's nginx serves the
-    # four UIs under /grafana/, /prometheus/, /dashboards/ and /mlflow/ on its
+    # three UIs under /grafana/, /prometheus/ and /mlflow/ on its
     # one published port, so their unset URLs are served path-relative instead
     # of <request host>:<port> (``src.services.resource_links.service_url``).
     gateway_subpaths: bool = False
@@ -226,21 +204,16 @@ class CurationConfig:
     # a deployment-tunable bar, not a magic number.
     probe_actionable_min_confidence: float = 0.5
 
-    # served abuse guard on human region-box writes. Human box lists
-    # are unbounded per the owner's rule -- this caps the ELEMENT COUNT of
-    # one write request (PUT .../regions, batch PUT, batch_box_state
-    # targets), not a labeling rule. Served on /health and
-    # /regions/vocabulary as region_profile.limits.max_boxes_per_write.
-    region_max_boxes_per_write: int = 500
+    # The most boxes one region-box write may carry (PUT .../regions, batch PUT, batch_box_state
+    # targets), served on /health and /regions/vocabulary as
+    # region_profile.limits.max_boxes_per_write. It is bounded by MAX_BOXES_PER_ITEM
+    # (src/config/box_limit.py): a value above the bound is refused at startup.
+    region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM
 
-    # GPU decode (#217): photos at or above the size gate are decoded once on the
-    # GPU by the gpu_image_prep Triton model, which also builds the detector letterbox, the PE
-    # squares, the blur sums and the crop JPEGs. On by default (the installer writes 0 for profiles
-    # whose card has no room for its ~8.5 GB): it changes the stored numerics once (nvJPEG
-    # decode), smaller images stay on the CPU path, and any failure to load or run it falls back
-    # to the CPU path per image.
-    ingest_gpu_decode: bool = True
-    ingest_gpu_min_megapixels: float = 3.0
+    # The most detectors one ingest profile may list (the engine takes at most
+    # ``MAX_DETECTORS``, a limit the product setting may lower, never raise). Read by Python only; every detector adds one
+    # model call per photo.
+    ingest_max_detectors: int = 4
 
     # --- Project-scoped fields (see ``PROJECT_SCOPED_FIELDS`` in
     # ``src.config.curation_accessors`` and
@@ -253,54 +226,39 @@ class CurationConfig:
     # built with ``state_dir=tmp`` never points at the real location.
     project_slug: str = 'default'
     project_state_dir: Path = _FOLLOWS_STATE_DIR
-    train_jobs_dir: Path = Path('/jobs')
-    autolabel_dir: Path = Path('/jobs/auto_label')
-    bakeoff_jobs_dir: Path = _FOLLOWS_STATE_DIR
+    bakeoff_results_dir: Path = _FOLLOWS_STATE_DIR
     mlflow_experiment: str = 'openprocessor'
     model_prefix: str = ''
 
     def __post_init__(self) -> None:
-        unset_indexes = [
-            attr
-            for attr in INDEX_ROLE_ATTR.values()
-            if getattr(self, attr) == _FROM_DEFAULT_PROJECT
-        ]
+        if not 1 <= self.ingest_max_detectors <= MAX_DETECTORS:
+            msg = (
+                f'OP_INGEST_MAX_DETECTORS={self.ingest_max_detectors} is outside '
+                f'1..{MAX_DETECTORS}: the engine runs at most '
+                f'{MAX_DETECTORS} detectors on a photo'
+            )
+            raise ValueError(msg)
+        if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM:
+            msg = (
+                f'OP_REGION_MAX_BOXES_PER_WRITE={self.region_max_boxes_per_write} is outside '
+                f'1..{MAX_BOXES_PER_ITEM}: one item holds at most that many boxes'
+            )
+            raise ValueError(msg)
         unset_paths = [
             attr
             for attr in _DEFAULT_PROJECT_PATH_FIELDS
             if getattr(self, attr) is _FROM_DEFAULT_PROJECT_PATH
         ]
-        if unset_indexes or unset_paths:
+        if unset_paths:
             from src.config.projects import DEFAULT_SLUG, resources_for_new
 
             resources = resources_for_new(DEFAULT_SLUG, self)
-            role_of = {attr: role for role, attr in INDEX_ROLE_ATTR.items()}
-            for attr in unset_indexes:
-                object.__setattr__(self, attr, resources.indexes[role_of[attr]])
             for attr in unset_paths:
                 object.__setattr__(self, attr, getattr(resources, attr))
         if self.project_state_dir is _FOLLOWS_STATE_DIR:
             object.__setattr__(self, 'project_state_dir', self.state_dir)
-        if self.bakeoff_jobs_dir is _FOLLOWS_STATE_DIR:
-            object.__setattr__(self, 'bakeoff_jobs_dir', self.state_dir / 'bakeoff_jobs')
-
-    @property
-    def pause_sentinel_path(self) -> Path:
-        """The ONE path every pause-sentinel writer/reader must agree on.
-
-        The GPU arbiter (``src/services/training/gpu_arbiter.py``) used
-        to default to ``{state_dir}/training_worker/pause.sentinel``
-        while the workers that are supposed to pause when it appears
-        (``scripts/curation/worker/state.py``,
-        ``scripts/curation/vlm_worker.py``) defaulted to
-        ``{state_dir}/vlm_worker/pause.sentinel`` -- a single-GPU
-        training claim never actually paused anything, because the
-        writer and the readers were watching two different files. All
-        three now resolve through this property (env overrides on each
-        side are unchanged and still work; they just need to agree if
-        set).
-        """
-        return self.state_dir / 'vlm_worker' / 'pause.sentinel'
+        if self.bakeoff_results_dir is _FOLLOWS_STATE_DIR:
+            object.__setattr__(self, 'bakeoff_results_dir', self.state_dir / 'bakeoff_jobs')
 
     @classmethod
     def from_env(cls, prefix: str = 'OP_') -> CurationConfig:
@@ -326,8 +284,10 @@ class CurationConfig:
         def _optional_str(name: str, default: str | None) -> str | None:
             return env_optional_str(f'{prefix}{name}') or default
 
-        def _int(name: str, default: int) -> int:
-            return env_int(f'{prefix}{name}', default)
+        def _int(
+            name: str, default: int, *, minimum: int | None = None, maximum: int | None = None
+        ) -> int:
+            return env_int(f'{prefix}{name}', default, minimum=minimum, maximum=maximum)
 
         def _float(name: str, default: float) -> float:
             return env_float(f'{prefix}{name}', default)
@@ -348,44 +308,37 @@ class CurationConfig:
             source_path_aliases=_parse_source_path_aliases(
                 _str('SOURCE_PATH_ALIASES', ''), defaults.source_path_aliases
             ),
+            photo_path_url=_str('PHOTO_PATH_URL', defaults.photo_path_url),
             state_dir=_path('STATE_DIR', defaults.state_dir),
-            crop_cache_dir=_path('CROP_CACHE_DIR', defaults.crop_cache_dir),
-            crop_cache_max_bytes=_int('CROP_CACHE_MAX_BYTES', defaults.crop_cache_max_bytes),
+            crop_max_side=_int('CROP_MAX_SIDE', defaults.crop_max_side),
+            vlm_crop_max_side=_int('VLM_CROP_MAX_SIDE', defaults.vlm_crop_max_side),
             upload_max_images_per_request=_int(
                 'UPLOAD_MAX_IMAGES_PER_REQUEST', defaults.upload_max_images_per_request
             ),
             upload_max_bytes_per_request=_int(
                 'UPLOAD_MAX_BYTES_PER_REQUEST', defaults.upload_max_bytes_per_request
             ),
-            upload_accepted_extensions=tuple(
-                e.strip().lower()
-                for e in _str(
-                    'UPLOAD_ACCEPTED_EXTENSIONS', ','.join(defaults.upload_accepted_extensions)
-                ).split(',')
-                if e.strip()
+            upload_accepted_extensions=_narrowed_upload_extensions(
+                f'{prefix}UPLOAD_ACCEPTED_EXTENSIONS',
+                _str('UPLOAD_ACCEPTED_EXTENSIONS', ','.join(defaults.upload_accepted_extensions)),
             ),
             batch_max_items_per_request=_int(
                 'BATCH_MAX_ITEMS_PER_REQUEST', defaults.batch_max_items_per_request
             ),
             search_image_max_bytes=_int('SEARCH_IMAGE_MAX_BYTES', defaults.search_image_max_bytes),
-            search_image_max_pixels=_int(
-                'SEARCH_IMAGE_MAX_PIXELS', defaults.search_image_max_pixels
-            ),
             api_prefix=_str('API_PREFIX', defaults.api_prefix),
             api_tag=_str('API_TAG', defaults.api_tag),
+            map_tile_url=_tile_url(_str('MAP_TILE_URL', defaults.map_tile_url)),
+            map_tile_attribution=_str('MAP_TILE_ATTRIBUTION', defaults.map_tile_attribution),
             mlflow_public_url=_optional_str('MLFLOW_PUBLIC_URL', defaults.mlflow_public_url),
             grafana_url=_optional_str('GRAFANA_URL', defaults.grafana_url),
             prometheus_url=_optional_str('PROMETHEUS_URL', defaults.prometheus_url),
-            dashboards_url=_optional_str('DASHBOARDS_URL', defaults.dashboards_url),
             grafana_port=_int('GRAFANA_PORT', defaults.grafana_port),
             prometheus_port=_int('PROMETHEUS_PORT', defaults.prometheus_port),
-            dashboards_port=_int('DASHBOARDS_PORT', defaults.dashboards_port),
             mlflow_port=_int('MLFLOW_PORT', defaults.mlflow_port),
             gateway_subpaths=_bool('GATEWAY_SUBPATHS', defaults.gateway_subpaths),
             embedding_dim=_int('EMBEDDING_DIM', defaults.embedding_dim),
             encoder_embedding_dim=_int('ENCODER_EMBEDDING_DIM', defaults.encoder_embedding_dim),
-            hnsw_ef_construction=_int('HNSW_EF_CONSTRUCTION', defaults.hnsw_ef_construction),
-            hnsw_m=_int('HNSW_M', defaults.hnsw_m),
             item_text_enabled=_bool('ITEM_TEXT_ENABLED', defaults.item_text_enabled),
             item_text_min_confidence=_float(
                 'ITEM_TEXT_MIN_CONFIDENCE', defaults.item_text_min_confidence
@@ -396,9 +349,11 @@ class CurationConfig:
             region_max_boxes_per_write=_int(
                 'REGION_MAX_BOXES_PER_WRITE', defaults.region_max_boxes_per_write
             ),
-            ingest_gpu_decode=_bool('INGEST_GPU_DECODE', defaults.ingest_gpu_decode),
-            ingest_gpu_min_megapixels=_float(
-                'INGEST_GPU_MIN_MEGAPIXELS', defaults.ingest_gpu_min_megapixels
+            ingest_max_detectors=_int(
+                'INGEST_MAX_DETECTORS',
+                defaults.ingest_max_detectors,
+                minimum=1,
+                maximum=MAX_DETECTORS,
             ),
         )
 

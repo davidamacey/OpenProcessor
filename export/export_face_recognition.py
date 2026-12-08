@@ -40,11 +40,19 @@ from trt_build_settings import max_batch, workspace_bytes
 # ArcFace configuration
 INPUT_SIZE = 112  # Standard ArcFace aligned face size
 EMBEDDING_DIM = 512  # Output embedding dimension
-MAX_BATCH_SIZE = max_batch('arcface_w600k_r50', 128)  # Max batch for TensorRT (faces per image)
+MAX_BATCH_SIZE = max_batch('arcface_w600k_r50')  # Max batch for TensorRT (faces per image)
 
 # Paths
 ONNX_PATH = Path('pytorch_models/arcface_w600k_r50.onnx')
 PLAN_PATH = Path('models/arcface_w600k_r50/1/model.plan')
+#: The frame engine's build (``--uint8``): uint8 input ``images``, the normalisation in the graph.
+#: InsightFace ``ArcFaceONNX`` (v0.7) feeds a graph without its own Sub/Mul prefix, as
+#: ``w600k_r50`` is, ``(x - 127.5) / 127.5``; the FP32 build above keeps today's ``/ 128``.
+UINT8_MODEL_NAME = 'arcface_w600k_r50_uint8'
+UINT8_PLAN_PATH = Path(f'models/{UINT8_MODEL_NAME}/1/model.plan')
+UINT8_INPUT_NAME = 'images'
+UINT8_MEAN = (0.5, 0.5, 0.5)
+UINT8_STD = (0.5, 0.5, 0.5)
 
 
 # =============================================================================
@@ -52,13 +60,11 @@ PLAN_PATH = Path('models/arcface_w600k_r50/1/model.plan')
 # =============================================================================
 
 
-# Triton's config.pbtxt and the
-# clients (src/clients/triton_client.py, fast_face_client.py) hardcode this
-# tensor contract. Keep the export the one place that reconciles it against
-# whatever names the buffalo_l checkpoint's raw graph happens to use (its
-# PyTorch tracer emitted 'input.1' / '683') -- many more call sites would
-# need to change, and stay in sync, if the client/config chased the model
-# instead.
+# Triton's config.pbtxt hardcodes this tensor contract. Keep the export the
+# one place that reconciles it against whatever names the buffalo_l
+# checkpoint's raw graph happens to use (its PyTorch tracer emitted
+# 'input.1' / '683') -- many more call sites would need to change, and stay
+# in sync, if the config chased the model instead.
 CANONICAL_INPUT_NAME = 'input'
 CANONICAL_OUTPUT_NAME = 'output'
 
@@ -290,6 +296,8 @@ def convert_to_tensorrt(
     plan_path: Path,
     fp16: bool = True,
     max_batch_size: int = 128,
+    *,
+    uint8: bool = False,
 ) -> bool:
     """
     Convert ArcFace ONNX model to TensorRT engine.
@@ -322,7 +330,14 @@ def convert_to_tensorrt(
 
         if fp16:
             print('  Baking FP16 (ModelOpt AutoCast, TRT 11 typed builds)...')
-            onnx_path = bake_fp16_onnx(onnx_path)
+            onnx_path = bake_fp16_onnx(onnx_path, reuse=True)
+        if uint8:
+            from uint8_input import add_uint8_input_reusing
+
+            onnx_path = add_uint8_input_reusing(
+                onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN,
+                std=UINT8_STD, input_name=UINT8_INPUT_NAME,
+            )  # fmt: skip
         # Parse ONNX
         print('  Parsing ONNX model...')
         with Path(onnx_path).open('rb') as f:
@@ -394,19 +409,24 @@ def convert_to_tensorrt(
 # =============================================================================
 
 
-def create_triton_config(plan_path: Path) -> Path:
+def create_triton_config(plan_path: Path, *, uint8: bool = False) -> Path:
     """
-    Create Triton config.pbtxt for ArcFace model.
+    Create Triton config.pbtxt for ArcFace model (``uint8``: the frame engine's build).
     """
     config_path = plan_path.parent.parent / 'config.pbtxt'
+    name, input_name, input_type = (
+        (UINT8_MODEL_NAME, UINT8_INPUT_NAME, 'TYPE_UINT8')
+        if uint8
+        else ('arcface_w600k_r50', CANONICAL_INPUT_NAME, 'TYPE_FP32')
+    )
 
-    config_content = f"""name: "arcface_w600k_r50"
+    config_content = f"""name: "{name}"
 platform: "tensorrt_plan"
 max_batch_size: {MAX_BATCH_SIZE}
 
 input {{
-    name: "{CANONICAL_INPUT_NAME}"
-    data_type: TYPE_FP32
+    name: "{input_name}"
+    data_type: {input_type}
     dims: [3, {INPUT_SIZE}, {INPUT_SIZE}]
 }}
 
@@ -418,7 +438,7 @@ output {{
 
 dynamic_batching {{
     preferred_batch_size: [8, 16, 32, 64]
-    max_queue_delay_microseconds: 15000
+    max_queue_delay_microseconds: 5000
 }}
 
 instance_group [{{
@@ -456,7 +476,13 @@ def main() -> int:
     parser.add_argument('--max-batch', type=int, default=MAX_BATCH_SIZE, help='Max batch size')
     parser.add_argument('--benchmark', action='store_true', help='Run ONNX benchmark')
     parser.add_argument('--skip-trt', action='store_true', help='Skip TensorRT conversion')
+    parser.add_argument(
+        '--uint8', action='store_true',
+        help=f'Build {UINT8_MODEL_NAME}: uint8 input, normalisation in the graph (frame engine)',
+    )  # fmt: skip
     args = parser.parse_args()
+    if args.uint8 and args.plan == PLAN_PATH:
+        args.plan = UINT8_PLAN_PATH
 
     print('=' * 60)
     print('ArcFace Face Recognition Export')
@@ -488,6 +514,7 @@ def main() -> int:
             args.plan,
             fp16=not args.no_fp16,
             max_batch_size=args.max_batch,
+            uint8=args.uint8,
         )
 
         if not success:
@@ -495,7 +522,7 @@ def main() -> int:
             return 1
 
         # Step 6: Create Triton config
-        create_triton_config(args.plan)
+        create_triton_config(args.plan, uint8=args.uint8)
 
     print('\n' + '=' * 60)
     print('ArcFace Export Complete!')

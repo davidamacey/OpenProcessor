@@ -30,6 +30,22 @@ export function formatShortcutKey(combo: string): string {
   return combo.split('+').map(formatPart).join('+');
 }
 
+// The arrow keys by name, for where a glyph would read as decoration: the keymap editor's chips
+// and the names of their buttons. Every other key reads the same as in `formatShortcutKey`.
+const ARROW_NAMES: Record<string, string> = {
+  arrowright: 'Right arrow',
+  arrowleft: 'Left arrow',
+  arrowup: 'Up arrow',
+  arrowdown: 'Down arrow',
+};
+
+export function formatShortcutKeyName(combo: string): string {
+  return combo
+    .split('+')
+    .map((p) => ARROW_NAMES[p] ?? formatPart(p))
+    .join('+');
+}
+
 // Symbol forms for tight spaces (button <kbd> badges, the box-editor
 // footer): `shift+n` -> "⇧N", `shift+enter` -> "⇧↵", `backspace` -> "⌫".
 const COMPACT_NAMES: Record<string, string> = {

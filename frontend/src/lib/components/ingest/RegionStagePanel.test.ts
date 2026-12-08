@@ -133,7 +133,7 @@ describe('RegionStagePanel', () => {
     expect(q('region-stage-state').textContent).toBe('paused');
   });
 
-  it('cancelling the confirm sends nothing', async () => {
+  it('canceling the confirm sends nothing', async () => {
     serve({ 'GET /region_stage': () => json(stage()) });
     await render();
     q('region-stage-toggle').click();

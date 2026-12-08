@@ -61,7 +61,6 @@ function tagData(): SlotData {
 function widget(slots: Crop['slots'] = {}): Crop {
   return {
     id: 'w1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: 7,
     class_name: 'widget_a',
@@ -70,9 +69,7 @@ function widget(slots: Crop['slots'] = {}): Crop {
     label_validated: false,
     class_validated: false,
     label_confidence: null,
-    cluster_id: null,
-    similarity_to_centroid: null,
-    cluster_subid: null,
+    cluster: null,
     proposed_class_id: null,
     proposed_class_name: null,
     test_holdout: false,
@@ -93,7 +90,7 @@ function renderCard(crop: Crop) {
 }
 
 const editButton = (el: HTMLElement) =>
-  [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === '✎');
+  el.querySelector<HTMLButtonElement>('button[aria-label^="Edit"]');
 
 afterEach(() => {
   if (instance) {
@@ -114,23 +111,23 @@ describe('CropCard — sub-box slot chosen by region evidence', () => {
     expect(editButton(el)?.getAttribute('aria-label')).toBe('Edit tag');
   });
 
-  it('offers ✎ on an item with no region yet when exactly one sub-box slot is registered', () => {
+  it('offers the edit button on an item with no region yet when exactly one sub-box slot is registered', () => {
     registry.all = [widgetTagSlot];
     const el = renderCard(widget());
 
     expect(el.querySelector('div.pointer-events-none.absolute')).toBeNull();
-    expect(editButton(el)).toBeDefined();
+    expect(editButton(el)).not.toBeNull();
   });
 
-  it('renders no ✎ and no ring when no sub-box slot is registered', () => {
+  it('renders no edit button and no ring when no sub-box slot is registered', () => {
     registry.all = [];
     const el = renderCard(widget({ [widgetTagSlot.key]: tagData() }));
 
-    expect(editButton(el)).toBeUndefined();
+    expect(editButton(el)).toBeNull();
     expect(el.querySelector('div.pointer-events-none.absolute')).toBeNull();
   });
 
-  it('offers no ✎ for a read-only scalar-box slot (the backend has no write route for it)', () => {
+  it('offers no edit button for a read-only scalar-box slot (the backend has no write route for it)', () => {
     registry.all = [aircraftTailNumberSlot];
     const el = renderCard(
       widget({
@@ -148,6 +145,6 @@ describe('CropCard — sub-box slot chosen by region evidence', () => {
     );
     // Its box still draws.
     expect(el.querySelectorAll('div.pointer-events-none.absolute')).toHaveLength(1);
-    expect(editButton(el)).toBeUndefined();
+    expect(editButton(el)).toBeNull();
   });
 });

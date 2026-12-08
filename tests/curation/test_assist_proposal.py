@@ -12,6 +12,8 @@ from curation.config_test_stack import ITEMS
 from src.services.curation.assist.proposal import ClassAnswer, compute_proposal
 
 
+pytest_plugins = ['curation.assist_queue']
+
 REGISTRY = frozenset({'widget', 'gadget'})
 
 
@@ -84,19 +86,19 @@ def test_attribute_summary_counts_values_per_key() -> None:
 # ---- the run, the scope check and apply -------------------------------------------
 
 RUNS = '/assist/runs'
-CLUSTER = 10000
+CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
+OTHER = '0c9a9f5e-3b7d-4a6f-8f0e-5d1b2c3d4e5f'
 
 
 @pytest.fixture
-def world(stack: Any, readable_crops: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
-    monkeypatch.setenv('OP_ASSIST_JOBS_DIR', str(tmp_path / 'assist_jobs'))
+def world(assist_queue: Any, stack: Any, readable_crops: None, doc_seams: Any) -> Any:
+    stack.seams = doc_seams
     return stack
 
 
-def _seed(stack: Any, crop_id: str, subid: str = f'{CLUSTER}a', **doc: Any) -> None:
+def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
     defaults = {
-        'cluster_id': CLUSTER,
-        'cluster_subid': subid,
+        'cluster_uid': CLUSTER,
         'class_source': 'item_model',
         'updated_at': '2026-10-01T00:00:00+00:00',
     }
@@ -123,14 +125,14 @@ def _reply(*names: str) -> str:
 
 def _run_cluster(stack: Any, **body: Any) -> dict[str, Any]:
     payload = {
-        'target': {'kind': 'cluster', 'cluster_id': CLUSTER},
+        'target': {'kind': 'cluster', 'cluster_uid': CLUSTER},
         'actions': ['classify'],
         'dry_run': False,
         **body,
     }
     with stack.client:
         started = stack.post(RUNS, **payload)
-        assert started.status_code == 200, started.text
+        assert started.status_code == 202, started.text
         return _wait(stack, started.json()['run_id'])
 
 
@@ -138,6 +140,7 @@ def _doc(stack: Any, crop_id: str) -> dict[str, Any]:
     return dict(stack.items.docs(ITEMS)[crop_id])
 
 
+@pytest.mark.db
 def test_the_run_result_carries_the_proposal(world: Any) -> None:
     for i in range(3):
         _seed(world, f'c{i}')
@@ -155,15 +158,16 @@ def test_the_run_result_carries_the_proposal(world: Any) -> None:
     assert state['scope_now'] == {'count': 3, 'overlap': 3, 'jaccard': 1.0, 'changed': False}
 
 
+@pytest.mark.db
 def test_a_re_refine_marks_the_proposal_stale_with_the_overlap(world: Any) -> None:
     for i in range(3):
         _seed(world, f'c{i}')
     world.upstream.vlm_content = _reply('gadget', 'gadget', 'gadget')
-    state = _run_cluster(world, target={'kind': 'cluster', 'cluster_id': CLUSTER})
+    state = _run_cluster(world, target={'kind': 'cluster', 'cluster_uid': CLUSTER})
 
-    # a re-refine: one member leaves the cluster, another joins it
+    # the partition changed: one member leaves the cluster, another joins it
     docs = world.items.store[ITEMS]
-    docs['c2']['cluster_id'] = 77
+    docs['c2']['cluster_uid'] = OTHER
     _seed(world, 'newcomer')
 
     now = world.client.get(f'/curation/projects/default{RUNS}/{state["run_id"]}').json()
@@ -172,125 +176,11 @@ def test_a_re_refine_marks_the_proposal_stale_with_the_overlap(world: Any) -> No
     assert now['scope_now']['jaccard'] == pytest.approx(0.5)
 
 
-def test_apply_refuses_a_changed_scope_and_applies_when_allowed(world: Any) -> None:
-    for i in range(3):
-        _seed(world, f'c{i}')
-    world.upstream.vlm_content = _reply('gadget', 'gadget', 'gadget')
-    state = _run_cluster(world)
-    world.items.store[ITEMS]['c2']['cluster_id'] = 77
-    _seed(world, 'newcomer')
-    url = f'{RUNS}/{state["run_id"]}/apply'
-
-    refused = world.post(url, class_name='widget', dry_run=False)
-    assert (refused.status_code, refused.json()['detail']['error']) == (409, 'scope_changed')
-
-    allowed = world.post(url, class_name='widget', dry_run=False, allow_changed_scope=True)
-    assert allowed.status_code == 200, allowed.text
-    assert allowed.json()['updated'] == 3  # c0, c1 and the newcomer: the CURRENT members
-    assert _doc(world, 'newcomer')['class_name'] == 'widget'
-    assert _doc(world, 'c2')['class_source'] == 'vlm', 'it left the scope: untouched'
-
-
-def test_apply_dry_run_counts_and_skips_the_locked(world: Any) -> None:
-    _seed(world, 'free1')
-    _seed(
-        world, 'human1', class_id=0, class_name='widget', class_source='human', class_validated=True
-    )
-    _seed(
-        world, 'valid1', class_source='vlm', class_validated=True, class_id=1, class_name='gadget'
-    )
-    world.upstream.vlm_content = _reply('gadget', 'gadget', 'gadget')
-    state = _run_cluster(world)
-    before = world.snapshot()
-
-    dry = world.post(f'{RUNS}/{state["run_id"]}/apply', class_name='widget')
-
-    body = dry.json()
-    assert dry.status_code == 200, dry.text
-    assert (body['dry_run'], body['selected'], body['skipped_locked'], body['updated']) == (
-        True,
-        1,
-        2,
-        0,
-    )
-    assert world.snapshot() == before
-
-    done = world.post(f'{RUNS}/{state["run_id"]}/apply', class_name='widget', dry_run=False)
-    assert done.json()['updated'] == 1
-    assert (_doc(world, 'free1')['class_name'], _doc(world, 'free1')['class_source']) == (
-        'widget',
-        'human',
-    )
-    assert _doc(world, 'free1')['class_validated'] is True
-    assert _doc(world, 'human1')['class_name'] == 'widget'
-    assert _doc(world, 'valid1')['class_name'] == 'gadget', 'a validated class is not overwritten'
-
-
-def test_apply_as_propagated_writes_the_machine_kind_and_leaves_the_locked(world: Any) -> None:
-    _seed(world, 'free1')
-    _seed(
-        world, 'human1', class_id=0, class_name='widget', class_source='human', class_validated=True
-    )
-    world.upstream.vlm_content = _reply('gadget', 'gadget', 'gadget')
-    state = _run_cluster(world)
-    url = f'{RUNS}/{state["run_id"]}/apply'
-
-    refused = world.post(url, class_name='widget', label_source='human_confirmed')
-    assert refused.status_code == 422
-
-    done = world.post(url, class_name='widget', label_source='propagated', dry_run=False)
-
-    assert done.status_code == 200, done.text
-    assert done.json()['updated'] == 1
-    free = _doc(world, 'free1')
-    assert (free['class_name'], free['class_source'], free['class_validated']) == (
-        'widget',
-        'assist_propagated',
-        False,
-    )
-    assert free['class_detector_version'] == state['run_id']
-    assert free['cluster_id'] == free['class_id']
-    assert _doc(world, 'human1')['class_source'] == 'human'
-
-
-def test_apply_resolves_the_class_by_name(world: Any) -> None:
-    _seed(world, 'free1')
-    world.upstream.vlm_content = _reply('gadget')
-    state = _run_cluster(world)
-    url = f'{RUNS}/{state["run_id"]}/apply'
-
-    missing = world.post(url, class_name='spoiler', dry_run=False)
-    assert (missing.status_code, missing.json()['detail']['error']) == (
-        409,
-        'class_not_in_registry',
-    )
-
-    spaced = world.post(url, class_name='Gadget', dry_run=False)
-    assert spaced.status_code == 200, spaced.text
-    assert _doc(world, 'free1')['class_name'] == 'gadget'
-
-
-def test_a_run_without_a_cluster_scope_cannot_be_applied(world: Any) -> None:
-    _seed(world, 'free1')
-    world.upstream.vlm_content = _reply('gadget')
-    with world.client:
-        started = world.post(
-            RUNS,
-            target={'kind': 'crops', 'crop_ids': ['free1']},
-            actions=['classify'],
-            dry_run=False,
-        )
-        state = _wait(world, started.json()['run_id'])
-
-    r = world.post(f'{RUNS}/{state["run_id"]}/apply', class_name='gadget', dry_run=False)
-
-    assert (r.status_code, r.json()['detail']['error']) == (409, 'run_has_no_scope')
-
-
-def test_a_selection_with_a_context_proposes_for_that_sub_cluster(world: Any) -> None:
+@pytest.mark.db
+def test_a_selection_with_a_context_proposes_for_that_cluster(world: Any) -> None:
     for i in range(3):
         _seed(world, f'a{i}')
-    _seed(world, 'b0', f'{CLUSTER}b')
+    _seed(world, 'b0', cluster_uid=OTHER)
     world.upstream.vlm_content = _reply('gadget', 'gadget', 'gadget')
     with world.client:
         started = world.post(
@@ -298,21 +188,21 @@ def test_a_selection_with_a_context_proposes_for_that_sub_cluster(world: Any) ->
             target={
                 'kind': 'crops',
                 'crop_ids': ['a0', 'a1', 'a2'],
-                'context': {'cluster_id': CLUSTER, 'cluster_subid': f'{CLUSTER}a'},
+                'context': {'cluster_uid': CLUSTER},
             },
             actions=['classify'],
             dry_run=False,
         )
         state = _wait(world, started.json()['run_id'])
-    assert state['scope_now']['count'] == 3, 'the context sub-cluster, not the selection'
+    assert state['scope_now']['count'] == 3, 'the context cluster, not the selection'
 
     listed = world.client.get(
         f'/curation/projects/default{RUNS}',
-        params={'cluster_id': CLUSTER, 'cluster_subid': f'{CLUSTER}a'},
+        params={'cluster_uid': CLUSTER},
     ).json()
     assert [r['run_id'] for r in listed['runs']] == [state['run_id']]
     other = world.client.get(
         f'/curation/projects/default{RUNS}',
-        params={'cluster_id': CLUSTER, 'cluster_subid': f'{CLUSTER}b'},
+        params={'cluster_uid': OTHER},
     ).json()
     assert other['runs'] == []

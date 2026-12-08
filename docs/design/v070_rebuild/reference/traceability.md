@@ -6,7 +6,7 @@
 | Research integration | section 5 (added 2026-11-04): the cross-topic resolutions X-1..X-20, every research seam mapped to its lane, every research issue mapped to a wave or lane, the research findings put into lanes with red tests, and the seams changed or rejected with the reason |
 | What it maps | (1) every task, ID and issue of the **original** program plans (the files under `docs/design/program/` on `origin/main` at `4f3f4813`, read with `git show origin/main:<file>`) to where it lives now, or "retired: reason"; (2) every open GitHub issue (44 on 2026-11-04) to a wave and lane, or to v0.8.0 or parked with a reason; (3) the decided items folded into lanes in this pass; (4) the GitHub actions, approved by the owner on 2026-11-04 (D-68) and run by the coordinator |
 | Method | old and new text of every file compared; files unchanged since `origin/main` (01, 04 before this pass, 07, 07a-07d) are mapped by ID range; the rewritten B2 files (03-03c) and 05 item by item. Counts are table lines, not unique IDs |
-| Old-to-new ID table for B2 | [03_b2_overview.md](../03_b2_overview.md) section 14 (W1-n, 2A-2G, 2D-2F, B4 4C, B4 4A-6). Warning: the old 2A..2F (job families, beat) and the new 03d lanes 2A..2F (stage 2) share letters and are unrelated |
+| Old-to-new ID table for B2 | `03_b2_overview.md` section 14 (W1-n, 2A-2G, 2D-2F, B4 4C, B4 4A-6). Warning: the old 2A..2F (job families, beat) and the new 03d lanes 2A..2F (stage 2) share letters and are unrelated |
 
 ## 1. Original program tasks and where they live now
 
@@ -28,8 +28,8 @@ missing from the re-plan, put back in this pass), **retired** (removed on purpos
 
 | Original | Now |
 |---|---|
-| B0-1..B0-5, B0-1b, B0-a..B0-i (the old section 4.1 task list) | kept in [13](b0_close_out_done.md); B0 merged; B0-3 (OCR before/after) is gate step G10 of [04](../04_b3_ultralytics_one_version.md) in GPU window 1 (W3); B0-f release prep is RP-1..RP-9 (W6); B0-h the tag (W6) |
-| "#28 rest", #25, #22, #27, GH-1 (#38), #31, #34, B1-0, B1-1A..1E, R-B1, "B2 stages 1-6", B3, B4-4A..4D, R-0.9, "#17/#18 leftovers", B5a..d, "#40 (ledger)" | the old section 4.1 rows: done (B0, B1, #31, #34, B1-0), dropped (R-B1, its checks in [07](../07_release_acceptance.md) section 4.3), or the waves of [00_master_plan.md](../00_master_plan.md) (B2 = W2.1-W2.4, B3 = W3, B4 = W4, R-0.9 = W6 section 4.4, #220 step 3 = W5c, #67 phase 2+ = W5d, #42 = side track, cleanup per [11](risks_cleanup_host.md) section 5) |
+| B0-1..B0-5, B0-1b, B0-a..B0-i (the old section 4.1 task list) | kept in [13](b0_close_out_done.md); B0 merged; B0-3 (OCR before/after) is gate step G10 of `04` in GPU window 1 (W3); B0-f release prep is RP-1..RP-9 (W6); B0-h the tag (W6) |
+| "#28 rest", #25, #22, #27, GH-1 (#38), #31, #34, B1-0, B1-1A..1E, R-B1, "B2 stages 1-6", B3, B4-4A..4D, R-0.9, "#17/#18 leftovers", B5a..d, "#40 (ledger)" | the old section 4.1 rows: done (B0, B1, #31, #34, B1-0), dropped (R-B1, its checks in `07` section 4.3), or the waves of [00_master_plan.md](../00_master_plan.md) (B2 = W2.1-W2.4, B3 = W3, B4 = W4, R-0.9 = W6 section 4.4, #220 step 3 = W5c, #67 phase 2+ = W5d, #42 = side track, cleanup per [11](risks_cleanup_host.md) section 5) |
 | W0..W6 wave table (old section 4) | moved to [00_master_plan.md](../00_master_plan.md) section 2 (W2 split into W2.1-W2.4; W2.3b folded into W2.3a by D-84 on 2026-11-05; W3-W6 keep their meaning) |
 | PQ-1..PQ-9, PR-01..PR-15 | kept (00_index sections 4 and 5; PR-01, 02, 05, 07, 10, 11, 15 re-worded for Postgres in the re-plan) |
 | D-1..D-16, D-27, D-28, D-34..D-38 | kept unchanged |
@@ -43,31 +43,31 @@ missing from the re-plan, put back in this pass), **retired** (removed on purpos
 
 | Original | Now |
 |---|---|
-| s1 done-when, s2 preconditions, s3 lanes, s4 diagram | moved: [03](../03_b2_overview.md) sections 1-5 (stricter done-when: file-lock baseline empty, `rg fcntl src` empty, no `FileJob` or `job_lease`) |
-| s5.1 families 1-6, 7-12, 13-18 | moved: [03d](../03d_stage4_job_families.md) 4A-1..4A-4, 4B-1..4B-4, 4C-2..4C-6 (person grouping, was 4C-7, now 4F-9, D-84); promote to [03e](../03e_stage5_gpu_queues.md) 5D-1..5D-3. `dataset_import_resume` is no longer its own kind: 4B-3 resumes the same `dataset_import` job (the rescan moves into the task) |
-| s5.1 "not moved" list | kept in [02](../02_control_plane_database.md) section 4.4 (label ops become Celery jobs like every other long job, 4A-5, D-75; legacy repair becomes an upgrade step, 2E) |
-| s5.2 periodic loops, s5.3 workers, s5.4 allowlist, s5.5 lifespan rule | moved: [03f](../03f_stage6_scheduler_scaleout.md) 6A-1; 02 sections 4.4 and 4.6; 03 section 1; 6A-3 |
+| s1 done-when, s2 preconditions, s3 lanes, s4 diagram | moved: `03` sections 1-5 (stricter done-when: file-lock baseline empty, `rg fcntl src` empty, no `FileJob` or `job_lease`) |
+| s5.1 families 1-6, 7-12, 13-18 | moved: `03d` 4A-1..4A-4, 4B-1..4B-4, 4C-2..4C-6 (person grouping, was 4C-7, now 4F-9, D-84); promote to `03e` 5D-1..5D-3. `dataset_import_resume` is no longer its own kind: 4B-3 resumes the same `dataset_import` job (the rescan moves into the task) |
+| s5.1 "not moved" list | kept in `02` section 4.4 (label ops become Celery jobs like every other long job, 4A-5, D-75; legacy repair becomes an upgrade step, 2E) |
+| s5.2 periodic loops, s5.3 workers, s5.4 allowlist, s5.5 lifespan rule | moved: `03f` 6A-1; 02 sections 4.4 and 4.6; 03 section 1; 6A-3 |
 | s6 queues, s7 Celery config, s8 broker service, s9 job record, lease, marker, wrapper, reaper, cancel | moved: [02b](../02b_jobs_locking_events.md) sections 1-4 and 7, 1B-3, 1C-2 (Valkey); the lease became the claim `UPDATE` with a fencing token; reaper rules a-d became a-g |
-| E1-E12, E14, E17-E21, E23-E26 (edge cases) | moved: T-11 and 3A-5 (E1, E2, E6, E9), 3A-3 (E3), 3A-7 rule c (E4, E12), 6A-2 and 6B-3 (E5), 1B-7 (E7), 1B-1 and 1C-2 (E8, E25), 1B-3 (E10, E24), 02b section 3.1 and 4C-5 (E11), 4E (E14), 1C-2 and T-19 (E17), 6B-1 (E18), 6A-4 (E19), 4B-4 (E20), 1C-3 and 6D (E21), 1B-6 (E23), [05](../05_b4_stateless_api.md) section 7 (E26) |
+| E1-E12, E14, E17-E21, E23-E26 (edge cases) | moved: T-11 and 3A-5 (E1, E2, E6, E9), 3A-3 (E3), 3A-7 rule c (E4, E12), 6A-2 and 6B-3 (E5), 1B-7 (E7), 1B-1 and 1C-2 (E8, E25), 1B-3 (E10, E24), 02b section 3.1 and 4C-5 (E11), 4E (E14), 1C-2 and T-19 (E17), 6B-1 (E18), 6A-4 (E19), 4B-4 (E20), 1C-3 and 6D (E21), 1B-6 (E23), `05` section 7 (E26) |
 | E11 unit test | restored: 3A-5 now tests `project_unavailable` for a job whose project was archived or deleted while queued |
-| E13 (projects starve each other on `jobs`) | restored: [03](../03_b2_overview.md) risk R2-12 (FIFO plus per-project exclusive kinds; per-project routing only if measured) |
+| E13 (projects starve each other on `jobs`) | restored: `03` risk R2-12 (FIFO plus per-project exclusive kinds; per-project routing only if measured) |
 | Q-D1, D4-D9, D14, D15 | moved: stage 4 (D1), 3A-7 and 6A-3 (D4), 6A-1 (D5), 4C-4 (D6), 4D and 5A (D7), 4D-1 (D8), 3A-4 (D9), B4 4B (D14), 1B-0 and 6A-4 (D15) |
 | D-18..D-26 rows | moved (see 1.2) |
-| s13 1-vs-32 equivalence | moved: [05](../05_b4_stateless_api.md) section 7 |
+| s13 1-vs-32 equivalence | moved: `05` section 7 |
 | s14 sweep T1 and steps 1-8, 11-13 | kept or moved: 03 section 9 T1 (adds `-m db`) and steps 1-8, 14, 15, 16 |
 | s14 step 9 (GPU arbiter with the overlay: one stop per configured container) | restored: 03 section 9 step 17 |
 | s14 step 10 (two auto-label consumers, kill mid-stage, cancel at a stage boundary) | restored: 03 section 9 step 18 (live budget 4 h to 4 h 30 min) |
 | s14 OS-6 hit counts recorded in `docs/PERFORMANCE.md` and `docs/opensearch_schema_design.md` | restored: step 15's pass column |
-| s15 upgrade impact, s16 rollback, s17 docs and keep-list, s18 config, s19 release checks | moved: 03 sections 7, 8, 11-13; 6D; [02c](../02c_migration_ops_tests.md) section 2 |
+| s15 upgrade impact, s16 rollback, s17 docs and keep-list, s18 config, s19 release checks | moved: 03 sections 7, 8, 11-13; 6D; `02c` section 2 |
 | R2-1..R2-8, R2-10..R2-12 (risks) | moved: 03 section 10 (R2-5, R2-8, R2-9, R2-10, R2-11), 11 M11, the 6B-1 test, 1C-2 `periodic-worker`, the kind-table limits |
-| K-2..K-9, K-11..K-13, K-16, K-18 (corrections) | moved: 1B-1, 6A-1, 4C-3, 1C-2, 4C-5, 1B-2, 1B-4, 02 section 4.4, 02b, 02c section 4, 4C-6, 6A-3, [05](../05_b4_stateless_api.md) K-18 |
-| s22 OpenTranscribe re-read, s24-25 sources | moved: [02](../02_control_plane_database.md) section 8; citations across 02b and 02c |
+| K-2..K-9, K-11..K-13, K-16, K-18 (corrections) | moved: 1B-1, 6A-1, 4C-3, 1C-2, 4C-5, 1B-2, 1B-4, 02 section 4.4, 02b, 02c section 4, 4C-6, 6A-3, `05` K-18 |
+| s22 OpenTranscribe re-read, s24-25 sources | moved: `02` section 8; citations across 02b and 02c |
 
 ### 1.4 `03a` (original stage W1: queue infrastructure)
 
 | Original | Now |
 |---|---|
-| W1-0 OPS-2 evidence | moved: [03a](../03a_stage1_foundation.md) 1B-0 |
+| W1-0 OPS-2 evidence | moved: `03a` 1B-0 |
 | W1-1 spike S1 | moved: 1B-1 (on Valkey; adds the `REDISCLI_AUTH` check) |
 | W1-2 deps, pins, licences | moved: lane 1-0 and [01](../01_package_pins.md); ATTRIBUTION rows in 6D |
 | W1-3 `src/config/queue.py` | moved: 1B-2 (queue wait and auto-resume are kind-table columns, 02b section 2.1) |
@@ -100,14 +100,14 @@ missing from the re-plan, put back in this pass), **retired** (removed on purpos
 | 2E-1 auto-label consumer | moved: 4D-1; restored in this pass: the leftover `trigger.json` / `running.lock` test, now in 2E-3 (`tests/upgrade/test_leftover_job_files_removed.py`) |
 | 2E-2 assist-loop consumer, 2E-3 one liveness mechanism | moved: 4D-2, 4D-3 |
 | 2F SEC-4, SEC-5 | moved: 6C (W2.4, the private items only; the public `no-new-privileges` and `cap_drop` lines moved to 1C-9 and 6B-9, D-84) |
-| 6A-1 beat-schedule name list vs B4's `resource_reachability` | restored in this pass: 6A-3 and [05](../05_b4_stateless_api.md) 4A-5 say B4 extends the schedule test |
+| 6A-1 beat-schedule name list vs B4's `resource_reachability` | restored in this pass: 6A-3 and `05` 4A-5 say B4 extends the schedule test |
 
 ### 1.6 `05_b4_stateless_api.md` (original)
 
 | Original | Now |
 |---|---|
 | 4A-0..4A-5, 4B-1..4B-5, 4D-0 and the 4D track, D-29, D-29a, D-32, D-32a, D-33, R4-n, K-18..K-22 | kept, except (D-84) the `/health` part of 4A-5 (now B2 1D-1), the `_msearch` part of 4A-5 (now B2 ES-C4), 4B-7 (now B2 ES-C5), and 4A-0 and 4A-3 if D-29a is answered before W2.3a (then B2 4D-8) (Redis wording became Valkey; the 202 paths use B2's `start_job`; the B4 kinds modules `src/config/job_kinds/b4_fanout.py` and `b4_project.py` (with their `task_routes` and `src/tasks` twins) are now created empty by 1B-2, restored in this pass and split per track by re-check RC-5) |
-| 4A-6 evaluator | moved: [03e](../03e_stage5_gpu_queues.md) 5C-1..5C-3 |
+| 4A-6 evaluator | moved: `03e` 5C-1..5C-3 |
 | 4C-1 events, the last `flock`, `job_lock.py` | moved: [03c](../03c_stage3_job_runtime.md) 3B-1..3B-5 and 6A-3; restored in this pass: `tests/events/test_publish_from_worker.py` in 3B-3 |
 | FE-7 SSE reconnect | moved: 3B-4 (`Last-Event-ID` resume) |
 | D-30, 4C-0 | retired (section 1.9) |
@@ -117,9 +117,9 @@ missing from the re-plan, put back in this pass), **retired** (removed on purpos
 | File | IDs | Status |
 |---|---|---|
 | [13](b0_close_out_done.md) | B0-1..B0-5, B0-1b | kept (B0 merged) |
-| [04](../04_b3_ultralytics_one_version.md) | U-Step 4-9, B3-A1..A5, B3-F1..F3, B3-G1, B3-E1..E7, B3-D1..D3, B3-W1, G0-G10, RF-B3-1..8, U-R1..R8 | kept; this pass adds track `deps` (pins part B), gate steps G11 and G12, and the GPU-15 leftover in B3-D3 (MQ-8, approved) |
-| [06](../06_b5_overview.md), [06a](../06a_b5_baseline.md)-[06d](../06d_b5_processing_plans.md) | M-1..M-10, the parity gates, 5a-S1..S8, 5b-D1, 5b-P1, 5b-G1..G4, 5b-W1, 5b-C1, 5c-K1..K4, 5c-O1..O3, 5c-N1, 5d P0-P6, Q1-Q9, OQ-B5-1..3 | kept |
-| [07](../07_release_acceptance.md) | RF-01..RF-76, RP-1..RP-9 | kept (RF-40, 41, 56, 62 and RP-4, RP-5 re-worded for the control-data move) |
+| `04` | U-Step 4-9, B3-A1..A5, B3-F1..F3, B3-G1, B3-E1..E7, B3-D1..D3, B3-W1, G0-G10, RF-B3-1..8, U-R1..R8 | kept; this pass adds track `deps` (pins part B), gate steps G11 and G12, and the GPU-15 leftover in B3-D3 (MQ-8, approved) |
+| [06](../06_b5_overview.md), `06a`-`06d` | M-1..M-10, the parity gates, 5a-S1..S8, 5b-D1, 5b-P1, 5b-G1..G4, 5b-W1, 5b-C1, 5c-K1..K4, 5c-O1..O3, 5c-N1, 5d P0-P6, Q1-Q9, OQ-B5-1..3 | kept |
+| `07` | RF-01..RF-76, RP-1..RP-9 | kept (RF-40, 41, 56, 62 and RP-4, RP-5 re-worded for the control-data move) |
 | [08](environment_and_setup.md) | ENV-1..ENV-20, Q-1..Q-4 | kept (ENV-4 = 1C-0, ENV-6 = 1B-3, ENV-14 = 1C-4, ENV-16 = 3B-5, ENV-18 = Q-3, decided 2026-11-04, ENV-20 = 4D-3 and 5A-5C) |
 | [09](github_actions.md) | GH-0..GH-12, N1-N16, C-n | kept; N11, N12, N16 rows re-pointed to the new stage lanes in this pass |
 | [10](standards_and_libraries.md), [11](risks_cleanup_host.md), [12](prior_plans_reconciliation.md) | STD-n, LIB-1..LIB-3; M-1..M-46; the ADD lists | kept; stale old B2 IDs re-pointed (10, 11) or explained by a note (12 section 0) |
@@ -135,7 +135,7 @@ missing from the re-plan, put back in this pass), **retired** (removed on purpos
 | the B4 batch kinds module was not created in stage 1 | 1B-2 creates `job_kinds/b4.py`, `task_routes/b4.py`, `src/tasks/b4.py` empty |
 | two different Postgres and Valkey image tags (13 section 4 vs 02c, 03, 03a, 08) | every B2 file now points at 13 section 4; the base (trixie or alpine) is MQ-2 |
 | `decision_register.md` held sections 3-6 twice, a malformed second register, and a stale D-18 | de-duplicated; this file and the master plan took the wave and task-list content |
-| RF-42 (R-final): 02b section 4 said it was "updated" to the 150 s busy window, but it still said 120 s and "kill the API container", which no longer kills a job once jobs run in `jobs-worker` (review 00c R-23, section 3.7: "does not hold") | rewritten in [07](../07_release_acceptance.md): kill the `jobs-worker` replica, `interrupted` within 150 s, then resume or restart; 02b section 4 now points at the rewritten row |
+| RF-42 (R-final): 02b section 4 said it was "updated" to the 150 s busy window, but it still said 120 s and "kill the API container", which no longer kills a job once jobs run in `jobs-worker` (review 00c R-23, section 3.7: "does not hold") | rewritten in `07`: kill the `jobs-worker` replica, `interrupted` within 150 s, then resume or restart; 02b section 4 now points at the rewritten row |
 | the review [00c](review_1_control_plane.md) (R-1..R-38) | every finding applied in the plan files or answered in 00c section 5 "Planner responses" |
 
 Added by the research integration pass (owner-approved gaps of 2026-11-04):
@@ -143,7 +143,7 @@ Added by the research integration pass (owner-approved gaps of 2026-11-04):
 | Gap | Where it lives now |
 |---|---|
 | (a) one local gate command for the sweeps | W2.0 lane `tools/make-gate`: `make gate` and `scripts/dev/gate.sh`, two parallel tracks after the installs, every step logged with its exit code ([00_master_plan.md](../00_master_plan.md) section 4.0a) |
-| (b) five stale Cropwright screenshots (`projects-1600.png`, `ingest-policy-1600.png`, `ingest-policy-preview-1600.png`, `dashboard-1600.png`, `clusters-1600.png`) | recaptured in the W2.4 (PR3) live run, step 23 of [03](../03_b2_overview.md) section 9, committed in the B2 closing commit |
+| (b) five stale Cropwright screenshots (`projects-1600.png`, `ingest-policy-1600.png`, `ingest-policy-preview-1600.png`, `dashboard-1600.png`, `clusters-1600.png`) | recaptured in the W2.4 (PR3) live run, step 23 of `03` section 9, committed in the B2 closing commit |
 | (c) an S3-compatible storage backend for several hosts (D-46) | v0.8.0 feature F10 of [10_v080_platform_breadth.md](../10_v080_platform_breadth.md); issue text N21 (#483) in section 4.6 |
 
 ### 1.9 Retired, with the reason
@@ -192,7 +192,7 @@ Added by the research integration pass (owner-approved gaps of 2026-11-04):
 | #370 importers | v0.8.0 | v0.8.0 F1 (only COCO segmentation-only boxes remain) |
 | #398 detector-class roots (Z5) | v0.8.0 | research `al:AL6` in RW-6 (calls RD-80); its seams ship now: the loop reads `(partition_id, cluster_uid)` from `cluster_partitions` (4D, 4F) and `detector_class` is a partition method value |
 | #400 attribute signals | none, parked | `sp:P-2`, `sp:P-3` in RW-5; lane L-A1 only on a PASS (reserved DDL in [02d](../02d_research_seam_schema.md) section 5) |
-| #401 plate identity text | none, parked (to v0.7.0, `parked` removed, 2026-11-05) | wave W5e ([06e](../06e_w5e_plate_text.md); its revision in W5e approved, RD-4; RD-3 answered as recommended, RD-61 and RD-62 answered, D-79 and D-80); creation-time seams in W2.1 (1C-9) and W2.2 (2F-6, kept by the owner, Q-A), the OCR output in W5c (PP-OCRv6 compared once, Q-B), the privacy baseline in W4; prototypes `pt:P0..P5` as short runs in PW-2 (`pt:P6` cut; UFPR-ALPR and LPLC skipped, RD-10); milestone v0.7.0 on the owner's go |
+| #401 plate identity text | none, parked (to v0.7.0, `parked` removed, 2026-11-05) | wave W5e (`06e`; its revision in W5e approved, RD-4; RD-3 answered as recommended, RD-61 and RD-62 answered, D-79 and D-80); creation-time seams in W2.1 (1C-9) and W2.2 (2F-6, kept by the owner, Q-A), the OCR output in W5c (PP-OCRv6 compared once, Q-B), the privacy baseline in W4; prototypes `pt:P0..P5` as short runs in PW-2 (`pt:P6` cut; UFPR-ALPR and LPLC skipped, RD-10); milestone v0.7.0 on the owner's go |
 | #403 MPS overlay | v0.7.0, parked | MPS stays off in v0.7.0 (`gpu:PR-4` cut before the tag, review RN-6); moved to RW-1 at W6, where `PR-4` may run on the owner's OK |
 | #406 judge calibration | v0.8.0 | `clu:CL-1` in RW-3 (protocol file section 5) |
 | #407 GPU-prep staged speed | v0.7.0 | W5b `profile` then `prep`; reads `gpu:PR-2` (CV-CUDA) first; 5b-G4 (the C++ bar) is not opened, `PR-4` is post-tag in RW-1 (review RN-6) |
@@ -231,13 +231,13 @@ shipped (#441). No research-plan hypothesis, experiment or v0.8.0 feature is rec
 
 | # | Item | Decision recorded in | Moved into | Edit made |
 |---|---|---|---|---|
-| F-1 | the pin series split: part A in W2.1, part B (the bumps that can change model output) with the B3 GPU gate | owner direction 3 of 2026-11-04; D-44 (approved 2026-11-04) | [01](../01_package_pins.md) section 7.1; [03a](../03a_stage1_foundation.md) header; [04](../04_b3_ultralytics_one_version.md) track `deps` and brief | the series order kept inside each part; torch-pair CI commands moved from commit 2 to 9; a shrink-only allowlist in commit 1 |
+| F-1 | the pin series split: part A in W2.1, part B (the bumps that can change model output) with the B3 GPU gate | owner direction 3 of 2026-11-04; D-44 (approved 2026-11-04) | [01](../01_package_pins.md) section 7.1; `03a` header; `04` track `deps` and brief | the series order kept inside each part; torch-pair CI commands moved from commit 2 to 9; a shrink-only allowlist in commit 1 |
 | F-2 | Pillow and simplejpeg join part B (commit 7) | the owner's own rule ("bumps that can change model output") applied to two image decoders; D-67 (2026-11-04) placed part B with the gate; MQ-4 (approved 2026-11-04) confirms the exact members | 13 section 7.1 | `simplejpeg` was missing from the bisect list; added to commit 7 |
-| F-3 | the Postgres and Valkey images and the test extras of 13 section 4 | D-44; [02](../02_control_plane_database.md) says 13 owns every pin; `postgres:18.6-trixie` approved 2026-11-04 (MQ-2) | [03](../03_b2_overview.md) header, 03a 1-0, 1C-1, 1D-2, [02c](../02c_migration_ops_tests.md) section 4, [08](environment_and_setup.md) section 4 | the files now cite 13 section 4; the base image (trixie or alpine) is MQ-2 |
-| F-4 | the image smokes of 13 section 6 and the B2 stage-5 real-GPU smoke in GPU window 1 | D-44 (13 section 6: "GPU and image work is batched into one window"); [03e](../03e_stage5_gpu_queues.md) "GPU check" | 04 gate steps G11, G12 | budget about 1.5 GPU days |
-| F-5 | #473 part c: the holdout freeze checks near-duplicates | a v0.7.0-milestone bug ("Each needs a red test first. The fix belongs with the curation correctness work (v0.7.0)"); the behaviour approved by the owner on 2026-11-04 (the whole near-duplicate group goes into the holdout together) | [03b](../03b_stage2_control_data.md) 2D-4 (lane 2D rewrites the freeze) | new task |
-| F-6 | #473 part a: a re-score refreshes the crop `dup_*` fields | as F-5 | [03d](../03d_stage4_job_families.md) 4A-7 (lane 4A rewrites `item_scores/`) | new task; `near_dup.py` and its fail-closed task (was 4C-8, now 4A-6) moved to 4A so one lane owns the file; 4A deletes it, never ports it (D-84) |
-| F-7 | #473 part b: the core batch grouping race | as F-5 | [05](../05_b4_stateless_api.md) 4A-4b (4A-4 rewrites `visual_search/ingest_batch.py`) | new task |
+| F-3 | the Postgres and Valkey images and the test extras of 13 section 4 | D-44; `02` says 13 owns every pin; `postgres:18.6-trixie` approved 2026-11-04 (MQ-2) | `03` header, 03a 1-0, 1C-1, 1D-2, `02c` section 4, [08](environment_and_setup.md) section 4 | the files now cite 13 section 4; the base image (trixie or alpine) is MQ-2 |
+| F-4 | the image smokes of 13 section 6 and the B2 stage-5 real-GPU smoke in GPU window 1 | D-44 (13 section 6: "GPU and image work is batched into one window"); `03e` "GPU check" | 04 gate steps G11, G12 | budget about 1.5 GPU days |
+| F-5 | #473 part c: the holdout freeze checks near-duplicates | a v0.7.0-milestone bug ("Each needs a red test first. The fix belongs with the curation correctness work (v0.7.0)"); the behaviour approved by the owner on 2026-11-04 (the whole near-duplicate group goes into the holdout together) | `03b` 2D-4 (lane 2D rewrites the freeze) | new task |
+| F-6 | #473 part a: a re-score refreshes the crop `dup_*` fields | as F-5 | `03d` 4A-7 (lane 4A rewrites `item_scores/`) | new task; `near_dup.py` and its fail-closed task (was 4C-8, now 4A-6) moved to 4A so one lane owns the file; 4A deletes it, never ports it (D-84) |
+| F-7 | #473 part b: the core batch grouping race | as F-5 | `05` 4A-4b (4A-4 rewrites `visual_search/ingest_batch.py`) | new task |
 | F-8 | the fail-closed near-duplicate threshold (clustering plan N-8) | already a program task (03b 4C-8) | 4A-6 | moved with its file |
 
 Checked and already scheduled (no move needed): the OCR and faces judgment calls J1-J5 of
@@ -510,7 +510,7 @@ change, 5.5).
 |---|---|
 | 5.1 per-box fields | W5e `w5e/region-text-fields` PT-F1, PT-F4 |
 | 5.1 index analysis settings (creation time) | 2F-6 (with the upgraded-index close and open, X-4) |
-| 5.2 tables | W5e store lane PT-S1 (`0004_region_text`, approved, RD-4) |
+| 5.2 tables | W5e store lane PT-S1 (`0007_region_text`, approved, RD-4) |
 | 5.3 job kinds and the `text_read` queue | W5e jobs lane PT-J1..PT-J3 |
 | 5.4 queries | PT-F3 |
 | 5.5 `region_profile` fields | **moved** from 2C to the W5e fields lane (5.5) |
@@ -605,14 +605,14 @@ rebutted with the reason). The owner's answers of the same day changed the plan 
 
 | Change | Where | Test or check |
 |---|---|---|
-| W2.3 split into W2.3a (5D, 4D, 4A, 4B, 4C, 5A, 5B, 5C: ports of today's behaviour) and W2.3b (4F, ND-A, ES-B, then ND-B, then 4E) (RR-13, Q-A) | [03d](../03d_stage4_job_families.md) header and sections 2-8; [00_master_plan.md](../00_master_plan.md) W2.3a and W2.3b | each part closes with its own part check; every W2.3b cross-lane call is against a signature fixed in 03b. **Superseded on 2026-11-05 by D-84** (section 5.7): W2.3b folded into W2.3a |
+| W2.3 split into W2.3a (5D, 4D, 4A, 4B, 4C, 5A, 5B, 5C: ports of today's behaviour) and W2.3b (4F, ND-A, ES-B, then ND-B, then 4E) (RR-13, Q-A) | `03d` header and sections 2-8; [00_master_plan.md](../00_master_plan.md) W2.3a and W2.3b | each part closes with its own part check; every W2.3b cross-lane call is against a signature fixed in 03b. **Superseded on 2026-11-05 by D-84** (section 5.7): W2.3b folded into W2.3a |
 | the research pieces W2.3a lanes used to call moved to W2.3b: the `near_dup` scorer deletion and every `enqueue_pending` call (ND-A, was 4A-6, 4B-4, 4C), person grouping as a partition (4F-9, was 4C-7), the IVF retrain and the loop's cluster reader (4F-10, was 4D-1, 4D-7) | 03b | `tests/curation/test_no_near_dup_scorer.py`, `tests/test_persons_cluster_partition.py`, `tests/curation/test_assist_loop_reads_partition.py`. **Superseded on 2026-11-05 by D-84** (section 5.7): nothing is ported for a later lane to replace |
-| every seam kept, the plate normalizer included; its upgrade step safe and bounded (Q-A, RR-8, RR-12 rebutted) | [02c](../02c_migration_ops_tests.md) section 2.2; [03b](../03b_stage2_control_data.md) 2F-6 | `tests/opensearch/test_analysis_settings_failure.py` |
-| GPS coordinates stored now under `project_settings.location_policy` (default `store`; RD-51 reversed); exports keep the embedded GPS (RD-54) except for `drop`-policy projects (CM-5, review RN-4, ExifTool in the jobs image for that path only) | [02a](../02a_postgres_schema.md) section 4; [02d](../02d_research_seam_schema.md) section 1; [05](../05_b4_stateless_api.md) CM-2..CM-4; [07](../07_release_acceptance.md) RF-84; [08](environment_and_setup.md); [10](standards_and_libraries.md) | `tests/curation/test_location_policy.py`; the location canary |
-| short tiered prototype runs, about 10 GPU hours before the tag (RD-2, RD-7); cuts: `gpu:PR-3`, `PR-4` (5b-G4 not opened), `PR-7..PR-9`, `pt:P6`, the SSCD arm of `nd:P2`, `nd:P3..P7`, every `emb:`/`clu:` GPU run, `sp:P-2..P-9`, `al:AL1..AL6` | [08_research_prototype_track.md](../08_research_prototype_track.md) sections 2-4; [06b](../06b_b5_decode_once.md) 5b-G4; [11](risks_cleanup_host.md) rules 9, 10 | the coordinator's GPU ledger |
+| every seam kept, the plate normalizer included; its upgrade step safe and bounded (Q-A, RR-8, RR-12 rebutted) | `02c` section 2.2; `03b` 2F-6 | `tests/opensearch/test_analysis_settings_failure.py` |
+| GPS coordinates stored now under `project_settings.location_policy` (default `store`; RD-51 reversed); exports keep the embedded GPS (RD-54) except for `drop`-policy projects (CM-5, review RN-4, ExifTool in the jobs image for that path only) | [02a](../02a_postgres_schema.md) section 4; [02d](../02d_research_seam_schema.md) section 1; `05` CM-2..CM-4; `07` RF-84; [08](environment_and_setup.md); [10](standards_and_libraries.md) | `tests/curation/test_location_policy.py`; the location canary |
+| short tiered prototype runs, about 10 GPU hours before the tag (RD-2, RD-7); cuts: `gpu:PR-3`, `PR-4` (5b-G4 not opened), `PR-7..PR-9`, `pt:P6`, the SSCD arm of `nd:P2`, `nd:P3..P7`, every `emb:`/`clu:` GPU run, `sp:P-2..P-9`, `al:AL1..AL6` | [08_research_prototype_track.md](../08_research_prototype_track.md) sections 2-4; `06b` 5b-G4; [11](risks_cleanup_host.md) rules 9, 10 | the coordinator's GPU ledger |
 | datasets: one register; UFPR-ALPR, LPLC and RodoSol skipped (RD-10, Q-C, RR-11) | 00e section 4.1 | each prototype's registration commit records the terms |
-| PP-OCRv6 as one short reader comparison against PP-OCRv5 (Q-B, RR-5) | 00e `pt:P1`; [06c](../06c_b5_crops_ocr_faces.md); [06e](../06e_w5e_plate_text.md); 10 | `pt:P1`'s registered bar |
-| the `cluster` queue and worker decided (RD-25, Q-D) | [03a](../03a_stage1_foundation.md) 1B-8, 1C-8 | `tests/tasks/test_planned_modules_included.py` |
+| PP-OCRv6 as one short reader comparison against PP-OCRv5 (Q-B, RR-5) | 00e `pt:P1`; `06c`; `06e`; 10 | `pt:P1`'s registered bar |
+| the `cluster` queue and worker decided (RD-25, Q-D) | `03a` 1B-8, 1C-8 | `tests/tasks/test_planned_modules_included.py` |
 | owner answers recorded | [00d](owner_questions.md) section 0; [decision_register.md](decision_register.md) section 6 | 69 questions stay open; none blocks coding |
 
 ### 5.7 The no-rework pass (2026-11-05, owner rule D-84)

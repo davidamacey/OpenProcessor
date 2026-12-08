@@ -2,12 +2,15 @@
 
 Every rename below is a **clean break** -- no aliases are read. A leftover
 retired name is not silently ignored (that would look like a working config
-that quietly does nothing, e.g. a stale ``SAM3_URL`` turning the segmenter
-off with no error): :func:`reject_retired_env`, called at every process entry
+that quietly does nothing, e.g. a stale ``OP_DB_BACKUP_INTERVAL_H`` that no longer
+schedules anything): :func:`reject_retired_env`, called at every process entry
 point (``src/app/lifespan.py``'s lifespan, ``scripts/curation/worker/__main__.py``,
 ``scripts/curation/vlm_worker.py``'s ``main()``, the bake-off evaluator's
 ``scripts/curation/bakeoff/bakeoff_runner.py`` ``main()``), raises
 ``RuntimeError`` naming the replacement for every retired name still set.
+
+The table lists only names retired since the file-and-search-index stack ended (the 0.6.0 names
+were dropped with the 0.6.0 upgrade code, owner decision of 15 Nov 2026).
 
 This module necessarily spells the retired names, so it (and its test)
 are allowlisted from the naming-leak scan.
@@ -21,44 +24,95 @@ from src.config.env import env_is_set
 # Old name -> new name. A value starting with ``removed:`` marks a setting
 # with no one-to-one replacement and says what to use instead.
 _REMOVED = 'removed:'
-_BAKEOFF_TARGET_REMOVED = (
-    f'{_REMOVED} bake-offs score every class; restrict with OP_BAKEOFF_PROFILE_CLASS_FILTER'
-)
 _FEATURE_OUTPUT_REMOVED = f'{_REMOVED} the profile feature_output field was removed'
 RETIRED_ENV: dict[str, str] = {
-    'VLM_URL': 'OP_VLM_URL',
-    'GEMMA_URL': 'OP_VLM_URL',
-    'OPENWEBUI_BASE_URL': 'OP_VLM_URL',
-    'OPENWEBUI_MODEL': 'OP_VLM_MODEL',
-    'OPENWEBUI_API_KEY': 'OP_VLM_API_KEY',
-    'VLM_IMAGES_PER_CALL': 'OP_VLM_OPEN_IMAGES_PER_CALL',
-    'GEMMA_IMAGES_PER_CALL': 'OP_VLM_OPEN_IMAGES_PER_CALL',
-    'VLM_HTTPX_MAX_CONNECTIONS': 'OP_VLM_HTTPX_MAX_CONNECTIONS',
-    'GEMMA_HTTPX_MAX_CONNECTIONS': 'OP_VLM_HTTPX_MAX_CONNECTIONS',
-    'VLM_HTTPX_KEEPALIVE': 'OP_VLM_HTTPX_KEEPALIVE',
-    'GEMMA_HTTPX_KEEPALIVE': 'OP_VLM_HTTPX_KEEPALIVE',
-    'SAM3_URL': 'OP_SEGMENTER_URL',
-    'SAM3_URLS': 'OP_SEGMENTER_URLS',
-    'SAM3_HTTPX_MAX_CONNECTIONS': 'OP_SEGMENTER_HTTPX_MAX_CONNECTIONS',
-    'SAM3_HTTPX_KEEPALIVE': 'OP_SEGMENTER_HTTPX_KEEPALIVE',
-    'SAM3_SKIP_VLM_VERIFY_SCORE': 'OP_SEGMENTER_SKIP_VERIFY_SCORE',
-    'SAM3_SKIP_GEMMA_VERIFY_SCORE': 'OP_SEGMENTER_SKIP_VERIFY_SCORE',
-    'SAM_WORKER_VLM_CONCURRENCY': 'OP_REGION_WORKER_VLM_CONCURRENCY',
-    'SAM_WORKER_GEMMA_CONCURRENCY': 'OP_REGION_WORKER_VLM_CONCURRENCY',
-    'SAM_WORKER_VLM_VISIBLE_CONCURRENCY': 'OP_REGION_WORKER_VLM_VISIBLE_CONCURRENCY',
-    'SAM_WORKER_GEMMA_VISIBLE_CONCURRENCY': 'OP_REGION_WORKER_VLM_VISIBLE_CONCURRENCY',
-    'SAM_WORKER_METRICS_PORT': 'OP_REGION_WORKER_METRICS_PORT',
-    'OP_REGION_DETECTION_SAM_TEXT_PROMPT': 'OP_REGION_DETECTION_SEGMENTER_TEXT_PROMPT',
-    'GEMMA_CROP_CACHE_DIR': 'OP_CROP_CACHE_DIR',
+    'OP_DB_BACKUP_INTERVAL_H': (
+        f'{_REMOVED} the schedule is set per backup target on the Backup page'
+    ),
+    'OP_DB_BACKUP_DIR': 'OP_BACKUP_DIR',
+    'OP_DB_BACKUP_KEEP': (f'{_REMOVED} retention is set per backup target on the Backup page'),
+    'OP_TRITON_URL': 'TRITON_URL',
+    'OP_MAX_REFINE_MEMBERS': (
+        f'{_REMOVED} the per-cluster AHC refine is gone; the assist loop splits a node itself'
+    ),
+    'OP_PE_TEXT_BACKEND': (
+        f'{_REMOVED} the PE text tower runs on Triton only; OP_PE_TEXT_TRITON_MODEL names the model'
+    ),
+    'OP_PE_TEXT_ONNX_PATH': (
+        f'{_REMOVED} the PE text tower runs on Triton only; there is no in-process ONNX backend'
+    ),
+    'OP_PE_TEXT_ORT_THREADS': (
+        f'{_REMOVED} the in-process ONNX Runtime session is gone; Triton sizes its own instances'
+    ),
+    'OP_CLUSTER_REFRESH_GROWTH_THRESHOLD': (
+        f'{_REMOVED} the growth rule is the cluster profile refresh.growth_threshold'
+    ),
+    'OP_CLUSTER_REFRESH_MAX_DEFERRAL_S': (
+        f'{_REMOVED} the deferral bound is the cluster profile refresh.max_deferral_s'
+    ),
+    'OP_CLUSTER_REFRESH_RETRY_BACKOFF_S': (
+        f'{_REMOVED} the retry backoff is the cluster profile refresh.retry_backoff_s'
+    ),
+    'OP_CLUSTER_REFRESH_AUTO_LABEL': (
+        f'{_REMOVED} the periodic refresh starts a cluster_run, never the auto-label job'
+    ),
+    'GEMMA_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
     # The backbone embedding field and its dual-head export were removed.
     'OP_BACKBONE_EMBEDDING_DIM': f'{_REMOVED} the backbone_embedding field no longer exists',
     # DetectionProfile.feature_output went with the backbone embedding.
     'OP_INGEST_PRIMARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     'OP_REGION_DETECTION_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
-    # Profiles lost the single target class.
-    'OP_BAKEOFF_PROFILE_TARGET_CLASS_ID': _BAKEOFF_TARGET_REMOVED,
-    'OP_BAKEOFF_PROFILE_TARGET_CLASS_NAME': _BAKEOFF_TARGET_REMOVED,
+    # The open_vocab_drain job is exclusive per project, so no drain's pending stamp is ever reclaimed.
+    'OP_OPEN_VOCAB_STALE_S': f'{_REMOVED} one exclusive open_vocab_drain job takes every pending image',
+    # The trainer is a gpu_train queue consumer; the API asks the broker, not the Docker socket.
+    'OP_GPU_ARBITER_TRAINER_CONTAINER': (
+        f'{_REMOVED} the API finds the trainer as a consumer of the gpu_train queue'
+    ),
+    'OP_CROP_DUP_THRESHOLD': (
+        f'{_REMOVED} the bucketed near-duplicate scorer is gone; near duplicates are run-scoped '
+        'groups configured by a near_dup_profile'
+    ),
+    'OP_INGEST_GPU_MIN_MEGAPIXELS': (
+        f'{_REMOVED} the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets '
+        'where its nvJPEG route starts'
+    ),
+    'GPU_IMAGE_PREP_MODEL': (
+        f'{_REMOVED} the GPU decode is the frame-engine service; the API finds it at '
+        'OP_FRAME_ENGINE_URL'
+    ),
+    'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
+        f'{_REMOVED} the engine is native and has no interpreter lock to tune'
+    ),
+    'OP_INGEST_READ_THREADS': (
+        f'{_REMOVED} the front hashes a photo and the engine reads it by key; the API reads no photo file'
+    ),
+    'OP_SEARCH_IMAGE_MAX_PIXELS': (f"{_REMOVED} the engine's size limit answers the 413"),
+    'OP_INGEST_INFLIGHT_MB': (
+        f'{_REMOVED} the engine decodes every photo; the API holds no decoded pixels to bound'
+    ),
+    'OP_INGEST_GPU_DECODE': (
+        f'{_REMOVED} the frame engine decodes every photo; the API has no host stage to fall back to'
+    ),
+    # The tmpfs crop cache is gone: the engine writes crops and thumbnails into the store.
+    'OP_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
+    'OP_CROP_CACHE_MAX_BYTES': f'{_REMOVED} derived files live in the store; there is no crop cache',
+    # The ocr_pipeline model is gone: the text runs on the engine's own OCR models.
+    **dict.fromkeys(
+        ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
+        f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
+    ),
+    # One preload list and one on-demand switch replace the ingest profile and its two overlay files.
+    'OP_LOAD_PROFILE': (
+        f'{_REMOVED} OP_TRITON_PRELOAD lists the models Triton loads at start and '
+        'OP_TRITON_ON_DEMAND=true loads every other model on first use'
+    ),
+    # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
+    **dict.fromkeys(
+        ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
+        f'{_REMOVED} people sign in with an account; the shared basic-auth login is gone, and '
+        'the gateway sub-paths now need an admin sign-in',
+    ),
 }
 
 

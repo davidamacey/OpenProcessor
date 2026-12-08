@@ -1,5 +1,5 @@
 """Pure logic for the baseline suite: run statistics, Triton statistics deltas,
-perf_analyzer CSV parsing, OpenSearch storage accounting, GPU attribution.
+perf_analyzer CSV parsing, GPU attribution.
 
 No network, no subprocess, no filesystem: every number the suite reports goes
 through a function here that a unit test pins down.
@@ -186,31 +186,6 @@ def parse_perf_csv(text: str) -> list[dict[str, float]]:
 def best_point(rows: list[dict[str, float]]) -> dict[str, float]:
     """The concurrency level with the highest throughput."""
     return max(rows, key=lambda r: r['infer_per_sec'])
-
-
-def storage_summary(cat_rows: list[dict[str, Any]], *, images: int, vectors: int) -> dict[str, Any]:
-    """Bytes per image and per vector from ``_cat/indices?format=json&bytes=b`` rows.
-
-    Rows with no documents are listed but add nothing. ``bytes`` is the primary
-    store size (no replicas on a single node).
-    """
-    indexes = {
-        r['index']: {
-            'docs': int(r['docs.count']),
-            'deleted': int(r['docs.deleted']),
-            'bytes': int(r['pri.store.size']),
-        }
-        for r in cat_rows
-    }
-    total = sum(v['bytes'] for v in indexes.values())
-    return {
-        'indexes': indexes,
-        'total_bytes': total,
-        'images': images,
-        'vectors': vectors,
-        'bytes_per_image': total / images if images else 0.0,
-        'bytes_per_vector': total / vectors if vectors else 0.0,
-    }
 
 
 def foreign_gpu_summary(samples: list[dict[int, float]], own_pids: set[int]) -> dict[str, float]:

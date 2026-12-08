@@ -49,9 +49,7 @@ cohort is drained.
     python3 scripts/curation/requeue_regions.py --missing-status --apply
 
 ``--detector`` / ``--reason`` are repeatable; pass ``'(none)'`` to select
-rows with no detector / reason recorded. Field names follow
-``RegionFields`` (``OP_REGION_FIELD_*``) and the index ``CurationConfig``
-(``OP_*``).
+rows with no detector / reason recorded.
 """
 
 from __future__ import annotations
@@ -59,7 +57,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -68,9 +65,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 
 from src.config import RegionStatus
+from src.db.engine import run_with_engine
 from src.services.curation.region_requeue import REQUEUE_TARGETS, REQUEUEABLE_STATUSES
 from src.services.curation.reprocess import apply_reprocess
 from src.services.curation.reprocess_models import (
@@ -81,11 +78,8 @@ from src.services.curation.reprocess_models import (
 )
 from src.services.curation.reprocess_targets import ReprocessTargetsError
 from src.services.detection.profile_registry import get_active_region_profile
-from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
-
-DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
 
 logging.basicConfig(
     level=logging.INFO,
@@ -113,35 +107,31 @@ def _print_breakdown(result: ReprocessScopeResult, label: str) -> None:
 
 
 async def _async_main(args: argparse.Namespace, request: ReprocessRequest) -> int:
-    client = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=300)
     label = (
         '(no status) -> ' + args.target
         if args.missing_status
         else f'{args.status} -> {args.target}'
     )
     try:
-        try:
-            plan = await apply_reprocess(client, request.model_copy(update={'dry_run': True}))
-        except ReprocessTargetsError as exc:
-            print(f'error: {exc}', file=sys.stderr)
-            return 2
-        result = plan.scopes[0]
-        _print_breakdown(result, label)
-        if get_active_region_profile() is None:
-            print(
-                '\nNote: no region profile is configured (OP_REGION_PROFILE); the '
-                'detection worker idles and will not process re-run items.'
-            )
-        if args.dry_run:
-            print('\nDry-run only. Pass --apply to re-run.')
-            return 0
-        if result.selected - result.locked_skipped == 0:
-            return 0
-        applied = await apply_reprocess(client, request)
-        print(f'\nqueued={applied.scopes[0].queued:,}')
+        plan = await apply_reprocess(request.model_copy(update={'dry_run': True}))
+    except ReprocessTargetsError as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
+    result = plan.scopes[0]
+    _print_breakdown(result, label)
+    if get_active_region_profile() is None:
+        print(
+            '\nNote: no region profile is configured (OP_REGION_PROFILE); the '
+            'detection worker idles and will not process re-run items.'
+        )
+    if args.dry_run:
+        print('\nDry-run only. Pass --apply to re-run.')
         return 0
-    finally:
-        await client.close()
+    if result.selected - result.locked_skipped == 0:
+        return 0
+    applied = await apply_reprocess(request)
+    print(f'\nqueued={applied.scopes[0].queued:,}')
+    return 0
 
 
 def main() -> int:
@@ -173,13 +163,12 @@ def main() -> int:
         action='store_true',
         help='Only regions with no detector chain recorded.',
     )
-    p.add_argument('--opensearch-url', default=DEFAULT_OPENSEARCH)
     g = p.add_mutually_exclusive_group()
     g.add_argument('--dry-run', action='store_true', default=True)
     g.add_argument('--apply', dest='dry_run', action='store_false')
     add_project_argument(p)
     args = p.parse_args()
-    bind_script_project(args.project, opensearch_url=args.opensearch_url)
+    bind_script_project(args.project)
 
     request = ReprocessRequest(
         targets=ReprocessTargets(
@@ -197,7 +186,7 @@ def main() -> int:
         ),
         dry_run=args.dry_run,
     )
-    return asyncio.run(_async_main(args, request))
+    return asyncio.run(run_with_engine(_async_main(args, request), 'op-requeue-regions'))
 
 
 if __name__ == '__main__':

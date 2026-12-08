@@ -1,6 +1,5 @@
 /**
- * P3.6 — the integration gate (docs/genericization-plan-2026-09-13.md
- * §9.7/§9.9 Level 2): the one falsification level that actually proves
+ * P3.6 — the integration gate (genericization plan §9.7/§9.9 Level 2): the one falsification level that actually proves
  * something, versus Level 1's pure-function unit tests. Registers a
  * throwaway second slot in a TEST-ONLY registry — reusing
  * `aircraftTailNumberSlot`, which already exists and is deliberately
@@ -20,7 +19,7 @@ import { widgetTagSlot } from '$lib/test/fixtures/regionSlot';
 import { resetDeploymentSlots } from './registeredSlots';
 import { installedQueueSlots } from '$lib/test/fixtures/installedQueueSlots';
 import { aircraftTailNumberSlot } from '$lib/test/fixtures/aircraftTailNumberSlot';
-import { buildReviewTabs, isSlotTab, slotTabId, tabFromUrlId } from '../reviewTabs';
+import { buildReviewTabs, isSlotTab, slotTabId, tabForQueue } from '../reviewTabs';
 import { buildSlotKeymap } from '../review/slotKeymap';
 import {
   humanWritableStates,
@@ -43,12 +42,10 @@ describe('P3.6: registering a second capable slot works with zero production cod
     expect(secondSlotTabs).toHaveLength(2);
   });
 
-  it("tabFromUrlId keeps resolving every registered slot's bookmark urlId (bookmark contract)", () => {
-    // tabFromUrlId reads the real REVIEW_TABS (registeredSlots-backed),
-    // not secondSlotTabs — the bookmark contract must hold regardless of
-    // what a hypothetical second slot registers.
+  it('tabForQueue maps the queue a registered slot reads back to a slot tab', () => {
+    // It reads the real REVIEW_TABS (registeredSlots-backed), not secondSlotTabs.
     for (const s of installedQueueSlots()) {
-      expect(tabFromUrlId(s.capabilities.queue!.urlId)).toBe(`slot:${s.key}`);
+      expect(isSlotTab(tabForQueue(s.capabilities.queue!.endpointId))).toBe(true);
     }
   });
 
@@ -98,8 +95,7 @@ describe('P3.6: registering a second capable slot works with zero production cod
     }
   });
 
-  // C6 (Finding D, docs/design/slot-generic-crop-mapping-plan-2026-09-21.md
-  // §6): /review's inline panel body — not just the tab shell/keymap —
+  // C6 (Finding D, slot-generic crop mapping plan §6): /review's inline panel body — not just the tab shell/keymap —
   // is now slot-generic. These are the executable proof: the same
   // slotPanel.ts functions the panel calls produce a completely
   // different, correct result for a second slot, with zero code change.

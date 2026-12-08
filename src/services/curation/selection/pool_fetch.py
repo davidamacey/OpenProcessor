@@ -1,41 +1,123 @@
-"""Shared embedding-pool fetch for the selection overlay.
+"""The embedding pool of the selection overlay.
 
-Scroll-based ``ids + pe_embedding`` fetch for an arbitrary OpenSearch query,
-capped at a caller-supplied ``cap`` — same scroll-then-break shape as
-:func:`src.services.curation.clustering.outliers.compute_outlier_order`'s
-member fetch, generalized to an arbitrary query clause instead of one
-hardcoded to a single cluster. Lives in ``selection/`` (not the
-select router) so both the router's synchronous path and
-:mod:`selection.job`'s backgrounded path import the same code — a router
-module must not be a dependency of a service module (the reverse is the
-normal direction everywhere else in this package).
-
-Pure read: never touches ``cluster_id``/``cluster_subid``/``cluster_distance``
-or writes anything back to OpenSearch.
+The diverse selection reads its pool from the record: the vectors of the primary item space
+(:mod:`src.db.repos.vector_stream`, one ``COPY`` statement, so one snapshot) of the items a
+:class:`~src.services.curation.selection.scope.PoolScope` keeps. :func:`open_pool`, :func:`pool_count`
+and :func:`fetch_pool` run inside the caller's ``project_tx``; the router's synchronous path and
+:mod:`selection.job`'s queued path use the same functions. Lives in ``selection/`` (not the select
+router) because a router module must not be a dependency of a service module.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-from opensearchpy.exceptions import OpenSearchException
 
-from src.core.logging import get_logger
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.vector_search import count_filtered
+from src.db.repos.vector_stream import stream_item_vectors
+from src.db.repos.vectors import missing_vector_tables
+from src.db.vector_names import lock_key_of
+from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import to_wire
+from src.services.curation.selection.scope import pool_where
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter import FilterSql
+    from src.db.repos.embedding_spaces import SpaceRow
+    from src.services.curation.selection.scope import PoolScope
 
 
-logger = get_logger(__name__)
+class PoolSpaceError(LookupError):
+    """The project has no primary item space with a vector table to select from."""
 
-EMBEDDING_FIELD = 'pe_embedding'
-_SCROLL_PAGE = 2000
+
+@dataclass(frozen=True)
+class PoolQuery:
+    """What a pool read needs: the primary item space and the scope as SQL."""
+
+    space: SpaceRow
+    where: FilterSql
+
+
+@dataclass(frozen=True)
+class PoolRead:
+    """``ids`` are the items' wire ids, one row of ``matrix`` each; ``truncated`` is true when the
+    scope holds more than the cap (``ids`` and ``matrix`` are then empty)."""
+
+    ids: list[str]
+    matrix: np.ndarray
+    truncated: bool
+
+
+async def item_space(session: AsyncSession, project_id: uuid.UUID) -> SpaceRow:
+    """The project's primary item space. Raises :class:`PoolSpaceError` when there is none or its
+    vector table is missing."""
+    space = await get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        msg = 'the project has no primary item embedding space to select from'
+        raise PoolSpaceError(msg)
+    if await missing_vector_tables(session, lock_key_of(space.vector_table), [space]):
+        msg = f'the vector table of space {space.space_key!r} does not exist yet'
+        raise PoolSpaceError(msg)
+    return space
+
+
+async def open_pool(session: AsyncSession, project_id: uuid.UUID, scope: PoolScope) -> PoolQuery:
+    """The pool's space and filter. Raises :class:`PoolSpaceError` when the project has no primary
+    item space or its table is missing, and ``ValueError`` for a malformed filter."""
+    space = await item_space(session, project_id)
+    return PoolQuery(space, await pool_where(session, project_id, scope))
+
+
+async def pool_count(
+    session: AsyncSession, project_id: uuid.UUID, query: PoolQuery, *, cap: int
+) -> int:
+    """How many items of the scope have a vector, counting at most ``cap``."""
+    return await count_filtered(
+        session,
+        project_id,
+        target=Target.ITEM,
+        table=query.space.vector_table,
+        where=query.where.where,
+        params=query.where.params,
+        cap=cap,
+    )
+
+
+async def fetch_pool(
+    session: AsyncSession, project_id: uuid.UUID, query: PoolQuery, *, cap: int
+) -> PoolRead:
+    """Every vector of the scope in one statement, in item-key order. A scope larger than ``cap``
+    is reported as ``truncated`` after ``cap + 1`` rows, never answered from a partial pool."""
+    ids: list[str] = []
+    blocks: list[np.ndarray] = []
+    async for block in stream_item_vectors(
+        session,
+        project_id,
+        table=query.space.vector_table,
+        dim=query.space.dim,
+        where=query.where.where,
+        params=query.where.params,
+        limit=cap + 1,
+    ):
+        ids.extend(to_wire(c) for c in block.crop_ids)
+        blocks.append(block.matrix)
+    if len(ids) > cap:
+        return PoolRead([], np.zeros((0, 0), dtype=np.float32), True)
+    matrix = np.concatenate(blocks) if blocks else np.zeros((0, query.space.dim), dtype=np.float32)
+    return PoolRead(ids, matrix, False)
 
 
 def l2_normalize(x: np.ndarray) -> np.ndarray:
-    """Defensive re-normalization — ``pe_embedding`` is stored unit-norm,
+    """Defensive re-normalization — the stored vector is unit-norm,
     but ``compute_uniqueness``/``compute_outlier_order`` both re-normalize
     before using dot products as cosine similarity, so this mirrors that
     same "be safe" convention rather than trusting storage invariants."""
@@ -45,60 +127,12 @@ def l2_normalize(x: np.ndarray) -> np.ndarray:
     return xf / norms
 
 
-async def fetch_pool_embeddings(
-    client: AsyncOpenSearch,
-    index: str,
-    query: dict[str, Any],
-    *,
-    cap: int,
-    embedding_field: str = EMBEDDING_FIELD,
-) -> tuple[list[str], np.ndarray, bool]:
-    """Scroll ``query``'s matches, collecting ``crop_id`` + ``embedding_field``.
-
-    Breaks out (without finishing the scroll) as soon as more than ``cap``
-    docs have been seen, mirroring ``compute_outlier_order``'s
-    too-large-for-interactive-request behavior. Returns
-    ``(ids, embeddings, truncated)`` — when ``truncated`` is ``True``,
-    ``embeddings`` is an empty ``(0, 0)`` array (the caller should not use
-    it; a truncated pool means "give up on this cap", not "here's a
-    partial answer").
-    """
-    # Count first — a pool far past `cap` should never pay for a
-    # scroll (even a break-early one) just to discover it's too large.
-    count_resp = await client.count(index=index, body={'query': query})
-    if int((count_resp or {}).get('count', 0)) > cap:
-        return [], np.zeros((0, 0), dtype=np.float32), True
-
-    ids: list[str] = []
-    vecs: list[list[float]] = []
-    body = {'size': _SCROLL_PAGE, 'query': query, '_source': [embedding_field]}
-    resp = await client.search(index=index, body=body, scroll='2m')
-    scroll_id = resp.get('_scroll_id')
-    hits = resp['hits']['hits']
-    truncated = False
-    while hits:
-        for h in hits:
-            emb = (h.get('_source') or {}).get(embedding_field)
-            if emb is not None:
-                ids.append(h['_id'])
-                vecs.append(emb)
-        if len(ids) > cap:
-            truncated = True
-            break
-        resp = await client.scroll(scroll_id=scroll_id, scroll='2m')
-        scroll_id = resp.get('_scroll_id')
-        hits = resp['hits']['hits']
-    if scroll_id:
-        try:
-            await client.clear_scroll(scroll_id=scroll_id)
-        except OpenSearchException as exc:
-            logger.warning('curation_select_clear_scroll_failed', error=str(exc))
-
-    if truncated:
-        return ids[:cap], np.zeros((0, 0), dtype=np.float32), True
-    if not ids:
-        return [], np.zeros((0, 0), dtype=np.float32), False
-    return ids, np.asarray(vecs, dtype=np.float32), False
-
-
-__all__ = ['EMBEDDING_FIELD', 'fetch_pool_embeddings', 'l2_normalize']
+__all__ = [
+    'PoolQuery',
+    'PoolRead',
+    'PoolSpaceError',
+    'fetch_pool',
+    'l2_normalize',
+    'open_pool',
+    'pool_count',
+]

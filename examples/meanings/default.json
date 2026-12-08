@@ -1,0 +1,505 @@
+{
+  "group_labels": {
+    "theme": {"en": "Themes"},
+    "event_kind": {"en": "Activities and events"},
+    "utility": {"en": "Documents and screenshots"},
+    "setting": {"en": "Places and settings"}
+  },
+  "meanings": [
+    {
+      "name": "hiking",
+      "kind": "event_kind",
+      "labels": {"en": "Hiking"},
+      "phrases": [
+        "a photo of people hiking on a trail",
+        "hikers walking on a mountain path",
+        "a photo of a hiking trail with backpacks"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.20213092863559723, "group": 0.20213092863559723},
+        "mobileclip2_s2@2": {"photo": 0.2416216880083084, "group": 0.2416216880083084}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "hiking"
+    },
+    {
+      "name": "beach_day",
+      "kind": "event_kind",
+      "labels": {"en": "Beach day"},
+      "phrases": [
+        "a photo of people relaxing on a sandy beach",
+        "a sunny day at the seaside with sand and waves",
+        "a photo of beach towels and umbrellas on the sand"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "beach_day"
+    },
+    {
+      "name": "winter_sport",
+      "kind": "event_kind",
+      "labels": {"en": "Winter sports"},
+      "phrases": [
+        "a photo of people skiing down a snowy slope",
+        "a snowboarder on a mountain in winter",
+        "a photo of a ski resort with lifts and snow"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "winter_sport"
+    },
+    {
+      "name": "dinner",
+      "kind": "event_kind",
+      "labels": {"en": "Dinner"},
+      "phrases": [
+        "a photo of people having dinner at a table",
+        "plates of food on a dinner table with glasses",
+        "a photo of a restaurant meal"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "warm",
+      "title_family": "dinner"
+    },
+    {
+      "name": "concert",
+      "kind": "event_kind",
+      "labels": {"en": "Concert"},
+      "phrases": [
+        "a photo of a live concert on a stage",
+        "a crowd watching a band perform with stage lights",
+        "a musician singing on a lit stage"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.16023114323616028, "group": 0.16023114323616028},
+        "mobileclip2_s2@2": {"photo": 0.23546911776065826, "group": 0.23546911776065826}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "concert"
+    },
+    {
+      "name": "birthday",
+      "kind": "event_kind",
+      "labels": {"en": "Birthday"},
+      "phrases": [
+        "a photo of a birthday cake with candles",
+        "people celebrating a birthday with balloons",
+        "a child blowing out birthday candles"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1954215168952942, "group": 0.1954215168952942},
+        "mobileclip2_s2@2": {"photo": 0.26871615648269653, "group": 0.26871615648269653}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "warm",
+      "title_family": "birthday"
+    },
+    {
+      "name": "wedding",
+      "kind": "event_kind",
+      "labels": {"en": "Wedding"},
+      "phrases": [
+        "a photo of a wedding",
+        "a bride and groom at a wedding ceremony",
+        "a wedding party with guests in formal clothes"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.20116311311721802, "group": 0.20116311311721802},
+        "mobileclip2_s2@2": {"photo": 0.2612541913986206, "group": 0.2612541913986206}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "warm",
+      "title_family": "wedding"
+    },
+    {
+      "name": "graduation",
+      "kind": "event_kind",
+      "labels": {"en": "Graduation"},
+      "phrases": [
+        "a photo of graduates in caps and gowns",
+        "a graduation ceremony with a diploma",
+        "students throwing their caps in the air"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "graduation"
+    },
+    {
+      "name": "christmas",
+      "kind": "event_kind",
+      "labels": {"en": "Christmas"},
+      "phrases": [
+        "a photo of a decorated christmas tree",
+        "a family opening christmas presents",
+        "christmas lights and decorations at home"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "warm",
+      "title_family": "christmas"
+    },
+    {
+      "name": "fireworks",
+      "kind": "event_kind",
+      "labels": {"en": "Fireworks"},
+      "phrases": [
+        "a photo of fireworks exploding in the night sky",
+        "colorful fireworks over a city at night"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "fireworks"
+    },
+    {
+      "name": "festival",
+      "kind": "event_kind",
+      "labels": {"en": "Festival"},
+      "phrases": [
+        "a photo of a street festival with a crowd",
+        "a parade with colorful costumes",
+        "an outdoor festival with stalls and flags"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "festival"
+    },
+    {
+      "name": "picnic",
+      "kind": "event_kind",
+      "labels": {"en": "Picnic"},
+      "phrases": [
+        "a photo of a picnic on a blanket in a park",
+        "food and drinks laid out on a picnic blanket",
+        "a barbecue grill outdoors with friends"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "warm",
+      "title_family": "picnic"
+    },
+    {
+      "name": "camping",
+      "kind": "event_kind",
+      "labels": {"en": "Camping"},
+      "phrases": [
+        "a photo of a camping tent",
+        "a campfire at a campsite in the evening",
+        "a tent pitched in a field near trees"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.14475689828395844, "group": 0.14475689828395844},
+        "mobileclip2_s2@2": {"photo": 0.23012369871139526, "group": 0.23012369871139526}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "calm",
+      "title_family": "camping"
+    },
+    {
+      "name": "cycling",
+      "kind": "event_kind",
+      "labels": {"en": "Cycling"},
+      "phrases": [
+        "a photo of people cycling",
+        "a cyclist riding a bicycle on a road",
+        "a group of riders on mountain bikes on a trail"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1698397994041443, "group": 0.1698397994041443},
+        "mobileclip2_s2@2": {"photo": 0.21423077583312988, "group": 0.21423077583312988}
+      },
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "cycling"
+    },
+    {
+      "name": "swimming",
+      "kind": "event_kind",
+      "labels": {"en": "Swimming"},
+      "phrases": [
+        "a photo of people swimming in a pool",
+        "a swimmer in the water at a lake or sea",
+        "children splashing in a swimming pool"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "swimming"
+    },
+    {
+      "name": "party",
+      "kind": "event_kind",
+      "labels": {"en": "Party"},
+      "phrases": [
+        "a photo of friends at a party",
+        "people dancing and laughing at a party",
+        "a room decorated for a party with drinks"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "party"
+    },
+    {
+      "name": "sports_match",
+      "kind": "event_kind",
+      "labels": {"en": "Sports match"},
+      "phrases": [
+        "a photo of a sports match in a stadium",
+        "players on a football pitch with spectators",
+        "a crowd in the stands watching a game"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "upbeat",
+      "title_family": "sports_match"
+    },
+    {
+      "name": "sightseeing",
+      "kind": "event_kind",
+      "labels": {"en": "Sightseeing"},
+      "phrases": [
+        "a photo of tourists sightseeing at a landmark",
+        "a famous monument with visitors taking pictures",
+        "tourists walking through an old town"
+      ],
+      "mode": "group",
+      "min_share": 0.5,
+      "mood": "calm",
+      "title_family": "sightseeing"
+    },
+    {
+      "name": "snow",
+      "kind": "theme",
+      "labels": {"en": "Snow"},
+      "phrases": [
+        "a photo of a snowy landscape",
+        "snow covering trees and the ground in winter",
+        "people skiing or snowboarding on a snowy slope"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.175},
+        "mobileclip2_s2@2": {"photo": 0.22}
+      },
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "calm",
+      "title_family": "snow"
+    },
+    {
+      "name": "sunset",
+      "kind": "theme",
+      "labels": {"en": "Sunsets"},
+      "phrases": [
+        "a photo of a sunset over the horizon",
+        "an orange and pink sky at dusk",
+        "the sun setting behind silhouettes"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.2}
+      },
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "warm",
+      "title_family": "sunset"
+    },
+    {
+      "name": "food",
+      "kind": "theme",
+      "labels": {"en": "Food"},
+      "phrases": [
+        "a photo of a plate of food",
+        "a close up of a meal on a table",
+        "a photo of fruit, pizza or dessert"
+      ],
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "warm",
+      "title_family": "food"
+    },
+    {
+      "name": "mountains",
+      "kind": "theme",
+      "labels": {"en": "Mountains"},
+      "phrases": [
+        "a photo of mountains",
+        "snow capped peaks under a blue sky",
+        "a mountain valley with a ridge in the distance"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1797822117805481},
+        "mobileclip2_s2@2": {"photo": 0.24775052070617676}
+      },
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "calm",
+      "title_family": "mountains"
+    },
+    {
+      "name": "forest",
+      "kind": "theme",
+      "labels": {"en": "Forests"},
+      "phrases": [
+        "a photo of a forest with tall trees",
+        "a path through the woods",
+        "green trees and sunlight between the trunks"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.2}
+      },
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "calm",
+      "title_family": "forest"
+    },
+    {
+      "name": "water",
+      "kind": "theme",
+      "labels": {"en": "Water"},
+      "phrases": [
+        "a photo of a lake with calm water",
+        "the sea and waves seen from the shore",
+        "a river or waterfall in nature"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.2}
+      },
+      "trend_scopes": ["generic", "person", "place"],
+      "mood": "calm",
+      "title_family": "water"
+    },
+    {
+      "name": "screenshot",
+      "kind": "utility",
+      "labels": {"en": "Screenshots"},
+      "phrases": [
+        "a screenshot of a phone screen",
+        "a screenshot of a chat conversation",
+        "a screenshot of a computer screen with windows and menus",
+        "a screenshot of a web page",
+        "a screenshot of a video game"
+      ],
+      "contrast_phrases": [
+        "a photo of a desk with a computer",
+        "a photo of a room with a TV",
+        "a hand holding a phone"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1205, "keep_out_text_min": 0.01},
+        "mobileclip2_s2@2": {"photo": 0.25, "keep_out": 0.178}
+      }
+    },
+    {
+      "name": "receipt",
+      "kind": "utility",
+      "labels": {"en": "Receipts"},
+      "phrases": [
+        "a photo of a paper receipt",
+        "a printed shopping receipt with prices",
+        "a long till receipt held in a hand"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.165, "keep_out_text_min": 0.01},
+        "mobileclip2_s2@2": {"photo": 0.3144, "keep_out": 0.229}
+      }
+    },
+    {
+      "name": "document",
+      "kind": "utility",
+      "labels": {"en": "Documents"},
+      "phrases": [
+        "a scanned page of a letter or form",
+        "a photo of a paper page with a table",
+        "a photo of a passport or identity card",
+        "a photo of a certificate or printed form",
+        "a scanned page of a book or newspaper"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665},
+        "mobileclip2_s2@2": {"photo": 0.2888, "keep_out": 0.167}
+      }
+    },
+    {
+      "name": "whiteboard",
+      "kind": "utility",
+      "labels": {"en": "Whiteboards"},
+      "phrases": [
+        "a photo of a whiteboard with writing",
+        "a whiteboard covered in diagrams and notes"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665},
+        "mobileclip2_s2@2": {"photo": 0.2991}
+      }
+    },
+    {
+      "name": "slide",
+      "kind": "utility",
+      "labels": {"en": "Slides"},
+      "phrases": [
+        "a photo of a presentation slide on a screen",
+        "a slide with a title and bullet points",
+        "a projected slide in a meeting room"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.13, "keep_out_text_min": 0.01}
+      }
+    },
+    {
+      "name": "city",
+      "kind": "setting",
+      "labels": {"en": "City"},
+      "phrases": [
+        "a photo of a city street with buildings",
+        "skyscrapers in a city skyline",
+        "a busy urban street with cars and people"
+      ]
+    },
+    {
+      "name": "nature",
+      "kind": "setting",
+      "labels": {"en": "Nature"},
+      "phrases": [
+        "a photo of a natural landscape with no buildings",
+        "green hills, trees and sky in the countryside",
+        "a wild landscape with mountains, forest or a lake"
+      ]
+    },
+    {
+      "name": "indoor",
+      "kind": "setting",
+      "labels": {"en": "Indoors"},
+      "phrases": [
+        "a photo of the inside of a home",
+        "a living room, kitchen or bedroom interior",
+        "a room with furniture and a ceiling light"
+      ]
+    },
+    {
+      "name": "pets",
+      "kind": "setting",
+      "labels": {"en": "Pets"},
+      "phrases": [
+        "a photo of a pet dog or cat at home",
+        "a cat lying on a sofa",
+        "a dog playing outdoors",
+        "a close up photo of a cat",
+        "a close up photo of a dog"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.121},
+        "mobileclip2_s2@2": {"photo": 0.1452}
+      },
+      "require_classes": ["cat", "dog", "bird", "horse"],
+      "require_class_min_share": 0.05
+    }
+  ]
+}

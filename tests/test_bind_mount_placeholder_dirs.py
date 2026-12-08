@@ -128,7 +128,21 @@ def test_cli_start_precreates_every_bind_mount_dir_as_the_user(tmp_path: Path) -
         timeout=10,
     )
 
-    for rel in ('secrets/vlm', 'data/source', 'cache/huggingface', 'cache/vllm', 'test_images'):
+    for rel in (
+        'secrets/vlm',
+        'data/source',
+        'cache/huggingface',
+        'cache/vllm',
+        'test_images',
+        'library-backup',
+    ):
         assert (root / rel).is_dir(), rel
     assert (root / 'secrets').stat().st_mode & 0o077 == 0, 'secrets/ must be private'
     assert 'ensure_bind_mount_dirs "$PROJECT_DIR"' in (REPO_ROOT / 'openprocessor').read_text()
+
+
+def test_installer_and_make_precreate_the_backup_dir() -> None:
+    """The backup-worker bind mount of library-backup is created root-owned by Docker when missing,
+    and the default backup target cannot then be written."""
+    assert 'library-backup' in (REPO_ROOT / 'setup-openprocessor.sh').read_text()
+    assert 'library-backup' in MAKEFILE

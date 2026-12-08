@@ -1,10 +1,7 @@
 """Canonical region-status enum for the curation region-of-interest pipeline.
 
 This is the single source of truth for the region-status values written
-to OpenSearch under the configured items index (see
-:class:`src.config.region_fields.RegionFields`). See
-``docs/design/curation_design_rationale.md`` for the broader field-
-indirection design this complements.
+as ``region_status``.
 
 State machine:
 
@@ -25,8 +22,7 @@ analysed and fed back into detector training as a hard negative.
 
 On-disk string values are kept byte-identical to the values already
 written by earlier code (``pending_detection``, ``detected``, etc.) —
-same no-migration reasoning as ``RegionFields``: this is a rename of
-the Python symbol, not the OpenSearch data.
+no-migration reasoning: this is a rename of the Python symbol, not the stored data.
 
 **Exception (work item B2):** ``no_plate_box`` / ``no_plate_visible``
 were the last two domain-specific values on the public
@@ -121,6 +117,10 @@ REGION_STATUS_INFO: dict[RegionStatus, RegionStatusInfo] = {
 CONFIRM_STATUS = RegionStatus.DETECTED
 REJECT_STATUS = RegionStatus.NO_REGION_VISIBLE
 FALSE_POSITIVE_STATUS = RegionStatus.FALSE_POSITIVE
+
+# The name of the region-stage analyser of a write that ran under no profile: its items carry no
+# profile stamp (the activation impact counts them as unseeded).
+NO_PROFILE_ANALYSER = 'region'
 
 # The values an operator may write by hand, derived from REGION_STATUS_INFO.
 # The pipeline also writes transient states (pending_*, detection_failed)
@@ -241,6 +241,7 @@ __all__ = [
     'CONFIRM_STATUS',
     'FALSE_POSITIVE_STATUS',
     'HUMAN_WRITABLE_STATUSES',
+    'NO_PROFILE_ANALYSER',
     'PENDING_STATUSES',
     'REGION_STATUS_INFO',
     'REJECT_STATUS',

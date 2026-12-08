@@ -3,11 +3,10 @@
 Comprehensive system test suite for Triton API.
 
 Tests all core functionality:
-- Service health (API, Triton, OpenSearch)
+- Service health (API, Triton)
 - Individual model endpoints
 - Full ingest pipeline
 - Search and query functionality
-- OpenSearch indexes
 
 Usage:
     python tests/test_full_system.py
@@ -32,10 +31,12 @@ import requests
 # G-26: read the ports THIS deployment's docker-compose.yml/.env actually
 # publish, not hardcoded defaults -- a remapped API_PORT (e.g. a second
 # isolated stack) must not silently test the wrong stack. Override via
-# real environment variables: API_PORT, TRITON_HTTP_PORT, OPENSEARCH_PORT.
-API_BASE = f'http://localhost:{os.environ.get("API_PORT", "4603")}'
+# real environment variables: API_PORT, TRITON_HTTP_PORT, or OP_API for the API's whole origin
+# (the name the chapter 4 gate scripts and the live harness use; it wins over API_PORT).
+API_BASE = os.environ.get('OP_API', '').rstrip('/') or (
+    f'http://localhost:{os.environ.get("API_PORT", "4603")}'
+)
 TRITON_BASE = f'http://localhost:{os.environ.get("TRITON_HTTP_PORT", "4600")}'
-OPENSEARCH_BASE = f'http://localhost:{os.environ.get("OPENSEARCH_PORT", "4607")}'
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -142,7 +143,7 @@ def test_endpoint(name: str, method: str, url: str, **kwargs) -> dict[str, Any] 
             print_test(name, 'FAIL', f'Unknown method: {method}')
             return None
 
-        if response.status_code in [200, 201]:  # Accept 200 OK and 201 Created
+        if response.status_code in [200, 201, 202]:  # Accept 200 OK, 201 Created, 202 Accepted
             # Some endpoints return empty body (e.g. Triton health)
             if response.text:
                 try:
@@ -175,43 +176,6 @@ def test_endpoint(name: str, method: str, url: str, **kwargs) -> dict[str, Any] 
 # =============================================================================
 
 
-def clear_opensearch_data() -> bool:
-    """Delete the OpenSearch indexes under ``OP_TEST_INDEX_PREFIX`` (default
-    ``visual_search_``) for a fresh run.
-
-    Destructive, so it never runs unless ``OP_TEST_ALLOW_INDEX_DELETE=1`` is
-    set: this suite points at whatever OpenSearch the environment names, which
-    may hold real data. Without the opt-in no DELETE is sent and the run
-    continues against the existing indexes.
-    """
-    print_header('CLEARING OPENSEARCH DATA')
-
-    prefix = os.environ.get('OP_TEST_INDEX_PREFIX', 'visual_search_')
-    if os.environ.get('OP_TEST_ALLOW_INDEX_DELETE') != '1':
-        print_test(
-            'Clear OpenSearch Indexes',
-            'SKIP',
-            f'not deleting {prefix}*; set OP_TEST_ALLOW_INDEX_DELETE=1 to allow it',
-        )
-        return True
-    # Never a wildcard, and never the application's own `op_*` namespace (the
-    # project registry and every project's indexes).
-    if not prefix.endswith('_') or '*' in prefix or prefix.startswith('op_'):
-        print_test('Clear OpenSearch Indexes', 'FAIL', f'unsafe OP_TEST_INDEX_PREFIX {prefix!r}')
-        return False
-
-    try:
-        response = requests.delete(f'{OPENSEARCH_BASE}/{prefix}*', timeout=10)
-        if response.status_code in [200, 404]:
-            print_test('Clear OpenSearch Indexes', 'PASS', f'All {prefix}* indexes cleared')
-            return True
-        print_test('Clear OpenSearch Indexes', 'FAIL', f'Status {response.status_code}')
-        return False
-    except Exception as e:
-        print_test('Clear OpenSearch Indexes', 'FAIL', f'Error: {e}')
-        return False
-
-
 def test_health_checks() -> bool:
     """Test all service health endpoints."""
     print_header('SERVICE HEALTH CHECKS')
@@ -224,14 +188,6 @@ def test_health_checks() -> bool:
     # Triton health (returns empty body on success)
     data = test_endpoint('Triton Health', 'GET', f'{TRITON_BASE}/v2/health/ready')
     if data is None:  # None means failure, {} means success with no body
-        return False
-
-    # OpenSearch health
-    data = test_endpoint('OpenSearch Health', 'GET', f'{OPENSEARCH_BASE}/_cluster/health')
-    if data and data.get('status') in ['green', 'yellow']:
-        print_test('OpenSearch Status', 'PASS', f'Status: {data["status"]}')
-    else:
-        print_test('OpenSearch Status', 'FAIL', 'Cluster not healthy')
         return False
 
     # List Triton models
@@ -429,16 +385,27 @@ def test_ingest_directory(skip: bool = False) -> bool:
     print(f'  Ingesting {num_images} images from {INGEST_DIR}...')
 
     start_time = time.time()
-    data = test_endpoint(
+    queued = test_endpoint(
         'Directory Ingest',
         'POST',
         f'{API_BASE}/ingest/directory?directory=/app/{INGEST_DIR}&batch_size=32',
-        timeout=120,  # Allow 2 minutes for batch processing
     )
+    if not queued or 'job_id' not in queued:
+        return False
 
-    if data and 'total_processed' in data:
+    # The ingest is a job: poll it until it finishes (2 minutes allowed for batch processing).
+    finished = {'completed', 'completed_with_errors', 'failed', 'cancelled'}
+    deadline = start_time + 120
+    state: dict[str, Any] = {}
+    while time.time() < deadline:
+        state = requests.get(f'{API_BASE}{queued["status_url"]}', timeout=30).json()
+        if state['job']['status'] in finished:
+            break
+        time.sleep(1)
+    result = state.get('result') or {}
+    if 'processed' in result:
         elapsed = time.time() - start_time
-        processed = data['total_processed']
+        processed = result['processed']
         rate = processed / elapsed if elapsed > 0 else 0
         print_test(
             'Ingest Result',
@@ -453,30 +420,6 @@ def test_ingest_directory(skip: bool = False) -> bool:
 # =============================================================================
 # Search & Query Tests
 # =============================================================================
-
-
-def test_opensearch_indexes() -> bool:
-    """Test OpenSearch index status."""
-    print_header('OPENSEARCH INDEXES')
-
-    response = requests.get(f'{OPENSEARCH_BASE}/_cat/indices?v&format=json', timeout=10)
-    if response.status_code == 200:
-        indexes = response.json()
-        visual_indexes = [idx for idx in indexes if idx['index'].startswith('visual_search_')]
-
-        if not visual_indexes:
-            print_test('OpenSearch Indexes', 'FAIL', 'No visual_search_* indexes found')
-            return False
-
-        for idx in visual_indexes:
-            name = idx['index']
-            doc_count = idx['docs.count']
-            size = idx['store.size']
-            print_test(f'Index: {name}', 'PASS', f'{doc_count} docs, {size}')
-        return True
-
-    print_test('OpenSearch Indexes', 'FAIL', 'Could not list indexes')
-    return False
 
 
 def test_query_stats() -> bool:
@@ -554,9 +497,6 @@ def run_all_tests(skip_ingest: bool = False) -> bool:
         print(f'\n❌ {exc}')
         return False
 
-    # Phase 0b: Clear OpenSearch data for fresh testing
-    clear_opensearch_data()
-
     # Phase 1: Health checks (critical)
     if not test_health_checks():
         print('\n❌ Services not healthy - stopping tests')
@@ -573,8 +513,7 @@ def run_all_tests(skip_ingest: bool = False) -> bool:
     test_ingest_single()
     test_ingest_directory(skip=skip_ingest)
 
-    # Phase 4: OpenSearch & queries
-    test_opensearch_indexes()
+    # Phase 4: queries
     test_query_stats()
     test_image_search()
     test_text_search()

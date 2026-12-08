@@ -1,5 +1,5 @@
 /**
- * Mount-based behavior test for DatasetStats (docs/design/test-audit-2026-09-24.md
+ * Mount-based behavior test for DatasetStats (test audit
  * P1-4). Covers the exact regression the audit's mutation check found
  * surviving: dropping `l.by_vlm` from the labeled total (§2.2) — this is
  * that "an {error} payload shows Stats unavailable and keeps the last good
@@ -10,6 +10,7 @@
  * `stats` frames directly instead of standing up a real EventSource.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatInstant } from '$lib/format/date';
 import { mount, unmount, flushSync } from 'svelte';
 import type { DatasetStats as DatasetStatsType } from '$lib/api_stats';
 import { datasetStatsFixture } from '$lib/test/fixtures/datasetStats';
@@ -136,7 +137,7 @@ describe('DatasetStats', () => {
     );
     flushSync();
 
-    expect(target.textContent).toContain('2026-10-01 12:34:56 UTC');
+    expect(target.textContent).toContain(formatInstant('2026-10-01T12:34:56+00:00'));
   });
 
   it('#36 item 2 (D1): renders unlabeled.vlm_no_class in the Unlabeled block', () => {
@@ -337,7 +338,7 @@ describe('DatasetStats', () => {
       (s) => s.textContent?.trim() === 'live',
     );
     expect(badgeBefore).toBeTruthy();
-    expect(badgeBefore?.className).toContain('bg-emerald-700');
+    expect(badgeBefore?.className).toContain('bg-success');
 
     capturedOpts?.onStats?.({ error: 'opensearch unavailable' });
     flushSync();
@@ -350,7 +351,7 @@ describe('DatasetStats', () => {
     );
     expect(liveBadgeAfter).toBeUndefined();
     expect(degradedBadge).toBeTruthy();
-    expect(degradedBadge?.className).not.toContain('bg-emerald-700');
+    expect(degradedBadge?.className).not.toContain('bg-success');
   });
 
   it('m29: truncates a long raw error in the banner text but keeps it available via title', () => {
@@ -360,7 +361,7 @@ describe('DatasetStats', () => {
     flushSync();
 
     const raw =
-      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimised for operations that require per-document field data like aggregations and sorting')";
+      "HTTPException: 503: opensearch error: RequestError(400, 'search_phase_execution_exception', 'Text fields are not optimized for operations that require per-document field data like aggregations and sorting')";
     capturedOpts?.onSnapshot?.({}, { error: raw });
     flushSync();
 
@@ -371,7 +372,7 @@ describe('DatasetStats', () => {
     expect(banner?.getAttribute('title')).toBe(raw);
   });
 
-  it('shows the served embedding counts and per-state chips, "unknown" verbatim', () => {
+  it('shows the served embedding counts and per-state chips', () => {
     target = document.createElement('div');
     document.body.appendChild(target);
     instance = mount(DatasetStats, { target, props: {} });
@@ -386,9 +387,8 @@ describe('DatasetStats', () => {
           by_state: {
             embedded: 900,
             not_selected: 60,
-            deferred: 0,
+            deferred: 25,
             failed: 15,
-            unknown: 25,
           },
         },
       }) as unknown as Record<string, unknown>,
@@ -401,11 +401,11 @@ describe('DatasetStats', () => {
     const chips = [
       ...card.querySelectorAll('[data-testid="embedding-by-state"] span'),
     ].map((c) => c.textContent?.replace(/\s+/g, ' ').trim());
-    // Only states with a count are chips; legacy items report as `unknown`.
+    // Only states with a count are chips, the failures first.
     expect(chips).toEqual([
       'No vector: encoder failed 15',
+      'No vector yet 25',
       'Not embedded 60',
-      'unknown 25',
     ]);
   });
 
@@ -426,7 +426,7 @@ describe('DatasetStats', () => {
 });
 
 describe('DatasetStats — labels are not ground truth (#119)', () => {
-  it('names VLM labels suggestions and states how many crops are validated', () => {
+  it('names VLM labels suggestions and states how many objects are validated', () => {
     target = document.createElement('div');
     document.body.appendChild(target);
     instance = mount(DatasetStats, { target, props: {} });
@@ -438,7 +438,7 @@ describe('DatasetStats — labels are not ground truth (#119)', () => {
     const note = target.querySelector('[data-testid="labeled-not-ground-truth"]');
     expect(note?.textContent).toContain('not ground truth until a human validates it');
     expect(note?.textContent).toContain(
-      `${(120).toLocaleString()} of ${(14023).toLocaleString()} crops are validated`,
+      `${(120).toLocaleString()} of ${(14023).toLocaleString()} objects are validated`,
     );
     expect(target.textContent).toContain('VLM suggestions');
   });

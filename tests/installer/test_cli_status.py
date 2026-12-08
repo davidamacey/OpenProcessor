@@ -35,7 +35,7 @@ def test_a_refused_probe_prints_one_http_code_not_two(shimmed: Shimmed, inst: Pa
 
 def test_status_probes_the_ports_in_this_installs_env(shimmed: Shimmed, inst: Path) -> None:
     with (inst / '.env').open('a') as env:
-        env.write('API_PORT=5703\nTRITON_HTTP_PORT=5700\nOPENSEARCH_PORT=5707\n')
+        env.write('API_PORT=5703\nTRITON_HTTP_PORT=5700\n')
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))
@@ -47,8 +47,8 @@ def test_status_probes_the_ports_in_this_installs_env(shimmed: Shimmed, inst: Pa
 
 def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, inst: Path) -> None:
     # compose lists only the services of the active profiles and overlays; a
-    # control-plane-only install has no Triton and a core install has no Grafana
-    shimmed.flag('services', 'opensearch\napi\n')
+    # core install has no Grafana
+    shimmed.flag('services', 'postgres\napi\n')
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))
@@ -58,3 +58,15 @@ def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, i
     assert 'Triton (4600):    not part of this install' in out
     assert 'Grafana (4605):   not part of this install' in out
     assert 'API (4603):       healthy' in out
+    assert re.search(r'library-render:\s+not part of this install', out)
+
+
+def test_the_render_worker_is_listed_when_its_tier_is_installed(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.flag('services', 'postgres\napi\nlibrary-render\n')
+    done = cli(shimmed, inst, 'status')
+    assert done.returncode == 0, done.stderr
+    out = _plain(done.stdout)
+    assert not re.search(r'library-render:\s+not part of this install', out)
+    assert re.search(r'library-render:\s+not created', out)

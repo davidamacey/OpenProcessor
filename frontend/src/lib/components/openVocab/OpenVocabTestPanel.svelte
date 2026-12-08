@@ -8,7 +8,9 @@
    * candidate hit with what selection did with it, drawn over the image as
    * served. A segmenter failure is an error banner, never "no hits".
    */
+  import Button from '$components/ui/Button.svelte';
   import { onDestroy } from 'svelte';
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import { dropReasonText, hitShapes, optionLabel } from '$lib/openVocab/hitShapes';
@@ -71,31 +73,31 @@
 </script>
 
 <section
-  class="surface flex flex-col gap-3 p-4 text-sm"
+  class="surface flex flex-col gap-3 p-4 text-body"
   data-testid="open-vocab-test-panel"
   aria-label="Test a target"
 >
-  <h2 class="text-base font-semibold">Test a target</h2>
-  <p class="text-xs text-zinc-400">
+  <h2 class="text-title font-semibold">Test a target</h2>
+  <p class="text-meta text-fg-2">
     Runs one target (as drafted, saved or not) on one image and shows every candidate the
     segmenter found and what selection kept. Nothing is written.
   </p>
 
   {#if targets.length === 0}
-    <p class="text-xs text-zinc-500" data-testid="test-no-targets">
+    <p class="text-meta text-fg-3" data-testid="test-no-targets">
       Add a target to test it.
     </p>
   {:else}
     <div class="grid gap-2 sm:grid-cols-2">
-      <label class="flex flex-col gap-1 text-xs text-zinc-400">
+      <label class="flex flex-col gap-1 text-meta text-fg-2">
         Target
         <select class="select select-sm" bind:value={index} data-testid="ov-test-target">
           {#each targets as tg, i (i)}
-            <option value={i}>#{i} {tg.prompt || 'untitled target'}</option>
+            <option value={i}>Target {i + 1}: {tg.prompt || 'untitled target'}</option>
           {/each}
         </select>
       </label>
-      <label class="flex flex-col gap-1 text-xs text-zinc-400">
+      <label class="flex flex-col gap-1 text-meta text-fg-2">
         Image
         <select
           class="select select-sm"
@@ -107,17 +109,23 @@
         </select>
       </label>
       {#if t.source === 'crop'}
-        <label class="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-2">
-          Crop id (from review or browse)
+        <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
+          Crop to test on
+          <span class="text-caption text-fg-3">
+            Pick a recent crop, or paste the id of one you opened in Review.
+          </span>
           <input
             class="input input-sm font-mono"
             bind:value={t.cropId}
-            placeholder="c_123"
+            placeholder="Crop id"
             data-testid="ov-test-crop-id"
           />
         </label>
+        <div class="sm:col-span-2">
+          <UseRecentCrop onpick={(ids) => (t.cropId = ids[0])} />
+        </div>
       {:else}
-        <label class="flex flex-col gap-1 text-xs text-zinc-400 sm:col-span-2">
+        <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
           JPEG or PNG
           <input
             type="file"
@@ -127,25 +135,29 @@
           />
         </label>
       {/if}
-      <label class="flex items-center gap-2 text-xs text-zinc-300 sm:col-span-2">
+      <label class="flex items-center gap-2 text-meta text-fg-2 sm:col-span-2">
         <input type="checkbox" bind:checked={t.precheck} data-testid="ov-test-precheck" />
         Run the VLM pre-check
       </label>
     </div>
     <div>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
+      <Button
+        size="sm"
         disabled={!t.canRun}
+        disabledReason={t.running
+          ? 'A test is already running.'
+          : 'Enter a crop id, or choose a file, to test on first.'}
         data-testid="ov-test-run"
-        onclick={run}>{t.running ? 'Testing…' : 'Run test'}</button
+        onclick={run}
       >
+        {t.running ? 'Testing…' : 'Run test'}
+      </Button>
     </div>
   {/if}
 
   {#if t.error}
     <p
-      class="rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-red-200"
+      class="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-danger-text"
       data-testid="ov-test-error"
     >
       {t.segmenterError ? `Segmenter error: ${t.error}` : t.error}
@@ -155,21 +167,21 @@
   {#if t.result}
     {@const r = t.result}
     <div
-      class="flex flex-col gap-3 border-t border-zinc-800 pt-3"
+      class="flex flex-col gap-3 border-t border-line pt-3"
       data-testid="ov-test-result"
     >
-      <p class="text-xs text-zinc-400">
-        <span class="text-zinc-500">Prompt</span>
-        <span class="font-mono text-zinc-200">{r.prompt}</span>
-        <span class="ml-2 text-zinc-500">Class</span>
-        <span class="font-mono text-zinc-200" data-testid="ov-test-class"
-          >{r.class_name || 'discovery'}</span
-        >
-        <span class="ml-2 text-zinc-500">Took</span>
-        <span class="font-mono text-zinc-200">{Math.round(r.elapsed_ms)} ms</span>
+      <p class="text-meta text-fg-2">
+        <span class="text-fg-3">Prompt</span>
+        <span class="text-fg-1">{r.prompt}</span>
+        <span class="ml-2 text-fg-3">Class</span>
+        <span class="text-fg-1" data-testid="ov-test-class">
+          {r.class_name || 'discovery'}
+        </span>
+        <span class="ml-2 text-fg-3">Took</span>
+        <span class="text-fg-1 tabular-nums">{Math.round(r.elapsed_ms)} ms</span>
       </p>
       <p
-        class="text-xs {r.gate.run ? 'text-zinc-300' : 'text-amber-300'}"
+        class="text-meta {r.gate.run ? 'text-fg-2' : 'text-warn-text'}"
         data-testid="ov-test-gate"
       >
         {#if r.gate.run}
@@ -190,13 +202,13 @@
       {/if}
 
       {#if r.hits.length === 0}
-        <p class="text-xs text-zinc-400" data-testid="ov-test-no-hits">
+        <p class="text-meta text-fg-2" data-testid="ov-test-no-hits">
           The segmenter returned no candidates.
         </p>
       {:else}
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs" data-testid="ov-test-hits">
-            <thead class="text-zinc-500">
+        <div class="overflow-x-auto scroll-cue-x">
+          <table class="w-full text-left text-meta" data-testid="ov-test-hits">
+            <thead class="text-fg-3">
               <tr>
                 <th class="py-1 pr-3 font-normal">Hit</th>
                 <th class="py-1 pr-3 font-normal">Score</th>
@@ -207,16 +219,16 @@
             <tbody>
               {#each r.hits as h, i (i)}
                 <tr
-                  class="border-t border-zinc-800 {h.selected ? '' : 'opacity-60'}"
+                  class="border-t border-line {h.selected ? '' : 'opacity-60'}"
                   data-testid="ov-test-hit"
                   data-selected={h.selected}
                 >
-                  <td class="py-1 pr-3 font-mono">#{i}</td>
-                  <td class="py-1 pr-3 font-mono">{h.score.toFixed(2)}</td>
+                  <td class="py-1 pr-3 tabular-nums">{i + 1}</td>
+                  <td class="py-1 pr-3 tabular-nums">{h.score.toFixed(2)}</td>
                   <td class="py-1 pr-3">{h.selected ? 'yes' : 'no'}</td>
-                  <td class="py-1" title={h.drop_reason ?? ''}
-                    >{dropReasonText(h.drop_reason, vocabulary.drop_reasons)}</td
-                  >
+                  <td class="py-1" title={h.drop_reason ?? ''}>
+                    {dropReasonText(h.drop_reason, vocabulary.drop_reasons)}
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -225,8 +237,8 @@
       {/if}
 
       <div class="max-w-xl">
-        {#if t.ranOnCropId}
-          <SourceImageOverlay cropId={t.ranOnCropId} extraShapes={shapes} />
+        {#if t.ranOnImageId}
+          <SourceImageOverlay imageId={t.ranOnImageId} extraShapes={shapes} />
         {:else if uploadUrl}
           <HitOverlay src={uploadUrl} {shapes} />
         {/if}

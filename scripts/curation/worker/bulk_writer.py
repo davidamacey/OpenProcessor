@@ -1,42 +1,81 @@
-"""Auto-split sub-module of the curation detection worker.
+"""The detection worker's region writer: one transaction per project on the record.
 
-See ``scripts/curation/worker/__main__.py`` for the entry point and
-the ``scripts/curation/worker/`` package for the rest of the split.
+A batch of finished tasks is written by one call order, written once here: lock the items and drop a
+result computed against a status the item has left; ``prepare_region_write`` replaces each item's machine
+boxes (ids kept by overlap, ``region_seq`` +1); ``apply`` upserts the item-level results and folds the
+items; ``box_keys_of_items`` and ``replace_box_vectors`` store the boxes' vectors. No lock check is made
+here: a person's box is a claim, the fold puts claims above machine results, so a worker write never
+overwrites it (15a R5).
 """
 
 from __future__ import annotations
 
-# ruff: noqa: E402
 import contextlib
 import os
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from src.clients.occ import occ_skip_on_conflict_bulk
-from src.config import get_region_fields
-from src.config.project_context import project_api_base
+from scripts.curation.worker.state import region_outcome, stamp_outcome
+from src.config.project_context import current_project_id, project_api_base
+from src.config.region_state import NO_PROFILE_ANALYSER
 from src.core.logging import get_logger
-from src.services.curation.region_box_edits import same_box
-from src.services.curation.region_box_embeddings import entry_for, write_box_embeddings
-from src.services.curation.region_box_pass import (
-    box_pass_update,
-    finalize_region_write,
-    worker_stamps,
+from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.items import item_keys_by_crop_id, lock_items
+from src.db.repos.region_results import (
+    NewBox,
+    RegionItemResult,
+    RegionPrepared,
+    current_statuses,
+    prepare_region_write,
 )
+from src.db.repos.region_text import finish_run, open_run
+from src.db.repos.results import ResultWrite
+from src.db.repos.text_search import replace_item_lines
+from src.db.repos.vectors import box_keys_of_items, replace_box_vectors
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import EmbeddingSpaceError, Target
+from src.domain.item_text import ITEM_TEXT_LINES_FIELD
+from src.domain.region_boxes import RegionBox, derive_status
+from src.domain.region_text import TEXT_TIERS, ocr_reading_row, text_tier
+from src.domain.text_consensus import TEXT_SOURCE_LINE_READER, TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
+from src.services.accounts import service_keys
+from src.services.curation.identity_text_mode import (
+    admitted_readings,
+    project_mode,
+    region_text_marked,
+    text_admitted,
+)
+from src.services.curation.vlm_rows import assist_analyser_key, vlm_analyser_key
 from src.services.curation.wire import region_event_payload
+from src.services.detection.profile_registry import get_active_region_profile
+from src.services.detection.region_text import ocr_reader
+from src.services.detection.region_text_read import companion_ocr_row
+from src.services.embedding_spaces.encoder_guard import require_encoder_for
+from src.services.near_duplicates import pending as near_dup_pending
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from scripts.curation.worker.state import _ItemTask
+    from src.config.detection_profile import DetectionProfile
+    from src.config.identity_text import IdentityTextMode
 
 
 logger = get_logger('curation_worker')
 
-
-from scripts.curation.worker.state import _ItemTask, items_index
-
-
-if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
-    from src.domain.region_boxes import RegionBox
+_ITEM_TEXT_READER = ('text_reader', 'ocr', '1')
 
 
 def _current_config_stamp() -> tuple[str | None, int | None, str | None]:
@@ -71,12 +110,9 @@ def _current_config_stamp() -> tuple[str | None, int | None, str | None]:
     return profile.name, profile_revision, pack_stamp
 
 
-async def _bulk_update(opensearch: AsyncOpenSearch, tasks: list[_ItemTask]) -> tuple[int, int]:
-    """Group ``tasks`` by their own project and flush one ``_bulk`` call
-    per project, each issued while bound to that project (projects_plan.md
-    §5.1) -- the guard rejects a call issued against project A's index
-    while project B is bound, so writes for different projects can never
-    share one bulk body. A task without a project is a producer bug and
+async def _bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
+    """Group ``tasks`` by their own project and write each group in one transaction, issued while
+    bound to that project (projects_plan.md §5.1). A task without a project is a producer bug and
     raises instead of being written unbound.
     """
     from src.config.project_context import bind_project
@@ -96,229 +132,432 @@ async def _bulk_update(opensearch: AsyncOpenSearch, tasks: list[_ItemTask]) -> t
     n_skipped = 0
     for slug, group in by_project.items():
         with bind_project(projects_by_slug[slug]):
-            w, s = await _bulk_update_one_project(opensearch, group)
+            w, s = await _bulk_update_one_project(group)
         n_written += w
         n_skipped += s
     return n_written, n_skipped
 
 
-async def _bulk_update_one_project(
-    opensearch: AsyncOpenSearch, tasks: list[_ItemTask]
-) -> tuple[int, int]:
-    """The original single-``_bulk``-call body of ``_bulk_update``,
-    scoped to tasks that all belong to one (already-bound) project.
-
-    A-PR3: per-doc OCC via :func:`occ_skip_on_conflict_bulk` — on a
-
-    A-PR3: per-doc OCC via :func:`occ_skip_on_conflict_bulk` — on a
-    seq_no conflict (concurrent human region edit), the worker skips
-    the doc and lets the human win. The next polling iteration will see
-    the updated state and re-decide.
-
-    A-PR4: the merger uses :func:`merge_region_chain` to extend the
-    existing ``RegionFields.detector_chain`` rather than overwriting it,
-    so concurrent chain mutations are preserved.
-
-    A write whose doc's stored region status no longer equals the status
-    the task was fetched with is dropped (stale — see ``_merge``).
-
-    Returns ``(n_written, n_skipped)`` where ``n_skipped`` counts both
-    tasks with empty ``update_doc`` and tasks that lost an OCC race.
-    """
-    F = get_region_fields()
-    profile_name, profile_revision, pack_stamp = _current_config_stamp()
-    eligible: list[_ItemTask] = []
-    n_skipped_empty = 0
-    by_id: dict[str, _ItemTask] = {}
-    for t in tasks:
-        # `t.pending_boxes is not None` is also a real write even when
-        # `t.update_doc` itself is empty -- the box-list fields (status,
-        # region_boxes, revision, ...) are computed below, inside
-        # `_merge`, against the live doc, not stashed onto
-        # `update_doc` at task-processing time.
-        if not t.update_doc and t.pending_boxes is None:
-            n_skipped_empty += 1
-            continue
-        eligible.append(t)
-        by_id[t.crop_id] = t
-    if not eligible:
-        return 0, n_skipped_empty
-
-    def _merge(doc_id: str, current: dict[str, Any]) -> dict[str, Any]:
-        task = by_id[doc_id]
-        # Idempotency backstop: the result only applies to the pending
-        # state it was computed from. If the live (realtime ``_mget``) doc
-        # has moved on — an earlier pass or a duplicate consumer already
-        # wrote it, or a human changed it — drop this write instead of
-        # re-stamping the region and re-appending the chain.
-        if current.get(F.status) != task.region_status:
-            logger.info(
-                'region_write_stale_skip',
-                crop_id=doc_id,
-                fetched_status=task.region_status,
-                current_status=current.get(F.status),
+def _box_texts(box: RegionBox, task: _ItemTask, run_id: uuid.UUID | None) -> list[dict[str, Any]]:
+    """The readings of a box as ``box_texts`` rows without ``analyser_id`` (``analyser`` names it): one
+    per reader that answered, the OCR reader's and the VLM's (a ``pair`` profile's two OCR-family
+    readers, the line reader's and PP-OCR's, each its own row), each with its confidence tier and the
+    ``region_pass`` run that read it. The chosen text, its source and the choice are the fold's, not
+    stored here."""
+    chosen = {
+        'text_raw': box.text_raw,
+        'text_frame': box.text_frame,
+        'confidence': box.text_confidence,
+        'conf_char_min': box.text_conf_char_min,
+    }
+    none = dict.fromkeys(chosen)
+    ocr_text = box.text_ocr or (box.text if box.text_source == TEXT_SOURCE_OCR else None)
+    vlm_text = box.text_vlm or (box.text if box.text_source == TEXT_SOURCE_VLM else None)
+    rows: list[dict[str, Any]] = []
+    if box.text_source == TEXT_SOURCE_LINE_READER:
+        rows.append(
+            ocr_reading_row(
+                row_reader='line_reader',
+                text=box.text or '',
+                text_raw=box.text_raw,
+                text_frame=box.text_frame,
+                confidence=box.text_confidence,
+                conf_char_min=box.text_conf_char_min,
+                tier=_tier(box, box.text, chosen=True),
+                reader=box.text_reader or 'line_reader',
+                reader_version=box.text_reader_version or '1',
+                run_id=run_id,
             )
-            return {}
-        update = dict(task.update_doc)
-        # The box list write is finished HERE, against
-        # the live `current` doc this closure was just handed (re-read
-        # immediately before the write by `occ_skip_on_conflict_bulk`) --
-        # never against `task`'s own (possibly stale) fetch-time
-        # snapshot. This is what actually fixes both bugs: B1 (a stored
-        # sibling box getting silently discarded) because the merge base
-        # is the CURRENT stored list, not this task's snapshot of it; M1
-        # (a stale/reused revision and box_seq) because `current_src` for
-        # `boxes_write_fields` -- and the ids `finalize_box_ids` mints --
-        # both come from `current`, never `task.region_revision` /
-        # `task.region_box_seq`.
-        if task.pending_boxes is not None:
-            # The merge itself (reverify / fresh-detection replace-machine-
-            # keep-human / whole list), id finalization and status derivation
-            # are `box_pass_update`, shared with the test-on-crop preview.
-            # `task.stored_boxes` is the fetch-time snapshot this pass's
-            # candidates were sent to the VLM against (R-M3): the baseline
-            # that detects a box a human moved or deleted during that call.
-            box_pass = box_pass_update(
-                current,
-                task.pending_boxes,
-                reverify=task.reverify,
-                merge_machine_boxes=task.pending_merge,
-                baseline=task.stored_boxes,
-                status=task.pending_status,
-                empty_status=task.pending_empty_status,
+        )
+        profile = get_active_region_profile()
+        if box.text_ocr and profile is not None:
+            rows.append(companion_ocr_row(profile, box.text_ocr, run_id))
+    elif ocr_text is not None:
+        chosen_ocr = box.text_source == TEXT_SOURCE_OCR
+        rows.append(
+            ocr_reading_row(
+                row_reader='ocr',
+                text=ocr_text,
+                text_raw=box.text_raw if chosen_ocr else None,
+                text_frame=box.text_frame if chosen_ocr else None,
+                confidence=box.text_confidence if chosen_ocr else None,
+                conf_char_min=box.text_conf_char_min if chosen_ocr else None,
+                tier=_tier(box, ocr_text, chosen=chosen_ocr),
+                reader=box.text_reader or 'ocr',
+                reader_version=box.text_reader_version or '1',
+                run_id=run_id,
             )
-            if box_pass.dropped:
-                # A human changed a box this pass judged: everything this
-                # write would add (verified/verifier, the embedding, the
-                # event) describes geometry that no longer exists. Write
-                # nothing; the box stays `proposed` and the next poll
-                # re-verifies it as it is now.
-                logger.info(
-                    'region_write_stale_verdict_skip',
-                    crop_id=doc_id,
-                    box_ids=sorted(box_pass.dropped),
-                )
-                return {}
-            task.box_embedding_entries = _vector_entries(task, box_pass.merged, box_pass.finalized)
-            update.update(box_pass.update)
-            # R-M1 fix (2026-09-27 re-review): correct the PROVISIONAL
-            # ``F.status`` ``_box_list_doc`` / ``accept_without_vlm``
-            # stamped onto ``task.update_doc`` at task-processing time
-            # (computed from this task's own boxes alone, before any
-            # merge with a stored sibling) to the REAL merged status
-            # computed just above. ``region_embed_stage._eligible_tasks``
-            # already ran (before this merge, off the provisional value --
-            # see ``_box_list_doc``'s docstring for why that's safe) and
-            # cannot be redone here, but ``_publish_region_events`` reads
-            # ``task.update_doc`` AFTER this merge, so give it the
-            # accurate value instead of the provisional one.
-            task.update_doc[F.status] = update[F.status]
-            task.update_doc[F.count] = update[F.count]
-        # Item text read this pass rides on the region write; it is not
-        # class data, so the human-label guard below leaves it alone.
-        update.update(task.item_text_update)
-        # Write-time class guard, unmatched-class clearing, class-history
-        # snapshot, detector-chain merge and provenance stamps are
-        # `finalize_region_write`, shared with the test-on-crop preview.
-        # Stamps are per TASK: a batch's pack may be configured while this
-        # task's write never involved a VLM (none configured, or the
-        # high-confidence segmenter auto-skip), and a swap between the call
-        # and this flush must not relabel the answer. The profile/pack refs
-        # are read once per bulk call (all `eligible` tasks share one bound
-        # project).
-        written = finalize_region_write(
-            update,
-            current,
-            doc_id=doc_id,
-            class_token=task.class_token,
-            trace=task.detection_trace,
-            stamps=worker_stamps(
-                profile_name=profile_name,
-                profile_revision=profile_revision,
-                pack_stamp=pack_stamp,
-                vlm_called=task.vlm_called,
-                vlm_endpoint=(
-                    task.vlm_identity.endpoint_ref if task.vlm_identity is not None else None
+        )
+    if vlm_text is not None or box.text_vlm_invalid is not None:
+        mine = chosen if box.text_source == TEXT_SOURCE_VLM else none
+        model = task.vlm_identity.model if task.vlm_identity is not None else None
+        rows.append(
+            {
+                'reader': 'vlm',
+                'text': vlm_text,
+                'invalid': box.text_vlm_invalid,
+                **mine,
+                'tier': _tier(box, vlm_text, chosen=box.text_source == TEXT_SOURCE_VLM),
+                'run_id': run_id,
+                'analyser': (
+                    'vlm',
+                    model or box.text_reader or 'vlm',
+                    box.text_reader_version or '1',
                 ),
-                vlm_model=task.vlm_identity.model if task.vlm_identity is not None else None,
-            ),
+            }
         )
-        if written and task.region_run_verify:
-            # An assist run's choice is spent once the item is written; the run id stays.
-            written['region_run_verify'] = None
-        return written
+    return rows
 
-    result = await occ_skip_on_conflict_bulk(
-        opensearch,
-        doc_ids=[t.crop_id for t in eligible],
-        merger=_merge,
-        index=items_index(),
-        # The runner releases a crop from its in-flight set once this
-        # returns; ``wait_for`` makes the write visible to the next
-        # pending search first, so a refresh-lagged search can't hand the
-        # same crop out again.
-        refresh='wait_for',
-        writer_id='region_worker',
+
+def _tier(box: RegionBox, text: str | None, *, chosen: bool) -> str:
+    """The tier of one stored reading: the box's own for the reading the box shows (the stage set it
+    from the profile's cut), and for the other reader's, which has no per-character probability, a
+    reading that is partial or none."""
+    if chosen and box.text_tier is not None:
+        return box.text_tier
+    return text_tier(text, box.text_conf_char_min if chosen else None, 0.0)
+
+
+def _final_boxes(task: _ItemTask) -> list[RegionBox]:
+    """The machine boxes the item keeps after this pass. A re-verification names the boxes it judged;
+    the stored boxes it did not judge stay, with their ids (a fresh detection replaces them all)."""
+    pending = list(task.pending_boxes or [])
+    if not task.reverify:
+        return pending
+    judged = {b.box_id for b in pending}
+    return [*(b for b in task.stored_boxes if b.box_id not in judged), *pending]
+
+
+def _plain(value: Any) -> str:
+    """A status as stored: an enum member is its value (``str()`` of one is its name)."""
+    return str(getattr(value, 'value', value))
+
+
+def _timestamp(value: Any) -> datetime | None:
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class _TextGate:
+    """What may be stored of the readings of one write: none while the library's effective mode is
+    ``off`` for a profile that marks its regions as identity text, and the ``region_pass`` run the
+    readings of this write belong to."""
+
+    mode: IdentityTextMode
+    marked: bool
+    run_id: uuid.UUID | None = None
+
+    def admit(self, readings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return admitted_readings(self.mode, readings, marked=self.marked)
+
+
+def _pass_counts(boxes: Sequence[RegionBox]) -> dict[str, int]:
+    """Codes and counts of the readings of a pass; never a reading."""
+    by_tier = Counter(b.text_tier for b in boxes if b.text_tier is not None)
+    return {'boxes_read': sum(by_tier.values()), **{t: by_tier[t] for t in TEXT_TIERS}}
+
+
+async def _record_pass(
+    project: uuid.UUID, profile: DetectionProfile, counts: Mapping[str, int]
+) -> uuid.UUID:
+    """One finished ``region_pass`` run for this write, in a transaction of its own: the run is open
+    only for the moment it takes to record it, so a second worker of the project never waits on the
+    unique open pass while this one writes."""
+    reader = ocr_reader(profile)
+    async with async_session_factory()() as session, project_tx(session, project):
+        run_id = await open_run(
+            session,
+            project,
+            trigger='region_pass',
+            reader=reader.name,
+            reader_version=reader.version,
+            created_by='curation-detection-worker',
+        )
+        await finish_run(session, project, run_id, counts)
+    return run_id
+
+
+async def _text_gate(
+    session: AsyncSession, project: uuid.UUID, boxes: Sequence[RegionBox]
+) -> _TextGate:
+    profile = get_active_region_profile()
+    gate = _TextGate(
+        await project_mode(session, project), await region_text_marked(session, project)
     )
-    n_written = int(result.get('updated', 0))
-    n_skipped_conflict = int(result.get('skipped_due_to_conflict', 0))
-    if result.get('errors'):
-        logger.warning(
-            'bulk_partial_errors',
-            items=n_written,
-            errors=len(result['errors']),
+    counts = _pass_counts(boxes)
+    admitted = text_admitted(gate.mode, marked=gate.marked)
+    if profile is None or not counts['boxes_read'] or not admitted:
+        return gate
+    return replace(gate, run_id=await _record_pass(project, profile, counts))
+
+
+class _Analysers:
+    """The analyser ids of one transaction, one lookup per distinct (kind, name, version)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._ids: dict[tuple[str, str, str], int] = {}
+
+    async def get(self, key: tuple[str, str, str], params: Mapping[str, Any] | None = None) -> int:
+        if key not in self._ids:
+            kind, name, version = key
+            self._ids[key] = await get_or_create_analyser(
+                self._session,
+                kind=kind,
+                name=name,
+                version=version,
+                params=params or {},
+                config_ref=params,
+            )
+        return self._ids[key]
+
+
+async def _vlm_answers(
+    task: _ItemTask, item_key: int, analysers: _Analysers, pack_stamp: str | None
+) -> list[ResultWrite]:
+    """The combined call's class opinion and assist answer of this task, as result rows."""
+    writes: list[ResultWrite] = []
+    if task.opinion_row is not None:
+        identity = task.vlm_identity
+        key, params = vlm_analyser_key(
+            identity.model if identity is not None else 'vlm',
+            pack_stamp,
+            identity.endpoint_ref if identity is not None else '',
         )
-    # Only publish events for tasks that actually wrote. ``occ_skip…``
-    # doesn't return per-id results, so use the conservative
-    # approximation: if nothing was skipped we wrote everything; if
-    # there were conflicts, we still publish optimistically for the
-    # cases that did write (advisory events).
-    if n_written:
-        await _write_box_embeddings(opensearch, eligible)
-        await _publish_region_events(eligible)
-    return n_written, n_skipped_empty + n_skipped_conflict
+        analyser = await analysers.get(key, params)
+        writes.append(
+            ResultWrite(
+                'class_opinions',
+                [{'item_key': item_key, 'analyser_id': analyser, **task.opinion_row}],
+            )
+        )
+    if task.assist_row is not None and task.assist_meta is not None:
+        key, params = assist_analyser_key(task.assist_meta)
+        analyser = await analysers.get(key, params)
+        writes.append(
+            ResultWrite(
+                'assist_answers',
+                [{'item_key': item_key, 'analyser_id': analyser, **task.assist_row}],
+            )
+        )
+    return writes
 
 
-def _vector_entries(
-    task: _ItemTask, merged: list[RegionBox], finalized: list[RegionBox]
-) -> list[dict[str, Any]]:
-    """The ``region_box_embeddings`` entries to write for ``task``, keyed
-    onto the final box ids.
+async def _item_result(
+    task: _ItemTask,
+    item_key: int,
+    analysers: _Analysers,
+    region_analyser: int,
+    boxes: Sequence[RegionBox],
+    pack_stamp: str | None,
+    gate: _TextGate,
+) -> tuple[RegionItemResult | None, list[ResultWrite]]:
+    """What one task writes: its boxes and results (``RegionItemResult``) when it decided a box list,
+    else only the item-level rows (a status-only write replaces no box)."""
+    outcome = region_outcome(task.update_doc)
+    if task.pending_boxes is not None:
+        status = task.pending_status or derive_status(
+            boxes,
+            empty_status=task.pending_empty_status,  # type: ignore[arg-type]
+        )
+        outcome['status'] = status
+        stamp_outcome(
+            task.update_doc, status=status, count=sum(b.state == 'accepted' for b in boxes)
+        )
+    chain = list(task.detection_trace) or list(outcome.get('detector_chain') or [])
+    row = {
+        'item_key': item_key,
+        'analyser_id': region_analyser,
+        'status': _plain(outcome['status']),
+        'reason': outcome.get('reason'),
+        'verified': outcome.get('verified'),
+        'verified_at': _timestamp(outcome.get('verified_at')),
+        'verifier': outcome.get('verifier'),
+        'verifier_version': outcome.get('verifier_version'),
+        'auto_confirmed': outcome.get('auto_confirmed'),
+        'visible': outcome.get('visible'),
+        'skip_verify': outcome.get('skip_verify'),
+        'gate_skip': outcome.get('gate_skip'),
+        'detector_chain': chain,
+        'set_complete': None,
+        # The poll's "spent" rule (a write after an assist job started) reads it.
+        'detected_at': datetime.now(UTC),
+    }
+    results = [ResultWrite('item_region_results', [row])]
+    results += await _vlm_answers(task, item_key, analysers, pack_stamp)
+    if task.pending_boxes is None:
+        return None, results
+    new_boxes = []
+    for box in boxes:
+        texts = []
+        for reading in gate.admit(_box_texts(box, task, gate.run_id)):
+            analyser = await analysers.get(reading.pop('analyser'))
+            texts.append({'analyser_id': analyser, **reading})
+        new_boxes.append(
+            NewBox(
+                bbox=box.bbox_norm,
+                state=box.state,
+                score=box.score,
+                detector=box.detector,
+                detector_version=box.detector_version,
+                source=box.source,
+                confidence=box.confidence,
+                rejection_reason=box.rejection_reason,
+                texts=texts,
+            )
+        )
+    return RegionItemResult(item_key, region_analyser, new_boxes, results), []
 
-    ``merged`` and ``finalized`` are the same list before / after
-    :func:`finalize_box_ids` minted real ids, so they align by position. A
-    vector is attached only to a box that is still an accepted box with the
-    geometry the vector was computed from: a box a human moved while this
-    pass was in flight (the merge keeps the human's box) must not inherit a
-    vector of the old crop.
-    """
-    pending = {b.box_id: b for b in task.pending_boxes or []}
-    entries: list[dict[str, Any]] = []
-    for before, after in zip(merged, finalized, strict=True):
-        vector = task.box_vectors.get(before.box_id)
-        computed_from = pending.get(before.box_id)
-        if (
-            vector is not None
-            and after.state == 'accepted'
-            and computed_from is not None
-            and same_box(after.bbox_norm, computed_from.bbox_norm)
+
+def _merge_writes(*groups: Sequence[ResultWrite]) -> list[ResultWrite]:
+    by_table: dict[str, list[Mapping[str, Any]]] = {}
+    for group in groups:
+        for write in group:
+            by_table.setdefault(write.table, []).extend(write.rows)
+    return [ResultWrite(table, rows) for table, rows in by_table.items()]
+
+
+async def _live_tasks(
+    session: AsyncSession, project: uuid.UUID, tasks: Sequence[_ItemTask]
+) -> dict[int, _ItemTask]:
+    """The tasks whose item still exists and still has the status the task was fetched with, by item
+    key, read under the item locks. A result for another status was computed against a state the item
+    has left (an earlier pass or a duplicate consumer wrote it): writing it would re-stamp the item."""
+    keys = await item_keys_by_crop_id(session, project, [t.crop_id for t in tasks])
+    locked = set(await lock_items(session, sorted(keys.values())))
+    statuses = await current_statuses(session, sorted(locked))
+    live: dict[int, _ItemTask] = {}
+    for t in tasks:
+        key = keys.get(t.crop_id)
+        if key in locked and statuses[key] == (
+            _plain(t.region_status) if t.region_status else None
         ):
-            entries.append(entry_for(after, vector))
-    return entries
+            live[key] = t
+        else:
+            logger.info(
+                'region_write_stale_skip', crop_id=t.crop_id, fetched_status=t.region_status
+            )
+    return live
 
 
-async def _write_box_embeddings(opensearch: AsyncOpenSearch, tasks: list[_ItemTask]) -> None:
-    """Write the per-box vectors of the tasks whose box list was just
-    written. Best-effort like the embed stage itself: a failure leaves those
-    boxes without a vector (the backfill picks them up) and never fails the
-    flush."""
-    by_crop = {t.crop_id: t.box_embedding_entries for t in tasks if t.box_embedding_entries}
-    if not by_crop:
+async def _store_vectors(
+    session: AsyncSession,
+    project: uuid.UUID,
+    live: Mapping[int, _ItemTask],
+    boxes: Mapping[int, Sequence[RegionBox]],
+    box_rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """Store the vectors this pass computed for its accepted boxes in the project's primary box space,
+    keyed onto the ids the write gave the boxes. A project with no such space stores none."""
+    ids_by_item: dict[int, list[str]] = defaultdict(list)
+    for row in box_rows:
+        ids_by_item[row['item_key']].append(row['box_id'])
+    wanted: dict[tuple[int, str], Sequence[float]] = {}
+    for key, task in live.items():
+        for box, box_id in zip(boxes.get(key, ()), ids_by_item[key], strict=True):
+            vector = task.box_vectors.get(box.box_id)
+            if vector is not None and box.state == 'accepted':
+                wanted[(key, box_id)] = vector
+    if not wanted:
         return
-    try:
-        await write_box_embeddings(opensearch, index=items_index(), by_crop=by_crop)
-    except Exception as exc:
-        logger.warning('region_box_embeddings_write_failed', error=str(exc), n=len(by_crop))
+    space = await get_primary_space(session, project, Target.BOX)
+    if space is None:
+        logger.error('region_box_embeddings_refused', error='no box space', n=len(wanted))
+        return
+    box_keys = await box_keys_of_items(session, {k for k, _ in wanted})
+    await replace_box_vectors(
+        session,
+        project,
+        space.space_key,
+        [(box_keys[k], v) for k, v in wanted.items() if k in box_keys],
+    )
+
+
+async def _store_item_lines(
+    session: AsyncSession,
+    project: uuid.UUID,
+    live: Mapping[int, _ItemTask],
+    analysers: _Analysers,
+) -> None:
+    """Replace the item-crop OCR lines (and their word copy) of the items this pass read; an item
+    whose read failed (no ``item_text_update``) keeps what it had."""
+    lines = {
+        key: list(task.item_text_update.get(ITEM_TEXT_LINES_FIELD) or [])
+        for key, task in live.items()
+        if task.item_text_update
+    }
+    if lines:
+        reader = await analysers.get(_ITEM_TEXT_READER)
+        await replace_item_lines(session, project, reader, lines)
+
+
+async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
+    """One transaction for the tasks of one (already-bound) project.
+
+    Returns ``(n_written, n_skipped)``: ``n_skipped`` counts tasks with nothing to write and tasks
+    dropped as stale or deleted.
+    """
+    eligible = [t for t in tasks if t.update_doc or t.pending_boxes is not None]
+    if not eligible:
+        return 0, len(tasks)
+    project = current_project_id()
+    profile_name, profile_revision, pack_stamp = _current_config_stamp()
+    # Marked before the write: a skipped (stale) task only costs one idempotent rescore.
+    await near_dup_pending.enqueue_pending_bound(
+        'item', [t.crop_id for t in eligible if t.pending_boxes is not None], 'boxes_changed'
+    )
+    vectors_ok = any(t.box_vectors for t in eligible)
+    if vectors_ok:
+        try:
+            await require_encoder_for(Target.BOX)
+        except EmbeddingSpaceError as exc:
+            # The vectors were made by the crop encoder; this project's box space is another model's.
+            # They are written nowhere (the boxes themselves land); the refusal says what to do.
+            logger.error('region_box_embeddings_refused', error=exc.detail)
+            vectors_ok = False
+    async with async_session_factory()() as session, project_tx(session, project):
+        live = await _live_tasks(session, project, eligible)
+        if not live:
+            return 0, len(tasks)
+        analysers = _Analysers(session)
+        region_analyser = await analysers.get(
+            ('region_stage', profile_name or NO_PROFILE_ANALYSER, str(profile_revision or 0)),
+            {'profile': profile_name, 'revision': profile_revision, 'pack': pack_stamp},
+        )
+        items: list[RegionItemResult] = []
+        loose: list[ResultWrite] = []
+        boxes: dict[int, list[RegionBox]] = {}
+        finals = {key: _final_boxes(task) for key, task in live.items()}
+        gate = await _text_gate(session, project, [b for kept in finals.values() for b in kept])
+        for key, task in live.items():
+            kept = finals[key]
+            item, results = await _item_result(
+                task, key, analysers, region_analyser, kept, pack_stamp, gate
+            )
+            loose += results
+            if item is not None:
+                items.append(item)
+                boxes[key] = kept
+        prepared = (
+            await prepare_region_write(session, items) if items else RegionPrepared([], [], ())
+        )
+        await apply(
+            session,
+            project,
+            results=_merge_writes(prepared.writes, loose),
+            item_keys=sorted(live),
+            context=await fold_context(session, project),
+        )
+        await _store_item_lines(session, project, live, analysers)
+        if vectors_ok:
+            rows = next((w.rows for w in prepared.writes if w.table == 'region_boxes'), [])
+            await _store_vectors(session, project, live, boxes, rows)
+    written = list(live.values())
+    await _publish_region_events(written)
+    return len(written), len(tasks) - len(written)
 
 
 # Task #92 — module-level lazy client for the publish endpoint. Reused
@@ -333,34 +572,44 @@ _EVENT_API_URL = (
     or os.environ.get('OP_API')
     or ''
 ).rstrip('/')
-_EVENT_CLIENT: httpx.AsyncClient | None = None
+
+
+@cache
+def event_client() -> httpx.AsyncClient | None:
+    """The one client of the publish route, carrying the worker's service key (``events.publish``), made
+    on first use (``functools.cache``). ``None`` when the key file is missing or wrong: the route would
+    refuse every event, so none is sent, and the reason is logged once (events are advisory; the
+    worker's own work goes on)."""
+    try:
+        headers = service_keys.authorization_header()
+    except service_keys.ServiceKeyUnavailableError as exc:
+        logger.error('event_publish_disabled_no_service_key', error=str(exc))
+        return None
+    return httpx.AsyncClient(timeout=2.0, headers=headers)
 
 
 async def _publish_region_events(written: list[_ItemTask]) -> None:
     """Fire one ``crop.region_verified`` event per written crop.
 
     Disabled when ``OP_EVENT_API_URL`` is unset (e.g. test harness or
-    pre-task-92 deployments). Never raises.
+    pre-task-92 deployments) or when the worker has no service key. Never raises.
     """
     if not _EVENT_API_URL or not written:
         return
-    global _EVENT_CLIENT  # noqa: PLW0603 — module-level lazy client
-    if _EVENT_CLIENT is None:
-        _EVENT_CLIENT = httpx.AsyncClient(timeout=2.0)
-    F = get_region_fields()
+    client = event_client()
+    if client is None:
+        return
     url = f'{_EVENT_API_URL}{project_api_base()}/events/publish'
     for t in written:
-        region_status = (t.update_doc or {}).get(F.status)
+        outcome = region_outcome(t.update_doc or {})
+        region_status = outcome.get('status')
         if not region_status:
             continue
-        # Read under the storage name, publish under the fixed wire name
-        # (_PublishEvent.region_status) — posting the storage key made the
-        # API drop the status whenever the two differed.
         body = region_event_payload(
-            t.crop_id, region_status=region_status, region_count=(t.update_doc or {}).get(F.count)
+            t.crop_id, region_status=region_status, region_count=outcome.get('count')
         )
         with contextlib.suppress(Exception):  # nosec B110 — advisory; never fail the worker
-            await _EVENT_CLIENT.post(url, json=body, timeout=2.0)
+            await client.post(url, json=body, timeout=2.0)
 
 
 # =============================================================================

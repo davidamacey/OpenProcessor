@@ -1,186 +1,159 @@
-"""Region-class labels: write a dataset's region boxes onto their
-parent items, make standalone items for boxes with no parent, and record the
-reviewed-negative "no region here" verdict.
+"""Region-class labels: a dataset's region boxes on their parent items, the items made for boxes
+with no parent, and the reviewed-negative "no region here" verdict.
 
-One OCC write per parent. The list written is the parent's human-owned boxes
-(kept) plus the dataset's boxes; unlocked machine boxes are dropped because
-the dataset's set is complete. A parent a human already owns (class, a box,
-or a verdict) is never written: the conflict is reported instead.
+A validated box is a ``box_created`` claim of the import actor and a reviewed negative a
+``region_status_set`` claim; an unvalidated box (``label_trust: suggestion``) is a ``proposed``
+row of ``region_boxes`` that carries the import's id (plan 15a section 2.3). An imported proposed
+box is not the region worker's input: its poll reads boxes with ``import_id IS NULL`` and the
+item's own ``item_region_results`` row is left as it was, so the worker never re-verifies a box the
+dataset brought. A parent a person already owns (class, a box, a verdict) or a frozen holdout item
+is never written: the conflict is reported instead.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.clients.occ import occ_update_one
 from src.config.region_source import CANDIDATE_IMPORT
-from src.config.region_state import RegionStatus
-from src.core.logging import get_logger
-from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
-from src.domain.region_boxes import (
-    RegionBox,
-    boxes_write_fields,
-    derive_status,
-    is_human_owned,
-    next_box_id,
-    read_boxes,
-)
-from src.services.curation.dataset_import.item_labels import human_owned, import_stamp
-from src.services.curation.edit_history import EDIT_HISTORY_FIELD, EditKind, record_edit
+from src.db.repos.results import ResultWrite
+from src.domain import claim_builders_import
+from src.domain.fold_locks import is_human_marker
+from src.domain.region_boxes import next_box_id
+from src.services.curation.ingest_index import IMPORT_ANALYSER_NAME
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.region_box_edits import same_box
+from src.services.record.human import Act
 
 
 if TYPE_CHECKING:
     from src.services.curation.dataset_import.context import ImportContext
-    from src.services.curation.dataset_import.scan import LabelBox, ScanEntry
+    from src.services.curation.dataset_import.scan import LabelBox
+    from src.services.record.human import Seen
 
-logger = get_logger(__name__)
+STANDALONE_BOX_ID = 'b1'
 
 
 @dataclasses.dataclass
-class ParentWrite:
-    outcome: str
-    """``written`` | ``noop`` (this import already wrote it) | ``locked``."""
+class RegionWrite:
+    act: Act = dataclasses.field(default_factory=Act)
     boxes: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    """The boxes the import adds to the item: ``box_id``, ``bbox_norm``, ``state``."""
+    locked: bool = False
+    """The item is a person's (or a frozen holdout's): nothing is written, the conflict is counted."""
 
 
-def _validated(ctx: ImportContext) -> bool:
-    return ctx.options.label_trust == 'validated'
-
-
-def new_import_box(
-    ctx: ImportContext, bbox: tuple[float, float, float, float], box_id: str, now: str
-) -> RegionBox:
-    return RegionBox(
-        box_id=box_id,
-        bbox_norm=bbox,
-        state='accepted' if _validated(ctx) else 'proposed',
-        score=1.0,
-        detector='import',
-        detector_version=ctx.import_id,
-        source=CANDIDATE_IMPORT,
-        detected_at=now,
-    )
-
-
-def region_state_fields(
-    ctx: ImportContext, boxes: list[RegionBox], current: dict[str, Any], now: str
-) -> dict[str, Any]:
-    """Every region field an import writes for a final box list."""
-    F = ctx.region_fields
-    fields = boxes_write_fields(boxes, current_src=current, F=F, set_complete=True)
-    status = derive_status(boxes, empty_status=RegionStatus.NO_REGION_VISIBLE)
-    if ctx.options.processing == 'propose' and boxes:
-        # The region worker proposes what the dataset missed around the
-        # locked boxes; the set stays validated until it adds one.
-        status = RegionStatus.PENDING_DETECTION
-    fields[F.status] = status.value
-    fields[F.validated] = _validated(ctx)
-    fields[F.label_source] = 'import'
-    fields[F.verifier] = 'import'
-    fields[F.verifier_version] = ctx.import_id
-    fields[F.verified_at] = now
-    if ctx.profile is not None:
-        fields[F.profile] = ctx.profile.name
-        fields[F.profile_revision] = ctx.profile.revision
-    return fields
-
-
-def region_human_locked(current: dict[str, Any], boxes: list[RegionBox], F: Any) -> bool:
-    return (
-        human_owned(current)
-        or any(is_human_owned(b) for b in boxes)
-        or (bool(current.get(F.validated)) and current.get(F.verifier) == 'human')
-    )
-
-
-async def write_parent_regions(
-    ctx: ImportContext,
-    entry: ScanEntry,
-    parent_key: str,
-    label_boxes: list[LabelBox],
-    now: str,
-) -> ParentWrite:
-    """Write ``label_boxes`` (possibly none: a reviewed negative) onto one
-    parent. See the module docstring for what is kept and dropped."""
-    F = ctx.region_fields
-    result = ParentWrite(outcome='written')
-
-    def merger(current: dict[str, Any]) -> dict[str, Any]:
-        stored = read_boxes(current, F)
-        if region_human_locked(current, stored, F):
-            result.outcome = 'locked'
-            return {}
-        keep = [b for b in stored if is_human_owned(b)]
-        previous = [b for b in stored if b.source == CANDIDATE_IMPORT]
-        seq = int(current.get(F.box_seq) or 0)
-        written: list[RegionBox] = []
-        for lb in label_boxes:
-            reuse = next(
-                (b for b in previous if same_box(list(b.bbox_norm), list(lb.bbox_norm))), None
-            )
-            box = reuse or new_import_box(
-                ctx, lb.bbox_norm, next_box_id([*stored, *written], seq=seq), now
-            )
-            written.append(box)
-        final = [*keep, *written]
-        fields = region_state_fields(ctx, final, current, now)
-        fields.update(import_stamp(ctx, entry, current, now))
-        already = any(
-            e.get('writer') == ctx.writer and e.get('kind') == EditKind.REGION.value
-            for e in current.get(EDIT_HISTORY_FIELD) or []
-            if isinstance(e, dict)
-        )
-        if not already:
-            fields[EDIT_HISTORY_FIELD] = record_edit(
-                current, kind=EditKind.REGION, writer=ctx.writer, now=now
-            )
-        result.boxes = [
-            {'box_id': b.box_id, 'bbox_norm': list(b.bbox_norm), 'state': b.state} for b in written
-        ]
-        return fields
-
-    await occ_update_one(
-        ctx.opensearch,
-        doc_id=parent_key,
-        merger=merger,
-        index=ctx.items_index,
-        writer_id=ctx.writer,
-    )
-    return result
-
-
-def standalone_item(
-    ctx: ImportContext,
-    entry: ScanEntry,
-    box: LabelBox,
-    *,
-    width: int,
-    height: int,
-    now: str,
+def import_detected_item(
+    ctx: ImportContext, bbox: tuple[float, float, float, float], width: int, height: int
 ) -> DetectedItem:
-    """An item for a region box with no parent: its own bbox, no class, one
-    accepted region box equal to itself."""
-    bbox = box.bbox_norm
-    region_box = new_import_box(ctx, bbox, 'b1', now)
-    extra: dict[str, Any] = import_stamp(ctx, entry, {}, now)
-    extra.update(region_state_fields(ctx, [region_box], {}, now))
-    extra['import_standalone_region'] = True
+    """An object the import brings: its box, no class (the class is a claim or an opinion), and
+    the import as its box origin."""
     return DetectedItem(
         bbox_pixel=(bbox[0] * width, bbox[1] * height, bbox[2] * width, bbox[3] * height),
         score=1.0,
-        class_source=LABEL_IMPORT_CLASS_SOURCE,
-        extra_fields=extra,
+        box_detector=IMPORT_ANALYSER_NAME,
+        box_detector_version=ctx.import_id,
     )
 
 
+def standalone_item(ctx: ImportContext, box: LabelBox, *, width: int, height: int) -> DetectedItem:
+    """An item for a region box with no parent: its own bbox, no class, one region box equal to
+    itself (written with the other regions once the item exists)."""
+    return import_detected_item(ctx, box.bbox_norm, width, height)
+
+
+def person_owns(seen: Seen) -> bool:
+    """A person's class, holdout freeze, region verdict or region box is on the item."""
+    state = seen.state
+    return (
+        state.holdout
+        or is_human_marker(state.class_source)
+        or is_human_marker(state.label_source)
+        or (state.region_validated and state.region_verifier == 'human')
+        or any(b.source == 'human' for b in seen.fold.boxes)
+    )
+
+
+def region_write(
+    ctx: ImportContext,
+    seen: Seen,
+    label_boxes: list[LabelBox],
+    *,
+    op_id: str,
+    analyser_id: int,
+    negative: bool,
+    standalone: bool = False,
+) -> RegionWrite:
+    """The region boxes of the dataset on one parent (possibly none: a reviewed negative).
+
+    A box the item already holds (same place within the tolerance) is not written again, so a
+    replayed chunk and a second import of the same boxes add nothing."""
+    if person_owns(seen):
+        return RegionWrite(locked=True)
+    view = seen.view
+    held = list(seen.fold.boxes)
+    wanted = (
+        [(STANDALONE_BOX_ID, view.bbox)]
+        if standalone
+        else [(None, lb.bbox_norm) for lb in label_boxes]
+    )
+    validated = ctx.options.label_trust == 'validated'
+    seq = seen.state.region_seen_seq
+    claims = []
+    rows: list[dict[str, Any]] = []
+    written: list[dict[str, Any]] = []
+    for fixed_id, bbox in wanted:
+        if any(same_box(list(b.bbox), list(bbox)) for b in held):
+            continue
+        box_id = fixed_id or next_box_id(held, seq=0)
+        held.append(_Held(box_id, tuple(bbox)))  # type: ignore[arg-type]
+        state = 'accepted' if validated else 'proposed'
+        written.append({'box_id': box_id, 'bbox_norm': list(bbox), 'state': state})
+        if validated:
+            claims += claim_builders_import.import_box(
+                view,
+                import_id=ctx.import_id,
+                box_id=box_id,
+                bbox=tuple(bbox),  # type: ignore[arg-type]
+                state=state,
+                region_seq=seq,
+                op_id=op_id,
+            )
+        else:
+            rows.append(
+                {
+                    'item_key': seen.key,
+                    'box_id': box_id,
+                    'analyser_id': analyser_id,
+                    'region_seq': seq,
+                    'bbox': list(bbox),
+                    'state': state,
+                    'score': 1.0,
+                    'detector': 'import',
+                    'detector_version': ctx.import_id,
+                    'source': CANDIDATE_IMPORT,
+                    'import_id': uuid.UUID(ctx.import_id),
+                }
+            )
+    if not wanted and negative and validated and not held:
+        claims += claim_builders_import.import_region_verdict(
+            view, import_id=ctx.import_id, region_seq=seq, op_id=op_id
+        )
+    results = [ResultWrite('region_boxes', rows)] if rows else []
+    return RegionWrite(Act(claims=claims, results=results), written)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Held:
+    box_id: str
+    bbox: tuple[float, float, float, float]
+
+
 __all__ = [
-    'ParentWrite',
-    'new_import_box',
-    'region_human_locked',
-    'region_state_fields',
+    'STANDALONE_BOX_ID',
+    'RegionWrite',
+    'import_detected_item',
+    'region_write',
     'standalone_item',
-    'write_parent_regions',
 ]

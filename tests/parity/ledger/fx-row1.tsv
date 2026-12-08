@@ -1,0 +1,5 @@
+# Lane FX-ROW1: the RAW formats contract tests moved into the existing raw_formats test module (a same-named module broke collection).
+tests/test_raw_formats.py::test_the_contract_is_the_python_list	python: tests/domain/test_accepted_formats.py::test_the_raw_names_are_the_tables_raw_rows
+tests/test_raw_formats.py::test_every_suffix_is_lower_case_with_its_dot_and_listed_once	python: tests/domain/test_raw_formats.py::test_the_suffixes_are_lower_case_with_a_dot_and_tiff_is_a_candidate_not_a_raw_name
+tests/test_raw_formats.py::test_a_file_of_every_contract_type_is_a_candidate_in_either_case	python: tests/domain/test_raw_formats.py::test_a_file_of_every_raw_type_is_a_candidate_in_either_case
+tests/test_raw_formats.py::test_other_files_are_not_candidates	python: tests/domain/test_raw_formats.py::test_a_key_is_a_candidate_by_its_last_suffix_in_either_case

@@ -116,8 +116,7 @@ def test_no_hardcoded_published_host_ports() -> None:
 
 
 def test_every_published_port_uses_op_bind_address() -> None:
-    """installer plan §7: the API has no auth and OpenSearch security is
-    disabled, so every published port must default to loopback-only via
+    """installer plan §7: the API has no auth, so every published port must default to loopback-only via
     ${OP_BIND_ADDRESS:-127.0.0.1} -- a bare ${SOME_PORT:-1234}:container
     entry would silently publish on 0.0.0.0."""
     services = _services()

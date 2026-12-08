@@ -4,6 +4,7 @@
  * carry exactly the schema's properties, and every card filter the list
  * sends is a declared query parameter of `GET /clusters`.
  */
+import type { SortOption } from '$lib/types_cursor';
 import { describe, expect, it } from 'vitest';
 import spec from '$contracts/openapi/curation.json';
 import {
@@ -12,7 +13,6 @@ import {
   type ClusterFacets,
   type ClusterFlag,
   type ClusterListFilter,
-  type ClusterSortOption,
   type ConfidenceBin,
   type FacetCount,
 } from '$lib/types_clusterList';
@@ -36,6 +36,12 @@ describe('cluster list contract', () => {
   it('CLUSTER_SORT_IDS equal the sort enum', () => {
     const sort = listParams().find((p) => p.name === 'sort')!;
     expect([...CLUSTER_SORT_IDS].sort()).toEqual([...sort.schema.enum!].sort());
+  });
+
+  it('the card serves display_no, nullable, and the frontend reads it from there', () => {
+    const props = S.components.schemas.ClusterCard!.properties;
+    expect(Object.keys(props)).toContain('display_no');
+    expect(JSON.stringify(props.display_no)).toContain('null');
   });
 
   it('VALIDATION_STATES equal the card enum and the filter enum', () => {
@@ -64,10 +70,10 @@ describe('cluster list contract', () => {
     expect(keys<keyof ClusterFlag>({ id: true, label: true, description: true })).toEqual(
       propsOf('ClusterFlag'),
     );
-    expect(keys<keyof ClusterSortOption>({ id: true, label: true })).toEqual(
-      propsOf('ClusterSortOption'),
+    expect(keys<keyof SortOption>({ id: true, label: true })).toEqual(
+      propsOf('SortOption'),
     );
-    expect(keys<keyof FacetCount>({ value: true, count: true })).toEqual(
+    expect(keys<keyof FacetCount>({ value: true, count: true, label: true })).toEqual(
       propsOf('FacetCount'),
     );
     expect(keys<keyof ConfidenceBin>({ min: true, max: true, count: true })).toEqual(
@@ -75,7 +81,7 @@ describe('cluster list contract', () => {
     );
     expect(
       keys<keyof ClusterFacets>({
-        cluster_id: true,
+        cluster_uid: true,
         total: true,
         detector_classes: true,
         class_sources: true,
@@ -89,7 +95,7 @@ describe('cluster list contract', () => {
 
   it('the facets route exists', () => {
     expect(
-      S.paths['/curation/projects/{project}/clusters/{cluster_id}/facets'],
+      S.paths['/curation/projects/{project}/clusters/{cluster_uid}/facets'],
     ).toBeDefined();
   });
 });

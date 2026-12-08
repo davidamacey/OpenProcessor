@@ -1,0 +1,73 @@
+# =============================================================================
+# The edge of a gate stack: the Cropwright nginx on HTTPS under a hostname, in front of the Rust front, with the
+# gateway sub-paths on and a second Docker network for clients. An OVERLAY of the harness (compose.yml, or
+# compose.yml + compose.built.yml): for a stack you may write to, never a live deployment's project name.
+#
+#   export OP_GATE_HOSTNAME=gate.example.org                 # the name on the certificate
+#   export OP_GATE_TLS_DIR=/path/to/tls                      # holds fullchain.pem and privkey.pem (mode 644 / readable by uid 101)
+#   export OP_GATE_CROPWRIGHT_IMAGE=op-local/cropwright:<tag>   # a built image; the overlay builds nothing
+#   export OP_GATE_PORT=5438 OP_GATE_BIND=127.0.0.1          # what the host publishes (defaults shown)
+#   docker compose -p op-gate34 -f docker/test/compose.yml -f docker/test/compose.edge.yml up -d --wait
+#
+# * HSTS is on (OP_GATE_HSTS=true, the default) because the certificate is the one a person supplied; set
+#   OP_GATE_HSTS=false with a self-signed certificate and run the headers row with --no-hsts.
+# * The edge answers to OP_GATE_HOSTNAME on both networks, so a container reaches it by the public name and the
+#   certificate matches. `probe-client` is on `edge_clients` only: with `api` (on verify_net) it gives the
+#   proxy_address row two clients whose source addresses nothing rewrites (--client-service api
+#   --client-service probe-client).
+# * The edge proxies /curation to the front (front:8000), as the product does; the front answers to `cropwright`
+#   on verify_net (compose.yml), which is the name the API trusts for forwarded headers.
+# * The Python image of `probe-client` is OP_GATE_PY_IMAGE (default: the harness's own API image).
+# =============================================================================
+x-public-origin: &public-origin https://${OP_GATE_HOSTNAME:?set OP_GATE_HOSTNAME}:${OP_GATE_PORT:-5438}
+
+services:
+  cropwright:
+    image: ${OP_GATE_CROPWRIGHT_IMAGE:?set OP_GATE_CROPWRIGHT_IMAGE to a built Cropwright image}
+    environment:
+      PUBLIC_API_PREFIX: /curation
+      API_UPSTREAM: http://front:8000
+      OP_GATEWAY_SUBPATHS: "true"
+      OP_TLS_HSTS: ${OP_GATE_HSTS:-true}
+    ports:
+      - ${OP_GATE_BIND:-127.0.0.1}:${OP_GATE_PORT:-5438}:8080
+    volumes:
+      - ${OP_GATE_TLS_DIR:?set OP_GATE_TLS_DIR}:/run/secrets/op_tls:ro
+    healthcheck:
+      # the port speaks https only once a certificate is mounted
+      test: ["CMD-SHELL", "wget -q --spider --no-check-certificate https://127.0.0.1:8080/nginx-health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      front:
+        condition: service_healthy
+    networks:
+      verify_net:
+        aliases:
+          - ${OP_GATE_HOSTNAME}
+      edge_clients:
+        aliases:
+          - ${OP_GATE_HOSTNAME}
+
+  # A client on the second network: it reaches the edge, and nothing else of the stack.
+  probe-client:
+    image: ${OP_GATE_PY_IMAGE:-${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest}
+    command: ["sleep", "infinity"]
+    # the API image's HEALTHCHECK probes the API port; this container serves nothing and `up --wait` would never end
+    healthcheck:
+      disable: true
+    networks:
+      - edge_clients
+
+  # The origin people use is the edge's: the CSRF rule, the share links and the emails name it.
+  api:
+    environment:
+      OP_PUBLIC_URL: *public-origin
+      OP_LOOPBACK_PORTS: 4603,5184,${VERIFY_API_PORT:-14701},${OP_GATE_PORT:-5438}
+  periodic-worker:
+    environment:
+      OP_PUBLIC_URL: *public-origin
+
+networks:
+  edge_clients: {}

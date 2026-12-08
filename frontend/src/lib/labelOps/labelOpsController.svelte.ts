@@ -1,15 +1,16 @@
 /**
  * `/label-ops`: the project's recorded bulk label and move operations, and
  * undo with a served dry run first (`GET /label_ops`, `POST
- * /label_ops/{id}/undo`).
+ * /label_ops/{id}/undo`; the real undo is a queued job it follows).
  *
  * Thin: whether an operation is undoable, what an undo would restore and
- * what it would keep (changed, holdout, stale class, conflicts) are all
+ * what it would keep (changed, holdout, stale class) are all
  * served. Nothing here counts or decides; it sequences dry run -> confirm.
- * The list pages by the served `next_after` (Load older), newest first.
+ * The list pages by the served `next_cursor` (read as the foot nears the screen), newest first.
  */
 import { apiErrorText } from '$lib/api_errors';
-import { getLabelOps, undoLabelOp } from '$lib/api_labelOps';
+import { getLabelOps } from '$lib/api_labelOps';
+import { undoLabelOpToEnd } from '$lib/labelOps/runLabelOp';
 import {
   LABEL_OPS_PAGE_SIZE,
   type LabelOp,
@@ -19,7 +20,7 @@ import {
 
 export interface LabelOpsDeps {
   list: (
-    params: { limit: number; after?: string | null },
+    params: { limit: number; cursor?: string | null },
     signal?: AbortSignal,
   ) => Promise<LabelOpList>;
   undo: (
@@ -29,7 +30,7 @@ export interface LabelOpsDeps {
   ) => Promise<LabelOpUndoResponse>;
 }
 
-const DEFAULT_DEPS: LabelOpsDeps = { list: getLabelOps, undo: undoLabelOp };
+const DEFAULT_DEPS: LabelOpsDeps = { list: getLabelOps, undo: undoLabelOpToEnd };
 
 /** idle: detail shown; dry: dry run in flight; ready: dry run shown, awaiting
  *  Confirm; writing: the real undo in flight; done: the real undo's result. */
@@ -40,8 +41,9 @@ export class LabelOpsController {
   loadError = $state<string | null>(null);
   items = $state<LabelOp[]>([]);
   retention = $state<number | null>(null);
-  /** Pass as `after` for the next older page; null at the end of the kept history. */
-  nextAfter = $state<string | null>(null);
+  singleRetention = $state<number | null>(null);
+  /** Pass as `cursor` for the next older page; null at the end of the kept history. */
+  nextCursor = $state<string | null>(null);
   loadingOlder = $state(false);
   olderError = $state<string | null>(null);
 
@@ -62,7 +64,7 @@ export class LabelOpsController {
 
   selected = $derived(this.items.find((o) => o.op_id === this.selectedId) ?? null);
 
-  canLoadOlder = $derived(this.nextAfter !== null);
+  canLoadOlder = $derived(this.nextCursor !== null);
 
   async load(signal?: AbortSignal): Promise<void> {
     this.#gen++;
@@ -72,7 +74,8 @@ export class LabelOpsController {
       const res = await this.#deps.list({ limit: LABEL_OPS_PAGE_SIZE }, signal);
       this.items = res.items;
       this.retention = res.retention;
-      this.nextAfter = res.next_after;
+      this.singleRetention = res.single_retention;
+      this.nextCursor = res.next_cursor;
       this.olderError = null;
     } catch (e) {
       if (signal?.aborted) return;
@@ -84,16 +87,16 @@ export class LabelOpsController {
 
   /** Append the next older page. A failure keeps the list and the cursor so the button retries. */
   async loadOlder(): Promise<void> {
-    const after = this.nextAfter;
-    if (!after || this.loadingOlder || this.loading) return;
+    const cursor = this.nextCursor;
+    if (!cursor || this.loadingOlder || this.loading) return;
     const gen = this.#gen;
     this.loadingOlder = true;
     this.olderError = null;
     try {
-      const res = await this.#deps.list({ limit: LABEL_OPS_PAGE_SIZE, after });
+      const res = await this.#deps.list({ limit: LABEL_OPS_PAGE_SIZE, cursor });
       if (gen !== this.#gen) return;
       this.items = [...this.items, ...res.items];
-      this.nextAfter = res.next_after;
+      this.nextCursor = res.next_cursor;
     } catch (e) {
       if (gen === this.#gen) this.olderError = apiErrorText(e);
     } finally {
@@ -109,22 +112,25 @@ export class LabelOpsController {
     this.loadError = null;
     try {
       const items: LabelOp[] = [];
-      let after: string | null = null;
+      let cursor: string | null = null;
       let retention = this.retention;
+      let singleRetention = this.singleRetention;
       do {
         const res: LabelOpList = await this.#deps.list(
-          after === null
+          cursor === null
             ? { limit: LABEL_OPS_PAGE_SIZE }
-            : { limit: LABEL_OPS_PAGE_SIZE, after },
+            : { limit: LABEL_OPS_PAGE_SIZE, cursor },
         );
         items.push(...res.items);
         retention = res.retention;
-        after = res.next_after;
-      } while (after !== null && items.length < shown);
+        singleRetention = res.single_retention;
+        cursor = res.next_cursor;
+      } while (cursor !== null && items.length < shown);
       if (gen !== this.#gen) return;
       this.items = items;
       this.retention = retention;
-      this.nextAfter = after;
+      this.singleRetention = singleRetention;
+      this.nextCursor = cursor;
       this.olderError = null;
     } catch (e) {
       if (gen === this.#gen) this.loadError = apiErrorText(e);

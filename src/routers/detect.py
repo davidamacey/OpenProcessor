@@ -1,9 +1,12 @@
 """
-Object Detection Router - CPU Preprocessing + Triton TRT Inference.
+Object Detection Router - the frame engine decodes the picture, Triton runs the detector.
 
 Provides YOLO object detection:
-- CPU preprocessing (letterbox, normalize)
-- TensorRT End2End model with GPU NMS
+- the engine decodes the client's bytes once and letterboxes them on the GPU
+- TensorRT fused detector (NMS in the engine)
+
+Mapping of the answer: see :mod:`src.services.engine_inference` (detections come from ``det_boxes``,
+``det_scores``, ``det_classes`` and ``letterbox``; the image size from ``size``).
 
 Endpoints:
 - POST /detect - Single image detection
@@ -16,10 +19,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
 from src.config.settings import TritonModelConfig
+from src.core.exceptions import EngineUnavailableError
 from src.routers._errors import server_error
 from src.schemas.detection import BatchInferenceResult, InferenceResult
-from src.services.inference import InferenceService
-from src.utils.retry import RetryExhaustedError
+from src.services import engine_inference
+from src.utils.upstream_errors import UpstreamError
 
 
 logger = logging.getLogger(__name__)
@@ -29,17 +33,14 @@ router = APIRouter(
     tags=['Object Detection'],
 )
 
-# Service instance
-inference_service = InferenceService()
-
 # Default model configuration (env-overridable via YOLO_MODEL; both YOLO11
-# end2end and YOLO26 fused engines are accepted per-request via model_name)
+# `_trt_end2end` and `_trt` fused engines are accepted per-request via model_name)
 DEFAULT_MODEL = TritonModelConfig.YOLO_MODEL
 MAX_BATCH_SIZE = 64
 
 
 @router.post('', response_model=InferenceResult)
-def detect_single(
+async def detect_single(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
     model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
     confidence: Annotated[
@@ -47,11 +48,11 @@ def detect_single(
     ] = 0.25,
 ) -> dict[str, Any]:
     """
-    Single image object detection using CPU preprocessing + Triton TRT.
+    Single image object detection (frame engine + Triton TRT).
 
     Pipeline:
-    - CPU letterbox preprocessing (Ultralytics LetterBox)
-    - TensorRT End2End model with compiled GPU NMS
+    - GPU decode and letterbox in the frame engine
+    - TensorRT fused detector with NMS compiled into the engine
     - Normalized bounding box coordinates [0, 1]
 
     Args:
@@ -65,18 +66,15 @@ def detect_single(
     filename = image.filename or 'uploaded_image'
 
     try:
-        image_bytes = image.file.read()
+        image_bytes = await image.read()
 
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        # Use CPU preprocessing + TRT End2End inference
-        result = inference_service.detect(
-            image_bytes=image_bytes,
-            model_name=model_name,
-        )
+        # Use CPU preprocessing + fused TensorRT detector
+        result = await engine_inference.detect(image_bytes, model_name)
 
-        # Always filter by confidence: end2end YOLO11 engines bake a 0.25
+        # Always filter by confidence: embedded-NMS YOLO11 engines bake a 0.25
         # floor at export, but NMS-free YOLO26 engines emit all top-K
         # candidates (including near-zero scores) and rely on this filter.
         result['detections'] = [
@@ -90,7 +88,7 @@ def detect_single(
         logger.warning(f'Invalid image {filename}: {e}')
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'Detection failed for {filename}: {e}')
@@ -98,7 +96,7 @@ def detect_single(
 
 
 @router.post('/batch', response_model=BatchInferenceResult)
-def detect_batch(
+async def detect_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 64')],
     model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
     confidence: Annotated[
@@ -106,7 +104,7 @@ def detect_batch(
     ] = 0.25,
 ) -> BatchInferenceResult:
     """
-    Batch object detection using CPU preprocessing + Triton TRT.
+    Batch object detection (frame engine + Triton TRT).
 
     Processes up to 64 images in a single request for improved throughput.
     Uses batched Triton calls for efficiency.
@@ -143,7 +141,7 @@ def detect_batch(
         for idx, image in enumerate(images):
             filename = image.filename or f'image_{idx}'
             try:
-                image_bytes = image.file.read()
+                image_bytes = await image.read()
                 if not image_bytes:
                     failed_images.append(
                         {
@@ -174,13 +172,10 @@ def detect_batch(
                 status='all_failed',
             )
 
-        # Process each image through CPU preprocessing + TRT End2End
+        # Process each image through the engine and the fused TensorRT detector
         for image_bytes, filename, idx in images_data:
             try:
-                result = inference_service.detect(
-                    image_bytes=image_bytes,
-                    model_name=model_name,
-                )
+                result = await engine_inference.detect(image_bytes, model_name)
 
                 # Always filter by confidence (NMS-free engines emit all
                 # top-K candidates; see detect_single)
@@ -221,7 +216,7 @@ def detect_batch(
 
     except HTTPException:
         raise
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'Batch detection failed: {e}')

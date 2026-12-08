@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
+from _train_run_fakes import install_run_fakes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.services.curation import dataset_thresholds as T  # noqa: N812
+from src.services.curation import dataset_thresholds as thresholds
 from src.services.curation.export_readiness import export_class_split_check, export_splits_check
 
 
@@ -95,8 +95,8 @@ def test_class_split_check_uses_the_threshold_constants(monkeypatch: pytest.Monk
     sev, _msg, detail = export_class_split_check({'class_split_counts': BALANCED}, None)
     assert sev == 'block'
     assert len(detail['classes']) == 3
-    assert T.MIN_TRAIN_INSTANCES_PER_CLASS == 1
-    assert T.MIN_VAL_INSTANCES_PER_CLASS == 1
+    assert thresholds.MIN_TRAIN_INSTANCES_PER_CLASS == 1
+    assert thresholds.MIN_VAL_INSTANCES_PER_CLASS == 1
 
 
 def test_class_split_check_unknown_without_per_class_counts() -> None:
@@ -114,11 +114,7 @@ def test_class_split_check_ok_when_every_class_is_covered() -> None:
 
 @pytest.fixture
 def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv('OP_TRAIN_JOBS_DIR', str(tmp_path / 'jobs'))
-    from src.services.training import gpu_arbiter_policy
-
-    monkeypatch.setattr(gpu_arbiter_policy, '_state_dir', lambda: tmp_path)
-
+    install_run_fakes(monkeypatch)  # the active-run check reads PostgreSQL otherwise
     empty_registry = InMemoryRegistry()
 
     def _registry() -> InMemoryRegistry:
@@ -127,30 +123,25 @@ def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.services.training.preflight_run.get_class_registry', _registry)
 
     monkeypatch.setattr('src.services.training.preflight_checks.get_class_registry', _registry)
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    fake.indices.get_settings = AsyncMock(return_value={})
-
-    from src.routers.curation._common import _raw_opensearch_dep
+    from src.core.db_session import get_db
     from src.routers.curation.train import router as train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = lambda: None  # the item counts are fakes
     return TestClient(app)
 
 
-def _export(tmp_path: Path, **manifest: Any) -> str:
+def _export(tmp_path: Path, **manifest: Any) -> Path:
     d = tmp_path / 'multi'
     (d / 'labels' / 'train').mkdir(parents=True)
     (d / 'manifest.json').write_text(json.dumps(manifest))
     (d / 'class_registry.json').write_text(
         json.dumps({'export_id_map': {str(i): i for i in range(3)}})
     )
-    return str(d)
+    return d
 
 
 def _check(body: dict[str, Any], name: str) -> dict[str, Any]:
@@ -168,7 +159,11 @@ def test_preflight_blocks_the_all_test_export(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium'},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [0, 1, 2],
+        },
     ).json()
     assert _check(body, 'export_not_empty')['severity'] == 'ok'
     splits = _check(body, 'export_splits_nonempty')
@@ -176,6 +171,25 @@ def test_preflight_blocks_the_all_test_export(
     assert 'train' in splits['message']
     assert _check(body, 'export_class_split_coverage')['severity'] == 'block'
     assert body['blocked'] is True
+
+
+def test_the_default_spec_judges_only_classes_with_a_checked_object(
+    train_client: TestClient, tmp_path: Path, project_export_root: Path
+) -> None:
+    """``{}`` names no class: registry classes nobody labeled (no example in any split) are not
+    judged, the same rule Ready to train applies. Here no class has a checked object."""
+    export_dir = _export(
+        project_export_root,
+        image_count=100,
+        split_counts={'train': 58, 'val': 6, 'test': 15},
+        class_split_counts=[_class_row(i, n, 0, 0, 0) for i, n in enumerate('abc')],
+    )
+    body = train_client.post(
+        '/curation/projects/default/train/preflight',
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
+    ).json()
+    assert _check(body, 'export_class_split_coverage')['severity'] == 'ok'
+    assert 'nothing to split' in _check(body, 'export_class_split_coverage')['message']
 
 
 def test_preflight_blocks_a_per_class_gap_on_an_included_class(
@@ -189,7 +203,11 @@ def test_preflight_blocks_a_per_class_gap_on_an_included_class(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium', 'include_classes': [1, 2]},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [1, 2],
+        },
     ).json()
     assert _check(body, 'export_splits_nonempty')['severity'] == 'ok'
     coverage = _check(body, 'export_class_split_coverage')
@@ -200,7 +218,11 @@ def test_preflight_blocks_a_per_class_gap_on_an_included_class(
 
     ok_body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium', 'include_classes': [0, 1]},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [0, 1],
+        },
     ).json()
     assert _check(ok_body, 'export_class_split_coverage')['severity'] == 'ok'
 
@@ -223,7 +245,7 @@ def test_preflight_single_class_export_skips_per_class_coverage(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(d), 'profile': 'medium'},
+        json={'dataset_export': {'export_name': d.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_splits_nonempty')['severity'] == 'block'
     assert _check(body, 'export_class_split_coverage')['severity'] == 'ok'
@@ -245,7 +267,7 @@ def test_preflight_warns_about_unlabeled_objects_on_exported_images(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium'},
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
     ).json()
     check = _check(body, 'export_unlabeled_objects')
     assert check['severity'] == 'warn'
@@ -274,6 +296,6 @@ def test_preflight_single_class_export_skips_unlabeled_object_check(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(d), 'profile': 'medium'},
+        json={'dataset_export': {'export_name': d.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_unlabeled_objects')['severity'] == 'ok'

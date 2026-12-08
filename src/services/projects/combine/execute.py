@@ -1,66 +1,64 @@
-"""The combine job body (projects plan section 6): registry, images and items
-page by page with a durable per-chunk mark, the holdout record, then a
-terminal status. The target project's own status (``building`` -> ``active``
-or ``failed``) is the caller's (:func:`~src.services.projects.lifecycle.
-finish_building`), handed in as ``settle`` and awaited BEFORE the job's
-terminal status is written, so a job never reads done while its target is
+"""The combine job body (projects plan section 6): registry, one operation per source, the pages of
+each source copied into the target with a durable checkpoint per page, the holdout record, then
+the result. The target project's own status (``building`` -> ``active`` or ``failed``) is the
+caller's (:func:`~src.services.projects.lifecycle.finish_building`), handed in as ``settle`` and
+awaited BEFORE the job's terminal status is written, so a job never reads done while its target is
 still ``building``.
 
-Resume re-reads the persisted plan (``request.json`` + ``mapping.json``), never
-the sources' current classes, so a resumed run copies what the preview showed.
+The job runs in the target's scope (``jobs.project_id`` is the target); a source is read only in
+its own read-only transaction (:func:`~src.services.projects.combine.source.read_page`). Resume
+re-reads the persisted plan (the job parameters and the run's ``class_mapping``), never the
+sources' current classes, so a resumed run copies what the preview showed; the cursor is the job
+checkpoint: the last photo key read per source, the claims written per source and the counters so
+far. A page written whose checkpoint was lost is read again and writes nothing twice (D12).
 """
 
 from __future__ import annotations
 
-import contextlib
+import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.curation_opensearch.registry import get_class_registry
 from src.config.env import env_int
 from src.config.project_context import bind_project
-from src.config.region_fields import get_region_fields
 from src.core.logging import get_logger
+from src.db.repos.records import get_label_operation, save_label_operation
+from src.db.session import async_session_factory, project_tx
+from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
-from src.services.curation.dataset_import.project_source import class_names_by_id, iter_source_pages
+from src.services.curation.identity_text_gate import texts_admitted
 from src.services.curation.next_steps import recluster_items
-from src.services.projects.combine import holdout
-from src.services.projects.combine.image_copy import CopyContext, copy_page
+from src.services.projects.combine import holdout, record_copy
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
-from src.services.projects.combine.plan import Analysis, duplicates_from_wire, duplicates_wire
+from src.services.projects.combine.source import read_page
+from src.services.projects.combine.spaces import plan_space_copy
+from src.services.record.human import open_operation
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from src.config.projects import ProjectRecord
-    from src.services.curation.dataset_import.store import ImportStore
-    from src.services.curation.file_job import FileJob
+    from src.services.projects.combine.plan import Analysis
+    from src.services.projects.combine.selection import SendSelection
+    from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
 
+LEFT_OUT_BY_RULES: Final = 'images_left_out_by_rules'
+"""The report count of a send's photos the exclusion rules took when their page was copied."""
 
-class FencedError(Exception):
-    """Another worker has claimed this job since this one started."""
+
+class LeaseLostError(Exception):
+    """The job lost its lease (another worker owns it now): stop without writing."""
 
 
-def ensure_owner(job: FileJob, claim: str) -> None:
-    """Raise :class:`FencedError` unless ``claim`` is still the job's claim.
-
-    Every worker writes a fresh claim into the job state when it starts
-    (:func:`run_combine`) and re-checks it at each chunk boundary, so a worker
-    that stalled past the stale heartbeat window and was taken over stops at
-    its next boundary instead of writing alongside its successor. The check
-    and the write after it are not atomic across processes: a fenced worker
-    can still finish the chunk it is in (chunk writes are deterministic-id
-    ``index`` ops, so that is repeated work, not duplicates).
-    """
-    if job.read().get('claim') != claim:
-        raise FencedError(claim)
+class SettleError(Exception):
+    """The target could not leave ``building`` after a complete copy."""
 
 
 @dataclass
@@ -69,259 +67,292 @@ class Plan:
 
     request: CombineRequest
     mapping: CombineMapping
-    duplicates: dict[tuple[int, str], tuple[int, str]]
-    originals: dict[tuple[int, str], tuple[str, str]]
     images_total: int
+    selection: SendSelection | None = None
+    """A send's photo keys; ``None`` for a combine of whole projects."""
 
 
-def persist_plan(store: ImportStore, analysis: Analysis, preview_sha: str) -> None:
-    prints = {(f.source_index, f.image_id): f for f in analysis.fingerprints}
-    needed = set(analysis.duplicates.values())
-    store.write_request({**analysis.request.model_dump(mode='json'), 'preview_sha': preview_sha})
-    store.write_mapping(
-        {
-            'target_classes': analysis.mapping.target_classes,
-            'per_source': {
-                slug: {
-                    name: {'kind': t.kind, 'class_name': t.class_name} for name, t in table.items()
-                }
-                for slug, table in analysis.mapping.per_source.items()
-            },
-            'duplicates': duplicates_wire(analysis.duplicates),
-            'originals': {
-                f'{i}:{image}': [prints[(i, image)].path, prints[(i, image)].imohash]
-                for i, image in needed
-            },
-            'images_total': sum(s.images for s in analysis.stats),
-            'target_class_ids': {},
-        }
-    )
+def plan_documents(analysis: Analysis, preview_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(job params, run class_mapping document)`` of a previewed combine."""
+    params = {**analysis.request.model_dump(mode='json'), 'preview_sha': preview_sha}
+    return params, mapping_document(analysis.mapping, sum(s.images for s in analysis.stats))
 
 
-def load_plan(store: ImportStore) -> Plan:
-    raw = store.read_request()
+def mapping_document(mapping: CombineMapping, images_total: int) -> dict[str, Any]:
+    """The run's ``class_mapping`` document: the previewed plan a resume reads back."""
+    return {
+        'target_classes': mapping.target_classes,
+        'per_source': {
+            slug: {name: {'kind': t.kind, 'class_name': t.class_name} for name, t in table.items()}
+            for slug, table in mapping.per_source.items()
+        },
+        'images_total': images_total,
+    }
+
+
+def load_plan(
+    params: Mapping[str, Any],
+    document: Mapping[str, Any],
+    selection: SendSelection | None = None,
+) -> Plan:
+    raw = dict(params)
     raw.pop('preview_sha', None)
     request = CombineRequest.model_validate(raw)
-    saved = store.read_mapping()
     mapping = CombineMapping(
-        target_classes=list(saved['target_classes']),
+        target_classes=list(document['target_classes']),
         per_source={
             slug: {
                 name: MapTarget(kind=row['kind'], class_name=row.get('class_name'))
                 for name, row in table.items()
             }
-            for slug, table in saved['per_source'].items()
+            for slug, table in document['per_source'].items()
         },
     )
-    originals = {}
-    for key, (path, imohash) in saved['originals'].items():
-        i, _, image = key.partition(':')
-        originals[(int(i), image)] = (path, imohash)
-    return Plan(
-        request=request,
-        mapping=mapping,
-        duplicates=duplicates_from_wire(saved['duplicates']),
-        originals=originals,
-        images_total=int(saved.get('images_total') or 0),
-    )
+    return Plan(request, mapping, int(document.get('images_total') or 0), selection)
 
 
-async def build_target_registry(
-    client: Any, target: ProjectRecord, names: list[str]
-) -> dict[str, int]:
+async def build_target_registry(target: ProjectRecord, names: list[str]) -> dict[str, int]:
     """Create the target's classes in order (a name already there keeps its
     id, so a resume is a no-op) and return ``name -> class_id``."""
     ids: dict[str, int] = {}
     with bind_project(target):
         registry = get_class_registry()
         for name in names:
-            ids[name], _created = await registry.ensure_class(client, name)
+            ids[name], _created = await registry.ensure_class(name)
     return ids
 
 
 def page_size() -> int:
-    """Images per chunk (``OP_COMBINE_PAGE_SIZE``): the unit a resume redoes."""
+    """Photos per page (``OP_COMBINE_PAGE_SIZE``): the unit a resume redoes."""
     return env_int('OP_COMBINE_PAGE_SIZE', 200, minimum=1)
 
 
-def _resume_points(done: dict[int, dict[str, Any]]) -> dict[int, str]:
-    last: dict[int, str] = {}
-    for report in done.values():
-        source = report.get('source')
-        if isinstance(source, int):
-            last[source] = max(last.get(source, ''), str(report.get('last') or ''))
-    return last
+def _check_lease(ctx: JobContext) -> None:
+    if ctx.lost():
+        raise LeaseLostError(str(ctx.job_id))
 
 
-def _sum_reports(done: dict[int, dict[str, Any]]) -> Counter[str]:
-    total: Counter[str] = Counter()
-    for report in done.values():
-        total.update({k: v for k, v in report.items() if isinstance(v, int) and k != 'source'})
-    return total
+async def _open_operations(
+    target: ProjectRecord, sources: list[ProjectRecord], job_id: uuid.UUID
+) -> tuple[uuid.UUID, ...]:
+    """One operation per source (D8); one that exists (a resume) is kept as it is."""
+    assert target.id is not None
+    ops = tuple(record_copy.source_op_id(job_id, n) for n in range(len(sources)))
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        for n, (op_id, source) in enumerate(zip(ops, sources, strict=True)):
+            if await get_label_operation(session, target.id, op_id) is None:
+                await open_operation(
+                    session,
+                    target.id,
+                    kind=record_copy.OPERATION_KIND,
+                    created_by='combine',
+                    params={'job_id': str(job_id), 'source': source.slug, 'index': n},
+                    op_id=op_id,
+                )
+    return ops
 
 
-def _publish(job_id: str, target: str, state: dict[str, Any]) -> None:
-    from src.services.curation.event_hub import publish_global_event
-
-    with contextlib.suppress(Exception):
-        publish_global_event(
-            'combine.progress',
-            target=target,
-            job_id=job_id,
-            phase=state.get('phase'),
-            done=state.get('done'),
-            total=state.get('total'),
-            status=state.get('status'),
+async def _close_operation(
+    target: ProjectRecord, op_id: uuid.UUID, job_id: uuid.UUID, source: ProjectRecord, claims: int
+) -> None:
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        await save_label_operation(
+            session,
+            target.id,
+            op_id,
+            status='written',
+            params={
+                'job_id': str(job_id),
+                'source': source.slug,
+                'claims': claims,
+                'finished_at': now_iso(),
+            },
         )
 
 
 async def run_combine(
-    client: Any,
+    ctx: JobContext,
     *,
-    store: ImportStore,
     plan: Plan,
     sources: list[ProjectRecord],
     target: ProjectRecord,
-    embedding_dim: int,
     settle: Callable[[bool], Awaitable[None]],
-) -> bool:
-    """Run (or resume) one combine to a terminal job status. ``settle(ok)``
-    moves the target out of ``building`` and runs before that status is
-    written (a cancelled or fenced run never settles). Never raises:
-    a failure is recorded as ``failed`` with its error. ``False`` when another
-    worker claimed the job meanwhile (:class:`FencedError`): this one wrote
-    nothing after that and its caller must not settle the target."""
-    job = store.job
-    job_id = store.import_id
-    claim = uuid.uuid4().hex
-    job.touch_heartbeat()
+    location_policy: str,
+) -> dict[str, Any] | None:
+    """Run (or resume) one combine; the result is ``{report, next_steps}``.
+
+    ``location_policy`` is the target's: a copied photo keeps a position only as far as it allows.
+    ``settle(ok)`` moves the target out of ``building`` and runs before the job ends. A failure
+    settles the target as failed and re-raises, so the wrapper records the job as ``failed``
+    with the error; a cancelled run settles it failed as well (cancel is terminal) and returns
+    ``None``. A run that lost its lease writes nothing more.
+    """
     try:
-        done = store.chunks_done()
-        job.update(
-            status='running', phase='registry', total=plan.images_total, error=None, claim=claim
-        )
-        ids = await build_target_registry(client, target, plan.mapping.target_classes)
-        saved = store.read_mapping()
-        saved['target_class_ids'] = ids
-        store.write_mapping(saved)
-        ctx = CopyContext(
-            client=client,
-            job_id=job_id,
-            request=plan.request,
-            sources=sources,
-            target=target,
-            mapping=plan.mapping,
-            target_ids=ids,
-            names=[await class_names_by_id(client, r) for r in sources],
-            fields=get_region_fields(),
-            embedding_dim=embedding_dim,
-            now=now_iso(),
-            duplicates=plan.duplicates,
-            originals=plan.originals,
-        )
-        if not await _copy_all(ctx, store, plan, done, claim):
-            await _finish(ctx, store, claim, settle)
-    except FencedError:
-        logger.warning('combine_worker_fenced', job_id=job_id, claim=claim)
-        return False
+        with bind_project(target):
+            return await _run(ctx, plan, sources, target, settle, location_policy)
+    except LeaseLostError:
+        logger.warning('combine_lease_lost', job_id=str(ctx.job_id))
+        return None
+    except SettleError:
+        raise
+    except Exception:
+        _check_lease(ctx)
+        await _settle_quietly(settle, False)
+        raise
+
+
+async def _run(
+    ctx: JobContext,
+    plan: Plan,
+    sources: list[ProjectRecord],
+    target: ProjectRecord,
+    settle: Callable[[bool], Awaitable[None]],
+    location_policy: str,
+) -> dict[str, Any] | None:
+    job_id = ctx.job_id
+    await ctx.progress(0, plan.images_total, 'registry')
+    ids = await build_target_registry(target, plan.mapping.target_classes)
+    ops = await _open_operations(target, sources, job_id)
+    page_ctx = record_copy.PageContext(
+        target=target,
+        job_id=job_id,
+        sources=tuple(sources),
+        op_ids=ops,
+        mapping=plan.mapping,
+        target_ids=ids,
+        vector_plan={},
+        location_policy=location_policy,
+        proposed_analyser=await _proposed_analyser(target, job_id),
+        dedup_iou=plan.request.dedup_iou,
+        holdout=plan.request.holdout,
+        texts_admitted=await _target_admits_texts(target),
+    )
+    plans = [await plan_space_copy(s, target) for s in sources]
+    cancelled, counts = await _copy_all(ctx, plan, page_ctx, plans)
+    if cancelled:
+        await _settle_quietly(settle, False)
+        return None
+    return await _finish(ctx, plan, page_ctx, settle, counts)
+
+
+async def _proposed_analyser(target: ProjectRecord, job_id: uuid.UUID) -> int:
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        return await record_copy.proposed_analyser_id(session, job_id)
+
+
+async def _target_admits_texts(target: ProjectRecord) -> bool:
+    """The target's mode of text on an object, read once for the whole job."""
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        return await texts_admitted(session, target.id)
+
+
+async def _settle_quietly(settle: Callable[[bool], Awaitable[None]], ok: bool) -> None:
+    try:
+        await settle(ok)
     except Exception as exc:
-        logger.error('combine_failed', job_id=job_id, error=str(exc))
-        try:
-            ensure_owner(job, claim)
-        except FencedError:
-            return False
-        error = str(exc)[:300]
-        if not isinstance(exc, SettleError):
-            try:
-                await settle(False)
-            except Exception as settle_exc:
-                logger.error('combine_settle_failed', job_id=job_id, error=str(settle_exc))
-                error = f'{error}; could not fail the target: {settle_exc}'[:300]
-        job.update(status='failed', error=error, finished_at=now_iso())
-    finally:
-        _publish(job_id, target.slug, job.read())
-    return True
+        logger.error('combine_settle_failed', error=str(exc))
+
+
+def _ints(raw: Mapping[str, Any] | None) -> dict[int, int]:
+    return {int(k): int(v) for k, v in (raw or {}).items()}
 
 
 async def _copy_all(
-    ctx: CopyContext, store: ImportStore, plan: Plan, done: dict[int, dict[str, Any]], claim: str
-) -> bool:
-    """Every unfinished chunk; ``True`` when the job was cancelled."""
-    job = store.job
-    job.update(phase='images')
-    resume = _resume_points(done)
-    chunk = max(done, default=-1) + 1
-    report = _sum_reports(done)
-    for source_index, (source, record) in enumerate(
-        zip(plan.request.sources, ctx.sources, strict=True)
+    ctx: JobContext, plan: Plan, page_ctx: record_copy.PageContext, plans: list[Any]
+) -> tuple[bool, Counter[str]]:
+    """Every unfinished page of every source: ``(cancelled, counters)``."""
+    cursor: Mapping[str, Any] = ctx.resume_from or {}
+    last = _ints(cursor.get('last'))
+    written = _ints(cursor.get('claims'))
+    chunk = int(cursor.get('chunk', 0))
+    report: Counter[str] = Counter(
+        {k: v for k, v in (cursor.get('counts') or {}).items() if isinstance(v, int)}
+    )
+    for index, (source, record) in enumerate(
+        zip(plan.request.sources, page_ctx.sources, strict=True)
     ):
-        pages = iter_source_pages(
-            ctx.client,
-            record,
-            validated_only=source.include.label_states == 'validated_only',
-            with_vectors=True,
-            page_size=page_size(),
-            start_after=resume.get(source_index),
-        )
-        async for page in pages:
-            ensure_owner(job, claim)
-            if job.cancel_requested():
-                job.update(status='cancelled', finished_at=now_iso())
-                return True
-            counts = await copy_page(ctx, source_index, page)
-            ensure_owner(job, claim)
-            store.mark_chunk_done(
-                chunk, {'source': source_index, 'last': page[-1].image_id, **counts}
+        source_ctx = dataclasses.replace(page_ctx, vector_plan=plans[index])
+        include = source.include.label_states
+        after = last.get(index, 0)
+        while True:
+            _check_lease(ctx)
+            if ctx.cancelled():
+                return True, report
+            page = await read_page(
+                record,
+                after=after,
+                limit=page_size(),
+                include=include,
+                with_vectors=bool(plans[index]),
+                selection=plan.selection,
             )
+            after = page.last_key
+            if page.n_left_out_by_rules:
+                report[LEFT_OUT_BY_RULES] += page.n_left_out_by_rules
+            if page.photos:
+                result = await record_copy.copy_page(source_ctx, index, page)
+                report.update(result.counts)
+                written[index] = written.get(index, 0) + result.claims
+            last[index] = after
             chunk += 1
-            report.update(counts)
-            seen = report['images_copied'] + report['images_duplicate']
-            job.update(done=seen, report=dict(report), updated_at=now_iso())
-            _publish(store.import_id, ctx.target.slug, job.read())
-    return False
-
-
-class SettleError(Exception):
-    """The target could not leave ``building`` after a complete copy."""
+            await ctx.checkpoint(
+                {
+                    'chunk': chunk,
+                    'last': {str(k): v for k, v in last.items()},
+                    'claims': {str(k): v for k, v in written.items()},
+                    'counts': dict(report),
+                }
+            )
+            seen = (
+                report['images_copied']
+                + report['images_duplicate']
+                + report['images_failed']
+                + report[LEFT_OUT_BY_RULES]
+            )
+            await ctx.progress(seen, plan.images_total, 'images', dict(report))
+            if page.exhausted:
+                break
+        await _close_operation(
+            page_ctx.target, page_ctx.op_ids[index], page_ctx.job_id, record, written.get(index, 0)
+        )
+    return False, report
 
 
 async def _finish(
-    ctx: CopyContext, store: ImportStore, claim: str, settle: Callable[[bool], Awaitable[None]]
-) -> None:
-    job = store.job
-    ensure_owner(job, claim)
-    job.update(phase='holdout')
-    with bind_project(ctx.target):
-        await ctx.client.indices.refresh(index=ctx.items_index)
-    mode = ctx.request.holdout
+    ctx: JobContext,
+    plan: Plan,
+    page_ctx: record_copy.PageContext,
+    settle: Callable[[bool], Awaitable[None]],
+    counts: Counter[str],
+) -> dict[str, Any]:
+    _check_lease(ctx)
+    seen = counts['images_copied'] + counts['images_duplicate'] + counts['images_failed']
+    await ctx.progress(seen, plan.images_total, 'holdout', dict(counts), force=True)
+    mode = plan.request.holdout
     extra: dict[str, Any] = {}
     if mode == 'preserve_union':
-        extra = await holdout.record_union(ctx.client, ctx.target, ctx.items_index, store.import_id)
+        extra = await holdout.record_union(page_ctx.target, page_ctx.op_ids, ctx.job_id)
     elif mode == 'recompute':
-        extra = await holdout.recompute(ctx.client, ctx.target, ctx.items_index, store.import_id)
-    report = {**_sum_reports(store.chunks_done()), **extra}
-    next_steps = [recluster_items()]
-    ensure_owner(job, claim)  # the holdout step is long; a takeover may have landed in it
+        extra = await holdout.recompute(page_ctx.target, ctx.job_id)
+    _check_lease(ctx)  # the holdout step is long; a takeover may have landed in it
     try:
         await settle(True)
     except Exception as exc:
         raise SettleError(f'could not finish the target: {exc}') from exc
-    job.update(
-        status='completed',
-        phase='done',
-        report=report,
-        next_steps=next_steps,
-        finished_at=now_iso(),
-    )
+    return {'report': {**counts, **extra}, 'next_steps': [recluster_items()]}
 
 
 __all__ = [
-    'FencedError',
+    'LEFT_OUT_BY_RULES',
+    'LeaseLostError',
     'Plan',
     'SettleError',
     'build_target_registry',
-    'ensure_owner',
     'load_plan',
-    'persist_plan',
+    'mapping_document',
+    'plan_documents',
     'run_combine',
 ]

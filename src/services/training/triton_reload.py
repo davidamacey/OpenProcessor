@@ -8,8 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.logging import get_logger
+from src.services.training import model_registry
 from src.services.training.promote_errors import TritonLoadError
 from src.services.training.triton_promote import TritonPromoter
 from src.services.training.triton_repo import UNLOADED_MARKER
@@ -24,12 +26,11 @@ async def reload_promoted_models(
     """Re-``/load`` every promoted model Triton doesn't report READY.
 
     Triton in explicit-control mode only loads its ``--load-model`` list
-    at startup. A model promoted through this module stays on disk (its
-    ``promote.json`` marker is how :func:`src.routers.curation.models.
-    _discover_promoted_models` finds it) but drops to UNAVAILABLE after
+    at startup. A model promoted through this module stays on disk (its live
+    ``promotions`` row is how it is found) but drops to UNAVAILABLE after
     any Triton restart until someone POSTs ``/load`` again. Call this
-    once at API startup (see ``src/main.py``'s lifespan) so a Triton
-    restart doesn't silently strand every previously-promoted model.
+    from ``op.periodic.reload_promoted`` (every 15 s) and from ``POST /train/reload_promoted``,
+    so a Triton restart doesn't silently strand every previously-promoted model.
 
     A model an operator unloaded on purpose (``UNLOADED_MARKER``) stays
     unloaded unless ``honor_unloaded`` is false (the explicit
@@ -37,21 +38,20 @@ async def reload_promoted_models(
 
     Best-effort throughout: a scan failure, an unreachable Triton, or a
     single model's load failure is logged and folded into the return
-    value rather than raised — this must never block API startup.
+    value rather than raised, so a tick never fails on an unreachable Triton.
     """
     p = promoter or TritonPromoter()
     try:
-        entries = sorted(p.triton_models_dir.iterdir())
-    except OSError as exc:
+        live = await model_registry.all_live()
+    except SQLAlchemyError as exc:
         logger.warning('reload_promoted_models_scan_failed', error=str(exc))
         return {'status': 'error', 'error': str(exc), 'reloaded': [], 'failed': []}
 
     promoted_names = [
-        e.name
-        for e in entries
-        if e.is_dir()
-        and (e / 'promote.json').is_file()
-        and not (honor_unloaded and (e / UNLOADED_MARKER).exists())
+        name
+        for name in (m.promotion.triton_model_name for m in live)
+        if (p.triton_models_dir / name).is_dir()
+        and not (honor_unloaded and (p.triton_models_dir / name / UNLOADED_MARKER).exists())
     ]
     if not promoted_names:
         return {'status': 'ok', 'reloaded': [], 'failed': []}
@@ -74,7 +74,9 @@ async def reload_promoted_models(
         if name in ready_names:
             continue
         try:
-            ok = await p._trigger_load(name)
+            # the tick (honor_unloaded) skipped every marked model, so it has no marker to clear
+            # and runs on a read-only mount; only the explicit reload (the API) clears markers
+            ok = await p._trigger_load(name, clear_marker=not honor_unloaded)
         except TritonLoadError as exc:
             logger.warning('reload_promoted_model_failed', name=name, error=str(exc))
             ok = False
@@ -83,25 +85,3 @@ async def reload_promoted_models(
     if reloaded or failed:
         logger.info('reload_promoted_models_done', reloaded=reloaded, failed=failed)
     return {'status': 'ok', 'reloaded': reloaded, 'failed': failed}
-
-
-async def reload_promoted_models_best_effort(*, log_event: str) -> None:
-    """:func:`reload_promoted_models`, but never raises and logs for you.
-
-    Shared by ``src.main``'s lifespan startup, its periodic GPU-arbiter
-    reconcile tick, and (indirectly, via the plain
-    :func:`reload_promoted_models` call) ``POST
-    {api_prefix}/train/reload_promoted`` -- a scan failure or unreachable
-    Triton is logged and swallowed so it can run unattended on both
-    startup and every reconcile tick without ever taking the loop down.
-    """
-    try:
-        reload_result = await reload_promoted_models()
-        if reload_result.get('reloaded') or reload_result.get('failed'):
-            logger.info(
-                log_event,
-                reloaded=reload_result.get('reloaded'),
-                failed=reload_result.get('failed'),
-            )
-    except Exception as exc:
-        logger.warning('promoted_models_reload_skipped', error=str(exc))

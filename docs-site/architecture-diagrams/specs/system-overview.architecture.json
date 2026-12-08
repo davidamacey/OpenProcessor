@@ -2,384 +2,521 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "OpenProcessor System Overview",
-    "locale": "en",
-    "quality_profile": "showcase",
+    "title": "OpenProcessor system overview",
     "views": [
       {
-        "id": "core-path",
-        "label": "Core inference path",
+        "id": "request",
+        "label": "Request path",
         "focus": [
-          "client",
+          "clients",
           "api",
-          "triton",
-          "opensearch"
-        ],
-        "note": "The core services: the API calls Triton over gRPC and indexes into OpenSearch."
-      },
-      {
-        "id": "projects",
-        "label": "Projects",
-        "focus": [
-          "api",
-          "opensearch",
-          "jobs",
-          "workers"
-        ],
-        "note": "Each request binds one project. Every project has its own indexes and job directories; workers visit them in turn."
-      },
-      {
-        "id": "curation-workers",
-        "label": "Curation workers",
-        "focus": [
-          "workers",
-          "triton",
-          "opensearch",
-          "segmenter",
-          "vlm"
-        ],
-        "note": "One set of workers visits every active project, reading and writing its items, using its active profile, pack and VLM endpoint."
-      },
-      {
-        "id": "training",
-        "label": "Training and model comparison",
-        "focus": [
-          "api",
-          "jobs",
-          "trainer",
-          "evaluator",
-          "mlflow",
+          "apipy",
+          "postgres",
+          "engine",
           "triton"
         ],
-        "note": "The API writes job files; trainer and evaluator pick them up. Promote loads the run into Triton."
+        "note": "A request crosses the Rust front, the Python API, the engine and Triton; state is PostgreSQL."
       },
       {
-        "id": "vlm-select",
-        "label": "VLM selection",
+        "id": "jobs",
+        "label": "Jobs",
         "focus": [
-          "cli",
-          "api",
-          "vlm",
-          "workers"
+          "apipy",
+          "valkey",
+          "workers",
+          "postgres"
         ],
-        "note": "The API records the desired local model; the host CLI recreates the vLLM container. Projects activate registered endpoints."
+        "note": "A job is a row; Valkey carries only its id; the worker claims the row."
+      },
+      {
+        "id": "project",
+        "label": "Project tiers",
+        "focus": [
+          "curation",
+          "hosts",
+          "gpujobs",
+          "triton",
+          "postgres"
+        ],
+        "note": "Opt-in profiles: cascade workers, model hosts and the GPU job workers."
       }
-    ]
+    ],
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "system-overview.html",
+    "quality_profile": "showcase",
+    "locale": "en"
   },
   "components": [
     {
-      "id": "client",
+      "id": "clients",
       "type": "external",
       "label": "Clients",
-      "sublabel": "curl / Cropwright",
+      "sublabel": "browser, phone, curl",
       "pos": [
-        40,
-        250
+        30,
+        300
       ],
       "size": [
-        150,
+        140,
         64
-      ]
+      ],
+      "sources": [
+        {
+          "path": "src/core/auth.py",
+          "line": 389,
+          "label": "authenticate"
+        }
+      ],
+      "tag": "cookie or key"
     },
     {
-      "id": "monitoring",
-      "type": "cloud",
-      "label": "Monitoring",
-      "sublabel": "Prometheus / Grafana",
+      "id": "cropwright",
+      "type": "frontend",
+      "label": "cropwright",
+      "sublabel": "nginx, SvelteKit app",
       "pos": [
-        280,
-        90
+        30,
+        100
       ],
       "size": [
-        150,
+        140,
         64
       ],
-      "tag": "profile: monitoring"
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2187,
+          "label": "cropwright"
+        },
+        {
+          "path": "frontend/package.json",
+          "line": 2
+        }
+      ],
+      "tag": "profile cropwright"
     },
     {
       "id": "api",
       "type": "backend",
       "label": "api",
-      "sublabel": "FastAPI :4603",
+      "sublabel": "Rust front, :4603",
       "pos": [
-        280,
-        250
+        240,
+        300
       ],
       "size": [
-        150,
+        140,
         64
       ],
-      "tag": "core + /curation"
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 370,
+          "label": "api"
+        },
+        {
+          "path": "native/op_api/src/routes.rs",
+          "line": 22
+        }
+      ],
+      "tag": "op-server"
+    },
+    {
+      "id": "tusd",
+      "type": "backend",
+      "label": "phone-upload",
+      "sublabel": "tusd resumable uploads",
+      "pos": [
+        240,
+        100
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 701,
+          "label": "phone-upload"
+        }
+      ]
+    },
+    {
+      "id": "apipy",
+      "type": "backend",
+      "label": "api-py",
+      "sublabel": "FastAPI, uvicorn workers",
+      "pos": [
+        450,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 468,
+          "label": "api-py"
+        },
+        {
+          "path": "src/app/factory.py",
+          "line": 86
+        }
+      ],
+      "tag": "/curation + core"
+    },
+    {
+      "id": "valkey",
+      "type": "messagebus",
+      "label": "valkey",
+      "sublabel": "Celery broker, event wake-ups",
+      "pos": [
+        450,
+        100
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 879,
+          "label": "valkey"
+        },
+        {
+          "path": "src/config/queue.py",
+          "line": 21
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "frame-engine",
+      "sublabel": "Rust, KServe gRPC",
+      "pos": [
+        450,
+        500
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 203,
+          "label": "frame-engine"
+        },
+        {
+          "path": "native/frame_engine/src/lib.rs",
+          "line": 1
+        }
+      ],
+      "tag": "decode once, GPU"
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "postgres",
+      "sublabel": "PostgreSQL 18 + VectorChord",
+      "pos": [
+        660,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 782,
+          "label": "postgres"
+        },
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 1
+        }
+      ],
+      "tag": "schema 0068"
+    },
+    {
+      "id": "workers",
+      "type": "backend",
+      "label": "Celery workers",
+      "sublabel": "jobs, library, media, backup",
+      "pos": [
+        660,
+        100
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 1004,
+          "label": "jobs-worker"
+        },
+        {
+          "path": "src/tasks/app.py",
+          "line": 23
+        }
+      ],
+      "tag": "+ jobs-beat"
     },
     {
       "id": "triton",
       "type": "backend",
       "label": "triton-server",
-      "sublabel": "TensorRT :4600-4602",
+      "sublabel": "TensorRT models",
       "pos": [
-        540,
-        90
+        660,
+        500
       ],
       "size": [
-        150,
+        140,
         64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 118,
+          "label": "triton-server"
+        },
+        {
+          "path": "models/pe_image_encoder/config.pbtxt",
+          "line": 19
+        }
       ],
       "tag": "GPU"
     },
     {
-      "id": "opensearch",
-      "type": "database",
-      "label": "OpenSearch",
-      "sublabel": "k-NN :4607",
-      "pos": [
-        540,
-        250
-      ],
-      "size": [
-        150,
-        64
-      ]
-    },
-    {
-      "id": "jobs",
-      "type": "database",
-      "label": "Job volumes",
-      "sublabel": "/jobs + state dir",
-      "pos": [
-        540,
-        410
-      ],
-      "size": [
-        150,
-        64
-      ]
-    },
-    {
-      "id": "workers",
+      "id": "curation",
       "type": "backend",
       "label": "Curation workers",
-      "sublabel": "all active projects",
+      "sublabel": "region cascade, VLM, assist, probe",
       "pos": [
-        800,
-        250
+        870,
+        300
       ],
       "size": [
-        170,
+        140,
         64
       ],
-      "tag": "profile: curation"
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2285,
+          "label": "curation-detection-worker"
+        },
+        {
+          "path": "scripts/curation/worker/runner.py",
+          "line": 138
+        }
+      ],
+      "tag": "profile curation"
     },
     {
-      "id": "segmenter",
+      "id": "hosts",
+      "type": "cloud",
+      "label": "segmenter, vlm",
+      "sublabel": "optional model hosts",
+      "pos": [
+        870,
+        100
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2777,
+          "label": "segmenter"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2999,
+          "label": "vlm"
+        }
+      ],
+      "tag": "profiles"
+    },
+    {
+      "id": "gpujobs",
       "type": "backend",
-      "label": "segmenter",
-      "sublabel": "SAM 3 :4611",
+      "label": "GPU job workers",
+      "sublabel": "trainer, evaluator, export",
       "pos": [
-        1060,
-        170
+        870,
+        500
       ],
       "size": [
-        150,
+        140,
         64
       ],
-      "tag": "profile: segmenter"
-    },
-    {
-      "id": "vlm",
-      "type": "external",
-      "label": "VLM endpoints",
-      "sublabel": "per-project choice",
-      "pos": [
-        1060,
-        330
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2844,
+          "label": "curation-trainer"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2113,
+          "label": "model-export-worker"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2699,
+          "label": "curation-evaluator"
+        }
       ],
-      "size": [
-        150,
-        64
-      ],
-      "tag": "profile: vlm or BYO"
-    },
-    {
-      "id": "trainer",
-      "type": "backend",
-      "label": "curation-trainer",
-      "sublabel": "Ultralytics",
-      "pos": [
-        800,
-        410
-      ],
-      "size": [
-        170,
-        64
-      ],
-      "tag": "profile: training"
-    },
-    {
-      "id": "evaluator",
-      "type": "backend",
-      "label": "curation-evaluator",
-      "sublabel": "bake-off harness",
-      "pos": [
-        800,
-        560
-      ],
-      "size": [
-        170,
-        64
-      ],
-      "tag": "profile: curation"
-    },
-    {
-      "id": "mlflow",
-      "type": "database",
-      "label": "MLflow",
-      "sublabel": ":4609",
-      "pos": [
-        1060,
-        490
-      ],
-      "size": [
-        150,
-        64
-      ],
-      "tag": "profile: training"
-    },
-    {
-      "id": "cli",
-      "type": "external",
-      "label": "openprocessor CLI",
-      "sublabel": "vlm use / key set",
-      "pos": [
-        280,
-        410
-      ],
-      "size": [
-        170,
-        64
-      ],
-      "tag": "host"
+      "tag": "queues gpu_*"
     }
   ],
   "connections": [
     {
-      "id": "client-api",
-      "from": "client",
+      "id": "c-crop",
+      "from": "clients",
+      "to": "cropwright",
+      "label": "static app",
+      "variant": "default",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "c-api",
+      "from": "clients",
       "to": "api",
-      "label": "HTTP",
+      "label": "HTTPS",
       "variant": "emphasis"
     },
     {
-      "id": "api-triton",
-      "from": "api",
-      "to": "triton",
-      "label": "gRPC infer + load",
-      "variant": "emphasis",
-      "fromSide": "top",
-      "toSide": "left"
-    },
-    {
-      "id": "api-opensearch",
-      "from": "api",
-      "to": "opensearch",
-      "label": "index + k-NN + config"
-    },
-    {
-      "id": "api-jobs",
-      "from": "api",
-      "to": "jobs",
-      "label": "job.json"
-    },
-    {
-      "id": "monitoring-api",
-      "from": "monitoring",
+      "id": "crop-api",
+      "from": "cropwright",
       "to": "api",
-      "label": "scrape",
-      "variant": "dashed",
-      "labelDy": 24
+      "label": "/api proxy",
+      "variant": "default",
+      "fromSide": "right",
+      "toSide": "top"
     },
     {
-      "id": "workers-opensearch",
-      "from": "workers",
-      "to": "opensearch",
-      "label": "items per project"
+      "id": "api-py",
+      "from": "api",
+      "to": "apipy",
+      "label": "forward",
+      "variant": "emphasis"
     },
     {
-      "id": "workers-triton",
-      "from": "workers",
+      "id": "tus-hooks",
+      "from": "tusd",
+      "to": "apipy",
+      "label": "hooks",
+      "variant": "dashed"
+    },
+    {
+      "id": "py-pg",
+      "from": "apipy",
+      "to": "postgres",
+      "label": "SQL, RLS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "py-valkey",
+      "from": "apipy",
+      "to": "valkey",
+      "label": "job id",
+      "variant": "dashed"
+    },
+    {
+      "id": "py-engine",
+      "from": "apipy",
+      "to": "engine",
+      "label": "gRPC plan",
+      "variant": "emphasis"
+    },
+    {
+      "id": "engine-triton",
+      "from": "engine",
       "to": "triton",
-      "label": "region models",
-      "fromSide": "top",
-      "toSide": "right"
+      "label": "model calls"
     },
     {
-      "id": "workers-segmenter",
+      "id": "valkey-workers",
+      "from": "valkey",
+      "to": "workers",
+      "label": "deliver"
+    },
+    {
+      "id": "workers-pg",
       "from": "workers",
-      "to": "segmenter",
-      "label": "segment",
+      "to": "postgres",
+      "label": "claim, lease",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cur-pg",
+      "from": "curation",
+      "to": "postgres",
+      "label": "claims, items"
+    },
+    {
+      "id": "cur-hosts",
+      "from": "curation",
+      "to": "hosts",
+      "label": "VLM, SAM",
       "variant": "dashed"
     },
     {
-      "id": "workers-vlm",
-      "from": "workers",
-      "to": "vlm",
-      "label": "active endpoint",
+      "id": "gpu-pg",
+      "from": "gpujobs",
+      "to": "postgres",
+      "label": "run rows"
+    },
+    {
+      "id": "gpu-triton",
+      "from": "gpujobs",
+      "to": "triton",
+      "label": "promote: load plan",
       "variant": "dashed"
-    },
-    {
-      "id": "jobs-trainer",
-      "from": "jobs",
-      "to": "trainer",
-      "label": "claim job"
-    },
-    {
-      "id": "jobs-evaluator",
-      "from": "jobs",
-      "to": "evaluator",
-      "label": "bake-off jobs"
-    },
-    {
-      "id": "trainer-mlflow",
-      "from": "trainer",
-      "to": "mlflow",
-      "label": "metrics",
-      "variant": "dashed"
-    },
-    {
-      "id": "cli-api",
-      "from": "cli",
-      "to": "api",
-      "label": "vlm select + probe",
-      "variant": "dashed",
-      "fromSide": "top",
-      "toSide": "bottom"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Core (always on)",
+      "title": "One API",
       "items": [
-        "api, triton-server and opensearch are the only services without a compose profile",
-        "One shared Triton gRPC client lets Triton's dynamic batcher form batches",
-        "No authentication on any route: run behind your own proxy"
+        "The Rust front owns /live, uploads and internal photo-path calls",
+        "Every other route is forwarded unchanged to FastAPI"
       ]
     },
     {
       "dot": "emerald",
-      "title": "Opt-in profiles",
+      "title": "One datastore",
       "items": [
-        "curation: detection, VLM, auto-label and cluster-refresh workers plus the evaluator, shared by all projects",
-        "segmenter, vlm and training each start their own GPU service",
-        "The API also calls the VLM directly for /curation/projects/{project}/vlm/* routes"
+        "Relational state, vectors, events and job rows are PostgreSQL",
+        "Valkey holds only job ids and wake-ups; no search engine"
       ]
     },
     {
-      "dot": "orange",
-      "title": "File protocols",
+      "dot": "violet",
+      "title": "Not drawn",
       "items": [
-        "Training: job.json in, status.json / run.log / manifest.json out, per project",
-        "Bake-off jobs are files the evaluator watches, per project",
-        "Promote writes the model repository as {slug}__name and asks Triton to load it"
+        "Workers also call the engine and Triton",
+        "monitoring, video-engine, library-render and s3-local: see Deployment tiers"
       ]
     }
   ]

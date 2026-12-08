@@ -5,9 +5,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import httpx
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.clients.model_adapters import FUSED_OUTPUT, is_fused_shape
 from src.config.env import env_str
+from src.db.repos.classes import ClassRegistryError
 from src.services.config_store.profile_field_checks import _needs_ocr_models
 from src.services.config_store.profile_issues import IssueBuilder, region_issue as _issue
+from src.services.models.model_readiness import installed_models, ocr_input_problem
 
 
 if TYPE_CHECKING:
@@ -21,17 +27,19 @@ if TYPE_CHECKING:
     ModelConfigFn = Callable[[str], Awaitable[dict[str, Any] | None]]
 
 # The tensor the region and ingest detectors read; a model without it yields no box.
-DETECTOR_OUTPUT = 'output0'
+DETECTOR_OUTPUT = FUSED_OUTPUT
 
 
 async def _triton_state(
     get_repository_index: RepositoryIndexFn,
-) -> tuple[bool, dict[str, str]]:
+) -> tuple[bool, dict[str, str], frozenset[str]]:
+    """``(reachable, state by model, installed models)`` of Triton's repository index."""
     try:
         index = await get_repository_index()
-    except Exception:
-        return False, {}
-    return True, {entry['name']: entry.get('state', '') for entry in index if 'name' in entry}
+    except (httpx.HTTPError, OSError, TimeoutError, RuntimeError):
+        return False, {}, frozenset()
+    states = {entry['name']: entry.get('state', '') for entry in index if 'name' in entry}
+    return True, states, installed_models(index)
 
 
 async def _check_detector(
@@ -54,10 +62,10 @@ async def _check_detector(
     )
     from src.services.training.promoted_models import is_promoted, project_owns_model
 
-    if project_slug is not None and not project_owns_model(name):
-        owner = model_owner_project(name)
+    if project_slug is not None and not await project_owns_model(name):
+        owner = await model_owner_project(name)
         if owner is not None:
-            if not is_model_shared(name):
+            if not await is_model_shared(name, project_slug):
                 issues.append(
                     _issue(
                         'detector_model_not_shared',
@@ -80,8 +88,8 @@ async def _check_detector(
                 try:
                     from src.services.curation.registry_access import current_registry
 
-                    mapping = model_class_mapping(
-                        name, await current_registry(), project=project_slug
+                    mapping = await model_class_mapping(
+                        name, (await current_registry()).classes, project=project_slug
                     )
                     if mapping.unmapped:
                         issues.append(
@@ -93,14 +101,14 @@ async def _check_detector(
                                 detail={'unmapped': list(mapping.unmapped)},
                             )
                         )
-                except Exception as exc:  # pragma: no cover - defensive; no registry bound
+                except (ClassRegistryError, SQLAlchemyError) as exc:  # pragma: no cover - defensive
                     from src.core.logging import get_logger
 
                     get_logger(__name__).warning(
                         'profile_validation_class_mapping_failed', model=name, error=str(exc)
                     )
 
-    promoted = is_promoted(name)
+    promoted = await is_promoted(name)
     if not triton_reachable:
         code = 'triton_unreachable'
         severity = 'error' if for_activation else 'warning'
@@ -133,17 +141,31 @@ async def _check_detector(
 async def _check_detector_output(
     name: str, for_activation: bool, get_model_config: ModelConfigFn
 ) -> list[ValidationIssue]:
-    """A loaded detector must declare the ``output0`` tensor the detectors request; otherwise
-    every item would end ``no_region_box`` (#362). Unreadable config fails closed."""
+    """A loaded detector must declare the fused ``[300, 6]`` ``output0`` tensor the detectors
+    request. A model without ``output0`` would end every item ``no_region_box`` (#362); a model
+    that declares another head (a raw anchors head ``[5, N]``, or a missing shape) is refused
+    on every save, not only on activation, with the export command. Unreadable config fails
+    closed."""
     config = await get_model_config(name)
     severity = 'error' if for_activation else 'warning'
     if config is None:
         message = f'the configuration of {name!r} could not be read from Triton'
     else:
-        outputs = [str(o.get('name', '')) for o in config.get('output', [])]
-        if DETECTOR_OUTPUT in outputs:
+        declared = {str(o.get('name', '')): o for o in config.get('output', [])}
+        if DETECTOR_OUTPUT not in declared:
+            message = (
+                f'{name!r} has no {DETECTOR_OUTPUT!r} output (outputs: {sorted(declared)}); '
+                f'the region detector reads {DETECTOR_OUTPUT!r}'
+            )
+            return [_issue('detector_model_unusable', severity, message, field='detector_model')]
+        dims = [int(d) for d in declared[DETECTOR_OUTPUT].get('dims', [])]
+        if is_fused_shape(dims):
             return []
-        message = f'{name!r} has no {DETECTOR_OUTPUT!r} output (outputs: {outputs}); the region detector reads {DETECTOR_OUTPUT!r}'
+        message = (
+            f'{name!r} declares {DETECTOR_OUTPUT!r} as {dims}, not the fused [300, 6] detection '
+            'tensor; export the model again (./openprocessor export)'
+        )
+        severity = 'error'
     return [_issue('detector_model_unusable', severity, message, field='detector_model')]
 
 
@@ -152,21 +174,55 @@ async def _check_ocr_models(
     *,
     triton_reachable: bool,
     states: dict[str, str],
+    installed: frozenset[str],
     for_activation: bool,
+    get_model_config: ModelConfigFn,
 ) -> list[ValidationIssue]:
+    """The text models exist, are READY and take the UINT8 pixels the engine sends them: a float
+    build passes the READY check and then fails every text call, so it is refused here."""
     if not _needs_ocr_models(profile):
         return []
     issues: list[ValidationIssue] = []
     if not triton_reachable:
         severity = 'error' if for_activation else 'warning'
         issues.append(
-            _issue(
-                'triton_unreachable', severity, 'Triton is unreachable', field='ocr_pipeline_model'
-            )
+            _issue('triton_unreachable', severity, 'Triton is unreachable', field='text_reader')
         )
         return issues
-    for field in ('ocr_pipeline_model', 'ocr_rec_model'):
-        name = getattr(profile, field)
+    from src.services.engine_inference import OCR_DETECTOR
+
+    # The text runs on the engine's detector and on the recogniser the profile names, or on the
+    # one line reader it names (a missing name is the field check's error).
+    models: tuple[tuple[str, str], ...]
+    if profile.text_recognizer == 'line_reader':
+        models = ((profile.text_line_reader_model, 'text_line_reader_model'),)
+    else:
+        models = ((profile.ocr_rec_model, 'ocr_rec_model'), (OCR_DETECTOR, 'text_reader'))
+        if not profile.ocr_rec_model:
+            issues.append(
+                _issue(
+                    'ocr_model_not_found',
+                    'error',
+                    'the profile reads text but names no OCR recognizer (ocr_rec_model is empty)',
+                    field='ocr_rec_model',
+                )
+            )
+    reader = profile.text_line_reader_model
+    if profile.text_recognizer == 'pair' and reader:
+        # The one model that may be absent: the pair then reads with PP-OCR alone.
+        if reader in installed:
+            models += ((reader, 'text_line_reader_model'),)
+        else:
+            issues.append(
+                _issue(
+                    'reader_missing',
+                    'warning',
+                    f'{reader!r} is not installed; the profile reads with PP-OCR alone '
+                    '(./openprocessor models install --only identity_text)',
+                    field='text_line_reader_model',
+                )
+            )
+    for name, field in models:
         if not name:
             continue
         if name not in states:
@@ -184,7 +240,21 @@ async def _check_ocr_models(
             issues.append(
                 _issue('ocr_model_not_ready', severity, f'{name!r} is not READY', field=field)
             )
+        else:
+            issues.extend(await _check_ocr_input(name, field, for_activation, get_model_config))
     return issues
+
+
+async def _check_ocr_input(
+    name: str, field: str, for_activation: bool, get_model_config: ModelConfigFn
+) -> list[ValidationIssue]:
+    config = await get_model_config(name)
+    problem = ocr_input_problem(config, name)
+    if problem is None:
+        return []
+    # An unreadable configuration warns on a save (as for a detector); a readable float input never works.
+    severity = 'error' if config is not None or for_activation else 'warning'
+    return [_issue('ocr_model_unusable', severity, problem, field=field)]
 
 
 def check_segmenter_prompt_text(
@@ -234,12 +304,16 @@ async def _check_segmenter(
     configured = bool(env_str('OP_SEGMENTER_URL'))
     if profile.segmenter_text_prompt and not configured:
         issues.append(
-            _issue('segmenter_not_configured', 'warning', 'OP_SEGMENTER_URL is not configured')
+            _issue(
+                'segmenter_not_configured',
+                'warning',
+                'No segmenter is set up, so tests and passes cannot run. Ask whoever runs this installation to set one up.',
+            )
         )
     elif profile.segmenter_text_prompt and configured and segmenter_health is not None:
         try:
             status, last_error = await segmenter_health()
-        except Exception as exc:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             status, last_error = 'unavailable', str(exc)
         if status != 'ready':
             severity = 'error' if for_activation else 'warning'

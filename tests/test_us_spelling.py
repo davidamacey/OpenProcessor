@@ -1,0 +1,65 @@
+"""User-visible text is US English; identifiers, wire names and stored values keep their spelling."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'codegen'))
+import check_us_spelling as scan  # reason: the script is not a package
+
+
+@pytest.mark.parametrize(
+    ('path', 'before', 'after'),
+    [
+        ('a.ts', "const t = 'Add to Favourites';", "const t = 'Add to Favorites';"),
+        ('a.ts', 'const t = `${n} labelled`;', 'const t = `${n} labeled`;'),
+        ('a.svelte', '<p>Nothing recognised</p>', '<p>Nothing recognized</p>'),
+        (
+            'a.svelte',
+            '<Button aria-label="Colour legend">x</Button>',
+            '<Button aria-label="Color legend">x</Button>',
+        ),
+        ('a.py', "msg = 'the colours are shown'", "msg = 'the colors are shown'"),
+        ('a.py', "msg = f'{n} photos were cancelled'", "msg = f'{n} photos were canceled'"),
+        (
+            'a.md',
+            'Organise your photos; see `photo_colours`.',
+            'Organize your photos; see `photo_colours`.',
+        ),
+        (
+            'a.md',
+            'Set `colour`, read [the analyse route](/analyse).',
+            'Set `colour`, read [the analyze route](/analyse).',
+        ),
+    ],
+)
+def test_prose_is_rewritten(path: str, before: str, after: str) -> None:
+    assert scan.fixed_text(path, before) == after
+
+
+@pytest.mark.parametrize(
+    ('path', 'text'),
+    [
+        ('a.ts', "const kind = 'colour';"),
+        ('a.ts', "params.append('favourite', 'cancelled');"),
+        ('a.ts', 'const url = `/library/albums/favourites`;'),
+        ('a.ts', 'const colourStore = neighbourId(analyseRoute);'),
+        ('a.ts', "const q = 'colour:red';"),
+        ('a.svelte', '<div data-testid="colour-chip" class="grey favourite"></div>'),
+        ('a.svelte', '<script>let cancelling = $state(false);</script>'),
+        ('a.py', "STATE = 'CANCELLED'"),
+        ('a.py', "sql = 'SELECT colour FROM photo_colours WHERE x'"),
+        ('a.py', "msg = 'licence is one of own'  # uk-ok: names the field"),
+        ('a.md', '```\nOP_ACCEPT_DEEPSTREAM_LICENCE=1\n```'),
+    ],
+)
+def test_identifiers_are_kept(path: str, text: str) -> None:
+    assert scan.fixed_text(path, text) == text
+
+
+def test_the_tree_has_no_uk_spelling_in_user_visible_text() -> None:
+    assert scan.findings(scan.tracked_files()) == []

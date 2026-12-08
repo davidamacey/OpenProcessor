@@ -6,6 +6,9 @@
    * close. Callers supply the panel content (and, through `panelClass`, its
    * size); nothing else hand-rolls a backdrop.
    *
+   * The panel never grows past the screen and scrolls when its content is taller (`.modal-panel`
+   * in app.css); a panel class that sets its own `overflow-*` keeps it.
+   *
    * Omit `onclose` for a dialog that must not be dismissed from the scrim or
    * the keyboard (a busy step); its own buttons are then the only way out.
    * Extra attributes (`data-testid`) land on the dialog element.
@@ -18,10 +21,12 @@
     /** The dialog's accessible name. */
     label: string;
     onclose?: () => void;
-    /** Where the panel sits: centered, or near the top (pickers). */
-    align?: 'center' | 'top';
-    /** Stacking layer; a dialog opened over another dialog or the nav uses `top`. */
-    layer?: 'base' | 'top';
+    /** Where the panel sits: centered, near the top (pickers), or flush to the left or right
+     *  edge (a drawer; `ui/Drawer.svelte`). */
+    align?: 'center' | 'top' | 'start' | 'end';
+    /** Stacking layer: `drawer` (50), a modal (70), or `top` (75) for a dialog opened over
+     *  another dialog. The nav is 40, popovers 60, toasts 80. */
+    layer?: 'drawer' | 'base' | 'top';
     /** The scrim colour; lightboxes use a darker one. */
     scrim?: string;
     /** The panel's box. Defaults to the standard medium form dialog. */
@@ -37,29 +42,43 @@
     });
   }
 
+  const LAYER = { drawer: 'z-50', base: 'z-70', top: 'z-[75]' } as const;
+  const ALIGN = {
+    center: 'items-center',
+    top: 'items-start pt-4 md:pt-24',
+    start: 'justify-start',
+    end: 'justify-end',
+  } as const;
+  const EDGE = { center: false, top: false, start: true, end: true } as const;
+
   let {
     label,
     onclose,
     align = 'center',
     layer = 'base',
     scrim = 'bg-black/60',
-    panelClass = 'w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-950 p-5 shadow-2xl',
+    panelClass = 'w-full max-w-md rounded-modal border border-line bg-surface-3 p-5 shadow-e3',
     children,
     ...rest
   }: Props = $props();
+
+  // Read while the component is created, before its content mounts: a field inside that takes
+  // focus on mount would otherwise be taken for the opener, and focus would be lost on close.
+  const opener =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
 </script>
 
 <div
   {...rest}
-  class="fixed inset-0 flex justify-center p-4 {layer === 'top'
-    ? 'z-50'
-    : 'z-40'} {align === 'top' ? 'items-start pt-24' : 'items-center'}"
+  class="fixed inset-0 flex {EDGE[align] ? '' : 'justify-center p-4'} {LAYER[
+    layer
+  ]} {ALIGN[align]}"
   role="dialog"
   aria-modal="true"
   aria-label={label}
   tabindex="-1"
   use:enter
-  use:trapFocus={{ onEscape: onclose }}
+  use:trapFocus={{ onEscape: onclose, returnTo: opener }}
 >
   <!-- The scrim is a separate, screen-reader-hidden layer rather than a click
        handler on the dialog itself: the keyboard route to dismiss is Escape,
@@ -70,7 +89,7 @@
     data-modal-backdrop
     onclick={onclose}
   ></div>
-  <div class="relative {panelClass}">
+  <div class="modal-panel relative {panelClass}">
     {@render children()}
   </div>
 </div>

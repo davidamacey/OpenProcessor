@@ -5,7 +5,7 @@
  * a text attribute, a triage state, or any combination (e.g. a text
  * region on an item). The shape below is a *decomposition* into
  * independent capabilities, not one domain's struct. See
- * docs/genericization-plan-2026-09-13.md §2.5.
+ * genericization plan §2.5.
  *
  * Design constraint that drives almost every decision in this file:
  * **the frontend reads whatever field names the backend already emits.**
@@ -89,7 +89,7 @@ export interface SubBoxRing {
  * existing scalar `SubBoxCapability` fields below — a slot that declares
  * `listField` gets `SlotData.subBoxes` populated by `readSlot`; slots that
  * don't (every non-region slot today) are unaffected. See
- * docs/design/w8-multibox-frontend-plan-2026-09-26.md.
+ * w8 multibox frontend plan.
  */
 export interface SlotBox {
   /** Stable id within the item, e.g. `"b1"`. Null only for a not-yet-saved local box. */
@@ -116,7 +116,9 @@ export interface SlotBox {
   textRaw: string | null;
   textSource: string | null;
   textConfidence: number | null;
-  textEngineVersion: string | null;
+  /** The model that read the text (a Triton model name, or `vlm`) and its version. */
+  textReader: string | null;
+  textReaderVersion: string | null;
   /** The VLM's / OCR engine's own candidate readings. */
   textVlm: string | null;
   textOcr: string | null;
@@ -126,9 +128,17 @@ export interface SlotBox {
   textChoice: string | null;
   /** Why the VLM's own reading was rejected as not text, when it was. */
   textVlmInvalid: string | null;
-  clusterId: number | null;
-  clusterSubid: string | null;
-  clusterDistance: number | null;
+  /** What a vote over the frames of one object decided: its confidence tier (a served id), the
+   *  frames that voted, the frames that agree, and the vote's id. Null on a box nobody voted over. */
+  textTier: string | null;
+  textFrames: number | null;
+  textFramesAgree: number | null;
+  textVoteId: string | null;
+  /** The served name: the read text, else the region name and the box's place in the list. */
+  displayName: string | null;
+  /** The box's cluster in the serving region partition, and its score. */
+  clusterUid: string | null;
+  clusterScore: number | null;
   detectedAt: string | null;
   /** Served per-box thumbnail path (already carries `box_id`). */
   thumbnailUrl: string | null;
@@ -168,10 +178,8 @@ export interface SubBoxCapability {
   maxScoreField?: WireField;
   setCompleteField?: WireField;
   revisionField?: WireField;
-  /** Server-side crop of one box, used as the gallery card image. The
-   *  box id is required: the backend 422s a region thumbnail without one. */
+  /** The gallery card image's shape; the picture is the box's served `thumbnailUrl`. */
   thumbnail?: {
-    path: (cropId: string, boxId: string, size: number) => string;
     aspect: string;
     defaultSize: number;
   };
@@ -244,7 +252,7 @@ export interface SlotState {
    *  what the UI *writes*; `aliases` is what it *accepts* on read, so a
    *  backend enum rename (or old OpenSearch documents that still carry
    *  the pre-rename value) never resolves to a null state. See
-   *  docs/design/slot-generic-crop-mapping-plan-2026-09-21.md §8.4(ii). */
+   *  slot-generic crop mapping plan §8.4(ii). */
   aliases?: string[];
 }
 

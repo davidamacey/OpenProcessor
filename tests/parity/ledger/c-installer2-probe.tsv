@@ -1,0 +1,5 @@
+# Lane c-installer2: the installer's API probe changed; the replaced tests are listed here.
+tests/installer/test_api_probe.py::test_probe_calls_the_face_route_only_when_faces_are_on	gone: the installer probe asks only GET /ready (the inference routes need an API key the installer does not hold); held by tests/installer/test_api_probe.py::test_probe_asks_only_the_public_ready_route
+tests/installer/test_api_probe.py::test_probe_degraded_without_vlm_fails_cleanly_not_keyerror	gone: the probe no longer reads /curation/health (401 until someone signs in); a 503 of /ready is held by tests/installer/test_api_probe.py::test_probe_fails_on_a_503_and_names_the_services_that_are_down
+tests/installer/test_api_probe.py::test_probe_accepts_the_served_width_not_a_fixed_512	gone: the probe no longer embeds an image (needs an API key and OpenCV, which the api-py image lacks); /ready covers the models
+tests/installer/test_api_probe.py::test_probe_fails_when_text_and_image_widths_differ	gone: the probe no longer embeds an image (needs an API key and OpenCV, which the api-py image lacks); /ready covers the models

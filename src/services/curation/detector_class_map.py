@@ -11,10 +11,16 @@ from typing import TYPE_CHECKING
 
 from src.config.ingest_profiles import model_class_name
 from src.core.logging import get_logger
+from src.services.classes.registry import get_class_registry
+from src.services.classes.resolve import ensure_classes_by_name
+from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP, detector_class_notes
+from src.services.curation.ingest_detector_items import detector_identity
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.config import DetectionProfile
 
 
@@ -33,8 +39,27 @@ def registry_class_for(
         # The index is context for the operator, never an identity.
         logger.info(
             'detector_class_unmapped',
-            detector=profile.detector_model or profile.name,
+            detector=detector_identity(profile)[0],
             model_name=name,
             model_index=model_index,
         )
     return found
+
+
+async def ensure_detector_classes(
+    wanted: Sequence[tuple[str, str]],
+) -> dict[str, tuple[int, str]]:
+    """``{name: (class_id, class_name)}`` of the bound project's active class for each ``(name,
+    label)`` of ``wanted`` (``name`` the detector label in registry-name form, ``label`` as the
+    detector spells it), created under the ``detector`` group where the registry lacks it, all in
+    one transaction. The same create ``POST /classes/seed_from_detector`` makes: append-only,
+    idempotent, a concurrent writer of the same name yields the same id."""
+    ordered = sorted(dict(wanted).items())
+    resolved = await ensure_classes_by_name(
+        get_class_registry(),
+        [(name, DETECTOR_CLASS_GROUP, detector_class_notes(label)) for name, label in ordered],
+    )
+    return {
+        name: (r.class_id, r.class_name)
+        for (name, _label), r in zip(ordered, resolved, strict=True)
+    }

@@ -2,8 +2,8 @@
 
 Two spaces, both through the product's own preprocessing so the research vectors are the product's space:
 
-* ``pe_frame``: PE-Core-L14-336, ``src.utils.pe_preprocess.whole_frame_rgb`` (shorter edge to 336, centre square);
-* ``mobileclip_frame``: MobileCLIP2-S2, ``src.utils.cpu_preprocess.center_crop_cpu`` (256 px).
+* ``pe_frame``: PE-Core-L14-336, ``scripts.bench.pe_preprocess.whole_frame_rgb`` (shorter edge to 336, centre square);
+* ``mobileclip_frame``: MobileCLIP2-S2, ``scripts.research.near_dup.cpu_preprocess.center_crop_cpu`` (256 px).
 
 The encoders are the research loaders of ``scripts/research/fine_grained/models.py`` (set ``FG_MOBILECLIP_CKPT``
 to the MobileCLIP2-S2 checkpoint; the PE weights come from the Hugging Face cache). Output: ``<out>.npy``
@@ -32,7 +32,8 @@ SPACES = {'pe_frame': 's_pe_core', 'mobileclip_frame': 's_mobileclip2'}
 
 
 def _pe_input(path: str) -> np.ndarray:
-    from src.utils.pe_preprocess import PE_SIZE, whole_frame_rgb
+    from scripts.bench.pe_preprocess import whole_frame_rgb
+    from src.clients.pe_encoder import PE_SIZE
 
     rgb = whole_frame_rgb(path, PE_SIZE)
     if rgb is None:
@@ -41,7 +42,7 @@ def _pe_input(path: str) -> np.ndarray:
 
 
 def _mobileclip_input(path: str) -> np.ndarray:
-    from src.utils.cpu_preprocess import center_crop_cpu
+    from scripts.research.near_dup.cpu_preprocess import center_crop_cpu
 
     with Image.open(path) as img:
         rgb = np.asarray(ImageOps.exif_transpose(img).convert('RGB'))

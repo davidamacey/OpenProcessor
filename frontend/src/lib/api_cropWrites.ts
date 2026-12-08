@@ -4,22 +4,20 @@
  */
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
-import type {
-  BulkLabelConflict,
-  BulkLabelResult,
-  Crop,
-  CropRegionUndoBatchResult,
-  CropUndoBatchResult,
-} from '$lib/types';
+import type { Crop, CropRegionUndoBatchResult, CropUndoBatchResult } from '$lib/types';
 import type { SlotSpec } from '$lib/annotations/types';
-import type { SelectionExcludeResult } from '$lib/types_itemFilter';
+import type { GeometryPatchBody, GeometryWrittenWire } from '$lib/types_editor';
+import type { ExcludeReasonEntry, SelectionExcludeResult } from '$lib/types_itemFilter';
+import type { CropLabelWritten, LabelOpAccepted } from '$lib/types_labelOps';
 
+/** Label one item. The write is synchronous and recorded as a label operation; undo it by
+ *  the returned `op_id` (`undoStore.recordLabelOp`). */
 export function putCropLabel(
   cropId: string,
   classId: number,
   signal?: AbortSignal,
-): Promise<Crop> {
-  return apiFetch<Crop>(
+): Promise<CropLabelWritten> {
+  return apiFetch<CropLabelWritten>(
     `${scoped()}/crops/${encodeURIComponent(cropId)}/label`,
     {
       method: 'PUT',
@@ -29,13 +27,14 @@ export function putCropLabel(
   );
 }
 
+/** Queue a recorded relabel (202 + job id); follow it with `runLabelOp`. */
 export function bulkLabel(
   cropIds: string[],
   classId: number,
   signal?: AbortSignal,
-): Promise<BulkLabelResult> {
+): Promise<LabelOpAccepted> {
   // Backend route is PUT (matches the single-crop /label PUT shape).
-  return apiFetch<BulkLabelResult>(
+  return apiFetch<LabelOpAccepted>(
     `${scoped()}/crops/batch_label`,
     {
       method: 'PUT',
@@ -77,7 +76,6 @@ export async function undoLabelBatch(
     items?: RawCrop[];
     undone?: number;
     nothing_to_undo?: string[];
-    conflicts?: string[];
     not_found?: string[];
   };
   const raw = await apiFetch<Raw>(
@@ -89,7 +87,6 @@ export async function undoLabelBatch(
     items: (raw.items ?? []).map(mapRawCrop),
     undone: raw.undone ?? 0,
     nothing_to_undo: raw.nothing_to_undo ?? [],
-    conflicts: raw.conflicts ?? [],
     not_found: raw.not_found ?? [],
   };
 }
@@ -123,12 +120,11 @@ export async function discardCrop(
 export interface DiscardBatchResult {
   items: Crop[];
   discarded: number;
-  conflicts: BulkLabelConflict[];
   not_found: string[];
 }
 
 /** Bulk variant of `discardCrop`. `items` carries only the crops actually
- *  discarded — conflicted/not-found ids are reported separately. */
+ *  discarded — not-found ids are reported separately. */
 export async function discardCropsBatch(
   cropIds: string[],
   opts: DiscardOptions = {},
@@ -138,7 +134,6 @@ export async function discardCropsBatch(
   const raw = await apiFetch<{
     items: RawCrop[];
     discarded: number;
-    conflicts: BulkLabelConflict[];
     not_found: string[];
   }>(
     `${scoped()}/crops/discard_batch`,
@@ -214,6 +209,36 @@ export async function undoVlmDismiss(
 }
 
 /**
+ * `POST {API_PREFIX}/crops/{id}/probe_dismiss`: keep the person's label
+ * against the model's disagreement; the item leaves the Disagreements queue
+ * until a new probe run scores it. `409` when the model does not disagree.
+ */
+export async function dismissProbeDisagreement(
+  cropId: string,
+  signal?: AbortSignal,
+): Promise<Crop> {
+  const raw = await apiFetch<RawCrop>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/probe_dismiss`,
+    { method: 'POST' },
+    signal,
+  );
+  return mapRawCrop(raw);
+}
+
+/** `POST {API_PREFIX}/crops/{id}/probe_dismiss/undo`: bring the disagreement back. */
+export async function undoProbeDismiss(
+  cropId: string,
+  signal?: AbortSignal,
+): Promise<Crop> {
+  const raw = await apiFetch<RawCrop>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/probe_dismiss/undo`,
+    { method: 'POST' },
+    signal,
+  );
+  return mapRawCrop(raw);
+}
+
+/**
  * `POST {API_PREFIX}/crops/{id}/region/undo` (M6, backend b654da5):
  * restore the region to its state before the most recent not-yet-undone
  * human region write (confirm, reject, false positive, box edit, status
@@ -248,7 +273,6 @@ export async function undoCropRegionBatch(
     items?: RawCrop[];
     undone?: number;
     nothing_to_undo?: string[];
-    conflicts?: string[];
     not_found?: string[];
   };
   const raw = await apiFetch<Raw>(
@@ -260,7 +284,6 @@ export async function undoCropRegionBatch(
     items: (raw.items ?? []).map(mapRawCrop),
     undone: raw.undone ?? 0,
     nothing_to_undo: raw.nothing_to_undo ?? [],
-    conflicts: raw.conflicts ?? [],
     not_found: raw.not_found ?? [],
   };
 }
@@ -309,14 +332,21 @@ export async function patchSlotMeta(
 
 // -- exclude / ignore crops ----------------------------------------------
 
-/** Reasons the operator can attach when ignoring crops. 'ignore' is the
- *  default one-click value; the others record *why* for later analysis. */
-export type ExcludeReason =
-  'ignore' | 'blurry' | 'unidentifiable' | 'not_the_subject' | 'partial_crop';
+/** The reasons an item can be ignored for, in display order, with their labels. */
+export async function getExcludeReasons(
+  signal?: AbortSignal,
+): Promise<ExcludeReasonEntry[]> {
+  const res = await apiFetch<{ reasons: ExcludeReasonEntry[] }>(
+    `${scoped()}/exclude_reasons`,
+    {},
+    signal,
+  );
+  return res.reasons;
+}
 
 export function excludeCrops(
   cropIds: string[],
-  reason: ExcludeReason = 'ignore',
+  reason = 'ignore',
   signal?: AbortSignal,
 ): Promise<SelectionExcludeResult & { excluded: number }> {
   return apiFetch<SelectionExcludeResult & { excluded: number }>(
@@ -358,4 +388,41 @@ export function flagNeedsNewClass(
     },
     signal,
   );
+}
+
+// -- box geometry ----------------------------------------------------------
+
+/**
+ * `PATCH {API_PREFIX}/crops/{id}/geometry` — move or resize an item's box. A `409` means the
+ * box changed since `expected_geometry_revision`; a `422 regions_outside_item` names the region
+ * boxes the new box would leave outside (send them back as `drop_region_box_ids` to delete them).
+ */
+export async function patchItemGeometry(
+  cropId: string,
+  body: GeometryPatchBody,
+  signal?: AbortSignal,
+): Promise<GeometryWrittenWire<Crop>> {
+  const raw = await apiFetch<GeometryWrittenWire<RawCrop>>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/geometry`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+    signal,
+  );
+  return { ...raw, item: mapRawCrop(raw.item) };
+}
+
+/** `POST {API_PREFIX}/crops/{id}/geometry/undo` — restore the box before the newest edit. */
+export async function undoItemGeometry(
+  cropId: string,
+  expectedGeometryRevision: number,
+  signal?: AbortSignal,
+): Promise<GeometryWrittenWire<Crop>> {
+  const raw = await apiFetch<GeometryWrittenWire<RawCrop>>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/geometry/undo`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ expected_geometry_revision: expectedGeometryRevision }),
+    },
+    signal,
+  );
+  return { ...raw, item: mapRawCrop(raw.item) };
 }

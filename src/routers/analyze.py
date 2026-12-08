@@ -15,16 +15,11 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
 from src.config.faces import faces_enabled
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
 from src.schemas.analyze import AnalyzeResponse, BatchAnalyzeResponse
-from src.services.analyze_pipeline import (
-    BatchTotals,
-    analyze_batch_item,
-    analyze_single_image,
-    get_inference_service,
-)
-from src.services.ocr_service import get_ocr_service
-from src.utils.retry import RetryExhaustedError
+from src.services.analyze_pipeline import BatchTotals, analyze_batch_item, analyze_single_image
+from src.utils.upstream_errors import UpstreamError
 
 
 logger = logging.getLogger(__name__)
@@ -41,10 +36,10 @@ router = APIRouter(
 
 
 @router.post('', response_model=AnalyzeResponse)
-def analyze_image(
+async def analyze_image(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
     include_embedding: Annotated[
-        bool, Query(description='Include 512-dim CLIP embedding in response')
+        bool, Query(description='Include the core-encoder embeddings in response')
     ] = False,
     include_face_embeddings: Annotated[
         bool, Query(description='Include face embeddings in response')
@@ -61,16 +56,16 @@ def analyze_image(
     Run all models on a single image: YOLO + faces + CLIP + OCR.
 
     Unified pipeline for comprehensive image analysis:
-    1. YOLO object detection (TensorRT End2End)
+    1. YOLO object detection (fused TensorRT detector)
     2. SCRFD face detection + ArcFace embedding extraction
-    3. MobileCLIP global image embedding
-    4. PP-OCRv5 text detection and recognition
+    3. Global and per-crop embeddings of the core encoder
+    4. PP-OCRv6 text detection and recognition
 
-    All models run in parallel where possible for optimal performance.
+    The frame engine decodes the picture once and runs every stage on it.
 
     Args:
         image: Image file (JPEG/PNG)
-        include_embedding: Include 512-dim CLIP embedding in response
+        include_embedding: Include the core-encoder embeddings in response
         include_face_embeddings: Include ArcFace embeddings per face
         enable_ocr: Run OCR text extraction
         confidence: Minimum YOLO detection confidence (default: 0.25)
@@ -82,12 +77,12 @@ def analyze_image(
     filename = image.filename or 'uploaded_image'
 
     try:
-        image_bytes = image.file.read()
+        image_bytes = await image.read()
 
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        return analyze_single_image(
+        return await analyze_single_image(
             image_bytes,
             include_embedding=include_embedding,
             include_face_embeddings=include_face_embeddings,
@@ -98,7 +93,7 @@ def analyze_image(
 
     except HTTPException:
         raise
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Analysis failed for {filename}: {e}')
@@ -106,10 +101,10 @@ def analyze_image(
 
 
 @router.post('/batch', response_model=BatchAnalyzeResponse)
-def analyze_batch(
+async def analyze_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 32')],
     include_embedding: Annotated[
-        bool, Query(description='Include CLIP embeddings in response')
+        bool, Query(description='Include the core-encoder embeddings in response')
     ] = False,
     include_face_embeddings: Annotated[
         bool, Query(description='Include face embeddings in response')
@@ -132,7 +127,7 @@ def analyze_batch(
 
     Args:
         images: List of image files (max 32)
-        include_embedding: Include CLIP embeddings
+        include_embedding: Include the core-encoder embeddings
         include_face_embeddings: Include face embeddings
         enable_ocr: Run OCR (disabled by default for performance)
         include_full_results: Include full detection/face lists
@@ -163,14 +158,11 @@ def analyze_batch(
     failures = []
     totals = BatchTotals()
 
-    service = get_inference_service()
-    ocr_service = get_ocr_service()
-
     for idx, img in enumerate(images):
         filename = img.filename or f'image_{idx}'
 
         try:
-            image_bytes = img.file.read()
+            image_bytes = await img.read()
 
             if not image_bytes:
                 failures.append(
@@ -183,12 +175,10 @@ def analyze_batch(
                 continue
 
             results.append(
-                analyze_batch_item(
+                await analyze_batch_item(
                     image_bytes,
                     filename=filename,
                     idx=idx,
-                    service=service,
-                    ocr_service=ocr_service,
                     totals=totals,
                     include_embedding=include_embedding,
                     include_face_embeddings=include_face_embeddings,

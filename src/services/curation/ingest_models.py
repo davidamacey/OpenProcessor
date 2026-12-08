@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain.photo_refresh import PATH_HELD_TWICE, TOUCHED_REFUSAL
+
 
 # Stable machine error codes, served alongside the free-text
 # ``error`` message on a failed ingest item. Not an exhaustive enum on
@@ -23,7 +25,47 @@ ERROR_KIND_UNSUPPORTED_TYPE = 'unsupported_type'
 ERROR_KIND_TOO_LARGE = 'too_large'
 ERROR_KIND_DECODE_FAILED = 'decode_failed'
 ERROR_KIND_DETECTOR_INFER = 'detector_infer'
+# A camera RAW that gave no picture: ExifTool reads the file as no RAW, or the RAW carries no JPEG.
+ERROR_KIND_NOT_A_RAW = 'not_a_raw'
+ERROR_KIND_NO_EMBEDDED_JPEG = 'no_embedded_jpeg'
+# A camera RAW (or a TIFF with a RAW's name) whose picture the engine read as damaged: the JPEG inside
+# the RAW, or the TIFF, is no picture any decoder opens. The file stays as it is; nothing is guessed.
+ERROR_KIND_UNDECODABLE_PICTURE = 'undecodable_picture'
 ERROR_KIND_BULK_INDEX = 'bulk_index'
+# The owner's quota has no room for the stored original; the batch before it was within the quota.
+ERROR_KIND_QUOTA_EXCEEDED = 'quota_exceeded'
+ERROR_KIND_BLUR = 'blur_failed'
+# The engine or the database could not take the photo now; nothing is wrong with the file.
+ERROR_KIND_ENGINE_UNAVAILABLE = 'engine_unavailable'
+ERROR_KIND_DATABASE_BUSY = 'database_busy'
+# A folder file's bytes changed with no sign of an edit (same version, or an older mtime than the photo's
+# first ingest: bit rot), or the file is a video: the photo is kept as it is and the health job keeps the finding.
+ERROR_KIND_CONTENT_CHANGED_IN_PLACE = TOUCHED_REFUSAL
+# Two present photos hold the file's key and neither holds its bytes: a repair decides, a retry cannot.
+ERROR_KIND_PATH_HELD_TWICE = PATH_HELD_TWICE
+# Another run stored or refreshed the same file between this run's read and its write; the retry reads it again.
+ERROR_KIND_CHANGED_MEANWHILE = 'changed_meanwhile'
+# A bulk run's batch whose 503 or connection retries ran out (set by the run, not by the route).
+ERROR_KIND_BUSY = 'busy'
+# Failures that say nothing about the file: a retry later can succeed, so a bulk run never counts
+# one as an attempt (``bulk_ingest/source_queue.py`` turns each into a ``retry_at`` pause).
+TRANSIENT_ERROR_KINDS = frozenset(
+    {
+        ERROR_KIND_ENGINE_UNAVAILABLE,
+        ERROR_KIND_DATABASE_BUSY,
+        ERROR_KIND_BUSY,
+        ERROR_KIND_CHANGED_MEANWHILE,
+    }
+)
+
+
+class DetectorError(BaseModel):
+    """A later detector the engine reported as failed for one photo; the other detectors' boxes
+    stand. ``detector`` is the detector's index in the plan (0 is the main one)."""
+
+    detector: int
+    model: str
+    error: str
 
 
 class IngestSummary(BaseModel):
@@ -31,14 +73,9 @@ class IngestSummary(BaseModel):
     duplicates: int = 0
     failed: int = 0
     crops_indexed: int = 0
-    # a configured secondary detector (OP_INGEST_SECONDARY_DETECTOR_MODEL)
-    # that errors (e.g. DEADLINE_EXCEEDED) per-item used to be swallowed --
-    # logged at 'warning' only, with the image otherwise ingesting
-    # 'successful' via the primary detector alone. A misconfigured or
-    # unreachable secondary model was therefore invisible in the response.
-    # Count of images where the secondary call failed (ingest still
-    # succeeds on the primary detector's output alone).
-    secondary_detector_failures: int = 0
+    # Count of images where a later detector failed (the image still ingests with the boxes of
+    # the other detectors).
+    detector_failures: int = 0
     # Stored items with / without a vector; of the latter, n_embed_failed are the
     # encoder failures (the rest were not embedded by policy: see embedding_state).
     n_embedded: int = 0
@@ -46,6 +83,17 @@ class IngestSummary(BaseModel):
     n_embed_failed: int = 0
     # Detections the project's detect filter dropped (never stored).
     n_filtered: int = 0
+    # Images per decode route (src/domain/decode_route.py); a duplicate or an image that failed
+    # before decode has none, so the counts add up to the images this call decoded.
+    decode_routes: dict[str, int] = Field(default_factory=dict)
+    # What a core-library batch left indexed (zero for every other project): photos with a frame
+    # vector, vehicles, people, faces, photos with text, and photos with near-duplicate candidates.
+    indexed_global: int = 0
+    indexed_vehicles: int = 0
+    indexed_people: int = 0
+    indexed_faces: int = 0
+    indexed_ocr: int = 0
+    near_duplicates: int = 0
 
 
 class IngestResult(BaseModel):
@@ -74,15 +122,21 @@ class IngestResult(BaseModel):
     n_region_queued: int = 0
     error: str | None = None
     error_kind: str | None = None
+    # ``stage=... cause=... attempts=N waited_s=...`` when the request's budget for a stage ended
+    # the photo (not a wire field: the route answers 503 and names it in the detail).
+    stage_timeout: str | None = None
     # The client-supplied identifier, for a byte-upload ingest
     # where image_path is now the server-persisted path.
     source_identifier: str | None = None
-    # set when a configured secondary detector call failed for this
-    # image (ingest still succeeds using the primary detector alone). Was
-    # previously logged at 'warning' only and dropped -- invisible on the
-    # wire even though the operator asked for a secondary classifier and
-    # it never ran.
-    secondary_detector_error: str | None = None
+    # The later detectors that failed for this image (ingest still succeeds with the others' boxes).
+    detector_errors: list[DetectorError] = Field(default_factory=list)
+    # How this image's pixels were decoded (src/domain/decode_route.py); null for a duplicate or
+    # an image that failed before decode.
+    decode_route: str | None = None
+    # An in-place edit of a folder file: the photo kept its id and user state and was read again.
+    refreshed: bool = False
+    # With a refresh whose geometry changed: the human boxes and faces kept where they were.
+    human_geometry_kept: int = 0
 
 
 class BatchIngestResult(BaseModel):
@@ -91,4 +145,16 @@ class BatchIngestResult(BaseModel):
     results: list[IngestResult] = Field(default_factory=list)
 
 
-__all__ = ['BatchIngestResult', 'IngestResult', 'IngestSummary']
+__all__ = [
+    'ERROR_KIND_BUSY',
+    'ERROR_KIND_CHANGED_MEANWHILE',
+    'ERROR_KIND_CONTENT_CHANGED_IN_PLACE',
+    'ERROR_KIND_DATABASE_BUSY',
+    'ERROR_KIND_ENGINE_UNAVAILABLE',
+    'ERROR_KIND_PATH_HELD_TWICE',
+    'TRANSIENT_ERROR_KINDS',
+    'BatchIngestResult',
+    'DetectorError',
+    'IngestResult',
+    'IngestSummary',
+]

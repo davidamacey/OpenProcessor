@@ -9,8 +9,8 @@ from src.routers.curation._vlm_endpoint_models import (
     LOCALITY_LABELS,
     SOURCE_LABELS,
     STATUS_LABELS,
-    Choice,
     SecretRef,
+    VlmChoice,
     VlmEndpointDoc,
     VlmEndpointFieldSchema,
     VlmEndpointGroup,
@@ -18,8 +18,9 @@ from src.routers.curation._vlm_endpoint_models import (
     VlmEndpointSchema,
     VlmEndpointSummary,
     VlmProbeResult,
+    VlmProviderDefaults,
 )
-from src.services.labeling.vlm_endpoint_body import FIELD_RANGES
+from src.services.labeling.vlm_endpoint_body import FIELD_RANGES, PROVIDER_DEFAULTS
 from src.services.labeling.vlm_endpoints import api_key_present, list_secret_refs
 from src.services.labeling.vlm_url_policy import (
     Locality,
@@ -35,8 +36,8 @@ if TYPE_CHECKING:
     from src.services.labeling.vlm_endpoints import VlmEndpoint
 
 NO_KEY_HELP = (
-    'A reference to a key file, never the key itself. Write the file on the host with '
-    '`openprocessor vlm key set <slug>`, then pick it here.'
+    'Keys are kept on the server, never in this page. Ask whoever runs this installation to '
+    'add one, then pick it here.'
 )
 
 
@@ -56,11 +57,23 @@ def _key_present(endpoint: VlmEndpoint) -> bool:
     return api_key_present(endpoint.body.api_key_ref, is_env_builtin=endpoint.source == 'env')
 
 
+def _key_label(endpoint: VlmEndpoint) -> str:
+    """The key in words: never the reference the registry stores it by."""
+    ref = endpoint.body.api_key_ref
+    if ref is None:
+        return 'No key'
+    if endpoint.source == 'env':
+        return 'The key this installation was set up with' if _key_present(endpoint) else 'No key'
+    slug = ref.removeprefix('secret:')
+    return slug if _key_present(endpoint) else f'{slug} (not found on the server)'
+
+
 async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpointSummary:
     locality = await locality_of(endpoint)
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointSummary(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,
@@ -68,11 +81,13 @@ async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpo
         description=endpoint.description,
         base_url=endpoint.body.base_url,
         model=endpoint.model_id,
+        model_label=endpoint.model_label,
         catalog_id=endpoint.body.catalog_id,
         locality=locality,
         sends_images_externally=sends,
         warning=external_warning(endpoint.body.base_url, locality) if locality else None,
         api_key_ref=endpoint.body.api_key_ref,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         status=endpoint.status,
         last_probe_at=endpoint.last_probe.probed_at if endpoint.last_probe else None,
@@ -88,12 +103,14 @@ async def doc_of(
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointDoc(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,
         etag=endpoint.etag,
         description=endpoint.description,
         body=endpoint.body,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         locality=locality,
         sends_images_externally=sends,
@@ -101,6 +118,7 @@ async def doc_of(
         last_probe=probe_wire(endpoint.last_probe),
         created_at=endpoint.created_at,
         updated_at=endpoint.updated_at,
+        updated_by=endpoint.updated_by,
         cloned_from=endpoint.cloned_from,
         active_in=active_in,
         validation=validation,
@@ -112,7 +130,7 @@ def secret_refs_wire() -> list[SecretRef]:
         SecretRef(
             ref=ref,
             present=True,
-            choice=Choice(id=ref, label=ref.removeprefix('secret:')),
+            choice=VlmChoice(id=ref, label=ref.removeprefix('secret:')),
         )
         for ref in list_secret_refs()
     ]
@@ -148,7 +166,7 @@ def endpoint_schema() -> VlmEndpointSchema:
             type='string',
             default=None,
             choices_from='secret_refs',
-            empty_choice=Choice(id=None, label='No key'),
+            empty_choice=VlmChoice(id=None, label='No key'),
             help=NO_KEY_HELP,
         ),
         VlmEndpointFieldSchema(
@@ -200,12 +218,38 @@ def endpoint_schema() -> VlmEndpointSchema:
             type='enum',
             default='auto',
             enum=[
-                Choice(id='auto', label='Automatic (from the last test)'),
-                Choice(id='on', label='Always on'),
-                Choice(id='off', label='Off'),
+                VlmChoice(id='auto', label='Automatic (from the last test)'),
+                VlmChoice(id='on', label='Always on'),
+                VlmChoice(id='off', label='Off'),
             ],
             advanced=True,
-            help='Ask the server for JSON-only replies. Some servers reject it.',
+            help='Ask the server for JSON-only replies. Some servers reject it (Anthropic: set Off).',
+        ),
+        VlmEndpointFieldSchema(
+            field='temperature',
+            label='Temperature',
+            group='behavior',
+            type='float',
+            default=0.0,
+            min=FIELD_RANGES['temperature'][0],
+            max=FIELD_RANGES['temperature'][1],
+            advanced=True,
+            help='Sent on every call; empty sends none. Default follows the provider (Anthropic: none).',
+        ),
+        VlmEndpointFieldSchema(
+            field='provider',
+            label='Provider',
+            group='behavior',
+            help='Sets the defaults for JSON mode and temperature and the headers sent.',
+            type='enum',
+            default='vllm',
+            enum=[
+                VlmChoice(id='vllm', label='vLLM (local)'),
+                VlmChoice(id='ollama', label='Ollama (local or network)'),
+                VlmChoice(id='anthropic', label='Anthropic (cloud, OpenAI-compatible endpoint)'),
+                VlmChoice(id='openai_compatible', label='Any other OpenAI-compatible server'),
+            ],
+            advanced=True,
         ),
         VlmEndpointFieldSchema(
             field='allow_external',
@@ -225,7 +269,7 @@ def endpoint_schema() -> VlmEndpointSchema:
             type='string',
             default=None,
             choices_from='vlm_catalog',
-            empty_choice=Choice(id=None, label='Not from the catalog'),
+            empty_choice=VlmChoice(id=None, label='Not from the catalog'),
             advanced=True,
             help='Only used to show what is known about the model and to pair it with profiles.',
         ),
@@ -237,6 +281,7 @@ def endpoint_schema() -> VlmEndpointSchema:
             VlmEndpointGroup(id='limits', label='Limits'),
             VlmEndpointGroup(id='behavior', label='Behavior'),
         ],
+        provider_defaults={k: VlmProviderDefaults(**v) for k, v in PROVIDER_DEFAULTS.items()},
     )
 
 

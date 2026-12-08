@@ -1,8 +1,7 @@
 """Per-axis strategy entry builders for ``GET /curation/methods``.
 
-Each builder returns the list of entries for one axis (cluster, sort,
-score, overlay, export, prompt_pack). Heavy dependencies (cluster
-methods, scorers, review sorts) are imported lazily so the registry stays
+Each builder returns the list of entries for one axis (sort,
+score, overlay, export, prompt_pack). Heavy dependencies (scorers, review sorts) are imported lazily so the registry stays
 import-safe in a minimal environment.
 """
 
@@ -10,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.domain.display_names import pack_display_name
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K, DIVERSE_SELECT_MAX_K
 from src.services.curation.strategy_flags import (
     VIZ_PROJECTION_PURITY,
@@ -21,32 +21,6 @@ from src.services.curation.strategy_flags import (
     _viz_projection_enabled,
     effective_scorer_status,
 )
-from src.services.detection.frame_dedup import (
-    DEFAULT_FRAME_DEDUP_THRESHOLD,
-    FRAME_DEDUP_THRESHOLD_MAX,
-    FRAME_DEDUP_THRESHOLD_MIN,
-)
-
-
-def _cluster_strategies(default_id: str | None) -> list[dict[str, Any]]:
-    """Reflect the real ``cluster_methods`` registry — never hand-duplicated
-    names, so this can't drift from ``get_method``/``available_methods``.
-    ``default_id`` is :func:`resolve_effective_default`'s answer for the
-    ``'cluster'`` axis, resolved once by the caller (``get_registry``) so
-    every axis's default resolution happens against the same settings-doc
-    snapshot within one request."""
-    from src.services.curation.clustering.methods import available_methods
-
-    return [
-        {
-            'id': name,
-            'axis': 'cluster',
-            'label': name.upper() if name in {'ivf', 'ahc'} else name.replace('_', ' ').title(),
-            'status': 'stable',
-            'default': name == default_id,
-        }
-        for name in available_methods()
-    ]
 
 
 def _score_strategies() -> list[dict[str, Any]]:
@@ -123,7 +97,7 @@ def _sort_strategies(default_id: str | None) -> list[dict[str, Any]]:
     return entries
 
 
-def _overlay_strategies() -> list[dict[str, Any]]:
+def _overlay_strategies(vector_field: str) -> list[dict[str, Any]]:
     """Phase 4 ``selection/`` overlays.
     One entry today: ``diverse`` (k-center-greedy). Status tracks
     ``OP_SELECT_DIVERSE_ENABLED`` the same live-read pattern
@@ -147,11 +121,11 @@ def _overlay_strategies() -> list[dict[str, Any]]:
             'select_max_k': DIVERSE_SELECT_MAX_K,
         },
         *_viz_projection_strategy(),
-        *_semantic_search_strategy(),
+        *_semantic_search_strategy(vector_field),
     ]
 
 
-def _semantic_search_strategy() -> list[dict[str, Any]]:
+def _semantic_search_strategy(vector_field: str) -> list[dict[str, Any]]:
     """Semantic-search overlay — PE-Core text-to-image kNN search.
     Same "flag on -> experimental, flag off -> disabled, never stable
     without a full validation gate" shape ``diverse`` uses above: no
@@ -167,7 +141,7 @@ def _semantic_search_strategy() -> list[dict[str, Any]]:
             'label': 'Semantic Text Search (PE-Core)',
             'status': 'experimental' if _semantic_search_enabled() else 'disabled',
             'default': False,
-            'requires_field': 'pe_embedding',
+            'requires_field': vector_field,
             'writes': [],
         }
     ]
@@ -217,16 +191,6 @@ def _viz_projection_strategy() -> list[dict[str, Any]]:
     ]
 
 
-# What the export request's ``dedup_threshold`` accepts, and the value a UI
-# should pre-fill when the operator turns near-duplicate collapsing on (the
-# request itself defaults to ``None`` = off).
-_DEDUP_FIELDS: dict[str, float] = {
-    'dedup_threshold_default': DEFAULT_FRAME_DEDUP_THRESHOLD,
-    'dedup_threshold_min': FRAME_DEDUP_THRESHOLD_MIN,
-    'dedup_threshold_max': FRAME_DEDUP_THRESHOLD_MAX,
-}
-
-
 def _export_strategies() -> list[dict[str, Any]]:
     """Dataset-export capability axis.
 
@@ -249,7 +213,6 @@ def _export_strategies() -> list[dict[str, Any]]:
             'label': 'YOLO detection dataset export',
             'status': 'stable',
             'default': True,
-            **_DEDUP_FIELDS,
         },
         {
             'id': 'single_class',
@@ -257,7 +220,6 @@ def _export_strategies() -> list[dict[str, Any]]:
             'label': 'Single-class / class-subset dataset export',
             'status': 'stable',
             'default': False,
-            **_DEDUP_FIELDS,
         },
     ]
 
@@ -281,7 +243,7 @@ def _prompt_pack_strategies(default_id: str | None) -> list[dict[str, Any]]:
         {
             'id': name,
             'axis': 'prompt_pack',
-            'label': name,
+            'label': pack_display_name(name),
             'status': 'stable',
             'default': name == default_id,
         }

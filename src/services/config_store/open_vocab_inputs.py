@@ -16,7 +16,7 @@ async def validation_inputs() -> dict[str, Any]:
     from src.services.labeling.vlm_endpoints import vlm_configured
     from src.utils.class_names import get_class_names
 
-    detector = project_ingest_profiles().primary.detector_model
+    detector = project_ingest_profiles().detectors[0].detector_model
     return {
         'class_names': await registry_class_names(),
         'detector_class_names': frozenset(get_class_names(detector).values())

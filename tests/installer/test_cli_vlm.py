@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 # the project-safety tests) is reused as is.
 inst = test_cli_project.inst
 
+TEST_API_KEY = 'op_TESTKEY0123456789'  # gitleaks:allow
 QWEN = 'qwen3-vl-4b'
 QWEN_REPO = 'Qwen/Qwen3-VL-4B-Instruct'
 GPU_12 = '0, NVIDIA GeForce RTX 3080 Ti, 12288, 0, 8.6\n'
@@ -92,6 +93,7 @@ def test_use_rewrites_env_recreates_the_vlm_probes_and_unpauses(
 
     assert env_value(stack, 'VLM_CATALOG_ID') == QWEN
     assert env_value(stack, 'VLM_MODEL') == QWEN_REPO
+    assert env_value(stack, 'VLM_REVISION') == 'ebb281ec70b05090aa6165b016eac8ec08e71b17'
     assert (env_value(stack, 'VLM_IMAGE') or '').startswith('vllm/vllm-openai')
     assert '@sha256:' in (env_value(stack, 'VLM_IMAGE') or '')
     assert env_value(stack, 'VLM_REASONING_PARSER') == ''  # set but empty: no parser
@@ -120,21 +122,23 @@ def test_use_rewrites_env_recreates_the_vlm_probes_and_unpauses(
 def test_the_first_use_migrates_to_the_stable_alias_and_recreates_the_running_services(
     shimmed: Shimmed, stack: Path
 ) -> None:
-    (shimmed.state / 'running_services').write_text('api\ncuration-detection-worker\nsegmenter\n')
+    (shimmed.state / 'running_services').write_text(
+        'api-py\ncuration-detection-worker\nsegmenter\n'
+    )
     result = use(shimmed, stack)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'this one time the API and workers are recreated too' in result.stdout + result.stderr
     assert env_value(stack, 'VLM_SERVED_MODEL_NAME') == 'local-vlm'
     assert env_value(stack, 'OP_VLM_MODEL') == 'local-vlm'
     ups = [c for c in compose_calls(shimmed) if 'up -d' in c]
-    assert ups == ['up -d vlm api curation-detection-worker']  # never the segmenter
+    assert ups == ['up -d vlm api-py curation-detection-worker']  # never the segmenter
 
 
 def test_once_on_the_alias_only_the_vlm_container_is_recreated(
     shimmed: Shimmed, stack: Path
 ) -> None:
     set_env(stack, VLM_SERVED_MODEL_NAME='local-vlm', OP_VLM_MODEL='local-vlm')
-    (shimmed.state / 'running_services').write_text('api\ncurie\n')
+    (shimmed.state / 'running_services').write_text('api-py\ncurie\n')
     assert use(shimmed, stack).returncode == 0
     assert [c for c in compose_calls(shimmed) if 'up -d' in c] == ['up -d vlm']
 
@@ -251,7 +255,7 @@ def test_an_unreachable_api_container_aborts_before_touching_env(
     before = (stack / '.env').read_text()
     result = use(shimmed, stack)
     assert result.returncode == 1
-    assert 'cannot reach the api container' in result.stdout + result.stderr
+    assert 'cannot reach the api-py container' in result.stdout + result.stderr
     assert (stack / '.env').read_text() == before
 
 
@@ -354,6 +358,32 @@ def test_apply_with_nothing_requested_changes_nothing(shimmed: Shimmed, stack: P
     _untouched(shimmed, stack, before)
 
 
+def test_probe_sends_the_api_key_from_a_header_file_never_argv(
+    shimmed: Shimmed, stack: Path
+) -> None:
+    """With sign-in on, every /curation route answers 401 without the person's key; the CLI sends
+    OP_API_KEY like the other scripts (INSTALLATION.md, "Scripts and your API key")."""
+    key = TEST_API_KEY
+    (shimmed.state / 'api_key_required').write_text(key)
+
+    denied = cli(shimmed, stack, 'vlm', 'probe')
+    assert denied.returncode != 0
+    assert 'OP_API_KEY' in denied.stdout + denied.stderr
+
+    allowed = cli(shimmed, stack, 'vlm', 'probe', OP_API_KEY=key)
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    assert key not in '\n'.join(shimmed.log_lines('curl'))
+    assert key not in allowed.stdout + allowed.stderr
+
+
+def test_the_key_is_not_sent_in_clear_to_another_machine(shimmed: Shimmed, stack: Path) -> None:
+    set_env(stack, OP_BIND_ADDRESS='192.168.1.20')
+    result = cli(shimmed, stack, 'vlm', 'probe', OP_API_KEY=TEST_API_KEY)
+    assert result.returncode != 0
+    assert 'not sent' in result.stdout + result.stderr
+    assert not http_calls(shimmed)
+
+
 def test_status_reports_what_env_and_the_api_say(shimmed: Shimmed, stack: Path) -> None:
     set_env(stack, VLM_CATALOG_ID='gemma-4-e4b', VLM_MODEL='google/gemma-4-E4B-it')
     (shimmed.state / 'vlm_local.json').write_text(
@@ -414,11 +444,11 @@ def test_a_changed_image_cap_recreates_the_running_clients(shimmed: Shimmed, sta
         OP_VLM_MODEL='local-vlm',
         OP_VLM_MAX_IMAGES_PER_CALL='4',
     )
-    (shimmed.state / 'running_services').write_text('api\ncuration-vlm-worker\nsegmenter\n')
+    (shimmed.state / 'running_services').write_text('api-py\ncuration-vlm-worker\nsegmenter\n')
     assert use(shimmed, stack).returncode == 0
     assert env_value(stack, 'OP_VLM_MAX_IMAGES_PER_CALL') == '8'
     assert [c for c in compose_calls(shimmed) if 'up -d' in c] == [
-        'up -d vlm api curation-vlm-worker'
+        'up -d vlm api-py curation-vlm-worker'
     ]
 
 

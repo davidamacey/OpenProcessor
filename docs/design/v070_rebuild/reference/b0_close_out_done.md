@@ -38,10 +38,10 @@ What moved out of B0 compared with section 5 of the former master plan (rev 4, i
 
 | Item in the old B0 | Where it is now |
 |---|---|
-| OCR before/after comparison on GPU 0 (B0-3) | GPU window 1, the B3 gate ([04_b3_ultralytics_one_version.md](../04_b3_ultralytics_one_version.md)); the B0 merge needs CPU gates only |
-| Release prep (VERSION 0.7.0, CHANGELOG known-issue lines for #447, CC-2, CC-4) | VERSION and CHANGELOG consolidation: release prep in [07_release_acceptance.md](../07_release_acceptance.md). The known-issue lines are dropped (D-6): no release ships before B1-B4 fix them |
-| R3 live acceptance and its extra checks | merged into R-final, [07_release_acceptance.md](../07_release_acceptance.md) |
-| Tag decision point | one tag decision after R-final, which runs after B5 (D-16, D-37), [07_release_acceptance.md](../07_release_acceptance.md) |
+| OCR before/after comparison on GPU 0 (B0-3) | GPU window 1, the B3 gate (`04_b3_ultralytics_one_version.md`); the B0 merge needs CPU gates only |
+| Release prep (VERSION 0.7.0, CHANGELOG known-issue lines for #447, CC-2, CC-4) | VERSION and CHANGELOG consolidation: release prep in `07_release_acceptance.md`. The known-issue lines are dropped (D-6): no release ships before B1-B4 fix them |
+| R3 live acceptance and its extra checks | merged into R-final, `07_release_acceptance.md` |
+| Tag decision point | one tag decision after R-final, which runs after B5 (D-16, D-37), `07_release_acceptance.md` |
 | B0 rows of the issue close table | [github_actions.md](github_actions.md) |
 | Dependabot PRs | not in B0; the separate `b1/deps` lane in B1 (B1 (merged; see [CHANGELOG](../../../../CHANGELOG.md)) "Lane b1/deps"; per-PR data in [github_actions.md](github_actions.md) section 8) |
 
@@ -197,7 +197,7 @@ Done when: every step is green, or each failure is fixed with a red/green test o
 ### B0-3 OCR before/after comparison (moved to GPU window 1, the B3 gate)
 
 This task is not part of the B0 merge. It runs in the B3 GPU window
-([04_b3_ultralytics_one_version.md](../04_b3_ultralytics_one_version.md);
+(`04_b3_ultralytics_one_version.md`;
 [decision_register.md](decision_register.md) section 8.1), against `main` after B0 (the "before" tree stays the
 `5b95591f` worktree). The procedure is kept here so B3's gate agent can run it unchanged.
 
@@ -305,7 +305,7 @@ See [risks_cleanup_host.md](risks_cleanup_host.md) section 5 for the full table.
 - Contracts: no change in B0.
 - CHANGELOG: entries already present (section 3). The OCR geometry and orientation changes are
   behaviour changes; they are written as such under `[Unreleased]` and are gathered into the
-  release's upgrade notes at release prep ([07_release_acceptance.md](../07_release_acceptance.md)).
+  release's upgrade notes at release prep (`07_release_acceptance.md`).
 
 ## 8. Upgrade impact
 

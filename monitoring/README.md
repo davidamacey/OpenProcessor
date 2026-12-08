@@ -35,7 +35,7 @@ The compose profile, every monitoring service and its port override are in [Moni
 | Loki | http://localhost:4606 | - |
 | Triton Metrics | http://localhost:4602/metrics | - |
 
-The API job (`api:8000/metrics`) is scraped once and already aggregates every API worker (multiprocess mode, `PROMETHEUS_MULTIPROC_DIR` on a tmpfs in compose).
+The API job is `api-py:4613/metrics`, scraped once inside the compose network; it already aggregates every API worker (multiprocess mode, `PROMETHEUS_MULTIPROC_DIR` on a tmpfs in compose). The API port refuses `/metrics`, so a person on the network cannot read it. The Rust front's own series (job `api-front`) are on `api:8001/metrics/front`, the internal listener that is never published.
 
 ## Dashboards
 
@@ -48,6 +48,7 @@ Model performance, GPU resources and system metrics in one place.
 **Dashboard Layout:**
 
 **Row 1: Service Overview (5 gauges)**
+
 - Total Throughput (req/s)
 - Average Latency (ms)
 - Queue Time (µs)
@@ -55,33 +56,39 @@ Model performance, GPU resources and system metrics in one place.
 - GPU Usage (%)
 
 **Row 2: System Overview (4 gauges)**
+
 - System CPU Usage (%)
 - System Memory Usage (%)
 - System Load Average (1m)
 - CPU Cores Count
 
 **Row 3-6: Model Performance Analysis**
+
 - Model Throughput Comparison (timeseries)
 - Model Latency Comparison - Avg, P95, P99 (timeseries)
 - Model Performance Leaderboard (bar gauge)
 - Average Batch Size by Model
 
 **Row 7-8: Queue & Errors**
+
 - Queue Time Comparison (timeseries)
 - Pending Requests by Model
 - Failed Requests by Model
 
 **Row 9-12: GPU Resources**
+
 - GPU Utilization % (timeseries)
 - GPU Memory Usage - Used vs Total (timeseries)
 - GPU Power Usage (watts)
 - GPU Temperature (celsius)
 
 **Row 13-14: System Resources**
+
 - CPU Utilization by Mode - Stacked % chart (user, system, iowait, idle)
 - System Memory Breakdown - Used, cached, buffers, available
 
 **Perfect for:**
+
 - Single-pane-of-glass monitoring (like btop + nvidia-smi + inference metrics)
 - Production operations
 - Real-time troubleshooting
@@ -117,10 +124,8 @@ with a logged error. Replace the receivers (below).
 | GPU Resources | High utilization, memory pressure, temperature (DCGM, `DCGM_FI_DEV_GPU_TEMP`) |
 | System Resources | CPU, memory, load average |
 
-There is no rule for per-model readiness or OpenSearch cluster status: Triton does not
-export `nv_model_ready_state` and no OpenSearch exporter ships in this stack, so a rule on
-either could never fire. Use `GET /models/` for readiness and `GET /health` or the
-`op_opensearch_*` gauges for the datastore. A rule or dashboard panel may only read a series
+There is no rule for per-model readiness: Triton does not
+export `nv_model_ready_state`, so a rule on it could never fire. Use `GET /models/` for readiness and `GET /health` for the database. A rule or dashboard panel may only read a series
 listed as exported in `tests/test_monitoring_metrics.py`; that test also covers the Grafana
 rules, so a rule on a series nothing exports fails the offline suite.
 
@@ -206,6 +211,7 @@ away from `unconfigured-`.
 ### Log Correlation
 
 Combine logs with metrics in the same dashboard:
+
 1. Add a Log panel using Loki datasource
 2. Add metric panels using Prometheus
 3. Sync time ranges to correlate events
@@ -375,6 +381,7 @@ docker compose restart grafana
 ### Custom Dashboards
 
 Create custom panels in Grafana:
+
 1. **Time series**: Line/area charts for trends
 2. **Stat**: Single value with thresholds
 3. **Gauge**: Current value with min/max
@@ -417,7 +424,7 @@ For production deployments, consider:
 
 ## File Structure
 
-```
+```text
 monitoring/
 ├── README.md                              # This file
 ├── prometheus.yml                         # Prometheus scrape config

@@ -22,23 +22,17 @@ record; changing them later does not move an existing project. The
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_PROJECTS_INDEX` | `op_projects` | Index holding the project records |
-| `OP_PROJECT_INDEX_PREFIX` | `op_prj_` | Prefix of every project index |
 | `OP_PROJECTS_DATA_ROOT` | `./data/projects` | Parent of each project's exports, bake-off eval sets and (until migrated) legacy `class_registry.json` |
-| `OP_SHARDS_PER_HEAP_GB` | `20` | Shards per GB of OpenSearch heap, for the soft shard budget. Past the budget, creating a project only warns; it is not a cap |
 | `OP_CURATION_PROJECT` | `default` | The project a worker or script binds when it has no `--project`. Not meant to be set for the API server |
 
 What a project owns, resolved from those variables and the roots below:
 
 | Resource | Location |
 |---|---|
-| OpenSearch indexes | `{OP_PROJECT_INDEX_PREFIX}{slug}__{role}` for `images`, `items`, `labels_confirmed`, `classes`, `umap_state` and `configs`. Settings and projection state share the `configs` index |
-| Class registry | the `class_registry` document in the project's settings index (a legacy `{OP_PROJECTS_DATA_ROOT}/{slug}/class_registry.json` is moved there by `curation migrate-registry`) |
+| Class registry, config documents, settings, jobs | PostgreSQL rows carrying the project id (a legacy `{OP_PROJECTS_DATA_ROOT}/{slug}/class_registry.json` is loaded by the 0.7.0 upgrade) |
 | Exports | `{OP_PROJECTS_DATA_ROOT}/{slug}/exports/` |
 | Bake-off eval sets | `{OP_PROJECTS_DATA_ROOT}/{slug}/bakeoff_eval/{curated,public,sample}` |
-| Uploads, state, bake-off job queue | `{OP_STATE_DIR}/projects/{slug}/` (`uploads/`, `bakeoff_jobs/`) |
-| Training job files | `{OP_TRAIN_JOBS_DIR}/projects/{slug}/` |
-| Auto-label job state | `{OP_AUTO_LABEL_STATE_DIR}/projects/{slug}/` |
+| Uploads (dataset-import copies and photos uploaded before the native engine; new uploads are in the store) | `{OP_STATE_DIR}/projects/{slug}/uploads/` |
 | MLflow experiment | `openprocessor-{slug}` |
 | Promoted-model prefix | `{slug}__` (empty for `default`) |
 
@@ -51,7 +45,6 @@ automatically; there is no manual migration step.
 | Variable | Default | Meaning |
 |---|---|---|
 | `OP_CONFIG_POLL_S` | `5` | Seconds between checks each uvicorn worker and the detection worker make for a config activation made by another process |
-| `OP_GLOBAL_CONFIGS_INDEX` | `op_global_configs` | The one config index scoped to no project. Holds the VLM endpoint registry |
 
 Per-project prompt packs, region profiles, activations and the keymap live
 in each project's own `configs` index, not in an environment variable. See
@@ -68,17 +61,27 @@ under a different Triton model name. Leave them unset for the stock names.
 | `FACE_DETECT_MODEL` | `scrfd_10g_bnkps` |
 | `ARCFACE_MODEL` | `arcface_w600k_r50` |
 | `CLIP_IMAGE_MODEL` / `CLIP_TEXT_MODEL` | `mobileclip2_s2_image_encoder` / `mobileclip2_s2_text_encoder` |
-| `OCR_DET_MODEL` / `OCR_REC_MODEL` / `OCR_PIPELINE_MODEL` | `paddleocr_det_trt` / `paddleocr_rec_trt` / `ocr_pipeline` |
+| `OCR_DET_MODEL` / `OCR_REC_MODEL` | `paddleocr_det_trt_uint8` / `paddleocr_rec_trt_uint8` |
 | `PE_IMAGE_MODEL` / `PE_TEXT_MODEL` | `pe_image_encoder` / `pe_text_encoder` |
+| `PE_CROP_MODEL` / `PE_CROP_SIZE` | `pe_crop_encoder` / `224`: the encoder of object crops and the square its engine was built at (each box is letterboxed whole into it). `PE_CROP_SIZE` is exactly `224` or `336`; anything else stops start-up. Each size is its own vector space: a new project takes the space of the size set here, and a project of the other size is refused until its photos are re-ingested into a new project. After changing it, rebuild the engine (`./openprocessor models install --only pe`) |
 
 ## Image names
 
 `OP_IMAGE_REPO` and `OP_IMAGE_TAG` are on the basic page. Each built
-service also has an override that wins over both: `OP_API_IMAGE`,
-`OP_EXPORT_IMAGE` (the model-export image), `OP_TRITON_IMAGE`, `OP_EVALUATOR_IMAGE`,
-`OP_SEGMENTER_IMAGE` and
+service also has an override that wins over both: `OP_API_IMAGE` (the Python API)
+and `OP_SERVER_IMAGE` (the Rust front on the API port),
+`OP_EXPORT_IMAGE` (the model-export image), `OP_TRITON_IMAGE`, `OP_ML_IMAGE`,
+`OP_SEGMENTER_IMAGE`, `OP_FRAME_ENGINE_IMAGE` and
 `OP_TRAINER_IMAGE`. The installer sets them to digest-pinned references; a
 checkout rarely needs them.
+
+The server image (`openprocessor-server`) has no published tag before the first release that
+carries it. Its default tag is the same `OP_IMAGE_TAG` default as every other image (the `VERSION`
+file; `tests/test_version_consistency.py` keeps them equal), so on a checkout the dev overlay
+builds it locally and a deployment that keeps `OP_IMAGE_TAG` at the already released `0.6.0` has
+nothing to pull for it. The release step bumps `VERSION` and every `OP_IMAGE_TAG` default together
+and `scripts/release/build_and_publish.sh` then pushes `openprocessor-server:<VERSION>` with the
+other images.
 
 ## Filesystem roots and caches
 
@@ -86,11 +89,10 @@ checkout rarely needs them.
 |---|---|---|
 | `OP_SOURCE_ROOT` | `/data/source` | Container path item paths resolve against; must match the mount on all four services |
 | `OP_SOURCE_ROOT_HOST` | `./data/source` in a source checkout; `./data` when the installer wrote `.env` | Host side of that mount; see [Basic configuration](basic.mdx) |
-| `OP_SOURCE_PATH_ALIASES` | unset | Extra named roots, JSON object or `alias=path,...`, served at `GET /curation/projects/{project}/images/root/{alias}`. Compose does not mount them: bind-mount each alias path into the same four services with your own compose override file |
+| `OP_SOURCE_EXTRA_ROOTS` | unset | Extra photo folders, `alias=/host/folder,...`. Mounted read-only into every service that reads sources by the generated `docker-compose.source-roots.yml` (the installer and `./openprocessor start` write it), the video engine's media roots included |
+| `OP_SOURCE_PATH_ALIASES` | unset | Extra named roots, JSON object or `alias=path,...`, the leading path segment of a stored relative image path picks the root. Derived (`alias=/data/alias`) from `OP_SOURCE_EXTRA_ROOTS`; do not set both |
 | `OP_EXPORT_KEEP_LAST` | `5` | Keep-last retention for auto-named exports under each project's exports directory; `0` keeps all |
 | `OP_STATE_DIR` | `/var/lib/openprocessor` | Persistent state; projects nest under it |
-| `OP_CROP_CACHE_DIR` | `/dev/shm/openprocessor_crops` | Crop cache (compose points it at a dedicated volume) |
-| `OP_CROP_CACHE_MAX_BYTES` | `3221225472` | Prune back toward 90% of this once exceeded; `0` disables |
 
 ## Ingest limits and region drain
 
@@ -98,20 +100,40 @@ checkout rarely needs them.
 |---|---|
 | `OP_UPLOAD_MAX_IMAGES_PER_REQUEST` | `128` |
 | `OP_UPLOAD_MAX_BYTES_PER_REQUEST` | `536870912` |
-| `OP_UPLOAD_ACCEPTED_EXTENSIONS` | `.jpg,.jpeg,.png` |
+| `OP_UPLOAD_ACCEPTED_EXTENSIONS` | every photo type of `examples/formats/accepted.tsv`; a setting may only narrow it; the engine also refuses the content of a type left out, whatever the file is named |
 | `OP_BATCH_MAX_ITEMS_PER_REQUEST` | `512` |
 | `OP_MAX_INGEST_CONCURRENCY` | `16` |
 | `OP_REGION_DRAIN_POLL_INTERVAL_S` | `10` |
 | `OP_REGION_DRAIN_STABLE_POLLS` | `3` (consecutive zero readings before `drained` is true) |
-| `OP_REGION_DRAIN_STATE_DIR` | `/jobs/region_drain` (shared, so every uvicorn worker sees one streak) |
 
 All of these are served back on `GET /curation/projects/{project}/ingest/config`.
 
-GPU decode for large photos has two settings. `OP_INGEST_GPU_DECODE` has a code
-default of on, and the installer writes `1` for the `full` profile and `0` for
-`minimal` and `standard`. `OP_INGEST_GPU_MIN_MEGAPIXELS` (default `3.0`) is the
-size gate: smaller images stay on the CPU path, and so does any image the GPU
-path cannot decode.
+Every photo of an ingest goes to the frame engine, which decodes it (nvJPEG for a
+baseline JPEG, the CPU inside the engine for any other image); while the engine is
+down the ingest answers 503 with `Retry-After`. The API never decodes a photo.
+`OP_INGEST_GPU_DECODE` is retired and refused at start. There is no size gate in the API; the engine's own gates are
+`OP_FRAME_ENGINE_MIN_MEGAPIXELS` and `OP_FRAME_ENGINE_MAX_MEGAPIXELS` (a larger photo decodes reduced, see
+`OP_FRAME_ENGINE_HOST_DECODE_MIB`).
+Every engine setting, what the 503 `engine_unavailable` answer means and what to look at when
+ingest is slow: [The frame engine](../operations/frame-engine.mdx).
+
+## Where the product keeps its own files
+
+Chosen at install (`--storage`, see [Storage and sizing](../operations/storage.mdx#where-the-product-keeps-its-own-files)); these are the
+settings it writes. An installed product's storage is not switched.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OP_STORAGE_URL` | `file:///data/store` | `file:///data/store` (local folders) or `s3://<bucket>` |
+| `OP_STORAGE_S3_ENDPOINT` | empty (AWS) | The S3 server address when the bucket is not AWS (`http://s3-local:9000` for the `s3local` profile) |
+| `OP_STORAGE_S3_ALLOW_HTTP` | `false` | Allow a plain `http://` endpoint |
+| `OP_STORAGE_S3_REGION` | `us-east-1` | Region |
+| `OP_STORAGE_S3_PUBLIC_ENDPOINT` | the endpoint | Installer option `--s3-public-endpoint`; `http://127.0.0.1:<S3_LOCAL_PORT>` with `--storage local-s3 --upload-direct`. The S3 address the browser reaches, when it differs, for direct upload |
+| `OP_STORAGE_SCRATCH_ROOT` | set by compose | The local folder for tools and transfers; required with a bucket |
+| `OP_UPLOAD_DIRECT` | `false` | Installer option `--upload-direct`. `true` lets the browser and the upload tool send photos straight to the bucket; needs a bucket and its CORS rule |
+
+The bucket's keys are the files `secrets/storage_s3/access_key_id` and `secret_access_key` (mode 600): both with
+text use them, both empty use the machine's role. They are not `.env` values.
 
 ## Ingest sources (S3 and triggers)
 
@@ -128,7 +150,12 @@ How to use them: [Ingest from S3 and watched sources](../guides/ingest-sources.m
 | `OP_S3_FETCH_WORKERS` | `8` | Download threads per API process |
 | `OP_S3_LIST_WORKERS` | `8` | Sub-prefixes listed in parallel |
 | `OP_INGEST_DISPATCH_S` | `5` | Seconds between dispatcher ticks (poll, cron, webhook drains); `0` turns every trigger off |
-| `OP_API_LOOPBACK_URL` | `http://127.0.0.1:8000` | Where the dispatcher's runs send their batches: the API's listen address inside its container |
+| `OP_JOB_LEASE_TTL_S` | `120` | Seconds a job lease lives without a renew; the reaper acts on an expired lease |
+| `OP_JOB_HEARTBEAT_TICK_S` | `15` | Seconds between lease renews |
+| `OP_JOB_FENCE_MARGIN_S` | `30` | A holder stops writing this many seconds before its lease expires |
+| `OP_REAPER_INTERVAL_S` | `30` | Seconds between reaper runs |
+| `OP_API_LOOPBACK_URL` | `http://api:8000` | Where the dispatcher's runs send their batches: the API port of the product, the Rust front (the service name on the compose network) |
+| `OP_API_METRICS_URL` | `http://api-py:4613/metrics` | Where a run reads the pipeline stage timers: the Python app's own metrics inside the stack (the front answers 404 for `/metrics` on its public port) |
 
 Credentials are not an `OP_` setting: the `api` container's `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`, `AWS_SHARED_CREDENTIALS_FILE` or an instance role.
@@ -136,7 +163,7 @@ Credentials are not an `OP_` setting: the `api` container's `AWS_ACCESS_KEY_ID` 
 ## Ingest item detectors
 
 `OP_INGEST_PRIMARY_<FIELD>` configures the required primary (an end2end,
-already-NMS'd proposer); `OP_INGEST_SECONDARY_<FIELD>` an optional
+fused `[300, 6]` proposer); `OP_INGEST_SECONDARY_<FIELD>` an optional
 raw-output detector whose IoU-matched hits override the primary's class.
 Field names come from the `DetectionProfile` dataclass; tuple fields take
 a comma-separated value. These are the deployment defaults shared by every
@@ -198,7 +225,7 @@ deactivates).
 | `OP_REGION_DETECTION_TEXT_*` | Dominant-text rules: `_MIN_HEIGHT_RATIO`, `_BORDER_MARGIN`, `_CHARSET`, `_STOPWORDS`, `_FORMAT`, `_PLACEHOLDERS`, `_REJECT_SEQUENCES` |
 | `OP_ITEM_TEXT_ENABLED` / `OP_ITEM_TEXT_MIN_CONFIDENCE` | Store OCR lines read on the item crop for `GET /crops?item_text=` (`true` / `0.5`). Effective only when the profile names an OCR pipeline model |
 | `OP_REGION_EMBED_ENABLED` | `true`: the worker writes a PE embedding per accepted or false-positive box at flush time (auto-disables if `pe_image_encoder` isn't ready) |
-| `OP_REGION_MAX_BOXES_PER_WRITE` | `500`. Abuse guard on the number of boxes in one human region write request. Served as `region_profile.limits.max_boxes_per_write` |
+| `OP_REGION_MAX_BOXES_PER_WRITE` | `74` (also the ceiling; a larger value stops the start). The most boxes one item may hold and one region write may carry. Lowered to 49 or 37 when the project has a second or third box space. Served as `region_profile.limits.max_boxes_per_write` |
 
 The segmenter leg also needs a non-empty `segmenter_text_prompt`; without
 one it is disabled even when `OP_SEGMENTER_URL` is set. How many boxes an
@@ -208,14 +235,6 @@ item may carry is the profile's `max_regions_per_item` (default `1`); see
 To run a newly activated profile over items that already exist, use
 `POST /curation/projects/{project}/reprocess` (see
 [Reprocess](../operations/health-and-stalls.mdx#reprocessing)).
-
-## Storage field-name overrides
-
-`OP_REGION_FIELD_<ATTR>` (for example `OP_REGION_FIELD_STATUS`,
-`OP_REGION_FIELD_BOXES`) maps a `RegionFields` attribute to a
-different OpenSearch field, for data that already lives under other
-names. A rename is a config flip, never a reindex, and the HTTP wire names
-never change.
 
 ## Prompt packs and new-class terms
 
@@ -237,7 +256,6 @@ Stored per-project packs are managed through the API; see
 | `OP_API_TAG` | `Curation` | OpenAPI tag |
 | `OP_EMBEDDING_DIM` | `512` | |
 | `OP_ENCODER_EMBEDDING_DIM` | `1024` | PE-Core embedding size |
-| `OP_HNSW_EF_CONSTRUCTION` / `OP_HNSW_M` | `128` / `16` | k-NN index build parameters (Lucene engine, new projects only) |
 
 ## PE text encoder and feature flags
 
@@ -254,25 +272,23 @@ Stored per-project packs are managed through the API; see
 
 | Group | Variables (defaults) |
 |---|---|
-| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8), `OP_SCORES_STATE_DIR` (`/jobs/scores`), `OP_CROP_DUP_THRESHOLD` (0.98), `OP_FIELD_COVERAGE_TTL_S` (60) |
-| Active-learning probe | `OP_PROBE_JOBS_DIR` (`/jobs/probe`), `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (0.5: a disagreeing probe below this confidence is never offered as a one-click fix) |
-| Diverse selection | `OP_SELECT_JOBS_DIR` (`/jobs/select`), `OP_SELECT_JOB_MAX_N` (200000), `OP_SELECT_MAX_N` (20000), `OP_SELECT_SYNC_MAX_OPS` (3000000), `OP_SELECT_CACHE_TTL_S` (600) |
-| Cluster-refresh daemon | `OP_CLUSTER_REFRESH_INTERVAL_S` (120), `OP_CLUSTER_REFRESH_GROWTH_THRESHOLD` (200), `OP_CLUSTER_REFRESH_MAX_DEFERRAL_S` (1800), `OP_CLUSTER_REFRESH_RETRY_BACKOFF_S` (600), `OP_CLUSTER_REFRESH_AUTO_LABEL` (true). A flag on the command overrides each. A project turns automatic clustering off with the ingest policy (`clustering.automatic`) |
-| Clustering / IVF | `OP_IVF_RETRAIN_CHECK_S` (1800), `OP_IVF_RETRAIN_GROWTH` (1.5), `OP_IVF_RETRAIN_MIN_INTERVAL_S` (86400), `OP_MAX_REFINE_MEMBERS` (8000), `OP_OUTLIER_CACHE_TTL_S` (600), `OP_OUTLIER_MAX_MEMBERS` (20000), `OP_RESIDUAL_EMBEDDING_FIELD` (`pe_embedding`) |
+| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8), `OP_CROP_DUP_THRESHOLD` (0.98) |
+| Active-learning probe | `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (0.5: a disagreeing probe below this confidence is never offered as a one-click fix) |
+| Diverse selection | `OP_SELECT_JOB_MAX_N` (200000), `OP_SELECT_MAX_N` (20000), `OP_SELECT_SYNC_MAX_OPS` (3000000), `OP_SELECT_CACHE_TTL_S` (600) |
+| Cluster refresh | `OP_CLUSTER_REFRESH_INTERVAL_S` (120; `0` removes the beat tick). The growth threshold, deferral and retry backoff are the `refresh` rule of the active cluster profile. A project turns automatic clustering off with the ingest policy (`clustering.automatic`) |
+| Clustering | `OP_OUTLIER_CACHE_TTL_S` (600), `OP_OUTLIER_MAX_MEMBERS` (20000). The method and its parameters are the cluster profile |
 
 ## Reprocess, dataset import and combine
 
-All three keep their job state in files under the shared `/jobs` volume, so
-every uvicorn worker sees the same job.
+All three run as jobs: their state is rows in PostgreSQL, so every uvicorn worker
+and every replica sees the same job.
 
 | Group | Variables (defaults) |
 |---|---|
-| Reprocess (`POST .../reprocess`) | `OP_REPROCESS_JOBS_DIR` (`/jobs/reprocess`), `OP_REPROCESS_SYNC_MAX` (20: `detect` or `embed` over more images than this runs as a job), `OP_OPEN_VOCAB_CONCURRENCY` (4: images of the open-vocabulary pass in flight at once), `OP_OPEN_VOCAB_SWEEP_S` (120: sweep that resumes ingest-time passes left pending; 0 = off), `OP_OPEN_VOCAB_STALE_S` (240: age of a pending stamp before the sweep takes it over; floor 30) |
-| Assist runs (`POST .../assist/runs`) | `OP_ASSIST_JOBS_DIR` (`/jobs/assist`: run state, one live run per project, the newest 100 kept) |
-| Auto-label loops (`POST .../assist/loops`) | `OP_ASSIST_LOOP_JOBS_DIR` (`/jobs/assist_loop`: request, event log, budget, snapshots and audit of each loop, one live loop per project; keep it apart from `OP_ASSIST_JOBS_DIR`, which prunes) |
-| Dataset import (`.../datasets/imports`) | `OP_DATASET_IMPORTS_DIR` (`/jobs/imports`), `OP_DATASET_IMPORT_CHUNK` (64), `OP_DATASET_IMPORT_MAX_PENDING` (2000: region-worker backpressure), `OP_DATASET_IMPORT_MAX_FAILED_CHUNKS` (5), `OP_DATASET_PREVIEW_MAX_FILES` (500000) |
+| Reprocess (`POST .../reprocess`) | `OP_REPROCESS_SYNC_MAX` (20: `detect` or `embed` over more images than this runs as a job), `OP_OPEN_VOCAB_CONCURRENCY` (4: images of the open-vocabulary pass in flight at once), `OP_OPEN_VOCAB_SWEEP_S` (120: sweep that resumes ingest-time passes left pending; 0 = off), `OP_EMBEDDING_BACKFILL_S` (600: sweep that backfills the holes of ready embedding spaces that are not primary; 0 = off) |
+| Dataset import (`.../datasets/imports`) | `OP_DATASET_IMPORT_CHUNK` (64), `OP_DATASET_IMPORT_MAX_PENDING` (2000: region-worker backpressure), `OP_DATASET_IMPORT_MAX_FAILED_CHUNKS` (5), `OP_DATASET_PREVIEW_MAX_FILES` (500000) |
 | Dataset upload (`.../datasets/uploads`) | `OP_DATASET_UPLOAD_MAX_BYTES` (2147483648), `OP_DATASET_UPLOAD_MAX_FILES` (200000), `OP_DATASET_UPLOAD_TTL_H` (72: extracted uploads are swept after this) |
-| Combine (`/curation/projects/combine*`) | `OP_COMBINE_JOBS_DIR` (`/jobs/combine`), `OP_COMBINE_PAGE_SIZE` (200) |
+| Combine (`/curation/projects/combine*`) | `OP_COMBINE_PAGE_SIZE` (200) |
 
 See [Dataset import](../guides/dataset-import.mdx) and
 [Combine projects](../guides/combine-projects.mdx).
@@ -281,7 +297,6 @@ See [Dataset import](../guides/dataset-import.mdx) and
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_TRAIN_JOBS_DIR` | `/jobs` | Shared job-file directory; each project's jobs nest under `projects/{slug}` |
 | `OP_TRAIN_RUNS_ROOT` | `/var/lib/openprocessor/training_runs` | Must be the same absolute path in the API and trainer |
 | `OP_TRAIN_STAGING` | `/var/lib/openprocessor/training_staging` | |
 | `OP_PREFLIGHT_SCAN_CAP` | `200000` | |
@@ -293,7 +308,6 @@ See [Dataset import](../guides/dataset-import.mdx) and
 | `OP_TRITON_MODEL_REPO` | `/models` | Must match the directory Triton serves, or a promoted model lands where Triton never looks |
 | `OP_TRITON_HTTP_URL` | `http://triton-server:8000` | |
 | `OP_API_BASE_URL` | `http://api:8000` | Where the trainer posts a campaign's auto-promote |
-| `OP_TRAIN_LOG_LEVEL` | `INFO` | |
 | `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `OP_MLFLOW_MODEL_NAME`, `OP_MLFLOW_CONFUSION_MATRIX_EVERY` | | MLflow; every hook degrades to a warning when unreachable. A project's runs use the experiment `openprocessor-{slug}` |
 | `OP_MLFLOW_PUBLIC_URL` | unset | Browser-reachable MLflow base for served `mlflow_run_url` |
 
@@ -321,8 +335,8 @@ reads eval sets from its own `bakeoff_eval` directory (see
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_BUILD_SHA` | build arg | Overrides the baked commit recorded in manifests |
-| `OP_BAKEOFF_JOBS_DIR` | `/var/lib/openprocessor/bakeoff_jobs` | One more directory for the GPU arbiter to watch for queued jobs |
+| `OP_BUILD_SHA` | build arg | Overrides the baked commit recorded in manifests and shown by About |
+| `OP_BUILD_VERSION` / `OP_BUILD_DATE` | build args | The release and build time About shows (`GET /curation/about`); the release script bakes both |
 | `OP_BAKEOFF_CONCURRENCY` / `OP_BAKEOFF_GPUS` | `4` / `0` | Evaluator parallelism and container-local GPU ids |
 | `OP_BAKEOFF_BASELINES_PATH` | empty registry | External baseline models |
 | `OP_BAKEOFF_PROFILE` / `OP_BAKEOFF_PROFILE_<FIELD>` | generic | Default comparison profile (a registered name or a profile `.json` path) and per-field overrides such as `_CLASS_FILTER` and `_CONTEXT_CLASS_IDS` |
@@ -332,13 +346,9 @@ reads eval sets from its own `bakeoff_eval` directory (see
 | Variable | Default | Meaning |
 |---|---|---|
 | `OP_API` | `http://localhost:4603` | API base for worker scripts |
-| `OP_AUTO_LABEL_STATE_DIR` | `/jobs/auto_label` | Parent of each project's auto-label job state |
 | `OP_EVENT_API_URL` | falls back to `OP_API_BASE_URL`, then `OP_API` | Where the detection worker publishes events |
-| `OP_EVENT_BUS` | `file` | `file` shares events across uvicorn workers; `process` keeps them in-process |
-| `OP_EVENT_LOG_MAX_BYTES` | `8388608` | Rotation size of the shared event log |
 | `OP_HEARTBEAT_DIR` | `/tmp/openprocessor_heartbeat` | Worker heartbeat files (container-local) |
-| `OP_PAUSE_SENTINEL`, `OP_WORKER_PAUSE_SENTINEL` | `.../vlm_worker/pause.sentinel` | Global pause files (the GPU arbiter's). A project pauses itself with `POST .../pause` |
-| `OP_VIZ_JOBS_DIR`, `OP_VIZ_MAX_N` | `/jobs/viz`, `20000` | |
+| `OP_VIZ_MAX_N` | `20000` | |
 | `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS` | library default | Cap BLAS threads for the auto-label worker on shared hosts |
 
 ## VLM and segmenter
@@ -358,6 +368,9 @@ writes `secrets/vlm/<slug>` and an endpoint references it as `secret:<slug>`.
 | `OP_VLM_URL` | unset | OpenAI-compatible base, e.g. `http://vlm:8000/v1` (in-compose) or `http://host.docker.internal:<port>/v1` (a VLM on the host) |
 | `OP_VLM_MODEL` | none | Required whenever `OP_VLM_URL` is set |
 | `OP_VLM_API_KEY` | `EMPTY` | Key for the `env` endpoint |
+| `OP_VLM_PROVIDER` | `vllm` (`anthropic` when `OP_VLM_URL` is on `api.anthropic.com`) | `vllm`, `ollama`, `anthropic` or `openai_compatible` for the `env` endpoint; see [VLM selection](../guides/vlm-selection.mdx#providers) |
+| `OP_VLM_JSON_MODE` | provider default | `auto`, `on` or `off`: send `response_format: json_object` |
+| `OP_VLM_TEMPERATURE` | provider default | A number from 0 to 2, or `none` to send no temperature |
 | `OP_VLM_EXTERNAL_POLICY` | `ack` | Whether crops may be sent to an endpoint outside this deployment. `ack`: allowed once the operator acknowledges the warning when registering and activating it. `deny`: refused outright |
 | `OP_VLM_SECRETS_DIR` | `/run/secrets/op_vlm` | Where `secret:<slug>` references resolve; a read-only mount of `./secrets/vlm` |
 | `OP_LOCAL_VLM_ENDPOINT` | empty | Name of the registered endpoint that reaches the in-compose vLLM (the installer writes `env`). Empty means there is no in-compose VLM to switch |

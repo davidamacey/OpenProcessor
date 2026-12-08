@@ -1,0 +1,1964 @@
+{
+ "schema": 1,
+ "seed": 10,
+ "library_day": "2026-07-15",
+ "home_latitude": 47.37,
+ "library_first_year": 1998,
+ "little_words": [
+  "in",
+  "at",
+  "on",
+  "of",
+  "with",
+  "from",
+  "during",
+  "the",
+  "a",
+  "an",
+  "my",
+  "our",
+  "me",
+  "i",
+  "we",
+  "some",
+  "all",
+  "photos",
+  "photo",
+  "pictures",
+  "picture",
+  "images",
+  "image",
+  "pics",
+  "pic",
+  "taken",
+  "shot",
+  "show",
+  "find",
+  "and",
+  "to",
+  "for",
+  "near",
+  "around",
+  "that",
+  "which",
+  "where",
+  "when",
+  "were",
+  "was",
+  "is",
+  "are",
+  "by",
+  "there",
+  "any",
+  "every"
+ ],
+ "people": [
+  {
+   "id": "P001",
+   "name": "Ichiro Suzuki",
+   "photos": 605
+  },
+  {
+   "id": "P002",
+   "name": "Baudouin I of Belgium",
+   "photos": 53
+  },
+  {
+   "id": "P003",
+   "name": "Tina Fey",
+   "photos": 459
+  },
+  {
+   "id": "P004",
+   "name": "Amy Macdonald",
+   "photos": 514
+  },
+  {
+   "id": "P005",
+   "name": "Ma Ying-jeou",
+   "photos": 611
+  },
+  {
+   "id": "P006",
+   "name": "Carrie Lam",
+   "photos": 35
+  },
+  {
+   "id": "P007",
+   "name": "Luis Antonio Tagle",
+   "photos": 231
+  },
+  {
+   "id": "P008",
+   "name": "Kesha",
+   "photos": 493
+  },
+  {
+   "id": "P009",
+   "name": "Petr Nečas",
+   "photos": 852
+  },
+  {
+   "id": "P010",
+   "name": "Thomas Bernhard",
+   "photos": 523
+  },
+  {
+   "id": "P011",
+   "name": "Zaha Hadid",
+   "photos": 863
+  },
+  {
+   "id": "P012",
+   "name": "Carly Rae Jepsen",
+   "photos": 304
+  },
+  {
+   "id": "P013",
+   "name": "Wim Wenders",
+   "photos": 689
+  },
+  {
+   "id": "P014",
+   "name": "Gina Lollobrigida",
+   "photos": 850
+  },
+  {
+   "id": "P015",
+   "name": "Michael Fassbender",
+   "photos": 184
+  },
+  {
+   "id": "P016",
+   "name": "Toomas Hendrik Ilves",
+   "photos": 55
+  },
+  {
+   "id": "P017",
+   "name": "Danilo Türk",
+   "photos": 553
+  },
+  {
+   "id": "P018",
+   "name": "Alassane Ouattara",
+   "photos": 521
+  },
+  {
+   "id": "P019",
+   "name": "Pranab Mukherjee",
+   "photos": 355
+  },
+  {
+   "id": "P020",
+   "name": "Andris Bērziņš",
+   "photos": 97
+  },
+  {
+   "id": "P021",
+   "name": "Jadranka Kosor",
+   "photos": 275
+  },
+  {
+   "id": "P022",
+   "name": "Hashim Thaçi",
+   "photos": 783
+  },
+  {
+   "id": "P023",
+   "name": "Helle Thorning-Schmidt",
+   "photos": 389
+  },
+  {
+   "id": "P024",
+   "name": "Jean-Claude Juncker",
+   "photos": 65
+  },
+  {
+   "id": "P025",
+   "name": "Nouri al-Maliki",
+   "photos": 450
+  },
+  {
+   "id": "P026",
+   "name": "Victor Ponta",
+   "photos": 900
+  },
+  {
+   "id": "P027",
+   "name": "Hun Sen",
+   "photos": 162
+  },
+  {
+   "id": "P028",
+   "name": "Antonis Samaras",
+   "photos": 637
+  },
+  {
+   "id": "P029",
+   "name": "Frei Otto",
+   "photos": 383
+  },
+  {
+   "id": "P030",
+   "name": "Ashleigh Barty",
+   "photos": 410
+  },
+  {
+   "id": "P031",
+   "name": "Antonio Rüdiger",
+   "photos": 451
+  },
+  {
+   "id": "P032",
+   "name": "Cesária Évora",
+   "photos": 310
+  },
+  {
+   "id": "P033",
+   "name": "Vladimir Komarov",
+   "photos": 866
+  },
+  {
+   "id": "P034",
+   "name": "Isabelle Huppert",
+   "photos": 711
+  },
+  {
+   "id": "P035",
+   "name": "Robert Enke",
+   "photos": 288
+  },
+  {
+   "id": "P036",
+   "name": "Hrant Dink",
+   "photos": 487
+  },
+  {
+   "id": "P037",
+   "name": "Alanis Morissette",
+   "photos": 198
+  },
+  {
+   "id": "P038",
+   "name": "Junichiro Koizumi",
+   "photos": 722
+  },
+  {
+   "id": "P039",
+   "name": "Queen Sonja of Norway",
+   "photos": 330
+  },
+  {
+   "id": "P040",
+   "name": "David de Gea",
+   "photos": 697
+  },
+  {
+   "id": "P041",
+   "name": "Patriarch Alexius II",
+   "photos": 391
+  },
+  {
+   "id": "P042",
+   "name": "Melanie C",
+   "photos": 156
+  },
+  {
+   "id": "P043",
+   "name": "Daniel Barenboim",
+   "photos": 487
+  },
+  {
+   "id": "P044",
+   "name": "Princess Margaret, Countess of Snowdon",
+   "photos": 806
+  },
+  {
+   "id": "P045",
+   "name": "Udo Jürgens",
+   "photos": 900
+  },
+  {
+   "id": "P046",
+   "name": "Victoria, Crown Princess of Sweden",
+   "photos": 265
+  },
+  {
+   "id": "P047",
+   "name": "Pierre Mauroy",
+   "photos": 470
+  },
+  {
+   "id": "P048",
+   "name": "Zygmunt Bauman",
+   "photos": 648
+  },
+  {
+   "id": "P049",
+   "name": "Ali Daei",
+   "photos": 404
+  },
+  {
+   "id": "P050",
+   "name": "Blake Lively",
+   "photos": 65
+  },
+  {
+   "id": "P051",
+   "name": "Eva Longoria",
+   "photos": 616
+  },
+  {
+   "id": "P052",
+   "name": "Farah Pahlavi",
+   "photos": 24
+  },
+  {
+   "id": "P053",
+   "name": "Sergio Leone",
+   "photos": 261
+  },
+  {
+   "id": "P054",
+   "name": "Alan García",
+   "photos": 157
+  },
+  {
+   "id": "P055",
+   "name": "Niki de Saint Phalle",
+   "photos": 219
+  },
+  {
+   "id": "P056",
+   "name": "Carlos Slim",
+   "photos": 330
+  },
+  {
+   "id": "P057",
+   "name": "Omar Sharif",
+   "photos": 569
+  },
+  {
+   "id": "P058",
+   "name": "Amy Lee",
+   "photos": 394
+  },
+  {
+   "id": "P059",
+   "name": "Ruud Gullit",
+   "photos": 810
+  },
+  {
+   "id": "P060",
+   "name": "Gloria Estefan",
+   "photos": 265
+  },
+  {
+   "id": "P061",
+   "name": "Carlos Menem",
+   "photos": 341
+  },
+  {
+   "id": "P062",
+   "name": "Wojciech Szczęsny",
+   "photos": 702
+  },
+  {
+   "id": "P063",
+   "name": "Barbara Bush",
+   "photos": 582
+  },
+  {
+   "id": "P064",
+   "name": "Samantha Stosur",
+   "photos": 481
+  },
+  {
+   "id": "P065",
+   "name": "Goran Bregović",
+   "photos": 466
+  },
+  {
+   "id": "P066",
+   "name": "Milan Kučan",
+   "photos": 501
+  },
+  {
+   "id": "P067",
+   "name": "Cindy Crawford",
+   "photos": 86
+  },
+  {
+   "id": "P068",
+   "name": "Antônio Carlos Jobim",
+   "photos": 688
+  },
+  {
+   "id": "P069",
+   "name": "Tilda Swinton",
+   "photos": 618
+  },
+  {
+   "id": "P070",
+   "name": "Queen Rania of Jordan",
+   "photos": 352
+  },
+  {
+   "id": "P071",
+   "name": "Queen Mary of Denmark",
+   "photos": 884
+  },
+  {
+   "id": "P072",
+   "name": "Eliza Dushku",
+   "photos": 533
+  },
+  {
+   "id": "P073",
+   "name": "Carrie Underwood",
+   "photos": 180
+  },
+  {
+   "id": "P074",
+   "name": "Maurice Béjart",
+   "photos": 882
+  },
+  {
+   "id": "P075",
+   "name": "Ilan Ramon",
+   "photos": 249
+  },
+  {
+   "id": "P076",
+   "name": "Carey Mulligan",
+   "photos": 442
+  },
+  {
+   "id": "P077",
+   "name": "Zoran Zaev",
+   "photos": 264
+  },
+  {
+   "id": "P078",
+   "name": "Anna Torv",
+   "photos": 57
+  },
+  {
+   "id": "P079",
+   "name": "Jane Lynch",
+   "photos": 52
+  },
+  {
+   "id": "P080",
+   "name": "Lily Collins",
+   "photos": 528
+  },
+  {
+   "id": "P081",
+   "name": "Caroline Kennedy",
+   "photos": 328
+  },
+  {
+   "id": "P082",
+   "name": "Mayim Bialik",
+   "photos": 857
+  },
+  {
+   "id": "P083",
+   "name": "Angelique Kidjo",
+   "photos": 641
+  },
+  {
+   "id": "P084",
+   "name": "Asa Akira",
+   "photos": 693
+  },
+  {
+   "id": "P085",
+   "name": "Stormy Daniels",
+   "photos": 93
+  },
+  {
+   "id": "P086",
+   "name": "Stevie Nicks",
+   "photos": 566
+  },
+  {
+   "id": "P087",
+   "name": "Priscilla Presley",
+   "photos": 895
+  },
+  {
+   "id": "P088",
+   "name": "Vera Rubin",
+   "photos": 102
+  },
+  {
+   "id": "P089",
+   "name": "Suzanne Vega",
+   "photos": 173
+  },
+  {
+   "id": "P090",
+   "name": "Ivanka Trump",
+   "photos": 413
+  },
+  {
+   "id": "P091",
+   "name": "Ewa Kopacz",
+   "photos": 600
+  },
+  {
+   "id": "P092",
+   "name": "Debbie Reynolds",
+   "photos": 403
+  },
+  {
+   "id": "P093",
+   "name": "Evgeny Primakov",
+   "photos": 635
+  },
+  {
+   "id": "P094",
+   "name": "Eddie Van Halen",
+   "photos": 173
+  },
+  {
+   "id": "P095",
+   "name": "Geena Davis",
+   "photos": 135
+  },
+  {
+   "id": "P096",
+   "name": "Kseniya Sobchak",
+   "photos": 814
+  },
+  {
+   "id": "P097",
+   "name": "Eduardo Duhalde",
+   "photos": 811
+  },
+  {
+   "id": "P098",
+   "name": "Mohammad-Ali Rajai",
+   "photos": 118
+  },
+  {
+   "id": "P099",
+   "name": "Bakir Izetbegović",
+   "photos": 472
+  },
+  {
+   "id": "P100",
+   "name": "Carlos Queiroz",
+   "photos": 190
+  },
+  {
+   "id": "P101",
+   "name": "Masoud Barzani",
+   "photos": 846
+  },
+  {
+   "id": "P102",
+   "name": "Chris Froome",
+   "photos": 215
+  },
+  {
+   "id": "P103",
+   "name": "Milorad Dodik",
+   "photos": 377
+  },
+  {
+   "id": "P104",
+   "name": "Bart De Wever",
+   "photos": 463
+  },
+  {
+   "id": "P105",
+   "name": "Fumio Kishida",
+   "photos": 444
+  },
+  {
+   "id": "P106",
+   "name": "Fabiano Caruana",
+   "photos": 476
+  },
+  {
+   "id": "P107",
+   "name": "Grace Jones",
+   "photos": 271
+  },
+  {
+   "id": "P108",
+   "name": "Jonas Gahr Støre",
+   "photos": 717
+  },
+  {
+   "id": "P109",
+   "name": "Itamar Franco",
+   "photos": 301
+  },
+  {
+   "id": "P110",
+   "name": "Manny Pacquiao",
+   "photos": 166
+  },
+  {
+   "id": "P111",
+   "name": "Alexander Stubb",
+   "photos": 652
+  },
+  {
+   "id": "P112",
+   "name": "Dalida",
+   "photos": 554
+  },
+  {
+   "id": "P113",
+   "name": "Dolores O'Riordan",
+   "photos": 202
+  },
+  {
+   "id": "P114",
+   "name": "Leonid Kuchma",
+   "photos": 142
+  },
+  {
+   "id": "P115",
+   "name": "Wang Yi",
+   "photos": 293
+  },
+  {
+   "id": "P116",
+   "name": "Yair Lapid",
+   "photos": 486
+  },
+  {
+   "id": "P117",
+   "name": "Juha Sipilä",
+   "photos": 329
+  },
+  {
+   "id": "P118",
+   "name": "Miguel Díaz-Canel",
+   "photos": 188
+  },
+  {
+   "id": "P119",
+   "name": "Prabowo Subianto",
+   "photos": 696
+  },
+  {
+   "id": "P120",
+   "name": "Nikos Anastasiades",
+   "photos": 684
+  },
+  {
+   "id": "P121",
+   "name": "Kepa Arrizabalaga",
+   "photos": 860
+  },
+  {
+   "id": "P122",
+   "name": "Lupita Nyong'o",
+   "photos": 198
+  },
+  {
+   "id": "P123",
+   "name": "Mikhail Mishustin",
+   "photos": 816
+  },
+  {
+   "id": "P124",
+   "name": "Chris Hipkins",
+   "photos": 200
+  },
+  {
+   "id": "P125",
+   "name": "Horacio Cartes",
+   "photos": 511
+  },
+  {
+   "id": "P126",
+   "name": "Marcelo Rebelo de Sousa",
+   "photos": 811
+  },
+  {
+   "id": "P127",
+   "name": "Pooja Hegde",
+   "photos": 375
+  },
+  {
+   "id": "P128",
+   "name": "Roberta Metsola",
+   "photos": 355
+  },
+  {
+   "id": "P129",
+   "name": "Ahmed al-Sharaa",
+   "photos": 465
+  },
+  {
+   "id": "P130",
+   "name": "Andrej Babiš",
+   "photos": 249
+  },
+  {
+   "id": "P131",
+   "name": "Irene",
+   "photos": 25
+  },
+  {
+   "id": "P132",
+   "name": "Pedro Pascal",
+   "photos": 577
+  },
+  {
+   "id": "P133",
+   "name": "Kriti Sanon",
+   "photos": 749
+  },
+  {
+   "id": "P134",
+   "name": "Ederson",
+   "photos": 64
+  },
+  {
+   "id": "P135",
+   "name": "Suman Pokhrel",
+   "photos": 359
+  },
+  {
+   "id": "P136",
+   "name": "Alisson Becker",
+   "photos": 347
+  },
+  {
+   "id": "P137",
+   "name": "V",
+   "photos": 268
+  },
+  {
+   "id": "P138",
+   "name": "Hilda Heine",
+   "photos": 101
+  },
+  {
+   "id": "P139",
+   "name": "Suga",
+   "photos": 288
+  },
+  {
+   "id": "P140",
+   "name": "Alphonso Davies",
+   "photos": 478
+  },
+  {
+   "id": "P141",
+   "name": "Martín Vizcarra",
+   "photos": 434
+  },
+  {
+   "id": "P142",
+   "name": "Sadyr Japarov",
+   "photos": 616
+  },
+  {
+   "id": "P143",
+   "name": "Rumen Radev",
+   "photos": 182
+  },
+  {
+   "id": "P144",
+   "name": "Achraf Hakimi",
+   "photos": 419
+  },
+  {
+   "id": "P145",
+   "name": "Alice Weidel",
+   "photos": 527
+  },
+  {
+   "id": "P146",
+   "name": "Abiy Ahmed",
+   "photos": 709
+  },
+  {
+   "id": "P147",
+   "name": "Evika Siliņa",
+   "photos": 267
+  },
+  {
+   "id": "P148",
+   "name": "Alexander Schallenberg",
+   "photos": 773
+  },
+  {
+   "id": "P149",
+   "name": "Pedro Castillo",
+   "photos": 557
+  },
+  {
+   "id": "P150",
+   "name": "Jakov Milatović",
+   "photos": 298
+  },
+  {
+   "id": "P151",
+   "name": "Anna",
+   "photos": 1105,
+   "fixture": true
+  },
+  {
+   "id": "P152",
+   "name": "Ben",
+   "photos": 1028,
+   "fixture": true
+  },
+  {
+   "id": "P153",
+   "name": "Mia",
+   "photos": 1273,
+   "fixture": true
+  },
+  {
+   "id": "P154",
+   "name": "Sam",
+   "photos": 1063,
+   "fixture": true
+  },
+  {
+   "id": "P155",
+   "name": "Leo",
+   "photos": 168,
+   "fixture": true
+  },
+  {
+   "id": "P156",
+   "name": "Paris",
+   "photos": 380,
+   "fixture": true
+  },
+  {
+   "id": "P157",
+   "name": "Mum",
+   "photos": 1042,
+   "fixture": true
+  },
+  {
+   "id": "P158",
+   "name": "Grandpa",
+   "photos": 1420,
+   "fixture": true
+  }
+ ],
+ "places": [
+  {
+   "key": "country:CH",
+   "kind": "country",
+   "name": "Switzerland",
+   "photos": 1920
+  },
+  {
+   "key": "country:AT",
+   "kind": "country",
+   "name": "Austria",
+   "photos": 1673
+  },
+  {
+   "key": "country:DE",
+   "kind": "country",
+   "name": "Germany",
+   "photos": 586
+  },
+  {
+   "key": "country:JP",
+   "kind": "country",
+   "name": "Japan",
+   "photos": 1752
+  },
+  {
+   "key": "country:CZ",
+   "kind": "country",
+   "name": "Czechia",
+   "photos": 2247
+  },
+  {
+   "key": "country:NL",
+   "kind": "country",
+   "name": "The Netherlands",
+   "photos": 2425
+  },
+  {
+   "key": "country:US",
+   "kind": "country",
+   "name": "United States",
+   "photos": 1460
+  },
+  {
+   "key": "country:GB",
+   "kind": "country",
+   "name": "United Kingdom",
+   "photos": 2236
+  },
+  {
+   "key": "country:FR",
+   "kind": "country",
+   "name": "France",
+   "photos": 1618
+  },
+  {
+   "key": "country:IT",
+   "kind": "country",
+   "name": "Italy",
+   "photos": 2036
+  },
+  {
+   "key": "country:ES",
+   "kind": "country",
+   "name": "Spain",
+   "photos": 2904
+  },
+  {
+   "key": "country:PT",
+   "kind": "country",
+   "name": "Portugal",
+   "photos": 709
+  },
+  {
+   "key": "country:NO",
+   "kind": "country",
+   "name": "Norway",
+   "photos": 2318
+  },
+  {
+   "key": "country:GR",
+   "kind": "country",
+   "name": "Greece",
+   "photos": 1837
+  },
+  {
+   "key": "country:IS",
+   "kind": "country",
+   "name": "Iceland",
+   "photos": 434
+  },
+  {
+   "key": "country:AU",
+   "kind": "country",
+   "name": "Australia",
+   "photos": 1730
+  },
+  {
+   "key": "country:CA",
+   "kind": "country",
+   "name": "Canada",
+   "photos": 174
+  },
+  {
+   "key": "country:BR",
+   "kind": "country",
+   "name": "Brazil",
+   "photos": 41
+  },
+  {
+   "key": "country:TH",
+   "kind": "country",
+   "name": "Thailand",
+   "photos": 1826
+  },
+  {
+   "key": "country:IE",
+   "kind": "country",
+   "name": "Ireland",
+   "photos": 2223
+  },
+  {
+   "key": "admin1:IT.16",
+   "kind": "admin1",
+   "name": "Tuscany",
+   "photos": 86
+  },
+  {
+   "key": "admin1:IT.07",
+   "kind": "admin1",
+   "name": "Lazio",
+   "photos": 71
+  },
+  {
+   "key": "admin1:DE.02",
+   "kind": "admin1",
+   "name": "Bavaria",
+   "photos": 378
+  },
+  {
+   "key": "admin1:ES.56",
+   "kind": "admin1",
+   "name": "Catalonia",
+   "photos": 114
+  },
+  {
+   "key": "admin1:GB.ENG",
+   "kind": "admin1",
+   "name": "England",
+   "photos": 175
+  },
+  {
+   "key": "admin1:FR.11",
+   "kind": "admin1",
+   "name": "Ile-de-France",
+   "photos": 131
+  },
+  {
+   "key": "admin1:NL.07",
+   "kind": "admin1",
+   "name": "North Holland",
+   "photos": 642
+  },
+  {
+   "key": "admin1:US.CA",
+   "kind": "admin1",
+   "name": "California",
+   "photos": 484
+  },
+  {
+   "key": "admin1:JP.12",
+   "kind": "admin1",
+   "name": "Hokkaido",
+   "photos": 873
+  },
+  {
+   "key": "admin1:JP.47",
+   "kind": "admin1",
+   "name": "Okinawa",
+   "photos": 838
+  },
+  {
+   "key": "admin1:PT.09",
+   "kind": "admin1",
+   "name": "Algarve",
+   "photos": 516
+  },
+  {
+   "key": "admin1:CH.BE",
+   "kind": "admin1",
+   "name": "Bern",
+   "photos": 162
+  },
+  {
+   "key": "admin1:AT.07",
+   "kind": "admin1",
+   "name": "Tyrol",
+   "photos": 489
+  },
+  {
+   "key": "admin1:FR.93",
+   "kind": "admin1",
+   "name": "Provence",
+   "photos": 466
+  },
+  {
+   "key": "locality:2950159",
+   "kind": "locality",
+   "name": "Berlin",
+   "photos": 925
+  },
+  {
+   "key": "locality:2988507",
+   "kind": "locality",
+   "name": "Paris",
+   "photos": 540
+  },
+  {
+   "key": "locality:2643743",
+   "kind": "locality",
+   "name": "London",
+   "photos": 876
+  },
+  {
+   "key": "locality:2759794",
+   "kind": "locality",
+   "name": "Amsterdam",
+   "photos": 1074
+  },
+  {
+   "key": "locality:2761369",
+   "kind": "locality",
+   "name": "Vienna",
+   "photos": 324
+  },
+  {
+   "key": "admin1:CZ.52",
+   "kind": "admin1",
+   "name": "Prague",
+   "photos": 671
+  },
+  {
+   "key": "locality:3169070",
+   "kind": "locality",
+   "name": "Rome",
+   "photos": 410
+  },
+  {
+   "key": "locality:3128760",
+   "kind": "locality",
+   "name": "Barcelona",
+   "photos": 61
+  },
+  {
+   "key": "locality:2657896",
+   "kind": "locality",
+   "name": "Zurich",
+   "photos": 616
+  },
+  {
+   "key": "admin1:US.NY",
+   "kind": "admin1",
+   "name": "New York",
+   "photos": 514
+  },
+  {
+   "key": "admin1:JP.40",
+   "kind": "admin1",
+   "name": "Tokyo",
+   "photos": 192
+  },
+  {
+   "key": "locality:3176959",
+   "kind": "locality",
+   "name": "Florence",
+   "photos": 1137
+  },
+  {
+   "key": "locality:3164603",
+   "kind": "locality",
+   "name": "Venice",
+   "photos": 594
+  },
+  {
+   "key": "locality:2867714",
+   "kind": "locality",
+   "name": "Munich",
+   "photos": 987
+  },
+  {
+   "key": "locality:2267057",
+   "kind": "locality",
+   "name": "Lisbon",
+   "photos": 749
+  },
+  {
+   "key": "locality:1857910",
+   "kind": "locality",
+   "name": "Kyoto",
+   "photos": 403
+  },
+  {
+   "key": "locality:2766824",
+   "kind": "locality",
+   "name": "Salzburg",
+   "photos": 383
+  },
+  {
+   "key": "locality:2996944",
+   "kind": "locality",
+   "name": "Lyon",
+   "photos": 408
+  },
+  {
+   "key": "locality:3143244",
+   "kind": "locality",
+   "name": "Oslo",
+   "photos": 435
+  },
+  {
+   "key": "locality:264371",
+   "kind": "locality",
+   "name": "Athens",
+   "photos": 641
+  },
+  {
+   "key": "locality:2147714",
+   "kind": "locality",
+   "name": "Sydney",
+   "photos": 1079
+  },
+  {
+   "key": "locality:5391959",
+   "kind": "locality",
+   "name": "San Francisco",
+   "photos": 926
+  },
+  {
+   "key": "locality:3413829",
+   "kind": "locality",
+   "name": "Reykjavik",
+   "photos": 554
+  },
+  {
+   "key": "locality:2964574",
+   "kind": "locality",
+   "name": "Dublin",
+   "photos": 247
+  }
+ ],
+ "cameras": [
+  {
+   "make": "Apple",
+   "model": "iPad (5th generation)",
+   "photos": 1289,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone",
+   "photos": 1289,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 11 Pro",
+   "photos": 20,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 12",
+   "photos": 434,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 13",
+   "photos": 873,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 14 Pro",
+   "photos": 1253,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 16 Pro",
+   "photos": 841,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 4S",
+   "photos": 787,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 5s",
+   "photos": 1340,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 6",
+   "photos": 414,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 6s",
+   "photos": 148,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone 8 Plus",
+   "photos": 872,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone XR",
+   "photos": 187,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Apple",
+   "model": "iPhone XS Max",
+   "photos": 118,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Canon",
+   "model": "Canon EOS 40D",
+   "photos": 717,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Canon",
+   "model": "Canon EOS 50D",
+   "photos": 526,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Canon",
+   "model": "Canon EOS 5D Mark II",
+   "photos": 742,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Canon",
+   "model": "Canon LEGRIA HF S10",
+   "photos": 940,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Google",
+   "model": "Pixel 10 Pro",
+   "photos": 873,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Google",
+   "model": "Pixel 6",
+   "photos": 401,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Google",
+   "model": "Pixel XL",
+   "photos": 1292,
+   "source": "commons-exif"
+  },
+  {
+   "make": "NIKON CORPORATION",
+   "model": "COOLPIX W300",
+   "photos": 583,
+   "source": "commons-exif"
+  },
+  {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D3100",
+   "photos": 960,
+   "source": "commons-exif"
+  },
+  {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D7000",
+   "photos": 1428,
+   "source": "commons-exif"
+  },
+  {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D7100",
+   "photos": 607,
+   "source": "commons-exif"
+  },
+  {
+   "make": "OLYMPUS IMAGING CORP.",
+   "model": "E-M1",
+   "photos": 1042,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Panasonic",
+   "model": "DMC-LX7",
+   "photos": 1027,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Panasonic",
+   "model": "DMC-TZ20",
+   "photos": 1044,
+   "source": "commons-exif"
+  },
+  {
+   "make": "SAMSUNG",
+   "model": "SAMSUNG WB850F/WB855F",
+   "photos": 544,
+   "source": "commons-exif"
+  },
+  {
+   "make": "SONY",
+   "model": "DSC-HX400V",
+   "photos": 833,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Samsung",
+   "model": "Galaxy Nexus",
+   "photos": 909,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Sony",
+   "model": "D5803",
+   "photos": 1314,
+   "source": "commons-exif"
+  },
+  {
+   "make": "Xiaomi",
+   "model": "Mi A2",
+   "photos": 704,
+   "source": "commons-exif"
+  },
+  {
+   "make": "motorola",
+   "model": "moto g(10)",
+   "photos": 719,
+   "source": "commons-exif"
+  },
+  {
+   "make": "motorola",
+   "model": "motorola one macro",
+   "photos": 1492,
+   "source": "commons-exif"
+  },
+  {
+   "make": "samsung",
+   "model": "SM-G988B",
+   "photos": 572,
+   "source": "commons-exif"
+  },
+  {
+   "make": "FUJIFILM",
+   "model": "X-T3",
+   "photos": 993,
+   "source": "added"
+  },
+  {
+   "make": "FUJIFILM",
+   "model": "X100V",
+   "photos": 919,
+   "source": "added"
+  },
+  {
+   "make": "Canon",
+   "model": "Canon EOS R5",
+   "photos": 981,
+   "source": "added"
+  }
+ ],
+ "make_forms": {
+  "fuji": "fujifilm",
+  "fujifilm": "fujifilm",
+  "canon": "canon",
+  "nikon": "nikon corporation",
+  "olympus": "olympus imaging corp.",
+  "sony": "sony",
+  "samsung": "samsung",
+  "apple": "apple",
+  "google": "google",
+  "motorola": "motorola",
+  "panasonic": "panasonic",
+  "xiaomi": "xiaomi"
+ },
+ "albums": [
+  {
+   "id": "A01",
+   "title": "Alps hike"
+  },
+  {
+   "id": "A02",
+   "title": "Summer in Rome"
+  },
+  {
+   "id": "A03",
+   "title": "Family reunion"
+  },
+  {
+   "id": "A04",
+   "title": "Japan trip"
+  },
+  {
+   "id": "A05",
+   "title": "Wedding"
+  },
+  {
+   "id": "A06",
+   "title": "Best of 2019"
+  },
+  {
+   "id": "A07",
+   "title": "Road trip"
+  },
+  {
+   "id": "A08",
+   "title": "Lisbon weekend"
+  },
+  {
+   "id": "A09",
+   "title": "Garden"
+  },
+  {
+   "id": "A10",
+   "title": "Birthday party"
+  }
+ ],
+ "keywords": [
+  {
+   "name": "family",
+   "photos": 1222
+  },
+  {
+   "name": "holiday",
+   "photos": 1002
+  },
+  {
+   "name": "architecture",
+   "photos": 191
+  },
+  {
+   "name": "street",
+   "photos": 1432
+  },
+  {
+   "name": "pizza",
+   "photos": 1125
+  },
+  {
+   "name": "portrait",
+   "photos": 1494
+  },
+  {
+   "name": "night",
+   "photos": 771
+  },
+  {
+   "name": "museum",
+   "photos": 1660
+  },
+  {
+   "name": "market",
+   "photos": 1498
+  },
+  {
+   "name": "friends",
+   "photos": 849
+  },
+  {
+   "name": "garden",
+   "photos": 1885
+  },
+  {
+   "name": "seaside",
+   "photos": 1645
+  },
+  {
+   "name": "flowers",
+   "photos": 365
+  },
+  {
+   "name": "bridge",
+   "photos": 1995
+  },
+  {
+   "name": "cathedral",
+   "photos": 1254
+  },
+  {
+   "name": "pasta",
+   "photos": 871
+  },
+  {
+   "name": "snow",
+   "photos": 1495
+  },
+  {
+   "name": "cat",
+   "photos": 1175
+  },
+  {
+   "name": "food",
+   "photos": 154
+  },
+  {
+   "name": "concert",
+   "photos": 1239
+  }
+ ],
+ "classes": [
+  "person",
+  "bicycle",
+  "car",
+  "motorcycle",
+  "airplane",
+  "bus",
+  "train",
+  "truck",
+  "boat",
+  "traffic light",
+  "fire hydrant",
+  "stop sign",
+  "parking meter",
+  "bench",
+  "bird",
+  "cat",
+  "dog",
+  "horse",
+  "sheep",
+  "cow",
+  "elephant",
+  "bear",
+  "zebra",
+  "giraffe",
+  "backpack",
+  "umbrella",
+  "handbag",
+  "tie",
+  "suitcase",
+  "frisbee",
+  "skis",
+  "snowboard",
+  "sports ball",
+  "kite",
+  "baseball bat",
+  "baseball glove",
+  "skateboard",
+  "surfboard",
+  "tennis racket",
+  "bottle",
+  "wine glass",
+  "cup",
+  "fork",
+  "knife",
+  "spoon",
+  "bowl",
+  "banana",
+  "apple",
+  "sandwich",
+  "orange",
+  "broccoli",
+  "carrot",
+  "hot dog",
+  "pizza",
+  "donut",
+  "cake",
+  "chair",
+  "couch",
+  "potted plant",
+  "bed",
+  "dining table",
+  "toilet",
+  "tv",
+  "laptop",
+  "mouse",
+  "remote",
+  "keyboard",
+  "cell phone",
+  "microwave",
+  "oven",
+  "toaster",
+  "sink",
+  "refrigerator",
+  "book",
+  "clock",
+  "vase",
+  "scissors",
+  "teddy bear",
+  "hair drier",
+  "toothbrush"
+ ],
+ "meanings": [
+  {
+   "name": "hiking",
+   "label": "Hiking",
+   "phrases": [
+    "a photo of people hiking on a trail",
+    "hikers walking on a mountain path",
+    "a photo of a hiking trail with backpacks"
+   ]
+  },
+  {
+   "name": "beach_day",
+   "label": "Beach day",
+   "phrases": [
+    "a photo of people relaxing on a sandy beach",
+    "a sunny day at the seaside with sand and waves",
+    "a photo of beach towels and umbrellas on the sand"
+   ]
+  },
+  {
+   "name": "winter_sport",
+   "label": "Winter sports",
+   "phrases": [
+    "a photo of people skiing down a snowy slope",
+    "a snowboarder on a mountain in winter",
+    "a photo of a ski resort with lifts and snow"
+   ]
+  },
+  {
+   "name": "dinner",
+   "label": "Dinner",
+   "phrases": [
+    "a photo of people having dinner at a table",
+    "plates of food on a dinner table with glasses",
+    "a photo of a restaurant meal"
+   ]
+  },
+  {
+   "name": "concert",
+   "label": "Concert",
+   "phrases": [
+    "a photo of a live concert on a stage",
+    "a crowd watching a band perform with stage lights",
+    "a musician singing on a lit stage"
+   ]
+  },
+  {
+   "name": "birthday",
+   "label": "Birthday",
+   "phrases": [
+    "a photo of a birthday cake with candles",
+    "people celebrating a birthday with balloons",
+    "a child blowing out birthday candles"
+   ]
+  },
+  {
+   "name": "wedding",
+   "label": "Wedding",
+   "phrases": [
+    "a photo of a wedding",
+    "a bride and groom at a wedding ceremony",
+    "a wedding party with guests in formal clothes"
+   ]
+  },
+  {
+   "name": "graduation",
+   "label": "Graduation",
+   "phrases": [
+    "a photo of graduates in caps and gowns",
+    "a graduation ceremony with a diploma",
+    "students throwing their caps in the air"
+   ]
+  },
+  {
+   "name": "christmas",
+   "label": "Christmas",
+   "phrases": [
+    "a photo of a decorated christmas tree",
+    "a family opening christmas presents",
+    "christmas lights and decorations at home"
+   ]
+  },
+  {
+   "name": "fireworks",
+   "label": "Fireworks",
+   "phrases": [
+    "a photo of fireworks exploding in the night sky",
+    "colorful fireworks over a city at night"
+   ]
+  },
+  {
+   "name": "festival",
+   "label": "Festival",
+   "phrases": [
+    "a photo of a street festival with a crowd",
+    "a parade with colorful costumes",
+    "an outdoor festival with stalls and flags"
+   ]
+  },
+  {
+   "name": "picnic",
+   "label": "Picnic",
+   "phrases": [
+    "a photo of a picnic on a blanket in a park",
+    "food and drinks laid out on a picnic blanket",
+    "a barbecue grill outdoors with friends"
+   ]
+  },
+  {
+   "name": "camping",
+   "label": "Camping",
+   "phrases": [
+    "a photo of a camping tent",
+    "a campfire at a campsite in the evening",
+    "a tent pitched in a field near trees"
+   ]
+  },
+  {
+   "name": "cycling",
+   "label": "Cycling",
+   "phrases": [
+    "a photo of people cycling",
+    "a cyclist riding a bicycle on a road",
+    "a group of riders on mountain bikes on a trail"
+   ]
+  },
+  {
+   "name": "swimming",
+   "label": "Swimming",
+   "phrases": [
+    "a photo of people swimming in a pool",
+    "a swimmer in the water at a lake or sea",
+    "children splashing in a swimming pool"
+   ]
+  },
+  {
+   "name": "party",
+   "label": "Party",
+   "phrases": [
+    "a photo of friends at a party",
+    "people dancing and laughing at a party",
+    "a room decorated for a party with drinks"
+   ]
+  },
+  {
+   "name": "sports_match",
+   "label": "Sports match",
+   "phrases": [
+    "a photo of a sports match in a stadium",
+    "players on a football pitch with spectators",
+    "a crowd in the stands watching a game"
+   ]
+  },
+  {
+   "name": "sightseeing",
+   "label": "Sightseeing",
+   "phrases": [
+    "a photo of tourists sightseeing at a landmark",
+    "a famous monument with visitors taking pictures",
+    "tourists walking through an old town"
+   ]
+  },
+  {
+   "name": "snow",
+   "label": "Snow",
+   "phrases": [
+    "a photo of a snowy landscape",
+    "snow covering trees and the ground in winter",
+    "people skiing or snowboarding on a snowy slope"
+   ]
+  },
+  {
+   "name": "sunset",
+   "label": "Sunsets",
+   "phrases": [
+    "a photo of a sunset over the horizon",
+    "an orange and pink sky at dusk",
+    "the sun setting behind silhouettes"
+   ]
+  },
+  {
+   "name": "food",
+   "label": "Food",
+   "phrases": [
+    "a photo of a plate of food",
+    "a close up of a meal on a table",
+    "a photo of fruit, pizza or dessert"
+   ]
+  },
+  {
+   "name": "mountains",
+   "label": "Mountains",
+   "phrases": [
+    "a photo of mountains",
+    "snow capped peaks under a blue sky",
+    "a mountain valley with a ridge in the distance"
+   ]
+  },
+  {
+   "name": "forest",
+   "label": "Forests",
+   "phrases": [
+    "a photo of a forest with tall trees",
+    "a path through the woods",
+    "green trees and sunlight between the trunks"
+   ]
+  },
+  {
+   "name": "water",
+   "label": "Water",
+   "phrases": [
+    "a photo of a lake with calm water",
+    "the sea and waves seen from the shore",
+    "a river or waterfall in nature"
+   ]
+  },
+  {
+   "name": "screenshot",
+   "label": "Screenshots",
+   "phrases": [
+    "a screenshot of a phone screen",
+    "a screenshot of a chat conversation",
+    "a screenshot of a computer screen with windows and menus",
+    "a screenshot of a web page",
+    "a screenshot of a video game"
+   ]
+  },
+  {
+   "name": "receipt",
+   "label": "Receipts",
+   "phrases": [
+    "a photo of a paper receipt",
+    "a printed shopping receipt with prices",
+    "a long till receipt held in a hand"
+   ]
+  },
+  {
+   "name": "document",
+   "label": "Documents",
+   "phrases": [
+    "a scanned page of a letter or form",
+    "a photo of a paper page with a table",
+    "a photo of a passport or identity card",
+    "a photo of a certificate or printed form",
+    "a scanned page of a book or newspaper"
+   ]
+  },
+  {
+   "name": "whiteboard",
+   "label": "Whiteboards",
+   "phrases": [
+    "a photo of a whiteboard with writing",
+    "a whiteboard covered in diagrams and notes"
+   ]
+  },
+  {
+   "name": "slide",
+   "label": "Slides",
+   "phrases": [
+    "a photo of a presentation slide on a screen",
+    "a slide with a title and bullet points",
+    "a projected slide in a meeting room"
+   ]
+  },
+  {
+   "name": "city",
+   "label": "City",
+   "phrases": [
+    "a photo of a city street with buildings",
+    "skyscrapers in a city skyline",
+    "a busy urban street with cars and people"
+   ]
+  },
+  {
+   "name": "nature",
+   "label": "Nature",
+   "phrases": [
+    "a photo of a natural landscape with no buildings",
+    "green hills, trees and sky in the countryside",
+    "a wild landscape with mountains, forest or a lake"
+   ]
+  },
+  {
+   "name": "indoor",
+   "label": "Indoors",
+   "phrases": [
+    "a photo of the inside of a home",
+    "a living room, kitchen or bedroom interior",
+    "a room with furniture and a ceiling light"
+   ]
+  },
+  {
+   "name": "pets",
+   "label": "Pets",
+   "phrases": [
+    "a photo of a pet dog or cat at home",
+    "a cat lying on a sofa",
+    "a dog playing outdoors",
+    "a close up photo of a cat",
+    "a close up photo of a dog"
+   ]
+  }
+ ]
+}

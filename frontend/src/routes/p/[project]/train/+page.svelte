@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * /train — model training cockpit (Phase 2 of the training pipeline
@@ -18,9 +19,14 @@
    * sections in `$lib/components/train/` render them.
    */
   import { onDestroy, onMount } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { projectHref } from '$lib/projectPaths';
   import { getTestHoldoutStats } from '$lib/api_export';
   import { getTrainPresets, getTrainProfiles, tailTrainLog } from '$lib/api_train';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import CampaignCard from '$components/CampaignCard.svelte';
   import LogTail from '$components/LogTail.svelte';
   import PromoteModal from '$components/PromoteModal.svelte';
@@ -96,10 +102,6 @@
           // Non-fatal — the class picker just omits the holdout clause.
         }
       })(),
-      // Deliberately NOT auto-fetched here: with N classes each carrying
-      // ~4 cohorts, an eager fetch-on-mount is an N×4+ parallel-request
-      // storm against the backend (§9.10's flagged risk). Counts load
-      // lazily, only for the class group actually scrolled into view.
     ]);
   });
 
@@ -109,38 +111,29 @@
   });
 </script>
 
-<svelte:head>
-  <title>Train · Cropwright</title>
-</svelte:head>
-
-<div class="mx-auto max-w-6xl space-y-4 px-4 py-6">
-  <!-- Header -->
-  <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <h1 class="text-xl font-semibold tracking-tight">Train model</h1>
-      <p class="mt-1 text-sm text-zinc-400">
-        YOLO26 detector training over the frozen export. Submits a job to the
-        curation-trainer container and tails progress until it finishes.
-      </p>
-      <div class="mt-2">
-        <ResourceLinksRow />
-      </div>
-    </div>
-    <button
-      type="button"
-      class="btn"
-      onclick={async () => {
-        await Promise.all([
-          dataset.refreshDataset(),
-          runs.refreshRuns(),
-          runs.pullStatus(),
-        ]);
-      }}
-      disabled={dataset.refreshing}
-    >
-      {dataset.refreshing ? 'Refreshing…' : 'Refresh'}
-    </button>
-  </header>
+<PageShell class="space-y-4">
+  <PageHeader
+    title="Train model"
+    description="Train a detector on the training set you exported. Progress shows here until the run finishes."
+  >
+    {#snippet actions()}
+      <ResourceLinksRow />
+      <Button
+        icon="refresh-cw"
+        loading={dataset.refreshing || cohorts.loading}
+        onclick={async () => {
+          await Promise.all([
+            dataset.refreshDataset(),
+            runs.refreshRuns(),
+            runs.pullStatus(),
+            cohorts.load(),
+          ]);
+        }}
+      >
+        Refresh
+      </Button>
+    {/snippet}
+  </PageHeader>
 
   <TrainDatasetSection {dataset} {exporter} />
 
@@ -176,21 +169,25 @@
        the page defaults when it finishes. -->
   {#if runs.isActive}
     <p
-      class="rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-blue-200"
+      class="rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-meta text-accent-text"
     >
       A run is in progress. Submit a new run after it finishes — the trainer handles one
       job at a time.
     </p>
   {/if}
-  {#if !dataset.datasetExportDir}
-    <p
-      class="rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200"
+  {#if !dataset.datasetExport}
+    <EmptyState
+      icon="download"
+      title="No exported training set yet"
+      description="Training needs an exported training set. Export one on the Export page first, then come back here."
     >
-      Form disabled until a frozen export is available.
-    </p>
+      {#snippet action()}
+        <a class="btn btn-primary" href={resolve(projectHref('/export'))}>Go to Export</a>
+      {/snippet}
+    </EmptyState>
   {:else}
     <TrainForm
-      datasetExportDir={dataset.datasetExportDir}
+      datasetExport={dataset.datasetExport}
       {profiles}
       {presets}
       {holdout}
@@ -208,11 +205,11 @@
   {/if}
 
   <!-- Past runs -->
-  <PastRunsTable ctl={runs} {actions} />
+  <PastRunsTable ctl={runs} {actions} canStart={!!dataset.datasetExport} />
 
   <!-- Training cohorts -->
   <TrainingCohortsPanel ctl={cohorts} />
-</div>
+</PageShell>
 
 <PromoteModal
   open={actions.promoteOpen}

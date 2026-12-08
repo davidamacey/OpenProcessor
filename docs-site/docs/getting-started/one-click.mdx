@@ -1,0 +1,25 @@
+---
+sidebar_position: 6
+title: One-click installs
+---
+
+# One-click installs
+
+**Status: nothing is listed on any marketplace or app store yet.** This page says what is prepared and what still needs the project owner (a seller account on each marketplace). Until then, use [a GPU server in the cloud](../deployment/cloud.mdx) with the cloud-init file, or the [installer](installer.mdx).
+
+## What a listing installs
+
+One listing installs both products: OpenProcessor (the photo engine) and Cropwright (its web app). Cropwright has no backend of its own, so a listing of it alone would make no sense.
+
+## What is ready, per provider
+
+| Provider | Prepared | Waits for |
+|---|---|---|
+| AWS | the cloud-init file; a plain launch works today | an AWS account for the template bucket, AMIs and the Marketplace seller registration |
+| DigitalOcean | a Packer template for a 1-Click snapshot that runs DigitalOcean's own cleanup and validation scripts (`deploy/cloud/digitalocean`) | the vendor portal: seller registration, and whether a 1-Click may target GPU Droplets |
+| Vultr | the same cloud-init file as vendor data (`deploy/cloud/vultr`) | seller registration, and whether a marketplace app may target GPU plans |
+| Homelab stores (Unraid, TrueNAS, CasaOS, Umbrel) | the [installer](installer.mdx) and the compose files | store manifests are not generated yet; each store's GPU support is unconfirmed |
+
+A listing is limited to GPU plans: the engine needs an NVIDIA GPU, and an install on a plan without one would only show a refusal.
+
+The listing text is in `deploy/cloud/listing.md`. Every listing and every box shows the model licenses, which include non-commercial and research-only weights; see [a GPU server in the cloud](../deployment/cloud.mdx#model-licenses).

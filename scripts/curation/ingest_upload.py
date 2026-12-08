@@ -24,12 +24,20 @@ The queue is bounded, so when the API is the bottleneck the readers stall
 instead of buffering the whole tree in memory; with a slow disk, the
 reader pool keeps ``--reader-threads`` reads in flight to hide latency.
 
+Direct upload: when the server serves it (``GET /ingest/config`` ``upload.direct``: the store is
+a bucket and ``OP_UPLOAD_DIRECT`` is on) the bytes do not pass through the API. Each batch asks
+``POST /uploads/direct`` for presigned requests, sends every file to the bucket (one POST form, or
+one ``PUT`` per part of a multipart upload) and calls ``.../finish``, which ingests the files. The
+photos keep the identifier the other path would send (``--path-map`` applies), ``--source`` is
+sent with the finish, and the ``/ingest/path_lookup`` pre-filter applies. Against any other server
+the tool uses ``/ingest/upload`` as before.
+
 Resume: re-run the same command. Two mechanisms, cheapest first:
 
 1. ``/ingest/path_lookup`` drops identifiers the images index already
    has before a single byte is read (skip with ``--force-rehash`` when
    files may have changed in place).
-2. The server fingerprints every uploaded image (imohash) and returns
+2. The server fingerprints every uploaded image (SHA-256) and returns
    ``duplicate`` without inference for content it has already ingested —
    so even with a different identifier, or after a crash mid-batch,
    nothing is ingested twice.
@@ -52,9 +60,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import itertools
 import json
 import logging
+import mimetypes
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -70,19 +80,19 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
+from scripts.lib import api_auth
 from src.config import get_curation_config
+from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 
 
 logger = logging.getLogger('ingest_upload')
 
-DEFAULT_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png'})
 PATH_LOOKUP_CHUNK = 2000
 MAX_BATCH = 128  # the server's upload_max_images_per_request default
 
@@ -103,6 +113,10 @@ class UploadConfig:
     progress_file: Path | None = None
     failed_log: Path | None = None
     limit: int | None = None
+    # Set from the server's served settings (:func:`direct_upload_served`), never by a flag.
+    direct: bool = False
+    # The person's key header: sent to the API only, never to a signed store URL (a different host).
+    api_headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -142,6 +156,66 @@ def map_identifier(path: Path, path_map: tuple[str, str] | None) -> str:
     return f'{remote}{rel}' if remote.endswith('/') else f'{remote}/{rel}'
 
 
+async def direct_upload_served(
+    client: httpx.AsyncClient, api_base: str, headers: dict[str, str] | None = None
+) -> bool:
+    """Whether the server signs direct uploads (``upload.direct`` of ``GET /ingest/config``).
+
+    Raises :class:`httpx.HTTPError` when the settings cannot be read.
+    """
+    resp = await client.get(f'{api_base}/ingest/config', headers=headers, timeout=60.0)
+    resp.raise_for_status()
+    return bool((resp.json().get('upload') or {}).get('direct'))
+
+
+def _content_type(name: str) -> str:
+    """The MIME type the store pins for a file: the registry's, else ``image/<extension>``."""
+    guessed, _ = mimetypes.guess_type(name)
+    return guessed or f'image/{Path(name).suffix.lstrip(".").lower() or "jpeg"}'
+
+
+def _file_name(identifier: str) -> str:
+    return identifier.rsplit('/', 1)[-1] or 'image'
+
+
+def _snippet(exc: httpx.HTTPStatusError, secret_url: bool) -> str:
+    """The start of a refusal's body, unless the request went to a signed URL."""
+    return '' if secret_url else exc.response.text[:300]
+
+
+def _finish_entry(
+    index: int,
+    name: str,
+    identifier: str,
+    multipart_id: str | None,
+    parts: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    return {
+        'index': index,
+        'name': name,
+        'identifier': identifier,
+        'multipart_id': multipart_id,
+        'parts': parts,
+    }
+
+
+def _failed(identifier: str | None, error: str) -> dict[str, Any]:
+    return {'status': 'failed', 'image_path': identifier, 'error': error}
+
+
+def _direct_result(finish: dict[str, Any] | None, lost: list[dict[str, Any]]) -> dict[str, Any]:
+    """The finish answer in the shape of the ``/ingest/upload`` one, plus the files that never
+    reached the store (``lost``) and those the finish rejected, as failed results."""
+    ingest = (finish or {}).get('ingest') or {}
+    failures = [
+        *lost,
+        *(_failed(r.get('name'), r.get('error')) for r in (finish or {}).get('rejected') or []),
+    ]
+    summary = dict(ingest.get('summary') or {})
+    summary['failed'] = int(summary.get('failed', 0)) + len(failures)
+    return {'summary': summary, 'results': [*(ingest.get('results') or []), *failures]}
+
+
 def parse_path_map(spec: str) -> tuple[str, str]:
     local, sep, remote = spec.partition('=')
     if not sep or not local or not remote:
@@ -177,6 +251,9 @@ class UploadRunner:
         self.client = client
         self.counts = Counters()
         self._last_progress = 0.0
+        if cfg.direct:
+            # httpx logs every request URL at INFO, and a presigned URL is a credential.
+            logging.getLogger('httpx').setLevel(logging.WARNING)
 
     # -------------------------------------------------------------- server
 
@@ -187,6 +264,7 @@ class UploadRunner:
             resp = await self.client.post(
                 f'{self.cfg.api_base}/ingest/path_lookup',
                 json={'image_paths': ids},
+                headers=self.cfg.api_headers,
                 timeout=60.0,
             )
             resp.raise_for_status()
@@ -197,31 +275,145 @@ class UploadRunner:
             logger.warning('path_lookup failed (%s); relying on server content dedup', exc)
             return set()
 
-    async def _post_batch(self, batch: list[tuple[str, bytes]]) -> dict[str, Any] | None:
-        files = [('images', (ident.rsplit('/', 1)[-1] or 'image', data)) for ident, data in batch]
-        form = {'image_paths': json.dumps([ident for ident, _ in batch]), 'source': self.cfg.source}
+    async def _send(
+        self,
+        what: str,
+        request: Callable[[], Awaitable[httpx.Response]],
+        *,
+        secret_url: bool = False,
+    ) -> httpx.Response | None:
+        """Send ``request`` with bounded retries: a 5xx or a transport error is retried with a growing
+        pause, a 4xx is not (the same payload would fail again). ``None`` when it was refused or the
+        retries ran out. ``secret_url`` is set for a request to the store: its URL is a credential,
+        so only the status and the error type are logged."""
         for attempt in range(1, self.cfg.retries + 1):
             try:
-                resp = await self.client.post(
-                    f'{self.cfg.api_base}/ingest/upload',
-                    files=files,
-                    data=form,
-                    timeout=self.cfg.request_timeout_s,
-                )
+                resp = await request()
                 if resp.status_code < 500:
                     resp.raise_for_status()
-                    result: dict[str, Any] | None = resp.json()
-                    return result
-                logger.warning('upload HTTP %d (attempt %d)', resp.status_code, attempt)
+                    return resp
+                logger.warning('%s HTTP %d (attempt %d)', what, resp.status_code, attempt)
             except httpx.HTTPStatusError as exc:
-                # 4xx is not transient — retrying the same payload won't help.
-                logger.error('upload rejected: %s %s', exc, exc.response.text[:300])
+                status = exc.response.status_code
+                logger.error('%s rejected: HTTP %d %s', what, status, _snippet(exc, secret_url))
                 return None
             except httpx.HTTPError as exc:
-                logger.warning('upload error (attempt %d): %s', attempt, exc)
+                logger.warning(
+                    '%s error (attempt %d): %s',
+                    what,
+                    attempt,
+                    type(exc).__name__ if secret_url else exc,
+                )
             if attempt < self.cfg.retries:
                 await asyncio.sleep(self.cfg.retry_backoff_s * attempt)
         return None
+
+    async def _post_batch(self, batch: list[tuple[str, bytes]]) -> dict[str, Any] | None:
+        if self.cfg.direct:
+            return await self._direct_batch(batch)
+        files = [('images', (_file_name(ident), data)) for ident, data in batch]
+        form = {'image_paths': json.dumps([ident for ident, _ in batch]), 'source': self.cfg.source}
+        resp = await self._send(
+            'upload',
+            functools.partial(
+                self.client.post,
+                f'{self.cfg.api_base}/ingest/upload',
+                files=files,
+                data=form,
+                headers=self.cfg.api_headers,
+                timeout=self.cfg.request_timeout_s,
+            ),
+        )
+        result: dict[str, Any] | None = None if resp is None else resp.json()
+        return result
+
+    async def _direct_batch(self, batch: list[tuple[str, bytes]]) -> dict[str, Any] | None:
+        """Sign the batch, send each file to the bucket, finish. The answer has the shape of the
+        ``/ingest/upload`` one; a file the store refused or the finish rejected counts as failed."""
+        names = [_file_name(ident) for ident, _ in batch]
+        wanted = [
+            {'name': name, 'size': len(data), 'content_type': _content_type(name)}
+            for name, (_, data) in zip(names, batch, strict=True)
+        ]
+        sign = await self._send(
+            'sign',
+            functools.partial(
+                self.client.post,
+                f'{self.cfg.api_base}/uploads/direct',
+                json={'files': wanted},
+                headers=self.cfg.api_headers,
+                timeout=self.cfg.request_timeout_s,
+            ),
+        )
+        if sign is None:
+            return None
+        signed = sign.json()
+        sent: list[dict[str, Any]] = []
+        lost: list[dict[str, Any]] = []
+        for entry, name, (ident, data) in zip(signed['files'], names, batch, strict=True):
+            done = await self._send_to_store(entry, name, ident, data)
+            if done is None:
+                lost.append(_failed(ident, 'upload to the store failed'))
+            else:
+                sent.append(done)
+        if not sent:
+            return _direct_result(None, lost)
+        finish = await self._send(
+            'finish',
+            functools.partial(
+                self.client.post,
+                f'{self.cfg.api_base}/uploads/direct/{signed["upload_id"]}/finish',
+                json={'files': sent, 'source': self.cfg.source},
+                headers=self.cfg.api_headers,
+                timeout=self.cfg.request_timeout_s,
+            ),
+        )
+        return None if finish is None else _direct_result(finish.json(), lost)
+
+    async def _send_to_store(
+        self, entry: dict[str, Any], name: str, identifier: str, data: bytes
+    ) -> dict[str, Any] | None:
+        """One signed file: a POST form, or a ``PUT`` per part. The finish entry of it (naming the
+        photo by ``identifier``), or ``None`` when the store refused it."""
+        timeout = self.cfg.request_timeout_s
+        if 'post' in entry:
+            post = entry['post']
+            sent = await self._send(
+                'store post',
+                functools.partial(
+                    self.client.post,
+                    post['url'],
+                    data=post['fields'],
+                    files={'file': (name, data, _content_type(name))},
+                    timeout=timeout,
+                ),
+                secret_url=True,
+            )
+            return (
+                None
+                if sent is None
+                else _finish_entry(entry['index'], name, identifier, None, None)
+            )
+        size = entry['part_size']
+        parts: list[dict[str, Any]] = []
+        for part in entry['parts']:
+            start = (part['number'] - 1) * size
+            sent = await self._send(
+                'store part',
+                functools.partial(
+                    self.client.put,
+                    part['url'],
+                    content=data[start : start + size],
+                    timeout=timeout,
+                ),
+                secret_url=True,
+            )
+            etag = None if sent is None else sent.headers.get('ETag')
+            if not etag:
+                logger.error('store part %d of %s: no ETag came back', part['number'], name)
+                return None
+            parts.append({'number': part['number'], 'etag': etag})
+        return _finish_entry(entry['index'], name, identifier, entry['multipart_id'], parts)
 
     # ------------------------------------------------------------ pipeline
 
@@ -382,6 +574,7 @@ def build_parser() -> argparse.ArgumentParser:
         help='Curation API mount including the api prefix (no trailing slash); '
         'requests go to <api-base>/projects/<--project>/...',
     )
+    api_auth.add_api_key_argument(p)
     p.add_argument('--source', default='upload', help='Provenance tag for every image')
     p.add_argument('--batch-size', type=int, default=32, help=f'Images per upload (<= {MAX_BATCH})')
     p.add_argument('--reader-threads', type=int, default=16)
@@ -436,9 +629,17 @@ async def _async_main(args: argparse.Namespace) -> int:
         progress_file=args.progress_file,
         failed_log=args.failed_log,
         limit=args.limit,
+        api_headers=api_auth.headers_for(args.api_base, args),
     )
     paths = iter_image_paths(args.root, extensions, workers=args.walk_workers)
     async with httpx.AsyncClient() as client:
+        try:
+            cfg.direct = await direct_upload_served(client, cfg.api_base, cfg.api_headers)
+        except httpx.HTTPError as exc:
+            logger.error('cannot read the server upload settings: %s', type(exc).__name__)
+            return 1
+        if cfg.direct:
+            logger.info('direct upload: files go straight to the bucket')
         counts = await UploadRunner(cfg, client).run(paths)
     logger.info('done %s', counts.as_dict())
     return 0 if counts.failed == 0 and counts.read_failed == 0 else 2

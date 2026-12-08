@@ -1,7 +1,7 @@
 """Host and stack probes for the baseline suite: processes, GPU gauges, CPU, Triton, environment.
 
 Everything here reads the machine or the running stack (``docker``, ``nvidia-smi``, cgroup
-files, Triton and OpenSearch HTTP) and returns plain data; the arithmetic lives in
+files, Triton HTTP) and returns plain data; the arithmetic lives in
 ``suite_lib.py`` and the measurement phases in ``suite_ingest.py`` and ``suite_phases.py``.
 """
 
@@ -28,7 +28,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.bench.baseline_report import parse_prometheus
 from scripts.bench.run_baseline import GpuSampler, read_nvidia_smi
 from scripts.bench.suite_lib import foreign_gpu_summary, parse_pmon, parse_triton_stats
@@ -120,7 +119,30 @@ def cgroup_cpu_s(container: str) -> float:
     return 0.0
 
 
-BACKGROUND = ('api', 'vlm-worker', 'opensearch', 'detection-worker', 'cluster-refresh')
+# The API port is served by the Rust front (service `api`); the Python API, where the pixel work
+# and the `op_*` stage series are, runs behind it as `api-py`.
+PYTHON_API = 'api-py'
+FRONT = 'api'
+API_CPU_CONTAINERS = (PYTHON_API, FRONT, 'triton')
+
+BACKGROUND = (PYTHON_API, FRONT, 'vlm-worker', 'detection-worker', 'cluster-refresh')
+
+
+def container_cpu_s(project: str, services: Sequence[str] = API_CPU_CONTAINERS) -> dict[str, float]:
+    return {c: cgroup_cpu_s(f'{project}-{c}') for c in services}
+
+
+def api_cpu_fields(cpu: dict[str, float], images: int) -> dict[str, float]:
+    """CPU seconds per image of both API containers, each under its name.
+
+    ``api_cpu_s_per_image`` is the Python API's, what the key has meant in every earlier report;
+    ``front_cpu_s_per_image`` is the Rust front's.
+    """
+    n = max(images, 1)
+    return {
+        'api_cpu_s_per_image': cpu[PYTHON_API] / n,
+        'front_cpu_s_per_image': cpu[FRONT] / n,
+    }
 
 
 def background_cores(project: str, seconds: float = 10.0) -> dict[str, float]:
@@ -131,11 +153,11 @@ def background_cores(project: str, seconds: float = 10.0) -> dict[str, float]:
 
 
 def wait_idle(project: str, limit_s: float = 300.0, threshold: float = 0.3) -> dict[str, Any]:
-    """Block until the API and VLM worker are quiet (below ``threshold`` cores), or ``limit_s``."""
+    """Block until the Python API and VLM worker are quiet (below ``threshold`` cores), or ``limit_s``."""
     started = time.monotonic()
     while True:
         cores = background_cores(project)
-        quiet = cores['api'] < threshold and cores['vlm-worker'] < threshold
+        quiet = cores[PYTHON_API] < threshold and cores['vlm-worker'] < threshold
         if quiet or time.monotonic() - started > limit_s:
             return {'cores': cores, 'waited_s': time.monotonic() - started, 'quiet': quiet}
 
@@ -166,6 +188,37 @@ def stage_table(delta: dict[str, Any]) -> dict[str, dict[str, float]]:
         if m:
             table.setdefault(m[1], {})['bytes'] = v
     return table
+
+
+def label_batch_and_wait(
+    client: httpx.Client,
+    base: str,
+    crop_ids: Sequence[str],
+    params: Any = None,
+    timeout_s: float = 900.0,
+) -> httpx.Response:
+    """Queue a ``vlm/label_batch`` job and poll it to the end; the job's response.
+
+    The route answers 202; the response returned is the final ``jobs`` poll, so a caller reads
+    ``status`` (and ``result``) from it. A POST that is not 202 is returned as is."""
+    posted = client.post(
+        f'{base}/vlm/label_batch', json={'crop_ids': list(crop_ids)}, params=params
+    )
+    if posted.status_code != 202:
+        return posted
+    deadline = time.monotonic() + timeout_s
+    while True:
+        polled = client.get(f'{base}/jobs/{posted.json()["job_id"]}')
+        if polled.status_code != 200 or polled.json()['status'] in (
+            'completed',
+            'completed_with_errors',
+            'failed',
+            'cancelled',
+        ):
+            return polled
+        if time.monotonic() >= deadline:
+            raise TimeoutError('label_batch job did not finish')
+        time.sleep(1.0)
 
 
 def chunks(items: Sequence[Any], size: int) -> list[Sequence[Any]]:
@@ -242,7 +295,6 @@ def phase_env(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
             'stack_version': client.get(f'{args.api_url}/health').json().get('version'),
             'triton_server': client.get(f'{args.triton_url}/v2').json().get('version'),
             'tensorrt_runtime_lib': trt,
-            'opensearch': client.get(args.opensearch_url).json().get('version', {}).get('number'),
             'containers': images,
         },
         'dataset': {

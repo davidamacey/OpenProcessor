@@ -19,6 +19,7 @@ function deps(over: Partial<SeedDeps> = {}): SeedDeps {
     getConfig: vi.fn(async () => ({
       detector: {
         model: 'm',
+        display_name: 'm',
         version: '1',
         input_size: 640,
         assigns_class: false,

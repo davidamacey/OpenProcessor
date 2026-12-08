@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, get_args
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -16,8 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from curation._fake_config_opensearch import FakeConfigOpenSearch
-from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus
+from src.domain.open_vocab_status import OpenVocabStatus
 from src.services.curation import open_vocab_vocabulary as vocab
 from src.services.curation.reprocess_models import ReprocessFilter
 from src.services.detection import profile_registry
@@ -62,16 +60,12 @@ def segmenter(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, segmenter: dict[str, Any]) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake = FakeConfigOpenSearch()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+
     return TestClient(app)
 
 
@@ -199,17 +193,19 @@ def test_the_list_serves_the_segmenter_fact(
     client: TestClient, segmenter: dict[str, Any], state: str, configured: bool, reachable: bool
 ) -> None:
     segmenter['status'] = state
-    assert client.get(PREFIX).json()['segmenter'] == {
-        'configured': configured,
-        'reachable': reachable,
-    }
+    served = client.get(PREFIX).json()['segmenter']
+    assert (served['configured'], served['reachable']) == (configured, reachable)
+    assert served['message']
+    assert (served['next_step'] is None) == reachable
 
 
 def test_an_unconfigured_segmenter_is_never_reachable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv('OP_SEGMENTER_URL')
-    assert client.get(PREFIX).json()['segmenter'] == {'configured': False, 'reachable': False}
+    served = client.get(PREFIX).json()['segmenter']
+    assert (served['configured'], served['reachable']) == (False, False)
+    assert 'Ask whoever installed this' in served['next_step']
 
 
 def test_the_image_id_of_the_trial_is_documented_as_the_item_wire_image_id() -> None:
@@ -256,7 +252,7 @@ async def test_models_status_lists_a_segmenter_row_with_no_region_profile(
         raise httpx.ConnectError('refused', request=request)
 
     _patch_http(monkeypatch, handler)
-    rows = [m for m in (await models_mod.models_status(None))['models'] if m['kind'] == 'external']
+    rows = [m for m in (await models_mod.models_status(None))['models'] if m['kind'] == 'external']  # type: ignore[arg-type]
     assert len(rows) == 1
     assert rows[0]['name'] == 'sam3'
     assert rows[0]['status'] == status

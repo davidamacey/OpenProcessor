@@ -18,14 +18,23 @@ from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_yaml, _services
 # than a dev checkout's live `git rev-parse HEAD` fallback.
 # =============================================================================
 
-_BUILD_SHA_SERVICES = ('api', 'model-export', 'curation-trainer', 'curation-evaluator')
+_BUILD_SHA_SERVICES = (
+    'api',
+    'api-py',
+    'model-export',
+    'curation-trainer',
+    'curation-evaluator',
+    'segmenter',
+)
 
 # (Dockerfile, stage the published image is built to; None = the last stage)
 _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
-    (REPO_ROOT / 'Dockerfile', 'evaluator'),
-    (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile', None),
+    (REPO_ROOT / 'Dockerfile', 'segmenter'),
+    (REPO_ROOT / 'Dockerfile', 'ml'),
+    (REPO_ROOT / 'Dockerfile', 'trainer'),
+    (REPO_ROOT / 'Dockerfile', 'render'),
 )
 
 
@@ -86,17 +95,21 @@ _FORBIDDEN_BASE_MOUNT_PREFIXES = (
 # override var docker-compose.yml pins it through.
 _CUSTOM_IMAGE_OVERRIDE_VARS = {
     'triton-server': 'OP_TRITON_IMAGE',
-    'api': 'OP_API_IMAGE',
+    'api': 'OP_SERVER_IMAGE',
+    'api-py': 'OP_API_IMAGE',
     'curation-detection-worker': 'OP_API_IMAGE',
     'curation-vlm-worker': 'OP_API_IMAGE',
     'curation-auto-label-worker': 'OP_API_IMAGE',
     'curation-assist-loop-worker': 'OP_API_IMAGE',
-    'curation-cluster-refresh': 'OP_API_IMAGE',
     'model-export': 'OP_EXPORT_IMAGE',
     'model-export-worker': 'OP_EXPORT_IMAGE',
-    'curation-evaluator': 'OP_EVALUATOR_IMAGE',
+    'curation-evaluator': 'OP_ML_IMAGE',
+    'curation-probe-worker': 'OP_ML_IMAGE',
     'segmenter': 'OP_SEGMENTER_IMAGE',
+    'frame-engine': 'OP_FRAME_ENGINE_IMAGE',
     'curation-trainer': 'OP_TRAINER_IMAGE',
+    'library-render': 'OP_LIBRARY_RENDER_IMAGE',
+    'postgres': 'OP_POSTGRES_IMAGE',
 }
 
 
@@ -135,7 +148,7 @@ def test_dev_overlay_carries_every_build_block_and_source_mount() -> None:
     for name in _CUSTOM_IMAGE_OVERRIDE_VARS:
         assert name in dev_services, f'{name} missing from docker-compose.dev.yml'
         assert 'build' in dev_services[name], f'{name} missing build: in docker-compose.dev.yml'
-    api_mounts = [str(v) for v in dev_services['api'].get('volumes') or []]
+    api_mounts = [str(v) for v in dev_services['api-py'].get('volumes') or []]
     # ./export is mounted into the export image's service only: the API image has no export/.
     for prefix in (p for p in _FORBIDDEN_BASE_MOUNT_PREFIXES if p != './export'):
         assert any(m.startswith(prefix + ':') for m in api_mounts), (
@@ -181,17 +194,18 @@ def test_no_latest_in_any_custom_image_fallback() -> None:
 
 
 def test_gpu_arbiter_overlay_exists_and_mounts_docker_socket() -> None:
-    """G-15: the docker socket must be opt-in (a separate overlay file),
-    never a default mount on api."""
+    """G-15: the docker socket must be opt-in (a separate overlay file), mounted into the
+    arbiter worker alone, never a default mount on api."""
     overlay_path = REPO_ROOT / 'docker-compose.gpu-arbiter.yml'
     assert overlay_path.is_file(), 'expected docker-compose.gpu-arbiter.yml overlay'
     with overlay_path.open() as fh:
         overlay = yaml.safe_load(fh)
-    mounts = [str(v) for v in (overlay['services']['api'].get('volumes') or [])]
+    assert list(overlay['services']) == ['gpu-arbiter-worker']
+    mounts = [str(v) for v in (overlay['services']['gpu-arbiter-worker'].get('volumes') or [])]
     assert any('/var/run/docker.sock' in m for m in mounts), mounts
     # And the base compose must NOT already mount it (defeats the point of
     # an opt-in overlay).
-    base_mounts = [str(v) for v in (_services()['api'].get('volumes') or [])]
+    base_mounts = [str(v) for v in (_services()['api-py'].get('volumes') or [])]
     assert not any('docker.sock' in m for m in base_mounts), base_mounts
 
 

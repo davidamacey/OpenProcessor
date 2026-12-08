@@ -1,35 +1,47 @@
 """What the ``embed`` scope embeds: which items, which parts, only the missing.
 
-Resolved once at plan time and persisted with a job, so a dry run, an
-in-request run and a background job act on the same ids. ``crop_ids`` is
-``None`` when the target was whole images (every item on them); a crop-id or
-filter target embeds exactly the items it named.
+Resolved once at plan time and persisted with a job, so a dry run, an in-request run and a background
+job act on the same ids. ``crop_ids`` is ``None`` when the target was whole images (every item on
+them); a crop-id or filter target embeds exactly the items it named. The targets are read from the
+record: the items of the photos with their boxes (``item_state``, ``box_state``) and, for an
+only-missing run, which of them already have a vector in the primary item and box spaces.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
 from src.config import get_curation_config
-from src.config.region_fields import get_region_fields
-from src.domain.embedding_state import not_embedded_clause
+from src.config.project_context import current_project_id, current_project_key
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.rerun_reads import (
+    ItemBoxes,
+    box_ids_with_current_vector,
+    items_with_boxes,
+    keys_with_vector,
+)
+from src.db.session import async_session_factory, project_tx
+from src.db.vector_ddl import qualified_of
+from src.domain.embedding_spaces import LEGACY_BOX_NESTED_PATH, Target
 from src.domain.region_boxes import read_boxes
 from src.services.curation.region_box_embeddings import embeddable, missing_boxes
 from src.services.curation.reprocess_embed import ALL_PARTS, EmbedTarget, target_has_work
-from src.services.curation.reprocess_targets import items_by_terms, scan_items
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.rerun_reads import StoredPhoto
     from src.services.curation.reprocess_models import EmbedOptions
 
 # Frame vectors are written by ingest and never go missing for an item, so an
 # only-missing run leaves them alone unless asked.
 _MISSING_PARTS = frozenset({'crop', 'region'})
-_ID_CHUNK = 1000
 
 
 class EmbedSpec(BaseModel):
@@ -51,111 +63,100 @@ class EmbedSpec(BaseModel):
         return frozenset(self.parts)
 
 
-async def ids_without_vector(opensearch: AsyncOpenSearch, crop_ids: list[str]) -> set[str]:
-    """The subset of ``crop_ids`` whose item has no crop vector (the
-    authoritative ``exists`` test, not the recorded state)."""
-    missing: set[str] = set()
-    index = get_curation_config().items_index
-    for start in range(0, len(crop_ids), _ID_CHUNK):
-        query = {
-            'bool': {
-                'filter': [
-                    {'terms': {'crop_id': crop_ids[start : start + _ID_CHUNK]}},
-                    not_embedded_clause(),
-                ]
-            }
-        }
-        missing.update(
-            cid for cid, _ in await scan_items(opensearch, query, index=index, includes=['crop_id'])
-        )
-    return missing
+async def _table(session: AsyncSession, target: Target) -> str | None:
+    space = await get_primary_space(session, current_project_id(), target)
+    return None if space is None else qualified_of(current_project_key(), space)
 
 
-async def embed_scope_items(
-    opensearch: AsyncOpenSearch, image_ids: list[str], spec: EmbedSpec, includes: list[str]
-) -> list[tuple[str, dict[str, Any]]]:
-    """Items on ``image_ids`` the spec covers (all of them, or the named ones)."""
-    items = await items_by_terms(
-        opensearch,
-        'image_id',
-        image_ids,
-        index=get_curation_config().items_index,
-        includes=includes,
-    )
-    if spec.crop_ids is None:
-        return items
-    wanted = set(spec.crop_ids)
-    return [(cid, src) for cid, src in items if cid in wanted]
-
-
-async def embed_targets(
-    opensearch: AsyncOpenSearch, docs: dict[str, dict[str, Any]], spec: EmbedSpec
-) -> list[EmbedTarget]:
-    """The targets the ``embed`` scope runs over (``docs`` maps image id to its
-    images doc): the one selection behind the applied run and the dry run."""
-    F = get_region_fields()
-    items = await embed_scope_items(
-        opensearch,
-        list(docs),
-        spec,
-        [
-            'image_id',
-            'bbox_norm',
-            F.boxes,
-            F.box_embeddings,
-            'class_id',
-            'cluster_id',
-            'crop_rank_in_image',
-            'blur_lap_ratio',
+def _source(item: ItemBoxes, current: set[str]) -> dict[str, Any]:
+    """The item as the ``embed`` scope reads a document: its box, its region boxes and the boxes
+    whose stored vector is current (entries without the vectors, as ``current_vectors`` allows)."""
+    return {
+        'bbox_norm': list(item.bbox),
+        'region_boxes': [dict(b) for b in item.boxes],
+        LEGACY_BOX_NESTED_PATH: [
+            {'box_id': b['box_id'], 'bbox_norm': b['bbox_norm'], 'embedding': []}
+            for b in item.boxes
+            if b['box_id'] in current
         ],
-    )
-    skip: frozenset[str] = frozenset()
-    if spec.only_missing and items:
-        ids = [cid for cid, _ in items]
-        skip = frozenset(ids) - await ids_without_vector(opensearch, ids)
-    by_image: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-    for crop_id, src in items:
-        by_image.setdefault(src.get('image_id') or '', []).append((crop_id, src))
+    }
+
+
+@dataclass
+class _Read:
+    items: list[ItemBoxes]
+    have: set[int]
+    """Item keys that already have a vector in the primary item space."""
+    current: dict[int, set[str]]
+    """Per item, the box ids whose vector is current (only read for an only-missing run)."""
+
+
+async def _read(photos: Sequence[StoredPhoto], spec: EmbedSpec) -> _Read:
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        items = await items_with_boxes(session, [p.photo_key for p in photos])
+        if spec.crop_ids is not None:
+            wanted = set(spec.crop_ids)
+            items = [i for i in items if i.crop_id in wanted]
+        keys = [i.item_key for i in items]
+        item_table = await _table(session, Target.ITEM)
+        box_table = await _table(session, Target.BOX)
+        have = await keys_with_vector(session, item_table, keys) if item_table and keys else set()
+        current = (
+            await box_ids_with_current_vector(session, box_table, keys)
+            if box_table and spec.only_missing
+            else {}
+        )
+    return _Read(items, have, current)
+
+
+def _targets(photos: Sequence[StoredPhoto], spec: EmbedSpec, read: _Read) -> list[EmbedTarget]:
+    by_photo: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+    skip: set[str] = set()
+    for item in read.items:
+        by_photo.setdefault(item.photo_key, []).append(
+            (item.crop_id, _source(item, read.current.get(item.item_key, set())))
+        )
+        if spec.only_missing and item.item_key in read.have:
+            skip.add(item.crop_id)
     return [
         EmbedTarget(
-            image_id=image_id,
-            image_path=doc.get('image_path') or '',
-            items=by_image.get(image_id, []),
-            skip_crop=skip,
+            image_id=photo.image_id,
+            storage_key=photo.storage_key,
+            items=by_photo.get(photo.photo_key, []),
+            skip_crop=frozenset(skip),
         )
-        for image_id, doc in docs.items()
+        for photo in photos
     ]
 
 
-async def plan_embed_counts(
-    opensearch: AsyncOpenSearch, image_ids: list[str], spec: EmbedSpec
-) -> dict[str, int]:
-    """Dry-run counters from the same targets the applied run uses:
-    ``to_embed`` equals ``crop_written`` and ``images_to_embed`` equals
-    ``queued`` when every image is readable."""
-    targets = await embed_targets(opensearch, {i: {} for i in image_ids}, spec)
+async def embed_targets(photos: Sequence[StoredPhoto], spec: EmbedSpec) -> list[EmbedTarget]:
+    """The targets the ``embed`` scope runs over, one per photo: the one selection behind the applied
+    run and the dry run."""
+    return _targets(photos, spec, await _read(photos, spec))
+
+
+async def plan_embed_counts(photos: Sequence[StoredPhoto], spec: EmbedSpec) -> dict[str, int]:
+    """Dry-run counters from the same targets the applied run uses: ``to_embed`` equals
+    ``crop_written`` and ``images_to_embed`` equals ``queued`` when every image is readable."""
+    read = await _read(photos, spec)
+    targets = _targets(photos, spec, read)
     items = [pair for t in targets for pair in t.items]
-    skipped = sum(len([1 for cid, _ in t.items if cid in t.skip_crop]) for t in targets)
-    if spec.only_missing:
-        without = len(items) - skipped
-    else:
-        without = len(await ids_without_vector(opensearch, [cid for cid, _ in items]))
     crops = sum(
         1 for t in targets for cid, s in t.items if s.get('bbox_norm') and cid not in t.skip_crop
     )
     to_embed = crops if 'crop' in spec.part_set else 0
-    F = get_region_fields()
     cfg = get_curation_config()
     return {
         'items': len(items),
-        'without_vector': without,
+        'without_vector': len(read.items) - len(read.have),
         'to_embed': to_embed,
         'estimated_vector_kb': to_embed * cfg.encoder_embedding_dim * 4 // 1000,
         'images_to_embed': sum(
             target_has_work(t, spec.part_set, only_missing=spec.only_missing) for t in targets
         ),
         'region_boxes_to_embed': sum(
-            len(embeddable(read_boxes(src, F)) if not spec.only_missing else missing_boxes(src, F))
+            len(embeddable(read_boxes(src)) if not spec.only_missing else missing_boxes(src))
             for _, src in items
         )
         if 'region' in spec.part_set
@@ -163,10 +164,4 @@ async def plan_embed_counts(
     }
 
 
-__all__ = [
-    'EmbedSpec',
-    'embed_scope_items',
-    'embed_targets',
-    'ids_without_vector',
-    'plan_embed_counts',
-]
+__all__ = ['EmbedSpec', 'embed_targets', 'plan_embed_counts']

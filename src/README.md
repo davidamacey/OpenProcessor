@@ -12,7 +12,7 @@ Response shapes are in the live schema at `http://localhost:4603/docs`.
 
 ## File structure
 
-```
+```text
 src/
 ├── main.py              # Builds the `app` that `uvicorn src.main:app` serves
 ├── app/                 # factory.py (create_app, middleware, router mounting),
@@ -22,16 +22,14 @@ src/
 │   └── curation/        # The /curation routers
 ├── services/            # Logic with no FastAPI dependency
 │   ├── curation/, config_store/, projects/, labeling/ (VLM), detection/, training/
-│   ├── face_identity/, visual_search/, duplicate_detection/
-│   └── inference.py, embedding.py, ocr_service.py, analyze_pipeline.py, ...
-├── clients/             # Triton clients and pool, OpenSearch (opensearch/,
-│                        #   curation_opensearch/), OCC helpers, PE encoder
+│   ├── face_identity/, near_duplicates/
+│   └── inference.py, embedding.py, analyze_pipeline.py, ...
+├── clients/             # Triton clients and pool, the frame-engine client, the task queue
 ├── domain/              # Pure rules shared by clients and services
 ├── schemas/             # Pydantic wire models
 ├── config/              # settings.py, curation config, project context, retired-env guard
 ├── core/                # CORS, dependencies, error handlers, logging, metrics, upload limits
 ├── utils/               # Image decode, preprocessing, atomic writes (see utils/README.md)
-├── ultralytics_patches/ # Vendored YOLO export patches (see ultralytics_patches/README.md)
 └── static/docs/         # Self-hosted Swagger UI and ReDoc assets
 ```
 
@@ -65,7 +63,6 @@ variables are rejected at startup (`src/config/retired_env.py`).
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TRITON_URL` | `triton-server:8001` | Triton gRPC address |
-| `OPENSEARCH_URL` | `http://opensearch:9200` | OpenSearch REST address |
 | `MAX_FILE_SIZE_MB` | `50` | Maximum size of each uploaded file |
 | `SLOW_REQUEST_THRESHOLD_MS` | `100` | Log slow requests |
 
@@ -77,7 +74,7 @@ Use the stack from the repository root (`make up`, see
 [CLAUDE.md](../CLAUDE.md#commands)); a checkout mounts `src/` into the `api`
 container, so most edits are live. Restart `api` after route changes.
 
-Standalone, with Triton and OpenSearch already running (call the venv binary
+Standalone, with Triton and PostgreSQL already running (call the venv binary
 directly, never `source .venv/bin/activate`):
 
 ```bash

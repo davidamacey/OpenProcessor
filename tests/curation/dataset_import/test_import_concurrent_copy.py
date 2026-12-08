@@ -4,17 +4,21 @@ no second images doc, and no labels dropped with the refused create."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
 from curation.dataset_import.harness import Harness, map_all, write_yolo
-from src.services.curation.ingest_helpers import _imohash_bytes
-from src.services.curation.ingest_index import content_image_id
+from src.services.curation.ingest_dedup import Resolved
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from src.domain.content_ref import ContentRef
+
+
+pytestmark = pytest.mark.db
 
 
 @pytest.mark.asyncio
@@ -25,17 +29,17 @@ async def test_import_lands_on_the_copy_stored_after_its_lookup(
     h.registry.add('car')
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.2 0.2']})
-    data = (root / 'images/train/a.jpg').read_bytes()
-    image_id = content_image_id(_imohash_bytes(data))
-    stored = {
-        'image_id': image_id,
-        'image_path': '/elsewhere/a.jpg',
-        'imohash': _imohash_bytes(data),
-    }
-    h.os.docs(h.cfg.images_index)[image_id] = dict(stored)
+    # another writer stored the same bytes under another path before the import's lookup answered
+    elsewhere = tmp_path / 'elsewhere/a.jpg'
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes((root / 'images/train/a.jpg').read_bytes())
+    stored = await h.service.ingest_one(h.photo(elsewhere), str(elsewhere.resolve()))
+    assert stored.status == 'success'
+    image_id = stored.image_id
+    assert set(h.images) == {image_id}
 
-    async def unrefreshed_lookup(_image_hash: str) -> dict[str, Any] | None:
-        return None
+    async def unrefreshed_lookup(content: ContentRef) -> Resolved:
+        return Resolved(None, content.imohash)
 
     monkeypatch.setattr(h.service, '_lookup_image', unrefreshed_lookup)
 
@@ -43,10 +47,9 @@ async def test_import_lands_on_the_copy_stored_after_its_lookup(
 
     assert store.job.read()['status'] == 'completed'
     assert set(h.images) == {image_id}
-    assert h.images[image_id]['image_path'] == '/elsewhere/a.jpg'
-    (item,) = h.items.values()
-    assert (item['image_id'], item['image_path']) == (image_id, '/elsewhere/a.jpg')
-    assert (item['class_name'], item['label_source']) == ('car', 'import')
+    (item,) = (d for d in h.items.values() if d['class_name'] == 'car')
+    assert item['image_id'] == image_id
+    assert item['label_source'] == 'import'
     report = store.job.read()['report']
     assert (report['images_created'], report['images_reused']) == (0, 1)
     (row,) = store.ledger_rows()

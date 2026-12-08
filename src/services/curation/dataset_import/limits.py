@@ -3,17 +3,7 @@ time (so a test can ``monkeypatch.setenv`` around one call)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from src.config.env import env_int, env_path
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-def imports_base_dir() -> Path:
-    return env_path('OP_DATASET_IMPORTS_DIR', '/jobs/imports')
+from src.config.env import env_int
 
 
 def import_chunk_size() -> int:
@@ -46,21 +36,6 @@ def upload_ttl_hours() -> int:
 
 def reprocess_sync_max() -> int:
     return env_int('OP_REPROCESS_SYNC_MAX', 20, minimum=1)
-
-
-def open_vocab_sweep_interval_s() -> int:
-    """Seconds between sweeps of images left ``pending`` by the ingest-time
-    open-vocabulary pass; ``0`` turns the sweeper off."""
-    return env_int('OP_OPEN_VOCAB_SWEEP_S', 120, minimum=0)
-
-
-def open_vocab_stale_after_s() -> int:
-    """Age of an ``open_vocab_status: pending`` stamp after which the sweeper
-    treats the drain as orphaned (an API restart) and reclaims it. Default 240 s
-    = two sweep ticks: a live drain of a 64-image ingest batch (a few seconds per
-    image at the default concurrency) finishes well inside it, and recovery after
-    a restart takes 4 to 6 minutes instead of 10 to 12. Floor 30 s."""
-    return max(30, env_int('OP_OPEN_VOCAB_STALE_S', 240, minimum=0))
 
 
 def open_vocab_concurrency() -> int:
@@ -114,7 +89,6 @@ __all__ = [
     'import_chunk_size',
     'import_max_failed_chunks',
     'import_max_pending',
-    'imports_base_dir',
     'preview_max_files',
     'reprocess_sync_max',
     'upload_max_bytes',

@@ -1,0 +1,1 @@
+tests/domain/test_storage_tree_template.py::test_the_token_list_is_the_one_the_library_setting_checks	gone: the setting imports the token list from src/domain/storage_tree.py, so there is one copy and nothing to compare (lane c9-fx2)

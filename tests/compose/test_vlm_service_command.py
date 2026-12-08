@@ -44,6 +44,7 @@ SERVER = 'python3 -m vllm.entrypoints.openai.api_server'
 #: 6144 output tokens does not fit in 8192 -- found live).
 ORIGINAL_VLM_ARGV = [
     '--model=google/gemma-4-E4B-it',
+    '--revision=4ecc2ba63bcac23ba4a767fc87025b1450f84c9c',
     '--served-model-name=gemma-4-e4b',
     '--dtype=bfloat16',
     '--max-model-len=16384',
@@ -138,6 +139,7 @@ def test_a_catalog_models_own_values_replace_the_defaults() -> None:
     argv = _evaluate(
         {
             'VLM_MODEL': 'Qwen/Qwen3-VL-4B-Instruct',
+            'VLM_REVISION': 'ebb281ec70b05090aa6165b016eac8ec08e71b17',
             'VLM_SERVED_MODEL_NAME': 'local-vlm',
             'VLM_MAX_MODEL_LEN': '16384',
             'VLM_GPU_MEMORY_UTILIZATION': '0.55',
@@ -148,6 +150,7 @@ def test_a_catalog_models_own_values_replace_the_defaults() -> None:
     )
     assert argv == [
         '--model=Qwen/Qwen3-VL-4B-Instruct',
+        '--revision=ebb281ec70b05090aa6165b016eac8ec08e71b17',
         '--served-model-name=local-vlm',
         '--dtype=bfloat16',
         '--max-model-len=16384',
@@ -155,6 +158,16 @@ def test_a_catalog_models_own_values_replace_the_defaults() -> None:
         '--limit-mm-per-prompt={"image":4,"audio":0}',
         '--enable-prefix-caching',
     ]
+
+
+def test_the_served_model_is_always_a_pinned_commit() -> None:
+    """vLLM's ``--revision`` is a branch, a tag or a commit id
+    (https://docs.vllm.ai/en/stable/configuration/engine_args.html); the tokenizer follows it. The
+    command always passes one, and the default is the catalog default's 40-hex commit."""
+    (script,) = _vlm_service()['command']
+    assert '--revision="$${VLM_REVISION}"' in script
+    (rev,) = [a for a in _evaluate() if a.startswith('--revision=')]
+    assert re.fullmatch(r'--revision=[0-9a-f]{40}', rev)
 
 
 def test_extra_args_are_appended_and_split_on_whitespace() -> None:
@@ -176,6 +189,7 @@ def test_the_catalog_default_matches_the_compose_default() -> None:
     assert default is not None
     env = _container_env({})
     assert env['VLM_MODEL'] == default.hf_repo
+    assert env['VLM_REVISION'] == default.revision
     assert env['VLM_MAX_MODEL_LEN'] == str(default.max_model_len)
     assert env['VLM_LIMIT_MM_IMAGES'] == str(default.max_images)
     assert env['VLM_REASONING_PARSER'] == default.reasoning_parser
@@ -184,17 +198,19 @@ def test_the_catalog_default_matches_the_compose_default() -> None:
 
 def test_the_api_and_workers_get_the_local_endpoint_and_the_read_only_secrets_mount() -> None:
     services = yaml.safe_load(COMPOSE.read_text())['services']
-    for name in ('api', 'curation-detection-worker'):
+    for name in ('api-py', 'curation-detection-worker'):
         env = ' '.join(services[name]['environment'])
         assert 'OP_LOCAL_VLM_ENDPOINT=${OP_LOCAL_VLM_ENDPOINT:-}' in env, name
         assert 'OP_LOCAL_VLM_GPU_TOTAL_MIB=${VLM_GPU_TOTAL_MIB:-}' in env, name
     for name in (
-        'api',
+        'api-py',
         'curation-detection-worker',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
     ):
-        assert './secrets/vlm:/run/secrets/op_vlm:ro' in services[name]['volumes'], name
+        assert (
+            '${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro' in services[name]['volumes']
+        ), name
 
 
 @pytest.mark.skipif(shutil.which('docker') is None, reason='no docker CLI')

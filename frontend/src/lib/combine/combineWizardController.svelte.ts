@@ -1,6 +1,6 @@
 /**
  * The combine-projects wizard's state (projects_plan.md §6, §8 "Combine
- * wizard"; docs/design/w9-p4-w5-w10-ui-plan-2026-10-01.md §4.3).
+ * wizard"; w9/w10 UI plan §4.3).
  *
  * Holds only what the operator chose (sources in priority order, the
  * target, explicit mapping rows, touched options) and what the server
@@ -13,7 +13,6 @@ import { getDatasetFormatsFor, previewCombine, startCombine } from '$lib/api_com
 import { apiErrorText } from '$lib/api_errors';
 import { configErrorDetail } from '$lib/api_profiles';
 import type {
-  CombineDedupMode,
   CombineHoldoutMode,
   CombineIssue,
   CombineLabelStates,
@@ -49,7 +48,6 @@ export interface CombineSourceChoice {
 }
 
 export interface CombineOptionChoices {
-  dedup?: CombineDedupMode;
   dedup_iou?: number;
   holdout?: CombineHoldoutMode;
   settings_from?: string;
@@ -287,7 +285,6 @@ export class CombineWizard {
     const body: CombineRequest = { target, sources };
     if (Object.keys(class_mapping).length > 0) body.class_mapping = class_mapping;
     const o = this.options;
-    if (o.dedup !== undefined) body.dedup = o.dedup;
     if (o.dedup_iou !== undefined) body.dedup_iou = o.dedup_iou;
     if (o.holdout !== undefined) body.holdout = o.holdout;
     if (o.settings_from !== undefined) body.settings_from = o.settings_from;
@@ -316,6 +313,23 @@ export class CombineWizard {
       !this.stale &&
       !this.starting
     );
+  }
+
+  /**
+   * Why Start is disabled, in a sentence, or null when it is not. A refused preview's reason is
+   * the served error; the rest is what the form still lacks.
+   */
+  get startBlockedReason(): string | null {
+    if (this.canStart) return null;
+    if (this.sources.length === 0) return 'Choose at least one project to combine.';
+    if (this.slug.trim() === '' || this.displayName.trim() === '')
+      return 'Give the new project a name and an address.';
+    if (this.previewError) return this.previewError;
+    const first = this.preview?.errors?.[0]?.message;
+    if (this.preview?.ok === false && first) return first;
+    if (this.previewing || this.stale || !this.preview)
+      return 'Waiting for the preview of the changes.';
+    return null;
   }
 
   // -- preview ------------------------------------------------------------

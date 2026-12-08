@@ -7,15 +7,21 @@ Use get_settings() to access the singleton settings instance.
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from src.config.env import env_str
+from src.config.crop_encoder import CROP_ENCODERS, DEFAULT_CROP_SIZE
+from src.config.env import env_choice, env_optional_str, env_str
 
 
 def _read_version() -> str:
-    """Read version from VERSION file at project root."""
+    """The version the API serves: the build's baked ``OP_BUILD_VERSION`` (a dev build says what it
+    is), else the VERSION file at the project root, which the release step bumps."""
+    baked = env_optional_str('OP_BUILD_VERSION')
+    if baked:
+        return baked
     version_file = Path(__file__).resolve().parent.parent.parent / 'VERSION'
     try:
         return version_file.read_text().strip()
@@ -29,29 +35,40 @@ class TritonModelConfig:
     # Object Detection — default detector for endpoints that don't pass an
     # explicit model_name. Override via YOLO_MODEL env to switch families
     # (e.g. YOLO_MODEL=yolo26_small_trt); the output-format adapter is
-    # resolved per model from Triton metadata, so both YOLO11 end2end and
-    # YOLO26 fused engines work interchangeably.
+    # resolved per model from Triton metadata; every family serves the fused
+    # [300, 6] tensor, so any exported engine works interchangeably.
     YOLO_MODEL = env_str('YOLO_MODEL', 'yolov11_small_trt_end2end')
 
     # Face Detection/Recognition (SCRFD + Umeyama alignment + ArcFace)
     FACE_DETECT_MODEL = env_str('FACE_DETECT_MODEL', 'scrfd_10g_bnkps')
     ARCFACE_MODEL = env_str('ARCFACE_MODEL', 'arcface_w600k_r50')
 
+    # The encoder family of the core routes (/embed, /analyze, /search, core /ingest, core
+    # duplicates) and the default of every library project, which may choose the other one
+    # (src/services/library/encoder_choice.py): 'pe' (default) or 'mobileclip'. Rows:
+    # src/services/core_encoder.py. Workspaces (curation projects) are PE only (env.template).
+    CORE_ENCODER: Literal['pe', 'mobileclip'] = env_choice(
+        'OP_CORE_ENCODER', ('pe', 'mobileclip'), 'pe'
+    )
+
     # CLIP Embeddings
     CLIP_IMAGE_MODEL = env_str('CLIP_IMAGE_MODEL', 'mobileclip2_s2_image_encoder')
     CLIP_TEXT_MODEL = env_str('CLIP_TEXT_MODEL', 'mobileclip2_s2_text_encoder')
 
     # OCR
-    OCR_DET_MODEL = env_str('OCR_DET_MODEL', 'paddleocr_det_trt')
-    OCR_REC_MODEL = env_str('OCR_REC_MODEL', 'paddleocr_rec_trt')
-    OCR_PIPELINE_MODEL = env_str('OCR_PIPELINE_MODEL', 'ocr_pipeline')
+    OCR_DET_MODEL = env_str('OCR_DET_MODEL', 'paddleocr_det_trt_uint8')
+    OCR_REC_MODEL = env_str('OCR_REC_MODEL', 'paddleocr_rec_trt_uint8')
 
-    # PE-Core (semantic search / curation embeddings)
+    # PE-Core (semantic search / curation embeddings). The frame encoder and the crop encoder are
+    # two models: the crop one has its own input size (a square per box, letterboxed) and its own
+    # vector space. PE_CROP_SIZE is the size the crop engine was built at (export/README.md): 224 or
+    # 336, each its own space (src/config/crop_encoder.py); anything else refuses start-up.
     PE_IMAGE_MODEL = env_str('PE_IMAGE_MODEL', 'pe_image_encoder')
+    PE_CROP_MODEL = env_str('PE_CROP_MODEL', 'pe_crop_encoder')
+    PE_CROP_SIZE = int(
+        env_choice('PE_CROP_SIZE', tuple(str(s) for s in CROP_ENCODERS), str(DEFAULT_CROP_SIZE))
+    )
     PE_TEXT_MODEL = env_str('PE_TEXT_MODEL', 'pe_text_encoder')
-
-    # GPU decode (decode once, letterbox, squares, blur, crop JPEGs; Python backend)
-    GPU_IMAGE_PREP_MODEL = env_str('GPU_IMAGE_PREP_MODEL', 'gpu_image_prep')
 
 
 class Settings(BaseSettings):
@@ -70,19 +87,6 @@ class Settings(BaseSettings):
     )
 
     triton_grpc_timeout: float = Field(default=30.0, description='gRPC timeout in seconds')
-
-    # ==========================================================================
-    # OpenSearch Configuration
-    # ==========================================================================
-    opensearch_url: str = Field(
-        default='http://opensearch:9200', description='OpenSearch endpoint URL'
-    )
-
-    opensearch_index: str = Field(
-        default='visual_search', description='OpenSearch index name for visual search'
-    )
-
-    opensearch_timeout: int = Field(default=30, description='OpenSearch timeout in seconds')
 
     # ==========================================================================
     # Performance Configuration
@@ -126,19 +130,6 @@ class Settings(BaseSettings):
     )
 
     api_version: str = Field(default_factory=_read_version, description='API version')
-
-    # ==========================================================================
-    # Model Export Configuration
-    # ==========================================================================
-    # Predates the curation subsystem and isn't curation-specific (it backs
-    # the standalone TensorRT model-export/upload feature), so it lives on
-    # the base Settings rather than CurationConfig. One JSON file per task
-    # id, written the same atomic temp+rename way as the curation job
-    # modules — see src.services.model_export.
-    export_task_dir: Path = Field(
-        default=Path('/jobs/model_export'),
-        description='Directory for durable model-export task state (one <task_id>.json file each)',
-    )
 
     # ==========================================================================
     # Logging Configuration

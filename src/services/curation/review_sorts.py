@@ -1,15 +1,11 @@
 """Review-queue sort/filter strategy registry.
 
-Mirrors ``cluster_methods/__init__.py``'s ``get_method``/``available_methods``
-pattern, but for the *sort* axis — a :class:`ReviewSort` never assigns a crop
-to a cluster or mutates any doc; it only picks the OpenSearch ``sort`` clause
-``GET /curation/review/{tab}`` uses to order an already-built query.
+A ``get_method``/``available_methods``-style registry for the *sort* axis — a :class:`ReviewSort` never assigns a crop
+to a cluster or mutates any doc; it only names the record sort
+(:func:`src.db.repos.item_reads.object_sort`) ``GET /curation/review/{tab}`` orders its page by.
 
-Before this module existed, the review router hardcoded a ``sort = [...]``
-literal per tab. ``default_sort_for_tab`` is now the single source of truth
-for what each of the 9 existing tabs used to hardcode — its return values
-MUST byte-match those legacy literals exactly (the golden-body regression
-guard in ``tests/curation/test_review_sorts.py`` is the enforcement).
+``default_sort_for_tab`` is the single source of truth for the sort each queue opens with
+(``tests/curation/test_review_sorts.py`` pins them).
 
 Selection semantics: ``?sort`` absent or literal
 ``'default'`` resolves per-tab and always succeeds. An explicit, *unknown*
@@ -30,33 +26,18 @@ nothing, so :func:`build_sort` walks the tab's fallback chain
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config.region_fields import get_region_fields
+from src.services.curation.crop_browse import CROP_SORT_LABELS
 
 
 if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.views import SortOption
     from src.services.curation.strategy_flags import StrategyStatus
-
-
-# ``vlm_confidence`` is a keyword, so sorting the field would order its words
-# (high, low, medium). Hard cases come first: a missing or unrecognised value
-# ranks 0, then low, medium, high.
-VLM_CONFIDENCE_ORDER: tuple[str, ...] = ('low', 'medium', 'high')
-VLM_CONFIDENCE_RANK_SORT: dict[str, Any] = {
-    '_script': {
-        'type': 'number',
-        'order': 'asc',
-        'script': {
-            'lang': 'painless',
-            'source': (
-                "doc.containsKey('vlm_confidence') && doc['vlm_confidence'].size() > 0 "
-                "? params.ranks.getOrDefault(doc['vlm_confidence'].value, 0) : 0"
-            ),
-            'params': {'ranks': {v: i + 1 for i, v in enumerate(VLM_CONFIDENCE_ORDER)}},
-        },
-    }
-}
 
 
 @dataclass(frozen=True)
@@ -65,10 +46,10 @@ class ReviewSort:
 
     id: str
     label: str
-    clause: list[dict[str, Any]]
-    """OpenSearch ``sort`` body fragment. Empty for the ``'default'``
-    sentinel entry, which never reaches OpenSearch as-is — ``build_sort``
-    intercepts it before that would happen."""
+    order: str
+    """The record's sort id (``<field>:<asc|desc>``, :func:`src.db.repos.item_reads.object_sort`)
+    the queue is read in. Empty for the ``'default'`` sentinel entry, which ``build_sort``
+    resolves to a tab's own order first."""
     requires_field: str | None
     """Field whose presence this sort actually depends on for a meaningful
     order (``None`` for fields like ``updated_at`` every crop always has).
@@ -76,6 +57,25 @@ class ReviewSort:
     this field to decide whether to offer the sort at all."""
     status: StrategyStatus
     description: str
+
+
+AUDIT_SAMPLE_ORDER = 'crop_id:asc'
+REGION_SCORE_SORT = 'region_score'
+"""The served id of the regions queue's score sort; it orders by ``region_max_score``."""
+
+
+def _crop_sort(sort_id: str, *, requires_field: str) -> ReviewSort:
+    """A review sort that is also a ``GET /crops`` sort id, so the queue and the Detections view
+    name the same order the same way."""
+    field, _, direction = sort_id.partition(':')
+    return ReviewSort(
+        id=sort_id,
+        label=CROP_SORT_LABELS[field][direction],
+        order=sort_id,
+        requires_field=requires_field,
+        status='stable',
+        description=f'The same order as the {sort_id!r} sort of GET /crops.',
+    )
 
 
 def _mistakenness_status() -> StrategyStatus:
@@ -112,12 +112,11 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
     "read fresh each call" convention, needed so tests can
     ``monkeypatch.setenv`` around a ``build_sort()`` call without a module
     reload."""
-    fields = get_region_fields()
     entries: list[ReviewSort] = [
         ReviewSort(
             id='default',
             label='Default (per tab)',
-            clause=[],
+            order='',
             requires_field=None,
             status='stable',
             description=(
@@ -128,86 +127,57 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='recent',
             label='Recently updated',
-            clause=[{'updated_at': {'order': 'desc'}}],
+            order='updated_at:desc',
             requires_field=None,
             status='stable',
-            description=(
-                'Most recently touched crop first. Legacy default for the '
-                'mismatches and vlm_low_conf tabs.'
-            ),
+            description=('Most recently touched crop first. The fallback every sort ends at.'),
+        ),
+        _crop_sort('detector_confidence:desc', requires_field='detector_confidence'),
+        _crop_sort('confidence:asc', requires_field='confidence'),
+        ReviewSort(
+            id=AUDIT_SAMPLE_ORDER,
+            label='Sample order',
+            order='crop_id:asc',
+            requires_field=None,
+            status='stable',
+            description='The audit sample in a stable order. Default for the audit queue.',
         ),
         ReviewSort(
             id='representativeness',
             label='Representativeness',
-            clause=[
-                {
-                    'cluster_distance': {
-                        'order': 'asc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
-            requires_field='cluster_distance',
+            order='cluster_score:desc',
+            requires_field='cluster_score',
             status='stable',
             description=(
-                'Closest to the IVF cluster centroid first — proximity '
-                'to centroid, i.e. FiftyOne compute_representativeness renamed and '
-                'exposed. Zero new math: same cluster_distance field atypicality '
-                'uses, just ascending instead of descending.'
+                'Closest to its cluster centroid first: the served cluster_score (cosine to the '
+                'centroid of the serving partition), highest first.'
             ),
         ),
         ReviewSort(
             id='atypicality',
             label='Atypicality (outlier-first)',
-            clause=[
-                {
-                    'cluster_distance': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
-            requires_field='cluster_distance',
+            order='cluster_score:asc',
+            requires_field='cluster_score',
             status='stable',
             description=(
-                "Farthest from the IVF cluster centroid first — today's outliers "
-                "tab and the 'all' tab's ordering, unchanged, just named."
+                'Farthest from its cluster centroid first: the served cluster_score, lowest first.'
             ),
         ),
         ReviewSort(
             id='uncertainty_entropy',
             label='Uncertainty (probe entropy)',
-            clause=[
-                {
-                    'probe_pred_entropy': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='probe_entropy:desc',
             requires_field='probe_pred_entropy',
             status='stable',
             description=(
                 'Highest active-learning probe entropy first — real per-class '
-                'entropy since the Phase 1 probe-posterior fix. Legacy default '
-                'for the uncertainty tab.'
+                'entropy since the Phase 1 probe-posterior fix.'
             ),
         ),
         ReviewSort(
             id='mistakenness',
             label='Mistakenness',
-            clause=[
-                {
-                    'mistakenness_score': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='mistakenness_score:desc',
             requires_field='mistakenness_score',
             status=_mistakenness_status(),
             description=(
@@ -221,15 +191,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='uniqueness',
             label='Uniqueness',
-            clause=[
-                {
-                    'uniqueness_score': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='uniqueness_score:desc',
             requires_field='uniqueness_score',
             status=_uniqueness_status(),
             description=(
@@ -242,133 +204,42 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
             ),
         ),
         ReviewSort(
-            id='region_score',
+            id=REGION_SCORE_SORT,
             label='Region detection score',
-            # Sort on the flat `region_max_score` item
-            # field, not the legacy `region_score`/`region_candidate_score`
-            # scalars. Nothing in the region worker ever writes those two --
-            # only dead code (verify.py's now-uncalled doc builders) and
-            # human single-box paths do -- so on an index the worker wrote this
-            # sort tied on `missing: '_last'` for every item and fell back
-            # to the crop_id tiebreak, silently burying high-confidence
-            # items last. `region_max_score` is maintained by every box
-            # writer (worker, per-box routes, region_meta/batch_status) via
-            # `boxes_write_fields`, is flat (needs no nested sort, unlike a
-            # per-box field), and already covers a rejected-only item since
-            # `boxes_write_fields` takes the max over every box's score
-            # regardless of state -- so no second sort key is needed.
-            clause=[
-                {
-                    fields.max_score: {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-            ],
-            requires_field=fields.max_score,
+            order=f'{REGION_SCORE_SORT}:desc',
+            requires_field='region_max_score',
             status='stable',
             description=(
                 'Highest-confidence region detection first (falling back to a '
                 "rejected candidate's own score when there is no accepted "
-                'region score). Legacy default for the regions tab.'
+                'region score). Default for the regions queue.'
             ),
         ),
         ReviewSort(
             id='disagreement_entropy_asc',
             label='Model disagreement (most confident first)',
-            clause=[
-                {
-                    'probe_pred_entropy': {
-                        'order': 'asc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='probe_entropy:asc',
             requires_field='probe_pred_entropy',
             status='stable',
             description=(
-                'Lowest probe entropy (most confident disagreement) first. Legacy '
-                'default for the model_disagreements tab.'
+                'Lowest probe entropy (most confident disagreement) first. Default for '
+                'the disagreements queue.'
             ),
         ),
         ReviewSort(
             id='detector_disagreement_default',
             label='Least VLM confidence first, then detector confidence',
-            clause=[
-                VLM_CONFIDENCE_RANK_SORT,
-                {'confidence': {'order': 'desc', 'missing': '_last', 'unmapped_type': 'double'}},
-            ],
+            order='vlm_confidence_rank:asc',
             requires_field='vlm_confidence',
             status='stable',
             description=(
                 "The VLM's own confidence from low to high (an answer with no recorded "
-                "confidence first), then the detector's confidence high to low. Default for "
-                'the detector_disagreements tab.'
+                "confidence first), then the detector's confidence high to low. The disagreements "
+                "queue's fallback when no probe has run."
             ),
-        ),
-        ReviewSort(
-            id='primary_low_conf_default',
-            label='Largest subject, least confident',
-            clause=[
-                {
-                    'crop_area_norm': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-                {
-                    # classifier_raw_confidence is never written
-                    # in production -- sort on the stored `confidence`
-                    # field instead (ascending: least confident first).
-                    'confidence': {
-                        'order': 'asc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-            ],
-            requires_field='crop_area_norm',
-            status='stable',
-            description='Legacy default for the primary_low_conf tab.',
-        ),
-        ReviewSort(
-            id='classifier_blind_spots_default',
-            # The tab was renamed 'Classifier blind spots' (from the
-            # COCO-detector-specific name), but this served label still
-            # said 'COCO' — the one place a client could not avoid
-            # rendering the stale name since it's served text, not an id.
-            label='Largest classifier blind spot',
-            clause=[
-                {
-                    'crop_area_norm': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-                {
-                    'confidence': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-            ],
-            requires_field='crop_area_norm',
-            status='stable',
-            description='Legacy default for the classifier_blind_spots tab.',
         ),
     ]
     return {rs.id: rs for rs in entries}
-
-
-REVIEW_SORTS: dict[str, ReviewSort] = _build_review_sorts()
-"""Import-time snapshot — fine for introspection/docs, but ``build_sort``
-calls :func:`get_review_sorts` internally so ``mistakenness``'s status is
-never stale relative to live ``OP_SCORES_ENABLED``/``OP_SCORES_SHADOW``."""
 
 
 def get_review_sorts() -> dict[str, ReviewSort]:
@@ -377,39 +248,44 @@ def get_review_sorts() -> dict[str, ReviewSort]:
 
 
 _TAB_DEFAULTS: dict[str, str] = {
-    'all': 'atypicality',
-    'mismatches': 'recent',
-    'vlm_low_conf': 'recent',
-    'detector_disagreements': 'detector_disagreement_default',
-    'outliers': 'atypicality',
-    'uncertainty': 'uncertainty_entropy',
-    'regions': 'region_score',
-    'model_disagreements': 'disagreement_entropy_asc',
-    'primary_low_conf': 'primary_low_conf_default',
-    'classifier_blind_spots': 'classifier_blind_spots_default',
+    'to_label': 'detector_confidence:desc',
+    'check_machine': 'confidence:asc',
+    'disagreements': 'disagreement_entropy_asc',
+    'audit': AUDIT_SAMPLE_ORDER,
+    'regions': REGION_SCORE_SORT,
 }
-"""The literal legacy ``sort = [...]`` each of the 9 ``GET /curation/review/{tab}``
-tabs hardcoded before this registry existed, keyed by the sort id whose
-``clause`` byte-matches it. Read directly off the review-queries module — do not
-edit without re-checking the router against this table."""
+"""The sort id each queue opens with. ``new_class_proposals`` has none and takes the deployment
+default, else ``recent``."""
 
 
 _TAB_FALLBACKS: dict[str, tuple[str, ...]] = {
-    'all': ('mistakenness',),
-    'uncertainty': ('mistakenness', 'atypicality'),
+    'disagreements': ('detector_disagreement_default',),
 }
 """Sorts tried, in order, after a resolved default with 0% field coverage
 and before the terminal ``'recent'`` (``updated_at``, which every item
 has). Entries not currently selectable (shadow/disabled) are skipped."""
 
 
+_FIELD_NEEDS: dict[str, str] = {
+    'cluster_score': 'a clustering run',
+    'probe_pred_entropy': 'a probe run',
+    'mistakenness_score': 'item scores',
+    'uniqueness_score': 'item scores',
+    'vlm_confidence': 'VLM labels',
+}
+"""What produces each sort field, in the words the fallback notice uses."""
+
+
 async def _first_covered(
-    primary: str, tab: str, registry: dict[str, ReviewSort], opensearch: Any
+    primary: str,
+    tab: str,
+    registry: dict[str, ReviewSort],
+    session: AsyncSession,
+    project_id: uuid.UUID,
 ) -> tuple[str, str | None]:
     """``(sort_id, fallback_reason)``: ``primary`` unless its field has
     zero coverage, else the first covered sort in the tab's chain. Unknown
-    coverage (count failed) counts as covered -- a transient error must
-    never reorder a queue."""
+    coverage (a field the record does not count) counts as covered."""
     chain = [primary]
     for sid in (*_TAB_FALLBACKS.get(tab, ()), 'recent'):
         rs = registry.get(sid)
@@ -420,7 +296,7 @@ async def _first_covered(
         return primary, None
     from src.services.curation.field_coverage import field_coverage
 
-    coverage = await field_coverage(opensearch, fields)
+    coverage = await field_coverage(session, project_id, fields)
     chosen = next(
         (
             sid
@@ -432,14 +308,58 @@ async def _first_covered(
     if chosen == primary:
         return primary, None
     field = registry[primary].requires_field
+    needs = _FIELD_NEEDS.get(field or '', f'items that carry {field}')
     return chosen, (
-        f'default sort {primary!r} orders by {field!r}, which no item has yet; '
-        f'using {chosen!r} instead'
+        f'Sorted by {registry[chosen].label}. {registry[primary].label!r} needs {needs}.'
     )
 
 
+_NOT_OFFERED: frozenset[str] = frozenset({'default', 'detector_disagreement_default'})
+"""The sentinel and the disagreements queue's fallback order: they name a queue's own order, not
+a choice."""
+
+_ONLY_IN: dict[str, frozenset[str]] = {
+    REGION_SCORE_SORT: frozenset({'regions'}),
+    'disagreement_entropy_asc': frozenset({'disagreements'}),
+    AUDIT_SAMPLE_ORDER: frozenset({'audit'}),
+}
+"""Sorts that only make sense in one queue."""
+
+
+async def sort_options(
+    tab: str, session: AsyncSession, project_id: uuid.UUID, *, applied: str | None = None
+) -> list[SortOption]:
+    """The sorts ``GET /review/{tab}`` can be read in, as ``{id, label}`` in registry order.
+
+    Selectable entries only (``shadow``/``disabled`` ones would be a 400), minus the sentinel and
+    the sorts of another queue, and minus a sort whose field no item carries (confirmed zero
+    coverage orders nothing); the queue's own default always stays, and so does ``applied``, the
+    sort the response was read in (a fallback order is not a choice, but the select that shows
+    what was applied needs it listed). Unknown coverage counts as covered, like
+    :func:`_first_covered`."""
+    from src.services.curation.field_coverage import field_coverage
+
+    default = _TAB_DEFAULTS.get(tab)
+    offered = [
+        rs
+        for rs in get_review_sorts().values()
+        if rs.status in ('stable', 'experimental')
+        and (rs.id == applied or rs.id not in _NOT_OFFERED)
+        and tab in _ONLY_IN.get(rs.id, frozenset({tab}))
+    ]
+    fields = frozenset(rs.requires_field for rs in offered if rs.requires_field)
+    coverage = await field_coverage(session, project_id, fields)
+    return [
+        {'id': rs.id, 'label': rs.label}
+        for rs in offered
+        if rs.id in (default, applied)
+        or rs.requires_field is None
+        or coverage.get(rs.requires_field) != 0
+    ]
+
+
 def default_sort_for_tab(tab: str) -> str:
-    """The legacy default sort id for ``tab``. Raises :class:`ValueError`
+    """The default sort id for the queue ``tab``. Raises :class:`ValueError`
     for a tab this registry doesn't know about (should never happen in
     practice — the review-queries module validates ``tab`` against its own known
     set before this is ever called)."""
@@ -450,12 +370,12 @@ def default_sort_for_tab(tab: str) -> str:
 
 
 async def build_sort(
-    sort_id: str | None, *, tab: str, opensearch: Any | None = None
-) -> tuple[list[dict[str, Any]], str, str | None]:
-    """Resolve a ``?sort=`` query value for ``tab`` into an OpenSearch sort
-    clause.
+    sort_id: str | None, *, tab: str, session: AsyncSession, project_id: uuid.UUID
+) -> tuple[str, str, str | None]:
+    """Resolve a ``?sort=`` query value for ``tab`` into a record sort id.
 
-    Returns ``(clause, applied_id, fallback_reason)``:
+    Returns ``(order, applied_id, fallback_reason)`` (``order`` is the id
+    :func:`src.db.repos.item_reads.object_sort` reads):
 
     * ``sort_id`` is ``None`` or ``'default'`` → the tab's own default
       (:func:`default_sort_for_tab`) when it has one; otherwise the
@@ -464,7 +384,7 @@ async def build_sort(
       otherwise ``'recent'``. A deployment default never overrides a
       tab's own default. Always succeeds; ``fallback_reason`` is ``None``.
     * ``sort_id`` names a ``'stable'``/``'experimental'`` entry → that
-      entry's clause is used; ``fallback_reason`` is ``None``.
+      entry's order is used; ``fallback_reason`` is ``None``.
     * ``sort_id`` is unknown, or names a ``'shadow'``/``'disabled'`` entry →
       raises :class:`ValueError` (the router converts this to
       ``RequestRejectedError(400, ...)``). This is an explicit user-facing
@@ -474,13 +394,13 @@ async def build_sort(
       substituting the tab default.
 
     ``fallback_reason`` is non-``None`` only when a resolved default (the
-    first bullet) orders by a field with 0% coverage in the items index:
-    the returned clause/id are then the first covered sort in the tab's
-    fallback chain (see :func:`_first_covered`). Needs ``opensearch``.
+    first bullet) orders by a field no item of the project carries:
+    the returned order/id are then the first covered sort in the tab's
+    fallback chain (see :func:`_first_covered`).
 
-    ``opensearch``, when given, is threaded into
-    :func:`~src.services.curation.strategy_registry.resolve_effective_default`
-    for a tab without its own default. ``None`` skips the lookup.
+    ``session`` and ``project_id`` read the field coverage from the record; a tab without its own
+    default takes the shared-settings default through
+    :func:`~src.services.curation.strategy_defaults.resolve_effective_default`.
     """
     registry = get_review_sorts()
 
@@ -490,29 +410,27 @@ async def build_sort(
         # the tab's items may not carry would scramble it). A deployment
         # default applies only to a tab without one.
         applied_id = _TAB_DEFAULTS.get(tab)
-        if applied_id is None and opensearch is not None:
+        if applied_id is None:
             from src.services.curation.strategy_registry import resolve_effective_default
 
-            applied_id = await resolve_effective_default('sort', opensearch)
+            applied_id = await resolve_effective_default('sort')
         if applied_id is None:
             applied_id = 'recent'
-        reason = None
-        if opensearch is not None:
-            applied_id, reason = await _first_covered(applied_id, tab, registry, opensearch)
-        return list(registry[applied_id].clause), applied_id, reason
+        applied_id, reason = await _first_covered(applied_id, tab, registry, session, project_id)
+        return registry[applied_id].order, applied_id, reason
 
     rs = registry.get(sort_id)
     if rs is None:
         raise ValueError(f'unknown review sort {sort_id!r}; valid: {sorted(registry)}')
     if rs.status in ('shadow', 'disabled'):
         raise ValueError(f'review sort {sort_id!r} is not selectable (status={rs.status!r})')
-    return list(rs.clause), rs.id, None
+    return rs.order, rs.id, None
 
 
 __all__ = [
-    'REVIEW_SORTS',
     'ReviewSort',
     'build_sort',
     'default_sort_for_tab',
     'get_review_sorts',
+    'sort_options',
 ]

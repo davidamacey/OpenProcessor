@@ -13,24 +13,17 @@ import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
-from src.services.curation.class_label import ItemLabel
 from src.services.curation.dataset_import import reconcile, region_labels
-from src.services.curation.dataset_import.item_labels import (
-    ItemPlan,
-    import_stamp,
-    plan_item_labels,
-)
+from src.services.curation.dataset_import.item_labels import ItemPlan, plan_item_labels
 from src.services.curation.dataset_import.proposals import (
     detection_bbox_norm,
     parent_detections,
     plan_proposals,
-    run_detector,
 )
 from src.services.curation.dataset_import.regions import ParentCandidate, attach_region_boxes
 from src.services.curation.dataset_import.scan import LabelBox
-from src.services.curation.item_doc import DetectedItem
-from src.services.curation.wire import item_source_excludes
-from src.services.detection.geometry import crop_id as make_crop_id, stored_bbox_norm
+from src.services.curation.item_doc import DetectedItem, detector_crop_id
+from src.services.detection.geometry import stored_bbox_norm
 
 
 if TYPE_CHECKING:
@@ -73,31 +66,16 @@ def split_boxes(ctx: ImportContext, entry: ScanEntry) -> SplitBoxes:
     return out
 
 
-async def _items_for_image(ctx: ImportContext, image_id: str) -> list[dict[str, Any]]:
-    resp = await ctx.opensearch.search(
-        index=ctx.items_index,
-        body={
-            'size': 1000,
-            'query': {'term': {'image_id': image_id}},
-            '_source': {'excludes': item_source_excludes()},
-        },
-    )
-    return [h['_source'] for h in (resp.get('hits') or {}).get('hits') or []]
-
-
 def _apply_prior_actions(plans: list[ItemPlan], prior: dict[str, Any] | None) -> None:
     """A resumed image keeps the actions its write-ahead row recorded: the
-    docs now exist, so a fresh plan would call ``created`` items ``noop``."""
+    items now exist, so a fresh plan would call ``created`` items ``noop``."""
     if not prior:
         return
     recorded = {i['crop_id']: i for i in prior.get('items') or []}
     for plan in plans:
         item = recorded.get(plan.crop_id)
-        if item is None:
-            continue
-        plan.action = item['action']
-        plan.snapshot_index = item.get('snapshot_index')
-        plan.holdout_prior = item.get('holdout_prior')
+        if item is not None:
+            plan.action = item['action']
 
 
 def _docs_after_import(
@@ -117,7 +95,7 @@ def _docs_after_import(
                     'bbox_norm': list(plan.box.bbox_norm),
                     'class_name': plan.target.class_name,
                     'class_source': LABEL_IMPORT_CLASS_SOURCE,
-                    'class_validated': validated,
+                    'locked': validated,
                 }
             )
         docs.append(base)
@@ -150,7 +128,7 @@ def _parent_candidates(
         for d in detect_parents:
             nb = detection_bbox_norm(d, img.width, img.height)
             parent_cands.append(
-                ParentCandidate(make_crop_id(img.image_id, list(nb)), nb, d.class_name)  # type: ignore[arg-type]
+                ParentCandidate(detector_crop_id(img.image_id, list(nb), d), nb, d.class_name)  # type: ignore[arg-type]
             )
     return parent_cands, detect_parents
 
@@ -162,9 +140,12 @@ async def plan_image(
     state: str,
     img: ImageContext,
     prior: dict[str, Any] | None,
+    detections: list[DetectedItem],
+    existing: list[dict[str, Any]],
 ) -> ImagePlan:
-    """Plan one ingested image's import; nothing is written."""
-    existing = await _items_for_image(ctx, img.image_id)
+    """Plan one ingested image's import; nothing is written. ``detections`` are the detector's
+    boxes for the image (empty when the import runs no detector); ``existing`` the items the
+    record holds on it (:func:`~.record_write.read_photo_items`)."""
     stored_boxes = [
         (LabelBox(b.dataset_class, stored_bbox_norm(b.bbox_norm, img.width, img.height)), t)
         for b, t in boxes.items
@@ -174,10 +155,6 @@ async def plan_image(
     dropped = await reconcile.dropped_entries(
         ctx, existing, entry, plans, image_id=img.image_id, prior=prior
     )
-
-    detections: list[DetectedItem] = []
-    if ctx.uses_detector:
-        detections = await run_detector(ctx, img.require_pil(), img.image_path)
 
     parent_classes = frozenset(ctx.profile.parent_classes) if ctx.profile else frozenset()
     parent_cands, detect_parents = _parent_candidates(
@@ -213,38 +190,6 @@ async def plan_image(
     )
 
 
-def labeled_item(
-    ctx: ImportContext, entry: ScanEntry, plan: ItemPlan, width: int, height: int, now: str
-) -> DetectedItem:
-    x1, y1, x2, y2 = plan.box.bbox_norm
-    target = plan.target
-    return DetectedItem(
-        bbox_pixel=(x1 * width, y1 * height, x2 * width, y2 * height),
-        score=1.0,
-        class_id=target.class_id,
-        class_name=target.class_name,
-        class_source=LABEL_IMPORT_CLASS_SOURCE,
-        label=ItemLabel.imported(
-            import_id=ctx.import_id,
-            class_id=target.class_id,  # type: ignore[arg-type]
-            class_name=target.class_name,  # type: ignore[arg-type]
-            trust=ctx.options.label_trust,
-            now=now,
-            writer=ctx.writer,
-        ),
-        extra_fields=import_stamp(ctx, entry, {}, now),
-    )
-
-
-def tag_proposed(ctx: ImportContext, item: DetectedItem, state: str) -> DetectedItem:
-    item.extra_fields = {
-        **item.extra_fields,
-        'proposed_by_import': ctx.import_id,
-        **({'on_negative_frame': True} if state == 'negative' else {}),
-    }
-    return item
-
-
 @dataclasses.dataclass
 class NewItems:
     labeled: list[DetectedItem]
@@ -256,31 +201,24 @@ class NewItems:
         return [*self.labeled, *self.standalone, *self.parents, *self.machine]
 
 
-def new_items(
-    ctx: ImportContext,
-    entry: ScanEntry,
-    plan: ImagePlan,
-    img: ImageContext,
-    state: str,
-    now: str,
-) -> NewItems:
+def new_items(ctx: ImportContext, plan: ImagePlan, img: ImageContext) -> NewItems:
+    """The objects the import adds to the photo: the labelled boxes with no matching item and the
+    standalone region boxes (both of the import analyser, no class), then the detector's parents
+    and proposals (their own detectors' boxes)."""
     detect_parents = plan.detect_parents
+    machine = [d for d in plan.created_detections if not any(d is p for p in detect_parents)]
+    for d in (*detect_parents, *machine):
+        d.extra_fields = {**d.extra_fields, 'proposed_by_import': ctx.import_id}
     return NewItems(
         labeled=[
-            labeled_item(ctx, entry, p, img.width, img.height, now)
+            region_labels.import_detected_item(ctx, p.box.bbox_norm, img.width, img.height)
             for p in plan.plans
             if p.action == 'created'
         ],
         standalone=[
-            region_labels.standalone_item(
-                ctx, entry, box, width=img.width, height=img.height, now=now
-            )
+            region_labels.standalone_item(ctx, box, width=img.width, height=img.height)
             for box in plan.attach.standalone
         ],
-        parents=[tag_proposed(ctx, d, state) for d in detect_parents],
-        machine=[
-            tag_proposed(ctx, d, state)
-            for d in plan.created_detections
-            if not any(d is p for p in detect_parents)
-        ],
+        parents=list(detect_parents),
+        machine=machine,
     )

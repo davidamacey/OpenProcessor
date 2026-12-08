@@ -8,28 +8,44 @@ touches:
 * a **custom-named** export dir (e.g. an operator-supplied ``export_dir=``,
   or an example profile's fixed name) -- only auto-named,
   ``YYYYMMDDTHHMMSSZ``-stamped dirs are ever candidates;
-* the resolved target of the ``current`` symlink;
-* any export dir a training job, a finished run's lineage, or a queued/
+* the folder the ``current`` link (a symlink, or the pointer object of a
+  bucket) names;
+* any export dir a training run (queued, running or finished) or a queued/
   running bake-off job still references (a "pin").
 
-Planning and applying are separate on purpose: ``plan_export_prune`` is
-pure (given the filesystem state) and cheap to unit-test; only
-``apply_export_prune`` touches disk.
+Folders are named, not resolved: the exports are listed from the store
+(``list_folders``, on a folder store or a bucket) and deleted by prefix, and a
+pin is a folder name. Planning and applying are separate on purpose:
+``plan_export_prune`` is pure (given the names) and cheap to unit-test; only
+``apply_export_prune`` deletes.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
-import shutil
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from pathlib import PurePath
+from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.clients.s3_client import ObjectStoreError
+from src.config.project_context import current_project_id
 from src.core.logging import get_logger
+from src.db.repos import dataset_exports as exports_repo, training_runs as runs_repo
+from src.db.session import sync_project_tx, sync_session_factory
+from src.domain.storage_keys import STORE_ROOT
+from src.services.curation.export_current import read_current
+from src.services.curation.export_support import export_store, exports_key
+from src.services.training.bakeoff_pins import active_bakeoff_specs
+from src.services.training.lineage import _manifest_export_id
 
 
 if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from src.clients.storage.roots import RootedStore
     from src.config import CurationConfig
 
 
@@ -41,126 +57,115 @@ logger = get_logger(__name__)
 EXPORT_DIR_RE = re.compile(r'^\d{8}T\d{6}Z$')
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    try:
-        with path.open('r', encoding='utf-8') as fh:
-            data = json.load(fh)
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.debug('export_retention_read_failed', path=str(path), error=str(exc))
-        return {}
-    return data if isinstance(data, dict) else {}
+def _folder_name(path: str) -> str:
+    """The export folder a recorded path names: its last part. A pin is compared by name, so a
+    path of another place that ends in the same name pins that folder too (kept, never lost)."""
+    return PurePath(path).name
 
 
-def _resolve_or_none(path_str: str) -> Path | None:
-    try:
-        return Path(path_str).resolve()
-    except OSError:
-        return None
+def _run_export_dirs() -> set[str]:
+    with (
+        sync_session_factory()() as session,
+        sync_project_tx(session, current_project_id()),
+    ):
+        return runs_repo.export_dirs(session)
 
 
-def collect_export_pins(
-    *,
-    export_root: Path,
-    jobs_dir: Path,
-    bakeoff_jobs_dir: Path,
-) -> set[Path]:
-    """Every export directory that must never be pruned.
+def collect_export_pins() -> set[str]:
+    """The name of every export folder that must never be pruned.
 
-    Sources, each best-effort (a missing/unreadable dir or file is simply
-    skipped, never raised):
+    Sources (a database error propagates, so a prune never proceeds without its pins):
 
-    * the resolved target of ``<export_root>/current``;
-    * every ``dataset_export_dir`` in ``<jobs_dir>/*.job.json`` (a training
-      job's export, queued or already run);
-    * every ``<jobs_dir>/*.manifest.json``'s ``lineage.export_dir`` (a
-      finished run's export, which may differ from its job spec's if the
-      export was re-pointed after submission);
-    * every dataset ``path`` in ``<bakeoff_jobs_dir>/*.job.json`` (a
-      queued/running bake-off's eval datasets).
+    * the folder the project's exports ``current`` link names;
+    * every export directory a training run of the bound project was queued with or whose
+      manifest records as its lineage, read from ``training_runs``;
+    * every dataset ``path`` (and the quantize calibration dataset) in the params of an
+      active ``bakeoff`` job, read from PostgreSQL.
     """
-    pins: set[Path] = set()
+    pins: set[str] = set()
 
-    current = export_root / 'current'
-    if current.is_symlink() or current.exists():
-        with contextlib.suppress(OSError):
-            pins.add(current.resolve())
+    current = read_current(export_store(), exports_key('current'))
+    if current is not None:
+        pins.add(current)
 
-    if jobs_dir.is_dir():
-        for job_file in jobs_dir.glob('*.job.json'):
-            export_dir = _read_json(job_file).get('dataset_export_dir')
-            if export_dir:
-                resolved = _resolve_or_none(export_dir)
-                if resolved is not None:
-                    pins.add(resolved)
+    pins.update(_folder_name(export_dir) for export_dir in _run_export_dirs())
 
-        for manifest_file in jobs_dir.glob('*.manifest.json'):
-            lineage = _read_json(manifest_file).get('lineage') or {}
-            export_dir = lineage.get('export_dir') if isinstance(lineage, dict) else None
-            if export_dir:
-                resolved = _resolve_or_none(export_dir)
-                if resolved is not None:
-                    pins.add(resolved)
-
-    if bakeoff_jobs_dir.is_dir():
-        for bjob_file in bakeoff_jobs_dir.glob('*.job.json'):
-            datasets = _read_json(bjob_file).get('datasets') or []
-            for ds in datasets:
-                path = ds.get('path') if isinstance(ds, dict) else None
-                if path:
-                    resolved = _resolve_or_none(path)
-                    if resolved is not None:
-                        pins.add(resolved)
+    for spec in active_bakeoff_specs():
+        paths = [ds.get('path') for ds in spec.get('datasets') or [] if isinstance(ds, dict)]
+        quantize = spec.get('quantize')
+        if isinstance(quantize, dict):
+            paths.append(quantize.get('calib_dataset'))
+        pins.update(_folder_name(path) for path in paths if path)
 
     return pins
 
 
-def plan_export_prune(
-    export_root: Path,
-    keep_last: int,
-    pins: set[Path],
-) -> list[Path]:
-    """Auto-named export dirs to remove: sorted newest-name-first, skip the
-    first ``keep_last`` and anything pinned. ``keep_last <= 0`` keeps all
-    (returns an empty plan)."""
-    if keep_last <= 0 or not export_root.is_dir():
+def plan_export_prune(names: Sequence[str], keep_last: int, pins: set[str]) -> list[str]:
+    """Auto-named export folders to remove, from the folder ``names`` of the exports folder:
+    sorted newest-name-first, skip the first ``keep_last`` and anything pinned. ``keep_last <= 0``
+    keeps all (an empty plan). A custom name never matches the auto-name shape."""
+    if keep_last <= 0:
         return []
-
-    candidates = sorted(
-        (
-            d
-            for d in export_root.iterdir()
-            if d.is_dir() and not d.is_symlink() and EXPORT_DIR_RE.match(d.name)
-        ),
-        key=lambda p: p.name,
-        reverse=True,
-    )
-    resolved_pins = set()
-    for p in pins:
-        with contextlib.suppress(OSError):
-            resolved_pins.add(p.resolve())
-
-    prunable = candidates[keep_last:]
-    return [d for d in prunable if d.resolve() not in resolved_pins]
+    candidates = sorted((n for n in names if EXPORT_DIR_RE.match(n)), reverse=True)
+    return [name for name in candidates[keep_last:] if name not in pins]
 
 
-def apply_export_prune(paths: list[Path]) -> dict[str, int]:
-    """``shutil.rmtree`` each planned dir; log name + size. Never raises --
-    a per-dir failure is logged and the loop continues."""
+def _forget_export(export_id: uuid.UUID) -> None:
+    """Delete the ``dataset_exports`` row of a pruned folder; its member rows cascade."""
+    with (
+        sync_session_factory()() as session,
+        sync_project_tx(session, current_project_id()),
+    ):
+        exports_repo.delete_export(session, export_id)
+
+
+def _export_id_of(store: RootedStore, name: str) -> uuid.UUID | None:
+    """The ``dataset_exports`` row id the folder's manifest names; ``None`` when it names none."""
+    try:
+        with store.open_read(exports_key(name, 'manifest.json')) as handle:
+            manifest = json.load(handle)
+    except (OSError, ValueError) as exc:
+        logger.warning('export_prune_manifest_unreadable', export=name, error=str(exc))
+        return None
+    return _manifest_export_id(manifest) if isinstance(manifest, dict) else None
+
+
+def _folder_bytes(store: RootedStore, name: str) -> int:
+    """The bytes of a folder of a local store; 0 with a bucket (the size would cost one request
+    per object, and the number is only logged)."""
+    if store.remote(STORE_ROOT):
+        return 0
+    try:
+        return sum(store.stat(key).size for key in store.list_prefix(exports_key(name)))
+    except OSError:
+        return 0
+
+
+def apply_export_prune(names: Sequence[str]) -> dict[str, int]:
+    """Delete each planned folder by prefix and the export row its manifest names (its photo
+    list goes with it); log name + size. Never raises -- a per-folder failure is logged and the loop
+    continues. A folder with no id in its manifest has no row."""
+    store = export_store()
     removed = 0
     removed_bytes = 0
-    for path in paths:
+    for name in names:
+        export_id = _export_id_of(store, name)
+        size = _folder_bytes(store, name)
         try:
-            size = sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
-        except OSError:
-            size = 0
-        try:
-            shutil.rmtree(path)
-        except OSError as exc:
-            logger.warning('export_prune_failed', path=str(path), error=str(exc))
+            store.delete_prefix(exports_key(name))
+        except (OSError, ObjectStoreError) as exc:
+            logger.warning('export_prune_failed', export=name, error=str(exc))
             continue
+        if export_id is not None:
+            try:
+                _forget_export(export_id)
+            except SQLAlchemyError as exc:
+                logger.warning(
+                    'export_prune_row_not_deleted', export_id=str(export_id), error=str(exc)
+                )
         removed += 1
         removed_bytes += size
-        logger.info('export_pruned', path=str(path), bytes=size)
+        logger.info('export_pruned', export=name, bytes=size)
     return {'removed': removed, 'removed_bytes': removed_bytes}
 
 
@@ -168,19 +173,14 @@ def prune_exports_after_write(config: CurationConfig) -> None:
     """Synchronous keep-last prune, called after a successful export
     (``GenericYoloExportService.export_dataset``, via ``asyncio.to_thread``).
 
-    Pins come from the bound project's own ``train_jobs_dir`` /
-    ``bakeoff_jobs_dir`` -- the only dirs its jobs are written to. A
+    Pins come from the bound project's training runs and the active bake-offs in PostgreSQL. A
     no-op when ``export_keep_last <= 0``.
     """
     keep_last = config.export_keep_last
     if keep_last <= 0:
         return
-    jobs_dir = Path(config.train_jobs_dir)
-    bakeoff_jobs_dir = Path(config.bakeoff_jobs_dir)
-    pins = collect_export_pins(
-        export_root=config.export_root, jobs_dir=jobs_dir, bakeoff_jobs_dir=bakeoff_jobs_dir
-    )
-    plan = plan_export_prune(config.export_root, keep_last, pins)
+    pins = collect_export_pins()
+    plan = plan_export_prune(export_store().list_folders(exports_key()), keep_last, pins)
     if not plan:
         return
     result = apply_export_prune(plan)

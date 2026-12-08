@@ -1,0 +1,4 @@
+# Every lane appends its own lines to the vulture whitelist; keep both sides on merge (git built-in "union" driver).
+scripts/codegen/vulture_whitelist.py merge=union
+# Each lane appends rows to its parity ledger; keep both sides on merge.
+tests/parity/ledger/*.tsv merge=union

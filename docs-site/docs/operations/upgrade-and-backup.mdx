@@ -29,83 +29,26 @@ installed directory `update` is the same as `upgrade`.
 
 2. Stop any long job (import, training, bulk ingest) or let it finish. An
    upgrade restarts the services.
+   Every service that forks helpers (Celery workers, the API, vLLM) runs
+   under Docker's `init` process, so a stop is not blocked by zombie children;
+   workers get a grace period (`OP_STOP_GRACE_*`) to finish the task in hand
+   before they are killed.
 3. Take a data backup if the data matters (see [Back up your data](#back-up-your-data)).
    The upgrade backs up release files and `.env`; it does not copy the
-   OpenSearch volume or `data/`.
+   database volume or `data/`.
 
-## Release-specific steps
+## Moving from 0.6.x
 
-These two steps apply when you move from 0.6.0 or earlier to a build that contains
-the changes below (`main`; the next release after 0.6.0 will carry them as 0.7.0).
-On 0.6.0 itself there is nothing to do.
-
-### Re-embed crop and region vectors when upgrading to 0.7.0
-
-Before 0.7.0 two kinds of stored vectors were made from slightly wrong pixels:
-
-- **Crop vectors** of items that touch the right or bottom image edge came from a
-  zero-padded crop (#259).
-- **Region vectors** (per-box) came from a crop after a JPEG round trip, so on large
-  photos the vectors of small boxes differ from the vectors of the box pixels and
-  from the GPU route (#360).
-
-From 0.7.0 every route embeds the decoded pixels of the stored box. Vectors written
-by an older release stay as they were until you re-embed them, so neighbor search
-and region clustering mix two spaces. Re-embed both parts for every project, before
-a large ingest:
+0.6.x cannot be upgraded in place to 0.7.0: the installer refuses an install recorded as 0.6.x or older
+before it changes anything. Export your labeled datasets from 0.6.0 and import them into a new 0.7.0
+install, or stay on 0.6.0. Photos in the old OpenSearch indexes are not carried over: send them again.
+Installs made with `--control-plane-only` cannot be moved either: that option was removed.
+From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. Check the decode afterwards:
 
 ```bash
-curl -s -X POST "http://127.0.0.1:4603/curation/projects/<project>/reprocess" \
-  -H 'content-type: application/json' \
-  -d '{"targets":{"filter":{"all_images":true}},"scopes":["embed"],"embed":{"parts":["crop","region"]},"dry_run":false}'
+./openprocessor status       # frame-engine: healthy
+./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the Triton card
 ```
-
-Poll `GET /curation/projects/<project>/reprocess/jobs/<job_id>` until it
-finishes. `parts: ["region"]` alone leaves the edge-crop vectors unfixed. Whole-frame
-vectors are not touched. Class fields and locks are never written by this scope.
-
-### New `gpu_image_prep` files and the GPU embed route (0.7.0)
-
-0.7.0 changes the `gpu_image_prep` Triton model (an optional `boxes` input and two
-instances on the `full` profile). The GPU embed route stays off, with only a
-`reprocess_gpu_embed_model_outdated` log line, while the installed model still has the
-old files.
-
-- **Installed directory:** `./openprocessor upgrade` copies the changed model files
-  for you. Each model directory that carries a `MODEL_VERSION` file is replaced when the
-  release's version is newer than the installed one; engines and files the release does
-  not ship are never touched, and the profile step then rewrites the instance count and
-  GPU id in `config.pbtxt`. To run just that step without a full upgrade:
-
-  ```bash
-  ./openprocessor models install --only preflight
-  ```
-
-- **Checkout:** `git pull` is enough for the files (they are bind-mounted); apply the
-  profile's instance count with `./openprocessor profile`.
-
-Then restart Triton so it reloads the model, and check the route:
-
-```bash
-./openprocessor restart triton-server
-./openprocessor gpu plan
-```
-
-### Upgrading from a release with the single API image (0.6.x and earlier)
-
-The model export toolchain moved out of the `openprocessor` image into the `openprocessor-export` image.
-The upgrade pulls and digest-verifies it and `OP_EXPORT_IMAGE` appears in `.env`.
-`docker compose exec api python /app/export/...` no longer works: use `./openprocessor models install|repair`,
-`./openprocessor export <model>` or `docker compose run --rm model-export python /app/export/...`.
-Engines built before stay valid (same TensorRT, same Triton image). The upgrade does not remove the old
-images; `docker image rm` the previous `openprocessor*` tags to reclaim the disk.
-
-### Control-plane-only installs
-
-An install made with `--cpu --control-plane-only` before these changes keeps the overlay it was
-installed with, so `./openprocessor start` still tries to start Triton. Run
-`./openprocessor upgrade` once (or the installer with `--repair`) to rewrite
-`docker-compose.cpu.yml`.
 
 ## Upgrade an installed directory
 
@@ -131,11 +74,26 @@ The installer, in order:
 A re-run keeps your installed tiers, your VLM catalog choice and your GPU
 placement. Pass `--tiers`, `--vlm-model-id` or `--gpu-plan` only to change them.
 
+A re-run that goes on to start services stops this install's running services before it
+plans the GPUs, so the plan and the model exports see the VRAM they will really have. If
+another project holds a card, the plan still refuses it, and the installer then starts the
+previous version's services again. With `--no-start` nothing is stopped.
+
 Afterwards:
 
 ```bash
 ./openprocessor health
 ./openprocessor models status
+```
+
+`models status` lists every engine against the release you installed: `[CURRENT]`, `[STALE]` (the
+release pins another ONNX file, TensorRT, recipe or build setting; the line says what changed) or
+`[MISSING]`. The upgrade rebuilds stale engines itself. If a rebuild cannot run, the upgrade still
+finishes and the old engine keeps serving; the summary and `models status` then name the group, and
+you rebuild it when a GPU is free:
+
+```bash
+./openprocessor models repair --only ocr   # the group named in the line
 ```
 
 If the Triton image changed, rebuild the TensorRT engines:
@@ -147,14 +105,15 @@ If the Triton image changed, rebuild the TensorRT engines:
 ### If the API will not start after an upgrade
 
 Retired environment variables are rejected at startup, on purpose, so a stale
-name cannot quietly do nothing. The API log names the replacement:
+name cannot quietly do nothing. Both API services (the front and the Python API behind it) refuse to start, and their logs name the replacement:
 
 ```bash
 ./openprocessor logs api
+./openprocessor logs api-py
 ```
 
 Rename the variable in `.env` (the log line says to what, and the list is in
-`src/config/retired_env.py`), then `./openprocessor restart api`.
+`src/config/retired_env.py`), then `./openprocessor restart`.
 
 ## Upgrade a git checkout
 
@@ -186,32 +145,36 @@ Rollback is not an `openprocessor` subcommand; call the installer script:
 ./setup-openprocessor.sh --rollback
 ```
 
-Before it restores any file it writes every project's class registry back to
-`class_registry.json` (`openprocessor curation migrate-registry --all --reverse`),
-so the older version sees every class, including the ones added after the
-0.7.0 migration. Without a running OpenSearch it says so and prints the command
-to run by hand.
-
 It restores the newest backup of a **different version** than the one
 installed and re-pins that version's images. Backups made by a same-version
 re-run or a repair are skipped. The files it replaces are kept in
 `.install/rollback-undo/`. Rollback restores release files and `.env`; it does
-not restore OpenSearch data. It restarts the stack unless you add `--no-start`; if the Triton image changed,
+not restore database data. It restarts the stack unless you add `--no-start`; if the Triton image changed,
 rebuild engines with `./openprocessor models install`. If you also need the data from before the
 upgrade, restore your data backup (below).
 
-## The class registry moves to OpenSearch (0.7.0)
+## Installs older than 0.7.0
 
-Since 0.7.0 each project's class registry is an OpenSearch document, not
-`class_registry.json`. `upgrade` and `repair` of an existing install migrate every
-project once the stack is healthy: a dry-run report first, then the migration, both
-saved under `.install/registry_migration/`. Every class id is kept and the file is
-renamed `class_registry.json.migrated` (never deleted). If the migration fails the
-installer exits 8 and names the report; until it passes, class routes answer
-`409 registry_not_migrated` (inference keeps working). A checkout upgrade
-(`git pull`, `make up`) must run `./openprocessor curation migrate-registry --all`
-itself. Per-write backups of the registry file (`class_registry.<timestamp>.json`) no
-longer exist: back up OpenSearch, and every export carries its own `class_registry.json`.
+An install recorded as 0.6.x cannot move to 0.7.0 or later in place. The installer prints
+"this version cannot upgrade in place; export your datasets and import them" and exits before
+it pulls, backs up or stops anything. Export the datasets of the old install and import them
+into a new one. A move between two 0.6.x releases and a re-run of the same version are not
+affected. There is no downgrade of the schema: the upgrade takes a restore point first
+(`./openprocessor backup now`), so you can go back with `backup restore`.
+
+The restore point is made by the `backup` command of the install being upgraded, in that install's own images
+and before the new release migrates anything: the step starts only postgres, valkey and the backup worker,
+never `db-migrate`, so the point holds the data as it was. Every release that can
+upgrade in place (0.7.0 and later) has it; a release whose command line has no `backup` would stop at that
+step before changing anything. An install that never made a backup place (`./openprocessor backup init`) is
+told so and upgraded without a restore point; its files and `.env` are still backed up.
+
+An upgrade that stops after that, before it starts the new version (a failed image check, a refused GPU plan,
+Ctrl-C), puts the release files, `.env`, `managed.env` and `state.json` back from the backup it took first and
+says so, so the install stays on the version it had and the next run can back it up and try again. Services the
+run had stopped for the GPU plan are started again from the restored files; if that fails the installer says so
+and `./openprocessor start` starts them. If the files could not be put
+back, `./setup-openprocessor.sh --rollback` restores them from that backup.
 
 ## What lives where
 
@@ -220,31 +183,51 @@ longer exist: back up OpenSearch, and every export carries its own `class_regist
 | Release files, scripts, compose files | the install directory | yes |
 | Settings and secrets | `.env`, `secrets/` (VLM keys under `secrets/vlm`) | `.env` yes, `secrets/` no |
 | Installer state | `.install/` | yes |
-| Project records, items, labels, clusters, prompt packs, region profiles, VLM activation | OpenSearch, volume `opensearch_data` | no |
+| Project records, items, labels, clusters, prompt packs, region profiles, VLM activation | PostgreSQL, volume `openprocessor-pg` | no |
 | Class registry, exports, bake-off evaluation sets, per project | `data/projects/<slug>/` | no |
 | Your source images | `OP_SOURCE_ROOT_HOST` (mounted read-only; OpenProcessor never writes there) | no |
-| Per-project state (uploads, bake-off jobs, event log) | volume `openprocessor-state` | no |
+| Per-project state (bake-off jobs, event log) | volume `openprocessor-state` | no |
+| Uploaded originals | volume `openprocessor-store` (the folder `${OP_DATA_DIR}/store` with `OP_DATA_DIR`) | no |
 | Training and auto-label job files | volume `openprocessor-jobs` | no |
 | MLflow runs | volume `mlflow_data` | no |
 | Triton model repository, promoted models | `models/` | no |
 | Hugging Face and vLLM caches | `cache/` | no |
-| Crop cache | tmpfs, rebuilt after a restart | not needed |
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) | no |
 
 Volume names start with your compose project name (default `openprocessor`),
-for example `openprocessor_opensearch_data`. List yours with
+for example `openprocessor_openprocessor-pg`. List yours with
 `docker volume ls`.
 
 `models/` and `cache/` can be rebuilt or re-downloaded
 (`./openprocessor models repair`), so they are the lowest priority. Your source
-images, `data/projects/` and the OpenSearch volume are the data that cannot be
+images, `data/projects/` and the database volume are the data that cannot be
 recreated.
 
 ## Back up your data
 
-The compose file configures no OpenSearch snapshot repository, so the backup is a
-copy of the volume. Copy it with the stack stopped, so the files are
-consistent.
+For the Backup page, verify, restore and the maintenance screen, see
+[Backup, restore and maintenance](./library-backup-restore.mdx).
+
+The library backup is `./openprocessor backup`. It copies the database, your decisions, training runs
+and promoted models to a place you choose, encrypted and checked, every night once you set a schedule on the
+Backup page.
+
+```bash
+./openprocessor backup init            # the default place; prints the recovery sheet
+./openprocessor backup now             # back up now
+./openprocessor backup list            # the restore points
+./openprocessor backup restore latest  # go back to a copy
+```
+
+Through the API these need an admin-scope API key (`--api-key` or `OP_API_KEY`); `--offline` needs none.
+
+Keep the recovery sheet, `secrets/` and `.env` somewhere off this server: without a place's password file its copies
+cannot be opened. The backup holds the library data (the database and the install's own files), not your original photo folders: on a new machine restore those folders yourself, to the same paths, or thumbnails answer `source_missing`. They are not copied unless you name them; follow the 3-2-1 rule (three copies,
+two kinds of media, one off site) for them with your own tool. Setup, adding a bucket, a new machine and what is
+and is not copied are in [Library backup](./control-plane.mdx#library-backup) and the
+[installation guide](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
+
+The volume copy below is the alternative. Copy volumes with the stack stopped, so the files are consistent.
 
 ```bash
 BK=~/op-backup-$(date -u +%Y%m%dT%H%M%SZ)
@@ -252,7 +235,7 @@ mkdir -p "$BK"
 ./openprocessor stop                      # removes containers, keeps volumes
 
 PROJECT=openprocessor                     # your COMPOSE_PROJECT_NAME
-for v in opensearch_data openprocessor-state openprocessor-jobs mlflow_data; do
+for v in openprocessor-pg openprocessor-state openprocessor-store openprocessor-jobs mlflow_data; do
   docker volume inspect "${PROJECT}_${v}" >/dev/null 2>&1 || continue
   docker run --rm -v "${PROJECT}_${v}":/d:ro -v "$BK":/b alpine \
     tar czf "/b/${v}.tgz" -C /d .
@@ -270,8 +253,8 @@ same name and start again:
 
 ```bash
 ./openprocessor stop
-docker run --rm -v "${PROJECT}_opensearch_data":/d -v "$BK":/b:ro alpine \
-  sh -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; tar xzf /b/opensearch_data.tgz -C /d'
+docker run --rm -v "${PROJECT}_openprocessor-pg":/d -v "$BK":/b:ro alpine \
+  sh -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; tar xzf /b/openprocessor-pg.tgz -C /d'
 ./openprocessor start
 ```
 
@@ -289,8 +272,8 @@ directory and a hidden directory were archived with `tar czf ... -C /d .` in
 `alpine`, the volume was emptied with the `rm -rf /d/* /d/.[!.]*` line, the
 archive was unpacked with `tar xzf ... -C /d`, and the listing and contents
 matched. The `./openprocessor stop` and `start` steps, the `install-data.tgz`
-archive and a restore of a real `opensearch_data` volume into a running
-OpenSearch were not run here.
+archive and a restore of a real `openprocessor-pg` volume into a running
+PostgreSQL were not run here.
 
 ## Prune old backups
 

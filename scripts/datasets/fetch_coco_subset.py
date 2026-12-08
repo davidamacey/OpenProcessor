@@ -26,7 +26,9 @@ Pipeline:
    (``scripts/datasets/manifests/<name>.json``) if one exists, else write
    it as the new pin.
 8. Download every selected image and write ``ATTRIBUTION.csv``,
-   ``coco_gt.json`` (a COCO-format ground-truth subset), and
+   ``coco_gt.json`` (a COCO-format ground-truth subset for the evaluation tools),
+   ``annotations/instances_<split>.json`` (the same boxes split per source split, the layout the
+   COCO importer reads as written), and
    ``SELECTION.json`` alongside ``images/``.
 
 Throughput benchmark sets (``--bench-set N``) use a different draw: uniform over
@@ -86,7 +88,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.datasets import bench_set
 from scripts.datasets._common import FetchError, write_csv, write_json
 from scripts.datasets.coco_fetch import (
@@ -95,6 +96,7 @@ from scripts.datasets.coco_fetch import (
     download_images,
     ensure_annotations,
     write_coco_gt,
+    write_import_annotations,
 )
 from scripts.datasets.coco_selection import (
     DEFAULT_CLASSES,
@@ -112,6 +114,14 @@ from scripts.datasets.coco_selection import (
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logger = logging.getLogger('fetch_coco_subset')
+
+
+def _bench_set_size(text: str) -> int | str:
+    if text == 'all':
+        return 'all'
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer or 'all'")
+    return int(text)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -155,12 +165,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         '--bench-set',
-        type=int,
+        type=_bench_set_size,
         default=None,
-        metavar='N',
+        metavar='N|all',
         help=(
             'Throughput benchmark set: N images drawn uniformly over all classes (val2017 first, '
-            'train2017 for the rest), written as a checksum pin (--manifest, required)'
+            'train2017 for the rest), written as a checksum pin (--manifest, required). '
+            "'all' takes every val2017 + train2017 image of every license (123,287)"
+        ),
+    )
+    p.add_argument(
+        '--with-test',
+        type=Path,
+        default=None,
+        metavar='IMAGE_INFO_JSON',
+        help=(
+            'With --bench-set all: also pin test2017 from image_info_test2017.json '
+            '(extracted from image_info_test2017.zip)'
         ),
     )
     p.add_argument(
@@ -179,18 +200,36 @@ def run_bench_set(args: argparse.Namespace) -> dict[str, Any]:
     """``--bench-set N``: select, download, checksum and pin a throughput set."""
     if args.manifest is None:
         raise FetchError('--bench-set needs --manifest (the pin to write or verify)')
-    names = sorted(
-        resolve_license_names([t.strip() for t in args.licenses.split(',') if t.strip()])
-    )
+    if args.with_test is not None and args.bench_set != 'all':
+        raise FetchError('--with-test needs --bench-set all')
     val_data, train_data = ensure_annotations(args.cache_dir)
     lic = {x['id']: x['name'] for x in val_data['licenses']}
+    names = (
+        sorted(lic.values())
+        if args.bench_set == 'all'
+        else sorted(
+            resolve_license_names([t.strip() for t in args.licenses.split(',') if t.strip()])
+        )
+    )
     val_pool = bench_set.pool_rows(val_data['images'], lic, set(names), 'val2017')
     train_pool = (
         []
         if args.val_only
         else bench_set.pool_rows(train_data['images'], lic, set(names), 'train2017')
     )
-    rows = bench_set.select_uniform(val_pool, train_pool, args.bench_set, args.seed)
+    if args.bench_set == 'all':
+        test_pool = []
+        if args.with_test is not None:
+            test_info = json.loads(args.with_test.read_text(encoding='utf-8'))
+            test_pool = bench_set.pool_rows(
+                test_info['images'],
+                {x['id']: x['name'] for x in test_info['licenses']},
+                set(names),
+                'test2017',
+            )
+        rows = bench_set.select_all(val_pool, train_pool, test_pool)
+    else:
+        rows = bench_set.select_uniform(val_pool, train_pool, args.bench_set, args.seed)
     pin = bench_set.write_or_check_pin(
         args.manifest,
         rows,
@@ -347,6 +386,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     write_coco_gt(
         args.out / 'coco_gt.json', [*selected, *negatives], annotations_by_image, categories
     )
+    write_import_annotations(args.out, [*selected, *negatives], annotations_by_image, categories)
 
     _write_attribution(args.out / 'ATTRIBUTION.csv', [*selected, *negatives])
     for name, rows in side_selected.items():

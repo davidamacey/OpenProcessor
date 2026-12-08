@@ -17,18 +17,18 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from _fake_project_registry import install_static_project_registry
 
+from curation.derived_boundary import patch_derived_boundary
+from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
-    _FakeOpenSearch,
     _item,
     _jpeg,
     _profile,
     class_group_answer,
 )
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.profile_registry import register_profile
 from src.services.detection.region_text import OcrLine
@@ -58,7 +58,7 @@ async def _drive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    fake_os: _FakeOpenSearch,
+    record: RecordStandIn,
     primary: RegionCandidate | None,
     segmenter: RegionCandidate | None,
     vlm_url: str,
@@ -76,11 +76,12 @@ async def _drive(
         # re-reads the active profile sees the same one.
         register_profile(dataclasses.replace(_profile(), **profile_overrides), default=True)
 
-    pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(runner_mod, 'AsyncTritonPool', MagicMock(return_value=pool))
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=fake_os))
-    # The worker discovers its projects through the registry; keep that
-    # read in-memory too, never against the unresolvable --opensearch host.
+    pool = MagicMock(
+        initialize=AsyncMock(), close=AsyncMock(), is_model_ready=AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
+    monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
+    record.install(monkeypatch)
     install_static_project_registry(monkeypatch)
 
     primary_det = MagicMock()
@@ -95,7 +96,7 @@ async def _drive(
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment = AsyncMock(return_value=segmenter)
@@ -124,10 +125,8 @@ async def _drive(
         monkeypatch.delenv('OP_VLM_URL', raising=False)
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
-            f'--pause-sentinel={tmp_path / "absent.sentinel"}',
             '--continuous',
             '--poll-interval=0.01',
             '--batch-size=4',
@@ -138,7 +137,7 @@ async def _drive(
     async def _stopper() -> None:
         for _ in range(500):
             await asyncio.sleep(0.01)
-            if fake_os.writes:
+            if record.writes:
                 break
         await asyncio.sleep(0.3)
         handlers[0]()
@@ -158,52 +157,44 @@ class TestNoVlmDeployment:
     async def test_primary_region_accepted_with_ocr_text(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive(
-            tmp_path, monkeypatch, fake_os=fake_os, primary=BOX, segmenter=None, vlm_url=''
+            tmp_path, monkeypatch, record=record, primary=BOX, segmenter=None, vlm_url=''
         )
         mocks['vlm_cls'].assert_not_called()
-        F = get_region_fields()
-        doc = fake_os.live['c1']
+        (write,) = record.writes
         det = _profile().detector_model
-        assert doc[F.status] == 'detected'
-        # no-VLM-configured accept writes the box-list shape.
-        # RegionBox has no verified/validated/verifier concept (those
-        # legacy item-level scalars are Item 2 scope) -- the box's own
-        # state='accepted' is the acceptance signal.
-        box = doc[F.boxes][0]
+        assert write.status == 'detected'
+        # The box's own state='accepted' is the acceptance signal.
+        (box,) = write.boxes
         assert box['state'] == 'accepted'
         assert box['detector'] == det
-        assert doc[F.detector_chain] == [f'{det}:hit', f'{det}:accepted_unverified']
-        assert box['text'] == 'ABC1234'
-        assert box['text_source'] == 'ocr'
-        assert box['text_ocr'] == 'ABC1234'
-        assert box['text_raw'] == 'Ohio ABC-1234 Birthplace of Aviation'
-        assert box['text_confidence'] == pytest.approx(0.91)
-        assert box['text_engine_version'] == 'paddleocr_rec_trt:1'
-        assert box['text_vlm'] is None
-        assert box['text_disagreement'] is None
-        assert [ln['text'] for ln in doc['item_text_lines']] == ['ABC-1234', 'Smith Motors']
-        assert 'SMITH' in doc['item_text_tokens']
+        assert write.result['detector_chain'] == [f'{det}:hit', f'{det}:accepted_unverified']
+        (reading,) = box['texts']
+        assert reading['reader'] == 'ocr'
+        assert reading['text'] == 'ABC1234'
+        assert reading['text_raw'] == 'Ohio ABC-1234 Birthplace of Aviation'
+        assert reading['confidence'] == pytest.approx(0.91)
+        assert reading['text_frame'] == 'ABC1234'
 
     @pytest.mark.asyncio
     async def test_segmenter_region_accepted_without_visibility_call(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         seg_box = RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.5, source='seg')
         await _drive(
-            tmp_path, monkeypatch, fake_os=fake_os, primary=None, segmenter=seg_box, vlm_url=''
+            tmp_path, monkeypatch, record=record, primary=None, segmenter=seg_box, vlm_url=''
         )
-        F = get_region_fields()
-        doc = fake_os.live['c1']
+        (write,) = record.writes
         seg = _profile().segmenter_name
-        assert doc[F.status] == 'detected'
-        box = doc[F.boxes][0]
+        chain = write.result['detector_chain']
+        assert write.status == 'detected'
+        (box,) = write.boxes
         assert box['detector'] == seg
-        assert f'{seg}:accepted_unverified' in doc[F.detector_chain]
-        assert not any(e.startswith('vlm_visible') for e in doc[F.detector_chain])
-        assert box['text'] == 'ABC1234'
+        assert f'{seg}:accepted_unverified' in chain
+        assert not any(e.startswith('vlm_visible') for e in chain)
+        assert [t['text'] for t in box['texts']] == ['ABC1234']
 
 
 class TestBothReaders:
@@ -212,7 +203,7 @@ class TestBothReaders:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         assert _profile().text_reader == 'both'
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -223,21 +214,20 @@ class TestBothReaders:
         mocks = await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=BOX,
             segmenter=None,
             vlm_url='http://vlm.invalid:8000',
             reply=reply,
         )
-        F = get_region_fields()
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
-        box = doc[F.boxes][0]
-        assert box['text'] == 'ABC 1284'
-        assert box['text_source'] == 'vlm'
-        assert box['text_vlm'] == 'ABC 1284'
-        assert box['text_ocr'] == 'ABC1234'
-        assert box['text_disagreement'] is True
+        (write,) = record.writes
+        assert write.status == 'detected'
+        (box,) = write.boxes
+        # Both readings are stored side by side; the disagreement is the fold's to flag.
+        assert {t['reader']: t['text'] for t in box['texts']} == {
+            'vlm': 'ABC 1284',
+            'ocr': 'ABC1234',
+        }
         # The region OCR ran on the candidate box, framed for small text.
         call = mocks['ocr'].read_region_lines.await_args
         assert call.kwargs['min_height'] == _profile().text_crop_min_height
@@ -246,7 +236,7 @@ class TestBothReaders:
     async def test_vlm_then_ocr_falls_back_when_vlm_reads_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -255,25 +245,21 @@ class TestBothReaders:
         await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=BOX,
             segmenter=None,
             vlm_url='http://vlm.invalid:8000',
             reply=reply,
             text_reader='vlm_then_ocr',
         )
-        F = get_region_fields()
-        doc = fake_os.live['c1']
-        box = doc[F.boxes][0]
-        assert box['text'] == 'ABC1234'
-        assert box['text_source'] == 'ocr'
-        assert box['text_disagreement'] is None
+        (box,) = record.writes[0].boxes
+        assert [(t['reader'], t['text']) for t in box['texts']] == [('ocr', 'ABC1234')]
 
     @pytest.mark.asyncio
     async def test_vlm_mode_never_reads_region_ocr(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -284,7 +270,7 @@ class TestBothReaders:
         mocks = await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=BOX,
             segmenter=None,
             vlm_url='http://vlm.invalid:8000',
@@ -292,6 +278,5 @@ class TestBothReaders:
             text_reader='vlm',
         )
         mocks['ocr'].read_region_lines.assert_not_awaited()
-        doc = fake_os.live['c1']
-        F = get_region_fields()
-        assert doc[F.boxes][0]['text_source'] == 'vlm'
+        (box,) = record.writes[0].boxes
+        assert [t['reader'] for t in box['texts']] == ['vlm']

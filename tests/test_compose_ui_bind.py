@@ -1,4 +1,4 @@
-"""OP_UI_BIND_ADDRESS opens only the human-facing UIs (the four monitoring UIs and Cropwright).
+"""OP_UI_BIND_ADDRESS opens only the human-facing UIs (the monitoring UIs, Cropwright and its phone-upload door).
 
 Rendered with ``docker compose config`` so the real interpolation is
 exercised, not the raw YAML text.
@@ -15,7 +15,10 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-UI_SERVICES = {'grafana', 'prometheus', 'opensearch-dashboards', 'curation-mlflow', 'cropwright'}
+# the phone-upload door is published at Cropwright's address: a phone reaches it from the same network
+# as the web UI (it refuses to start on a non-loopback address without TLS files)
+PHONE_DOOR = 'phone-upload'
+UI_SERVICES = {'grafana', 'prometheus', 'curation-mlflow', 'cropwright', PHONE_DOOR}
 
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
@@ -70,11 +73,11 @@ def test_ui_variable_defaults_to_bind_address(tmp_path: Path) -> None:
 
 
 def test_cropwright_variable_moves_only_cropwright(tmp_path: Path) -> None:
-    """The installer opens just the web UI to a LAN (homelab default); the API, OpenSearch and the
-    monitoring UIs stay on loopback."""
+    """The installer opens just the web UI to a LAN (homelab default); the API and the
+    monitoring UIs stay on loopback. The phone-upload door moves with it."""
     hosts = _hosts(tmp_path, {'OP_CROPWRIGHT_BIND_ADDRESS': '0.0.0.0'})
     for name, h in hosts.items():
-        expected = {'0.0.0.0'} if name == 'cropwright' else {'127.0.0.1'}
+        expected = {'0.0.0.0'} if name in {'cropwright', PHONE_DOOR} else {'127.0.0.1'}
         assert h == expected, (name, h)
 
 
@@ -82,5 +85,5 @@ def test_cropwright_variable_wins_over_the_ui_variable(tmp_path: Path) -> None:
     hosts = _hosts(
         tmp_path, {'OP_UI_BIND_ADDRESS': '0.0.0.0', 'OP_CROPWRIGHT_BIND_ADDRESS': '127.0.0.1'}
     )
-    assert hosts['cropwright'] == {'127.0.0.1'}
+    assert hosts['cropwright'] == hosts[PHONE_DOOR] == {'127.0.0.1'}
     assert hosts['grafana'] == {'0.0.0.0'}

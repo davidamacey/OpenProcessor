@@ -1,0 +1,1 @@
+tests/test_audit_image_files.py::test_the_checked_in_allowlist_is_empty	python: tests/test_audit_image_files.py::test_every_checked_in_allowlist_entry_has_its_reason_on_the_line_above

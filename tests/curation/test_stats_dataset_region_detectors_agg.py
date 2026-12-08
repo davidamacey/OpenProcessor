@@ -1,98 +1,61 @@
-"""Regression guard: ``/stats/dataset``'s ``region_detectors``
-nested agg must count CROPS, not boxes.
+"""``/stats/dataset``'s region counts roll up the record's box rows, one count per BOX.
 
-``tests/integration/test_stats_router.py`` supplies a canned aggregation
-response, so it can't catch a box-vs-crop miscount in the agg body itself
-(it never exercises real nested-agg semantics). This uses
-``QueryFakeOpenSearch``, which actually evaluates ``nested``/``terms``/
-``reverse_nested`` aggregations, against a crop that carries two accepted
-boxes from the same detector plus an unrelated crop with a rejected box
-from a different detector -- a box-counting agg would report
-``region_detector_v1: 2`` for the two-box crop; the correct crop-counting
-answer is ``1``.
+Since lane S2b the counts come from the summary tables (``src.db.repos.stats_reads``), not from a
+nested aggregation over search documents, and ``regions.total_detected`` is the number of region
+boxes (``stats_dataset.build_dataset_stats``: "a region count is of region boxes"). The old guard
+of this module held that the search aggregation counted crops, not boxes; that aggregation is gone.
+
+The rows here are those of a crop that carries two accepted boxes of one detector and a crop with
+one rejected box of another; the roll-up runs for real. Reading the rows from PostgreSQL is held
+by ``tests/db/test_stats_routes.py``.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_region_fields
-from src.config.curation_accessors import base_curation_config
+from src.db.repos.stats_reads import BoxRow, ItemRow, RegionRow
+from src.domain.item_filter import ItemFilter
+from src.services.curation import stats_dataset
 
 
-ITEMS = base_curation_config().items_index
-F = get_region_fields()
+ITEM_ROWS = [ItemRow('camera', 3, 'human', False, False, 2)]
+REGION_ROWS = [RegionRow('detected', False, '', 1), RegionRow('verify_rejected', False, '', 1)]
+BOX_ROWS = [BoxRow('region_detector_v1', 'accepted', 2), BoxRow('other_detector', 'rejected', 1)]
 
 
-def _client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+@pytest.fixture
+def stats(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    async def read(*_args: Any) -> Any:
+        return ITEM_ROWS, REGION_ROWS, BOX_ROWS, None
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
+    async def no_dependencies(*_args: Any) -> list[Any]:
+        return []
+
+    async def no_clustering(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {'cluster_count': 0}
+
+    async def no_repository() -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(stats_dataset, '_read', read)
+    monkeypatch.setattr(stats_dataset, 'check_region_dependencies', no_dependencies)
+    monkeypatch.setattr(stats_dataset, 'stall_reason', lambda *_a, **_k: None)
+    monkeypatch.setattr(stats_dataset, 'read_last_clustering_meta', no_clustering)
+    monkeypatch.setattr('src.config.project_context.current_project_id', lambda: None)
+    no_session: Any = None  # the patched reads take none
+    return asyncio.run(
+        stats_dataset.build_dataset_stats(ItemFilter(), no_session, repository_index=no_repository)
     )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
 
 
-def _docs() -> dict[str, dict[str, Any]]:
-    return {
-        'two_box_one_crop': {
-            'crop_id': 'two_box_one_crop',
-            F.boxes: [
-                {
-                    'box_id': 'b1',
-                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                    'state': 'accepted',
-                    'detector': 'region_detector_v1',
-                    'score': 0.9,
-                },
-                {
-                    'box_id': 'b2',
-                    'bbox_norm': [0.3, 0.3, 0.4, 0.4],
-                    'state': 'accepted',
-                    'detector': 'region_detector_v1',
-                    'score': 0.8,
-                },
-            ],
-            F.status: 'detected',
-        },
-        'other_detector_crop': {
-            'crop_id': 'other_detector_crop',
-            F.boxes: [
-                {
-                    'box_id': 'b1',
-                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                    'state': 'rejected',
-                    'detector': 'other_detector',
-                    'score': 0.5,
-                }
-            ],
-            F.status: 'verify_rejected',
-        },
-    }
+def test_every_box_is_counted_once_whatever_its_state(stats: dict[str, Any]) -> None:
+    # two accepted boxes on one crop and one rejected box on another: three boxes, not two crops
+    assert stats['regions']['total_detected'] == 3
 
 
-def test_region_detectors_agg_counts_crops_not_boxes(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), monkeypatch)
-    r = client.get('/curation/projects/default/stats/dataset')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    # A box-counting agg would report 2 for `region_detector_v1` (one per
-    # accepted box on the same crop); the correct crop-counting answer is 1.
-    assert body['regions']['total_detected'] == 2
-    profile_detector_count = body['regions']['by_detector']
-    assert profile_detector_count in (0, 1), body['regions']
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+def test_only_accepted_boxes_cover_a_crop(stats: dict[str, Any]) -> None:
+    assert stats['regions']['boxed'] == 2

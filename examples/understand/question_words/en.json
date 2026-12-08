@@ -1,0 +1,32 @@
+{
+  "language": "en",
+  "favourite": ["favourite", "favourites", "favorite", "favorites", "starred", "loved", "faved", "hearted"],
+  "text_before": [
+    ["with", "the", "text"], ["with", "the", "words"], ["with", "the", "word"], ["the", "text"],
+    ["the", "words"], ["the", "word"], ["text"], ["that", "says"], ["which", "says"], ["saying"],
+    ["that", "reads"], ["reading"], ["that", "have"], ["that", "has"], ["with"]
+  ],
+  "text_after": [
+    ["written", "on", "the", "picture"], ["written", "in", "the", "picture"], ["written", "on", "a", "sign"],
+    ["written", "on", "it"], ["written", "in", "it"], ["written", "on", "them"], ["written", "in", "them"],
+    ["written"], ["in", "the", "picture"], ["on", "the", "picture"], ["on", "a", "sign"], ["in", "them"],
+    ["in", "it"], ["on", "them"], ["on", "it"]
+  ],
+  "media": {"video": "video", "videos": "video", "clip": "video", "clips": "video"},
+  "only": ["only", "just"],
+  "colours": {
+    "black": "black", "white": "white", "grey": "grey", "gray": "grey", "red": "red", "orange": "orange",
+    "yellow": "yellow", "green": "green", "blue": "blue", "purple": "purple", "pink": "pink", "brown": "brown"
+  },
+  "colour_after": [
+    "photos", "photo", "pictures", "picture", "pics", "pic", "shots", "images", "tint", "tone", "tones", "hue"
+  ],
+  "street_words": [
+    "street", "road", "lane", "avenue", "mews", "crescent", "terrace", "gate", "drive", "boulevard"
+  ],
+  "ask_words": [
+    "can", "could", "would", "you", "please", "show", "find", "get", "give", "me", "which", "what", "who",
+    "do", "does", "did", "i", "am", "have", "has", "had", "ones", "one", "them", "it", "let", "see", "look",
+    "looking", "only", "just", "want", "how", "many"
+  ]
+}

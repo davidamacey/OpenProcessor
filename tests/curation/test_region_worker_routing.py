@@ -8,16 +8,15 @@ from unittest.mock import MagicMock
 import pytest
 
 import scripts.curation.worker.state as worker_state
+from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import (
     _accept,
     _drive_worker,
-    _FakeOpenSearch,
     _item,
     _profile,
     class_group_answer,
 )
 from scripts.curation.worker.client import SegmenterRequestFailed
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 
@@ -50,30 +49,27 @@ class TestRouting:
         """A stored proposed box verified by the VLM -> status='detected',
         the existing bbox is kept (round-tripped through crop/source
         frames)."""
-        F = get_region_fields()
         detector_region_in_source = (0.20, 0.30, 0.30, 0.34)
-        fake_os = _FakeOpenSearch(
+        record = RecordStandIn(
             {
                 'c1': _item_with(
                     status='pending_verification',
                     **_proposed_box_fields(detector_region_in_source, 0.91),
                 )
-            },
-            search_delay=0.0,
-            lag_searches=0,
+            }
         )
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),
         )
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
-        box = doc[F.boxes][0]
-        assert box['bbox_norm'] == pytest.approx(list(detector_region_in_source))
+        (write,) = record.writes
+        assert write.status == 'detected'
+        box = write.boxes[0]
+        assert box['bbox'] == pytest.approx(list(detector_region_in_source))
         assert box['score'] == pytest.approx(0.91)
         assert box['state'] == 'accepted'
 
@@ -86,31 +82,27 @@ class TestRouting:
         intra-pass fallback to the secondary segmenter (the old
         two-call ``verify_region`` cascade did that; the single combined
         call doesn't)."""
-        F = get_region_fields()
         sam_cand = RegionCandidate(bbox_norm=(0.4, 0.5, 0.6, 0.55), score=0.77, source='sam3')
-        fake_os = _FakeOpenSearch(
+        record = RecordStandIn(
             {
                 'c1': _item_with(
                     status='pending_verification',
                     **_proposed_box_fields((0.2, 0.2, 0.3, 0.22), 0.7),
                 )
-            },
-            search_delay=0.0,
-            lag_searches=0,
+            }
         )
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=sam_cand,
             reply=_reject(),
         )
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'verify_rejected'
-        box = doc[F.boxes][0]
+        (write,) = record.writes
+        assert write.status == 'verify_rejected'
+        box = write.boxes[0]
         assert box['state'] == 'rejected'
-        assert box['bbox_correct'] is False
         mocks['seg'].segment_multi.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -119,17 +111,14 @@ class TestRouting:
     ) -> None:
         """Secondary-shape pending -> the primary detector is NOT called,
         the secondary segmenter runs (via the visibility pre-filter)."""
-        F = get_region_fields()
         sam_cand = RegionCandidate(bbox_norm=(0.4, 0.45, 0.5, 0.50), score=0.81, source='sam3')
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection', class_name='some-class')},
-            search_delay=0.0,
-            lag_searches=0,
+        record = RecordStandIn(
+            {'c1': _item_with(status='pending_detection', class_name='some-class')}
         )
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=sam_cand,
             reply=_accept(),
@@ -138,7 +127,7 @@ class TestRouting:
             profile_overrides={'secondary_shape_groups': frozenset({'group_a'})},
         )
         mocks['primary'].detect_batch_multi.assert_not_awaited()
-        assert fake_os.live['c1'][F.status] == 'detected'
+        assert record.status('c1') == 'detected'
 
     @pytest.mark.asyncio
     async def test_pending_car_runs_detector_first_and_succeeds(
@@ -146,26 +135,23 @@ class TestRouting:
     ) -> None:
         """Non-secondary-shape pending -> primary hit + combined accept ->
         done, the secondary segmenter is never called."""
-        F = get_region_fields()
         detector_cand = RegionCandidate(
             bbox_norm=(0.3, 0.4, 0.5, 0.45), score=0.82, source='license_plate_detector'
         )
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection')}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': _item_with(status='pending_detection')})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=detector_cand,
             segmenter=None,
             reply=_accept(),
         )
         mocks['seg'].segment_multi.assert_not_awaited()
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
+        (write,) = record.writes
+        assert write.status == 'detected'
         expected = crop_norm_to_source_norm(detector_cand.bbox_norm, tuple(_item()['bbox_norm']))
-        assert doc[F.boxes][0]['bbox_norm'] == pytest.approx(list(expected))
+        assert write.boxes[0]['bbox'] == pytest.approx(list(expected))
 
     @pytest.mark.asyncio
     async def test_pending_car_detector_rejected_is_terminal_not_a_sam3_fallback(
@@ -174,24 +160,20 @@ class TestRouting:
         """Same note as the pending_verify case: a primary-
         detector hit that the combined VLM call rejects is terminal, not a
         trigger to try the secondary segmenter within the same pass."""
-        F = get_region_fields()
         detector_cand = RegionCandidate(
             bbox_norm=(0.3, 0.4, 0.5, 0.45), score=0.82, source='license_plate_detector'
         )
         sam_cand = RegionCandidate(bbox_norm=(0.6, 0.6, 0.7, 0.65), score=0.79, source='sam3')
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection')}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': _item_with(status='pending_detection')})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=detector_cand,
             segmenter=sam_cand,
             reply=_reject(),
         )
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'verify_rejected'
+        assert record.status('c1') == 'verify_rejected'
         mocks['seg'].segment_multi.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -205,43 +187,40 @@ class TestRouting:
         nor re-written: the producer's query filter excludes them, and
         stage A's own terminal-status check is a redundant safety net for
         a status that changed out from under an in-flight fetch."""
-        fake_os = _FakeOpenSearch({'c1': _item(status=status)}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item(status=status)})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),
             until_writes=0,
         )
-        assert fake_os.writes == []
+        assert record.writes == []
         mocks['vlm'].label_combined_batch.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_all_detectors_miss_marks_no_region_box(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        F = get_region_fields()
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection')}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': _item_with(status='pending_detection')})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),
             visible=True,
         )
-        doc = fake_os.live['c1']
+        (write,) = record.writes
         # Phase A2: every write carries a detector_chain. Status remains
         # 'no_region_box' (queue for human review) and the chain captures
         # which detectors were tried — used by the detector-blind-spot
         # training-set selector.
-        assert doc[F.status] == 'no_region_box'
-        chain = doc.get(F.detector_chain) or []
+        assert write.status == 'no_region_box'
+        chain = write.result['detector_chain']
         assert any(f'{_profile().detector_model}:miss' in s for s in chain)
         # The reference profile has text_hint_enabled=True, so a plain
         # segmenter miss is never recorded on its own -- the segmenter's
@@ -261,9 +240,8 @@ class TestRouting:
         The OCR-detection geometry is intentionally NEVER written as a
         region bbox — that path produced visibly-oversized boxes. The
         final detector stamped on the box is the secondary segmenter,
-        not paddleocr_det_trt.
+        not paddleocr_det_trt_uint8.
         """
-        F = get_region_fields()
         ocr_pick = MagicMock()
         ocr_pick.bbox_norm = (0.40, 0.40, 0.55, 0.45)
         ocr_pick.text = 'ABC1234'
@@ -271,26 +249,24 @@ class TestRouting:
         sub_sam_cand = RegionCandidate(
             bbox_norm=(0.20, 0.30, 0.80, 0.60), score=0.74, source='sam3'
         )
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection')}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': _item_with(status='pending_detection')})
         await _drive_text_hint_rescue(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             ocr_pick=ocr_pick,
             sub_sam_cand=sub_sam_cand,
             reply=_accept(),
         )
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
-        box = doc[F.boxes][0]
+        (write,) = record.writes
+        assert write.status == 'detected'
+        box = write.boxes[0]
         # Provenance: the secondary segmenter owns the final geometry.
         # The OCR-detection model never appears as the detector for a
         # text-hint write.
         assert box['detector'] == 'sam3'
-        chain = doc.get(F.detector_chain) or []
-        assert any('paddleocr_rec_trt:text_hint:hit' in s for s in chain)
+        chain = write.result['detector_chain']
+        assert any('paddleocr_rec_trt_uint8:text_hint:hit' in s for s in chain)
         assert any('sam3:combined_verify_ok' in s for s in chain)
 
     @pytest.mark.asyncio
@@ -300,25 +276,22 @@ class TestRouting:
         """Found in review: a failed sub-crop segmenter request was recorded
         as ``text_hint:miss`` and the crop finalized as ``no_region_box``.
         An unavailable segmenter must leave the crop untouched instead."""
-        F = get_region_fields()
         ocr_pick = MagicMock()
         ocr_pick.bbox_norm = (0.40, 0.40, 0.55, 0.45)
         ocr_pick.text = 'ABC1234'
         ocr_pick.rec_score = 0.85
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection')}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': _item_with(status='pending_detection')})
         mocks = await _drive_text_hint_rescue(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             ocr_pick=ocr_pick,
             sub_sam_cand=SegmenterRequestFailed('sub-crop request failed'),
             reply=_accept(),
         )
         assert mocks['seg'].segment.await_count >= 1
-        assert fake_os.live['c1'][F.status] == 'pending_detection'
-        assert not fake_os.writes
+        assert record.status('c1') == 'pending_detection'
+        assert not record.writes
 
 
 # =============================================================================
@@ -335,13 +308,13 @@ class TestIsSecondaryShape:
     async def test_explicit_groups(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for grp in worker_state.region_profile().secondary_shape_groups:
             monkeypatch.setattr(worker_state, '_class_group', class_group_answer(grp))
-            assert await worker_state._is_secondary_shape(_make_task(class_name='some-class'), None)
+            assert await worker_state._is_secondary_shape(_make_task(class_name='some-class'))
 
     @pytest.mark.asyncio
     async def test_non_secondary_groups(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for grp in ('cars', 'sportycars', 'exotics'):
             monkeypatch.setattr(worker_state, '_class_group', class_group_answer(grp))
-            assert not await worker_state._is_secondary_shape(_make_task(class_name='audi'), None)
+            assert not await worker_state._is_secondary_shape(_make_task(class_name='audi'))
 
     @pytest.mark.asyncio
     async def test_no_registry_group_is_never_secondary_shape(
@@ -352,7 +325,7 @@ class TestIsSecondaryShape:
         # not routed to the secondary-shape path.
         monkeypatch.setattr(worker_state, '_class_group', class_group_answer(None))
         t = _make_task(class_name='class_b')
-        assert not await worker_state._is_secondary_shape(t, None)
+        assert not await worker_state._is_secondary_shape(t)
 
     @pytest.mark.asyncio
     async def test_registry_group_takes_priority_over_class_name(
@@ -362,4 +335,4 @@ class TestIsSecondaryShape:
         the class name itself is never inspected."""
         monkeypatch.setattr(worker_state, '_class_group', class_group_answer('cars'))
         t = _make_task(class_name='class_b')
-        assert not await worker_state._is_secondary_shape(t, None)
+        assert not await worker_state._is_secondary_shape(t)

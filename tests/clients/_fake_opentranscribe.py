@@ -1,0 +1,254 @@
+"""An OpenTranscribe server as an ``httpx.MockTransport`` handler (https://www.python-httpx.org/advanced/transports/).
+
+Every body is a literal copied field for field from OpenTranscribe's own schema, with a comment that names it;
+nothing is imported from OpenTranscribe. The fake records every request for the assertions and can be told to
+answer a call with a status or to be down.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+
+
+USER = 'op-service'
+PASSWORD = 'correct horse battery staple'  # a test credential, the fake's own
+
+# OpenTranscribe backend/app/services/captions/render.py:30-45 (voice spans, the <c.speaker> label on a speaker
+# change, & < > escaped) inside the file shape of to_webvtt: a NOTE block, numbered cues, "." in the times.
+VTT = """WEBVTT
+
+NOTE Transcript of a family video
+
+1
+00:00:01.000 --> 00:00:03.500
+<v Ana Souza><c.speaker>Ana Souza</c>: Tom &amp; Jerry say hi</v>
+
+2
+00:00:03.500 --> 00:00:06.000
+<v Ana Souza>and then it rained</v>
+
+3
+00:00:06.250 --> 00:00:08.000
+<v Speaker 2><c.speaker>Speaker 2</c>: what a day</v>
+"""
+
+
+@dataclass
+class Recorded:
+    method: str
+    path: str
+    headers: dict[str, str]
+    body: bytes
+    query: dict[str, str]
+
+    def form(self) -> dict[str, str]:
+        return {k: v[0] for k, v in parse_qs(self.body.decode()).items()}
+
+    def json(self) -> Any:
+        import json
+
+        return json.loads(self.body)
+
+
+@dataclass
+class File:
+    uuid: str
+    file_hash: str
+    status: str = 'pending'
+    language: str | None = 'en'
+    trashed: bool = False
+    bytes_received: int = 0
+    held: bool = False
+
+
+@dataclass
+class FakeOpenTranscribe:
+    """The routes of the card's table. ``down`` answers every call with a connect failure."""
+
+    files: dict[str, File] = field(default_factory=dict)
+    requests: list[Recorded] = field(default_factory=list)
+    tokens: set[str] = field(default_factory=set)
+    issued: int = 0
+    expires_in: int | None = 3600
+    mfa: bool = False
+    ready: bool = True
+    down: bool = False
+    gate_closed: bool = False
+    too_large: bool = False
+    captions_status: int | None = None
+    """Force the status of the captions route (404, 409, 503); ``None`` follows the file."""
+    vtt: str = VTT
+    answer: dict[tuple[str, str], int] = field(default_factory=dict)
+    """``(METHOD, path suffix)`` -> a status every matching call answers with (a 401, 429, 503, 302 ...)."""
+    revoke_token_after: int | None = None
+    """Revoke every issued token once this many authed calls were served (a 401 follows)."""
+    authed_calls: int = 0
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def calls(self, method: str, suffix: str) -> list[Recorded]:
+        return [r for r in self.requests if r.method == method and r.path.endswith(suffix)]
+
+    def add_file(self, status: str = 'completed', *, file_hash: str = '') -> File:
+        file = File(str(uuid.uuid4()), file_hash or uuid.uuid4().hex, status)
+        self.files[file.uuid] = file
+        return file
+
+    # --- the handler -----------------------------------------------------------------------------
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError('down', request=request)
+        path = request.url.path
+        self.requests.append(
+            Recorded(
+                request.method,
+                path,
+                dict(request.headers),
+                request.read(),
+                dict(request.url.params),
+            )
+        )
+        if path == '/health/ready':
+            return self._ready()
+        if path == '/api/auth/token':
+            return self._sign_in(self.requests[-1])
+        for (method, suffix), status in self.answer.items():
+            if request.method == method and path.endswith(suffix):
+                return httpx.Response(status, headers={'location': 'http://elsewhere.example/'})
+        if not self._authorised(request):
+            return httpx.Response(401, json={'detail': 'Could not validate credentials'})
+        return self._route(request, path)
+
+    def _ready(self) -> httpx.Response:
+        if self.ready:
+            # OpenTranscribe backend/app/api/health.py:172-182
+            return httpx.Response(200, json={'status': 'ready', 'checks': {'database': 'ok'}})
+        return httpx.Response(503, json={'status': 'not_ready', 'checks': {'database': 'down'}})
+
+    def _sign_in(self, recorded: Recorded) -> httpx.Response:
+        form = recorded.form()
+        if form.get('username') != USER or form.get('password') != PASSWORD:
+            return httpx.Response(401, json={'detail': 'Incorrect email or password'})
+        if self.mfa:
+            # OpenTranscribe backend/app/api/endpoints/auth/login_completion.py:181-211
+            return httpx.Response(
+                200, json={'mfa_required': True, 'mfa_token': 'm', 'message': 'Enter your code'}
+            )
+        self.issued += 1
+        token = f'token-{self.issued}'
+        self.tokens.add(token)
+        # OpenTranscribe backend/app/schemas/user.py:198-202 Token
+        body: dict[str, Any] = {
+            'access_token': token,
+            'token_type': 'bearer',
+            'refresh_token': f'refresh-{self.issued}',
+        }
+        if self.expires_in is not None:
+            body['expires_in'] = self.expires_in
+        return httpx.Response(200, json=body)
+
+    def _authorised(self, request: httpx.Request) -> bool:
+        if self.revoke_token_after is not None and self.authed_calls >= self.revoke_token_after:
+            self.tokens.clear()
+            self.revoke_token_after = None
+        self.authed_calls += 1
+        auth = request.headers.get('authorization', '')
+        return auth.startswith('Bearer ') and auth[7:] in self.tokens
+
+    def _route(self, request: httpx.Request, path: str) -> httpx.Response:
+        method = request.method
+        if method == 'POST' and path == '/api/files/prepare':
+            return self._prepare(self.requests[-1])
+        if method == 'POST' and path == '/api/files':
+            return self._upload(request)
+        parts = path.removeprefix('/api/files/').split('/')
+        file = self.files.get(parts[0])
+        if file is None:
+            return httpx.Response(404, json={'detail': 'File not found'})
+        rest = '/'.join(parts[1:])
+        if method == 'GET' and rest == 'info':
+            return self._info(file)
+        if method == 'GET' and rest == 'captions':
+            return self._captions(file)
+        if method == 'DELETE' and rest == '':
+            file.trashed = True
+            return httpx.Response(204)
+        if method == 'DELETE' and rest == 'purge':
+            return self._purge(file)
+        return httpx.Response(404)
+
+    def _prepare(self, recorded: Recorded) -> httpx.Response:
+        if self.gate_closed:
+            # OpenTranscribe backend/app/legal/processing_gate.py:264
+            return httpx.Response(403, json={'detail': 'processing is not allowed'})
+        if self.too_large:
+            return httpx.Response(413, json={'detail': 'file too large'})
+        body = recorded.json()
+        for file in self.files.values():
+            if file.file_hash == body['file_hash'] and not file.trashed:
+                # OpenTranscribe backend/app/api/endpoints/files/prepare_upload.py:219
+                return httpx.Response(200, json={'file_id': file.uuid, 'is_duplicate': 1})
+        file = File(str(uuid.uuid4()), body['file_hash'])
+        self.files[file.uuid] = file
+        # OpenTranscribe backend/app/api/endpoints/files/prepare_upload.py:246
+        return httpx.Response(200, json={'file_id': file.uuid, 'is_duplicate': 0})
+
+    def _upload(self, request: httpx.Request) -> httpx.Response:
+        file = self.files.get(request.headers.get('x-file-id', ''))
+        if file is None:
+            return httpx.Response(404, json={'detail': 'File not found'})
+        file.bytes_received = len(self.requests[-1].body)
+        file.status = 'queued'
+        # OpenTranscribe backend/app/schemas/media.py:74-90 MediaFile (the fields OpenProcessor reads)
+        return httpx.Response(
+            200,
+            json={'uuid': file.uuid, 'status': file.status, 'filename': 'x.m4a', 'language': None},
+            headers={'X-File-ID': file.uuid},
+        )
+
+    def _info(self, file: File) -> httpx.Response:
+        if file.trashed:
+            return httpx.Response(404, json={'detail': 'File not found'})
+        # OpenTranscribe backend/app/schemas/media.py:408-428 MediaFilePublicInfo
+        return httpx.Response(
+            200,
+            json={
+                'uuid': file.uuid,
+                'filename': 'x.m4a',
+                'title': None,
+                'user_id': str(uuid.uuid4()),
+                'storage_path': 'user_1/file_1/x.m4a',
+                'upload_time': '2026-12-03T10:00:00Z',
+                'file_size': file.bytes_received,
+                'content_type': 'audio/mp4',
+                'duration': 8.0,
+                'language': file.language,
+                'status': file.status,
+            },
+        )
+
+    def _captions(self, file: File) -> httpx.Response:
+        if self.captions_status is not None:
+            return httpx.Response(self.captions_status, json={'detail': 'forced'})
+        if file.status != 'completed':
+            return httpx.Response(404, json={'detail': 'No transcript available for this file'})
+        # OpenTranscribe backend/app/api/endpoints/files/captions.py:98-104
+        return httpx.Response(
+            200, text=self.vtt, headers={'content-type': 'text/vtt; charset=utf-8'}
+        )
+
+    def _purge(self, file: File) -> httpx.Response:
+        if not file.trashed:
+            return httpx.Response(409, json={'detail': 'Move the file to the trash first'})
+        if file.held:
+            return httpx.Response(409, json={'detail': 'held', 'file_id': file.uuid})
+        del self.files[file.uuid]
+        # OpenTranscribe backend/app/schemas/trash.py:41-44 TrashPurgeQueued
+        return httpx.Response(202, json={'queued': 1})

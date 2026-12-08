@@ -3,13 +3,14 @@
  * request bodies from the training form's values. Pure: the form owns the
  * state and passes a snapshot in.
  */
+import type { ExportRef } from '$lib/types_export';
 import type {
   AugmentationSpec,
   CampaignRunSpec,
   ModelSize,
   ProfileName,
   TrainCampaignSpec,
-  TrainJobSpec,
+  TrainStartRequest,
 } from '$lib/types_train';
 
 export const SIZES: ModelSize[] = ['n', 's', 'm', 'l', 'x'];
@@ -56,7 +57,7 @@ export function profileHyperparams(def: Record<string, unknown>): HyperparamOver
 }
 
 export interface TrainFormValues {
-  datasetExportDir: string;
+  datasetExport: ExportRef | null;
   modelSize: ModelSize;
   profileName: ProfileName;
   cudaDevices: string;
@@ -92,9 +93,9 @@ function buildHyperparameters(overrides: HyperparamOverrides): Record<string, un
   return hp;
 }
 
-export function buildSpec(form: TrainFormValues): TrainJobSpec {
+export function buildSpec(form: TrainFormValues): TrainStartRequest {
   const {
-    datasetExportDir,
+    datasetExport,
     modelSize,
     profileName,
     cudaDevices,
@@ -105,7 +106,7 @@ export function buildSpec(form: TrainFormValues): TrainJobSpec {
     autoQuantizeBakeoff,
   } = form;
   return {
-    dataset_export_dir: datasetExportDir,
+    dataset_export: datasetExport,
     model_family: 'yolo26',
     model_size: modelSize,
     profile: profileName,
@@ -123,7 +124,7 @@ export function buildSpec(form: TrainFormValues): TrainJobSpec {
 
 export function buildCampaign(form: TrainFormValues): TrainCampaignSpec {
   const {
-    datasetExportDir,
+    datasetExport,
     profileName,
     cudaDevices,
     singleClassExport,
@@ -145,7 +146,7 @@ export function buildCampaign(form: TrainFormValues): TrainCampaignSpec {
   const stopWhen =
     stopWhenMap50 != null && stopWhenMap50 > 0 ? { map50_at_least: stopWhenMap50 } : null;
   return {
-    dataset_export_dir: datasetExportDir,
+    dataset_export: datasetExport,
     include_classes: singleClassExport ? null : selectedClasses,
     single_cls: singleClassExport ? true : singleCls,
     cuda_visible_devices: cudaDevices || undefined,

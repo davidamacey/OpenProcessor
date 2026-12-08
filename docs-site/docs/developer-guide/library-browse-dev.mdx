@@ -1,0 +1,46 @@
+---
+sidebar_position: 14
+title: Browse, tidy, import (developers)
+---
+
+# Browse, tidy, import and health, for developers
+
+Routers in `src/routers/curation/`: `library_folders.py`, `library_cleanup.py`, `library_quarantine.py`,
+`library_automations.py`, `library_imports.py`, `library_exports.py`, `library_storage_tree.py`,
+`library_queues.py`, `library_running.py` (statistics, health report, outbound). Services in
+`src/services/library/`, importers in `scripts/library/`. Routes are under
+`/curation/projects/{project}/library` (`{L}`). Behavior in full:
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), sections
+"Folders", "Quarantine", "Clean up", "Bring in a library", "Library health report", "Rules".
+
+| Area | Routes |
+|---|---|
+| Folders | `GET {L}/folders` (one level; `path` also serves as the filter field `folder`); `GET {L}/storage_tree`, `POST {L}/storage_tree/build` |
+| Filters | `GET {L}/rules/presets`, `GET {L}/rules/schema`, `GET {L}/facets`, `GET {L}/colours`, `POST {L}/search/save`, `GET {L}/timeline/buckets`, `GET {L}/timeline/locate` |
+| Clean up | `GET {L}/cleanup`, `GET {L}/cleanup/duplicate_files`, `POST {L}/cleanup/merge` |
+| Quarantine | `GET {L}/quarantine`, `POST {L}/quarantine/restore`; setting `quarantine`, `quarantine_days` |
+| Rules | `GET {L}/automations`; `PUT`/`DELETE {L}/automations/{rule_id}`; `POST .../preview`, `.../run`; `GET .../runs` |
+| Imports | `GET {L}/imports`; `POST {L}/imports/{kind}/batch` (`takeout`, `immich`, `apple_photos`; at most 500 items) |
+| Export | `POST {L}/exports/zip/estimate`, `POST {L}/exports/zip`, `GET {L}/exports/{export_id}`, `GET .../file`; `POST {L}/sidecars/export` |
+| Health | `GET {L}/health_report`, `POST {L}/health_report/run`, `POST {L}/health_report/{finding_id}/dismiss` |
+| Running | `GET {L}/statistics`, `POST {L}/statistics/refresh`; `GET {L}/queues`, `POST {L}/queues/{queue}/pause`, `.../resume`, `.../clear_failed`; `GET {L}/outbound` |
+| People | `GET {L}/people/review_counts`, `POST {L}/photos/{image_id}/faces`, `POST {L}/people/import_regions`, `POST {L}/people/purge`; `pinned` on `PATCH {L}/people/{person_id}` |
+
+## Rules a change must keep
+
+- **No table for folders.** A folder is the start of the stored key, compared in byte order
+  (`COLLATE "C"`, index `ix_photos_storage_key_c`); paths end in `/`.
+- **Counts are capped** (10,000) and a count that ran over its budget says `*_unknown`, never 0.
+- **Quarantine** is one `rename` inside the source folder with the SHA-256 proved before and after;
+  only the `api` service may write, through the overlay `docker-compose.quarantine.yml`.
+- **Merge** is one operation; a stack with a trained-model photo, a holdout photo or a person pick is
+  refused whole.
+- **Imports** remember a hash of each value sent; a field a person decided is "kept your change". One
+  batch is one operation `library_import`, and undo also forgets what it remembered.
+- **Health check** reports only. Jobs: `library_health` (nightly), a statistics job nightly after 04:00.
+- **Automations** act once per photo, never on trashed, excluded or holdout photos or on what a person
+  decided, and write through the same code as a person; one operation per action per run.
+- **Outbound registry**: `src/domain/outbound.py`; a test fails for any module that builds an outside
+  client and is not named there.
+- Frontend: `frontend/src/routes/p/[project]/library/` (`folders`, `cleanup`, `duplicates`,
+  `stacks`, `rules`, `imports`, `health`, `statistics`, `jobs`, `outbound`, `locked`).

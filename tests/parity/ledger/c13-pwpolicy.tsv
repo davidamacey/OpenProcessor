@@ -1,0 +1,5 @@
+# Lane c13-pwpolicy (chapter 13): the shortest password is a setting (default 8) and the common-password list is optional; four tests were renamed for the new rule.
+tests/auth/test_passwords.py::test_a_password_of_fifteen_characters_is_accepted	python: tests/auth/test_passwords.py::test_a_password_of_eight_characters_is_accepted_under_the_default
+tests/auth/test_passwords.py::test_a_password_of_fourteen_characters_is_refused	python: tests/auth/test_passwords.py::test_a_password_of_seven_characters_is_refused_under_the_default
+tests/auth/test_passwords.py::test_with_no_list_a_new_password_is_refused_not_accepted	python: tests/auth/test_passwords.py::test_with_no_list_there_is_no_blocklist_and_no_refusal
+tests/domain/test_account_words.py::test_the_password_hint_names_the_minimum_length	python: tests/domain/test_account_words.py::test_the_password_words_name_no_length_the_deployment_sets

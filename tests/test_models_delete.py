@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.core.dependencies import get_curation_opensearch
 from src.routers import models as models_router, models_lifecycle
 
 
@@ -30,15 +29,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(models_lifecycle, 'PYTORCH_MODELS_DIR', tmp_path / 'pytorch_models')
     monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
 
-    async def _no_other_projects(_client: object) -> dict[str, frozenset[str]]:
+    async def _no_other_projects() -> dict[str, frozenset[str]]:
         return {}
 
     monkeypatch.setattr(
-        'src.services.model_unload_guard.ingest_models_by_project', _no_other_projects
+        'src.services.models.model_unload_guard.ingest_models_by_project', _no_other_projects
     )
     app = FastAPI()
     app.include_router(models_router.router)
-    app.dependency_overrides[get_curation_opensearch] = lambda: object()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
     return TestClient(app)
 
 
@@ -103,7 +101,7 @@ def test_unload_refuses_a_region_protected_model_even_with_force(
     ``DELETE`` applies, so the OCR models could be unloaded with one POST."""
     unload = AsyncMock(return_value=(True, ''))
     monkeypatch.setattr(_Triton, 'unload_model', unload)
-    for name in ('paddleocr_det_trt', 'paddleocr_rec_trt'):
+    for name in ('paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'):
         for params in ({}, {'force': 'true'}):
             resp = client.post(f'{models_router.router.prefix}/{name}/unload', params=params)
             assert resp.status_code == 403, resp.text
@@ -126,7 +124,9 @@ def test_unload_of_a_core_model_needs_force(
 
 def _promoted(tmp_path: Path, name: str, owner: str) -> None:
     _dirs(tmp_path, name)
-    (tmp_path / 'models' / name / 'promote.json').write_text(f'{{"project": "{owner}"}}')
+    import _fake_model_registry
+
+    _fake_model_registry.current().promote(name, owner=owner)
 
 
 def test_global_delete_of_a_project_promoted_model_is_a_typed_409_naming_the_owner(

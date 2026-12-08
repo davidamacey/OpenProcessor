@@ -2,16 +2,15 @@
 
 ``get_curation_config()`` answers global fields from the env-built base
 instance and project-scoped fields from the project bound in the current
-context; ``idx`` and the ``*_index()`` functions resolve the bound
-project's index names at call time.
+context.
 """
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any, cast
 
 from src.config.curation import CurationConfig
-from src.config.curation_roles import INDEX_ROLE_ATTR, IndexRole, index_name
 
 
 # Fields resolved from the *bound project*'s ``ProjectResources`` rather
@@ -23,37 +22,19 @@ from src.config.curation_roles import INDEX_ROLE_ATTR, IndexRole, index_name
 #
 PROJECT_SCOPED_FIELDS: frozenset[str] = frozenset(
     {
-        'images_index',
-        'items_index',
-        'labels_confirmed_index',
-        'classes_index',
-        'settings_index',
-        'umap_state_index',
-        'umap_viz_state_index',
-        'configs_index',
         'class_registry_path',
         'export_root',
         'upload_root',
         'bakeoff_eval_root',
         'project_slug',
         'project_state_dir',
-        'train_jobs_dir',
-        'autolabel_dir',
-        'bakeoff_jobs_dir',
+        'bakeoff_results_dir',
         'mlflow_experiment',
         'model_prefix',
     }
 )
 
-# Maps a PROJECT_SCOPED_FIELDS index-role field name to the IndexRole its
-# value comes from on the bound project's ``ProjectResources.indexes``.
-_PROJECT_FIELD_INDEX_ROLE: dict[str, IndexRole] = dict(
-    zip(INDEX_ROLE_ATTR.values(), INDEX_ROLE_ATTR.keys(), strict=True)
-)
-# ^ inverts {IndexRole: attr_name} -> {attr_name: IndexRole}; both sides
-# of ``INDEX_ROLE_ATTR`` are unique so this round-trips exactly.
-
-# Maps a PROJECT_SCOPED_FIELDS non-index field name to the matching
+# Maps a PROJECT_SCOPED_FIELDS field name to the matching
 # attribute on ``ProjectResources``.
 _PROJECT_FIELD_RESOURCE_ATTR: dict[str, str] = {
     'class_registry_path': 'class_registry_path',
@@ -61,9 +42,7 @@ _PROJECT_FIELD_RESOURCE_ATTR: dict[str, str] = {
     'upload_root': 'upload_root',
     'bakeoff_eval_root': 'bakeoff_eval_root',
     'project_state_dir': 'project_state_dir',
-    'train_jobs_dir': 'train_jobs_dir',
-    'autolabel_dir': 'autolabel_dir',
-    'bakeoff_jobs_dir': 'bakeoff_jobs_dir',
+    'bakeoff_results_dir': 'bakeoff_results_dir',
     'mlflow_experiment': 'mlflow_experiment',
     'model_prefix': 'model_prefix',
 }
@@ -99,17 +78,13 @@ class CurationConfigView:
         resources = bound.record.resources
         if name == 'project_slug':
             return bound.record.slug
-        if name in _PROJECT_FIELD_INDEX_ROLE:
-            return resources.indexes[_PROJECT_FIELD_INDEX_ROLE[name]]
         return getattr(resources, _PROJECT_FIELD_RESOURCE_ATTR[name])
 
     def __repr__(self) -> str:
         return f'CurationConfigView(base={self._base!r})'
 
 
-_default_curation_config: CurationConfig | None = None
-
-
+@cache
 def base_curation_config() -> CurationConfig:
     """The process-global, env-built ``CurationConfig`` instance -- the
     global-field half of :func:`get_curation_config`'s view, and the
@@ -120,11 +95,12 @@ def base_curation_config() -> CurationConfig:
     documented on that classmethod (e.g. ``OP_API_PREFIX``) actually take
     effect — this was previously constructing a bare ``CurationConfig()``
     and silently ignoring every ``OP_*`` override.
+
+    Cached per process with :func:`functools.cache` (one read of the env, no
+    shared state); a test that changes the env calls
+    ``base_curation_config.cache_clear()``.
     """
-    global _default_curation_config  # noqa: PLW0603 - lazily-built module singleton
-    if _default_curation_config is None:
-        _default_curation_config = CurationConfig.from_env()
-    return _default_curation_config
+    return CurationConfig.from_env()
 
 
 def get_curation_config() -> CurationConfig:
@@ -135,36 +111,3 @@ def get_curation_config() -> CurationConfig:
     subclass) so every existing typed call site needs no edits.
     """
     return cast('CurationConfig', CurationConfigView(base_curation_config()))
-
-
-def idx(role: IndexRole) -> str:
-    """``index_name(get_curation_config(), role)`` -- the bound project's
-    index name for ``role``."""
-    return index_name(get_curation_config(), role)
-
-
-# The bound project's index name per role, resolved at call time. Use
-# these (never a module-level constant): a name captured at import would
-# pin every request to one project's index.
-def images_index() -> str:
-    return idx(IndexRole.IMAGES)
-
-
-def items_index() -> str:
-    return idx(IndexRole.ITEMS)
-
-
-def labels_confirmed_index() -> str:
-    return idx(IndexRole.LABELS_CONFIRMED)
-
-
-def classes_index() -> str:
-    return idx(IndexRole.CLASSES)
-
-
-def umap_state_index() -> str:
-    return idx(IndexRole.UMAP_STATE)
-
-
-def umap_viz_state_index() -> str:
-    return idx(IndexRole.UMAP_VIZ_STATE)

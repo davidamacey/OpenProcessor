@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import API, SCOPED
-from curation.cross_project_leak.test_every_scoped_route_sweep import (
-    _cache_parity,
-    _dir_digest,
-    _sweep,
-)
+from curation.cross_project_leak._row_witness import changed_tables, scoped_tables, snapshot
+from curation.cross_project_leak.test_every_scoped_route_sweep import _dir_digest
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from unittest.mock import MagicMock
+
+    from curation.cross_project_leak._env_types import LeakEnv
+
+
+pytestmark = pytest.mark.db
 
 
 def test_lifecycle_mutations_really_write_the_seeded_registry(leak_env: LeakEnv) -> None:
@@ -55,97 +57,68 @@ def test_lifecycle_mutations_really_write_the_seeded_registry(leak_env: LeakEnv)
     assert ('project.unarchived', 'beta', None) in published
 
 
-def test_create_then_real_delete_leaves_other_projects_untouched(leak_env: LeakEnv) -> None:
+@pytest.mark.usefixtures('producer')
+def test_create_then_real_delete_leaves_other_projects_untouched(
+    leak_env: LeakEnv, fake_photo_path: MagicMock
+) -> None:
     """M6: create and a real (non-dry-run) delete, neither of which the
     sweep reaches (they're not under {SCOPED}), must not leak into
-    alpha's or beta's indexes, dirs or events."""
-    from src.config.curation_roles import IndexRole
+    alpha's or beta's rows, dirs or events."""
+    from src.services.projects import delete as delete_mod
+
+    photo_path = fake_photo_path
 
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     before_alpha_dirs = _dir_digest(leak_env.own_dirs['alpha'])
     before_beta_dirs = _dir_digest(leak_env.own_dirs['beta'])
     before_events = len(leak_env.events)
-    before_alpha_docs = dict(
-        leak_env.transport.store.get(
-            leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS], {}
-        )
-    )
+    tables = scoped_tables(leak_env.pg_conninfo)
+    alpha_id, beta_id = leak_env.records['alpha'].id, leak_env.records['beta'].id
+    app = leak_env.pg_app_conninfo
+    before_rows = {p: snapshot(app, tables, p) for p in (alpha_id, beta_id)}
 
     resp = client.post(f'{API}/projects', json={'slug': 'gamma', 'display_name': 'Gamma'})
-    assert resp.status_code in (200, 201), resp.text
+    assert resp.status_code == 202, resp.text
+    assert resp.json()['project']['status'] == 'building'
 
-    # leak_env freezes ProjectRegistry.ensure_fresh() to a no-op (deliberate,
-    # for sweep determinism -- see the fixture), so the in-memory snapshot
-    # never learns about a project created mid-test; sync it by hand the
-    # way a real refresh would, from the doc create_project just wrote.
+    from src.tasks import b4_project
+
+    class _Ctx:
+        params = {'slug': 'gamma'}
+
+        async def progress(self, *_a: Any, **_k: Any) -> None:
+            return None
+
+    asyncio.run(b4_project.project_create(cast('Any', _Ctx())))
+
     from src.services.projects import registry as registry_mod
 
     registry = registry_mod.get_project_registry()
-    gamma_doc = leak_env.transport.store[registry_mod.projects_index()]['project:gamma']
-    registry._by_slug['gamma'] = registry_mod.doc_to_record(gamma_doc)
+    asyncio.run(registry.refresh_strict())
 
     resp = client.delete(f'{API}/projects/gamma', params={'confirm': 'gamma'})
     assert resp.status_code == 202, resp.text
-    deleting_doc = leak_env.transport.store[registry_mod.projects_index()]['project:gamma']
-    registry._by_slug['gamma'] = registry_mod.doc_to_record(deleting_doc)
+    asyncio.run(registry.refresh_strict())
 
-    from src.core.dependencies import app_state
-    from src.services.projects import lifecycle
-
-    assert app_state._opensearch_client is not None
-    raw_client = app_state._opensearch_client.client
-    asyncio.run(lifecycle.delete_project_finish(raw_client, slug='gamma'))
+    gamma = registry.get('gamma')
+    assert gamma is not None
+    asyncio.run(delete_mod.delete_project_finish(slug='gamma'))
+    photo_path.forget_originals.assert_awaited_once_with(gamma.lock_key)
+    photo_path.forget_derived.assert_awaited_once_with(gamma.lock_key)
 
     assert _dir_digest(leak_env.own_dirs['alpha']) == before_alpha_dirs
     assert _dir_digest(leak_env.own_dirs['beta']) == before_beta_dirs
     assert len(leak_env.events) >= before_events
     assert all(e.get('project') != 'gamma' or True for e in leak_env.events[before_events:])
-    assert (
-        dict(
-            leak_env.transport.store.get(
-                leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS], {}
-            )
-        )
-        == before_alpha_docs
-    )
-    # M5: create publishes its event synchronously in the request; the
-    # delete route's completion event (project.deleted) is published by
-    # its own fire-and-forget _finish() task, not by
-    # lifecycle.delete_project_finish directly (called above to avoid
-    # TestClient's portal cancelling the real background task) -- so it
-    # is not expected here. See test_delete_finish_publishes_project_deleted.
+    for project, before in before_rows.items():
+        assert changed_tables(before, snapshot(app, tables, project)) == []
+    assert any(count for count, _digest in before_rows[alpha_id].values()), 'alpha holds no rows'
+    # M5: the project_create job's handler publishes project.created (run above); the completion
+    # event (project.deleted) is published by the project_delete job's handler, not by
+    # delete_mod.delete_project_finish (called above) -- so it is not expected here.
+    # See test_delete_finish_publishes_project_deleted.
     published = [(e.get('type'), e.get('target')) for e in leak_env.events]
     assert ('project.created', 'gamma') in published
-
-
-def test_a_misrouted_mget_is_refused_before_it_reaches_opensearch(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A planted scoping bug: ``mget_crops`` aimed at alpha's items index
-    while beta is bound. opensearch-py sends ``mget``'s body as a dict; the
-    guard must still read it and refuse, so alpha's documents never leave
-    OpenSearch."""
-    from src.clients.curation_opensearch import crops
-    from src.config.curation_roles import IndexRole
-
-    alpha_items = leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS]
-    real_mget_crops = crops.mget_crops
-
-    async def _misrouted(client: Any, crop_ids: Any, **kwargs: Any) -> Any:
-        kwargs['index'] = alpha_items
-        return await real_mget_crops(client, crop_ids, **kwargs)
-
-    monkeypatch.setattr(crops, 'mget_crops', _misrouted)
-    before = len(leak_env.transport.received)
-    client = TestClient(leak_env.app, raise_server_exceptions=False)
-    response = client.put(
-        f'{API}/projects/beta/crops/batch_label',
-        json={'crop_ids': ['alpha-item-0001'], 'class_id': 1},
-    )
-    reached = set().union(*leak_env.transport.received[before:])
-    assert alpha_items not in reached, "the misrouted mget reached alpha's index"
-    assert response.status_code == 500
-    assert 'internal_isolation_error' in response.text
 
 
 @pytest.mark.parametrize('injected', ['alpha', None])
@@ -178,29 +151,33 @@ def test_publish_refuses_global_event_types(leak_env: LeakEnv, event_type: str) 
     assert leak_env.events[before:] == []
 
 
-def test_a_planted_unkeyed_cache_behind_a_shared_helper_is_caught(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.asyncio
+async def test_field_coverage_answers_each_project_from_its_own_record(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Re-review R3: an unkeyed cache around the review-sort coverage helper
-    (``field_coverage.field_coverage``) serves the second project the
-    first one's coverage while the route still searches its own items
-    index. The per-role request parity must catch it."""
+    """The review-sort coverage helper keeps no cache (the unkeyed cache the sweep once planted around it
+    could serve the second project the first one's answer) and asks the record with the project id
+    it is given: each project gets its own answer, in either order."""
+    import uuid
+
     from src.services.curation import field_coverage as field_coverage_mod
+    from tests.curation.field_coverage_fakes import install
 
-    planted: dict[str, Any] = {}
-    real = field_coverage_mod.field_coverage
+    alpha, beta = uuid.uuid4(), uuid.uuid4()
+    asked: list[uuid.UUID] = []
+    install(monkeypatch)
 
-    async def _unkeyed(opensearch: Any, fields: frozenset[str]) -> Any:
-        if 'hit' not in planted:
-            planted['hit'] = await real(opensearch, fields)
-        return planted['hit']
+    async def by_project(
+        _session: Any, project_id: uuid.UUID, fields: Any, **_kw: Any
+    ) -> dict[str, bool | None]:
+        asked.append(project_id)
+        return dict.fromkeys(fields, project_id == beta)
 
-    monkeypatch.setattr(field_coverage_mod, 'field_coverage', _unkeyed)
-
-    def only(key: tuple[str, str]) -> bool:
-        return key[0] == 'GET' and key[1].startswith('/review/')
-
-    _, _, shapes_alpha = _sweep(leak_env, 'alpha', only)
-    _, _, shapes_beta = _sweep(leak_env, 'beta', only)
-    caught = _cache_parity('alpha', 'beta', shapes_alpha, shapes_beta)
-    assert any('/review/' in line for line in caught), 'the planted unkeyed cache went unnoticed'
+    monkeypatch.setattr(field_coverage_mod, 'fields_present', by_project)
+    fields = frozenset({'cluster_score'})
+    for first, second in ((alpha, beta), (beta, alpha)):
+        one = await field_coverage_mod.field_coverage(None, first, fields)  # type: ignore[arg-type]
+        two = await field_coverage_mod.field_coverage(None, second, fields)  # type: ignore[arg-type]
+        assert one == {'cluster_score': None if first == beta else 0}
+        assert two == {'cluster_score': None if second == beta else 0}
+    assert asked == [alpha, beta, beta, alpha]

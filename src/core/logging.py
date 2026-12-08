@@ -9,101 +9,167 @@ Provides:
 """
 
 import logging
+import os
+import re
 import sys
-import time
-from contextvars import ContextVar
 from typing import Any
 
 import structlog
+from asgi_correlation_id import correlation_id
+
+from src.utils.log_redaction import REDACTED, scrub_leaking_lines
 
 
-# Request-scoped correlation ID. Set by the HTTP middleware in
-# ``src.main`` (FastAPI) and by worker processes per task. Lives here
-# (not in src.main) so service-layer modules can import it without
-# pulling the FastAPI app at import time — background workers run
-# outside the FastAPI process and would otherwise be unable to bind
-# the ID.
-request_id_ctx: ContextVar[str] = ContextVar('request_id', default='-')
+# Request-scoped correlation ID: the ContextVar of ``asgi-correlation-id``. The
+# ``CorrelationIdMiddleware`` sets it per HTTP request and ``src.tasks.runtime.log_context`` per Celery
+# task. Lives behind this module so service-layer code can read it without importing the FastAPI
+# app, and background workers can bind it outside the FastAPI process.
+request_id_ctx = correlation_id
+
+_SAFE_REQUEST_ID = re.compile(r'[A-Za-z0-9._-]{1,128}')
+
+
+def is_safe_request_id(value: str) -> bool:
+    """A client-supplied ``X-Request-ID`` is logged and echoed, so it must be short and plain."""
+    return _SAFE_REQUEST_ID.fullmatch(value) is not None
 
 
 def get_request_id() -> str:
     """Return the current request ID, or ``'-'`` when unbound."""
-    return request_id_ctx.get()
+    return request_id_ctx.get() or '-'
 
 
-def bind_request_id(request_id: str) -> None:
-    """Bind ``request_id`` to both the ContextVar and structlog contextvars.
+def add_request_id(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Write the correlation id into every event, including the middleware's own requests."""
+    request_id = request_id_ctx.get()
+    if request_id and 'request_id' not in event_dict:
+        event_dict['request_id'] = request_id
+    return event_dict
 
-    Both bindings are needed: the ContextVar drives :func:`get_request_id`
-    callers, and the structlog contextvars binding makes every subsequent
-    ``logger.info(...)`` call on this asyncio task auto-attach
-    ``request_id=<id>`` to its event dict (via the
-    :func:`structlog.contextvars.merge_contextvars` processor wired into
-    the chain below).
+
+def add_process_id(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Write the OS process id into every event: eight API workers and every pool child of a job
+    worker log to the same stream, and a failure must be traceable to the process that had it
+    (its channels, its ExifTool processes, its in-flight calls)."""
+    event_dict.setdefault('pid', os.getpid())
+    return event_dict
+
+
+REDACTED_KEYS = frozenset(
+    {
+        'text',
+        'text_raw',
+        'text_frame',
+        'text_fold',
+        'text_vlm',
+        'text_ocr',
+        'region_text',
+        'identity_text',
+        'same_text_as',
+        'reading',
+        'readings',
+        'vlm_reply',
+        'model_reply',
+    }
+)
+"""Keys that hold a reading of text on an object, or a model's reply that may hold one: the stored
+fields of a reading, the text filters of the crops list and of the library's plate filter, and the replies a reader or a VLM gave."""
+_REDACT_DEPTH = 8
+
+
+def _redacted(value: Any, depth: int) -> Any:
+    if depth > _REDACT_DEPTH:
+        return REDACTED
+    if isinstance(value, dict):
+        return {
+            k: REDACTED if k in REDACTED_KEYS else _redacted(v, depth + 1) for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_redacted(v, depth + 1) for v in value]
+    return value
+
+
+_EXCEPTION_KEYS = frozenset({'exc_info', 'stack_info'})
+"""Keys that hold an exception triple or a stack: ``format_exc_info`` reads the tuple as it is (a list is
+not an exception triple, so it falls back to ``sys.exc_info()``, which is empty outside an ``except``
+block and drops the traceback). Their rendered text is scrubbed by :func:`redact_error_text`."""
+
+
+def redact_identity_text(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Mask the value of every key that holds a reading, at any depth of the event, so a reading
+    never reaches a log line (sink S7 of text on an object). Counts, codes and ids pass; an
+    exception triple is passed on whole."""
+    return {
+        k: REDACTED if k in REDACTED_KEYS else v if k in _EXCEPTION_KEYS else _redacted(v, 1)
+        for k, v in event_dict.items()
+    }
+
+
+def redact_error_text(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Scrub every string of the event after the exception is formatted: the message (a stdlib
+    record's ``%s`` arguments are already part of it), the formatted traceback and any field that
+    carries the text of an error. Runs after ``format_exc_info``; a key-based mask cannot see a
+    reading inside a traceback."""
+    return {k: scrub_leaking_lines(v) if isinstance(v, str) else v for k, v in event_dict.items()}
+
+
+class StripQueryString(logging.Filter):
+    """Cut the query string from the request line of uvicorn's access log.
+
+    ``uvicorn.access`` logs ``'%s - "%s %s HTTP/%s" %d'`` with the client address, the method, the
+    path with its query string, the version and the status as arguments (uvicorn ``--access-log``,
+    https://www.uvicorn.org/settings/#logging). A search by text on an object carries the reading in
+    the query (``region_text``, ``same_text_as``), and no key-based mask can see it in the line.
+    A filter on the logger may change the record it passes on (Python logging, ``Filter.filter``).
     """
-    request_id_ctx.set(request_id)
-    structlog.contextvars.bind_contextvars(request_id=request_id)
 
-
-_OUTAGE_LOGGERS = ('opensearch', 'elastic_transport')
-
-
-class OutageLogFilter(logging.Filter):
-    """Turn the OpenSearch client's per-request connection failures (a full
-    traceback each) into one backed-off warning line: while OpenSearch is down
-    every poll of every worker would otherwise print one.
-
-    The first failure is logged at once, then at most one more after 1 s, 2 s,
-    4 s ... up to ``max_backoff_s``; after a quiet stretch it starts over.
-    """
-
-    def __init__(self, *, max_backoff_s: float = 60.0, clock: Any = time.monotonic) -> None:
-        super().__init__()
-        self._max = max_backoff_s
-        self._clock = clock
-        self._delay = 0.0
-        self._next_at = 0.0
-
-    @staticmethod
-    def _is_outage(exc: BaseException | None) -> bool:
-        from opensearchpy.exceptions import ConnectionError as OsConnectionError
-
-        while exc is not None:
-            if isinstance(exc, OsConnectionError | ConnectionError):
-                return True
-            exc = exc.__cause__ or exc.__context__
-        return False
+    PATH_ARG = 2
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if not record.name.startswith(_OUTAGE_LOGGERS) or not record.exc_info:
-            return True
-        if not self._is_outage(record.exc_info[1]):
-            return True
-        now = self._clock()
-        if now < self._next_at:
-            return False
-        quiet = now - self._next_at > self._max * 2
-        self._delay = 1.0 if quiet or not self._delay else min(self._delay * 2, self._max)
-        self._next_at = now + self._delay
-        record.msg = (
-            f'opensearch unreachable ({type(record.exc_info[1]).__name__}); '
-            f'retrying, repeats suppressed for {self._delay:.0f}s'
-        )
-        record.args = ()
-        record.exc_info = None
-        record.exc_text = None
+        args = record.args
+        if isinstance(args, tuple) and len(args) > self.PATH_ARG:
+            path = args[self.PATH_ARG]
+            if isinstance(path, str) and '?' in path:
+                record.args = (*args[: self.PATH_ARG], path.partition('?')[0], *args[3:])
         return True
 
 
-def _install_outage_filter() -> None:
-    """On the client's own loggers, so it holds for every process that imports
-    this module (the API and each worker), configured or not."""
-    outage = OutageLogFilter()
-    for name in _OUTAGE_LOGGERS:
-        logging.getLogger(name).addFilter(outage)
+class MaskSetupToken(logging.Filter):
+    """Mask a secret path segment in the request line of uvicorn's access log.
+
+    ``/curation/auth/setup/<token>`` (and its sub-paths), the page ``/setup/<token>`` and the email
+    unsubscribe link ``/curation/notifications/unsubscribe/<token>`` carry a one-time secret in the
+    path; anyone who reads the log would hold a way into an account until it is used or expires
+    (chapter 13 finding F6; OWASP Logging Cheat Sheet, "Data to exclude": access tokens and other
+    secrets are not logged). The Rust front (``native/op_api/src/middleware/log_path.rs``) and the
+    nginx log (``frontend/nginx.conf``) mask the same segments.
+    Same hook as :class:`StripQueryString`: the filter changes the record's arguments.
+    """
+
+    PATH_ARG = 2
+    TOKEN = re.compile(r'(/(?:setup|unsubscribe)/)[^/?#\s]+')
+    MASK = '***'
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) > self.PATH_ARG:
+            path = args[self.PATH_ARG]
+            if isinstance(path, str):
+                masked = self.TOKEN.sub(rf'\1{self.MASK}', path)
+                if masked != path:
+                    record.args = (*args[: self.PATH_ARG], masked, *args[self.PATH_ARG + 1 :])
+        return True
 
 
-_install_outage_filter()
+ACCESS_LOGGER = 'uvicorn.access'
 
 
 def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
@@ -128,17 +194,21 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     # and is only valid as the LAST step of a structlog-native chain. Putting
     # it in foreign_pre_chain triggers `'tuple' object does not support item
     # deletion` in ProcessorFormatter.format() when stdlib logs (uvicorn,
-    # opensearch-py, etc.) flow through.
+    # etc.) flow through.
     shared_processors: list[Any] = [
         # ``merge_contextvars`` MUST be first so request_id (and any
         # other future contextvar) lands in the event dict before any
         # other processor inspects it.
         structlog.contextvars.merge_contextvars,
+        add_request_id,
+        add_process_id,
+        redact_identity_text,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt='iso'),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
+        redact_error_text,
     ]
 
     # Configure structlog: shared processors, then the wrap_for_formatter
@@ -170,10 +240,25 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(getattr(logging, log_level.upper()))
-    # The client logs every request at INFO (the per-project config_revision
-    # poll was ~64% of all API lines); failures are WARNING and still surface.
-    for name in _OUTAGE_LOGGERS:
-        logging.getLogger(name).setLevel(max(root_logger.level, logging.WARNING))
+    # At DEBUG botocore logs each canonical request and its signature, which together are a
+    # presigned URL (a bearer credential): its loggers never go below INFO.
+    logging.getLogger('botocore').setLevel(max(logging.INFO, root_logger.level))
+
+    access = logging.getLogger(ACCESS_LOGGER)
+    if not any(isinstance(f, StripQueryString) for f in access.filters):
+        access.addFilter(StripQueryString())
+    if not any(isinstance(f, MaskSetupToken) for f in access.filters):
+        access.addFilter(MaskSetupToken())
+
+
+def configure_logging_from_settings() -> None:
+    """:func:`configure_logging` with the deployment's ``json_logs`` and ``log_level`` settings: the one
+    call every process that logs makes at start (a worker script's ``main``, a Celery worker's
+    ``setup_logging`` signal)."""
+    from src.config import get_settings
+
+    settings = get_settings()
+    configure_logging(json_logs=settings.json_logs, log_level=settings.log_level)
 
 
 def get_logger(name: str) -> Any:

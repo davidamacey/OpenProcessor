@@ -13,7 +13,7 @@ state with the retired clustering UMAP path
 ``POST {prefix}/cluster/umap/rebuild``) — see
 :mod:`src.services.curation.embedding_viz`'s module docstring for the full
 non-negotiable-rules list (own state slot, never fits on a request path,
-color decorates from the real ``cluster_id`` rather than inventing a
+color decorates from the served ``cluster_uid`` rather than inventing a
 second one, additive-only fields).
 
 Gated end-to-end by ``OP_VIZ_PROJECTION_ENABLED`` (default off, read with
@@ -28,16 +28,20 @@ entry for how the measured purity maps to this entry's
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.config.env import env_bool, env_int
-from src.routers.curation._common import OpenSearchDep, router
-from src.services.curation.index_bootstrap import ensure_indexes
-from src.utils.upstream_errors import UpstreamError
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
+from src.routers.curation._common import router
+from src.routers.curation._item_filter_params import ItemFilterQuery
+from src.routers.curation._latest_job_models import VizProjectionCancelResponse, VizProjectionState
 
 
 DEFAULT_MAX_N = 20_000
@@ -57,65 +61,84 @@ def _max_n() -> int:
         return DEFAULT_MAX_N
 
 
-@router.post('/viz/projection/rebuild')
+@router.post(
+    '/viz/projection/rebuild',
+    status_code=202,
+    response_model=None,
+    responses={202: {'model': VizProjectionState}},
+)
 async def viz_projection_rebuild(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     scope: str = Query('residual', pattern='^(residual|cluster)$'),
-    cluster_id: int | None = Query(None),
+    cluster_uid: uuid.UUID | None = Query(None),
+    _job_key: JobStartKey = None,
 ) -> Any:
-    """Start the background UMAP-viz fit job. Never fits inline — always
-    returns immediately with the job's initial ``{status: 'running', ...}``
-    state (``202``); poll ``GET {prefix}/viz/projection/status``."""
+    """Queue the UMAP-viz fit job. Never fits inline: answers `202` with the job's state (`409
+    job_busy` while one is active); poll ``GET {prefix}/viz/projection/status``."""
     if not _viz_enabled():
         raise HTTPException(
             status_code=400,
             detail='UMAP viz projection is disabled (set OP_VIZ_PROJECTION_ENABLED=1 to enable)',
         )
-    if scope == 'cluster' and cluster_id is None:
-        raise HTTPException(status_code=400, detail='cluster_id is required when scope=cluster')
-    await ensure_indexes(opensearch)
+    if scope == 'cluster' and cluster_uid is None:
+        raise HTTPException(status_code=400, detail='cluster_uid is required when scope=cluster')
 
     from src.services.curation import embedding_viz
 
-    try:
-        state = await embedding_viz.start_job(
-            opensearch, scope=scope, cluster_id=cluster_id, max_n=_max_n()
-        )
-    except UpstreamError:
-        raise
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return JSONResponse(status_code=202, content=state)
+    await embedding_viz.start(
+        session, current_project_id(), scope=scope, cluster_uid=cluster_uid, max_n=_max_n()
+    )
+    return JSONResponse(status_code=202, content=await _state(session))
 
 
-@router.get('/viz/projection/status')
-async def viz_projection_status() -> dict[str, Any]:
+async def _state(session: Any) -> dict[str, Any]:
     from src.services.curation import embedding_viz
+    from src.services.curation.latest_job import latest_job
 
-    return embedding_viz.get_state()
+    return embedding_viz.state_dict(await latest_job(session, embedding_viz.KIND))
 
 
-@router.post('/viz/projection/cancel')
-async def viz_projection_cancel() -> dict[str, Any]:
+@router.get('/viz/projection/status', response_model=VizProjectionState)
+async def viz_projection_status(session: DbSessionDep) -> dict[str, Any]:
+    return await _state(session)
+
+
+@router.post('/viz/projection/cancel', response_model=VizProjectionCancelResponse)
+async def viz_projection_cancel(session: DbSessionDep) -> dict[str, Any]:
     from src.services.curation import embedding_viz
+    from src.services.curation.latest_job import cancel_latest
 
-    cancelled = embedding_viz.cancel_job()
-    return {'cancelled': cancelled, **embedding_viz.get_state()}
+    cancelled = await cancel_latest(session, embedding_viz.KIND)
+    return {'cancelled': cancelled, **await _state(session)}
 
 
 class ProjectionPoint(BaseModel):
     crop_id: str | None = None
     x: float | None = None
     y: float | None = None
-    cluster_id: int | None = None
+    cluster_uid: str | None = None
     class_name: str | None = None
     class_source: str | None = None
+    # False when the shared filter leaves the point out; the scatter draws it dimmed.
+    matched: bool = True
+    # The legend slot of the point's class; the frontend maps a slot to a theme colour.
+    colour_index: int | None = None
+    thumbnail_url: str = Field(description="The item's served thumbnail, with its `c` cache key.")
+
+
+class ProjectionLegendEntry(BaseModel):
+    """One class of the scatter: ``class_name`` is null for points with no class."""
+
+    class_name: str | None = None
+    colour_index: int
+    count: int
 
 
 class ProjectionResponse(BaseModel):
     """``GET /viz/projection`` 200 body (cached coordinates)."""
 
     points: list[ProjectionPoint]
+    legend: list[ProjectionLegendEntry]
     projection_version: str | None = None
     fitted_at: str | None = None
     stale: bool
@@ -134,15 +157,16 @@ class ProjectionError(BaseModel):
     responses={404: {'model': ProjectionError}, 503: {'model': ProjectionError}},
 )
 async def viz_projection(
-    opensearch: OpenSearchDep,
-    cluster_id: int | None = Query(None),
-    class_id: int | None = Query(None),
+    session: DbSessionDep,
+    item_filter: ItemFilterQuery,
     max_points: int = Query(50_000, ge=1, le=200_000),
 ) -> Any:
     """Serve cached ``viz_x``/``viz_y`` coordinates only — never triggers
     a fit (see ``embedding_viz_read.get_cached_projection``'s docstring and
     ``tests/curation/test_curation_viz_router.py::
     test_get_projection_never_imports_or_calls_fit`` for the enforcement).
+    The shared item filter marks the points it leaves out ``matched: false`` (they are not
+    dropped); ``legend`` lists the classes of the served points with their color slots.
     ``404`` ``projection_not_built``: nothing has been fit yet (rebuild it).
     ``503`` ``projection_unavailable``: the read failed; a projection may
     exist, so retry rather than rebuild.
@@ -152,17 +176,15 @@ async def viz_projection(
             status_code=400,
             detail='UMAP viz projection is disabled (set OP_VIZ_PROJECTION_ENABLED=1 to enable)',
         )
-    await ensure_indexes(opensearch)
 
     from src.services.curation import embedding_viz_read
 
     try:
         return await embedding_viz_read.get_cached_projection(
-            opensearch,
-            cluster_id=cluster_id,
-            class_id=class_id,
-            max_points=max_points,
+            session, current_project_id(), item_filter, max_points=max_points
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except embedding_viz_read.ProjectionNotBuiltError:
         return JSONResponse(
             status_code=404,

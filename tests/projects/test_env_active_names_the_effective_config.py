@@ -8,25 +8,25 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from curation.cross_project_leak import _env as _sweep
+import pytest
+from curation.cross_project_leak._seeders import _clear_activations
 from fastapi.testclient import TestClient
 
-from src.config.curation_roles import IndexRole
+from src.domain.display_names import pack_display_name
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
-leak_env = _sweep.leak_env
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+
 
 BASE = '/curation/projects/alpha'
 
 
 def _client(env: LeakEnv) -> TestClient:
-    index = env.records['alpha'].resources.indexes[IndexRole.CONFIGS]
-    for axis in ('detection_profile', 'prompt_pack'):
-        env.transport.store[index].pop(f'activation:{axis}', None)
+    _clear_activations(env, 'alpha', 'detection_profile', 'prompt_pack')
     return TestClient(env.app, raise_server_exceptions=False)
 
 
@@ -37,7 +37,11 @@ def test_env_profile_is_named_like_the_worker_names_it(leak_env: LeakEnv) -> Non
     effective = get_active_region_profile()
     assert effective is not None
     assert body['source'] == 'env'
-    assert body['active'] == {'name': effective.name, 'revision': None}
+    assert body['active'] == {
+        'name': effective.name,
+        'revision': None,
+        'display_name': pack_display_name(effective.name),
+    }
 
 
 def test_env_prompt_pack_is_named_like_the_worker_names_it(leak_env: LeakEnv) -> None:
@@ -45,7 +49,11 @@ def test_env_prompt_pack_is_named_like_the_worker_names_it(leak_env: LeakEnv) ->
 
     body = _client(leak_env).get(f'{BASE}/prompt_packs/active').json()
     assert body['source'] == 'env'
-    assert body['active'] == {'name': active_prompt_pack().name, 'revision': None}
+    assert body['active'] == {
+        'name': active_prompt_pack().name,
+        'revision': None,
+        'display_name': pack_display_name(active_prompt_pack().name),
+    }
 
 
 def test_explicit_deactivation_stays_nameless(leak_env: LeakEnv) -> None:
@@ -53,4 +61,4 @@ def test_explicit_deactivation_stays_nameless(leak_env: LeakEnv) -> None:
     r = client.post(f'{BASE}/region_profiles/deactivate', json={'expected_active': None})
     assert r.status_code == 200, r.text
     assert r.json()['source'] == 'off'
-    assert r.json()['active'] == {'name': None, 'revision': None}
+    assert r.json()['active'] == {'name': None, 'revision': None, 'display_name': None}

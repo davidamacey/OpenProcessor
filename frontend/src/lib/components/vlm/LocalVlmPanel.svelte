@@ -12,6 +12,7 @@
    * and an entry reads "serving" when the server says so.
    */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { VlmCatalogEntry, VlmCatalogResponse } from '$lib/types_vlm';
   import { externalHref } from '$lib/mlflowLink';
 
@@ -33,8 +34,35 @@
   let cancelling = $state(false);
   let copied = $state(false);
 
-  const yn = (v: boolean | null): string => (v == null ? '—' : v ? 'yes' : 'no');
+  const yn = (v: boolean | null): string => (v == null ? '—' : v ? 'Yes' : 'No');
   const num = (v: number | null): string => (v == null ? '—' : String(v));
+
+  const columns: Column<VlmCatalogEntry>[] = [
+    { id: 'model', label: 'Model', value: (e) => e.choice.label },
+    { id: 'repo', label: 'Source', value: (e) => e.hf_repo, full: (e) => e.hf_repo },
+    { id: 'license', label: 'License', value: (e) => e.license },
+    { id: 'size', label: 'Size', value: (e) => e.params_b ?? 0, numeric: true },
+    { id: 'memory', label: 'Memory (GB)', value: (e) => e.vram_gb, numeric: true },
+    { id: 'disk', label: 'Disk (GB)', value: (e) => e.disk_gb ?? 0, numeric: true },
+    {
+      id: 'context',
+      label: 'Longest context',
+      value: (e) => e.context_max,
+      numeric: true,
+    },
+    {
+      id: 'running',
+      label: 'Context used',
+      value: (e) => e.max_model_len,
+      numeric: true,
+    },
+    { id: 'images', label: 'Max images', value: (e) => e.max_images, numeric: true },
+    { id: 'status', label: 'Status' },
+    { id: 'fits', label: 'Fits this GPU' },
+    { id: 'multi', label: 'Several boxes' },
+    { id: 'text', label: 'Reads text' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
   function openSwitch(e: VlmCatalogEntry): void {
     force = false;
@@ -64,14 +92,11 @@
 
 <div class="flex flex-col gap-3" data-testid="local-vlm">
   {#if !local.configured}
-    <p class="text-sm text-zinc-400" data-testid="local-vlm-reason">{local.reason}</p>
+    <p class="text-body text-fg-2" data-testid="local-vlm-reason">{local.reason}</p>
   {:else}
-    <p class="text-xs text-zinc-400" data-testid="local-vlm-served">
+    <p class="text-meta text-fg-2" data-testid="local-vlm-served">
       Serving:
-      <span class="font-mono text-zinc-200">{local.served?.model ?? '—'}</span>
-      {#if local.served?.catalog_id}
-        (catalog <span class="font-mono">{local.served.catalog_id}</span>)
-      {/if}
+      <span class="text-fg-1">{local.served?.model_label ?? '—'}</span>
       {#if local.gpu_total_gb != null}
         · GPU memory {local.gpu_total_gb} GB
       {/if}
@@ -79,26 +104,29 @@
 
     {#if local.restart_required}
       <div
-        class="flex flex-col gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100"
+        class="flex flex-col gap-2 rounded border border-warn/40 bg-warn/10 p-3 text-body text-warn-text"
         data-testid="local-vlm-restart"
       >
         <p>{local.reason}</p>
         {#if local.desired}
-          <p class="text-xs">
-            Requested: <span class="font-mono">{local.desired.catalog_id}</span>
+          <p class="text-meta">
+            Requested: <code>{local.desired.catalog_id}</code>
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <code
-              class="break-all rounded bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-200"
-              data-testid="local-vlm-command">{local.desired.command}</code
+              class="break-all rounded bg-surface-0 px-2 py-1 text-meta text-fg-1"
+              data-testid="local-vlm-command"
             >
+              {local.desired.command}
+            </code>
             <button
               type="button"
               class="btn btn-sm"
               data-testid="local-vlm-copy"
               onclick={() => void copyCommand(local.desired!.command)}
-              >{copied ? 'Copied' : 'Copy'}</button
             >
+              {copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
         {/if}
         <div>
@@ -107,94 +135,104 @@
             class="btn btn-sm"
             disabled={busy}
             data-testid="local-vlm-cancel"
-            onclick={() => (cancelling = true)}>Cancel the request</button
+            onclick={() => (cancelling = true)}
           >
+            Cancel the request
+          </button>
         </div>
       </div>
     {/if}
 
     {#if error && !switching && !cancelling}
-      <p class="text-sm text-red-300" data-testid="local-vlm-error">{error}</p>
+      <p class="text-body text-danger-text" data-testid="local-vlm-error">{error}</p>
     {/if}
 
-    <div class="overflow-x-auto">
-      <table class="w-full text-left text-xs" data-testid="local-vlm-table">
-        <thead class="text-zinc-500">
-          <tr>
-            <th class="py-1 pr-3 font-normal">Model</th>
-            <th class="py-1 pr-3 font-normal">Repo</th>
-            <th class="py-1 pr-3 font-normal">License</th>
-            <th class="py-1 pr-3 font-normal">Size</th>
-            <th class="py-1 pr-3 font-normal">Memory (GB)</th>
-            <th class="py-1 pr-3 font-normal">Context</th>
-            <th class="py-1 pr-3 font-normal">Max images</th>
-            <th class="py-1 pr-3 font-normal">Status</th>
-            <th class="py-1 pr-3 font-normal">Fits</th>
-            <th class="py-1 pr-3 font-normal">Multi-box</th>
-            <th class="py-1 pr-3 font-normal">Text reading</th>
-            <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each catalog.entries as e (e.id)}
-            <tr
-              class="border-t border-zinc-800 align-top"
-              data-testid="local-vlm-row"
-              data-id={e.id}
-            >
-              <td class="py-1.5 pr-3">
-                <span class="text-zinc-100">{e.choice.label}</span>
-                {#if e.serving}<span
-                    class="ml-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-1 text-[10px] text-emerald-300"
-                    data-testid="local-vlm-serving">serving</span
-                  >{/if}
-                {#if e.desired}<span
-                    class="ml-1 rounded border border-amber-500/40 bg-amber-500/10 px-1 text-[10px] text-amber-200"
-                    data-testid="local-vlm-desired">requested</span
-                  >{/if}
-              </td>
-              <td class="py-1.5 pr-3 font-mono break-all">{e.hf_repo}</td>
-              <td class="py-1.5 pr-3">
-                {#if externalHref(e.license_url)}
-                  <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
-                  <a
-                    class="text-blue-300 hover:underline"
-                    href={externalHref(e.license_url)}
-                    target="_blank"
-                    rel="noreferrer noopener">{e.license}</a
-                  >
-                  <!-- eslint-enable svelte/no-navigation-without-resolve -->
-                {:else}
+    <div data-testid="local-vlm-table">
+      <DataTable
+        {columns}
+        rows={catalog.entries}
+        rowKey={(e) => e.id}
+        label="Local models"
+        stack
+        stackUntil="7xl"
+        maxHeightClass="max-h-none"
+      >
+        {#snippet cell(e, col)}
+          {#if col.id === 'model'}
+            <span data-testid="local-vlm-row" data-id={e.id}>
+              <span class="text-fg-1">{e.choice.label}</span>
+              {#if e.serving}<span
+                  class="ml-1 rounded border border-success/40 bg-success/10 px-1 text-caption text-success-text"
+                  data-testid="local-vlm-serving"
+                >
+                  serving
+                </span>{/if}
+              {#if e.desired}<span
+                  class="ml-1 rounded border border-warn/40 bg-warn/10 px-1 text-caption text-warn-text"
+                  data-testid="local-vlm-desired"
+                >
+                  requested
+                </span>{/if}
+            </span>
+          {:else if col.id === 'repo'}
+            <code class="text-meta" title={e.hf_repo}>{e.hf_repo}</code>
+          {:else if col.id === 'license'}
+            <span class="text-meta">
+              {#if externalHref(e.license_url)}
+                <!-- eslint-disable svelte/no-navigation-without-resolve -- external license page, not a SvelteKit route -->
+                <a
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
+                  href={externalHref(e.license_url)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
                   {e.license}
-                {/if}{#if e.gated}<span class="ml-1 text-amber-300">gated</span>{/if}
-              </td>
-              <td class="py-1.5 pr-3 font-mono"
-                >{e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
-                  ? ` ${e.quantization}`
-                  : ''}</td
+                </a>
+                <!-- eslint-enable svelte/no-navigation-without-resolve -->
+              {:else}
+                {e.license}
+              {/if}{#if e.gated}<span class="ml-1 text-warn-text">gated</span>{/if}
+            </span>
+          {:else if col.id === 'size'}
+            <span class="text-meta">
+              {e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
+                ? ` ${e.quantization}`
+                : ''}
+            </span>
+          {:else if col.id === 'memory'}
+            <span class="text-meta">{e.vram_gb}</span>
+          {:else if col.id === 'disk'}
+            <span class="text-meta">{num(e.disk_gb)}</span>
+          {:else if col.id === 'context'}
+            <span class="text-meta">{e.context_max}</span>
+          {:else if col.id === 'running'}
+            <span class="text-meta">{e.max_model_len}</span>
+          {:else if col.id === 'images'}
+            <span class="text-meta">{e.max_images}</span>
+          {:else if col.id === 'status'}
+            <span class="text-meta">{catalog.labels.status[e.status] ?? e.status}</span>
+          {:else if col.id === 'fits'}
+            <span class="text-meta">{yn(e.fits)}</span>
+          {:else if col.id === 'multi'}
+            <span class="text-meta">{yn(e.multi_box_verified)}</span>
+          {:else if col.id === 'text'}
+            <span class="text-meta">{yn(e.text_reading_verified)}</span>
+          {:else if col.id === 'actions'}
+            {#if !e.serving}
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={busy}
+                data-testid="local-vlm-switch"
+                aria-label="Switch to {e.choice.label}"
+                onclick={() => openSwitch(e)}
               >
-              <td class="py-1.5 pr-3 font-mono">{e.vram_gb} / {num(e.disk_gb)} disk</td>
-              <td class="py-1.5 pr-3 font-mono">{e.context_max} / {e.max_model_len}</td>
-              <td class="py-1.5 pr-3 font-mono">{e.max_images}</td>
-              <td class="py-1.5 pr-3">{catalog.labels.status[e.status] ?? e.status}</td>
-              <td class="py-1.5 pr-3 font-mono">{yn(e.fits)}</td>
-              <td class="py-1.5 pr-3 font-mono">{yn(e.multi_box_verified)}</td>
-              <td class="py-1.5 pr-3 font-mono">{yn(e.text_reading_verified)}</td>
-              <td class="py-1.5">
-                {#if !e.serving}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    disabled={busy}
-                    data-testid="local-vlm-switch"
-                    onclick={() => openSwitch(e)}>Switch</button
-                  >
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+                Switch
+              </button>
+            {/if}
+          {/if}
+        {/snippet}
+      </DataTable>
     </div>
   {/if}
 </div>
@@ -208,15 +246,15 @@
     onconfirm={() => void confirmSwitch()}
     oncancel={() => (switching = null)}
   >
-    <p class="text-xs text-zinc-400">
+    <p class="text-meta text-fg-2">
       This records a request. The server keeps serving the current model until it is
       restarted.
     </p>
-    {#if error}<p class="text-red-300" data-testid="local-vlm-switch-error">
+    {#if error}<p class="text-danger-text" data-testid="local-vlm-switch-error">
         {error}
       </p>{/if}
     {#if errorCode === 'vlm_catalog_does_not_fit'}
-      <label class="flex items-center gap-2 text-xs text-amber-200">
+      <label class="flex items-center gap-2 text-meta text-warn-text">
         <input type="checkbox" bind:checked={force} data-testid="local-vlm-force" />
         Select anyway (the server says this does not fit the GPU)
       </label>
@@ -233,10 +271,10 @@
     onconfirm={() => void confirmCancel()}
     oncancel={() => (cancelling = false)}
   >
-    <p class="text-xs text-zinc-400">
+    <p class="text-meta text-fg-2">
       The server keeps serving its current model; the pending request is dropped.
     </p>
-    {#if error}<p class="text-red-300" data-testid="local-vlm-cancel-error">
+    {#if error}<p class="text-danger-text" data-testid="local-vlm-cancel-error">
         {error}
       </p>{/if}
   </ConfirmDialog>

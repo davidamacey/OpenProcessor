@@ -24,6 +24,15 @@ _DOWNLOAD_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${PROJECT_DIR:-$(dirname "$(dirname "$(dirname "${BASH_SOURCE[0]}")")")}"
 PYTORCH_MODELS_DIR="${PROJECT_DIR}/pytorch_models"
 
+# The commit of timm/MobileCLIP2-S2-OpenCLIP the weights are fetched at (read from the hub on
+# 26 Nov 2026), never `main`: the hub's branch moves, a commit does not.
+MOBILECLIP2_S2_REVISION="ac6b37c8fc40b62b623d09ed228a6f0c9bc29fe6"
+# The same rule for the face models: the commits of LPDoctor/insightface and facefusion/models-3.0.0
+# the weights are fetched at (read from the hub on 26 Nov 2026). scrfd_10g_bnkps.onnx must equal
+# export/scrfd_constants.py's first pin (tests/test_hub_downloads_pinned.py checks it).
+SCRFD_REVISION="a681e6c19f1c7277a1962dc6ca5399bcf254c494"
+FACEFUSION_REVISION="728b9659bd9691bf32cbf7f61af478d94b7ba81e"
+
 # Model sources (all public, no auth required)
 # Use -gA to ensure global scope when sourced from within a function
 declare -gA MODEL_SOURCES=(
@@ -32,10 +41,10 @@ declare -gA MODEL_SOURCES=(
     ["yolo11n.pt"]="https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"
 
     # SCRFD-10G face detection with 5-point landmarks (from InsightFace via HuggingFace)
-    ["scrfd_10g_bnkps.onnx"]="https://huggingface.co/LPDoctor/insightface/resolve/main/scrfd_10g_bnkps.onnx"
+    ["scrfd_10g_bnkps.onnx"]="https://huggingface.co/LPDoctor/insightface/resolve/${SCRFD_REVISION}/scrfd_10g_bnkps.onnx"
 
     # ArcFace from FaceFusion (public HuggingFace)
-    ["arcface_w600k_r50.onnx"]="https://huggingface.co/facefusion/models-3.0.0/resolve/main/arcface_w600k_r50.onnx"
+    ["arcface_w600k_r50.onnx"]="https://huggingface.co/facefusion/models-3.0.0/resolve/${FACEFUSION_REVISION}/arcface_w600k_r50.onnx"
 
     # MobileCLIP2-S2 (open_clip pretrained tag "dfndr2b", resolved via
     # open_clip.pretrained.get_pretrained_cfg('MobileCLIP2-S2', 'dfndr2b') ->
@@ -43,7 +52,7 @@ declare -gA MODEL_SOURCES=(
     # is the older MobileCLIP v1 checkpoint and is incompatible with the
     # 'mobileclip2_s2' open_clip model config export_mobileclip_image_encoder.py
     # / export_mobileclip_text_encoder.py load.
-    ["mobileclip_s2.pt"]="https://huggingface.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/main/open_clip_pytorch_model.bin"
+    ["mobileclip_s2.pt"]="https://huggingface.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/${MOBILECLIP2_S2_REVISION}/open_clip_pytorch_model.bin"
 )
 
 # Model checksums for validation (sha256)
@@ -51,7 +60,7 @@ declare -gA MODEL_CHECKSUMS=(
     # Add checksums as needed - empty means skip validation
     ["yolo11s.pt"]=""
     ["yolo11n.pt"]=""
-    ["scrfd_10g_bnkps.onnx"]=""
+    ["scrfd_10g_bnkps.onnx"]="5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
     ["arcface_w600k_r50.onnx"]="f1f79dc3b0b79a69f94799af1fffebff09fbd78fd96a275fd8f0cbbea23270d1"
 )
 
@@ -157,10 +166,14 @@ download_model() {
 
     # Check if already downloaded
     if [[ -f "$output_path" ]] && [[ -s "$output_path" ]]; then
-        local size
-        size=$(du -h "$output_path" | cut -f1)
-        log_info "Already downloaded: $model_name ($size)"
-        return 0
+        if validate_checksum "$output_path" "${MODEL_CHECKSUMS[$model_name]:-}"; then
+            local size
+            size=$(du -h "$output_path" | cut -f1)
+            log_info "Already downloaded: $model_name ($size)"
+            return 0
+        fi
+        log_warn "Existing $model_name is not the pinned file; downloading it again"
+        rm -f "$output_path"
     fi
 
     # Get source URL
@@ -179,8 +192,9 @@ download_model() {
         # Validate checksum if available
         local checksum="${MODEL_CHECKSUMS[$model_name]:-}"
         if ! validate_checksum "$output_path" "$checksum"; then
-            log_warn "Checksum validation failed, file may be corrupt"
-            # Don't delete - let user decide
+            log_error "Checksum validation failed for $model_name; the file is not the pinned one and was removed"
+            rm -f "$output_path"
+            return 1
         fi
 
         local size
@@ -204,7 +218,6 @@ download_essential_models() {
         "yolo11s.pt"
         "scrfd_10g_bnkps.onnx"
         "arcface_w600k_r50.onnx"
-        "mobileclip_s2.pt"
     )
 
     local failed=0
@@ -251,7 +264,7 @@ download_profile_models() {
         minimal)
             download_essential_models
             ;;
-        standard|full)
+        standard | full)
             download_all_models
             ;;
         *)
@@ -330,7 +343,7 @@ estimate_download_size() {
             # Essential models only (~250MB)
             total_mb=250
             ;;
-        small|standard|full|all)
+        small | standard | full | all)
             # All models (~500MB)
             total_mb=500
             ;;
@@ -358,7 +371,7 @@ clone_mobileclip_repo() {
 
     if git clone --depth 1 \
         https://github.com/apple/ml-mobileclip.git \
-        "$repo_dir" 2>/dev/null; then
+        "$repo_dir" 2> /dev/null; then
         log_success "MobileCLIP repo cloned"
         return 0
     else

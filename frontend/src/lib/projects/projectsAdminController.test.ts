@@ -60,16 +60,27 @@ afterEach(() => {
 });
 
 describe('load', () => {
-  it('reads the served list, capacity and limits; include_archived only when toggled', async () => {
+  it('exposes the served status filter options, not its own list', async () => {
+    serve(() => undefined);
+    const admin = createProjectsAdmin();
+    await admin.load();
+    expect(admin.statusOptions.map((o) => o.id)).toEqual(
+      testProjectsResponse([]).status_options.map((o) => o.id),
+    );
+    expect(admin.sortCap).toBeNull();
+  });
+
+  it('reads the served list and limits; include_archived only when toggled', async () => {
     serve(() => undefined);
     const admin = createProjectsAdmin();
     await admin.load();
     expect(admin.list.map((p) => p.slug)).toEqual(['default', 'alpha']);
-    expect(admin.capacity?.status).toBe('ok');
     expect(admin.limits?.cloneable_axes).toEqual(['settings_defaults', 'classes']);
-    expect(calls[0]!.url).toBe(`${API_PREFIX}/projects`);
+    expect(calls[0]!.url).toBe(`${API_PREFIX}/projects?limit=50`);
     await admin.setIncludeArchived(true);
-    expect(calls.at(-1)!.url).toBe(`${API_PREFIX}/projects?include_archived=true`);
+    expect(calls.at(-1)!.url).toBe(
+      `${API_PREFIX}/projects?include_archived=true&limit=50&sort=name%3Aasc`,
+    );
   });
 });
 
@@ -81,11 +92,9 @@ describe('create', () => {
         ? json(
             {
               project: created,
-              warnings: [
-                { code: 'shard_budget_high', message: 'served: near the shard budget' },
-              ],
+              warnings: [{ code: 'label_conflicts', message: 'served: labels differ' }],
             },
-            201,
+            202,
           )
         : undefined,
     );
@@ -105,13 +114,39 @@ describe('create', () => {
     ]);
     expect(toastStore.toasts.map((t) => [t.kind, t.text])).toContainEqual([
       'warn',
-      'served: near the shard budget',
+      'served: labels differ',
     ]);
     // Both this page's list and the switcher's are re-read from the server.
     expect(calls.filter((c) => c.method === 'GET').map((c) => c.url)).toEqual([
-      `${API_PREFIX}/projects`,
-      `${API_PREFIX}/projects`,
+      expect.stringMatching(/\/projects(\?limit=50(&sort=name%3Aasc)?)?$/),
+      expect.stringMatching(/\/projects(\?limit=50(&sort=name%3Aasc)?)?$/),
     ]);
+  });
+
+  it('follows the create job and shows the served reason when the build fails', async () => {
+    const building = testProject({ slug: 'beta', status: 'building' });
+    serve((url, init) => {
+      if (init.method === 'POST')
+        return json({ project: building, job_id: 'job-1' }, 202);
+      if (url.endsWith('/jobs/job-1'))
+        return json({
+          id: 'job-1',
+          kind: 'project_create',
+          status: 'failed',
+          error_message: 'opensearch is down',
+        });
+      return undefined;
+    });
+    const res = await createProjectsAdmin().create({
+      slug: 'beta',
+      display_name: 'Beta',
+    });
+    expect(res).toMatchObject({ ok: true, project: { status: 'building' } });
+    await vi.waitFor(() =>
+      expect(toastStore.toasts.some((t) => t.text.includes('opensearch is down'))).toBe(
+        true,
+      ),
+    );
   });
 
   it('lists every keymap action the clone axis dropped, from the served keymap_clone_conflicts', async () => {
@@ -152,7 +187,6 @@ describe('create', () => {
   it.each([
     ['slug_taken', 409, "a project named 'alpha' already exists"],
     ['slug_retired', 409, "'gone' was used by a deleted project"],
-    ['shard_budget_exceeded', 409, 'OpenSearch has a 2 GB heap: no room'],
     ['slug_invalid', 422, "'Bad Slug' is not a valid project slug"],
   ])('returns a served %s refusal verbatim', async (code, status, message) => {
     serve((url, init) =>
@@ -277,7 +311,6 @@ describe('edit / archive / unarchive / clone', () => {
 describe('delete', () => {
   it('dry run returns the served report', async () => {
     const report = {
-      indexes: [{ name: 'op_alpha_items', docs: 20 }],
       dirs: [],
       promoted_models: [],
       mlflow_experiment: 'alpha',

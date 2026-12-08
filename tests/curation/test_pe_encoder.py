@@ -1,13 +1,10 @@
 """Unit tests for :mod:`src.clients.pe_encoder`.
 
-The PE text encoder needs PE's tokenizer plus an ONNX Runtime / PyTorch /
-Triton backend. None of those heavy dependencies are exercised here — we
-install a fake tokenizer + backend in place of what
-:meth:`PEEncoder.warm_text_encoder` would load, and stub the Triton pool
-with a ``MagicMock`` for the image path. Backend *selection* is covered in
+The PE text encoder needs PE's tokenizer plus Triton's ``pe_text_encoder``. Neither is
+exercised here: we install a fake tokenizer + backend in place of what
+:meth:`PEEncoder.warm_text_encoder` would bind. The warm-up is covered in
 ``test_pe_text_backends.py``. The tests assert the public-API contract only:
 
-* image encoder returns 1024-d L2-normalized rows
 * text encoder returns 1024-d L2-normalized rows
 * LRU caching dedupes repeated queries
 * the module imports cleanly without torch installed (covered by the
@@ -16,26 +13,15 @@ with a ``MagicMock`` for the image path. Backend *selection* is covered in
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
-
 import numpy as np
 import pytest
 
-from src.clients.pe_encoder import PE_EMBEDDING_DIM, PE_IMAGE_MODEL, PEEncoder, _l2_normalize
+from src.clients.pe_encoder import PE_EMBEDDING_DIM, PEEncoder, _l2_normalize
 
 
 # =============================================================================
 # Helpers
 # =============================================================================
-
-
-def _make_pool_returning(matrix: np.ndarray) -> MagicMock:
-    """Build a fake AsyncTritonPool whose ``.infer`` returns ``matrix``."""
-    pool = MagicMock()
-    result = MagicMock()
-    result.as_numpy = MagicMock(return_value=matrix)
-    pool.infer = AsyncMock(return_value=result)
-    return pool
 
 
 class _FakeTextBackend:
@@ -68,48 +54,6 @@ def _stub_text_model(encoder: PEEncoder, vec: np.ndarray) -> _FakeTextBackend:
     encoder._text_backend = backend
     encoder._text_ready = True
     return backend
-
-
-# =============================================================================
-# Image path
-# =============================================================================
-
-
-@pytest.mark.asyncio
-async def test_encode_images_returns_unit_norm_rows():
-    raw = np.array(
-        [
-            [3.0] + [0.0] * (PE_EMBEDDING_DIM - 1),
-            [0.0, 4.0] + [0.0] * (PE_EMBEDDING_DIM - 2),
-        ],
-        dtype=np.float32,
-    )
-    pool = _make_pool_returning(raw)
-    enc = PEEncoder(triton_pool=pool)
-
-    chws = np.zeros((2, 3, 16, 16), dtype=np.uint8)
-    out = await enc.encode_images(chws)
-
-    assert out.shape == (2, PE_EMBEDDING_DIM)
-    assert out.dtype == np.float32
-    np.testing.assert_allclose(np.linalg.norm(out, axis=1), [1.0, 1.0], atol=1e-6)
-    # Triton was called against the expected model name.
-    args, _kwargs = pool.infer.call_args
-    assert args[0] == PE_IMAGE_MODEL
-
-
-@pytest.mark.asyncio
-async def test_encode_images_rejects_wrong_shape():
-    enc = PEEncoder(triton_pool=_make_pool_returning(np.zeros((1, PE_EMBEDDING_DIM), np.float32)))
-    with pytest.raises(ValueError, match='3, H, W'):
-        await enc.encode_images(np.zeros((4, 16, 16), dtype=np.float32))
-
-
-@pytest.mark.asyncio
-async def test_encode_images_requires_triton_pool():
-    enc = PEEncoder(triton_pool=None)
-    with pytest.raises(RuntimeError, match='triton_pool'):
-        await enc.encode_images(np.zeros((1, 3, 16, 16), dtype=np.float32))
 
 
 # =============================================================================
@@ -209,58 +153,14 @@ def test_encode_text_empty_returns_empty_matrix():
 
 def test_text_ready_flag():
     enc = PEEncoder()
-    assert enc.text_ready is False
+    assert enc.text_status()['ready'] is False
     _stub_text_model(enc, np.ones(PE_EMBEDDING_DIM, dtype=np.float32))
-    assert enc.text_ready is True
+    assert enc.text_status()['ready'] is True
 
 
 # =============================================================================
 # Helper sanity
 # =============================================================================
-
-
-# =============================================================================
-# Embedding-space sanity (P2-14) — image vs text encoder agreement
-# =============================================================================
-
-
-def test_encode_text_and_encode_images_share_embedding_space():
-    """Both paths must land in the *same* 1024-d unit-norm space so a
-    kNN query built from ``encode_text`` output can score against
-    ``pe_embedding`` docs written by the image path
-    (the curation ingest pipeline's PE image-encoder Triton calls).
-
-    This only asserts the *shape contract* (dim, dtype, L2-normalization)
-    that :mod:`src.services.curation.semantic_search` depends on — it
-    cannot exercise real cosine-similarity agreement between the actual
-    PE-Core-L14-336 image tower and text tower without the real
-    checkpoint, which requires ``torch`` + ``perception_models`` +
-    downloaded weights, none of which are available in this sandbox.
-    Skips gracefully (module already documents itself as importable
-    without those deps — see this file's module docstring) rather than
-    faking a pass.
-    """
-    try:
-        import torch  # noqa: F401
-        from core.vision_encoder import pe  # noqa: F401
-    except ModuleNotFoundError as exc:
-        pytest.skip(
-            f'perception_models/torch checkpoint not available in this '
-            f'sandbox ({exc}); cannot verify real image/text embedding-space '
-            f'agreement here. Verified instead: both encode_images and '
-            f'encode_text return L2-normalized (1024,)/(N, 1024) float32 '
-            f'rows via the shape-contract tests above, which is the '
-            f'contract semantic_search.py relies on.'
-        )
-
-    # If the real checkpoint *is* available, do a minimal same-space smoke
-    # check: warm the text encoder for real and confirm it produces
-    # unit-norm PE_EMBEDDING_DIM rows exactly like the mocked path above.
-    enc = PEEncoder()
-    enc.warm_text_encoder()
-    out = enc.encode_text(['a photo of a white pickup truck'])
-    assert out.shape == (1, PE_EMBEDDING_DIM)
-    np.testing.assert_allclose(np.linalg.norm(out, axis=1), [1.0], atol=1e-3)
 
 
 def test_l2_normalize_handles_zero_rows():
@@ -271,16 +171,3 @@ def test_l2_normalize_handles_zero_rows():
     np.testing.assert_array_equal(out[0], [0.0, 0.0, 0.0])
     # Non-zero row is normalized.
     np.testing.assert_allclose(np.linalg.norm(out[1]), 1.0, atol=1e-6)
-
-
-@pytest.mark.asyncio
-async def test_encode_images_sends_uint8_pixels_and_refuses_float():
-    pool = _make_pool_returning(np.ones((2, PE_EMBEDDING_DIM), dtype=np.float32))
-    enc = PEEncoder(triton_pool=pool)
-
-    await enc.encode_images(np.zeros((2, 3, 336, 336), dtype=np.uint8))
-
-    (inp,) = pool.infer.call_args.args[1]
-    assert (inp.datatype(), inp.shape()) == ('UINT8', [2, 3, 336, 336])
-    with pytest.raises(TypeError, match='uint8'):
-        await enc.encode_images(np.zeros((1, 3, 336, 336), dtype=np.float32))

@@ -3,7 +3,7 @@
  * `@testing-library/svelte` mount harness in this repo (see
  * ClusterBadge.test.ts's header comment) — static source scan.
  *
- * Covers two frontend fixes from docs/design/data-quality-pass-2026-09-24.md:
+ * Covers two frontend fixes from the data-quality pass:
  *
  *  - DQ-m7: the modal showed item text and class history but never the
  *    region's status/text/candidates/chain, because it looked up slots via
@@ -61,7 +61,7 @@ describe('DQ-M8: the detector score is labeled for what it is next to a VLM-sour
 
   it('renders "Detector score" when VLM-sourced, plain "Confidence" otherwise', () => {
     expect(src).toMatch(
-      /<dt class="text-zinc-500">\{isVlmSourced \? 'Detector score' : 'Confidence'\}<\/dt>/,
+      /<dt class="text-fg-3">\{isVlmSourced \? 'Detector score' : 'Confidence'\}<\/dt>/,
     );
   });
 
@@ -73,20 +73,20 @@ describe('DQ-M8: the detector score is labeled for what it is next to a VLM-sour
   });
 });
 
-describe('dq-queues cutover (2026-09-24): class_confidence / vlm_raw_class / vlm_class_empty_reason', () => {
+describe("dq-queues cutover (2026-09-24): class_confidence / vlm_raw_class / vlm_class_empty_reason (the crop dialog; embedded beside the Review pane they are the pane's rows)", () => {
   it('renders a "Label confidence" row gated on class_confidence != null, with the source prefix', () => {
-    expect(src).toMatch(/\{#if crop\.class_confidence != null\}/);
+    expect(src).toMatch(/\{#if !embedded && crop\.class_confidence != null\}/);
     expect(src).toMatch(/Label confidence/);
     expect(src).toMatch(/classConfidenceSourceLabel/);
   });
 
   it("shows the VLM's verbatim class answer when present", () => {
-    expect(src).toMatch(/\{#if crop\.vlm_raw_class\}/);
+    expect(src).toMatch(/\{#if !embedded && crop\.vlm_raw_class\}/);
     expect(src).toMatch(/VLM said/);
   });
 
   it('shows vlm_class_empty_reason when set', () => {
-    expect(src).toMatch(/\{#if crop\.vlm_class_empty_reason\}/);
+    expect(src).toMatch(/\{#if !embedded && crop\.vlm_class_empty_reason\}/);
     expect(src).toMatch(/VLM empty reason/);
   });
 });

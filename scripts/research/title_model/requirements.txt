@@ -1,0 +1,26 @@
+# Run R8 (titles without a large model). Install into a venv outside the repo made with
+# python3.12 -m venv, called by its binaries:
+#   pip install --extra-index-url https://download.pytorch.org/whl/cpu -r scripts/research/title_model/requirements.txt
+# llama-cpp-python builds from source (cmake, a C++ compiler) on the CPU.
+# Arm B (Mirage)
+cactus-compute==4.2.3
+Pillow==13.0.0
+# Text models on the CPU (llama.cpp commit a956a852c9c8bc1fb07206364838ddef299178c0 is vendored)
+llama-cpp-python==0.3.37
+numpy==2.5.5
+# Arm A: product API, Triton, and the PE tokenizer
+requests==2.34.2
+tritonclient[http]==2.75.0
+perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66
+ftfy==6.3.1
+regex==2026.11.25
+torch==2.11.0
+# GGUF conversion of the authors' weights. llama.cpp's requirements-convert_hf_to_gguf.txt at the commit above
+# names transformers 4.57 / protobuf 4.25; both carry HIGH CVEs (CVE-2026-0994, CVE-2026-4372, -5241, -9856),
+# so they are at the latest releases here: re-check the conversion step before the next R8 run.
+gguf==0.19.0
+huggingface_hub==2.5.0
+protobuf==7.36.2
+safetensors==0.8.0
+sentencepiece==0.2.3
+transformers==5.24.1

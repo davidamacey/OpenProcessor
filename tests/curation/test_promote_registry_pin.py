@@ -21,10 +21,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _project_paths import default_train_jobs_dir
-from _registry_doc_fake import InMemoryRegistry, use_registry
+from _class_registry_fake import InMemoryRegistry, use_registry
+from _train_run_fakes import install_run_fakes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from curation._promote_start_fake import install as install_start_fake
+from src.clients.storage.roots import RootedStore
+from src.domain.training_keys import run_prefix
+from src.services.training.jobs import store_registry_snapshot
 
 
 if TYPE_CHECKING:
@@ -50,16 +55,13 @@ def app_client(
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv('OP_TRAIN_JOBS_DIR', str(tmp_path))
 
-    from src.routers.curation._common import _raw_opensearch_dep
     from src.routers.curation.train import router as curation_train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_opensearch
 
     with TestClient(app) as client:
         yield client
@@ -73,8 +75,14 @@ def _renamed_live_registry() -> InMemoryRegistry:
     return use_registry(registry)
 
 
+@pytest.fixture
+def run_fakes(monkeypatch: pytest.MonkeyPatch):
+    return install_run_fakes(monkeypatch)
+
+
 def test_labels_txt_uses_pinned_registry_not_live(
     app_client: TestClient,
+    run_fakes: Any,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -82,28 +90,27 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
     # 1. The registry snapshot pinned at submit time (P1-12) — class_id=5
     #    was 'suv' when this job was submitted.
-    snapshot_path = default_train_jobs_dir(tmp_path) / f'{job_id}.registry_snapshot.json'
-    snapshot_path.write_text(
+    store = RootedStore({'store': tmp_path / 'store'})
+    monkeypatch.setattr('src.services.training.jobs.run_store', lambda: store)
+    monkeypatch.setattr('src.services.training.promote_gate.run_store', lambda: store)
+    snapshot_key = store_registry_snapshot(
+        run_prefix(1, job_id),
         json.dumps(
             {
                 'version': 1,
                 'updated_at': '2026-09-01T00:00:00Z',
                 'classes': [{'class_id': 5, 'class_name': 'suv', 'deprecated': False}],
             }
-        )
+        ),
     )
 
-    # 2. job.json carries the pin's location, as write_job would have written it.
-    (default_train_jobs_dir(tmp_path) / f'{job_id}.job.json').write_text(
-        json.dumps(
-            {
-                'job_id': job_id,
-                'dataset_export_dir': '/data/exports/x',
-                'registry_snapshot_path': str(snapshot_path),
-                'registry_sha': 'irrelevant-for-this-test',
-            }
-        )
-    )
+    # 2. the stored spec carries the pin's store key, as start_run would have stored it.
+    run_fakes.specs[job_id] = {
+        'job_id': job_id,
+        'dataset_export_dir': '/data/exports/x',
+        'registry_snapshot_path': snapshot_key,
+        'registry_sha': 'irrelevant-for-this-test',
+    }
 
     # 3. The LIVE registry has since been renamed — class_id=5 is now
     #    'suv_renamed'. Before the fix, promote would follow this rename.
@@ -125,31 +132,16 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
     captured: dict[str, Any] = {}
 
-    async def _fake_promote(**kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
-
-        captured.update(kwargs)
-        return PromoteResult(
-            job_id=job_id,
-            triton_name='yolo26m_pin_test',
-            onnx_path='/triton-models/yolo26m_pin_test/1/model.onnx',
-            config_path='/triton-models/yolo26m_pin_test/config.pbtxt',
-            labels_path='/triton-models/yolo26m_pin_test/labels.txt',
-            triton_loaded=True,
-        )
-
-    monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton', _fake_promote
-    )
+    install_start_fake(monkeypatch, captured)
 
     # No class_remap.json here either (older run) and the single pinned id
     # (5) isn't contiguous from 0, so this also needs force -- the pin-vs-
     # live distinction under test is orthogonal to that gate.
     r = app_client.post(
-        f'/curation/projects/default/train/promote/{job_id}?wait=true',
+        f'/curation/projects/default/train/promote/{job_id}',
         json={'triton_name': 'yolo26m_pin_test', 'force': True},
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
 
     class_id_to_name = captured['class_id_to_name']
     assert class_id_to_name[5] == 'suv', (
@@ -160,6 +152,7 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
 def test_labels_txt_falls_back_to_live_registry_without_a_pin(
     app_client: TestClient,
+    run_fakes: Any,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -167,9 +160,7 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
     registry_snapshot_path — promote must still work, falling back to the
     live registry rather than erroring."""
     job_id = 'no-pin-job'
-    (default_train_jobs_dir(tmp_path) / f'{job_id}.job.json').write_text(
-        json.dumps({'job_id': job_id, 'dataset_export_dir': '/data/exports/x'})
-    )
+    run_fakes.specs[job_id] = {'job_id': job_id, 'dataset_export_dir': '/data/exports/x'}
 
     _renamed_live_registry()
 
@@ -189,36 +180,21 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
 
     captured: dict[str, Any] = {}
 
-    async def _fake_promote(**kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
-
-        captured.update(kwargs)
-        return PromoteResult(
-            job_id=job_id,
-            triton_name='yolo26m_no_pin',
-            onnx_path='/triton-models/yolo26m_no_pin/1/model.onnx',
-            config_path='/triton-models/yolo26m_no_pin/config.pbtxt',
-            labels_path='/triton-models/yolo26m_no_pin/labels.txt',
-            triton_loaded=True,
-        )
-
-    monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton', _fake_promote
-    )
+    install_start_fake(monkeypatch, captured)
 
     # No class_remap.json (older run) and the pinned/live registry's single
     # id (5) is not contiguous from 0 -- the identity map is unprovable, so
     # this now 422s unless forced (the class-remap correctness fix).
     r = app_client.post(
-        f'/curation/projects/default/train/promote/{job_id}?wait=true',
+        f'/curation/projects/default/train/promote/{job_id}',
         json={'triton_name': 'yolo26m_no_pin'},
     )
     assert r.status_code == 422, r.text
     assert r.json()['detail']['failures'][0]['code'] == 'class_remap_missing_full_class'
 
     r = app_client.post(
-        f'/curation/projects/default/train/promote/{job_id}?wait=true',
+        f'/curation/projects/default/train/promote/{job_id}',
         json={'triton_name': 'yolo26m_no_pin', 'force': True},
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
     assert captured['class_id_to_name'][5] == 'suv_renamed'

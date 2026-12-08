@@ -1,0 +1,50 @@
+[package]
+name = "op_phone_core"
+description = "The phone app's core: the content key the server computes, the wire types, the SQLite store, the feed decoder, the upload planner, the HTTP client, the sync engine, the picture cache and the stub transport. No foreign-function layer (that is op_phone_ffi)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+op_local_file = { path = "../op_local_file" }
+# TLS is rustls with the ring provider and the platform's trust roots, as op_storage; no OpenSSL on a
+# phone and no aws-lc (https://docs.rs/reqwest/0.13.5/reqwest/#optional-features).
+reqwest = { workspace = true, features = ["rustls-no-provider"] }
+rustls = { workspace = true, features = ["ring", "std"] }
+# `bundled` compiles SQLite into the library, so a phone never depends on the system's copy; `array`
+# binds a list of references once as a table, so a list of any length is one statement
+# (https://docs.rs/rusqlite/0.43.0/rusqlite/#optional-features).
+rusqlite = { workspace = true, features = ["array", "bundled"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+thumbhash = { workspace = true }
+# `macros` for `select!` (a cancelled wait ends at once), `time` for the retry back-off, `fs` for the
+# upload's resume file.
+tokio = { workspace = true, features = ["fs", "macros", "rt", "time"] }
+tokio-util = { workspace = true }
+tus-uploader = { workspace = true, features = ["source-file", "transport-reqwest"] }
+x509-cert = { workspace = true }
+
+[build-dependencies]
+serde_json = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
+# Derived under `cfg(test)` only: the contract test compares each wire type's schema with the
+# generated contract (https://docs.rs/schemars/1.2.3/schemars/).
+schemars = { workspace = true, features = ["derive", "std"] }
+# A self-signed certificate and a TLS server for the pin tests (the same pair op_db's handshake tests use).
+rcgen = { workspace = true, features = ["crypto", "pem", "ring"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+tokio-stream = { workspace = true }
+
+[lints]
+workspace = true

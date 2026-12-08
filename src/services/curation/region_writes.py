@@ -1,214 +1,187 @@
-"""The update documents every human region writer applies.
+"""Run a person's region edits through the human-act service (15c section 3, 15a 3.2 and 7).
 
-``PUT /crops/{id}/regions``, ``PUT /crops/batch_regions``, ``PATCH
-/crops/{id}/regions/{box_id}``, ``POST /regions/batch_box_state``, ``PATCH
-/crops/{id}/region_meta`` and ``POST /regions/batch_status`` all build
-their writes here, over the per-item box list
-(:mod:`src.domain.region_boxes`). The box transitions
-themselves live in :mod:`src.services.curation.region_box_edits`; this
-module turns a new box list into the item-level update document, so the
-region invariants hold whichever writer a client picks:
-
-- every box write goes through
-  :func:`~src.domain.region_boxes.boxes_write_fields`, so the
-  list, the counts, ``max_score`` and ``region_revision`` never disagree;
-- the item status is re-derived from the list;
-- the confirm status needs an accepted box (``RegionBoxWriteError``).
-
-Each writer returns the post-write item built by :func:`post_write_item`,
-so a client adopts the server's state instead of re-deriving it.
+``PUT /crops/{id}/regions``, ``PUT /crops/batch_regions``, ``PATCH /crops/{id}/regions/{box_id}``,
+``POST /regions/batch_box_state``, ``PATCH /crops/{id}/region_meta`` and ``POST
+/regions/batch_status`` each write one operation of claims. The builders are in
+:mod:`src.services.curation.region_box_edits`; this module opens the operation, runs it
+(:func:`~src.services.record.human.run_one` for one item, whole in one transaction, so a refusal
+leaves no operation behind; :func:`~src.services.record.human.run_act` for a batch, in chunks),
+turns a refusal into the response the route answers, and refreshes the box vectors once the claims
+have committed. A stale ``expected_region_revision`` is a 409 carrying the current item.
 """
 
 from __future__ import annotations
 
-import dataclasses
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
-from src.config.region_rejection import REJECT_REASON_VERIFIER
-from src.config.region_state import CONFIRM_STATUS, REGION_STATUS_INFO, RegionStatus
-from src.domain.region_boxes import (
-    RegionBox,
-    RegionBoxWriteError,
-    boxes_write_fields,
-    derive_status,
-    read_boxes,
-)
-from src.services.curation.region_box_edits import boxes_with_status
-from src.services.curation.wire import serialize_item
-from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
+from src.config.project_context import current_project_id
+from src.core.exceptions import RequestRejectedError
+from src.domain.region_boxes import RegionBoxWriteError
+from src.services.curation.label_undo import item_by_id, items_by_ids
+from src.services.curation.region_box_edits import RegionRevisionConflictError
+from src.services.curation.region_box_refresh import refresh_box_embeddings
+from src.services.curation.region_rows import as_row
+from src.services.record.human import Act, run_act, run_one
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.record.human import Builder, Seen
+
+type MakeBuilder = Callable[[str], Builder]
+"""The act's builder for the operation's id."""
 
 
-def parent_to_source_bbox(region_in_parent: Sequence[float], parent_bbox_norm: Any) -> list[float]:
-    """Project a box drawn in the item-crop frame into the source frame.
-
-    ``parent_bbox_norm`` is the item's own stored ``bbox_norm`` (source
-    frame). Raises :class:`RegionBoxWriteError` when the item has no usable
-    box to project through.
-    """
-    if not isinstance(parent_bbox_norm, list | tuple) or len(parent_bbox_norm) != 4:
-        msg = 'item has no bbox_norm to project a parent-frame region through'
-        raise RegionBoxWriteError(msg)
-    try:
-        px1, py1, px2, py2 = (float(v) for v in parent_bbox_norm)
-    except (TypeError, ValueError) as exc:
-        msg = 'item bbox_norm is not numeric'
-        raise RegionBoxWriteError(msg) from exc
-    if px2 <= px1 or py2 <= py1:
-        msg = 'item bbox_norm is degenerate'
-        raise RegionBoxWriteError(msg)
-    x1, y1, x2, y2 = (float(v) for v in region_in_parent)
-    return list(crop_norm_to_source_norm((x1, y1, x2, y2), (px1, py1, px2, py2)))
+@dataclass(frozen=True)
+class OneWrite:
+    item: dict[str, Any]
+    """The stored item as the record serves it after the write."""
+    vector_refresh: dict[str, int]
 
 
-def human_box_write(
-    current: dict[str, Any],
-    boxes: Sequence[RegionBox],
-    *,
-    label_source: str,
-    now: str,
-    human_name: str,
-    human_version: str,
-) -> dict[str, Any]:
-    """The update document for a human edit that produced ``boxes`` -- the
-    one builder behind every box route (``PUT regions``, ``PUT
-    batch_regions``, ``PATCH regions/{box_id}``, ``POST
-    batch_box_state``).
+@dataclass
+class BatchWrite:
+    updated: int = 0
+    conflicts: list[dict[str, Any]] = field(default_factory=list)
+    invalid: list[dict[str, Any]] = field(default_factory=list)
+    items: list[dict[str, Any]] = field(default_factory=list)
+    vector_refresh: dict[str, int] = field(default_factory=lambda: {'embedded': 0, 'pending': 0})
 
-    Status is re-derived from the list (an empty list is the human "no
-    region visible"); the human is stamped as the verifier. The
-    write counts as the item's validation (``validated``, ``set_complete``)
-    only when no box is left ``proposed`` -- a partial review leaves both
-    as stored, so the item stays reviewable.
-    """
-    F = get_region_fields()
-    doc = dict(boxes_write_fields(boxes, current_src=current))
-    status = derive_status(boxes, empty_status=RegionStatus.NO_REGION_VISIBLE)
-    doc.update(
-        {
-            F.status: status.value,
-            F.label_source: label_source,
-            F.verified: status == CONFIRM_STATUS,
-            F.verified_at: now,
-            F.verifier: human_name,
-            F.verifier_version: human_version,
-            'updated_at': now,
+    def as_response(self) -> dict[str, Any]:
+        """The body of a batch route; a default instance is the answer for a batch that names nothing."""
+        return {
+            'updated': self.updated,
+            'conflicts': self.conflicts,
+            'invalid': self.invalid,
+            'items': self.items,
+            'vector_refresh': self.vector_refresh,
         }
-    )
-    if not any(b.state == 'proposed' for b in boxes):
-        doc[F.validated] = True
-        doc[F.set_complete] = True
-    return doc
 
 
-def label_source_is_human(label_source: str | None) -> bool:
-    """A region edit is a person's when its ``region_label_source`` says so
-    (``human``, ``human_move``, ...); an auto-relabel job names another source."""
-    return (label_source or '').lower().startswith('human')
+def _not_found(crop_id: str) -> RequestRejectedError:
+    return RequestRejectedError(404, f'crop not found: {crop_id}')
 
 
-def human_status_box_write(
-    region_status: str,
-    current: dict[str, Any],
+def conflict_detail(item: dict[str, Any]) -> dict[str, Any]:
+    """The body of a stale-revision answer: the item as it is now, so the editor can reconcile."""
+    return {
+        'error': 'region_conflict',
+        'current_region_revision': int(item.get('region_revision') or 0),
+        'current_box_ids': [b['box_id'] for b in item.get('region_boxes') or []],
+        'item': item,
+    }
+
+
+async def write_one(
+    crop_id: str, *, kind: str, writer: str, params: Mapping[str, Any], make: MakeBuilder
+) -> OneWrite:
+    """One person's act on one item. Raises :class:`~src.core.exceptions.RequestRejectedError`: 404
+    for an item that does not exist, 409 ``region_conflict`` for a stale revision, 422 for an edit
+    the box rules refuse. An edit that changes nothing is answered with the item as it is."""
+
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return make(op_id)
+
+    try:
+        written = await run_one(
+            current_project_id(),
+            crop_id,
+            kind=kind,
+            created_by=writer,
+            params=params,
+            build_for=build_for,
+        )
+    except RegionRevisionConflictError as exc:
+        raise RequestRejectedError(409, conflict_detail(await item_by_id(crop_id))) from exc
+    except RegionBoxWriteError as exc:
+        raise RequestRejectedError(422, str(exc)) from exc
+    if written.status == 'missing':
+        raise _not_found(crop_id)
+    refreshed = await refresh_box_embeddings([crop_id]) if written.status == 'written' else {}
+    return OneWrite(await item_by_id(crop_id), {'embedded': 0, 'pending': 0, **refreshed})
+
+
+@dataclass
+class _Refused:
+    """What a batch's builder refused, collected while it runs under the item locks."""
+
+    invalid: dict[str, str] = field(default_factory=dict)
+    stale: dict[str, int] = field(default_factory=dict)
+
+
+def _collecting(build: Builder, refused: _Refused) -> Builder:
+    """``build`` that records a refusal and skips the item instead of failing the chunk."""
+
+    def inner(seen: Seen) -> Act:
+        crop_id = seen.view.crop_id
+        try:
+            return build(seen)
+        except RegionBoxWriteError as exc:
+            refused.invalid[crop_id] = str(exc)
+        except RegionRevisionConflictError as exc:
+            refused.stale[crop_id] = exc.current
+        return Act()
+
+    return inner
+
+
+async def write_batch(
+    crop_ids: Sequence[str],
     *,
-    rejection_reason: str | None = None,
-    label_source: str | None = 'human',
-) -> dict[str, Any]:
-    """The ``region_boxes``-based whole-set status write backing ``PATCH
-    /crops/{id}/region_meta`` and ``POST /regions/batch_status``.
+    kind: str,
+    writer: str,
+    params: Mapping[str, Any],
+    make: MakeBuilder,
+    box_ids_by_crop: Mapping[str, Sequence[str]] | None = None,
+) -> BatchWrite:
+    """One operation over many items. ``box_ids_by_crop`` makes one row per named box (a per-box
+    write); without it a row is the item. An item the box rules refuse is ``invalid``, a stale one
+    or one that no longer exists is a ``conflict``; neither stops the others."""
+    refused = _Refused()
 
-    Delegates the box-list transition to
-    :func:`~src.services.curation.region_box_edits.boxes_with_status`
-    (raises :class:`~src.domain.region_boxes.RegionBoxWriteError`
-    for confirming with no box to confirm). ``rejection_reason`` is the
-    reviewer's note on every box a ``verify_rejected`` write rejects.
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return _collecting(make(op_id), refused)
 
-    A whole-set CONFIRM is the one deliberate exception to "a whole-set
-    write never overrides a per-box decision": it reopens only the boxes
-    the *verifier* rejected -- see ``boxes_with_status``.
-    When nothing is reopenable it raises ``no_accepted_box`` (422).
-
-    The item-level ``rejection_reason`` mirror is derived by
-    ``boxes_write_fields`` (only when no accepted/false-positive box
-    exists). A box-less status that wants a reason (``no_region_visible``)
-    has no box to carry it, so the reason is stored on the item (M1(a)).
-    """
-    F = get_region_fields()
-    status = RegionStatus(region_status)
-    if rejection_reason is None and not label_source_is_human(label_source):
-        # A whole-set reject by an automated source is a machine verdict: the
-        # default human reason would take the human lock on every box.
-        rejection_reason = REJECT_REASON_VERIFIER
-    new_boxes = boxes_with_status(
-        status.value, read_boxes(current, F), rejection_reason=rejection_reason
+    done = await run_act(
+        current_project_id(),
+        crop_ids,
+        kind=kind,
+        created_by=writer,
+        params=params,
+        build_for=build_for,
+        ranked=False,
     )
-    doc: dict[str, Any] = dict(boxes_write_fields(new_boxes, current_src=current))
-    # `empty_status=status`: only NO_REGION_VISIBLE ever leaves `new_boxes`
-    # empty (boxes_with_status returns `[]` for it) -- every other status
-    # is reflected by derive_status's own precedence over the now-uniform
-    # box list, so this only matters for that one case.
-    doc[F.status] = derive_status(new_boxes, empty_status=status).value
-
-    if not new_boxes and REGION_STATUS_INFO[status].wants_reason and rejection_reason is not None:
-        doc[F.rejection_reason] = rejection_reason
-
-    if current.get(F.status) == status.value:
-        # Re-asserting the stored status (a bulk write over a mixed
-        # selection) changes nothing derived from it beyond the box
-        # states above: verified stays as stored. Confirming is the one
-        # exception -- it is an explicit verification.
-        if status == CONFIRM_STATUS:
-            doc[F.verified] = True
-    else:
-        doc[F.verified] = status == CONFIRM_STATUS
-    return doc
-
-
-def reason_only_box_write(current: dict[str, Any], reason: str | None) -> dict[str, Any]:
-    """A reason-only PATCH (no status change) over the
-    current box list.
-
-    Patches every currently-rejected box's ``rejection_reason``, same as
-    ``human_status_box_write``'s per-status reason update. For a box-less
-    item (``no_region_visible``), there is no rejected box for
-    :func:`~src.domain.region_boxes.boxes_write_fields` to
-    derive a mirror reason from, so it always clears the item-level
-    ``rejection_reason`` to ``None`` -- restore the reason this request
-    is setting in that case.
-
-    That restore must only fire for a truly box-less
-    item (``not new_boxes``). A looser "no rejected box" condition also
-    matched an accepted-only, false-positive-only, or proposed-only item,
-    and stored a reason on it.
-    """
-    F = get_region_fields()
-    boxes = read_boxes(current, F)
-    new_boxes = [
-        dataclasses.replace(b, rejection_reason=reason) if b.state == 'rejected' else b
-        for b in boxes
+    out = BatchWrite(updated=len(done.written))
+    out.invalid = [{'crop_id': c, 'detail': d} for c, d in refused.invalid.items()]
+    current = {i['crop_id']: i for i in await items_by_ids([*done.written, *refused.stale])}
+    out.conflicts = [
+        *({'crop_id': c, 'current_source': None} for c in done.missing),
+        *({'crop_id': c, **conflict_detail(current[c])} for c in refused.stale if c in current),
     ]
-    doc = dict(boxes_write_fields(new_boxes, current_src=current))
-    if not new_boxes:
-        doc[F.rejection_reason] = reason
-    return doc
-
-
-def post_write_item(
-    current: dict[str, Any], update: dict[str, Any], crop_id: str
-) -> dict[str, Any]:
-    """The wire item as stored after ``update`` is merged onto ``current``."""
-    return serialize_item({**current, **update}, crop_id)
+    for crop_id in done.written:
+        item = current[crop_id]
+        boxes = (box_ids_by_crop or {}).get(crop_id)
+        if boxes:
+            out.items.extend(as_row(item, b) for b in boxes)
+        else:
+            out.items.append(as_row(item, None))
+    out.vector_refresh = {
+        'embedded': 0,
+        'pending': 0,
+        **await refresh_box_embeddings(done.written),
+    }
+    return out
 
 
 __all__ = [
-    'human_box_write',
-    'human_status_box_write',
-    'label_source_is_human',
-    'parent_to_source_bbox',
-    'post_write_item',
-    'reason_only_box_write',
+    'BatchWrite',
+    'MakeBuilder',
+    'OneWrite',
+    'conflict_detail',
+    'write_batch',
+    'write_one',
 ]

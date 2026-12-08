@@ -12,6 +12,8 @@
  * (state, profile name, etc.) are typed as string literal unions
  * matching the Pydantic Literal[...] declarations.
  */
+import type { ExportRef } from '$lib/types_export';
+
 export type ModelFamily = 'yolo26';
 export type ModelSize = 'n' | 's' | 'm' | 'l' | 'x';
 
@@ -31,7 +33,7 @@ export type TrainState =
 
 export type PreflightSeverity = 'ok' | 'warn' | 'block';
 
-/** Augmentation block on TrainJobSpec / TrainCampaignSpec. */
+/** Augmentation block on TrainStartRequest / TrainCampaignSpec. */
 export interface AugmentationSpec {
   enabled?: boolean;
   multiplier?: number;
@@ -45,18 +47,16 @@ export interface AugmentationSpec {
   [extra: string]: unknown;
 }
 
-/** POST {API_PREFIX}/train/start payload. */
-export interface TrainJobSpec {
-  job_id?: string | null;
-  campaign_id?: string | null;
+/** POST {API_PREFIX}/train/start and /train/preflight body (`TrainStartRequest`). */
+export interface TrainStartRequest {
   submitted_by?: string;
-  submitted_at?: string | null;
 
   model_family?: ModelFamily;
   model_size?: ModelSize;
   profile?: ProfileName;
 
-  dataset_export_dir: string;
+  /** The export to train on, by name; `null`/omitted is the current export. */
+  dataset_export?: ExportRef | null;
   include_classes?: number[] | null;
   single_cls?: boolean;
 
@@ -70,19 +70,6 @@ export interface TrainJobSpec {
   // Opt-in: on successful finish, auto-export all deployable formats and
   // benchmark them (drives the trainer's auto_quantize_bakeoff hook).
   auto_quantize_bakeoff?: boolean;
-
-  // Lineage — normally auto-filled server-side at submit time
-  // (`write_job`) from the export's manifest.json and this build's own
-  // identity; a caller should not set these directly. Surfaced here only
-  // so a served `TrainJobSpec` (e.g. `TrainManifest.spec`, or a
-  // Reproduce resubmit) round-trips them without loss.
-  dataset_sha?: string | null;
-  frozen_test_sha?: string | null;
-  test_label_sha?: string | null;
-  dataset_version_tag?: string | null;
-  api_sha?: string | null;
-  trainer_image_id?: string | null;
-  trainer_image_revision?: string | null;
 }
 
 export interface CampaignRunSpec {
@@ -94,7 +81,7 @@ export interface CampaignRunSpec {
 /** POST {API_PREFIX}/train/start_campaign payload. */
 export interface TrainCampaignSpec {
   campaign_id?: string | null;
-  dataset_export_dir: string;
+  dataset_export?: ExportRef | null;
   include_classes?: number[] | null;
   single_cls?: boolean;
   cuda_visible_devices?: string;
@@ -191,6 +178,8 @@ export interface TrainJobStatus {
   job_id: string;
   /** Latest promote of this run; served by `GET /train/status/{job_id}` only. */
   promote?: PromoteJobStatus | null;
+  /** The readable Triton name the promote form starts with (served). */
+  suggested_triton_name?: string | null;
   campaign_id?: string | null;
   state: TrainState;
   started_at?: string | null;
@@ -253,7 +242,8 @@ export interface TrainManifestLineage {
    *  export recorded one. */
   dataset_version_tag?: string | null;
   deterministic?: boolean | null;
-  export_dir?: string | null;
+  /** The export the run trained on, by name. */
+  export?: ExportRef | null;
   include_classes?: number[] | null;
   registry_sha?: string | null;
   single_cls?: boolean | null;
@@ -307,6 +297,8 @@ export interface TrainManifest {
 
 export interface PreflightCheck {
   name: string;
+  /** The served display name of the check ("Class balance"); `name` is its id. */
+  label: string;
   severity: PreflightSeverity;
   message: string;
   detail?: Record<string, unknown> | null;

@@ -38,8 +38,8 @@ _TYPES: dict[str, FieldType] = {
 _CORE = frozenset({'display_name', 'prompt', 'class_name', 'enabled', 'min_score'})
 
 _HELP: dict[str, str] = {
-    'prompt': 'What SAM 3 looks for in the whole image, e.g. "traffic cone".',
-    'class_name': 'Registry class the hits are stored as. Empty stores them as unlabeled '
+    'prompt': 'The words the segmenter looks for in the whole photo, for example "traffic cone".',
+    'class_name': 'The class the hits are saved as. Leave it empty to save them as unlabeled '
     'proposals named by the prompt.',
     'min_score': 'Hits scoring below this are dropped.',
     'min_area_frac': 'Boxes smaller than this fraction of the image are dropped.',
@@ -63,6 +63,10 @@ _HELP: dict[str, str] = {
 }
 
 
+#: Two rows may not share a label ("Enabled" is a target's switch and the hit-rate gate's switch).
+_LABELS: dict[str, str] = {'tier3_hit_rate.enabled': 'Skip targets that keep missing'}
+
+
 def _default(f: dataclasses.Field[Any]) -> Any:
     if f.default is not dataclasses.MISSING:
         value = f.default
@@ -83,7 +87,7 @@ def _rows(scope: FieldScope, cls: type, skip: frozenset[str]) -> list[OpenVocabF
             OpenVocabFieldSchema(
                 scope=scope,
                 field=f.name,
-                label=f.name.replace('_', ' ').capitalize(),
+                label=_LABELS.get(f'{scope}.{f.name}', f.name.replace('_', ' ').capitalize()),
                 type=_TYPES[str(f.type)],
                 default=_default(f),
                 min=low_high[0] if low_high else None,

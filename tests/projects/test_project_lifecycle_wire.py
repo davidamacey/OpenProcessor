@@ -5,110 +5,59 @@ finish-pass inputs")."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
+from _signed_in import sign_in
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.routers.curation import projects as projects_router
 from src.routers.curation._project_deps import install_project_exception_handlers
 from src.services.projects import lifecycle
-from src.services.projects.registry import (
-    ProjectRegistry,
-    get_record_with_seq,
-    set_project_registry,
-    write_record,
-)
+from src.services.projects.records import record_from_row
+from src.services.projects.registry import ProjectRegistry, set_project_registry
+from src.services.projects.store import get_row
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes, seed_default_project
+from .conftest import amutate_project, seed_default_project
 
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectStatus
 
 
-class _CountingOpenSearch(FakeLifecycleOpenSearch):
-    """``count`` honours a ``term`` query, so a validated count is real."""
-
-    async def count(self, *, index: str, body: Any = None) -> dict[str, Any]:
-        docs = self.indexes.get(index, [])
-        term = ((body or {}).get('query') or {}).get('term')
-        if not term:
-            return {'count': len(docs)}
-        ((field, value),) = term.items()
-        return {'count': sum(1 for d in docs if d.get(field) == value)}
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
 @pytest.fixture(autouse=True)
-def _env(tmp_path, monkeypatch):
-    import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
-
-    monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-    yield
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
-
-
-@pytest.fixture
-def client(monkeypatch) -> _CountingOpenSearch:
-    fake = _CountingOpenSearch()
-    set_project_registry(ProjectRegistry(lambda: fake))
-
-    async def _make() -> _CountingOpenSearch:
-        return fake
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _make)
-    return fake
+def _fresh_registry() -> None:
+    set_project_registry(ProjectRegistry())
 
 
 def _app() -> FastAPI:
-    app = FastAPI()
+    app: FastAPI = sign_in(FastAPI())
     app.include_router(projects_router.global_router, prefix='/curation')
     install_project_exception_handlers(app)
     return app
 
 
 @pytest.fixture
-def http(client: _CountingOpenSearch) -> TestClient:
+def http() -> TestClient:
     return TestClient(_app())
 
 
-def _create(slug: str, client: _CountingOpenSearch) -> Any:
-    record, _ = asyncio.run(lifecycle.create_project(client, slug=slug, display_name=slug))
+def _create(slug: str) -> Any:
+    record, _ = asyncio.run(lifecycle.create_project(slug=slug, display_name=slug))
     return record
 
 
-def _stored(client: _CountingOpenSearch, slug: str) -> Any:
-    record = asyncio.run(get_record_with_seq(client, slug))[0]
-    assert record is not None
-    return record
+def _stored(slug: str) -> Any:
+    return record_from_row(asyncio.run(get_row(slug)))
 
 
-def _set_status(client: _CountingOpenSearch, slug: str, status: ProjectStatus) -> None:
+def _set_status(slug: str, status: ProjectStatus) -> None:
     async def _run() -> None:
-        record, seq, term = await get_record_with_seq(client, slug)
-        assert record is not None
-        await write_record(
-            client, replace(record, status=status), if_seq_no=seq, if_primary_term=term
-        )
+        await amutate_project(slug, status=status)
         await projects_router.get_project_registry().ensure_fresh()
 
     asyncio.run(_run())
@@ -120,7 +69,7 @@ def _revision(http: TestClient, slug: str) -> int:
     return r.json()['revision']
 
 
-# --- 2. typed DELETE response + typed ProjectsResponse.capacity -------------
+# --- 2. typed DELETE response ------------------------------------------------
 
 
 def _schema(app: FastAPI) -> dict[str, Any]:
@@ -138,53 +87,21 @@ def test_delete_route_declares_typed_responses() -> None:
     }
 
 
-def test_projects_response_capacity_is_a_typed_model() -> None:
+def test_the_capacity_block_is_gone_from_the_contract() -> None:
     schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ProjectsResponse']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
-    fields = set(schemas['ProjectCapacityWire']['properties'])
-    assert {'status', 'active_shards', 'per_project_shards', 'soft_limit', 'hard_limit'} <= fields
-
-
-# --- 3. 409 shard_budget_exceeded carries capacity on the wire --------------
-
-
-def test_shard_budget_exceeded_409_carries_capacity(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    async def _blocked(method, url, params=None, **kwargs):
-        if url == '/_cluster/health':
-            return {'active_shards': 999, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 1024**3}}}}}
-        raise NotImplementedError(url)
-
-    client.transport.perform_request = _blocked  # type: ignore[method-assign]
-    r = http.post('/curation/projects', json={'slug': 'overbudget', 'display_name': 'x'})
-    assert r.status_code == 409, r.text
-    detail = r.json()['detail']
-    assert detail['error'] == 'shard_budget_exceeded'
-    assert detail['capacity']['status'] == 'blocked'
-    assert detail['capacity']['active_shards'] == 999
-    assert detail['capacity']['hard_limit'] == 1000
-
-
-def test_error_detail_documents_a_typed_capacity() -> None:
-    schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ConfigErrorDetail']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
+    assert 'capacity' not in schemas['ProjectsResponse']['properties']
+    assert 'capacity' not in schemas['ConfigErrorDetail']['properties']
+    assert not [name for name in schemas if 'Capacity' in name]
+    error_codes = schemas['ConfigErrorDetail']['properties']['error']['enum']
+    assert not [code for code in error_codes if code.startswith('shard')]
 
 
 # --- 4. archivable / unarchivable + server-side transitions -----------------
 
 
-def test_summary_serves_archivable_and_unarchivable(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_summary_serves_archivable_and_unarchivable(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     active = http.get('/curation/projects/alpha').json()
     assert active['archivable'] is True
     assert active['unarchivable'] is False
@@ -196,39 +113,33 @@ def test_summary_serves_archivable_and_unarchivable(
 
 
 @pytest.mark.parametrize('status', ['building', 'failed', 'deleting', 'archived'])
-def test_archive_refuses_a_non_active_project(
-    status: ProjectStatus, http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
-    _set_status(client, 'alpha', status)
-    rev = _stored(client, 'alpha').revision
+def test_archive_refuses_a_non_active_project(status: ProjectStatus, http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
+    _set_status('alpha', status)
+    rev = _stored('alpha').revision
     r = http.post('/curation/projects/alpha/archive', json={'expected_revision': rev})
     assert r.status_code == 409, r.text
     assert r.json()['detail']['error'] == 'invalid_transition'
-    assert _stored(client, 'alpha').status == status
+    assert _stored('alpha').status == status
 
 
 @pytest.mark.parametrize('status', ['active', 'building', 'failed', 'deleting'])
-def test_unarchive_refuses_a_non_archived_project(
-    status: ProjectStatus, http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _set_status(client, 'alpha', status)
-    rev = _stored(client, 'alpha').revision
+def test_unarchive_refuses_a_non_archived_project(status: ProjectStatus, http: TestClient) -> None:
+    _create('alpha')
+    _set_status('alpha', status)
+    rev = _stored('alpha').revision
     r = http.post('/curation/projects/alpha/unarchive', json={'expected_revision': rev})
     assert r.status_code == 409, r.text
     assert r.json()['detail']['error'] == 'invalid_transition'
-    assert _stored(client, 'alpha').status == status
+    assert _stored('alpha').status == status
 
 
-def test_building_and_failed_are_neither_archivable_nor_unarchivable(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
+def test_building_and_failed_are_neither_archivable_nor_unarchivable(http: TestClient) -> None:
+    _create('alpha')
     statuses: tuple[ProjectStatus, ...] = ('building', 'failed')
     for status in statuses:
-        _set_status(client, 'alpha', status)
+        _set_status('alpha', status)
         body = http.get('/curation/projects?include_archived=true').json()
         (alpha,) = [p for p in body['projects'] if p['slug'] == 'alpha']
         assert alpha['archivable'] is False
@@ -247,13 +158,19 @@ def test_building_and_failed_are_neither_archivable_nor_unarchivable(
     ],
 )
 def test_refused_clone_settings_keeps_the_revision(
-    body: dict[str, Any], status: int, code: str, http: TestClient, client: _CountingOpenSearch
+    body: dict[str, Any],
+    status: int,
+    code: str,
+    http: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _create('alpha', client)
-    beta = _create('beta', client)
-    from src.config.curation_roles import IndexRole
+    _create('alpha')
+    _create('beta')
 
-    client.indexes[beta.resources.indexes[IndexRole.ITEMS]] = [{'crop_id': 'b-1'}]
+    async def one_item(_record: Any) -> int:
+        return 1  # the target holds an item, so the classes axis is refused
+
+    monkeypatch.setattr('src.services.projects.clone_validate._target_item_count', one_item)
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings', json={**body, 'expected_revision': before}
@@ -263,11 +180,9 @@ def test_refused_clone_settings_keeps_the_revision(
     assert _revision(http, 'beta') == before
 
 
-def test_accepted_clone_settings_bumps_the_revision_once(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_accepted_clone_settings_bumps_the_revision_once(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings',
@@ -278,11 +193,9 @@ def test_accepted_clone_settings_bumps_the_revision_once(
     assert _revision(http, 'beta') == before + 1
 
 
-def test_clone_settings_revision_conflict_changes_nothing(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_clone_settings_revision_conflict_changes_nothing(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings',
@@ -296,18 +209,19 @@ def test_clone_settings_revision_conflict_changes_nothing(
 # --- 6. counts.validated is computed, the same way on every route ----------
 
 
-def test_counts_validated_is_the_same_number_on_every_route(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    alpha = _create('alpha', client)
-    _create('beta', client)
-    from src.config.curation_roles import IndexRole
+def test_counts_validated_is_the_same_number_on_every_route(http: TestClient, pg: Any) -> None:
+    import psycopg
 
-    client.indexes[alpha.resources.indexes[IndexRole.ITEMS]] = [
-        {'crop_id': 'a1', 'class_validated': True},
-        {'crop_id': 'a2', 'class_validated': True},
-        {'crop_id': 'a3', 'class_validated': False},
-    ]
+    alpha = _create('alpha')
+    _create('beta')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for validated, n in ((True, 2), (False, 1)):
+            conn.execute(
+                'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+                "class_validated, excluded, holdout, n) VALUES (%s, 'camera', 0, '', '', %s, false, "
+                'false, %s)',
+                (alpha.id, validated, n),
+            )
     listed = http.get('/curation/projects').json()
     (row,) = [p for p in listed['projects'] if p['slug'] == 'alpha']
     got = http.get('/curation/projects/alpha').json()
@@ -319,34 +233,15 @@ def test_counts_validated_is_the_same_number_on_every_route(
     assert got['counts']['validated'] == 2
     assert patched['project']['counts']['validated'] == 2
     assert stats['counts']['validated'] == 2
-
-
-def test_counts_validated_is_null_on_every_route_when_uncountable(
-    http: TestClient, client: _CountingOpenSearch, monkeypatch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
-
-    async def _down(*_a: Any, **_kw: Any) -> Any:
-        raise ConnectionError('opensearch down')
-
-    monkeypatch.setattr(client, 'count', _down)
-    listed = http.get('/curation/projects').json()
-    (row,) = [p for p in listed['projects'] if p['slug'] == 'alpha']
-    stats = http.get('/curation/projects/alpha/stats').json()
-    assert row['counts']['validated'] is None
-    assert http.get('/curation/projects/alpha').json()['counts']['validated'] is None
-    assert stats['counts']['validated'] is None
+    assert row['counts']['items'] == 3
 
 
 # --- 7. default is archive-only ---------------------------------------------
 
 
-def test_delete_default_dry_run_200_and_real_409(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    asyncio.run(seed_default_project(client))
-    _create('alpha', client)
+def test_delete_default_dry_run_200_and_real_409(http: TestClient) -> None:
+    asyncio.run(seed_default_project())
+    _create('alpha')
     dry = http.delete('/curation/projects/default', params={'dry_run': 'true'})
     assert dry.status_code == 200, dry.text
     assert dry.json()['blocking'] == ['project_protected']
@@ -355,17 +250,15 @@ def test_delete_default_dry_run_200_and_real_409(
         real = http.delete('/curation/projects/default', params=params)
         assert real.status_code == 409, (params, real.text)
         assert real.json()['detail']['error'] == 'project_protected'
-    assert _stored(client, 'default').status == 'active'
+    assert _stored('default').status == 'active'
 
 
 # --- 8. the dry run's last_active_project matches enforcement ---------------
 
 
-def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     r = http.post('/curation/projects/alpha/archive', json={'expected_revision': 1})
     assert r.status_code == 200, r.text
 
@@ -383,14 +276,15 @@ def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(
 
 
 def test_dry_run_and_delete_agree_when_another_project_is_active(
-    http: TestClient, client: _CountingOpenSearch
+    http: TestClient, producer: Any
 ) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+    _create('alpha')
+    _create('beta')
     dry = http.delete('/curation/projects/beta', params={'dry_run': 'true'})
     assert dry.json()['blocking'] == []
     real = http.delete('/curation/projects/beta', params={'confirm': 'beta'})
     assert real.status_code == 202, real.text
+    assert producer.sent() == [real.json()['job_id']]
 
 
 # --- 9. malformed or unknown slug -> 404 project_not_found ------------------

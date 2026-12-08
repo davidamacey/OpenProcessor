@@ -6,58 +6,14 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from _curation_app import mount_curation_routers
 from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from curation._fake_config_opensearch import FakeConfigOpenSearch
+from projects.clone_flow_fakes import target_docs
 
 
 PREFIX = '/curation/projects/default/region_profiles'
 
-
-@pytest.fixture(autouse=True)
-def _reset_caches():
-    from src.services.config_store.store import reset_config_stores
-    from src.services.detection import profile_registry
-
-    reset_config_stores()
-    profile_registry._reset_registry_for_tests()
-    yield
-    reset_config_stores()
-    profile_registry._reset_registry_for_tests()
-
-
-@pytest.fixture
-def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake_os = FakeConfigOpenSearch()
-
-    async def _fake_repo_index() -> list[dict]:
-        return [
-            {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'ocr_pipeline', 'state': 'READY', 'version': '1'},
-        ]
-
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    from src.services.triton_control import TritonControlService
-
-    monkeypatch.setattr(
-        TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
-    )
-
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    client = TestClient(app)
-    client.fake_os = fake_os  # type: ignore[attr-defined]
-    return client
+pytestmark = pytest.mark.usefixtures('region_profile_caches')
 
 
 def _body(**overrides: object) -> dict[str, object]:
@@ -134,6 +90,40 @@ def test_full_lifecycle(app_client: TestClient) -> None:
     assert r.status_code == 404
 
 
+def _declare_head(monkeypatch: pytest.MonkeyPatch, dims: list[str]) -> None:
+    from src.services.models.triton_control import TritonControlService
+
+    async def config(_self: object, _model: str) -> dict[str, object]:
+        return {'output': [{'name': 'output0', 'dims': dims}]}
+
+    monkeypatch.setattr(TritonControlService, 'get_model_config', config)
+
+
+def test_saving_a_profile_on_a_raw_head_model_is_a_422_naming_the_head(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _declare_head(monkeypatch, ['5', '8400'])
+
+    r = app_client.post(PREFIX, json={'name': 'raw_head', 'body': _body()})
+
+    assert r.status_code == 422, r.text
+    (issue,) = r.json()['detail']['report']['errors']
+    assert issue['code'] == 'detector_model_unusable'
+    assert '[5, 8400]' in issue['message']
+    assert 'export' in issue['message']
+    assert app_client.get(f'{PREFIX}/raw_head').status_code == 404
+
+
+def test_saving_a_profile_on_a_fused_head_model_is_created(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _declare_head(monkeypatch, ['300', '6'])
+
+    r = app_client.post(PREFIX, json={'name': 'fused_head', 'body': _body()})
+
+    assert r.status_code == 201, r.text
+
+
 def test_activate_then_rollback(app_client: TestClient) -> None:
     app_client.post(PREFIX, json={'name': 'p1', 'body': _body()})
     app_client.post(PREFIX, json={'name': 'p2', 'body': _body()})
@@ -205,6 +195,24 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         return 'ready', None
 
     monkeypatch.setattr(segmenter_health, '_segmenter_health', _health)
+    # The example reads plates with the shipped detector and line reader (the identity_text group), so a
+    # clone of it validates only on a deployment that installed them.
+    from src.services.models.triton_control import TritonControlService
+
+    async def _plate_repo_index() -> list[dict]:
+        return [
+            {'name': name, 'state': 'READY', 'version': '1'}
+            for name in (
+                'identity_text_detector',
+                'identity_text_reader',
+                'paddleocr_det_trt_uint8',
+                'paddleocr_rec_trt_uint8',
+            )
+        ]
+
+    monkeypatch.setattr(
+        TritonControlService, 'get_repository_index', lambda _self: _plate_repo_index()
+    )
     r = app_client.post(
         f'{PREFIX}/license_plate/clone', json={'new_name': 'my_plates', 'source': 'template'}
     )
@@ -242,8 +250,6 @@ def test_from_project_clone_is_read_only_and_never_writes_to_source(
     from src.config.projects import ProjectRecord, resources_for_new
     from src.services.projects.registry import ProjectRegistry
 
-    fake_os = app_client.fake_os  # type: ignore[attr-defined]
-
     other = ProjectRecord(
         slug='other',
         display_name='Other',
@@ -256,34 +262,27 @@ def test_from_project_clone_is_read_only_and_never_writes_to_source(
         resources=resources_for_new('other', base_curation_config()),
     )
 
-    async def _seed_other() -> str:
-        from src.services.config_store.index import save_config
+    async def _seed_other() -> None:
+        from src.services.config_store.documents import save_config
 
         with bind_project(other):
-            from src.config import get_curation_config
-
-            idx = get_curation_config().configs_index
-            body = _body()
             await save_config(
-                fake_os,
-                idx,
                 kind='region_profile',
                 name='other_profile',
-                body=body,
+                body=_body(),
                 expected_revision=None,
             )
-            return idx
 
     import asyncio
 
-    other_index = asyncio.run(_seed_other())
+    asyncio.run(_seed_other())
 
     monkeypatch.setattr(ProjectRegistry, 'ensure_fresh', AsyncMock(return_value=None))
     from src.services.projects import lifecycle as lifecycle_mod
 
     monkeypatch.setattr(lifecycle_mod, '_resolve_existing', AsyncMock(return_value=other))
 
-    before = dict(fake_os._docs.get(other_index, {}))
+    before = target_docs(None, other)
 
     r = app_client.post(
         f'{PREFIX}/other_profile/clone',
@@ -292,7 +291,7 @@ def test_from_project_clone_is_read_only_and_never_writes_to_source(
     assert r.status_code == 201, r.text
     assert r.json()['cloned_from'].startswith('other:other_profile@')
 
-    after = dict(fake_os._docs.get(other_index, {}))
+    after = target_docs(None, other)
     assert before == after
 
     r_get = app_client.get(f'{PREFIX}/cloned_from_other')

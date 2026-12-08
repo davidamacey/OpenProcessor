@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Single-crop box-set editor (modal) for the given region slot
-   * (docs/design/w8-multibox-frontend-plan-2026-09-26.md).
+   * (w8 multibox frontend plan).
    *
    * Opens from CropCard's pencil button. Lets a curator add, move and
    * delete any number of boxes on top of the parent crop thumbnail (the
@@ -23,10 +23,12 @@
   import { keymapStore } from '$stores/keymap.svelte';
   import type { Crop } from '$lib/types';
   import { slotOf } from '$lib/annotations/cropSlots';
+  import { toCanvasBoxes } from '$lib/annotations/multiBox';
   import MultiBoxCanvas from './MultiBoxCanvas.svelte';
   import { createMultiBoxRegionController } from '$lib/review/multiBoxRegionController.svelte';
   import { regionStatusesStore, toneRingRgb } from '$stores/regionStatuses.svelte';
   import Modal from '$components/Modal.svelte';
+  import Kbd from '$components/ui/Kbd.svelte';
 
   const kg = (id: string) => keymapStore.compactGlyph(id);
 
@@ -116,26 +118,19 @@
   {onclose}
   layer="top"
   scrim="bg-black/85"
-  panelClass="flex w-full max-w-3xl flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-950 p-4 shadow-2xl"
+  panelClass="flex w-full max-w-3xl flex-col gap-3 rounded-lg border border-line bg-surface-0 p-4 shadow-2xl"
 >
   <header class="flex items-baseline justify-between">
-    <h3 class="text-base font-semibold text-zinc-100">
+    <h3 class="text-title font-semibold text-fg-1">
       Edit {activeSlot?.label.singular ?? 'box'}
     </h3>
-    <span class="font-mono text-[11px] text-zinc-500">{crop.id}</span>
+    <code class="text-caption text-fg-3">{crop.id}</code>
   </header>
 
   <MultiBoxCanvas
     bind:this={multiBoxCanvasEl}
-    cropId={crop.id}
-    boxes={multiBox.boxes
-      .filter((b) => b.box != null)
-      .map((b) => ({
-        box: b.box!,
-        state: b.state,
-        label: `${activeSlot.label.title} (${multiBoxStateLabel(b.state)})`,
-        locked: b.boxId != null && lockedBoxIds.has(b.boxId),
-      }))}
+    thumbnailUrl={crop.thumbnail_url}
+    boxes={toCanvasBoxes(multiBox.boxes, activeSlot.label.title, lockedBoxIds)}
     selectedIndex={multiBox.selectedIndex}
     busy={multiBox.busy}
     maxBoxes={multiBox.maxBoxes}
@@ -152,9 +147,9 @@
     {#each multiBox.boxes as b, i (b.boxId ?? `new-${i}`)}
       <button
         type="button"
-        class="rounded border px-1.5 py-0.5 text-[10px] {i === multiBox.selectedIndex
-          ? 'border-sky-500/60 bg-sky-500/15 text-sky-100'
-          : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'}"
+        class="rounded border px-1.5 py-0.5 text-caption {i === multiBox.selectedIndex
+          ? 'border-info/60 bg-info/15 text-info-text'
+          : 'border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2'}"
         onclick={() => multiBox.select(i)}
       >
         #{i + 1}
@@ -162,40 +157,34 @@
       </button>
     {/each}
     {#if multiBox.boxes.length === 0}
-      <span class="text-[11px] text-zinc-500">no boxes — drag to draw one</span>
+      <span class="text-caption text-fg-3">no boxes — drag to draw one</span>
     {/if}
     {#if multiBox.maxBoxes != null}
-      <span class="text-[11px] text-zinc-500"
-        >{multiBox.boxes.length} / {multiBox.maxBoxes} max</span
-      >
+      <span class="text-caption text-fg-3">
+        {multiBox.boxes.length} / {multiBox.maxBoxes} max
+      </span>
     {/if}
   </div>
   <!-- Footer: hotkey reference. -->
-  <footer class="flex flex-col gap-1 text-[11px] text-zinc-400">
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono">
-      <span
-        ><kbd class="rounded bg-zinc-800 px-1">{kg('box_edit.next_box')}</kbd> next box</span
-      >
-      <span
-        ><kbd class="rounded bg-zinc-800 px-1">{kg('box_edit.delete_box')}</kbd> delete selected</span
-      >
-      <span
-        ><kbd class="rounded bg-zinc-800 px-1"
-          >{kg('box_edit.nudge_left')}{kg('box_edit.nudge_up')}{kg(
+  <footer class="flex flex-col gap-1 text-caption text-fg-2">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span><Kbd>{kg('box_edit.next_box')}</Kbd> next box</span>
+      <span><Kbd>{kg('box_edit.delete_box')}</Kbd> delete selected</span>
+      <span>
+        <Kbd>
+          {kg('box_edit.nudge_left')}{kg('box_edit.nudge_up')}{kg(
             'box_edit.nudge_down',
-          )}{kg('box_edit.nudge_right')}</kbd
-        > nudge selected</span
-      >
-      <span><kbd class="rounded bg-zinc-800 px-1">{kg('box_edit.save')}</kbd> save</span>
-      <span
-        ><kbd class="rounded bg-zinc-800 px-1">{kg('box_edit.cancel')}</kbd> cancel</span
-      >
+          )}{kg('box_edit.nudge_right')}
+        </Kbd> nudge selected
+      </span>
+      <span><Kbd>{kg('box_edit.save')}</Kbd> save</span>
+      <span><Kbd>{kg('box_edit.cancel')}</Kbd> cancel</span>
     </div>
   </footer>
   <div class="flex items-center justify-end gap-2">
     <button
       type="button"
-      class="rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
+      class="rounded-md border border-line-strong px-3 py-1.5 text-body text-fg-1 hover:bg-surface-2"
       onclick={onclose}
       disabled={multiBox.busy}
     >
@@ -203,7 +192,7 @@
     </button>
     <button
       type="button"
-      class="rounded-md border border-blue-500/60 bg-blue-500/20 px-3 py-1.5 text-sm font-medium text-blue-100 hover:bg-blue-500/30 disabled:opacity-50"
+      class="rounded-md border border-accent/60 bg-accent/20 px-3 py-1.5 text-body font-medium text-accent-text hover:bg-accent/30 disabled:opacity-50"
       onclick={saveMultiBox}
       disabled={multiBox.busy}
     >

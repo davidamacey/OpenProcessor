@@ -1,14 +1,15 @@
-"""Split-assignment, atomic-write and image-pixel helpers shared by the
+"""Split-assignment, atomic-write and image-copy helpers shared by the
 curation dataset exporters.
 
 Both exporters (:mod:`src.services.curation.export` and
 :mod:`src.services.curation.export_single_class`) import these building
-blocks directly, so they share one sampler, one splitter, one resize worker
+blocks directly, so they share one sampler, one splitter, one image-copy stage
 and one atomic-write primitive rather than growing divergent copies.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import shutil
@@ -19,18 +20,34 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
+from src.clients import photo_path_keys
+from src.clients.exiftool_client import ExifToolError, get_exiftool_client
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
+from src.clients.storage.scratch import remove_inside
 from src.config.env import env_optional_str
+from src.config.project_context import current_project_key
+from src.config.projects import EXPORTS_DIR
+from src.config.storage import scratch_exports_dir, storage_root_paths, store_is_bucket
 from src.core.logging import get_logger
+from src.domain.storage_keys import STORE_ROOT, parse_key, store_kind_key
+from src.schemas.curation.exports import ExportRef
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
+from src.services.curation.export_models import ARTIFACT_FILENAMES
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
     import random
     from collections.abc import Callable, Iterable, Sequence
 
-    from src.clients.curation_opensearch import RegistryClassEntry
-    from src.config import CurationConfig
+    from src.clients.storage.roots import RootedStore
+    from src.services.classes.registry import RegistryClassEntry
 
 
 logger = get_logger(__name__)
@@ -40,9 +57,9 @@ logger = get_logger(__name__)
 class _ExportRow:
     """One label row scrolled off the items index, en route to a label file.
 
-    Structurally satisfies ``src.services.detection.frame_dedup._DedupRow``
+    Structurally satisfies ``src.services.near_duplicates.collapse.CollapsibleRow``
     (``image_id`` + ``has_test_crop``) so the same row objects can be
-    handed straight to :func:`~src.services.detection.frame_dedup.dedup_rows_by_embedding`.
+    handed straight to :func:`~src.services.near_duplicates.collapse.collapse_near_duplicates`.
     """
 
     item_id: str
@@ -51,7 +68,7 @@ class _ExportRow:
     bbox_norm: list[float]
     class_id: int
     class_name: str
-    # Named to match frame_dedup._DedupRow's protocol attribute directly
+    # Named to match CollapsibleRow's protocol attribute directly
     # (rather than a differently-named field + an adapter property) -- this
     # is also this export's frozen ``test_holdout`` flag: a row with
     # has_test_crop=True forces its whole split group (its source image) to
@@ -62,6 +79,8 @@ class _ExportRow:
     # and the stem its label file had in the export it was imported from.
     dataset_split: str | None = None
     import_source_stem: str | None = None
+    # The integer key of the photo: an export records the photos it holds by it.
+    photo_key: int | None = None
 
 
 def hash_split(key: str, seed: int, train_ratio: float, val_ratio: float) -> str:
@@ -128,53 +147,6 @@ def even_stratified_sample[T](
         if not progressed:  # pragma: no cover - unreachable: n < len(rows)
             break
     return picked
-
-
-async def scroll_hits(
-    opensearch: Any,
-    *,
-    index: str,
-    query: dict[str, Any],
-    source: list[str],
-    # export _source is ~8 small fields (no bbox docvalues switch —
-    # multi-valued numeric docvalues come back sorted+deduplicated, which
-    # would corrupt bbox_norm arrays), so a bigger scroll page is safe
-    # and cuts round trips on large exports.
-    page_size: int = 2000,
-    scroll_ttl: str = '5m',
-    cap: int | None = None,
-) -> list[dict[str, Any]]:
-    """Scroll ``index`` and return every raw hit.
-
-    Shared by both exporters so there is exactly one place that gets the
-    scroll-context lifecycle right (``clear_scroll`` in a ``finally``, a
-    failed clear logged but never fatal).
-
-    ``cap`` stops early once that many hits are collected — used to
-    bounded-sample a pool that is far larger than the export needs
-    (e.g. every region-free frame in the index), instead of paying for a
-    full scroll and discarding almost all of it.
-    """
-    body: dict[str, Any] = {'size': page_size, 'query': query, '_source': source}
-    resp = await opensearch.search(index=index, body=body, scroll=scroll_ttl)
-    scroll_id = resp.get('_scroll_id')
-    hits = list((resp.get('hits') or {}).get('hits') or [])
-    out: list[dict[str, Any]] = []
-    try:
-        while hits:
-            out.extend(hits)
-            if cap is not None and len(out) >= cap:
-                break
-            resp = await opensearch.scroll(scroll_id=scroll_id, scroll=scroll_ttl)
-            scroll_id = resp.get('_scroll_id')
-            hits = list((resp.get('hits') or {}).get('hits') or [])
-    finally:
-        if scroll_id:
-            try:
-                await opensearch.clear_scroll(scroll_id=scroll_id)
-            except OpenSearchException as exc:
-                logger.warning('export_clear_scroll_failed', err=str(exc))
-    return out
 
 
 def label_content_sha(
@@ -322,120 +294,245 @@ def _remap_rows_to_export_ids(rows: list[_ExportRow], id_map: dict[int, int]) ->
     return kept
 
 
-def _resolve_source_path(image_path: str, config: CurationConfig) -> Path | None:
-    """Best-effort resolve an item's stored ``image_path`` to a real file.
+def _resolve_source_path(storage_key: str) -> Path | None:
+    """The file of a photo's storage key (``source/...`` or ``store/projects/<key>/originals/...``),
+    resolved as the image server resolves it (:func:`src.clients.photo_path_keys.key_path`).
 
-    Tries the path as-is (if absolute), then under the configured
-    ``source_root``, then under each ``source_path_aliases`` root.
-    Returns ``None`` (never raises) when nothing resolves — a missing
-    source image should skip that one file's pixel copy, not abort the
-    whole export (labels for it were already written).
+    Returns ``None`` (never raises) for a key that names no configured root or no file: a missing
+    source image skips that one file's pixel copy, not the export (its labels are already written).
     """
-    if not image_path:
-        return None
-    candidate = Path(image_path)
-    search: list[Path] = [candidate] if candidate.is_absolute() else []
-    if not candidate.is_absolute():
-        search.append(config.source_root / candidate)
-        search.extend(Path(alias) / candidate for alias in config.source_path_aliases.values())
-    for path in search:
-        if path.is_file():
-            return path
-    return None
-
-
-def _letterbox_pil(img: Any, target: int) -> Any:
-    from PIL import Image as _Image
-
-    w, h = img.size
-    scale = min(target / w, target / h) if w and h else 1.0
-    new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
-    resized = img.resize((new_w, new_h), _Image.Resampling.LANCZOS)
-    canvas = _Image.new('RGB', (target, target), (114, 114, 114))
-    canvas.paste(resized, ((target - new_w) // 2, (target - new_h) // 2))
-    return canvas
-
-
-def _crop_pil(img: Any, crop_norm: tuple[float, float, float, float]) -> Any:
-    """Crop ``img`` to a normalized ``(x1, y1, x2, y2)`` box.
-
-    Normalized (not pixel) coordinates so the box is scale-independent —
-    the same stored ``bbox_norm`` crops correctly whatever resolution the
-    source frame happens to be. A degenerate or out-of-bounds box leaves
-    the image untouched rather than raising: the caller already validated
-    geometry upstream, and an unexpected edge case should cost one
-    uncropped training image, not the whole export.
-    """
-    w, h = img.size
-    x1, y1, x2, y2 = crop_norm
-    left, top = max(0, int(x1 * w)), max(0, int(y1 * h))
-    right, bottom = min(w, int(x2 * w)), min(h, int(y2 * h))
-    if right <= left or bottom <= top:
-        return img
-    return img.crop((left, top, right, bottom))
-
-
-def _copy_or_resize_one(
-    src_path: str,
-    dest_path: str,
-    resize_mode: str | None,
-    target_size: int,
-    crop_norm: tuple[float, float, float, float] | None = None,
-) -> tuple[str, bool, str | None]:
-    """Worker-process body for the image copy/resize stage.
-
-    Module-level (not a method / closure) so it is picklable for
-    ``ProcessPoolExecutor``. Never raises — a per-image failure is
-    reported back as ``(dest_path, False, error)`` so one bad source file
-    can't abort the whole export.
-
-    ``crop_norm`` (normalized ``x1,y1,x2,y2``) crops before resizing, for
-    the single-class exporter's ``item_crop`` image mode. It forces a
-    decode even when ``resize_mode`` is ``None``, since a byte copy
-    obviously can't crop.
-    """
+    if store_is_bucket() and storage_key.startswith(f'{STORE_ROOT}/'):
+        # A stored original of a bucket has no file: the key goes on as the job's source (see
+        # ``is_stored_original``) and the copy step fetches it. Its absence is that image's failure.
+        try:
+            parse_key(storage_key)
+        except ValueError:
+            return None
+        return Path(storage_key)
     try:
-        Path(dest_path).parent.mkdir(parents=True, exist_ok=True)
-        if resize_mode is None and crop_norm is None:
-            shutil.copyfile(src_path, dest_path)
-            return dest_path, True, None
-        from PIL import Image
-
-        with Image.open(src_path) as img:
-            rgb = img.convert('RGB')
-            if crop_norm is not None:
-                rgb = _crop_pil(rgb, crop_norm)
-            if resize_mode == 'letterbox':
-                rgb = _letterbox_pil(rgb, target_size)
-            elif resize_mode == 'aspect':
-                rgb.thumbnail((target_size, target_size), Image.Resampling.LANCZOS)
-            elif resize_mode is not None:
-                msg = f'unknown resize_mode: {resize_mode!r}'
-                raise ValueError(msg)
-            rgb.save(dest_path, format='JPEG', quality=90)
-        return dest_path, True, None
-    except Exception as exc:
-        return dest_path, False, str(exc)
+        path = photo_path_keys.key_path(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
+        return None
+    return path if path.is_file() else None
 
 
-def allocate_export_dir(root: Path, now: datetime) -> Path:
-    """Claim a new auto-named export directory under ``root``.
+def is_stored_original(src: str) -> bool:
+    """Whether an :class:`ImageJob` source is the key of a stored original of a bucket (``store/...``),
+    not a file path. Paths of files are absolute, so the two never meet."""
+    return store_is_bucket() and src.startswith(f'{STORE_ROOT}/')
+
+
+@dataclass(frozen=True)
+class ImageJob:
+    """One image of an export: the source file, the copy to write, the photo's wire id (the key of
+    its derived files) and, for a crop export, the normalised box to cut out."""
+
+    src: str
+    dest: str
+    image_id: str
+    box: tuple[float, float, float, float] | None = None
+
+
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
+_CopyOutcome = tuple[str, str | None]
+
+
+def _copy_file(job: ImageJob, strip_gps: bool) -> _CopyOutcome:
+    """Copy the file as it is (blocking); ``(dest, error)``, ``error`` None on success.
+
+    ``strip_gps`` (a ``drop`` project's export) makes it a lossless ExifTool write without the GPS
+    tags; a failed strip fails that image, it never falls back to a plain copy."""
+    try:
+        Path(job.dest).parent.mkdir(parents=True, exist_ok=True)
+        if strip_gps:
+            Path(job.dest).unlink(missing_ok=True)
+            get_exiftool_client().strip_gps(job.src, job.dest)
+        else:
+            shutil.copyfile(job.src, job.dest)
+    except OSError as exc:
+        return job.dest, str(exc)
+    except ExifToolError as exc:
+        Path(job.dest).unlink(missing_ok=True)
+        return job.dest, str(exc)
+    return job.dest, None
+
+
+def _write_derived(keys: Sequence[str], dests: Sequence[str]) -> list[_CopyOutcome]:
+    """Write each derived file's bytes to its copy (blocking)."""
+    outcomes: list[_CopyOutcome] = []
+    for key, dest in zip(keys, dests, strict=True):
+        try:
+            data = derived_bytes(key)
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(data)
+        except OSError as exc:
+            outcomes.append((dest, str(exc)))
+        else:
+            outcomes.append((dest, None))
+    return outcomes
+
+
+async def _copy_photo(jobs: Sequence[ImageJob], max_side: int) -> list[_CopyOutcome]:
+    """The cuts of one photo: one ``crop_store_keys`` call, then each file written to its copy.
+    A photo that cannot be cut fails its images only; ``DerivedBusyError`` is not caught."""
+    src = jobs[0].src
+    photo = DerivedPhoto(
+        jobs[0].image_id, src, storage_key=src if is_stored_original(src) else None
+    )
+    cuts = [CropCut(job.box or _WHOLE_FRAME, max_side=max_side) for job in jobs]
+    try:
+        keys = await crop_store_keys(photo, cuts)
+    except (FileNotFoundError, DerivedRenderError, ValueError, OSError) as exc:
+        return [(job.dest, f'{job.src}: {exc}') for job in jobs]
+    return await asyncio.to_thread(_write_derived, keys, [job.dest for job in jobs])
+
+
+async def copy_image_jobs(
+    jobs: Sequence[ImageJob], *, max_side: int, max_workers: int, strip_gps: bool = False
+) -> dict[str, Any]:
+    """Write the copy of every job; returns the manifest's ``image_copy`` block.
+
+    A job with no box and no ``max_side`` is a file copy. Any other is the engine's cut of the
+    photo (the whole frame, or the box) with its long side at most ``max_side`` (0 = the source
+    size): the crops of one photo are one engine call and the derived file is what is written, so
+    no picture is decoded here. At most ``max_workers`` copies run at once.
+    """
+    if not jobs:
+        return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
+    gate = asyncio.Semaphore(max_workers)
+
+    async def one_copy(job: ImageJob) -> list[_CopyOutcome]:
+        async with gate:
+            return [await asyncio.to_thread(_copy_file, job, strip_gps)]
+
+    async def one_photo(group: list[ImageJob]) -> list[_CopyOutcome]:
+        async with gate:
+            return await _copy_photo(group, max_side)
+
+    plain = [job for job in jobs if job.box is None and max_side == 0]
+    by_photo: dict[str, list[ImageJob]] = {}
+    for job in jobs:
+        if job.box is not None or max_side > 0:
+            by_photo.setdefault(job.image_id, []).append(job)
+    work = [one_copy(job) for job in plain] + [one_photo(g) for g in by_photo.values()]
+    outcomes = [o for batch in await run_all(work) for o in batch]
+    errors = [error for _dest, error in outcomes if error]
+    return {
+        'attempted': len(jobs),
+        'copied': len(outcomes) - len(errors),
+        'failed': len(errors),
+        'errors': errors[:20],
+    }
+
+
+def exports_key(*parts: str, project_key: int | None = None) -> str:
+    """The key of a project's exports folder (the bound project's by default), or of a part below it."""
+    key = current_project_key() if project_key is None else project_key
+    return store_kind_key(str(key), EXPORTS_DIR, *parts)
+
+
+def export_store() -> RootedStore:
+    """The deployment's rooted store, the one every export step reads and writes through."""
+    return build_rooted_store(storage_root_paths())
+
+
+def export_path(key: str, *, write: bool = False) -> Path:
+    """The disk path of an export key: its place in the local store; with a bucket store its place in
+    the scratch folder where exports are built (the bucket holds only finished exports, and has no
+    path)."""
+    if not store_is_bucket():
+        return export_store().local_path_for(key, write=write)
+    parts = parse_key(key).parts
+    if len(parts) < 4 or parts[0] != 'projects' or parts[2:4] != ('derived', EXPORTS_DIR):
+        raise ValueError(f'not an export key: {key!r}')
+    return scratch_exports_dir(int(parts[1])).joinpath(*parts[4:])
+
+
+class ExportNotFoundError(LookupError):
+    """A ref names no export folder under the project's exports folder."""
+
+
+def resolve_export(ref: ExportRef, *, project_key: int | None = None) -> Path:
+    """The folder of ``ref`` under the project's exports folder (the bound project's by default).
+
+    Only a real export version is answered: a directory (neither it nor its profile folder a
+    symlink) inside the exports folder that holds a ``manifest.json``. The client never builds a
+    path; anything else is :class:`ExportNotFoundError`. With a bucket the export is a manifest
+    object under its prefix and the answer is the logical path ``<exports folder>/<name>`` (the
+    scratch build path; it holds nothing once the export was uploaded: readers go through
+    :mod:`src.services.curation.export_fetch`). Blocking file checks and store requests: async
+    callers run this in ``asyncio.to_thread``.
+    """
+    root = export_path(exports_key(project_key=project_key))
+    names = (ref.export_name,) if ref.profile_name is None else (ref.profile_name, ref.export_name)
+    where = '/'.join(names)
+    store = export_store()
+    if store.remote(STORE_ROOT):
+        manifest_key = exports_key(*names, ARTIFACT_FILENAMES['manifest'], project_key=project_key)
+        if not store.exists(manifest_key):
+            raise ExportNotFoundError(where)
+        return root.joinpath(*names)
+    folder = root
+    for name in names:
+        folder = folder / name
+        if folder.is_symlink():
+            raise ExportNotFoundError(where)
+    if not folder.is_dir() or not folder.resolve().is_relative_to(root.resolve()):
+        raise ExportNotFoundError(where)
+    if not (folder / ARTIFACT_FILENAMES['manifest']).is_file():
+        raise ExportNotFoundError(where)
+    return folder
+
+
+def export_ref_of(folder: Path) -> ExportRef:
+    """The ref of an export folder of the bound project: depth one is multi-class, depth two is
+    a single-class profile's version. The inverse of :func:`resolve_export`."""
+    root = export_path(exports_key()).resolve()
+    relative = folder.resolve().relative_to(root).parts
+    if len(relative) == 1:
+        return ExportRef(export_name=relative[0])
+    if len(relative) == 2:
+        return ExportRef(profile_name=relative[0], export_name=relative[1])
+    msg = f'{folder} is not an export folder of this project'
+    raise ValueError(msg)
+
+
+def allocate_export_dir(parent_key: str, now: datetime) -> str:
+    """Claim a new auto-named export folder under ``parent_key``; returns its key.
 
     The name is the UTC timestamp (``%Y%m%dT%H%M%SZ``, the shape
     ``export_retention`` recognises). Two exports started in the same second
     would otherwise share one directory and the second would overwrite the
     first's labels and manifest, so the clock is advanced a second at a time
-    until ``mkdir`` claims a directory that did not exist.
+    until ``mkdir`` claims a directory that did not exist. With a bucket the claim is made in the
+    scratch folder, and a name that already has objects in the bucket is taken too.
     """
-    root.mkdir(parents=True, exist_ok=True)
+    store = export_store()
+    in_bucket = store.remote(STORE_ROOT)
     while True:
-        candidate = root / now.strftime('%Y%m%dT%H%M%SZ')
+        key = f'{parent_key}/{now.strftime("%Y%m%dT%H%M%SZ")}'
+        candidate = export_path(key, write=True)
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        if in_bucket and store.list_prefix(key):
+            now += timedelta(seconds=1)
+            continue
         try:
             candidate.mkdir()
         except FileExistsError:
             now += timedelta(seconds=1)
             continue
-        return candidate
+        return key
+
+
+def claim_export_dir(parent_key: str, custom_key: str | None, now: datetime) -> str:
+    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose; with
+    a bucket a scratch folder a crashed run left under it is removed, a local folder is reused as
+    it always was), else a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`)."""
+    if custom_key is None:
+        return allocate_export_dir(parent_key, now)
+    if export_store().remote(STORE_ROOT):
+        remove_inside(export_path(custom_key, write=True))
+    return custom_key
 
 
 def atomic_write_text(path: Path, payload: str) -> None:
@@ -512,7 +609,7 @@ def _code_sha() -> str:
             timeout=5,
         )
         return out.stdout.strip()
-    except Exception:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return 'unknown'
 
 
@@ -523,5 +620,4 @@ __all__ = [
     'frozen_test_sha_of',
     'hash_split',
     'label_content_sha',
-    'scroll_hits',
 ]

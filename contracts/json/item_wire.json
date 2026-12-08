@@ -4,6 +4,7 @@
       "reason"
     ],
     "search": [
+      "score_space",
       "semantic_score"
     ],
     "training_candidate": [
@@ -17,14 +18,12 @@
     "id",
     "crop_id",
     "image_id",
-    "image_path",
-    "source_image_path",
     "bbox_norm",
     "class_id",
     "class_name",
     "class_source",
     "confidence",
-    "embedding_state",
+    "embedding_states",
     "class_confidence",
     "class_confidence_source",
     "label_source",
@@ -45,15 +44,11 @@
     "vlm_proposed_class_name",
     "proposed_class_id",
     "proposed_class_name",
+    "display_name",
+    "display_name_kind",
     "needs_new_class",
     "needs_new_class_note",
-    "cluster_id",
-    "cluster_kind",
-    "cluster_distance",
-    "cluster_similarity",
-    "cluster_is_core",
-    "cluster_nearest_id",
-    "cluster_subid",
+    "cluster",
     "class_excluded",
     "excluded_reason",
     "excluded_at",
@@ -70,6 +65,8 @@
     "crop_rank_in_image",
     "crop_area_norm",
     "blur_lap_ratio",
+    "clarity_label",
+    "rank_label",
     "proposal_name",
     "detector_class_name",
     "detector_class_id",
@@ -90,11 +87,16 @@
     "mistakenness_version",
     "mistakenness_scored_at",
     "uniqueness_score",
-    "dup_group_id",
-    "dup_group_size",
-    "dup_is_representative",
+    "near_dup_group_id",
+    "near_dup_group_size",
+    "near_dup_is_representative",
     "updated_at",
     "thumbnail_url",
+    "preview_url",
+    "geometry_revision",
+    "geometry_source",
+    "geometry_locked",
+    "lock_label",
     "region_status",
     "region_reason",
     "region_rejection_reason",
@@ -136,12 +138,13 @@
     "combine_conflict_origins",
     "combine_merged_origins",
     "item_text_lines",
-    "assist"
+    "assist",
+    "capture"
   ],
   "json_schema": {
     "$defs": {
       "AssistAttributeWire": {
-        "description": "One suggested attribute: a pack-declared ``key``, its normalised\n``value`` and the VLM's confidence.",
+        "description": "One suggested attribute: a pack-declared ``key``, its normalized\n``value`` and the VLM's confidence.",
         "properties": {
           "confidence": {
             "enum": [
@@ -187,6 +190,86 @@
           "box_id"
         ],
         "title": "AssistBoxWire",
+        "type": "object"
+      },
+      "ClusterRef": {
+        "description": "The served cluster of an item (the active partition's assignment).",
+        "properties": {
+          "display_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The number the serving partition gave the cluster; null until a list route looks it up or when no serving partition numbers it.",
+            "title": "Display No"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Margin"
+          },
+          "partition_id": {
+            "title": "Partition Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "assigned",
+                  "review",
+                  "unassigned"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          },
+          "uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Uid"
+          }
+        },
+        "required": [
+          "partition_id"
+        ],
+        "title": "ClusterRef",
         "type": "object"
       },
       "ItemAssistWire": {
@@ -299,6 +382,181 @@
         "title": "ItemAssistWire",
         "type": "object"
       },
+      "ItemCapture": {
+        "description": "When and with what the photo was taken; never a coordinate. A list row carries the two\ntimes only (the rest null); `GET /crops/{id}` carries all of it. `taken_local` is wall-clock\ntime without a zone; `taken_utc` is set only when the offset is known.",
+        "properties": {
+          "camera_make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Make"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "exif_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Exif Status"
+          },
+          "focal_length_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Focal Length 35Mm"
+          },
+          "focal_length_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Focal Length Mm"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens Model"
+          },
+          "offset_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Offset Minutes"
+          },
+          "offset_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Offset Source"
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Orientation"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Taken Utc"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Precision"
+          },
+          "time_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Source"
+          }
+        },
+        "title": "ItemCapture",
+        "type": "object"
+      },
       "ItemTextLine": {
         "description": "One OCR text line on the item crop (``box_norm`` in the item-crop\nframe; ``rel_height`` = line height / crop height).",
         "properties": {
@@ -358,7 +616,7 @@
         "type": "object"
       }
     },
-    "description": "The wire item every item-returning endpoint emits.\n\nDocumentation/OpenAPI model only: handlers return\n``src.services.curation.wire.serialize_item`` output directly (a test\npins this model's fields to that serializer's keys), so a stored value\nof an unexpected type never 500s a browse page. Region attributes use\nthe fixed ``region_<attr>`` wire names regardless of any\n``OP_REGION_FIELD_*`` storage override.",
+    "description": "The wire item every item-returning endpoint emits.\n\nDocumentation/OpenAPI model only: handlers return\n``src.services.curation.wire.serialize_item`` output directly (a test\npins this model's fields to that serializer's keys), so a stored value\nof an unexpected type never 500s a browse page. Region attributes use\nthe fixed ``region_<attr>`` wire names.",
     "properties": {
       "assist": {
         "anyOf": [
@@ -479,6 +737,34 @@
         ],
         "default": null,
         "title": "Blur Lap Ratio"
+      },
+      "capture": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ItemCapture"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "clarity_label": {
+        "anyOf": [
+          {
+            "enum": [
+              "soft",
+              "clear",
+              "sharp"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Clarity Label"
       },
       "class_confidence": {
         "anyOf": [
@@ -602,94 +888,16 @@
         "title": "Class Validated",
         "type": "boolean"
       },
-      "cluster_distance": {
+      "cluster": {
         "anyOf": [
           {
-            "type": "number"
+            "$ref": "#/$defs/ClusterRef"
           },
           {
             "type": "null"
           }
         ],
-        "default": null,
-        "title": "Cluster Distance"
-      },
-      "cluster_id": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Id"
-      },
-      "cluster_is_core": {
-        "anyOf": [
-          {
-            "type": "boolean"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Is Core"
-      },
-      "cluster_kind": {
-        "anyOf": [
-          {
-            "enum": [
-              "class",
-              "candidate",
-              "unassigned"
-            ],
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Kind"
-      },
-      "cluster_nearest_id": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Nearest Id"
-      },
-      "cluster_similarity": {
-        "anyOf": [
-          {
-            "type": "number"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Similarity"
-      },
-      "cluster_subid": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Cluster Subid"
+        "default": null
       },
       "combine_conflict": {
         "default": false,
@@ -791,51 +999,34 @@
         "default": null,
         "title": "Detector Confidence"
       },
-      "dup_group_id": {
-        "default": null,
-        "title": "Dup Group Id"
+      "display_name": {
+        "default": "",
+        "title": "Display Name",
+        "type": "string"
       },
-      "dup_group_size": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
+      "display_name_kind": {
+        "default": "none",
+        "enum": [
+          "class",
+          "proposed",
+          "detector",
+          "none"
         ],
-        "default": null,
-        "title": "Dup Group Size"
+        "title": "Display Name Kind",
+        "type": "string"
       },
-      "dup_is_representative": {
-        "anyOf": [
-          {
-            "type": "boolean"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Dup Is Representative"
-      },
-      "embedding_state": {
-        "anyOf": [
-          {
-            "enum": [
-              "embedded",
-              "not_selected",
-              "deferred",
-              "failed"
-            ],
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null,
-        "title": "Embedding State"
+      "embedding_states": {
+        "additionalProperties": {
+          "enum": [
+            "embedded",
+            "not_selected",
+            "deferred",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "title": "Embedding States",
+        "type": "object"
       },
       "excluded_at": {
         "anyOf": [
@@ -861,6 +1052,26 @@
         "default": null,
         "title": "Excluded Reason"
       },
+      "geometry_locked": {
+        "default": false,
+        "title": "Geometry Locked",
+        "type": "boolean"
+      },
+      "geometry_revision": {
+        "default": 0,
+        "title": "Geometry Revision",
+        "type": "integer"
+      },
+      "geometry_source": {
+        "default": "detector",
+        "enum": [
+          "detector",
+          "human",
+          "import"
+        ],
+        "title": "Geometry Source",
+        "type": "string"
+      },
       "id": {
         "title": "Id",
         "type": "string"
@@ -868,11 +1079,6 @@
       "image_id": {
         "default": "",
         "title": "Image Id",
-        "type": "string"
-      },
-      "image_path": {
-        "default": "",
-        "title": "Image Path",
         "type": "string"
       },
       "import_ids": {
@@ -927,6 +1133,18 @@
         "default": false,
         "title": "Label Validated",
         "type": "boolean"
+      },
+      "lock_label": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Lock Label"
       },
       "mask_polygon": {
         "anyOf": [
@@ -993,6 +1211,34 @@
         ],
         "default": null,
         "title": "Mistakenness Version"
+      },
+      "near_dup_group_id": {
+        "default": null,
+        "title": "Near Dup Group Id"
+      },
+      "near_dup_group_size": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Near Dup Group Size"
+      },
+      "near_dup_is_representative": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Near Dup Is Representative"
       },
       "needs_new_class": {
         "default": false,
@@ -1087,6 +1333,11 @@
         ],
         "default": null,
         "title": "Origin Split"
+      },
+      "preview_url": {
+        "default": "",
+        "title": "Preview Url",
+        "type": "string"
       },
       "probe_actionable": {
         "anyOf": [
@@ -1211,6 +1462,18 @@
         "default": "",
         "title": "Proposed Class Name",
         "type": "string"
+      },
+      "rank_label": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Rank Label"
       },
       "region_auto_confirmed": {
         "anyOf": [
@@ -1499,11 +1762,6 @@
         "title": "Source",
         "type": "string"
       },
-      "source_image_path": {
-        "default": "",
-        "title": "Source Image Path",
-        "type": "string"
-      },
       "source_prompt": {
         "anyOf": [
           {
@@ -1683,6 +1941,6 @@
   ],
   "source": {
     "model": "src/routers/curation/_item_models.py:ItemDoc",
-    "serializer": "src/services/curation/wire.py:serialize_item"
+    "serializer": "src/services/curation/wire_record.py:serialize_record"
   }
 }

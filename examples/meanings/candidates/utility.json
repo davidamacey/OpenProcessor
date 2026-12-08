@@ -1,0 +1,48 @@
+{
+  "meanings": {
+    "screenshot": {
+      "phrases": [
+        "a screenshot of a phone screen",
+        "a screenshot of a chat conversation",
+        "a screenshot of a computer screen with windows and menus",
+        "a screenshot of a web page",
+        "a screenshot of a video game"
+      ]
+    },
+    "receipt": {
+      "phrases": [
+        "a photo of a paper receipt",
+        "a printed shopping receipt with prices",
+        "a long till receipt held in a hand"
+      ]
+    },
+    "document": {
+      "phrases": [
+        "a scanned page of a letter or form",
+        "a photo of a paper page with a table",
+        "a photo of a passport or identity card",
+        "a photo of a certificate or printed form",
+        "a scanned page of a book or newspaper"
+      ]
+    },
+    "whiteboard": {
+      "phrases": [
+        "a photo of a whiteboard with writing",
+        "a whiteboard covered in diagrams and notes"
+      ],
+      "flagged": {
+        "room_scenes": [
+          "a classroom with a teacher writing on a whiteboard",
+          "a person standing in front of a projected presentation"
+        ]
+      }
+    },
+    "slide": {
+      "phrases": [
+        "a photo of a presentation slide on a screen",
+        "a slide with a title and bullet points",
+        "a projected slide in a meeting room"
+      ]
+    }
+  }
+}

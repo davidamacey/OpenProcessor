@@ -51,13 +51,14 @@ class RegionProfileLimits(BaseModel):
 
     max_boxes_per_write: int = Field(
         description=(
-            "Abuse guard: max element count of one crop's boxes in a PUT/batch PUT, or the "
-            'targets count of one batch_box_state call. See OP_REGION_MAX_BOXES_PER_WRITE.'
+            "The most boxes one item may hold: max element count of one crop's boxes in a "
+            'PUT/batch PUT, or the targets count of one batch_box_state call. '
+            'OP_REGION_MAX_BOXES_PER_WRITE (default and ceiling 74).'
         )
     )
 
 
-class RegionProfileSummary(BaseModel):
+class ActiveRegionProfileSummary(BaseModel):
     """The active region profile's identity, served on ``GET /health`` and
     ``GET /regions/vocabulary`` -- THE signal a client keys on to decide
     whether region-scoped UI/routes are available at all."""
@@ -77,15 +78,15 @@ class RegionProfileSummary(BaseModel):
     )
     limits: RegionProfileLimits = Field(
         description=(
-            'Served write-size guards. max_boxes_per_write is an abuse guard on the '
-            'element count of one region-box write request, not a labeling rule -- human '
-            'box lists are otherwise unbounded.'
+            'Served write-size guards. max_boxes_per_write is the most boxes one item may hold '
+            'and one region-box write request may carry; it follows from the nested-document '
+            'limit of one item document, not from a labeling rule.'
         )
     )
 
 
 class RegionVocabularyResponse(BaseModel):
-    region_profile: RegionProfileSummary | None = Field(
+    region_profile: ActiveRegionProfileSummary | None = Field(
         description='The active region profile, or null when none is configured.'
     )
     detectors: list[VocabularyDetector]
@@ -102,7 +103,7 @@ class RegionVocabularyResponse(BaseModel):
 
 
 __all__ = [
-    'RegionProfileSummary',
+    'ActiveRegionProfileSummary',
     'RegionVocabularyResponse',
     'RejectionReasonEntry',
     'VocabularyDetector',

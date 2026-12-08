@@ -14,6 +14,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.domain.display_names import pack_display_name
 from src.schemas.curation.dataset_issue import DatasetIssueWire
 from src.utils.issue_ids import stamp_issue_ids
 
@@ -28,24 +29,47 @@ ErrorCode = Literal[
     'project_building',
     'project_deleting',
     'project_failed',
+    # a library route called on a workspace project
+    'project_not_library',
+    # a workspace route called on a library project
+    'project_is_library',
     'project_busy',
     'slug_taken',
+    # the slug's project is still being deleted; it is retired once the delete finishes
+    'slug_deleting',
     'slug_retired',
+    # a repeated create whose project was deleted since: the key is spent, send a new one
+    'idempotency_key_spent',
     'last_active_project',
-    'shard_budget_exceeded',
     'project_protected',
+    'project_reserved',
     'target_not_empty',
     'preview_stale',
     'in_use',
+    # a face drawn where the photo already holds one
+    'face_exists',
+    # A trained model of the project was trained on these photos: delete the model first.
+    'protected_by_model',
     'detector_in_use',
     'slug_invalid',
+    # A workspace was asked for on an install without the project tiers (curation, vlm, trainer).
+    'project_tiers_off',
+    # A feature this deployment's footprint or tiers leave off (GET /system/capabilities names it).
+    'feature_off',
     'confirm_mismatch',
     'combine_invalid',
     'clone_source_not_ready',
     'model_name_reserved',
     'internal_isolation_error',
     'revision_conflict',
+    # the library's metadata edits
+    'keyword_exists',
+    'keyword_has_children',
+    'location_forbidden',
     'not_found',
+    # a prepared video version (remux, HLS part) that is not there yet or is gone
+    'playable_not_ready',
+    'sidecars_beside_disabled',
     # GET /search/similar: the source crop exists but has no stored vector.
     'crop_not_embedded',
     'box_not_found',
@@ -55,6 +79,8 @@ ErrorCode = Literal[
     'image_encoder_unavailable',
     'unknown_revision',
     'active_conflict',
+    # A cluster profile activated on the axis of another target than its own.
+    'axis_target_mismatch',
     'no_previous',
     # m-b fix: rollback's `previous` target was
     # deleted since it was activated -- distinct from `no_previous`
@@ -68,31 +94,26 @@ ErrorCode = Literal[
     'read_only',
     'name_conflict',
     'invalid_transition',
-    'export_outside_project',
+    'cursor_invalid',
+    'invalid_status',
+    'unknown_column',
+    'export_not_found',
     'empty_val_split',
     'model_not_found',
     'project_owned_model',
     'class_hotkey_conflict',
     'hotkey_reserved',
+    'invalid_class_name',
     'hotkey_taken',
-    # Class registry document: a 0.6.0 file not yet migrated, the 10,000-class bound, and
-    # five lost optimistic-concurrency races in a row.
-    'registry_not_migrated',
-    'registry_full',
-    'registry_conflict',
     # P3F m1: a delete-path directory guard refused because the persisted
     # record's own path pointed outside its expected root -- distinct
-    # from internal_isolation_error (an OpenSearch-guard refusal).
+    # from internal_isolation_error (a project-isolation refusal).
     'path_escape',
     # A bulk label or move recorded as an operation that is unknown, malformed or pruned.
     'label_op_not_found',
     'already_undone',
     'label_op_busy',
     'label_op_in_progress',
-    # P3F pass-3 MA1: a second delete_project_finish for the same slug
-    # was refused because a first finish for it is still in flight --
-    # distinct from project_busy (a step *inside* one finish failed).
-    'finish_in_progress',
     # dataset import and reprocess.
     'dataset_not_found',
     'import_not_found',
@@ -105,6 +126,10 @@ ErrorCode = Literal[
     # Object-store ingest and ingest sources.
     's3_not_configured',
     's3_not_allowed',
+    # the store's own bucket named as a source (never read so, whatever OP_S3_ALLOWED lists)
+    'store_bucket_refused',
+    # POST /uploads/direct while OP_UPLOAD_DIRECT is off or the store is not a bucket
+    'direct_upload_off',
     'invalid_s3_event',
     'ingest_source_not_found',
     'ingest_source_exists',
@@ -114,7 +139,6 @@ ErrorCode = Literal[
     'dataset_changed',
     'import_not_resumable',
     'import_not_undoable',
-    'reprocess_busy',
     'upload_too_large',
     'dataset_path_not_allowed',
     'format_undetected',
@@ -131,6 +155,10 @@ ErrorCode = Literal[
     # P4: combine projects.
     'combine_not_found',
     'combine_not_resumable',
+    # a send of library photos into a labelling project
+    'target_is_library',
+    'send_too_large',
+    'photo_unhashed',
     # VLM endpoint registry / selection
     'unknown_vlm',
     'vlm_external_not_acknowledged',
@@ -142,7 +170,19 @@ ErrorCode = Literal[
     'probe_busy',
     # the test-on-crop routes
     'crop_not_found',
+    # annotation writes (draw a box, move it, undo)
+    'unknown_class',
+    'box_out_of_image',
+    'box_too_small',
+    'degenerate_box',
+    'geometry_conflict',
+    'regions_outside_item',
+    'regions_changed',
+    'request_id_reused',
+    'nothing_to_undo',
     'test_busy',
+    'image_engine_busy',
+    'image_engine_unavailable',
     'test_timeout',
     'vlm_transport_error',
     'vlm_unreachable',
@@ -152,10 +192,11 @@ ErrorCode = Literal[
     # assist runs
     'invalid_request',
     'assist_too_large',
-    'assist_busy',
     'assist_loop_busy',
     'assist_loop_running',
     'assist_loop_not_resumable',
+    'budget_below_spent',
+    'budget_not_editable',
     'no_roots',
     'clustering_running',
     'scope_changed',
@@ -175,6 +216,152 @@ ErrorCode = Literal[
     'audit_no_candidates',
     'audit_required',
     'audit_precision_low',
+    # A review path that names no queue.
+    'not_a_queue',
+    # The record store: a project made before it.
+    'project_predates_record',
+    'embedded_track',
+    # the library's calendar connection: sign-in, secrets and the stored grant
+    'google_client_missing',
+    'calendar_secrets_unavailable',
+    'calendar_state_unavailable',
+    'oauth_state_invalid',
+    'oauth_scope_missing',
+    'oauth_cancelled',
+    'oauth_exchange_failed',
+    'oauth_account_mismatch',
+    'calendar_needs_reauth',
+    'holiday_place_unsupported',
+    'calendar_url_denied',
+    'calendar_account_limit',
+    'ics_invalid',
+    'ics_too_large',
+    'ics_unreachable',
+    'caldav_auth_failed',
+    'caldav_unreachable',
+    'caldav_refused',
+    # the library's exclusion rules
+    'person_has_exclusion_rules',
+    'place_rules_enabled',
+    'location_policy_drop',
+    'text_rule_invalid',
+    # the library's stacks
+    'stack_too_large',
+    # the library's memories
+    'memories_disabled',
+    # the library's things (meanings)
+    'meanings_off',
+    # the library's music and slideshow renders
+    'music_too_large',
+    'music_library_full',
+    'starter_track',
+    'render_not_ready',
+    'render_stale',
+    'rules_unreadable',
+    'storage_unavailable',
+    # the library's face switch
+    'faces_off',
+    'faces_on',
+    # the library's zip export
+    'zip_too_large',
+    'zip_empty',
+    'zip_location_not_allowed',
+    'zip_expired',
+    # printed books, calendars, prints, collages and contact sheets
+    'print_source_empty',
+    'print_source_too_large',
+    'print_too_few_photos',
+    'print_too_many_photos',
+    'print_page_count_unreachable',
+    'print_kind_not_in_profile',
+    'print_choice_unknown',
+    'print_laying_out',
+    'print_revision_conflict',
+    'print_photo_not_allowed',
+    'print_cut_face',
+    'print_crop_aspect',
+    'print_text_too_long',
+    'print_page_range',
+    'print_stale_slots',
+    'print_too_large',
+    'print_output_swept',
+    'print_output_stale',
+    # chapter 15: sharing (share_this_device_only is a served warning, not a refusal)
+    'share_not_found',
+    'share_expired',
+    'share_password_locked',
+    'share_password_wrong',
+    'share_public_url_missing',
+    'share_needs_https',
+    'share_this_device_only',
+    'share_slug_taken',
+    'share_slug_needs_password',
+    'share_details_refused',
+    'share_self',
+    'share_unknown_user',
+    'share_zip_stale',
+    'share_zip_too_big',
+    'share_zip_limit',
+    'share_picture_busy',
+    'share_upload_limit',
+    'share_comment_refused',
+    'share_role_missing',
+    # the phone app (`upload_too_large` above is also its code; `quota_exceeded` is chapter 13's, reused)
+    'device_not_found',
+    'sync_type_unknown',
+    'photo_withheld',
+    'digest_mismatch',
+    'photo_too_large',
+    'upload_role_invalid',
+    'upload_original_unknown',
+    'library_not_writable',
+    'credential_refused',
+    'device_code_invalid',
+    'authorization_pending',
+    'slow_down',
+    'access_denied',
+    'expired_token',
+    'pairing_not_found',
+    'pairing_not_waiting',
+    'hints_off',
+    'title_drafts_off',
+    'title_facts_changed',
+    # accounts and sign-in (src/domain/account_words.py holds the sentences)
+    'not_signed_in',
+    'setup_required',
+    'session_expired',
+    'login_failed',
+    'two_credentials',
+    'scope_missing',
+    'admin_required',
+    'reauth_required',
+    'csrf_origin_mismatch',
+    'too_many_attempts',
+    'rate_limiter_unavailable',
+    'password_too_short',
+    'password_too_long',
+    'password_common',
+    'setup_link_invalid',
+    'email_taken',
+    'email_required',
+    'owner_protected',
+    'last_sign_in_method',
+    'passkey_unavailable',
+    'passkey_failed',
+    'oidc_not_configured',
+    'oidc_failed',
+    'oidc_account_not_linked',
+    'pin_not_set',
+    'pin_wrong',
+    'locked_folder_locked',
+    'quota_exceeded',
+    'user_not_active',
+    'passkey_required',
+    'https_required',
+    'sign_in_busy',
+    'photo_locked',
+    'user_not_found',
+    'model_share_other_owner',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
@@ -221,6 +408,7 @@ ValidationCode = Literal[
     'region_class_name_invalid',
     'text_reader_invalid',
     'text_regex_invalid',
+    'text_confusables_invalid',
     'detector_model_not_found',
     'detector_model_not_ready',
     'detector_model_unusable',
@@ -237,8 +425,9 @@ ValidationCode = Literal[
     'segmenter_unreachable',
     'ocr_model_not_found',
     'ocr_model_not_ready',
+    'ocr_model_unusable',
+    'reader_missing',
     'vlm_not_configured',
-    'text_hint_inactive_no_ocr',
     'text_fields_ignored',
     'display_name_missing',
     'parent_class_unknown',
@@ -264,11 +453,10 @@ ValidationCode = Literal[
     'source_not_found',
     'source_busy',
     'source_not_ready',
+    'source_is_library',
     'slug_taken',
     'slug_retired',
     'slug_invalid',
-    'shard_budget_exceeded',
-    'shard_budget_high',
     'too_many_sources',
     'duplicate_source',
     'target_is_source',
@@ -311,31 +499,6 @@ ValidationCode = Literal[
 ]
 
 
-class ProjectCapacityWire(BaseModel):
-    """The OpenSearch shard/heap capacity block (§2.3,
-    ``src.services.projects.capacity.ProjectCapacity.to_wire``): served on
-    ``GET /projects`` and on a 409 ``shard_budget_exceeded``."""
-
-    status: Literal['ok', 'warn', 'blocked']
-    active_shards: int
-    per_project_shards: int
-    soft_limit: int
-    hard_limit: int
-    heap_max_bytes: int
-    max_shards_per_node: int
-    data_nodes: int
-    projects_until_soft_limit: int
-    shards_after_create: int = Field(
-        description='active_shards plus per_project_shards: the total if one more project is created.'
-    )
-    limit_source: Literal['heap', 'cluster_max_shards_per_node'] = Field(
-        description='Which limit soft_limit is: heap (heap GB x OP_SHARDS_PER_HEAP_GB) or the '
-        'cluster hard limit when that is lower.'
-    )
-    message: str
-    labels: dict[str, str]
-
-
 class JobRefWire(BaseModel):
     """One running job blocking a lifecycle action (Cropwright rev-3
     delta 11): typed, not a raw id string, so a caller can render
@@ -360,7 +523,7 @@ class ModelSharingUser(BaseModel):
 
 class AuditGateClass(BaseModel):
     name: str
-    audited: int = Field(description='Human-labelled audited crops of this detector class.')
+    audited: int = Field(description='Human-labeled audited crops of this detector class.')
     precision: float | None = Field(description='Audited detector precision; null with none.')
 
 
@@ -380,21 +543,12 @@ class ConfigErrorDetail(BaseModel):
     # delta 11: 409 project_busy carries typed JobRef objects, not raw ids.
     jobs: list[JobRefWire] | None = None
     projects: list[str] | None = None
-    active_shards: int | None = None
-    needed: int | None = None
-    soft_limit: int | None = None
-    hard_limit: int | None = None
-    heap_max_bytes: int | None = None
     current_revision: int | None = None
     # Activation OCC / validation reports
     report: ValidationReport | None = None
     current: ActiveRef | None = None
     axis: str | None = None
     valid_ids: list[str] | None = None
-    # Delta 12: the full capacity object on shard_budget_exceeded (and in
-    # the shard_budget_high warning), so a create form re-renders from
-    # one response instead of a second GET /projects.
-    capacity: ProjectCapacityWire | None = None
     # invalid_transition: the status the project is in, and the action refused.
     project_status: str | None = None
     action: str | None = None
@@ -415,6 +569,12 @@ class ConfigErrorDetail(BaseModel):
     run_id: str | None = None
     # auto-label loop: the loop a 404/409 names.
     loop_id: str | None = None
+    # 409 budget_below_spent: the limit that was edited and the least it may be set to.
+    pool: str | None = None
+    unit: str | None = None
+    floor: int | None = None
+    # 409 resume_blocked: why the loop cannot be resumed yet.
+    reason: str | None = None
     limit: int | None = None
     # 422 too_few_items: the smallest pool the clustering route accepts.
     min_items: int | None = None
@@ -427,10 +587,19 @@ class ConfigErrorDetail(BaseModel):
     activate_via: str | None = None
     # 422 unknown_detector_names: the requested names the detector lacks.
     unknown_names: list[str] | None = None
+    # 422 print_stale_slots: the pages (1-based) that hold a photo that can no longer be printed.
+    pages: list[int] | None = None
     # 422 detector_not_servable: every problem found with the override.
     reasons: list[str] | None = None
     # 404 crop_not_found names every crop id the project does not have.
     crop_ids: list[str] | None = None
+    # 422 box_too_small: the shortest side a box may have, as a fraction of the image.
+    min_side: float | None = None
+    # 422 regions_outside_item: the region boxes the new item box would strand.
+    box_ids: list[str] | None = None
+    # 409 geometry_conflict: the stored revision and the stored item (the wire item).
+    current_geometry_revision: int | None = None
+    item: dict[str, Any] | None = None
     # 409 in_use on PUT /models/{name}/sharing: who still runs the model.
     used_by: list[ModelSharingUser] | None = None
     # 409 audit_required / audit_precision_low on POST /clusters/auto_promote: the
@@ -503,12 +672,23 @@ class ActiveRef(BaseModel):
 
     name: str | None = None
     revision: int | None = None
+    display_name: str | None = Field(
+        default=None,
+        description='The name to show; `name` is the id. Null when `name` is null. A caller that '
+        'knows a better name (a VLM endpoint) sets it, any other id is spelt out.',
+    )
+
+    @model_validator(mode='after')
+    def _spell_out_the_name(self) -> Self:
+        if self.name is not None and self.display_name is None:
+            self.display_name = pack_display_name(self.name)
+        return self
 
 
 class AppliedRuntime(BaseModel):
     """One worker process's "what did I actually apply" record,
-    served under ``ActiveConfigResponse.applied[]`` from
-    ``runtime:<process>:<host>`` docs (``upsert_project_runtime_doc``).
+    served under ``ActiveConfigResponse.applied[]`` from the
+    ``config_runtime_reports`` rows each worker writes.
     ``lagging`` is ``true`` when ``applied_config_revision`` is
     behind the axis's current ``config_revision`` for longer than the
     drain-plus-poll grace period (§4.5) -- a stuck/slow worker, not a
@@ -526,28 +706,6 @@ class AppliedRuntime(BaseModel):
     applied_at: str | None = None
     lagging: bool = False
 
-    @classmethod
-    def from_runtime_doc(cls, doc: dict[str, Any], *, config_revision: int) -> AppliedRuntime:
-        """The record for one ``runtime:<process>:<host>`` doc, which the
-        worker writes flat (``profile`` / ``profile_revision`` / ``pack`` /
-        ``pack_revision`` / ``vlm`` / ``vlm_revision``). The one reader, for
-        every axis's ``/active`` route."""
-        applied_rev = int(doc.get('applied_config_revision') or 0)
-        return cls(
-            process=doc.get('process', 'detection_worker'),
-            host=doc.get('host', ''),
-            applied_config_revision=applied_rev,
-            profile=ActiveRef(name=doc.get('profile'), revision=doc.get('profile_revision')),
-            pack=ActiveRef(name=doc.get('pack'), revision=doc.get('pack_revision')),
-            vlm=(
-                ActiveRef(name=doc['vlm'], revision=doc.get('vlm_revision'))
-                if 'vlm' in doc
-                else None
-            ),
-            applied_at=doc.get('applied_at'),
-            lagging=applied_rev < config_revision,
-        )
-
 
 class ActiveConfigResponse(BaseModel):
     """``GET /prompt_packs/active`` / ``GET /region_profiles/active``;
@@ -561,9 +719,9 @@ class ActiveConfigResponse(BaseModel):
     deactivated -- ``active.name`` is ``None``). Never guessed from
     ``active`` alone: ``'env'`` is also nameless when no env default is
     configured, but only an explicit deactivation is ``'off'``.
-    ``activated_at`` is the activation doc's own timestamp -- ``None``
+    ``activated_at`` is the activation's own timestamp -- ``None``
     for ``'env'`` (there was no activation write). ``applied`` is every
-    live ``runtime:*`` doc for this axis (§4.5) -- empty when no worker
+    live worker report for this axis -- empty when no worker
     has ever applied anything, e.g. an API-only deployment.
     """
 

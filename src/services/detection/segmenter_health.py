@@ -39,6 +39,9 @@ async def _segmenter_health(url: str) -> tuple[str, str | None]:
             return 'unavailable', f'segmenter /health returned HTTP {r.status_code}'
         body = r.json()
         if not body.get('loaded'):
+            reason = body.get('reason')
+            if reason:  # the segmenter says why it will not load (a refused Hugging Face token)
+                return 'unavailable', f'segmenter not ready: {reason}'
             return (
                 'unavailable',
                 f'segmenter reachable but not loaded (status={body.get("status")!r})',
@@ -56,8 +59,25 @@ async def configured_segmenter_health() -> tuple[str, str | None]:
 
     url = first_segmenter_url()
     if url is None:
-        return 'unavailable', 'OP_SEGMENTER_URL is not configured'
+        return 'unavailable', 'No segmenter is set up for this installation.'
     return await _segmenter_health(url)
+
+
+SEGMENTER_NOT_SET_UP = (
+    'Ask whoever installed this to set up a segmenter. Open-vocabulary sets and text finding '
+    'need one.'
+)
+SEGMENTER_DOWN = 'Check that the segmenter service is running, then refresh this page.'
+
+
+def segmenter_words(*, configured: bool, reachable: bool) -> tuple[str, str | None]:
+    """``(what is the case, what to do next)`` for the segmenter: the next step is ``None`` when it
+    is ready."""
+    if not configured:
+        return 'No segmenter is set up for this installation.', SEGMENTER_NOT_SET_UP
+    if not reachable:
+        return 'The segmenter is set up but does not answer.', SEGMENTER_DOWN
+    return 'The segmenter is ready.', None
 
 
 async def segmenter_availability() -> tuple[bool, bool]:
@@ -109,7 +129,7 @@ async def build_segmenter_entry(
             'exec_count': None,
             'inference_failed': None,
             'avg_latency_ms': None,
-            'last_error': 'OP_SEGMENTER_URL is not configured',
+            'last_error': 'No segmenter is set up for this installation.',
             'endpoint': '',
             'unloadable': False,
             'optional': False,

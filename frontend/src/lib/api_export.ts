@@ -5,28 +5,30 @@ import { apiBase, apiFetch, qs, scoped } from '$lib/api';
 import type { ItemFilter } from '$lib/types_itemFilter';
 import type {
   ExportDatasetList,
+  ExportDetectorOverride,
+  ExportPreview,
   ExportResult,
   ExportStatus,
   SingleClassExportResult,
   SingleClassExportStatus,
   TestHoldoutFreezeResult,
   TestHoldoutStats,
+  TrainingDetectorsUpdate,
+  TrainingSet,
+  TrainingSetSaved,
 } from '$lib/types_export';
 import type { DatasetExportSpec } from '$lib/annotations/datasetExport';
 
-/**
- * Kick off a YOLO export job. Optional `version_tag` is included in the
- * manifest (Section L14). Server returns 202 + job id while it runs.
- */
-export function exportYolo(
-  opts: {
-    version_tag?: string;
-    require_fully_labeled_images?: boolean;
-    /** The shared item filter; sent only when it names something. */
-    item_filter?: ItemFilter;
-  } = {},
-  signal?: AbortSignal,
-): Promise<ExportResult> {
+type ExportYoloOptions = ExportDetectorOverride & {
+  version_tag?: string;
+  require_fully_labeled_images?: boolean;
+  /** Keep one item per near-duplicate group; needs a current near-duplicate run. */
+  collapse_near_duplicates?: boolean;
+  /** The shared item filter; sent only when it names something. */
+  item_filter?: ItemFilter;
+};
+
+function exportYoloBody(opts: ExportYoloOptions): string {
   const body: Record<string, unknown> = {};
   if (opts.item_filter && Object.keys(opts.item_filter).length > 0) {
     body.item_filter = opts.item_filter;
@@ -37,9 +39,37 @@ export function exportYolo(
   if (opts.require_fully_labeled_images) {
     body.require_fully_labeled_images = true;
   }
+  if (opts.collapse_near_duplicates) body.collapse_near_duplicates = true;
+  if (opts.excluded_detectors != null) body.excluded_detectors = opts.excluded_detectors;
+  return JSON.stringify(body);
+}
+
+/**
+ * Kick off a YOLO export job. Optional `version_tag` is included in the
+ * manifest (Section L14). Server returns 202 + job id while it runs.
+ */
+export function exportYolo(
+  opts: ExportYoloOptions = {},
+  signal?: AbortSignal,
+): Promise<ExportResult> {
   return apiFetch<ExportResult>(
     `${scoped()}/export/yolo`,
-    { method: 'POST', body: JSON.stringify(body) },
+    { method: 'POST', body: exportYoloBody(opts) },
+    signal,
+  );
+}
+
+/**
+ * `POST {API_PREFIX}/export/yolo/preview`: the counts an export with the same options would
+ * write, served without writing anything (`warning` is the served reason to think twice).
+ */
+export function previewExportYolo(
+  opts: ExportYoloOptions = {},
+  signal?: AbortSignal,
+): Promise<ExportPreview> {
+  return apiFetch<ExportPreview>(
+    `${scoped()}/export/yolo/preview`,
+    { method: 'POST', body: exportYoloBody(opts) },
     signal,
   );
 }
@@ -49,13 +79,33 @@ export function exportStatus(signal?: AbortSignal): Promise<ExportStatus> {
   return apiFetch<ExportStatus>(`${scoped()}/export/status`, {}, signal);
 }
 
+/** `GET {P}/training_set`: the detectors of the project, whether each one's objects are in the
+ *  training set, and how many objects and labelled objects each holds. */
+export function getTrainingSet(signal?: AbortSignal): Promise<TrainingSet> {
+  return apiFetch<TrainingSet>(`${scoped()}/training_set`, {}, signal);
+}
+
+/** `PUT {P}/training_set/detectors`: switch the listed detectors off and every other on, at once.
+ *  A stale `expected_revision` is a 409. */
+export function saveTrainingDetectors(
+  body: TrainingDetectorsUpdate,
+  signal?: AbortSignal,
+): Promise<TrainingSetSaved> {
+  return apiFetch<TrainingSetSaved>(
+    `${scoped()}/training_set/detectors`,
+    { method: 'PUT', body: JSON.stringify(body) },
+    signal,
+  );
+}
+
 /** Options an operator picks per single-class export build. */
-export interface SingleClassExportOptions {
+export interface SingleClassExportOptions extends ExportDetectorOverride {
   version_tag?: string;
   empty_bg_ratio?: number;
   max_positive_images?: number;
   skip_test_split?: boolean;
-  dedup_threshold?: number | null;
+  /** Keep one item per near-duplicate group; needs a current near-duplicate run (else 4xx). */
+  collapse_near_duplicates?: boolean;
   image_mode?: 'whole_frame' | 'item_crop';
   img_max_side?: 640 | 1280;
 }

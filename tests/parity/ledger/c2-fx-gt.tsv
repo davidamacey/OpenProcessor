@@ -1,0 +1,6 @@
+# Lane FX-GT (chapter 2): the plan tests of test_ingest_record.py moved to their own file so the gate can run them on the seeded database.
+tests/db/test_ingest_record.py::test_the_photo_lookup_by_image_id_uses_the_unique_index	python: tests/db/test_ingest_record_plans.py::test_the_photo_lookup_by_image_id_uses_the_unique_index
+tests/db/test_ingest_record.py::test_insert_photos_arbitrates_on_the_image_id_index	python: tests/db/test_ingest_record_plans.py::test_insert_photos_arbitrates_on_the_image_id_index
+tests/db/test_ingest_record.py::test_the_attach_read_of_an_item_set_uses_the_primary_key	python: tests/db/test_ingest_record_plans.py::test_the_attach_read_of_an_item_set_uses_the_primary_key
+tests/db/test_ingest_record.py::test_the_photo_derivatives_upsert_arbitrates_on_the_primary_key	python: tests/db/test_ingest_record_plans.py::test_the_photo_derivatives_upsert_arbitrates_on_the_primary_key
+tests/validation/test_ch2_gate_scripts.py::test_the_drop_keeps_the_photo_summary_and_its_deltas	python: tests/validation/test_ch2_gate_scripts.py::test_the_drop_empties_every_summary_and_the_whole_delta_log

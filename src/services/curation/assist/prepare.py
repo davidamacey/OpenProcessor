@@ -23,8 +23,6 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from src.services.labeling.vlm_prompts import PromptPack
 
 
@@ -46,7 +44,6 @@ class PreparedRun:
             scope_digest=self.scope.digest,
             sampled=n,
             sample_seed=self.scope.seed,
-            strata=self.scope.strata,
             skipped=self.scope.skipped,
             vlm={
                 'name': self.vlm.name,
@@ -76,16 +73,20 @@ def _check_pack(request: AssistRunRequest, pack: PromptPack) -> None:
         )
 
 
-def _check_segment(request: AssistRunRequest, vlm: RunVlm) -> None:
+async def _check_segment(request: AssistRunRequest, vlm: RunVlm) -> None:
     """The `segment` action needs a region worker that can do the work, and an endpoint
     the worker can verify with."""
     if 'segment' not in request.actions or request.segment is None:
         return
+    from src.services.config_store.store import ConfigStoreUnavailableError
     from src.services.curation.region_stage_control import is_region_stage_paused
-    from src.services.detection.profile_registry import get_active_region_profile
+    from src.services.detection.profile_registry import confirmed_active_region_profile
     from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError, active_vlm_endpoint
 
-    profile = get_active_region_profile()
+    try:
+        profile = await confirmed_active_region_profile()
+    except ConfigStoreUnavailableError as exc:
+        raise rejection(503, 'config_store_unavailable', str(exc)) from exc
     if profile is None:
         raise rejection(
             409,
@@ -137,21 +138,67 @@ async def _check_classes(request: AssistRunRequest) -> None:
         await require_item_classes()
 
 
-async def prepare_run(opensearch: AsyncOpenSearch, request: AssistRunRequest) -> PreparedRun:
+async def _resolve_inputs(
+    request: AssistRunRequest,
+) -> tuple[str | None, int | None, PromptPack, RunVlm]:
+    """Validate the request against what the project has now and pin the pack and endpoint."""
     validate_request(request)
-    pack_name, pack_revision = await resolve_run_prompt_pack(opensearch, request.prompt_pack)
+    pack_name, pack_revision = await resolve_run_prompt_pack(request.prompt_pack)
     pack = resolve_pack(pack_name, pack_revision)
     _check_pack(request, pack)
     await _check_classes(request)
     vlm = await resolve_run_vlm(
-        opensearch,
         request.vlm,
         pack=pack,
         acknowledge_external=request.acknowledge_external,
     )
     require_run_vlm(vlm)
-    _check_segment(request, vlm)
-    scope = await resolve_scope(opensearch, request)
+    await _check_segment(request, vlm)
+    return pack_name, pack_revision, pack, vlm
+
+
+async def prepare_run(request: AssistRunRequest) -> PreparedRun:
+    pack_name, pack_revision, pack, vlm = await _resolve_inputs(request)
+    scope = await resolve_scope(request)
+    return PreparedRun(
+        request=request,
+        scope=scope,
+        vlm=vlm,
+        pack=pack,
+        pack_name=pack_name,
+        pack_revision=pack_revision,
+        images_per_call=images_per_call_for(vlm.endpoint),
+    )
+
+
+async def prepare_queued(
+    request: AssistRunRequest,
+    resolved: ResolvedScope,
+    *,
+    sampled_ids: list[str],
+    box_ids: dict[str, list[str]] | None,
+) -> PreparedRun:
+    """The run a worker executes: the request validated again against the project as it is
+    now, with the sample the start request resolved. Raises ``RuntimeError`` (the job fails)
+    when the endpoint or the pack is no longer the one the user was shown."""
+    pack_name, pack_revision, pack, vlm = await _resolve_inputs(request)
+    planned = (
+        (resolved.vlm or {}).get('name'),
+        (resolved.vlm or {}).get('revision'),
+        (resolved.prompt_pack or {}).get('name'),
+        (resolved.prompt_pack or {}).get('revision'),
+    )
+    if planned != (vlm.name, vlm.revision, pack.name, pack_revision):
+        msg = 'the VLM endpoint or the prompt pack changed since the run was planned; plan it again'
+        raise RuntimeError(msg)
+    scope = ScopeResolution(
+        members=[],
+        digest=resolved.scope_digest,
+        skipped=resolved.skipped,
+        sampled_ids=sampled_ids,
+        seed=resolved.sample_seed,
+        box_ids=box_ids,
+    )
     return PreparedRun(
         request=request,
         scope=scope,
@@ -171,4 +218,10 @@ def images_per_call_for(endpoint: Any) -> int:
     return max(1, min(DEFAULT_OPEN_IMAGES_PER_CALL, limit))
 
 
-__all__ = ['PreparedRun', 'images_per_call_for', 'prepare_run', 'require_item_classes']
+__all__ = [
+    'PreparedRun',
+    'images_per_call_for',
+    'prepare_queued',
+    'prepare_run',
+    'require_item_classes',
+]

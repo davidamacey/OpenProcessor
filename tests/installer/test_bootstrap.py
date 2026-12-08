@@ -98,10 +98,13 @@ def test_bootstrap_temp_dir_is_removed_by_the_child(shimmed: Shimmed) -> None:
 
 def test_truncated_piped_script_executes_nothing(shimmed: Shimmed) -> None:
     data = SCRIPT.read_bytes()
+    # Only the final newline gone is the whole script, not a truncation of it: the sampled offsets
+    # (a step of len // 60) land on len - 1 for some file sizes.
+    complete = len(data.rstrip(b'\n'))
     offsets = sorted(
         {*range(0, len(data), max(1, len(data) // 60)), *range(len(data) - 120, len(data) - 1, 3)}
     )
-    for n in offsets:
+    for n in (o for o in offsets if o < complete):
         subprocess.run(
             [
                 'bash',

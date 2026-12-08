@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
+from typing import Any
 
 import structlog
 
@@ -30,10 +30,10 @@ from scripts.curation.worker.state import (
 )
 from scripts.curation.worker.verify import task_box_from_stored
 from scripts.curation.worker.verify_choice import dispatch_verification
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
+from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.metrics import (
     OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS,
     OP_STAGE_REGION_DETECTOR_DURATION_SECONDS,
@@ -42,6 +42,27 @@ from src.services.labeling.vlm_models import RegionCrop
 
 
 logger = get_logger('curation_worker')
+
+
+async def _detector_candidates(rt: Any, t: _ItemTask) -> list[Any] | None:
+    """The region detector's candidates inside the item's box, timed; ``None`` when the front
+    cannot read the photo (the item is written as unreadable)."""
+    photo = await photo_file_for_key(t.storage_key)
+    if photo is None:
+        return None
+    started = time.monotonic()
+    try:
+        results = await rt.detector.detect_batch_multi(photo, [t.item_bbox_norm])
+    except Exception:
+        OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='error').observe(
+            time.monotonic() - started
+        )
+        raise
+    found: list[Any] = results[0] if results else []
+    OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='hit' if found else 'miss').observe(
+        time.monotonic() - started
+    )
+    return found
 
 
 async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
@@ -74,7 +95,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
             return
         # §5.1.5: bind this item's own project for the duration of
         # its processing on this consumer, so every downstream
-        # config/OpenSearch/registry read below resolves against
+        # config/store/registry read below resolves against
         # the item's project, not whatever project a previous item
         # on this consumer happened to be. No-op (stays unbound)
         # for legacy single-project tasks with ``project is None``.
@@ -92,12 +113,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
             rt = _rt_for(t)
             # Load JPEG (parallel HDD reads across all consumers).
             if t.crop_jpeg is None:
-                t.crop_jpeg = await asyncio.to_thread(
-                    _crop_jpeg_for_task,
-                    t.crop_id,
-                    t.image_path,
-                    t.item_bbox_norm,
-                )
+                t.crop_jpeg = await _crop_jpeg_for_task(t)
             if t.crop_jpeg is None:
                 t.update_doc = unreadable_crop_update(t)
                 await out_q.put(t)
@@ -117,7 +133,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                     t.item_ocr_lines, min_confidence=rt.item_text_min_conf
                 )
 
-            is_secondary = await _is_secondary_shape(t, ctx.opensearch)
+            is_secondary = await _is_secondary_shape(t)
 
             # Path 1: pending_verification — already has a candidate awaiting
             # VLM verification; straight to the combined call (no
@@ -132,21 +148,10 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                     task_box_from_stored(b, item_bbox_norm=t.item_bbox_norm)
                     for b in proposed_stored
                 ]
-                # B1: this pass only re-verifies the stored
-                # `proposed` box(es) -- any sibling (already
-                # accepted/rejected, or a second proposed box not
-                # selected here) must be merged back at write
-                # time, never silently replaced.
-                t.pending_merge = True
-                # This is the
-                # ONE place that is a genuine Path-1 re-verify --
-                # distinct from `pending_merge` alone, which every
-                # fresh-detection pass below also sets (for its
-                # own, different, keep-human/replace-machine
-                # reason). `runner.py`'s not-visible branch reads
-                # this to resolve the candidate as `rejected`
-                # (keeping its stored id) instead of writing an
-                # empty box list.
+                # B1: this pass only re-verifies the stored `proposed` box(es); the
+                # writer keeps every sibling it did not judge. The not-visible branch
+                # reads this to resolve the candidate as `rejected` (keeping its id)
+                # instead of writing an empty box list.
                 t.reverify = True
                 _sync_singular_candidate(t)
                 if t.candidates:
@@ -157,18 +162,9 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 in_q.task_done()
                 continue
 
-            # every
-            # fresh-detection path below (Path 2 and Path 3, plus the
-            # text-hint re-pass they can fall into) keeps this item's
-            # human-owned stored boxes and replaces its machine-sourced
-            # ones with this pass's own findings (M1 fix --
-            # `bulk_writer._merge` branches on `pending_merge` +
-            # `reverify`, see `_ItemTask`'s docstrings). Requeuing a
-            # terminal item (e.g. `verify_rejected` -> `pending_detection`)
-            # intentionally leaves a human-sourced box in `region_boxes`
-            # (`region_requeue.apply_requeue`); without this, this
-            # pass's own candidates would silently discard it. A no-op
-            # for the common case (no stored boxes at all).
+            # Every fresh-detection path below (Path 2 and Path 3, plus the
+            # text-hint re-pass they can fall into) replaces the item's machine
+            # boxes with this pass's findings; a person's boxes are claims and stay.
             #
             # CORRECTION (M2): reaching this line does NOT prove
             # `region_status` is a `pending_detection` alias -- Path 1's
@@ -188,7 +184,6 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                     detail='pending_verification item had no proposed box to '
                     're-verify; running a fresh detection pass instead (M2)',
                 )
-            t.pending_merge = True
 
             # Path 2: pending + non-secondary-shape — try the
             # primary detector first (fast Triton call). A profile with
@@ -199,18 +194,12 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 and not is_secondary
                 and rt.profile.detector_model
             ):
-                _detector_t0 = time.monotonic()
-                try:
-                    detector_results = await rt.detector.detect_batch_multi([t.crop_jpeg])
-                except Exception:
-                    OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='error').observe(
-                        time.monotonic() - _detector_t0
-                    )
-                    raise
-                raw_cands = detector_results[0] if detector_results else []
-                OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(
-                    outcome='hit' if raw_cands else 'miss'
-                ).observe(time.monotonic() - _detector_t0)
+                raw_cands = await _detector_candidates(rt, t)
+                if raw_cands is None:
+                    t.update_doc = unreadable_crop_update(t)
+                    await out_q.put(t)
+                    in_q.task_done()
+                    continue
                 if raw_cands:
                     t.detection_trace.append(f'{rt.profile.detector_model}:hit')
                     t.candidates = _select_candidates(
@@ -258,6 +247,89 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
             structlog.contextvars.unbind_contextvars('request_id')
 
 
+async def _visibility_verdicts(
+    rt: Any,
+    chunk: list[_ItemTask],
+    region_crops: list[RegionCrop],
+    consumer_id: int,
+) -> dict[str, bool]:
+    """One batched visibility call; any RPC error fails OPEN (everyone visible)."""
+    if not region_crops:
+        return {}
+    _vis_t0 = time.monotonic()
+    try:
+        if rt.vlm is None:
+            msg = 'visibility stage fed without a VLM'
+            raise RuntimeError(msg)
+        verdicts: dict[str, bool] = await rt.vlm.region_visible_batch(region_crops)
+        # only a write this call actually
+        # informed gets stamped `vlm_prompt_pack` downstream.
+        for _t in chunk:
+            if _t.crop_jpeg is not None:
+                _t.mark_vlm_called(rt.vlm_identity)
+        OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS.labels(outcome='ok').observe(
+            time.monotonic() - _vis_t0
+        )
+    except Exception as exc:
+        OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS.labels(outcome='error').observe(
+            time.monotonic() - _vis_t0
+        )
+        logger.warning(
+            'stage_a_vlm_visible_failed',
+            consumer_id=consumer_id,
+            chunk_size=len(region_crops),
+            request_ids=[t.request_id for t in chunk],
+            error=str(exc),
+        )
+        # Fail-OPEN: pretend everyone is visible so the
+        # secondary segmenter still gets a crack at them.
+        return {c.crop_id: True for c in region_crops}
+    return verdicts
+
+
+async def _route_visibility_verdict(
+    ctx: PipelineContext, t: _ItemTask, is_visible: bool | None
+) -> None:
+    """Send one crop to ``sam_q``, ``out_q`` or back to pending on its verdict."""
+    metrics = ctx.metrics
+    visible_no_verdict = ctx.visible_no_verdict
+    if is_visible is None:
+        # No verdict (the VLM answered the chunk with
+        # nothing): not a "no region visible". Leave the
+        # item pending -- drop it from in_flight so the
+        # next producer poll retries it -- until the cap.
+        metrics['visible_no_verdict'] += 1
+        if not visible_no_verdict.record(t.crop_id):
+            async with ctx.in_flight_lock:
+                ctx.in_flight.discard(t.crop_id)
+            return
+        # Cap reached: fail open, like the stage's other
+        # no-answer paths -- detection decides.
+        metrics['visible_no_verdict_cap_hits'] += 1
+        logger.warning(
+            'region_worker_no_verdict_cap',
+            stage='visibility',
+            crop_id=t.crop_id,
+            attempts=ctx.no_verdict_cap,
+        )
+        t.detection_trace.append('vlm_visible:no_verdict')
+        await ctx.sam_q.put(t)
+        return
+    visible_no_verdict.clear(t.crop_id)
+    if is_visible:
+        metrics['vlm_visible_kept'] += 1
+        t.detection_trace.append('vlm_visible:yes')
+        await ctx.sam_q.put(t)
+    else:
+        metrics['vlm_visible_skipped'] += 1
+        t.detection_trace.append('vlm_visible:no')
+        t.update_doc = {
+            'region_status': RegionStatus.NO_REGION_VISIBLE,
+            'region_detector_chain': list(t.detection_trace),
+        }
+        await ctx.out_q.put(t)
+
+
 async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
     """Stage A.vlm_visible: batched yes/no region-visibility filter.
 
@@ -278,13 +350,9 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
     to the no-verdict cap; at the cap they fail open to ``sam_q``.
     """
     vlm_visible_q = ctx.vlm_visible_q
-    sam_q = ctx.sam_q
     out_q = ctx.out_q
     in_flight = ctx.in_flight
     in_flight_lock = ctx.in_flight_lock
-    metrics = ctx.metrics
-    no_verdict_cap = ctx.no_verdict_cap
-    visible_no_verdict = ctx.visible_no_verdict
     _rt_for = ctx.rt_for
 
     carry: list[_ItemTask] = []
@@ -316,7 +384,6 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
                 if poisoned:
                     return
                 continue
-            batch_request_ids = [t.request_id for t in chunk]
             region_crops: list[RegionCrop] = []
             bad_indices: list[int] = []
             for i, t in enumerate(chunk):
@@ -325,38 +392,8 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
                     continue
                 region_crops.append(RegionCrop(crop_id=t.crop_id, jpeg_bytes=t.crop_jpeg))
 
-            verdicts: dict[str, bool] = {}
-            if region_crops:
-                _vis_t0 = time.monotonic()
-                try:
-                    if rt.vlm is None:
-                        msg = 'visibility stage fed without a VLM'
-                        raise RuntimeError(msg)
-                    verdicts = await rt.vlm.region_visible_batch(region_crops)
-                    # only a write this call actually
-                    # informed gets stamped `vlm_prompt_pack` downstream.
-                    for _t in chunk:
-                        if _t.crop_jpeg is not None:
-                            _t.mark_vlm_called(rt.vlm_identity)
-                    OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS.labels(outcome='ok').observe(
-                        time.monotonic() - _vis_t0
-                    )
-                except Exception as exc:
-                    OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS.labels(outcome='error').observe(
-                        time.monotonic() - _vis_t0
-                    )
-                    logger.warning(
-                        'stage_a_vlm_visible_failed',
-                        consumer_id=consumer_id,
-                        chunk_size=len(region_crops),
-                        request_ids=batch_request_ids,
-                        error=str(exc),
-                    )
-                    # Fail-OPEN: pretend everyone is visible so the
-                    # secondary segmenter still gets a crack at them.
-                    verdicts = {c.crop_id: True for c in region_crops}
+            verdicts = await _visibility_verdicts(rt, chunk, region_crops, consumer_id)
 
-            F = get_region_fields()
             for i, t in enumerate(chunk):
                 structlog.contextvars.bind_contextvars(request_id=t.request_id)
                 try:
@@ -364,42 +401,7 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
                         t.update_doc = unreadable_crop_update(t)
                         await out_q.put(t)
                         continue
-                    is_visible = verdicts.get(t.crop_id)
-                    if is_visible is None:
-                        # No verdict (the VLM answered the chunk with
-                        # nothing): not a "no region visible". Leave the
-                        # item pending -- drop it from in_flight so the
-                        # next producer poll retries it -- until the cap.
-                        metrics['visible_no_verdict'] += 1
-                        if not visible_no_verdict.record(t.crop_id):
-                            async with in_flight_lock:
-                                in_flight.discard(t.crop_id)
-                            continue
-                        # Cap reached: fail open, like the stage's other
-                        # no-answer paths -- detection decides.
-                        metrics['visible_no_verdict_cap_hits'] += 1
-                        logger.warning(
-                            'region_worker_no_verdict_cap',
-                            stage='visibility',
-                            crop_id=t.crop_id,
-                            attempts=no_verdict_cap,
-                        )
-                        t.detection_trace.append('vlm_visible:no_verdict')
-                        await sam_q.put(t)
-                        continue
-                    visible_no_verdict.clear(t.crop_id)
-                    if is_visible:
-                        metrics['vlm_visible_kept'] += 1
-                        t.detection_trace.append('vlm_visible:yes')
-                        await sam_q.put(t)
-                    else:
-                        metrics['vlm_visible_skipped'] += 1
-                        t.detection_trace.append('vlm_visible:no')
-                        t.update_doc = {
-                            F.status: RegionStatus.NO_REGION_VISIBLE,
-                            F.detector_chain: list(t.detection_trace),
-                        }
-                        await out_q.put(t)
+                    await _route_visibility_verdict(ctx, t, verdicts.get(t.crop_id))
                 finally:
                     structlog.contextvars.unbind_contextvars('request_id')
         if poisoned:

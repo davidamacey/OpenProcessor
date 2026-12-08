@@ -1,25 +1,26 @@
 <script lang="ts">
   /**
    * Wraps `<AutoLabelPanel>` with the ingest-aware gate
-   * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §A.5):
+   * (Ingest UI plan §A.5):
    * blocked while the upload run is active, or while the served region
    * drain isn't `drained`, or while the drain fetch itself is failing.
    *
    * BA-3 (landed, OpenProcessor c5c606f): the gate reads the server's own
    * `drained` verdict (`total_unfinished` read 0 for
-   * `IngestConfig.region_drain.stable_polls` consecutive polls) instead
+   * `IngestConfigResponse.region_drain.stable_polls` consecutive polls) instead
    * of a raw `total_unfinished === 0` reading — no client-side stability
    * window either way, the server now computes the same one every client
    * used to have to invent independently.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import AutoLabelPanel from '$components/AutoLabelPanel.svelte';
   import { formatTime } from '$lib/format/time';
   import type { IngestRunState } from '$lib/ingest/ingestRunController.svelte';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     runState: IngestRunState;
-    drain: RegionDrain | null;
+    drain: IngestRegionDrainResponse | null;
     drainError: boolean;
     drainObservedAt: number | null;
   }
@@ -57,7 +58,14 @@
 
 <div class="space-y-2">
   {#if note}
-    <p class="text-[11px] text-zinc-500">{note}</p>
+    <p class="text-caption text-fg-3">{note}</p>
   {/if}
-  <AutoLabelPanel {gate} />
+  <Disclosure
+    data-testid="auto-label-advanced"
+    class="surface p-3"
+    summaryClass="text-control text-fg-1"
+  >
+    {#snippet summary()}Advanced: auto-label run{/snippet}
+    <div class="mt-3"><AutoLabelPanel {gate} /></div>
+  </Disclosure>
 </div>

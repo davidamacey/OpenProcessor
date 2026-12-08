@@ -11,8 +11,6 @@
 # Design constraints (see README.md in this directory):
 #   * host ports live in the 147xx band, outside every band a real
 #     deployment or another project on this host uses;
-#   * every OpenSearch index name is `verify_`-prefixed, so even a
-#     mis-wired OPENSEARCH_URL cannot write into real data;
 #   * the API runs --workers=1 because several cancel endpoints and the
 #     SSE hub keep in-process state — with 2 workers a cancel POST can
 #     land on a different worker than the start POST;
@@ -22,6 +20,95 @@
 # =============================================================================
 
 name: op-live-verify
+
+# The environment of every process that runs the api image (the API, Celery, the workers).
+x-process-env: &process-env
+  # The harness has no video engine: the dispatch tick and the analysis job end at once.
+  OP_VIDEO_ANALYSE: 'off'
+  OP_DB_HOST: postgres
+  OP_DB_NAME: openprocessor
+  OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
+  OP_QUEUE_URL: redis://valkey:6379/0
+  OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
+  # The API refuses to start without a live Triton (no degraded mode), so
+  # fake-triton answers liveness and readiness, and serves the
+  # deterministic models of fake_triton.py; every other inference call stays
+  # unimplemented, so a path that needs another model still fails loudly.
+  TRITON_URL: fake-triton:8001
+  # A training promote writes its model here and asks fake-triton (which mounts the same directory
+  # read-only) to load it, so the promote success path runs without a GPU.
+  OP_TRITON_MODEL_REPO: /verify-data/triton_models
+  OP_TRITON_HTTP_URL: http://fake-triton:8000
+  # Serve byte-identical paths to what an existing labeler frontend
+  # already calls, so it can be pointed at the harness without a
+  # rebuild. Every curation router builds its prefix at module
+  # import, so this must be set before src.main is imported.
+  OP_API_PREFIX: /curation
+  # Writable, host-visible filesystem roots.
+  OP_PROJECTS_DATA_ROOT: /verify-data/projects
+  OP_SOURCE_ROOT: /verify-data/images
+  # A second named root, so the live ingest test imports from an alias as well as the primary root.
+  OP_SOURCE_PATH_ALIASES: archive=/verify-data/archive
+  OP_STATE_DIR: /verify-data/state
+  # OpenAI-compatible endpoint (src/services/labeling/vlm_client.py).
+  OP_VLM_URL: http://fake-vlm:8000/v1
+  OP_VLM_MODEL: fake-vlm
+  OP_VLM_API_KEY: EMPTY
+  # The frame engine every photo of an ingest goes to: the native engine's stub pipeline below.
+  OP_FRAME_ENGINE_URL: frame-engine:8001
+  # The durable store (a folder; the landing folder is inside it) and the Rust front's internal
+  # listener, which Python calls for photo paths. In the harness the Python API is `api`.
+  OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+  OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+  OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+  OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+  OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+  OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+  OP_STORAGE_SCRATCH_ROOT: /verify-data/state/scratch
+  OP_STORAGE_S3_PUBLIC_ENDPOINT: ${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
+  OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
+  OP_PHOTO_PATH_URL: http://front:8001
+  # The deployment's secondary classifier. It is what makes `secondary_model` a classifier
+  # class_source (the seeded cls* rows carry it) and what a project WITHOUT an active ingest
+  # profile (`default`) uses, which then takes the host stage (`engine_stage_applies`). A project
+  # with an active ingest profile takes its secondary from the profile, none in the harness's
+  # `harness_detector`, so it takes the engine stage. No secondary model is ever called.
+  OP_INGEST_SECONDARY_DETECTOR_MODEL: seeded_classifier
+  # The deployment's primary item proposer (env.template documents this model as the default); the fake Triton serves it.
+  OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
+  # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
+  # (as docker-compose.yml sets for the real worker).
+  OP_API_LOOPBACK_URL: http://api:8000
+  # Region routes 409 without an active region profile, and the text
+  # routes need a text-bearing one.
+  OP_REGION_PROFILE_PATH: /region_profile.json
+  # This harness has no in-compose vLLM to switch (keeps the live
+  # guard's local-model routes on their no_local_vlm path).
+  OP_LOCAL_VLM_ENDPOINT: ''
+  # Three write endpoints are disabled by default; without these the
+  # harness would "exercise" them and only ever see 400.
+  OP_SCORES_ENABLED: '1'
+  OP_SELECT_DIVERSE_ENABLED: '1'
+  OP_VIZ_PROJECTION_ENABLED: '1'
+  HF_HOME: /tmp/hf
+  HF_HUB_CACHE: /tmp/hf/hub
+  # Short job timers (production: 120 / 15 / 30 / 30 s) so a killed worker's job is interrupted in
+  # about a minute, not three. A holder's write budget in a database outage is TTL - margin = 30 s.
+  OP_JOB_LEASE_TTL_S: '40'
+  OP_JOB_HEARTBEAT_TICK_S: '4'
+  OP_JOB_FENCE_MARGIN_S: '10'
+  OP_REAPER_INTERVAL_S: '10'
+
+# The mounts of a process that runs the api image with the app role and the queue secret only.
+# A service that needs another secret writes its own list (a YAML list cannot extend an anchor).
+x-api-volumes: &api-volumes
+  - ../../src:/app/src:ro
+  - ../../scripts:/app/scripts:ro
+  - ../../VERSION:/app/VERSION:ro
+  - ./region_profile.json:/region_profile.json:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
 services:
   # Docker creates a missing bind-mount source as root:root, which the
@@ -35,38 +122,198 @@ services:
       dockerfile: Dockerfile
       target: api
     user: root
-    entrypoint: ["sh", "-c", "mkdir -p /verify-data/jobs /verify-data/state /verify-data/source && chown -R 1000:1000 /verify-data"]
+    # The secrets are fixed throwaway values for this disposable stack, never a deployment's.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        : > /verify-data/secrets/storage_s3/access_key_id
+        : > /verify-data/secrets/storage_s3/secret_access_key
+        # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
+        for n in detection-worker vlm-worker; do : > /verify-data/secrets/service_keys/$${n}; done
+        for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
+        printf 'verify-scratch-password' > /verify-data/secrets/backup/verify_db_password
+        printf 'verify-queue-password' > /verify-data/secrets/valkey/password
+        printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
+        printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
+        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/*
+        chown -R 1000:1000 /verify-data
     volumes:
-      - ./verify-data:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
     restart: "no"
     networks:
       - verify_net
 
-  opensearch:
-    image: opensearchproject/opensearch:3.6.0
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-opensearch
+  postgres:
+    # The product's PostgreSQL (docker/postgres: pgvector plus VectorChord), built like db-migrate's image.
+    build:
+      context: ../postgres
+    image: &postgres_image ${VERIFY_CONTAINER_PREFIX:-op-verify}-postgres:latest
+    # random_page_cost, the statistics preload and track_io_timing as the production compose sets them, so plans
+    # and the statistics view here are the ones there;
+    # cluster_name is what scripts/curation/seed_live_harness.py checks before it writes
+    command: &postgres_command ["postgres", "-c", "max_connections=100", "-c", "password_encryption=scram-sha-256", "-c", "random_page_cost=1.1", "-c", "shared_preload_libraries=vchord,pg_stat_statements,auto_explain", "-c", "auto_explain.log_min_duration=500ms", "-c", "track_io_timing=on", "-c", "cluster_name=op-live-harness"]
     environment:
-      - discovery.type=single-node
-      - bootstrap.memory_lock=true
-      # Deliberately small: this is a throwaway fixture holding a few
-      # hundred documents on a host that runs many other stacks.
-      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
-      - DISABLE_SECURITY_PLUGIN=true
-      - DISABLE_INSTALL_DEMO_CONFIG=true
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    ports:
-      - ${VERIFY_OPENSEARCH_PORT:-14702}:9200
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/op_pg/super_password
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:9200 || exit 1"]
-      interval: 5s
-      timeout: 10s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 3s
+      timeout: 5s
       retries: 40
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
+    networks:
+      - verify_net
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    # The files are owned by uid 1000 (the init service), so run as that user; see docker-compose.yml.
+    user: "1000:1000"
+    command: ["valkey-server", "/run/secrets/op_valkey/valkey.conf", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey:/run/secrets/op_valkey:ro
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/op_valkey/password)\" valkey-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
+    networks:
+      - verify_net
+
+  db-migrate:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: api
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    restart: "no"
+    command: python -m scripts.db.migrate upgrade
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      # the builtin engine seed reads the shipped config.pbtxt files
+      - ../../models:/app/models:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres:/run/secrets/op_pg:ro
+      # The swap journal: the upgrade is skipped while it is open (scripts/db/migrate.py).
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/verify-data/state/maintenance:ro
+    environment:
+      - OP_STATE_DIR=/verify-data/state
+      - OP_DB_HOST=postgres
+      - OP_DB_NAME=openprocessor
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
+      - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - verify_net
+
+  # The install owner's row is made by the migrations with no email, and the accounts kit's `--owner-email` and the
+  # sharing evaluation's invitations need one. This one-shot gives it OP_TEST_OWNER_EMAIL (default
+  # owner@harness.test) once the schema exists; it never changes an owner that already has an address. It runs on
+  # the api image (psycopg, no second image to build) with the table owner's role only, not the super role.
+  harness-owner-email:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    restart: "no"
+    healthcheck:
+      disable: true
+    command:
+      - python
+      - -c
+      - |
+        import os, psycopg
+        with open(os.environ['OP_DB_OWNER_PASSWORD_FILE'], encoding='utf-8') as handle:
+            password = handle.read().strip()
+        with psycopg.connect(host='postgres', dbname='openprocessor', user='op_owner', password=password) as conn:
+            conn.execute(
+                'UPDATE users SET email = %s WHERE is_owner AND email IS NULL', (os.environ['OWNER_EMAIL'],)
+            )
+    environment:
+      OWNER_EMAIL: ${OP_TEST_OWNER_EMAIL:-owner@harness.test}
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - verify_net
+
+  fake-triton:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    command: ["python", "-u", "/fake/fake_triton.py"]
+    volumes:
+      - ./fake_triton.py:/fake/fake_triton.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/triton_models:/triton-models:ro
+      # The tracked config.pbtxt of the models whose tensors it reads (fake_triton.py, _CONFIGURED).
+      - ../../models:/model-configs:ro
+    environment:
+      FAKE_TRITON_CONFIG_DIR: /model-configs
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import tritonclient.grpc as g; assert g.InferenceServerClient('localhost:8001').is_server_live()"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - verify_net
+
+  # The native frame engine on its stub pipeline (no GPU, no model server): the API's client, the
+  # 503 `engine_unavailable` mapping, the bulk run's retries and the whole-photo writes run
+  # against the engine's real gRPC front. The stub's answers follow native/frame_engine/src/stub.rs.
+  # A test makes it refuse by writing a mode into verify-data/fake_engine_mode
+  # (tests/live/_engine.py); no file is normal operation. It reads photos by key from the same
+  # folders as production: the store (read-write: it writes derived files from stage D) and the
+  # sources parent /data/keys.
+  frame-engine:
+    build:
+      context: ../..
+      dockerfile: docker/frame-engine/Dockerfile
+      additional_contexts:
+        contracts_json: ../../contracts/json
+      args:
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-frame-engine:latest
+    command: ["--pipeline", "stub", "--stub-decode", "--stub-mode-file", "/verify-data/fake_engine_mode"]
+    environment:
+      OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
+      OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+    volumes:
+      # The whole data folder read-only, so the mode file the live tests write and delete is seen
+      # (a single-file mount would pin a deleted inode); the store inside it is read-write.
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/verify-data/store
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
+    healthcheck:
+      test: ["CMD", "op-frame-engine", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
     networks:
       - verify_net
 
@@ -75,7 +322,6 @@ services:
       context: .
       dockerfile: Dockerfile.fake-vlm
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-fake-vlm:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-fake-vlm
     environment:
       # Default class the fake answers with on the classification path.
       # Must match a class the seed script creates, so the label actually
@@ -102,9 +348,8 @@ services:
       context: ../..
       dockerfile: Dockerfile
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api
     # NOTE: no `env_file: ./.env` — the harness is hermetic on purpose.
-    volumes: &api-volumes
+    volumes:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
@@ -113,63 +358,20 @@ services:
       # so the test process can assert on the bytes it produced. The
       # previous ad-hoc harness mounted none of these and every registry
       # write / export vanished into the container layer.
-      - ./verify-data:/verify-data
-      - ./verify-data/jobs:/jobs
-    environment: &api-env
-      # The app reads `opensearch_url` (src/config/settings.py, env_prefix
-      # ''), NOT OPENSEARCH_HOSTS — that one is the dashboards variable.
-      - OPENSEARCH_URL=http://opensearch:9200
-      # AsyncTritonPool.initialize() only constructs gRPC client objects;
-      # it never dials. A deliberately unresolvable host proves no code
-      # path on the verified surface needs Triton.
-      - TRITON_URL=triton-unavailable:8001
-      # Serve byte-identical paths to what an existing labeler frontend
-      # already calls, so it can be pointed at the harness without a
-      # rebuild. Every curation router builds its prefix at module
-      # import, so this must be set before src.main is imported.
-      - OP_API_PREFIX=/curation
-      # Belt and braces: every project index (and the registry index)
-      # carries the `verify_` prefix, and tests/live/conftest.py refuses
-      # to run if any of them does not. `default` is bootstrapped as
-      # verify_prj_default__<role>.
-      - OP_PROJECT_INDEX_PREFIX=verify_prj_
-      - OP_PROJECTS_INDEX=verify_projects
-      # op_global_configs is unprefixed by
-      # default and would otherwise trip tests/live/conftest.py's
-      # verify_-prefix safety guard.
-      - OP_GLOBAL_CONFIGS_INDEX=verify_global_configs
-      # Writable, host-visible filesystem roots.
-      - OP_PROJECTS_DATA_ROOT=/verify-data/projects
-      - OP_SOURCE_ROOT=/verify-data/images
-      - OP_STATE_DIR=/verify-data/state
-      - OP_CROP_CACHE_DIR=/verify-data/crop_cache
-      # Shared job-file protocol with the fake trainer.
-      - OP_TRAIN_JOBS_DIR=/jobs
-      - OP_SCORES_STATE_DIR=/jobs/scores
-      - OP_SELECT_JOBS_DIR=/jobs/select
-      - OP_VIZ_JOBS_DIR=/jobs/viz
-      - OP_AUTO_LABEL_STATE_DIR=/jobs/auto_label
-      # OpenAI-compatible endpoint (src/services/labeling/vlm_client.py).
-      - OP_VLM_URL=http://fake-vlm:8000/v1
-      - OP_VLM_MODEL=fake-vlm
-      - OP_VLM_API_KEY=EMPTY
-      # A configured secondary classifier is what makes `secondary_model` a
-      # classifier class_source (the seeded cls* rows carry it); no model is
-      # ever called.
-      - OP_INGEST_SECONDARY_DETECTOR_MODEL=seeded_classifier
-      # Region routes 409 without an active region profile, and the text
-      # routes need a text-bearing one.
-      - OP_REGION_PROFILE_PATH=/region_profile.json
-      # This harness has no in-compose vLLM to switch (keeps the live
-      # guard's local-model routes on their no_local_vlm path).
-      - OP_LOCAL_VLM_ENDPOINT=
-      # Three write endpoints are disabled by default; without these the
-      # harness would "exercise" them and only ever see 400.
-      - OP_SCORES_ENABLED=1
-      - OP_SELECT_DIVERSE_ENABLED=1
-      - OP_VIZ_PROJECTION_ENABLED=1
-      - HF_HOME=/tmp/hf
-      - HF_HUB_CACHE=/tmp/hf/hub
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+    environment:
+      <<: *process-env
+      # Only the API sets this: it sizes the API pool (src/config/api_pools.py). The workers and
+      # the Celery children do not, so a service that reaches the API pool there fails here too.
+      WEB_CONCURRENCY: '1'
+      # The live clients sign in from http://localhost:${VERIFY_API_PORT}; only the ports named here
+      # pass the CSRF and CORS origin rule, so the product's two ports stay and the harness's is added.
+      OP_LOOPBACK_PORTS: 4603,5184,${VERIFY_API_PORT:-14701}
     command:
       - uvicorn
       - src.main:app
@@ -178,8 +380,6 @@ services:
       # ONE worker — see the header comment.
       - --workers=1
       - --log-level=info
-    ports:
-      - ${VERIFY_API_PORT:-14701}:8000
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/live || exit 1"]
       interval: 5s
@@ -187,67 +387,671 @@ services:
       retries: 60
       start_period: 30s
     depends_on:
-      opensearch:
-        condition: service_healthy
       fake-vlm:
+        condition: service_healthy
+      fake-triton:
+        condition: service_healthy
+      frame-engine:
         condition: service_healthy
       verify-data-init:
         condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
     networks:
       - verify_net
 
-  # The auto-label loop runs here, not in the API: the same image, mounts and
-  # environment as `api`, so it reads the same indexes, registry and job files.
-  assist-loop-worker:
+  # The Rust front (`op-server api`) in front of the Python API: the live tests reach it on
+  # VERIFY_API_PORT, so every request crosses the forwarder. The internal listener (8001, the
+  # photo-path calls of Python) is never published. The front writes the store and reads the
+  # sources parent like the engine.
+  front:
     build:
       context: ../..
-      dockerfile: Dockerfile
-    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-assist-loop-worker
-    volumes: *api-volumes
-    environment: *api-env
-    command: ["python", "-m", "scripts.curation.assist_loop_worker"]
+      dockerfile: docker/op-server/Dockerfile
+      additional_contexts:
+        contracts_json: ../../contracts/json
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-front:latest
+    command: ["api"]
+    environment:
+      OP_PY_API_URL: http://api:8000
+      OP_API_LISTEN: 0.0.0.0:8000
+      OP_API_INTERNAL_LISTEN: 0.0.0.0:8001
+      OP_LANDING_ROOT: /verify-data/store/landing
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+      OP_STORAGE_CACHE_ROOT: /verify-data/store-cache
+      # The sources parent (each source folder under it); in Python the same name is one folder.
+      OP_SOURCE_ROOT: /data/keys
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/verify-data/store
+      - ${VERIFY_DATA_DIR:-./verify-data}/store-cache:/verify-data/store-cache
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/storage_s3:/verify-data/secrets/storage_s3:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
+      # The restore's maintenance file, read-only, as the product's front mounts it (without the folder the front fails closed).
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/run/op-maintenance:ro
+    tmpfs:
+      - /tmp
+    ports:
+      - ${VERIFY_API_PORT:-14701}:8000
+    healthcheck:
+      test: ["CMD", "op-server", "health", "--path", "/health"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 10s
     depends_on:
       api:
         condition: service_healthy
+    # The API believes forwarded headers only from the hosts named in src/core/client_ip.py TRUSTED_FRONTS
+    # (api, cropwright); the harness names the front `front`, so it also answers to `cropwright`.
+    networks:
+      verify_net:
+        aliases: [cropwright]
+
+  # Celery workers and beat run the api image with the api's mounts and environment. Scale the
+  # worker with `--scale jobs-worker=2`: no service here has a container_name.
+  jobs-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the op_vector password: project_create and the re-index build create the
+    # per-space vector tables as that role (no other service opens it). A YAML list cannot extend
+    # an anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+    environment:
+      <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+      # As in docker-compose.yml: Docker's SIGTERM becomes Celery's soft-shutdown path.
+      REMAP_SIGTERM: SIGQUIT
+    command: celery -A src.tasks.app worker -Q jobs --concurrency=2 --hostname jobs@%h -E
     healthcheck:
-      test:
-        - CMD-SHELL
-        - "python /app/src/services/curation/worker_liveness.py check assist_loop_worker --max-age 120"
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
+      # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "jobs"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    depends_on: &worker-deps
+      api:
+        condition: service_healthy
     networks:
       - verify_net
 
-  trainer:
-    # Reuses the API image (already built above) purely for bash + a
-    # writable /jobs mount; it runs no application code.
-    build:
-      context: ../..
-      dockerfile: Dockerfile
+  interactive-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-trainer
-    volumes:
-      - ./fake_trainer.sh:/opt/fake_trainer.sh:ro
-      - ./verify-data/jobs:/jobs
+    volumes: *api-volumes
     environment:
-      - FAKE_TRAINER_POLL_SECONDS=1
-      - FAKE_TRAINER_EPOCHS=3
-    command: ["bash", "/opt/fake_trainer.sh"]
+      <<: *process-env
+      REMAP_SIGTERM: SIGQUIT
+    command: celery -A src.tasks.app worker -Q interactive --concurrency=1 --hostname interactive@%h -E
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "interactive"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    depends_on: *worker-deps
+    networks:
+      - verify_net
+
+  periodic-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
+    environment:
+      <<: *process-env
+    command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
+    healthcheck:
+      # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "periodic"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    depends_on: *worker-deps
+    networks:
+      - verify_net
+
+  jobs-beat:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app beat -s /tmp/celerybeat-schedule
+    # Beat exits when it loses its database lock connection (so the lock is released): a
+    # restart policy is the supervisor that starts it again, as in docker-compose.yml.
+    restart: unless-stopped
+    healthcheck:
+      # A fresh schedule file (as in docker-compose.yml); an empty glob fails.
+      test: ["CMD", "python", "-c", "import glob,os,sys,time; f=glob.glob('/tmp/celerybeat-schedule*'); sys.exit(0 if f and time.time()-max(map(os.path.getmtime,f))<300 else 1)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    deploy:
+      replicas: 1
+    depends_on: *worker-deps
+    networks:
+      - verify_net
+
+  # The assist loop's consumer: the same image, mounts and environment as `api`, so it reads the
+  # same indexes, registry and rows.
+  assist-loop-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q assist_loop -c 1 --hostname assist_loop@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "assist_loop"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The `cluster` queue's consumer (cluster_run): a queued run with no consumer would block the
+  # assist loop (`clustering_running`). One fresh child per run, as in docker-compose.yml.
+  cluster-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q cluster -c 1 --max-tasks-per-child=1 --hostname cluster@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "cluster"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The `library` queue's consumer: every library job runs here. One fresh child per job, as in
+  # docker-compose.yml.
+  library-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the op_vector password: a send into a new target builds the target's
+    # per-space vector tables as that role (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+    environment:
+      <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+    command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The `library_scan` queue's consumer: the whole-library scans, the twin of `library-scan-worker` in
+  # docker-compose.yml.
+  library-scan-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the op_vector password: a send into a new target builds the target's
+    # per-space vector tables as that role (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+    environment:
+      <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+    command: celery -A src.tasks.app worker -Q library_scan -c 3 --max-tasks-per-child=1 --hostname library_scan@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library_scan"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The `backup` queue's one consumer, the twin of `backup-worker` in docker-compose.yml: the owner role dumps, the
+  # superuser restores, restic is in the image. The deploy mounts are mapped to the harness's: the store, the state
+  # and the models are folders of /verify-data (OP_STORAGE_URL, OP_STATE_DIR, OP_TRITON_MODEL_REPO), the default
+  # target's repository is /backup/local, and /pgdata is a folder standing in for the cluster's (the harness
+  # Postgres keeps an anonymous volume). Compose merge and anchors:
+  # https://docs.docker.com/reference/compose-file/merge/ and https://docs.docker.com/reference/compose-file/fragments/
+  backup-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/pgdata:/pgdata:ro
+      - ./compose.yml:/install/docker-compose.yml:ro
+    environment:
+      <<: *process-env
+      OP_DB_DIRECT_HOST: postgres
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
+      OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+    command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
+    # As in docker-compose.yml, not the API: a restart after a crash in the swap must not wait on the API,
+    # whose start gate needs the live database the swap holds closed.
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The scratch server a verify restores into, the twin of `backup-verify-db`: same image and command as `postgres`.
+  backup-verify-db:
+    image: *postgres_image
+    command: *postgres_command
+    environment:
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/verify_db_password
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup/verify_db_password:/run/secrets/verify_db_password:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
     depends_on:
       verify-data-init:
         condition: service_completed_successfully
+    networks:
+      - verify_net
+
+  # The two media queues' consumers. A harness built from source runs them from the harness api image
+  # (no ffmpeg, no GPU: delivery and liveness only); on the built images (compose.built.yml) they run
+  # the api image, which carries ffmpeg, so a remux is made. The GPU reservation stays the production compose's.
+  media-remux-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the OpenTranscribe token folder (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q media_remux -c 1 --max-tasks-per-child=20 --hostname media_remux@%h -E
+    depends_on: *worker-deps
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f fake_trainer.sh > /dev/null || exit 1"]
-      interval: 10s
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_remux"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  media-transcode-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q media_transcode -c 1 --max-tasks-per-child=20 --hostname media_transcode@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_transcode"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The analysis queue's consumer: no GPU, no video engine in the harness (delivery and liveness only; a
+  # video job is claimed and ends with its engine-unavailable reasons).
+  media-analyse-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q media_analyse -c 1 --max-tasks-per-child=20 --hostname media_analyse@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_analyse"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  library-render:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_render"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The fake trainer is a real `gpu_train` consumer (fake_trainer.py), no GPU.
+  trainer:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
+      - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
+      - ../../src:/app/src:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+    environment:
+      <<: *process-env
+      PYTHONPATH: /app:/opt/fake_trainer
+      FAKE_TRAINER_EPOCHS: '3'
+      FAKE_TRAINER_EPOCH_S: '1'
+    command: celery -A fake_trainer:app worker -Q gpu_train --pool=prefork --concurrency=1 --hostname gpu_train@%h
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_trainer:app inspect ping --timeout 10 -d \"gpu_train@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # Consumers of the queues whose real handlers need a GPU or a model: fake_consumers.py registers
+  # fake handlers for the four job kinds (same claim, heartbeat and terminal-state wrapper). The
+  # `arbiter` consumer is the real tick; with no OP_GPU_ARBITER_CONTAINERS it skips, and it mounts
+  # no Docker socket.
+  open-vocab-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: &fake-volumes
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ../../src:/app/src:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+    environment: &fake-env
+      <<: *process-env
+      PYTHONPATH: /app:/opt/fake_consumers
+    command: celery -A fake_consumers:app worker -Q open_vocab --pool=prefork --concurrency=1 --hostname open_vocab@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"open_vocab@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  autolabel-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ../../src:/app/src:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+    environment: *fake-env
+    command: celery -A fake_consumers:app worker -Q autolabel --pool=prefork --concurrency=1 --hostname autolabel@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"autolabel@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  export-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *fake-volumes
+    environment: *fake-env
+    command: celery -A fake_consumers:app worker -Q gpu_export --pool=prefork --concurrency=1 --hostname gpu_export@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"gpu_export@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The consumer of `gpu_probe`: the probe job's fake handler, no card.
+  probe-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *fake-volumes
+    environment: *fake-env
+    command: celery -A fake_consumers:app worker -Q gpu_probe --pool=prefork --concurrency=1 --hostname gpu_probe@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"gpu_probe@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The region cascade (detector leg, text read), as `curation-detection-worker` runs it in a
+  # deployment: it claims items awaiting detection, calls Triton (the fake serves the detector and
+  # OCR) and writes the boxes and their text. Not part of the default stack: it would also work the
+  # seeded `default` project's pending items under every other test. A test that needs it starts one
+  # bound to its own project (`run -d ... --project <slug>`, tests/live/test_live_region_text.py).
+  detection-worker:
+    profiles: ["region-worker"]
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
+    environment:
+      <<: *process-env
+      OP_EVENT_API_URL: http://api:8000
+    command: python -m scripts.curation.worker --continuous
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "python /app/src/services/curation/worker_liveness.py check detection_worker --max-age 120"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  eval-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *fake-volumes
+    environment: *fake-env
+    command: celery -A fake_consumers:app worker -Q gpu_eval --pool=prefork --concurrency=1 --hostname gpu_eval@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"gpu_eval@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  arbiter-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q arbiter -c 1 -l INFO --hostname arbiter@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "arbiter"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
+  # The video engine on a real card (profile `video`; never part of the default harness, which has
+  # no GPU). The analysis worker's live tests ask it over gRPC at video-engine-0:50051. It reads
+  # videos from the same folders as production, read-only, and builds its TensorRT engines into
+  # a harness volume on first start. Needs pytorch_models/video (the model files) under
+  # OP_MODEL_CACHE_DIR, the one model cache that docker-compose.yml reads; unset means the checkout.
+  video-engine-0:
+    profiles: ["video"]
+    build:
+      context: ../../docker/video-engine
+      dockerfile: Dockerfile
+      target: runtime
+      additional_contexts:
+        engine_src: ../../native/video_engine
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-video-engine:latest
+    pull_policy: never
+    user: "10001:10001"
+    init: true
+    stop_grace_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      OP_VIDEO_ENGINE_SLOTS: ${OP_VIDEO_ENGINE_SLOTS:-4}
+      OP_VIDEO_ENGINE_FRESH_SLOTS: ${OP_VIDEO_ENGINE_FRESH_SLOTS:-1}
+      OP_VIDEO_DETECTOR_PRECISION: ${OP_VIDEO_DETECTOR_PRECISION:-fp16}
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/data/store:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/source:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state:/var/lib/openprocessor:ro
+      - type: bind
+        source: ${OP_MODEL_CACHE_DIR:-../..}/pytorch_models/video
+        target: /models/video
+        read_only: true
+        bind:
+          create_host_path: false
+      - video-engines:/var/lib/op-video-engines
+    healthcheck:
+      test: ["CMD", "/opt/openprocessor/video-engine/bin/video_engine", "--probe"]
+      interval: 15s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      start_period: 900s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_0_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
     networks:
       - verify_net
 
 networks:
   verify_net:
     driver: bridge
+
+volumes:
+  video-engines:

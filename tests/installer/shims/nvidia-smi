@@ -5,7 +5,9 @@ case "$*" in
     *--query-gpu=memory.total,memory.free*)
         # `-i N`: this card's "total, free" in MiB, from the gpus.csv row
         # (index, name, memory.total, memory.used, compute_cap).
-        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || { echo "NVIDIA-SMI has failed" >&2; exit 9; }
+        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || {
+            echo "NVIDIA-SMI has failed" >&2; exit 9
+        }
         idx=0
         args=("$@")
         for ((i = 0; i < ${#args[@]}; i++)); do
@@ -15,7 +17,9 @@ case "$*" in
         ;;
     *--query-gpu=memory.used,memory.free,memory.total*)
         # `-i N`: "used, free, total" in MiB (what `openprocessor status` prints)
-        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || { echo "NVIDIA-SMI has failed" >&2; exit 9; }
+        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || {
+            echo "NVIDIA-SMI has failed" >&2; exit 9
+        }
         idx=0
         args=("$@")
         for ((i = 0; i < ${#args[@]}; i++)); do
@@ -25,13 +29,27 @@ case "$*" in
         ;;
     *--query-compute-apps*)
         # rows "pid, gpu_uuid, used_mib" from $SHIM_STATE/compute_apps.csv
-        cat "${SHIM_STATE:?}/compute_apps.csv" 2>/dev/null || true
+        cat "${SHIM_STATE:?}/compute_apps.csv" 2> /dev/null || true
         ;;
     *--query-gpu=index,uuid*)
-        cat "${SHIM_STATE:?}/gpu_uuids.csv" 2>/dev/null || true
+        cat "${SHIM_STATE:?}/gpu_uuids.csv" 2> /dev/null || true
+        ;;
+    *--query-gpu=compute_cap*)
+        # `-i N`: this card's compute capability from the gpus.csv row, as `--format=csv,noheader` prints it
+        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || {
+            echo "NVIDIA-SMI has failed" >&2; exit 9
+        }
+        idx=0
+        args=("$@")
+        for ((i = 0; i < ${#args[@]}; i++)); do
+            [[ "${args[i]}" == "-i" ]] && idx="${args[i + 1]}"
+        done
+        awk -F', *' -v n="$idx" '$1 == n { print $5 }' "${SHIM_STATE}/gpus.csv"
         ;;
     *--query-gpu*)
-        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || { echo "NVIDIA-SMI has failed" >&2; exit 9; }
+        [[ -f "${SHIM_STATE:?}/gpus.csv" ]] || {
+            echo "NVIDIA-SMI has failed" >&2; exit 9
+        }
         cat "${SHIM_STATE}/gpus.csv"
         ;;
     *) ;;

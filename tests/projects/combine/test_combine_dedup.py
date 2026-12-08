@@ -1,57 +1,8 @@
-"""The pure dedup rules: duplicate detection and per-box merge decisions."""
+"""The pure dedup rules: per-box merge decisions and label trust."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from src.services.projects.combine.dedup import (
-    Fingerprint,
-    Probe,
-    decide_merges,
-    find_duplicates,
-    trust_rank,
-)
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-def _file(tmp: Path, name: str, data: bytes) -> str:
-    path = tmp / name
-    path.write_bytes(data)
-    return str(path)
-
-
-def test_identical_bytes_are_duplicates_and_the_first_source_is_the_priority(
-    tmp_path: Path,
-) -> None:
-    a = _file(tmp_path, 'a.jpg', b'same')
-    b = _file(tmp_path, 'b.jpg', b'same')
-    c = _file(tmp_path, 'c.jpg', b'same')
-    dups = find_duplicates(
-        [Fingerprint(2, 'c', 'h', c), Fingerprint(0, 'a', 'h', a), Fingerprint(1, 'b', 'h', b)]
-    )
-    assert dups == {(1, 'b'): (0, 'a'), (2, 'c'): (0, 'a')}
-
-
-def test_equal_imohash_with_different_bytes_is_not_a_duplicate(tmp_path: Path) -> None:
-    # imohash samples the file: a collision must be confirmed by a full hash.
-    a = _file(tmp_path, 'a.jpg', b'one')
-    b = _file(tmp_path, 'b.jpg', b'two')
-    assert find_duplicates([Fingerprint(0, 'a', 'h', a), Fingerprint(1, 'b', 'h', b)]) == {}
-
-
-def test_an_unreadable_file_is_never_called_a_duplicate(tmp_path: Path) -> None:
-    a = _file(tmp_path, 'a.jpg', b'x')
-    gone = str(tmp_path / 'gone.jpg')
-    assert find_duplicates([Fingerprint(0, 'a', 'h', a), Fingerprint(1, 'b', 'h', gone)]) == {}
-
-
-def test_the_same_source_twice_is_not_a_cross_source_duplicate(tmp_path: Path) -> None:
-    a = _file(tmp_path, 'a.jpg', b'x')
-    b = _file(tmp_path, 'b.jpg', b'x')
-    assert find_duplicates([Fingerprint(0, 'a', 'h', a), Fingerprint(0, 'b', 'h', b)]) == {}
+from src.services.projects.combine.dedup import Probe, decide_merges, trust_rank
 
 
 BOX = (0.1, 0.1, 0.5, 0.5)

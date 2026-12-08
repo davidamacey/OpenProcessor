@@ -4,9 +4,21 @@
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
   import type { CropMetaLoader } from '$lib/cropMeta/cropMetaLoader.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
-  let { crop, loader }: { crop: Crop; loader: CropMetaLoader } = $props();
+  let {
+    crop,
+    loader,
+    onopencrop,
+    showImage = true,
+  }: {
+    crop: Crop;
+    loader: CropMetaLoader;
+    /** Opens a sibling item in the host; absent, siblings are plain thumbnails. */
+    onopencrop?: (crop: Crop) => void;
+    /** False beside a host that already draws the source image. */
+    showImage?: boolean;
+  } = $props();
 
   const imageMeta = $derived(loader.imageMeta);
   const siblings = $derived(loader.siblings);
@@ -34,77 +46,67 @@
   );
 </script>
 
-<div class="mt-4 border-t border-zinc-800 pt-3">
-  <div class="mb-1.5 text-[10px] uppercase tracking-wider text-zinc-500">
-    Source image
-  </div>
+<div class="mt-4 border-t border-line pt-3">
+  <div class="mb-1.5 text-meta text-fg-2 font-semibold">Source image</div>
   {#if imageLoading}
-    <p class="text-[11px] text-zinc-500">Loading…</p>
+    <p class="text-caption text-fg-3">Loading…</p>
   {:else if imageError}
-    <p class="text-[11px] text-red-300">Source image unavailable: {imageError}</p>
+    <p class="text-caption text-danger-text">Source image unavailable: {imageError}</p>
   {:else if imageMeta}
-    {#if contextRes}
-      <div class="mb-2 h-40 w-full overflow-hidden rounded bg-zinc-950">
+    {#if contextRes && showImage}
+      <div class="mb-2 h-40 w-full overflow-hidden rounded bg-surface-0">
         <SourceImageOverlay
-          cropId={crop.id}
+          imageId={contextRes.image.image_id}
+          selectedCropId={crop.id}
           context={contextRes}
           extraShapes={maskShapes}
         />
       </div>
     {/if}
-    <dl class="grid grid-cols-2 gap-y-1 text-[11px] text-zinc-400">
-      {#if imageMeta.width != null && imageMeta.height != null}
-        <dt class="text-zinc-500">Size</dt>
-        <dd class="font-mono">{imageMeta.width}×{imageMeta.height}</dd>
-      {/if}
-      {#if imageMeta.source}
-        <dt class="text-zinc-500">Source</dt>
-        <dd>{imageMeta.source}</dd>
-      {/if}
-      {#if imageMeta.indexed_at}
-        <dt class="text-zinc-500">Indexed</dt>
-        <dd class="font-mono" title={imageMeta.indexed_at}>
-          {formatTimestamp(imageMeta.indexed_at)}
-        </dd>
-      {/if}
-    </dl>
     {#if siblings && siblings.length > 0}
-      <div class="mt-2 text-[10px] uppercase tracking-wider text-zinc-500">
+      <div class="mt-2 text-meta text-fg-2 font-semibold">
         Siblings ({siblings.length})
       </div>
       <div class="mt-1 flex flex-wrap gap-1.5">
         {#each siblings as sib (sib.id)}
-          <img
-            src={getThumbUrl(sib.id, 64)}
-            alt="sibling crop"
-            title={sib.class_name ?? sib.id}
-            class="h-12 w-12 rounded border border-zinc-800 bg-zinc-900 object-contain"
-          />
+          {#snippet thumb()}
+            <img
+              src={getThumbUrl(sib.thumbnail_url, 64)}
+              alt="sibling crop"
+              class="h-12 w-12 rounded border border-line bg-surface-1 object-contain"
+            />
+          {/snippet}
+          {#if onopencrop}
+            <button
+              type="button"
+              data-testid="sibling-crop"
+              title={sib.class_name ?? sib.id}
+              aria-label="Open sibling {sib.class_name ?? sib.id}"
+              class="rounded hover:ring-2 hover:ring-fg-3"
+              onclick={() => onopencrop(sib)}
+            >
+              {@render thumb()}
+            </button>
+          {:else}
+            <span title={sib.class_name ?? sib.id}>{@render thumb()}</span>
+          {/if}
         {/each}
       </div>
     {/if}
   {/if}
 </div>
 
-{#if crop.source_image_path || crop.updated_at}
-  <div class="mt-4 border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
-    {#if crop.source_image_path}
-      <div class="truncate" title={crop.source_image_path}>
-        <span class="text-zinc-600">src:</span>
-        {crop.source_image_path}
-      </div>
-    {/if}
-    {#if crop.updated_at}
-      <div>
-        <span class="text-zinc-600">updated:</span>
-        <span class="font-mono" title={crop.updated_at}
-          >{formatTimestamp(crop.updated_at)}</span
-        >
-      </div>
-    {/if}
+<div class="mt-4 border-t border-line pt-3 text-caption text-fg-3">
+  {#if crop.updated_at}
     <div>
-      <span class="text-zinc-600">id:</span>
-      <span class="font-mono">{crop.id}</span>
+      <span class="text-fg-3">updated:</span>
+      <span class="tabular-nums" title={crop.updated_at}>
+        {formatInstant(crop.updated_at)}
+      </span>
     </div>
+  {/if}
+  <div>
+    <span class="text-fg-3">id:</span>
+    <code>{crop.id}</code>
   </div>
-{/if}
+</div>

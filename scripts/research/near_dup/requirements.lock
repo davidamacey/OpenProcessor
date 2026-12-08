@@ -92,8 +92,6 @@ onnxconverter-common==1.16.0
 onnxruntime==1.31.1
 open_clip_torch==3.3.0
 opencv-python==5.0.0.93
-opensearch-protobufs==1.2.0
-opensearch-py==3.2.0
 opentelemetry-api==1.45.2
 orjson==3.13.0
 packaging==26.3

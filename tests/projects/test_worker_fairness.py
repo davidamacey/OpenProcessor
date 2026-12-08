@@ -9,6 +9,7 @@ behaves like the real query: items stay pending until "written", and
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from datetime import UTC, datetime
@@ -16,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from scripts.curation._project_worker_utils import PIPELINE_PAUSED_FLAG_NAME
 from scripts.curation.worker import cascade, fairness
 from scripts.curation.worker.fairness import FairnessScheduler, fetch_pending_multi_project
 from scripts.curation.worker.state import _ItemTask
@@ -75,7 +75,7 @@ class _Backlog:
         self.fetches: list[tuple[str, int]] = []
 
     async def fetch(
-        self, _opensearch: Any, *, batch_size: int, exclude_ids: Any = None, project: Any = None
+        self, *, batch_size: int, exclude_ids: Any = None, project: Any = None
     ) -> list[_ItemTask]:
         bound = current_project().record.slug
         assert bound == project.slug, f'fetch for {project.slug} ran while {bound} was bound'
@@ -85,7 +85,7 @@ class _Backlog:
         return [
             _ItemTask(
                 crop_id=cid,
-                image_path='/x.jpg',
+                storage_key='/x.jpg',
                 item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
                 region_status='pending_detection',
                 class_name='',
@@ -129,7 +129,6 @@ async def _cycle(
         counts[t.project.slug] = counts.get(t.project.slug, 0) + 1
     scheduler.set_in_flight(counts)
     return await fetch_pending_multi_project(
-        object(),
         registry=_Registry(projects),
         scheduler=scheduler,
         fetch_n=FETCH_N,
@@ -195,6 +194,18 @@ async def test_idle_project_backs_off_from_5s_to_60s(
     assert set(gaps[4:]) == {60.0}, 'backoff must cap at 60s'
 
 
+def test_an_empty_poll_with_work_in_flight_is_not_idle() -> None:
+    """The poll leaves in-flight items out, so it comes back empty while the project works; the project
+    stays due, and an item released for a retry is polled again at once."""
+    scheduler = FairnessScheduler()
+    scheduler.set_in_flight({'busy': 3})
+    scheduler.record_fetch_result('busy', 0, now=100.0)
+    assert scheduler.poll_interval('busy') == 5.0
+    scheduler.set_in_flight({})
+    scheduler.record_fetch_result('busy', 0, now=100.0)
+    assert scheduler.poll_interval('busy') == 10.0
+
+
 @pytest.mark.asyncio
 async def test_in_flight_cap_limits_one_project(
     projects: list[ProjectRecord], backlog: _Backlog, clock: _Clock
@@ -208,7 +219,7 @@ async def test_in_flight_cap_limits_one_project(
     heavy_full = [
         _ItemTask(
             crop_id=f'heavy-{i}',
-            image_path='/x.jpg',
+            storage_key='/x.jpg',
             item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
             region_status='pending_detection',
             class_name='',
@@ -224,8 +235,7 @@ async def test_in_flight_cap_limits_one_project(
 async def test_paused_project_stops_while_others_continue(
     projects: list[ProjectRecord], backlog: _Backlog, clock: _Clock
 ) -> None:
-    heavy = projects[0]
-    (heavy.resources.project_state_dir / PIPELINE_PAUSED_FLAG_NAME).write_text('1')
+    projects[0] = dataclasses.replace(projects[0], paused_at='2026-01-01T00:00:00+00:00')
     scheduler = FairnessScheduler()
     fetched: dict[str, int] = {}
     for _ in range(2):

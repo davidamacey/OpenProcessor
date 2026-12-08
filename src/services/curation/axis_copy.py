@@ -11,19 +11,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.domain.display_names import pack_display_name
+
 
 def axis_copy() -> list[dict[str, str]]:
     """One entry per axis the registry builds strategy entries for."""
     return [
         {
-            'axis': 'cluster',
-            'label': 'Cluster method',
-            'description': 'How crops are grouped into clusters for review.',
-        },
-        {
             'axis': 'score',
-            'label': 'Crop scores',
-            'description': 'Additive per-crop signals (mistakenness, uniqueness, near-dup).',
+            'label': 'Object scores',
+            'description': 'Additive per-object signals (mistakenness, uniqueness, near-dup).',
         },
         {
             'axis': 'sort',
@@ -40,29 +37,27 @@ def axis_copy() -> list[dict[str, str]]:
             'axis': 'detection_profile',
             'label': 'Region profile',
             'description': (
-                'The active region-detection profile. Settable: activating '
-                'a profile here switches the detection worker onto it (the '
-                'latest saved revision) without a restart.'
+                'The active region-detection profile. Activating a profile '
+                'here switches the detection worker onto it without a restart.'
             ),
         },
         {
             'axis': 'prompt_pack',
             'label': 'Prompt pack',
             'description': (
-                'The active VLM prompt pack. Settable: activating a pack '
-                'here switches VLM calls onto it (the latest saved '
-                'revision) without a restart.'
+                'The active VLM prompt pack. Activating a pack here '
+                'switches VLM calls onto it without a restart.'
             ),
         },
         {
             'axis': 'vlm',
             'label': 'VLM',
             'description': (
-                'The vision-language model endpoint that verifies and labels '
-                'items for this project. Settable: activating an endpoint '
-                'here switches VLM calls onto it without a restart. An '
-                'endpoint outside this deployment is activated from the VLM '
-                'page, where the external-images warning is acknowledged.'
+                'The vision-language model (VLM) endpoint that checks and labels objects. '
+                'Each project uses the endpoint activated for it, and switching takes effect '
+                'without a restart. An endpoint '
+                'outside this deployment is activated from the Models and VLM page, where '
+                'the warning about sending images away is acknowledged.'
             ),
         },
     ]
@@ -92,7 +87,7 @@ def detection_profile_strategies(default_id: str | None) -> list[dict[str, Any]]
         {
             'id': profile.name,
             'axis': 'detection_profile',
-            'label': profile.name,
+            'label': pack_display_name(profile.name),
             'status': 'stable',
             'default': profile.name == default_id,
         }
@@ -106,7 +101,7 @@ def detection_profile_strategies(default_id: str | None) -> list[dict[str, Any]]
             {
                 'id': 'off',
                 'axis': 'detection_profile',
-                'label': 'off',
+                'label': 'Off',
                 'status': 'stable',
                 'default': default_id is None,
             }

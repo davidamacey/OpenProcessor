@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StrategyEntry(BaseModel):
@@ -32,8 +32,17 @@ class StrategyEntry(BaseModel):
     default: bool
     settable: bool | None = None
     requires_field: str | None = None
-    field_coverage: int | None = None
-    field_coverage_total: int | None = None
+    field_coverage: int | None = Field(
+        None,
+        description=(
+            '0 when no item of the project carries `requires_field`; null when some item does or '
+            'the record does not count the field (a client hides an entry only on 0).'
+        ),
+    )
+    field_coverage_total: int | None = Field(
+        None,
+        description="The project's exact item total; null for an entry with no `requires_field`.",
+    )
     # set on ``vlm`` entries only (null everywhere else). ``status`` stays
     # inside its Literal; the endpoint's own health is served here.
     endpoint_status: Literal['ready', 'unprobed', 'probe_failed', 'unreachable'] | None = None
@@ -43,12 +52,6 @@ class StrategyEntry(BaseModel):
     # ``diverse`` overlay only: largest accepted ``k`` for ``GET /crops?order=diverse``
     # (``max_k``) and ``POST /select/diverse`` (``select_max_k``).
     max_k: int | None = None
-    # ``yolo`` / ``single_class`` export entries only: the ``dedup_threshold``
-    # value to pre-fill when near-duplicate collapsing is switched on, and
-    # its accepted range (the request default itself is ``null`` = off).
-    dedup_threshold_default: float | None = None
-    dedup_threshold_min: float | None = None
-    dedup_threshold_max: float | None = None
     select_max_k: int | None = None
     default_ack_recorded: bool | None = None
     per_run_ack_required: bool | None = None

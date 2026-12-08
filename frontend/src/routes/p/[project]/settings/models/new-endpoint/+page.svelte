@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models/new-endpoint` — register a VLM endpoint
-   * (any_domain_plan.md §7.8.5; docs/design/w9-p4-w5-w10-ui-plan-2026-10-01.md
+   * (any_domain_plan.md §7.8.5; w9/w10 UI plan
    * §3.3). The form is the served schema seeded from each row's default;
    * the name is checked with the draft so a taken or malformed one shows
    * the server's own issue before Create. No key input: a key is a host
@@ -14,7 +16,7 @@
   import VlmEndpointForm from '$components/vlm/VlmEndpointForm.svelte';
   import VlmProbePanel from '$components/vlm/VlmProbePanel.svelte';
   import { issuesForField } from '$lib/config/validationIssues';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointCreator } from '$lib/vlm/vlmEndpointCreateController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -47,15 +49,8 @@
   }
 </script>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">New VLM endpoint</h1>
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings/models'))}>All models</a
-    >
-  </header>
+<div class="@container flex flex-col gap-4">
+  <PageHeader title="New VLM endpoint" back={backTo('/settings/models')} />
 
   <ConfigGate
     store={vlmAvailability}
@@ -64,19 +59,21 @@
     testid="vlm-unavailable"
   >
     {#if creator.loadError}
-      <p class="text-sm text-red-300" data-testid="vlm-load-error">{creator.loadError}</p>
+      <p class="text-body text-danger-text" data-testid="vlm-load-error">
+        {creator.loadError}
+      </p>
     {:else if !creator.schema}
-      <p class="text-sm text-zinc-500">Loading…</p>
+      <p class="text-body text-fg-3">Loading…</p>
     {:else}
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section
           class="surface flex min-w-0 flex-col gap-4 p-4"
           aria-label="Endpoint fields"
         >
-          <label class="flex flex-col gap-1 text-xs text-zinc-400">
+          <label class="flex flex-col gap-1 text-meta text-fg-2">
             Name
             <input
-              class="input input-sm max-w-md font-mono text-sm"
+              class="input input-sm max-w-md font-mono text-body"
               value={creator.name}
               data-testid="vlm-new-name"
               oninput={(e) =>
@@ -84,10 +81,10 @@
             />
           </label>
           <ConfigIssueList issues={issuesForField(creator.report, 'name')} />
-          <label class="flex flex-col gap-1 text-xs text-zinc-400">
+          <label class="flex flex-col gap-1 text-meta text-fg-2">
             Description
             <input
-              class="input input-sm text-sm"
+              class="input input-sm max-w-md text-body"
               value={creator.description}
               oninput={(e) =>
                 creator.setDescription((e.currentTarget as HTMLInputElement).value)}
@@ -96,7 +93,7 @@
 
           {#if creator.checks.facts?.sends_images_externally}
             <div
-              class="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+              class="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger-text"
               data-testid="vlm-external-banner"
             >
               This endpoint sends crops outside this deployment.
@@ -114,46 +111,54 @@
         </section>
 
         <aside
-          class="order-first flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:order-none lg:self-start"
+          class="order-first flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:order-none @4xl:self-start"
         >
-          <section class="surface flex flex-col gap-2 p-4 text-sm" aria-label="Create">
+          <section class="surface flex flex-col gap-2 p-4 text-body" aria-label="Create">
             <div
-              class="flex flex-wrap items-center gap-2 text-xs"
+              class="flex flex-wrap items-center gap-2 text-meta"
               data-testid="report-counts"
             >
-              <span class={counts.errors > 0 ? 'text-red-300' : 'text-zinc-400'}
-                >{counts.errors} error{counts.errors === 1 ? '' : 's'}</span
-              >
-              <span class={counts.warnings > 0 ? 'text-amber-300' : 'text-zinc-400'}
-                >{counts.warnings} warning{counts.warnings === 1 ? '' : 's'}</span
-              >
-              {#if creator.validating}<span class="text-zinc-500">checking…</span>{/if}
+              <span class={counts.errors > 0 ? 'text-danger-text' : 'text-fg-2'}>
+                {counts.errors} error{counts.errors === 1 ? '' : 's'}
+              </span>
+              <span class={counts.warnings > 0 ? 'text-warn-text' : 'text-fg-2'}>
+                {counts.warnings} warning{counts.warnings === 1 ? '' : 's'}
+              </span>
+              {#if creator.validating}<span class="text-fg-3">checking…</span>{/if}
             </div>
             {#if creator.validateError}
-              <p class="text-xs text-red-300">
+              <p class="text-meta text-danger-text">
                 Could not check the draft: {creator.validateError}
               </p>
             {/if}
             <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={!creator.canCreate}
+                disabledReason={creator.createBlockedReason ?? undefined}
                 data-testid="vlm-create"
                 onclick={() => void doCreate()}
-                >{creator.creating ? 'Creating…' : 'Create'}</button
               >
+                {creator.creating ? 'Creating…' : 'Create'}
+              </Button>
               <button
                 type="button"
                 class="btn btn-sm"
                 disabled={creator.checks.testing}
                 data-testid="vlm-test-connection"
                 onclick={() => void creator.testConnection()}
-                >{creator.checks.testing ? 'Testing…' : 'Test connection'}</button
               >
+                {creator.checks.testing ? 'Testing…' : 'Test connection'}
+              </button>
             </div>
+            {#if creator.createBlockedReason && !creator.creating}
+              <p class="text-meta text-fg-2" data-testid="vlm-create-reason">
+                {creator.createBlockedReason}
+              </p>
+            {/if}
             {#if creator.createError}
-              <p class="text-xs text-red-300" data-testid="vlm-create-error">
+              <p class="text-meta text-danger-text" data-testid="vlm-create-error">
                 {creator.createError}
               </p>
             {/if}
@@ -167,7 +172,7 @@
               />
             {/if}
             {#if creator.checks.testError}
-              <p class="text-xs text-red-300" data-testid="vlm-test-error">
+              <p class="text-meta text-danger-text" data-testid="vlm-test-error">
                 {creator.checks.testError}
               </p>
             {/if}

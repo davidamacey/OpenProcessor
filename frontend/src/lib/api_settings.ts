@@ -24,7 +24,7 @@ export async function getMethods(signal?: AbortSignal): Promise<MethodsResponse>
 //
 // Deployment-wide strategy defaults, verified against wt-oss-hardening's
 // `src/routers/curation/settings.py` on 2026-09-21. See
-// docs/design/curation-settings-ui-plan-2026-09-21.md §1.3.
+// curation settings UI plan §1.3.
 
 /**
  * Read the deployment's shared curation defaults. A `defaults: {}`
@@ -60,23 +60,41 @@ export async function getCurationSettings(
  * backend drops it from the stored record entirely, so the next GET's
  * `defaults` map omits that key and callers fall back to the axis's own
  * built-in default. This is the fix for the gap once tracked as H-1 in
- * docs/design/curation-settings-ui-plan-2026-09-21.md (a pinned default
+ * curation settings UI plan (a pinned default
  * used to be permanent, since PUT only merged and every value had to be
  * a currently-advertised id).
+ *
+ * `expectedRevision` is the `revision` of the record this edit was made on; a
+ * stale one is a 409 `revision_conflict` (`isSettingsRevisionConflict`).
  *
  * Returns the FULL merged record. Always adopt this; never
  * optimistically construct the post-save state client-side.
  */
 export async function putCurationDefaults(
   defaults: Record<string, string | null>,
+  expectedRevision: number,
   signal?: AbortSignal,
 ): Promise<CurationSettings> {
   const raw = await apiFetch<unknown>(
     `${scoped()}/settings`,
-    { method: 'PUT', body: JSON.stringify({ defaults }) },
+    {
+      method: 'PUT',
+      body: JSON.stringify({ defaults, expected_revision: expectedRevision }),
+    },
     signal,
   );
   return parseCurationSettings(raw);
+}
+
+/** True for the 409 `revision_conflict` a stale `expected_revision` gets. */
+export function isSettingsRevisionConflict(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 409) return false;
+  const detail = (e.body as { detail?: unknown } | null)?.detail;
+  return (
+    !!detail &&
+    typeof detail === 'object' &&
+    (detail as Record<string, unknown>).error === 'revision_conflict'
+  );
 }
 
 // -- configurable keyboard shortcuts (K2, docs/design/

@@ -1,29 +1,18 @@
 """UMAP residual-pool reducer fit and rebuild — visualization only.
 
-Two genuinely separate things are involved in residual clustering, and only
-one of them touches real clustering:
+Two things are involved:
 
-1. Fetching classifier/PE embeddings for residual crops, in
-   :mod:`src.services.curation.clustering.residual_fetch`. That part IS
-   shared with the real clustering path:
-   :func:`~src.services.curation.clustering.orchestrator.cluster_residuals`
-   calls it directly for its embedding fetch.
-2. UMAP reduction to 50 dimensions with a deterministic seed and
-   ``cosine`` metric (CPU: ``umap-learn``; GPU: ``cuml.manifold.UMAP``
-   when the worker container has a usable GPU and free VRAM — see
-   :mod:`src.services.curation.clustering.backend`), in this module, plus
-   persisting the fitted reducer
-   (:mod:`src.services.curation.clustering.umap_state`).
+1. Fetching the residual crops' embeddings, in
+   :mod:`src.services.curation.clustering.residual_fetch`.
+2. UMAP reduction to 50 dimensions with a deterministic seed and ``cosine`` metric (CPU:
+   ``umap-learn``; GPU: ``cuml.manifold.UMAP`` when the worker container has a usable GPU and
+   free VRAM — see :mod:`src.services.curation.clustering.backend`), in this module, plus
+   persisting the fitted reducer (:mod:`src.services.curation.clustering.umap_state`).
 
-**The UMAP-reduced output from (2) is never fed into AHC or IVF.**
-``cluster_residuals`` clusters the raw, L2-normalized 1024-d embeddings
-fetched in (1) directly — that's also what makes the AHC
-``distance_threshold=0.25`` cosine cut dimensionally correct against
-the source vectors, not a reduced projection. The only caller of the
-UMAP-reduce path is ``POST /curation/projects/{project}/cluster/umap/rebuild``
-(:mod:`src.routers.curation.umap`), which exists purely to feed the
-labeler's 2D/3D scatter visualization. Any design note claiming "UMAP
-feeds the clustering pipeline" is wrong; correct it if you find one.
+**The UMAP-reduced output is never fed into clustering**: the ``cluster_run`` job clusters the
+raw, L2-normalized vectors of the project's item space. The only caller of the UMAP-reduce path
+is ``POST /curation/projects/{project}/cluster/umap/rebuild`` (:mod:`src.routers.curation.umap`),
+which exists purely to feed the labeler's 2D/3D scatter visualization.
 """
 
 from __future__ import annotations
@@ -34,11 +23,11 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.core.logging import get_logger
+from src.db.session import async_session_factory, project_tx
 from src.services.curation.clustering.backend import (
     BackendInfo,
     detect_cluster_backend,
     free_gpu_blocks,
-    gpu_used_vram_mb,
 )
 from src.services.curation.clustering.pool_size import (
     UMAP_METRIC,
@@ -48,17 +37,11 @@ from src.services.curation.clustering.pool_size import (
     umap_shape,
 )
 from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
-from src.services.curation.clustering.umap_state import (
-    _load_umap_state_from_disk,
-    _load_umap_state_from_opensearch,
-    _save_umap_state_to_disk,
-    _save_umap_state_to_opensearch,
-    _state_paths_for,
-)
+from src.services.curation.clustering.umap_state import load_reducer, save_reducer, state_id_for
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
 
 
 logger = get_logger(__name__)
@@ -76,6 +59,7 @@ def _build_cpu_reducer(n_items: int) -> Any:
         min_dist=UMAP_MIN_DIST,
         metric=UMAP_METRIC,
         random_state=UMAP_RANDOM_STATE,
+        compatibility_layout=True,
     )
 
 
@@ -120,16 +104,14 @@ def _to_numpy_float32(arr: Any) -> np.ndarray:
 
 
 async def get_or_fit_reducer(
-    client: AsyncOpenSearch,
     embeddings: np.ndarray,
     *,
     mode: UMapMode,
-    progress: Any | None = None,
 ) -> tuple[Any, np.ndarray, bool, BackendInfo]:
     """Return ``(reducer, reduced_embeddings, refit_happened, backend)``.
 
-    ``mode='transform'``: load cached reducer from joblib first, then
-    OpenSearch; refit only if nothing is cached.
+    ``mode='transform'``: load the cached reducer from storage; refit
+    only if nothing is cached.
     ``mode='refit'``: always re-fit on the current pool and overwrite
     both persisted copies.
 
@@ -146,20 +128,13 @@ async def get_or_fit_reducer(
     # heartbeat coroutine and trigger a false "worker heartbeat stale"
     # job failure. Off the event loop, the wait is harmless.
     backend = await asyncio.to_thread(detect_cluster_backend)
-    joblib_path, os_state_id = _state_paths_for(backend.name)
+    state_id = state_id_for(backend.name)
 
     refit_happened = False
     reducer: Any | None = None
 
     if mode == 'transform':
-        reducer = _load_umap_state_from_disk(joblib_path)
-        if reducer is None:
-            reducer = await _load_umap_state_from_opensearch(client, state_id=os_state_id)
-
-    # Sample VRAM before the heavy work so the dashboard's peak counter
-    # reflects the run's hot loop, not just the post-fit residual.
-    if progress is not None and backend.name == 'gpu':
-        progress.record_peak_vram(gpu_used_vram_mb())
+        reducer = load_reducer(state_id=state_id)
 
     if reducer is None or mode == 'refit':
         if backend.name == 'gpu' and backend.build_algo is not None:
@@ -180,13 +155,10 @@ async def get_or_fit_reducer(
                 # cuml#4068: free residual pool to avoid VRAM creep
                 # across reclusters in a long-lived worker.
                 free_gpu_blocks()
-                if progress is not None:
-                    progress.record_peak_vram(gpu_used_vram_mb())
         reduced = _to_numpy_float32(reduced_raw)
-        _save_umap_state_to_disk(reducer, joblib_path)
         try:
-            await _save_umap_state_to_opensearch(client, reducer, state_id=os_state_id)
-        except Exception as exc:
+            save_reducer(reducer, state_id=state_id)
+        except OSError as exc:
             logger.warning('curation_umap_state_persist_failed', error=str(exc))
         refit_happened = True
     else:
@@ -195,14 +167,12 @@ async def get_or_fit_reducer(
         finally:
             if backend.name == 'gpu':
                 free_gpu_blocks()
-                if progress is not None:
-                    progress.record_peak_vram(gpu_used_vram_mb())
         reduced = _to_numpy_float32(reduced_raw)
 
     return reducer, reduced, refit_happened, backend
 
 
-async def umap_rebuild(client: AsyncOpenSearch) -> dict[str, Any]:
+async def umap_rebuild(project_id: uuid.UUID) -> dict[str, Any]:
     """Force a UMAP refit over the current residual pool.
 
     Exposed via ``POST /curation/projects/{project}/cluster/umap/rebuild``. This is
@@ -212,7 +182,8 @@ async def umap_rebuild(client: AsyncOpenSearch) -> dict[str, Any]:
     consume this module's UMAP-reduced output; see the module
     docstring.
     """
-    ids, embeddings = await fetch_residual_embeddings(client)
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        ids, embeddings = await fetch_residual_embeddings(session, project_id)
     if len(ids) == 0:
         return {
             'status': 'no_residuals',
@@ -220,9 +191,7 @@ async def umap_rebuild(client: AsyncOpenSearch) -> dict[str, Any]:
             'refit': False,
         }
     require_min_items(len(ids))
-    _, _reduced, refit_happened, backend = await get_or_fit_reducer(
-        client, embeddings, mode='refit'
-    )
+    _, _reduced, refit_happened, backend = await get_or_fit_reducer(embeddings, mode='refit')
     return {
         'status': 'success',
         'n_residuals': len(ids),

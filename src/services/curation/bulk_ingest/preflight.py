@@ -4,20 +4,22 @@ what ingesting it would cost, with no ingestion and no write of any kind.
 The walk is bounded (a file cap and a time cap, both served by ``GET /ingest/bulk/config``)
 and stoppable: a source too large to finish inside the caps answers with what was seen
 and ``partial: true`` plus the reason, never a silent truncation. An unreadable root
-refuses. Image sizes come from a bounded sample of file headers (no pixel is decoded);
+refuses. Image sizes come from a bounded sample, read by the photo front (no pixel is decoded here);
 an S3 prefix is only listed, so its estimate is a range across the measured routes.
 """
 
 from __future__ import annotations
 
+import asyncio
 import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from PIL import Image
-
+from src.clients import photo_path, photo_path_errors, photo_path_keys
+from src.clients.storage.roots import RootNotConfiguredError
+from src.core.exceptions import EngineUnavailableError
 from src.services.curation.bulk_ingest import preflight_rates
 from src.services.curation.bulk_ingest.s3_listing import wanted_extension
 from src.services.curation.bulk_ingest.source import (
@@ -39,6 +41,8 @@ StopReason = Literal['file_cap', 'time_cap', 'cancelled']
 # Upper edges (megapixels) of the histogram buckets; the last bucket is open.
 HISTOGRAM_EDGES_MP: tuple[float, ...] = (1.0, 3.0, 8.0, 16.0, 24.0)
 HEADER_SAMPLE_SEED = 20261010
+#: Files per ``fingerprint`` call of the header sample.
+_HEADER_BATCH = 50
 
 
 @dataclass(frozen=True)
@@ -61,9 +65,6 @@ class MegapixelSample:
     sampled: int = 0
     unreadable: int = 0
     histogram: dict[str, int] = field(default_factory=dict)
-    gate_megapixels: float = 0.0
-    # Share of the sampled images at or above the GPU-decode gate; None without a sample.
-    share_at_or_above_gate: float | None = None
 
 
 @dataclass
@@ -73,9 +74,7 @@ class PreviewResult:
     by_extension: dict[str, ExtensionTotals] = field(default_factory=dict)
     megapixels: MegapixelSample = field(default_factory=MegapixelSample)
     estimate: preflight_rates.Estimate = field(
-        default_factory=lambda: preflight_rates.estimate(
-            files=0, share_large=None, gpu_decode=False
-        )
+        default_factory=lambda: preflight_rates.estimate(files=0, share_large=None)
     )
     partial: bool = False
     stop_reason: StopReason | None = None
@@ -87,7 +86,6 @@ class PreviewResult:
     outside_roots: int = 0
     # Files that could not be statted.
     unreadable_files: int = 0
-    gpu_decode: bool = False
 
 
 class _Budget:
@@ -149,48 +147,64 @@ def _bucket_label(megapixels: float) -> str:
     return f'{previous:g}+'
 
 
-def _sample_headers(
-    paths: Iterable[str], gate_megapixels: float, stopped: Callable[[], bool]
-) -> MegapixelSample:
-    histogram: dict[str, int] = {}
-    sampled = unreadable = at_gate = 0
+def _sample_keys(paths: Iterable[str]) -> list[str | None]:
+    """The photo-front key of each sampled path, ``None`` for a path that fits no root."""
+    keys: list[str | None] = []
     for path in paths:
+        try:
+            keys.append(photo_path_keys.file_key(path))
+        except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
+            keys.append(None)
+    return keys
+
+
+async def _sample_headers(
+    paths: Iterable[str], stopped: Callable[[], bool]
+) -> tuple[MegapixelSample, float | None]:
+    """The sampled sizes and the share of them in the large size class the estimate prices
+    (``None`` without a sample). The oriented size of each file comes from the photo front's
+    ``fingerprint``, ``_HEADER_BATCH`` files a call; a file it cannot read counts as unreadable.
+
+    Raises:
+        EngineUnavailableError: the front cannot answer (no size is guessed).
+    """
+    keys = await asyncio.to_thread(_sample_keys, paths)
+    ready = [key for key in keys if key is not None]
+    histogram: dict[str, int] = {}
+    sampled = large = 0
+    unreadable = len(keys) - len(ready)
+    client = photo_path.get_photo_path_client()
+    for start in range(0, len(ready), _HEADER_BATCH):
         if stopped():
             break
         try:
-            with Image.open(path) as image:
-                width, height = image.size
-        except (OSError, ValueError, Image.DecompressionBombError):
-            unreadable += 1
-            continue
-        megapixels = width * height / 1e6
-        label = _bucket_label(megapixels)
-        histogram[label] = histogram.get(label, 0) + 1
-        sampled += 1
-        at_gate += megapixels >= gate_megapixels
-    return MegapixelSample(
-        sampled,
-        unreadable,
-        histogram,
-        gate_megapixels,
-        at_gate / sampled if sampled else None,
-    )
+            answers = await client.fingerprint(
+                ready[start : start + _HEADER_BATCH], dimensions=True
+            )
+        except photo_path_errors.PhotoPathUnavailableError as exc:
+            raise EngineUnavailableError(str(exc)) from exc
+        for answer in answers:
+            if isinstance(answer, photo_path_errors.PhotoPathError):
+                unreadable += 1
+                continue
+            megapixels = answer.width * answer.height / 1e6
+            label = _bucket_label(megapixels)
+            histogram[label] = histogram.get(label, 0) + 1
+            sampled += 1
+            large += megapixels >= preflight_rates.LARGE_PHOTO_MEGAPIXELS
+    return MegapixelSample(sampled, unreadable, histogram), large / sampled if sampled else None
 
 
 def _finish(
     result: PreviewResult,
     budget: _Budget,
     sample: MegapixelSample,
-    *,
-    gpu_decode: bool,
+    share_large: float | None,
 ) -> PreviewResult:
     result.megapixels = sample
-    result.gpu_decode = gpu_decode
     result.partial = budget.reason is not None
     result.stop_reason = budget.reason
-    result.estimate = preflight_rates.estimate(
-        files=result.files, share_large=sample.share_at_or_above_gate, gpu_decode=gpu_decode
-    )
+    result.estimate = preflight_rates.estimate(files=result.files, share_large=share_large)
     return result
 
 
@@ -202,21 +216,22 @@ def _count(result: PreviewResult, suffix: str, size: int) -> None:
     totals.bytes += size
 
 
-def preview_source(
+@dataclass
+class _Scan:
+    """What the blocking walk of a source found: the counts, the caps and the sampled paths."""
+
+    result: PreviewResult
+    budget: _Budget
+    sample_paths: list[str]
+
+
+def _scan_source(
     source: BulkSource,
-    *,
-    limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
-    should_stop: Callable[[], bool] = lambda: False,
-    clock: Callable[[], float] = time.monotonic,
-    gpu_decode: bool = True,
-    gpu_min_megapixels: float = 3.0,
-    walk_workers: int = 8,
-) -> PreviewResult:
-    """Preview a folder or manifest. Blocking: run it off the event loop. Raises
-    :class:`InvalidSourceError` for a path outside the source roots, a missing or
-    unreadable root."""
-    if source.kind not in {'folder', 'manifest'}:
-        raise InvalidSourceError(f'cannot preview a {source.kind} source')
+    limits: PreviewLimits,
+    should_stop: Callable[[], bool],
+    clock: Callable[[], float],
+    walk_workers: int,
+) -> _Scan:
     validate_source(source)
     budget = _Budget(limits, should_stop, clock)
     result = PreviewResult()
@@ -225,8 +240,25 @@ def preview_source(
         _preview_folder(source, result, budget, reservoir, walk_workers)
     else:
         _preview_manifest(source, result, budget, reservoir)
-    sample = _sample_headers(reservoir.items, gpu_min_megapixels, should_stop)
-    return _finish(result, budget, sample, gpu_decode=gpu_decode)
+    return _Scan(result, budget, reservoir.items)
+
+
+async def preview_source(
+    source: BulkSource,
+    *,
+    limits: PreviewLimits = PreviewLimits(),
+    should_stop: Callable[[], bool] = lambda: False,
+    clock: Callable[[], float] = time.monotonic,
+    walk_workers: int = 8,
+) -> PreviewResult:
+    """Preview a folder or manifest: the walk runs on a worker thread, the sampled sizes come from
+    the photo front. Raises :class:`InvalidSourceError` for a path outside the source roots, a
+    missing or unreadable root, and ``EngineUnavailableError`` when the front cannot answer."""
+    if source.kind not in {'folder', 'manifest'}:
+        raise InvalidSourceError(f'cannot preview a {source.kind} source')
+    scan = await asyncio.to_thread(_scan_source, source, limits, should_stop, clock, walk_workers)
+    sample, share_large = await _sample_headers(scan.sample_paths, should_stop)
+    return _finish(scan.result, scan.budget, sample, share_large)
 
 
 def _preview_folder(
@@ -290,10 +322,9 @@ def preview_s3(
     prefix: str,
     extensions: Iterable[str],
     *,
-    limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
+    limits: PreviewLimits = PreviewLimits(),
     should_stop: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
-    gpu_decode: bool = True,
 ) -> PreviewResult:
     """Preview a bucket/prefix by listing it (sizes and keys only, no object is read).
     Raises the allow-list errors of :meth:`S3Config.check` and the store's classified
@@ -315,7 +346,7 @@ def preview_s3(
         token = page.next_token
         if token is None or budget.reason is not None:
             break
-    return _finish(result, budget, MegapixelSample(), gpu_decode=gpu_decode)
+    return _finish(result, budget, MegapixelSample(), None)
 
 
 __all__ = [

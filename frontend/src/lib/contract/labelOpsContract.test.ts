@@ -27,13 +27,12 @@ const CASES: [string, string[]][] = [
       at: true,
       finished_at: true,
       class_name: true,
-      target_cluster_id: true,
-      target_kind: true,
+      target_cluster_uid: true,
       label_source: true,
+      reason: true,
       target: true,
       selected: true,
       count: true,
-      conflicts: true,
       current: true,
       status: true,
       undone: true,
@@ -42,12 +41,22 @@ const CASES: [string, string[]][] = [
     }),
   ],
   [
+    'CropLabelResponse',
+    keys<keyof T.CropLabelWritten>({
+      crop_id: true,
+      class_id: true,
+      class_name: true,
+      op_id: true,
+    }),
+  ],
+  [
     'LabelOpList',
     keys<keyof T.LabelOpList>({
       items: true,
       limit: true,
       retention: true,
-      next_after: true,
+      single_retention: true,
+      next_cursor: true,
     }),
   ],
   [
@@ -59,7 +68,6 @@ const CASES: [string, string[]][] = [
       kept_changed: true,
       kept_holdout: true,
       kept_stale_class: true,
-      conflicts: true,
     }),
   ],
   ['LabelOpUndoRequest', keys<keyof T.LabelOpUndoRequest>({ dry_run: true })],
@@ -69,15 +77,12 @@ const CASES: [string, string[]][] = [
       op_id: true,
       dry_run: true,
       status: true,
-      members_known: true,
       matched: true,
       restored: true,
       already_undone: true,
       kept_changed: true,
       kept_holdout: true,
       kept_stale_class: true,
-      conflicts: true,
-      conflict_ids: true,
     }),
   ],
 ];
@@ -102,8 +107,8 @@ describe('label operations contract', () => {
     expect(LABEL_OPS_PAGE_SIZE).toBeLessThanOrEqual(limit.schema.maximum!);
   });
 
-  it('the list route takes the after cursor', () => {
+  it('the list route takes the cursor', () => {
     const get = doc.paths['/curation/projects/{project}/label_ops']!.get!;
-    expect(get.parameters!.map((p) => p.name)).toContain('after');
+    expect(get.parameters!.map((p) => p.name)).toContain('cursor');
   });
 });

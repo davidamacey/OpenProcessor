@@ -1,0 +1,2 @@
+# Lane FX-SCAN3 (chapter 4 gate fixes): the media walk lists every settled file; the watermark rule moved to the scan job.
+tests/library/test_media_walk.py::test_the_media_pass_honours_the_settle_delay_and_the_watermark	gone: the walk no longer takes a watermark; test_the_media_pass_lists_old_files_and_honours_the_settle_delay checks the settle delay and the whole listing, and tests/library/test_media_pass_watermark.py checks the watermark rule of the scan job

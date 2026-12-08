@@ -5,8 +5,8 @@ k-center-greedy (:func:`src.services.curation.selection.k_center_greedy`,
 Sener & Savarese ICLR 2018) over crop ``pe_embedding`` vectors. This is a
 pure **selection** overlay — like every ``crop_scores`` scorer, it never
 writes ``cluster_id``/``cluster_subid``/``cluster_distance`` or any other
-crop field; unlike a scorer it doesn't write anything to OpenSearch *at
-all* — it only ever reads embeddings and returns an ordering/subset of
+crop field; unlike a scorer it doesn't write anything *at all* — it only
+ever reads embeddings from the record and returns an ordering/subset of
 ids.
 
 **Validation status:** the cheap pre-screen passed on real data
@@ -44,7 +44,7 @@ different budgets:
    inline pool cap than ``OP_SELECT_MAX_N`` (20,000, the *fetch* cap that
    mirrors ``cluster_outliers._MAX_MEMBERS``'s precedent). Solving
    ``n^2 <= OP_SELECT_SYNC_MAX_OPS`` for ``n`` gives the GET-only inline
-   cap (``_get_diverse_inline_max()`` below) — at the 3,000,000-op default
+   cap (:func:`inline_max` below) — at the 3,000,000-op default
    that's ~1,732 crops, comfortably "a few thousand" and a couple of
    seconds of BLAS matvecs on CPU. Above that cap, the endpoint returns
    ``None`` and the crops router falls through to its default sort — the
@@ -83,19 +83,28 @@ over a 30,000-crop cluster" — see above.
 
 from __future__ import annotations
 
-import json
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cachetools import TTLCache
 
 from src.config.env import env_bool, env_float, env_int
+from src.services.curation.clustering.outliers import make_cache_key
 from src.services.curation.selection import k_center_greedy
 from src.services.curation.selection.pool_fetch import (
-    EMBEDDING_FIELD,
-    fetch_pool_embeddings,
+    PoolQuery,
+    fetch_pool,
+    item_space,
     l2_normalize,
 )
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter import FilterSql
 
 
 DEFAULT_MAX_N = 20_000
@@ -132,7 +141,7 @@ def job_max_n() -> int:
         return DEFAULT_JOB_MAX_N
 
 
-def _get_diverse_inline_max() -> int:
+def inline_max() -> int:
     """Full-pool ranking is O(n^2*d) (k==n) — solve n^2 <= sync-ops-budget
     for n. Also bounded above by the fetch cap (never relevant in
     practice: sqrt of the default op budget is ~1,732, far below the
@@ -144,41 +153,44 @@ _CACHE_TTL_S = env_float('OP_SELECT_CACHE_TTL_S', 600)
 _ORDER_CACHE: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=256, ttl=_CACHE_TTL_S)
 
 
-def _cache_key(index: str, query: dict[str, Any], k: int | None = None) -> str:
-    return f'diverse|{index}|{EMBEDDING_FIELD}|k={k}|{json.dumps(query, sort_keys=True)}'
+def _cache_key(project_id: uuid.UUID, vector_table: str, where: FilterSql, k: int | None) -> str:
+    return f'diverse|k={k}|{make_cache_key(project_id, vector_table, where)}'
 
 
 async def compute_diverse_order(
-    client: Any,
-    index: str,
-    query: dict[str, Any],
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    where: FilterSql,
     *,
     current_count: int | None = None,
     k: int | None = None,
 ) -> list[str] | None:
-    """Return matching crop ``_id``s ordered by k-center-greedy selection
-    order (index 0 = the seed, the rest in decreasing "how much new
-    coverage did picking this add" order) — every match, or only the
-    first ``k`` picks when ``k`` is given.
+    """Return the wire ids of the items ``where`` keeps (and that have a vector) ordered by
+    k-center-greedy selection order (index 0 = the seed, the rest in decreasing "how much new
+    coverage did picking this add" order) - every match, or only the first ``k`` picks when ``k``
+    is given. The vectors are the primary item space's, read in one statement; the caller's
+    session is inside its ``project_tx``.
 
-    Returns ``None`` when diversity selection is disabled, the pool
-    exceeds the inline cap, or there are no embeddings to rank — callers
-    (the reference crops router) fall back to their default sort in every ``None``
-    case, exactly mirroring ``compute_outlier_order``'s contract.
+    Returns ``None`` when diversity selection is disabled or the pool exceeds the inline cap
+    (callers - the crops router - fall back to their default sort in every ``None`` case, exactly
+    mirroring ``compute_outlier_order``'s contract). Raises
+    :class:`~src.services.curation.selection.pool_fetch.PoolSpaceError` when the project has no
+    primary item space.
     """
     if not diverse_enabled():
         return None
 
-    inline_max = _get_diverse_inline_max()
-    key = _cache_key(index, query, k)
+    space = await item_space(session, project_id)
+    key = _cache_key(project_id, space.vector_table, where, k)
     cached = _ORDER_CACHE.get(key)
     if cached is not None and (current_count is None or cached['count'] == current_count):
         typed: list[str] | None = cached['order']
         return typed
 
-    ids, embeddings, truncated = await fetch_pool_embeddings(client, index, query, cap=inline_max)
-    if truncated:
+    read = await fetch_pool(session, project_id, PoolQuery(space, where), cap=inline_max())
+    if read.truncated:
         return None
+    ids = read.ids
     if not ids:
         return []
 
@@ -187,9 +199,9 @@ async def compute_diverse_order(
     # which is capped at k and so (for k < pool size, the common case)
     # could never match current_count on a later lookup, making the cache
     # permanently miss.
-    pool_count = len(ids)
-    n_pick = len(ids) if k is None else min(k, len(ids))
-    order_idx = k_center_greedy(l2_normalize(embeddings), n_pick)
+    pool_size = len(ids)
+    n_pick = pool_size if k is None else min(k, pool_size)
+    order_idx = k_center_greedy(l2_normalize(read.matrix), n_pick)
     order = [ids[i] for i in order_idx.tolist()]
-    _ORDER_CACHE[key] = {'order': order, 'count': pool_count}
+    _ORDER_CACHE[key] = {'order': order, 'count': pool_size}
     return order

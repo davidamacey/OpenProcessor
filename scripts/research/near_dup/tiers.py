@@ -24,6 +24,7 @@ import numpy as np
 from PIL import Image
 
 from scripts.research.near_dup import group, hashes, sweep
+from src.utils.http_download import sha256_file
 
 
 SIZE_BUCKETS = (
@@ -48,7 +49,7 @@ def _files(root: Path) -> list[Path]:
 
 
 def _both(path: str) -> tuple[str, str, int]:
-    return hashes.sha256_file(path), hashes.imohash_file(path), Path(path).stat().st_size
+    return sha256_file(Path(path)), hashes.imohash_file(path), Path(path).stat().st_size
 
 
 def exact(roots: dict[str, Path], repeat: int, workers: int) -> dict:
@@ -82,7 +83,7 @@ def _sha_cost(paths: list[Path], repeat: int) -> dict:
     import time
 
     for p in paths:
-        hashes.sha256_file(p)
+        sha256_file(Path(p))
     per_bucket: dict[str, list[tuple[int, float]]] = defaultdict(list)
     mbps = []
     for _ in range(repeat):
@@ -90,7 +91,7 @@ def _sha_cost(paths: list[Path], repeat: int) -> dict:
         for p in paths:
             size = p.stat().st_size
             t0 = time.perf_counter()
-            hashes.sha256_file(p)
+            sha256_file(Path(p))
             dt = time.perf_counter() - t0
             total_bytes += size
             total_s += dt

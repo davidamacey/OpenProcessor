@@ -1,13 +1,13 @@
 """Helpers shared by the native format readers (Pascal VOC, CVAT, Label Studio,
 KITTI, CreateML, LabelMe): image lookup under the path policy, pixel boxes,
-declared-versus-decoded size checks, split lists and the scan envelope."""
+sizes the format does not declare, split lists and the scan envelope."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.dataset_import import coco
 from src.services.curation.dataset_import.box_norm import CLAMP_TOLERANCE_PX, normalize_box
 from src.services.curation.dataset_import.capped_io import read_bytes_capped, read_text_capped
 from src.services.curation.dataset_import.limits import MAX_LABEL_FILE_BYTES
@@ -20,7 +20,6 @@ from src.services.curation.dataset_import.scan import (
     LabelState,
     ScanEntry,
     class_box_counts,
-    exif_transposed_size,
 )
 from src.services.curation.dataset_import.yolo import IMAGE_EXTENSIONS
 
@@ -33,6 +32,15 @@ if TYPE_CHECKING:
 
 _SPLIT_ORDER = ('test', 'val', 'train')
 _SPLIT_WORDS = {'train': 'train', 'val': 'val', 'valid': 'val', 'validation': 'val', 'test': 'test'}
+
+
+def finite_number(value: Any) -> float:
+    """``float(value)``; ``ValueError`` for NaN and infinities, which a label file may
+    carry but a box must not."""
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(value)
+    return number
 
 
 def rel_path(path: Path, root: Path) -> str:
@@ -132,11 +140,22 @@ def stem_refs(stem: str) -> list[str]:
 
 
 @dataclass
-class SizeBudget:
-    """Declared sizes are checked against the decoded header for the first
-    ``PREVIEW_SIZE_CHECKS`` images; the job checks the rest."""
+class ImageSizes:
+    """The oriented sizes of the images a format declares no size for.
 
-    left: int = field(default_factory=lambda: coco.PREVIEW_SIZE_CHECKS)
+    The reader asks :meth:`get` while it parses; an image that is not known yet is remembered in
+    ``wanted``. ``scan_dataset`` asks the Rust front for every wanted image in one call
+    (``fingerprint``), fills ``known`` and reads the dataset once more."""
+
+    known: dict[Path, tuple[int, int]] = field(default_factory=dict)
+    wanted: dict[Path, None] = field(default_factory=dict)
+    """Images asked for and not known: an insertion-ordered set."""
+
+    def get(self, image: Path) -> tuple[int, int] | None:
+        size = self.known.get(image)
+        if size is None:
+            self.wanted.setdefault(image)
+        return size
 
 
 def resolve_size(
@@ -144,23 +163,14 @@ def resolve_size(
     image: Path,
     rel_file: str,
     issues: IssueCollector,
-    budget: SizeBudget,
+    sizes: ImageSizes,
 ) -> tuple[tuple[int, int], tuple[int, int] | None] | None:
     """``(size used for normalizing, declared size to carry)``, or ``None``
-    when the image must be skipped."""
+    when the image must be skipped. A declared size is trusted here: the import job
+    compares it with the size the front reads (``image_size_mismatch``)."""
     if declared is not None:
-        if budget.left > 0:
-            budget.left -= 1
-            actual = exif_transposed_size(image)
-            if actual is not None and actual != declared:
-                issues.add(
-                    'image_size_mismatch',
-                    file=rel_file,
-                    detail={'declared': list(declared), 'actual': list(actual)},
-                )
-                return None
         return declared, declared
-    actual = exif_transposed_size(image)
+    actual = sizes.get(image)
     if actual is None:
         issues.add('image_unreadable', file=rel_file)
         return None

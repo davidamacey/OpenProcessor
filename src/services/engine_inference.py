@@ -1,0 +1,918 @@
+"""The core routes' pictures go to the frame engine: one call per photo, mapped to today's answers.
+
+``/detect``, ``/faces``, ``/embed``, ``/ocr``, ``/analyze``, the ``/search`` routes that take a query
+picture, ``POST /models/{name}/test`` and the core ``/ingest`` routes send the client's bytes (or a
+file the engine reads by its key) to the engine once and read the products back. Nothing here decodes
+a picture. The plan of every call is built by :func:`engine_plan` from the branch vocabulary of
+:mod:`src.domain.processing_plan`; the frame and crop encoders of the core routes come from
+:func:`src.services.core_encoder.install_encoder` (``OP_CORE_ENCODER``); a library caller passes its
+own encoder (``encoder=``, :mod:`src.services.library.encoder_choice`).
+
+Mapping, engine output to the answer field (the engine's tensors are in
+:mod:`src.domain.frame_engine_wire`, ``BRANCH_OUTPUTS``):
+
+* detections ``x1 y1 x2 y2``: ``det_boxes`` (letterbox pixels) through ``letterbox`` (scale, pad)
+  and ``size`` to normalized corners; ``confidence``: ``det_scores``; ``class``: ``det_classes``;
+  ``class_name``: the model's own labels (:mod:`src.utils.class_names`).
+* image ``width`` / ``height``: ``size``.
+* faces ``box`` and ``landmarks``: ``face_boxes`` and ``face_landmarks`` (source pixels) divided by
+  ``size``; ``score``: ``face_scores``; ``quality``: computed from the box and ``size`` (the rule of
+  the old face client: area, edge margin, aspect); ``sharpness``: the Laplacian variance from
+  ``face_blur_sums`` (:func:`src.domain.quality_signals.face_sharpness`); face vectors: ``face_embeddings`` (the faces
+  ``face_embedded`` marks, L2-normalized).
+* OCR ``boxes``: ``ocr_quads`` (pixels); ``boxes_normalized``: their axis-aligned bounds over
+  ``size``; ``texts``: ``ocr_texts``; ``det_scores``: ``ocr_det_scores``; ``rec_scores``:
+  ``ocr_scores``; ``rec_errors``: always ``None`` per line (a recogniser failure fails the branch:
+  it is the route's 502, never one null line).
+* frame vector: ``whole_embedding``; crop vectors: ``crop_embeddings`` (a row per box, the order of
+  the detections or of the ``boxes`` input), each L2-normalized and checked against the encoder's
+  width.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
+
+from src.clients import frame_engine
+from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
+from src.config.settings import TritonModelConfig
+from src.domain import frame_engine_wire as wire
+from src.domain.content_ref import PhotoFile
+from src.domain.frame_engine_line_reader import LineReaderSpec
+from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
+from src.domain.quality_signals import face_sharpness
+from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
+from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
+from src.services.models.triton_control import TritonControlService
+from src.services.near_duplicates.candidates import unit_rows
+from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
+from src.utils.upstream_errors import UpstreamError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.clients.triton_pool_core import AsyncTritonPool
+
+logger = logging.getLogger(__name__)
+
+Photo = bytes | PhotoFile
+Target = Literal['frame', 'crop']
+
+#: The pad value of a letterboxed detector input (Ultralytics' grey) and the engine's chunk of crops.
+DETECTOR_FILL = 114
+CROP_BATCH = 32
+#: The detector size a model with a dynamic or absent ``images`` shape runs at (the size a fused
+#: detector is exported at by default).
+DEFAULT_DETECTOR_SIZE = 640
+#: ``POST /faces`` and the search routes: the confidence of a face the route does not take as a query.
+FACE_CONFIDENCE = 0.5
+FACE_NMS = 0.4
+MAX_FACES = 128
+#: Faces per recogniser call the plan asks for; :func:`fit_batches` cuts it to the loaded model's limit.
+FACE_BATCH = 32
+FACE_INPUT_SIZE = 640
+OCR_MAX_LINES = 128
+OCR_DET_SIDE = 736
+#: The line reader of the ``ocr`` branch (``export/export_identity_text_reader.py``, whose own copy of
+#: the numbers a test keeps equal to these): the Triton model, its input and its character classes.
+LINE_READER_MODEL = 'identity_text_reader'
+LINE_READER_HEIGHT = 64
+LINE_READER_WIDTH = 128
+LINE_READER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
+LINE_READER_PAD = '_'
+#: How long a detector's input size read from Triton is trusted.
+DETECTOR_SIZE_TTL_S = 30.0
+OCR_DETECTOR = TritonModelConfig.OCR_DET_MODEL
+OCR_RECOGNISER = TritonModelConfig.OCR_REC_MODEL
+#: Engine statuses that mean the engine is busy, not that the photo is bad.
+_BUSY = frozenset({'gpu_memory'})
+#: Engine statuses that mean the photo is larger than the engine takes.
+_TOO_LARGE = frozenset({'huge', 'over_budget'})
+
+
+@dataclass(frozen=True)
+class _Served:
+    """What a loaded model's Triton config says that the plan needs."""
+
+    input_size: int
+    """A detector's square ``images`` size (:data:`DEFAULT_DETECTOR_SIZE` when dynamic or absent)."""
+    max_batch: int
+    """The most rows one call may carry (a model that does not batch is 1)."""
+
+
+_served: dict[str, tuple[float, _Served]] = {}
+
+
+class ImageRejectedError(ValueError):
+    """The engine could not decode the picture (``corrupt``, ``decoder``) or refused its size
+    (``huge``, ``over_budget``): the caller's picture, not an outage. A ``ValueError`` so the
+    routes' existing 400 for a bad picture catches it."""
+
+    def __init__(self, status: str, detail: str | None = None) -> None:
+        self.status = status
+        self.too_large = status in _TOO_LARGE
+        what = 'larger than the engine accepts' if self.too_large else 'not a decodable image'
+        text = f'Failed to decode image: {what} ({status})'
+        super().__init__(text if detail is None else f'{text}: {detail}')
+
+
+def width_mismatch(target: Target, got: int, want: int, encoder: str) -> Exception:
+    """The 502 ``encoder_width_mismatch``: the engine answered vectors of another width than the
+    deployment's encoder (never stored)."""
+    from src.core.exceptions import RequestRejectedError  # src.core imports this package
+
+    return RequestRejectedError(
+        502,
+        {
+            'code': 'encoder_width_mismatch',
+            'message': (
+                f'the engine returned {got}-wide {target} vectors but encoder {encoder} '
+                f'is {want} wide (OP_CORE_ENCODER)'
+            ),
+        },
+    )
+
+
+@dataclass(frozen=True)
+class Engine:
+    """One photo's answer with its image size."""
+
+    answer: frame_engine.EngineAnswer
+    width: int
+    height: int
+
+    @property
+    def outputs(self) -> dict[str, Any]:
+        return self.answer.outputs
+
+    def branch_error(self, branch: str) -> str | None:
+        """Why ``branch`` did not run, ``None`` when it ran (or was not asked)."""
+        state = self.answer.branches.get(branch)
+        if state is None or state[0] == 'ok':
+            return None
+        return state[1] or state[0]
+
+    def require(self, *branches: str) -> None:
+        """Raise when a requested branch failed: a failed stage is never an empty result."""
+        for branch in branches:
+            if (why := self.branch_error(branch)) is not None:
+                logger.warning('engine_branch_failed', extra={'branch': branch, 'why': why})
+                raise UpstreamError('frame_engine', f'{branch}_failed')
+
+
+# --- the plan ----------------------------------------------------------------------------------
+
+
+def _use(target: Target, encoder: CoreEncoder | None = None) -> EncoderUse:
+    """The ``target`` encoder of ``encoder``; ``None`` is the core routes' (the install's)."""
+    enc = install_encoder() if encoder is None else encoder
+    return enc.frame if target == 'frame' else enc.crop
+
+
+def embed_spec_of(use: EncoderUse) -> wire.EmbedSpec:
+    """The whole-frame encoder spec of an encoder use."""
+    return wire.EmbedSpec(model=use.model, size=use.size, frame_recipe=use.recipe)
+
+
+def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
+    """The crop encoder spec of an encoder use."""
+    return wire.CropEmbedSpec(
+        model=use.model, size=use.size, batch=CROP_BATCH, crop_recipe=use.recipe, fill=use.fill
+    )
+
+
+def frame_embed_spec() -> wire.EmbedSpec:
+    """The whole-frame encoder of the core routes (``OP_CORE_ENCODER``)."""
+    return embed_spec_of(_use('frame'))
+
+
+def crop_embed_spec() -> wire.CropEmbedSpec:
+    """The crop encoder of the core routes (``OP_CORE_ENCODER``)."""
+    return crop_spec_of(_use('crop'))
+
+
+def face_spec(confidence: float, regions: Sequence[Sequence[float]] = ()) -> wire.FaceSpec:
+    """One whole-frame SCRFD pass (the old route's), ArcFace on the aligned faces; with ``regions``
+    (boxes a person drew) a pass over each and its template face (:class:`wire.FaceSpec`)."""
+    return wire.FaceSpec(
+        detector=FRAME_ENGINE_FACE_DETECTOR,
+        input_size=FACE_INPUT_SIZE,
+        recogniser=FRAME_ENGINE_FACE_RECOGNISER,
+        batch=FACE_BATCH,
+        score_min=confidence,
+        nms=FACE_NMS,
+        max_faces=MAX_FACES,
+        regions=tuple((r[0], r[1], r[2], r[3]) for r in regions),
+    )
+
+
+def ocr_spec() -> wire.OcrSpec:
+    """The text branch at PaddleX's ``DetResizeForTest`` (the documented engine plan, docs/OCR.md)."""
+    return wire.OcrSpec(
+        detector=OCR_DETECTOR,
+        recogniser=OCR_RECOGNISER,
+        batch=wire.OCR_MAX_BATCH,
+        max_lines=OCR_MAX_LINES,
+        det_side=OCR_DET_SIDE,
+        det_limit='min',
+        det_max_side=wire.OCR_MAX_DET_SIDE,
+        det_antialias=False,
+        thresh=0.2,
+        box_thresh=0.45,
+        unclip_ratio=1.4,
+        taps=1,
+    )
+
+
+def line_reader_spec(model: str) -> LineReaderSpec:
+    """The line reader ``model`` (a model of the identity text group) with its input size and classes."""
+    return LineReaderSpec(
+        model=model,
+        height=LINE_READER_HEIGHT,
+        width=LINE_READER_WIDTH,
+        alphabet=LINE_READER_ALPHABET,
+        pad_char=LINE_READER_PAD,
+    )
+
+
+def engine_plan(
+    branches: Sequence[Branch],
+    *,
+    detector: wire.DetectorSpec | None = None,
+    face_confidence: float = FACE_CONFIDENCE,
+    face_regions: Sequence[Sequence[float]] = (),
+    has_boxes: bool = False,
+    crop_embed: wire.CropEmbedSpec | None = None,
+    encoder: CoreEncoder | None = None,
+) -> wire.EnginePlan:
+    """The plan for ``branches`` (names of :data:`src.domain.processing_plan.BRANCHES`), each with the
+    spec this deployment runs it at. The frame and crop encoders are ``encoder``'s (a library's own),
+    the core routes' when ``None``; ``crop_embed`` overrides the crop spec (the search by picture
+    passes the bound project's).
+
+    Raises:
+        ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
+            needs ``detect`` unless the call carries ``boxes``), or ``detect`` with no detector.
+    """
+    chosen = [b for b in BRANCHES if b in branches]
+    for branch in chosen:
+        for needed in REQUIRES.get(branch, ()):
+            if needed not in chosen and not (has_boxes and needed == 'detect'):
+                raise ValueError(f'branch {branch} needs {needed}')
+    if 'detect' in chosen and detector is None:
+        raise ValueError('the detect branch needs a detector spec')
+    engine_branches: tuple[wire.EngineBranch, ...] = tuple(
+        b for b in wire.ENGINE_BRANCHES if b in chosen
+    )
+    if len(engine_branches) != len(chosen):
+        raise ValueError(f'the engine does not run {sorted(set(chosen) - set(engine_branches))}')
+    return wire.EnginePlan(
+        branches=engine_branches,
+        detector=detector,
+        embed=embed_spec_of(_use('frame', encoder)) if 'embed_frame' in chosen else None,
+        crop_embed=(crop_embed or crop_spec_of(_use('crop', encoder)))
+        if 'embed_crops' in chosen
+        else None,
+        faces=face_spec(face_confidence, face_regions) if 'faces' in chosen else None,
+        ocr=ocr_spec() if 'ocr' in chosen else None,
+    )
+
+
+def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
+    """The Triton models a plan calls, for the on-demand load (``OP_TRITON_ON_DEMAND``)."""
+    names: list[str] = []
+    if plan.detector is not None:
+        names.append(plan.detector.model)
+    if plan.embed is not None:
+        names.append(plan.embed.model)
+    if plan.crop_embed is not None:
+        names.append(plan.crop_embed.model)
+    if plan.region_detector is not None:
+        names.append(plan.region_detector.model)
+    if plan.faces is not None:
+        names += [plan.faces.detector, plan.faces.recogniser]
+    if plan.ocr is not None:
+        reader = plan.ocr.line_reader
+        names += [reader.model] if reader else [plan.ocr.detector, plan.ocr.recogniser]
+    return tuple(dict.fromkeys(names))
+
+
+async def detector_spec(
+    model_name: str, *, pool: AsyncTritonPool | None = None
+) -> wire.DetectorSpec:
+    """``model_name`` at the square input size it was exported at (read from Triton, kept for
+    :data:`DETECTOR_SIZE_TTL_S`; a dynamic or absent shape is :data:`DEFAULT_DETECTOR_SIZE`).
+
+    Raises:
+        UpstreamError: Triton cannot say what the model's input is.
+    """
+    served = _kept(model_name)
+    if served is None:
+        if pool is None:
+            from src.app.resources import get_async_triton_pool
+
+            pool = get_async_triton_pool()
+        await ensure_loaded(pool, model_name)
+        served = await _read_served(model_name)
+    return wire.DetectorSpec(model_name, served.input_size, DETECTOR_FILL)
+
+
+def _kept(model_name: str) -> _Served | None:
+    held = _served.get(model_name)
+    return held[1] if held is not None and held[0] > time.monotonic() else None
+
+
+async def _read_served(model_name: str) -> _Served:
+    """Read ``model_name``'s config from Triton and keep it for :data:`DETECTOR_SIZE_TTL_S`."""
+    config = await TritonControlService().get_model_config(model_name)
+    if config is None:
+        raise UpstreamError('triton', 'model_config_unavailable')
+    size = DEFAULT_DETECTOR_SIZE
+    for tensor in config.get('input', []):
+        if tensor.get('name') == 'images':
+            dims = [int(d) for d in tensor.get('dims', [])]
+            if len(dims) >= 3 and dims[-2] > 0:
+                size = dims[-2]
+    served = _Served(size, max(1, int(config.get('max_batch_size', 0))))
+    _served[model_name] = (time.monotonic() + DETECTOR_SIZE_TTL_S, served)
+    return served
+
+
+def forget_detector_size(model_name: str) -> None:
+    """Drop the kept input size and max batch of ``model_name``: this process just loaded,
+    unloaded or reloaded it, so the next call reads what Triton now serves. Other processes keep
+    theirs until :data:`DETECTOR_SIZE_TTL_S` ends."""
+    _served.pop(model_name, None)
+
+
+async def model_max_batch(model_name: str) -> int:
+    """The ``max_batch_size`` of the loaded ``model_name`` (a model that does not batch is 1): the
+    most rows one call to it may carry, whatever the GPU profile the deployment's configs were
+    tuned to. Kept for :data:`DETECTOR_SIZE_TTL_S`.
+
+    Raises:
+        UpstreamError: Triton cannot say what the model's limit is.
+    """
+    served = _kept(model_name) or await _read_served(model_name)
+    return served.max_batch
+
+
+async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
+    """``plan`` with the calls of its face recogniser and crop encoder cut to each model's own
+    ``max_batch_size``.
+
+    The engine sends a photo's faces (and boxes) in calls of ``faces.batch`` (``crop_embed.batch``)
+    and Triton refuses a call above the model's limit, which would fail ``face_embed``
+    (``embed_crops``) and leave every face of a crowd photo without a vector. A smaller limit
+    shrinks the calls; everything still goes out.
+
+    Raises:
+        UpstreamError: Triton cannot say what a model's limit is.
+    """
+    changes: dict[str, Any] = {}
+    if (faces := plan.faces) is not None:
+        limit = await model_max_batch(faces.recogniser)
+        if faces.batch > limit:
+            changes['faces'] = dataclasses.replace(faces, batch=limit)
+    if (crops := plan.crop_embed) is not None:
+        limit = await model_max_batch(crops.model)
+        if crops.batch > limit:
+            changes['crop_embed'] = dataclasses.replace(crops, batch=limit)
+    return dataclasses.replace(plan, **changes) if changes else plan
+
+
+async def default_detector() -> wire.DetectorSpec:
+    """The deployment's default detector (``YOLO_MODEL``) as the engine runs it."""
+    return await detector_spec(TritonModelConfig.YOLO_MODEL)
+
+
+# --- the call ----------------------------------------------------------------------------------
+
+
+def triton_pool() -> AsyncTritonPool:
+    """The pool on the Triton server, where the models load and unload (the frame-engine pool
+    answers for its own model only)."""
+    from src.app.resources import get_async_triton_pool
+
+    return get_async_triton_pool()
+
+
+def _engine_outage(exc: Exception) -> bool:
+    """An engine call that failed for a reason a model loaded afterwards could fix: not an overload
+    (it ends with the caller's budget) and not a verdict on the photo."""
+    return isinstance(exc, frame_engine.EngineCallError) and not (
+        exc.overloaded or exc.refused or exc.budget_spent
+    )
+
+
+def _branch_failed(answer: frame_engine.EngineAnswer) -> bool:
+    """The photo was decoded and a branch failed: Triton refuses a call to an unloaded model with
+    ``NOT_FOUND`` (``has no available versions``), which the engine reports as that branch's failure."""
+    return answer.status == wire.STATUS_OK and any(
+        state != 'ok' for state, _ in answer.branches.values()
+    )
+
+
+def _call_failed(outcome: Any) -> bool:
+    return _engine_outage(outcome) if isinstance(outcome, Exception) else _branch_failed(outcome)
+
+
+async def process_reloading(
+    pool: AsyncTritonPool,
+    photo: Photo,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    derived: wire.DerivedSpec | None = None,
+    *,
+    deadline_s: float | None = None,
+) -> frame_engine.EngineAnswer:
+    """:func:`frame_engine.process`, with one more try after an idle unload.
+
+    With ``OP_TRITON_ON_DEMAND`` on, a model of the plan that the idle unload took between the
+    readiness check and the engine's call makes the call fail (an unavailable engine, or a failed
+    branch). The plan's models are then checked, the missing one is loaded, and the call runs once
+    more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.
+    """
+    extra = () if derived is None else (derived,)
+    return await call_reloading(
+        triton_pool,
+        plan_models(plan),
+        lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
+        errors=(frame_engine.EngineCallError,),
+        failed=_call_failed,
+    )
+
+
+#: The engine budget of a request a person waits on (the routes below and the route services that
+#: call :func:`run`); a worker's call keeps :func:`run`'s long default.
+REQUEST_DEADLINE_S = frame_engine.SYNC_DEADLINE_SECONDS
+
+
+async def run(
+    photo: Photo,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    pool: AsyncTritonPool | None = None,
+    deadline_s: float = frame_engine.DEADLINE_SECONDS,
+) -> Engine:
+    """One engine call for ``photo`` (the client's bytes, or a file the engine reads by its key).
+
+    ``deadline_s`` is the caller's whole budget for the call: a worker keeps the long default, a
+    route a person waits on passes :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS`.
+
+    Raises:
+        EngineUnavailableError: the engine is down, or busy past its deadline (the app answers
+            503 with ``Retry-After``).
+        ImageRejectedError: the engine could not decode the picture, or refused its size.
+    """
+    from src.core.exceptions import EngineUnavailableError  # src.core imports this package
+
+    if pool is None:
+        from src.app.resources import get_frame_engine_pool
+
+        pool = get_frame_engine_pool()
+    await load_unloaded(triton_pool, plan_models(plan))
+    plan = await fit_batches(plan)
+    try:
+        photo = await decode_input(photo)
+    except RawPreviewError as exc:
+        if exc.kind == UNAVAILABLE:
+            raise EngineUnavailableError(exc.detail) from exc
+        raise ImageRejectedError(exc.kind, exc.detail) from exc
+    try:
+        answer = await process_reloading(pool, photo, plan, boxes, deadline_s=deadline_s)
+    except frame_engine.EngineCallError as exc:
+        logger.warning(
+            'frame_engine_call_failed', extra={'overloaded': exc.overloaded, 'code': exc.code}
+        )
+        msg = 'the image engine did not answer' + (' (busy)' if exc.overloaded else '')
+        raise EngineUnavailableError(msg, stage_timeout=exc.stage_timeout) from exc
+    if answer.status in _BUSY:
+        raise EngineUnavailableError(f'the image engine is out of device memory ({answer.status})')
+    if answer.status != wire.STATUS_OK:
+        raise ImageRejectedError(answer.status)
+    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    return Engine(answer, width, height)
+
+
+# --- the products ------------------------------------------------------------------------------
+
+
+def _vectors(
+    out: dict[str, Any], name: str, target: Target, encoder: CoreEncoder | None = None
+) -> np.ndarray:
+    """The L2-normalized ``[n, dim]`` vectors of output ``name``, checked against the encoder's width.
+
+    Raises:
+        RequestRejectedError: 502 ``encoder_width_mismatch``, the width is not the encoder's.
+    """
+    raw = np.asarray(out[name], np.float32)
+    use = _use(target, encoder)
+    dim = raw.shape[-1] if raw.ndim >= 2 else raw.size
+    if raw.size and dim != use.width:
+        raise width_mismatch(target, int(dim), use.width, use.space)
+    return unit_rows(raw.reshape(-1, use.width)) if raw.size else raw.reshape(0, use.width)
+
+
+def frame_vector(eng: Engine, encoder: CoreEncoder | None = None) -> np.ndarray:
+    """The whole-frame vector, L2-normalized, as wide as ``encoder``'s (the core routes' when
+    ``None``)."""
+    eng.require('embed_frame')
+    vector: np.ndarray = _vectors(eng.outputs, wire.WHOLE_EMBEDDING, 'frame', encoder)[0]
+    return vector
+
+
+def crop_vectors(eng: Engine) -> np.ndarray:
+    """One L2-normalized crop vector per row the engine embedded (a row per box)."""
+    eng.require('embed_crops')
+    return _vectors(eng.outputs, wire.CROP_EMBEDDINGS, 'crop')
+
+
+def encoder_space(target: Target) -> str:
+    """The ``encoder`` field of an answer: the ``space`` of the vectors of ``target``."""
+    return _use(target).space
+
+
+def detection_result(eng: Engine, *, with_crops: bool = False) -> dict[str, Any]:
+    """The detections as the old detector client gave them: ``num_dets``, letterbox-pixel ``boxes``,
+    ``scores``, ``classes``, ``box_frame``, ``orig_shape`` (height, width), ``scale``, ``padding``
+    and the ``normalized_boxes`` (plus ``box_embeddings`` with ``with_crops``)."""
+    eng.require('detect')
+    out = eng.outputs
+    boxes = np.asarray(out[wire.DET_BOXES], np.float64).reshape(-1, 4)
+    scale, pad_w, pad_h = (float(v) for v in out[wire.LETTERBOX])
+    shape = (eng.height, eng.width)
+    result: dict[str, Any] = {
+        'num_dets': int(boxes.shape[0]),
+        'boxes': boxes,
+        'scores': np.asarray(out[wire.DET_SCORES], np.float32).reshape(-1),
+        'classes': np.asarray(out[wire.DET_CLASSES], np.int32).reshape(-1),
+        'box_frame': 'pixels',
+        'orig_shape': shape,
+        'scale': scale,
+        'padding': (pad_w, pad_h),
+        'normalized_boxes': inverse_letterbox_coords(
+            boxes, shape, scale, (pad_w, pad_h), 'pixels'
+        ).astype(np.float32)
+        if len(boxes)
+        else np.empty((0, 4), np.float32),
+    }
+    if with_crops:
+        result['box_embeddings'] = (
+            crop_vectors(eng) if len(boxes) else np.empty((0, _use('crop').width), np.float32)
+        )
+    return result
+
+
+def detections(eng: Engine, model_name: str) -> list[dict[str, Any]]:
+    """The formatted detections (normalized ``x1 y1 x2 y2``, ``confidence``, ``class``,
+    ``class_name``) in the order of the engine's rows."""
+    return format_detections_from_triton(detection_result(eng), model_name=model_name)
+
+
+def _quality(boxes: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Face quality in [0, 1] from the pixel box and the frame (size share, edge margin, aspect)."""
+    if len(boxes) == 0:
+        return np.array([], np.float32)
+    face_w = boxes[:, 2] - boxes[:, 0]
+    face_h = boxes[:, 3] - boxes[:, 1]
+    size_score = np.clip((face_w * face_h) / (height * width) * 10, 0, 1)
+    margin = 0.02
+    at_edge = (
+        (boxes[:, 0] < width * margin)
+        | (boxes[:, 2] > width * (1 - margin))
+        | (boxes[:, 1] < height * margin)
+        | (boxes[:, 3] > height * (1 - margin))
+    )
+    boundary = np.where(at_edge, 0.8, 1.0)
+    aspect = np.minimum(face_w, face_h) / (np.maximum(face_w, face_h) + 1e-6)
+    quality: np.ndarray = np.clip(size_score * boundary * aspect, 0, 1).astype(np.float32)
+    return quality
+
+
+def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, Any]:
+    """The faces as the old face client gave them: ``num_faces``, normalized ``face_boxes``,
+    ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``face_sharpness`` (the Laplacian
+    variance of the face box, 0.0 under 2 pixels on a side), ``orig_shape`` (height, width)
+    and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized). ``face_regions`` names
+    for each face the plan's region whose template face it is, -1 for a detected face: with
+    ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces."""
+    eng.require('faces', *(('face_embed',) if embedded else ()))
+    out = eng.outputs
+    boxes = np.asarray(out[wire.FACE_BOXES], np.float32).reshape(-1, 4)
+    landmarks = np.asarray(out[wire.FACE_LANDMARKS], np.float32).reshape(-1, 10)
+    scores = np.asarray(out[wire.FACE_SCORES], np.float32).reshape(-1)
+    region_of = np.full(len(boxes), -1, np.int64)
+    if regions:
+        region_of[len(boxes) - regions :] = np.arange(regions)
+    keep = np.ones(len(boxes), np.bool_)
+    vectors = np.empty((0, 512), np.float32)
+    if embedded:
+        keep = np.asarray(out[wire.FACE_EMBEDDED], np.bool_).reshape(-1)
+        vectors = unit_rows(np.asarray(out[wire.FACE_EMBEDDINGS], np.float32).reshape(-1, 512))
+    blur = np.asarray(out[wire.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
+    boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
+    region_of = region_of[keep]
+    w, h = eng.width, eng.height
+    # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
+    # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
+    # area left inside the frame is dropped with its row of every list.
+    norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
+    inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
+    boxes, norm, landmarks = boxes[inside], norm[inside], landmarks[inside]
+    scores, blur, region_of = scores[inside], blur[inside], region_of[inside]
+    if embedded:
+        vectors = vectors[inside]
+    result: dict[str, Any] = {
+        'status': 'success',
+        'num_faces': len(boxes),
+        'face_boxes': norm.tolist(),
+        'face_scores': scores.tolist(),
+        'face_landmarks': (landmarks / np.array([w, h] * 5, np.float32)).tolist(),
+        'face_quality': _quality(boxes, h, w).tolist(),
+        'face_sharpness': face_sharpness(blur, boxes, w, h),
+        'orig_shape': (h, w),
+        'face_regions': region_of.tolist(),
+    }
+    if embedded:
+        result['face_embeddings'] = vectors.tolist()
+    return result
+
+
+def _text(value: Any) -> str:
+    return value.decode('utf-8', 'replace') if isinstance(value, bytes) else str(value)
+
+
+def ocr_result(
+    eng: Engine, *, filter_by_score: bool, min_det_score: float, min_rec_score: float
+) -> dict[str, Any]:
+    """The text lines as the old OCR service gave them (``status`` ``success``; a failed
+    recogniser raises: see the module docstring), filtered by the two scores when asked."""
+    eng.require('ocr')
+    out = eng.outputs
+    quads = np.asarray(out[wire.OCR_QUADS], np.float32).reshape(-1, 8)
+    texts = [_text(t) for t in np.asarray(out[wire.OCR_TEXTS]).reshape(-1)]
+    det = np.asarray(out[wire.OCR_DET_SCORES], np.float32).reshape(-1)
+    rec = np.asarray(out[wire.OCR_SCORES], np.float32).reshape(-1)
+    keep = [
+        i
+        for i in range(len(texts))
+        if not filter_by_score or (det[i] >= min_det_score and rec[i] >= min_rec_score)
+    ]
+    w, h = eng.width, eng.height
+    xs, ys = quads[:, 0::2], quads[:, 1::2]
+    bounds = np.stack([xs.min(1) / w, ys.min(1) / h, xs.max(1) / w, ys.max(1) / h], axis=1)
+    return {
+        'status': 'success',
+        'texts': [texts[i] for i in keep],
+        'boxes': [quads[i].tolist() for i in keep],
+        'boxes_normalized': [bounds[i].tolist() for i in keep],
+        'det_scores': [float(det[i]) for i in keep],
+        'rec_scores': [float(rec[i]) for i in keep],
+        'rec_errors': [None] * len(keep),
+        'num_texts': len(keep),
+        'image_size': [h, w],
+    }
+
+
+def ocr_failure_result(error: str, kind: Literal['input', 'inference']) -> dict[str, Any]:
+    """An OCR result that failed: ``error`` is not "no text found" (``kind`` says whose fault)."""
+    return {
+        'status': 'error',
+        'texts': [],
+        'boxes': [],
+        'boxes_normalized': [],
+        'det_scores': [],
+        'rec_scores': [],
+        'rec_errors': [],
+        'num_texts': 0,
+        'image_size': [0, 0],
+        'error': error,
+        'error_kind': kind,
+    }
+
+
+# --- one function per route family -------------------------------------------------------------
+
+
+def build_response(
+    detections_: list[dict[str, Any]], image_shape: tuple[int, int], model_name: str
+) -> dict[str, Any]:
+    """The ``/detect`` body: detections, counts, the image's (height, width) and the model."""
+    return {
+        'detections': detections_,
+        'num_detections': len(detections_),
+        'status': 'success',
+        'image': {'height': image_shape[0], 'width': image_shape[1]},
+        'model': {'name': model_name, 'backend': 'triton'},
+    }
+
+
+async def detect(data: Photo, model_name: str | None = None) -> dict[str, Any]:
+    """``/detect``, ``/detect/batch`` and ``POST /models/{name}/test``: the detector alone."""
+    model = model_name or TritonModelConfig.YOLO_MODEL
+    plan = engine_plan(['detect'], detector=await detector_spec(model))
+    eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
+    return build_response(detections(eng, model), (eng.height, eng.width), model)
+
+
+async def detect_faces(
+    data: Photo,
+    confidence: float = FACE_CONFIDENCE,
+    *,
+    embed: bool = True,
+    regions: Sequence[Sequence[float]] = (),
+) -> dict[str, Any]:
+    """``/faces/*`` and the face searches: faces with landmarks and quality, and (``embed``) one
+    ArcFace vector each. With ``regions`` (normalized boxes a person drew) the engine also looks
+    inside each box and adds its template face; every face then names its ``region`` (the index
+    of the box whose template face it is, ``None`` for a detected face).
+
+    Raises:
+        RequestRejectedError: 400, the engine cannot decode the picture.
+        UpstreamError: the face branch failed (503, reason ``faces_failed``).
+    """
+    from src.core.exceptions import RequestRejectedError  # src.core imports this package
+
+    branches: list[Branch] = ['faces', 'face_embed'] if embed else ['faces']
+    try:
+        plan = engine_plan(branches, face_confidence=confidence, face_regions=regions)
+        eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
+    except ImageRejectedError as exc:
+        raise RequestRejectedError(400, 'Failed to decode image') from exc
+    result = face_result(eng, embedded=embed, regions=len(regions))
+    faces = [
+        {
+            'box': result['face_boxes'][i],
+            'landmarks': result['face_landmarks'][i],
+            'score': result['face_scores'][i],
+            'quality': result['face_quality'][i],
+        }
+        for i in range(result['num_faces'])
+    ]
+    if regions:
+        for face, region in zip(faces, result['face_regions'], strict=True):
+            face['region'] = None if region < 0 else region
+    return {
+        'status': 'success',
+        'num_faces': result['num_faces'],
+        'faces': faces,
+        'embeddings': result.get('face_embeddings', []),
+        'orig_shape': result['orig_shape'],
+    }
+
+
+async def encode_image(data: Photo, *, use_cache: bool = True) -> np.ndarray:
+    """``/embed/image``, ``/embed/batch`` and ``/search/image``: the whole-frame vector."""
+    import hashlib
+
+    from src.utils.cache import get_image_cache
+
+    cache = get_image_cache()
+    key = None
+    if use_cache and isinstance(data, bytes):
+        key = f'{_use("frame").space}:{hashlib.sha256(data).hexdigest()}'
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    eng = await run(data, engine_plan(['embed_frame']), deadline_s=REQUEST_DEADLINE_S)
+    vector = frame_vector(eng)
+    if key is not None:
+        cache.set(key, vector)
+    return vector
+
+
+async def embed_boxes(data: Photo, boxes: Sequence[Sequence[float]]) -> np.ndarray:
+    """``/embed/boxes``: one crop vector per normalized box, in order."""
+    rows = np.asarray(boxes, np.float64).reshape(-1, 4)
+    eng = await run(
+        data, engine_plan(['embed_crops'], has_boxes=True), rows, deadline_s=REQUEST_DEADLINE_S
+    )
+    vectors = crop_vectors(eng)
+    if len(vectors) != len(rows):
+        raise UpstreamError('frame_engine', 'embed_crops_failed')
+    return vectors
+
+
+async def extract_text(
+    data: Photo,
+    *,
+    filter_by_score: bool = True,
+    min_det_score: float = 0.5,
+    min_rec_score: float = 0.8,
+) -> dict[str, Any]:
+    """``/ocr`` and ``/search/ocr``: the text lines. A picture the engine cannot read is an
+    ``error`` result of kind ``input`` (the route's 422), a failed text branch one of kind
+    ``inference`` (502); an engine that cannot be reached raises (503)."""
+    try:
+        eng = await run(data, engine_plan(['ocr']), deadline_s=REQUEST_DEADLINE_S)
+        return ocr_result(
+            eng,
+            filter_by_score=filter_by_score,
+            min_det_score=min_det_score,
+            min_rec_score=min_rec_score,
+        )
+    except ImageRejectedError as exc:
+        return ocr_failure_result(str(exc), 'input')
+    except UpstreamError:
+        return ocr_failure_result('OCR inference failed', 'inference')
+
+
+@dataclass(frozen=True)
+class CoreProducts:
+    """What one engine call gave for ``/analyze`` or a core ingest: each part is ``None`` when it
+    was not asked for. A face or text stage that failed does not drop the others: its reason is in
+    ``faces_error`` or its ``ocr`` is an ``error`` result."""
+
+    width: int
+    height: int
+    detection: dict[str, Any] | None = None
+    frame: np.ndarray | None = None
+    faces: dict[str, Any] | None = None
+    faces_error: str | None = None
+    ocr: dict[str, Any] | None = None
+    engine_ms: float = 0.0
+
+
+async def core_products(
+    photo: Photo,
+    route: RouteKey,
+    *,
+    detect: bool = True,
+    frame: bool = False,
+    crops: bool = False,
+    faces: bool = False,
+    face_embed: bool = False,
+    ocr: bool = False,
+    face_confidence: float = FACE_CONFIDENCE,
+    ocr_filter: tuple[float, float] = (0.5, 0.8),
+) -> CoreProducts:
+    """One engine call for ``/analyze`` (``analyze``, ``analyze_batch``) or core ``/ingest``
+    (``ingest_core``) with the branches asked for, planned by
+    :func:`src.domain.processing_plan.resolve` (so a route cannot ask for a branch it may not run).
+
+    Args:
+        photo: the client's bytes, or a file the engine reads by its key.
+        crops: a crop vector per detection (needs ``detect``).
+        face_embed: a vector per face (needs ``faces``).
+        ocr_filter: ``(min_det_score, min_rec_score)`` the text lines must reach.
+
+    Raises:
+        PlanError: the branches are not a plan of ``route``.
+        EngineUnavailableError: the engine is down or busy (503).
+        ImageRejectedError: the engine cannot decode the picture.
+        UpstreamError: a detector or encoder branch failed.
+    """
+    asked: list[str] = [
+        name
+        for name, on in (
+            ('detect', detect),
+            ('embed_frame', frame),
+            ('embed_crops', crops),
+            ('faces', faces),
+            ('face_embed', face_embed),
+            ('ocr', ocr),
+        )
+        if on
+    ]
+    resolved = resolve(route, PlanRequest(asked), faces_enabled=faces_enabled())
+    plan = engine_plan(
+        resolved.branches,
+        detector=await default_detector() if detect else None,
+        face_confidence=face_confidence,
+    )
+    started = time.perf_counter()
+    eng = await run(photo, plan, deadline_s=REQUEST_DEADLINE_S)
+    engine_ms = (time.perf_counter() - started) * 1000
+    detection = detection_result(eng, with_crops=crops) if detect else None
+    vector = frame_vector(eng) if frame else None
+    faces_out: dict[str, Any] | None = None
+    faces_error: str | None = None
+    if faces:
+        try:
+            faces_out = face_result(eng, embedded=face_embed)
+        except UpstreamError as exc:
+            faces_out, faces_error = {'num_faces': 0}, exc.reason
+    ocr_out: dict[str, Any] | None = None
+    if ocr:
+        try:
+            ocr_out = ocr_result(
+                eng,
+                filter_by_score=True,
+                min_det_score=ocr_filter[0],
+                min_rec_score=ocr_filter[1],
+            )
+        except UpstreamError:
+            ocr_out = ocr_failure_result('OCR inference failed', 'inference')
+    return CoreProducts(
+        eng.width, eng.height, detection, vector, faces_out, faces_error, ocr_out, engine_ms
+    )

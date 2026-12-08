@@ -40,21 +40,22 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from curation.dataset_import.harness import Harness
+from projects.combine.world import RecordWorld
 
-from src.config.curation import CurationConfig
+from integration.record_export import export_project
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
-from src.services.curation.export import GenericYoloExportService
-from src.services.detection.geometry import crop_id as _crop_id
 from src.services.training.class_remap import resolve_class_remap
 from src.services.training.yolo_triton_config import render_labels_file
 
 
 if TYPE_CHECKING:
-    from _registry_doc_fake import InMemoryRegistry
+    from _class_registry_fake import InMemoryRegistry
+    from curation.dataset_import.harness import Harness
+
+    from src.services.classes.registry import ClassRegistry
 
 
 # =============================================================================
@@ -63,6 +64,9 @@ if TYPE_CHECKING:
 # not index, and every row's normalized bbox is recorded so later hops
 # can tie a specific geometry back to its intended name.
 # =============================================================================
+
+
+pytestmark = pytest.mark.db
 
 
 def _row_to_bbox(row: str) -> tuple[str, tuple[float, float, float, float]]:
@@ -131,7 +135,7 @@ def fixture_b(root: Path) -> dict[tuple[float, ...], str]:
 
 
 async def run_import(h: Harness, root: Path, *, name: str):
-    probe = h.prepare(h.request(root))
+    probe = await h.prepare(h.request(root))
     entries = []
     for dataset_class, s in probe.suggestions.items():
         if s.action == 'map':
@@ -150,36 +154,19 @@ async def run_import(h: Harness, root: Path, *, name: str):
 
 
 def assert_written_items_match_fixture_geometry(
-    h: Harness, root: Path, expected: dict[tuple[float, ...], str]
+    h: Harness, expected: dict[tuple[float, ...], str]
 ) -> None:
-    """Tie each SPECIFIC box's geometry to its SPECIFIC written class
-    name, by recomputing the same crop_id the importer used
-    (image_id + bbox) and reading that exact document back. A name-set
-    or aggregate-count assertion would pass even if two boxes' names
-    were swapped; this cannot, because it addresses one document per
-    fixture box by its geometry-derived id."""
-    image_ids = {
-        d['import_source_stem']: d['image_id']
-        for d in h.images.values()
-        if d.get('image_path', '').startswith(str(root))
+    """Tie each SPECIFIC box's geometry to its SPECIFIC written class name: the item the record
+    holds at that box (the fixtures' boxes are distinct) carries that name. A name-set or
+    aggregate-count assertion would pass even if two boxes' names were swapped; this cannot."""
+    written = {
+        tuple(round(v, 6) for v in d['bbox_norm']): d['class_name'] for d in h.items.values()
     }
-    assert image_ids, 'fixture wrote no images'
-    matched = 0
     for bbox, expected_name in expected.items():
-        doc = next(
-            (
-                h.items[cid]
-                for image_id in image_ids.values()
-                if (cid := _crop_id(image_id, list(bbox))) in h.items
-            ),
-            None,
+        assert bbox in written, f'no item found for fixture box {bbox} ({expected_name})'
+        assert written[bbox] == expected_name, (
+            f'box {bbox} imported as {written[bbox]!r}, expected {expected_name!r}'
         )
-        assert doc is not None, f'no item doc found for fixture box {bbox} ({expected_name})'
-        assert doc['class_name'] == expected_name, (
-            f'box {bbox} imported as {doc["class_name"]!r}, expected {expected_name!r}'
-        )
-        matched += 1
-    assert matched == len(expected)
 
 
 # =============================================================================
@@ -190,16 +177,9 @@ def assert_written_items_match_fixture_geometry(
 
 
 async def step_real_export(
-    h: Harness, registry: InMemoryRegistry, tmp_path: Path
+    world: RecordWorld, slug: str, registry: ClassRegistry | None, tmp_path: Path
 ) -> tuple[Path, dict[int, int]]:
-    cfg = CurationConfig(
-        items_index=h.cfg.items_index,
-        images_index=h.cfg.images_index,
-        export_root=tmp_path / 'exports',
-    )
-    service = GenericYoloExportService(h.os, config=cfg, registry=registry)
-    result = await service.export_dataset(version_tag='e2e', copy_images=False)
-    export_dir = Path(result.export_dir)
+    export_dir = await export_project(world, slug, 'e2e', registry=registry)
     class_registry_payload = json.loads((export_dir / 'class_registry.json').read_text())
     dense_mapping = {int(k): v for k, v in class_registry_payload['export_id_map'].items()}
     return export_dir, dense_mapping
@@ -301,9 +281,11 @@ def step_predict(dense_class_id: int, remap) -> tuple[int, str | None, int]:
 
 
 @pytest.mark.asyncio
-async def test_class_identity_holds_at_every_hop(tmp_path: Path, monkeypatch) -> None:
-    h = Harness(tmp_path / 'state', monkeypatch, root=tmp_path)
-    registry = h.registry
+async def test_class_identity_holds_at_every_hop(
+    tmp_path: Path, monkeypatch, pg_registry: Any
+) -> None:
+    world = RecordWorld(tmp_path, monkeypatch, pg_registry)
+    await world.project('imp', [])
 
     root_a = tmp_path / 'fixture_a'
     root_b = tmp_path / 'fixture_b'
@@ -311,12 +293,14 @@ async def test_class_identity_holds_at_every_hop(tmp_path: Path, monkeypatch) ->
     expected_b = fixture_b(root_b)
     expected_all = {**expected_a, **expected_b}
 
-    store_a = await run_import(h, root_a, name='imp_a')
-    assert store_a.job.read()['report']['items_created'] == 2
-    store_b = await run_import(h, root_b, name='imp_b')
-    assert store_b.job.read()['report']['items_created'] == 3
-    resolved_a = {t['dataset_class']: t for t in _targets(store_a)}
-    resolved_b = {t['dataset_class']: t for t in _targets(store_b)}
+    with world.bound('imp') as h:
+        registry = h.registry
+        store_a = await run_import(h, root_a, name='imp_a')
+        assert store_a.job.read()['report']['items_created'] == 2
+        store_b = await run_import(h, root_b, name='imp_b')
+        assert store_b.job.read()['report']['items_created'] == 3
+        resolved_a = {t['dataset_class']: t for t in _targets(store_a)}
+        resolved_b = {t['dataset_class']: t for t in _targets(store_b)}
 
     reg = registry.load()
     names_by_id = {c.class_id: c.class_name for c in reg.classes}
@@ -329,12 +313,13 @@ async def test_class_identity_holds_at_every_hop(tmp_path: Path, monkeypatch) ->
     # M4 fix: tie EACH box's geometry to its SPECIFIC written class name,
     # not an aggregate name-set / count check that a car<->truck swap
     # would still pass.
-    assert_written_items_match_fixture_geometry(h, root_a, expected_a)
-    assert_written_items_match_fixture_geometry(h, root_b, expected_b)
+    with world.bound('imp') as h:
+        assert_written_items_match_fixture_geometry(h, expected_a)
+        assert_written_items_match_fixture_geometry(h, expected_b)
 
     # M4 fix: export through the real production exporter, not test-local
     # dense-mapping code.
-    export_dir, dense_mapping = await step_real_export(h, registry, tmp_path)
+    export_dir, dense_mapping = await step_real_export(world, 'imp', registry, tmp_path)
     assert_exported_labels_match_fixture_geometry(export_dir, expected_all)
 
     dense_names: list[str] = [''] * len(dense_mapping)

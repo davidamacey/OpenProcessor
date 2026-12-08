@@ -1,0 +1,104 @@
+---
+sidebar_position: 2
+title: Control plane (PostgreSQL and Valkey)
+---
+
+# Control plane: PostgreSQL and Valkey
+
+From 0.7.0 the stack keeps its control data in PostgreSQL and moves job
+messages through Valkey. Records, vectors, recognized text and the core library are PostgreSQL tables too.
+
+| Service | What it is |
+|---|---|
+| `postgres` | PostgreSQL 18. Projects, classes, config documents and their activations, settings, holdout freezes, label operations, jobs, events, embedding spaces, cluster partitions, near-duplicate groups and the auto-label loop record. Internal network only |
+| `valkey` | Valkey 9. The Celery broker and the wake-up channel for the event stream. Internal network only |
+| `db-migrate` | One-shot service: the Alembic schema migration. The API and the workers wait for it |
+
+The API and every worker refuse to start until PostgreSQL and Valkey
+answer and the schema is at the revision the image carries. Celery
+workers and beat exit at start when the database is unreachable for 60 s or
+sits at another revision.
+
+## Isolation
+
+Every project row carries the project id, and row-level security limits a
+transaction to its own project. It protects against a
+bug in the application, not against someone who holds the database password.
+Neither service publishes a port; both need a password file under `secrets/`
+(`secrets/postgres/`, `secrets/valkey/`, `secrets/flower/`). Back up `secrets/`
+together with the PostgreSQL volume. See [Security](../deployment/security.mdx).
+
+## Readiness
+
+`/ready` and `/health` probe the database, the task queue and free disk. A down
+database or queue, or a data volume under `OP_DISK_CRITICAL_PCT`
+(default 3 percent) free, answers 503 and names the cause; under
+`OP_DISK_LOW_PCT` (default 10) the body says `disk: low` and stays 200. `/live`
+probes nothing. See [Health and stalls](health-and-stalls.mdx).
+
+## Library backup
+
+restic repositories, one per place (`backup_targets`), written by `backup-worker`, the only consumer of the `backup`
+queue. The server half of the commands is `scripts/backup/cli.py`; the shell half is `scripts/lib/cli_backup.sh`.
+
+```bash
+./openprocessor backup init
+./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]
+./openprocessor backup target password NAME --file PATH
+./openprocessor backup target list
+./openprocessor backup target remove NAME
+./openprocessor backup now|verify|list [--target NAME] [--offline]
+./openprocessor backup restore <run id|latest> [--target NAME] [--yes] [--offline [--fresh]]
+./openprocessor backup recovery-sheet
+./openprocessor backup maintenance status|resume
+```
+
+`backup now`, `verify`, `list` and `restore` go through the API, which needs an admin-scope API key (`--api-key` or `OP_API_KEY`); with `--offline` no key is needed.
+
+- `target password NAME --file PATH` copies a saved `repository_password` over the place's own (mode 600; the replaced
+  file stays beside it as `repository_password.replaced-<time>`), so a new install can open the repository an old one
+  made. Run it after the installer, before `backup restore latest --offline --fresh`.
+- `recovery-sheet` (and the sheet `init` prints) names a local place by its folder on the host, the install's
+  `OP_BACKUP_DIR` (or `OP_BACKUP_NAS_DIR` for the NAS place), which the CLI passes to the worker as `--host-dir` and
+  `--nas-host-dir`; the worker's own `/backup/...` path is never shown. An `s3:` or `rest:` place is named as added.
+- `target add` reads the repository password and the backend's keys from the terminal, writes them to
+  `secrets/backup/<name>/` (mode 600; `repository_password`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD`) and never puts one in argv or the shell history. A repository must
+  already open (`restic cat config`); `--create` runs `restic init`
+  ([preparing a repository](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html)). A run never
+  creates a repository: an unmounted disk is `target_missing`. `target remove` deletes the row, never the repository.
+- `now`, `verify` and `list` go through `POST /curation/backup/targets/{target_id}/run`, `.../verify` and
+  `GET .../restore_points`; `restore` through `POST /curation/backup/restore` and follows its job. `--offline` calls the
+  same services with the API stopped (the backup-worker runs the job) and is refused while the API answers.
+- `restore --offline` stops the apps (including `backup-worker`, so its stall tick does not send the executor
+  again), brings up PostgreSQL and Valkey, runs the role bootstrap, then `scripts/backup/restore.py` (prepare, then the
+  swap steps in one process), then `up -d`. `--fresh` is the empty-machine path and is refused when the live database holds
+  photos. `restore.py` exits 2 when it refuses before changing anything (unknown point, `--fresh` over photos): the
+  CLI then says nothing was changed and `./openprocessor start` brings the library back as it was. Any other failure
+  leaves the stack stopped (the library may be half restored) and says so; run the same command again once the cause
+  is fixed. In both, PostgreSQL and Valkey keep running. `backup maintenance status` shows a stopped
+  restore's step and `resume` sends the executor again. The backup holds the library data, not the original photo
+  folders; restore those to the same paths.
+- `backup init` makes `secrets/backup/local/repository_password` and `secrets/backup/verify_db_password` (32 random bytes,
+  base64) before compose first runs, so Docker never creates them as folders; running it again changes nothing.
+- `OP_BACKUP_DIR` is the default place's folder; the installer's `--backup-dir DIR` (or `OP_BACKUP_DIR` in its environment) writes it to `.env`. `OP_DB_BACKUP_DIR` (renamed) and `OP_DB_BACKUP_KEEP` (retention is per
+  target) are refused at startup, as is `OP_DB_BACKUP_INTERVAL_H`. There is no schema downgrade: every upgrade takes a
+  restore point first. See [Upgrade, repair and back up](upgrade-and-backup.mdx).
+
+## Connection pooling
+
+Pools are sized from deployment totals per process, so more API workers do not
+mean more connections (`OP_DB_API_CONNECTIONS_TOTAL`, `OP_API_REPLICAS`; the
+formulas are in `INSTALLATION.md`). For many replicas the opt-in overlay
+`docker-compose.pgbouncer.yml` puts PgBouncer in front of PostgreSQL. The
+database settings are the `OP_DB_*` variables.
+
+## Encrypted connections
+
+`OP_DB_SSLMODE` takes libpq's values: `prefer` (the default) encrypts when the
+server offers TLS and checks nothing; `verify-full` checks the certificate chain
+and the host name and is the mode for a managed service such as Amazon RDS. The
+Rust server also reads `OP_DB_SSLROOTCERT`, a PEM file of CA certificates that
+then is the only trust root; unset, the platform's roots are trusted. A setting
+it cannot honor stops it at startup, naming the variable. The details are in
+`INSTALLATION.md`.

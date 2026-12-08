@@ -1,10 +1,9 @@
-"""DF6 guard: the `/embed/boxes` preprocessing comment must describe the
-actual resampler used (`cv2.INTER_LINEAR` / bilinear), not LANCZOS.
+"""DF6 guard: the `/embed/boxes` router must not claim LANCZOS resampling.
 
-`center_crop_cpu` (src/utils/cpu_preprocess.py) has always used
-`cv2.INTER_LINEAR`; the router comment claimed LANCZOS, which never matched
-the code. This locks the comment to the true behavior so the two can't
-silently drift apart again.
+The route once resized crops itself with `cv2.INTER_LINEAR` while a comment
+claimed LANCZOS. The frame engine now cuts and resizes the crops (the plan
+names the recipe), so the router carries no resampler comment; this only keeps
+the wrong claim from coming back.
 """
 
 from __future__ import annotations
@@ -19,10 +18,5 @@ def test_boxes_comment_does_not_claim_lanczos() -> None:
     text = EMBED_ROUTER.read_text()
     assert 'LANCZOS' not in text, (
         'src/routers/embed.py must not claim LANCZOS resampling for /embed/boxes '
-        '(the actual crop resize is cv2.INTER_LINEAR / bilinear)'
+        '(the engine plan names the crop recipe)'
     )
-
-
-def test_boxes_comment_describes_bilinear() -> None:
-    text = EMBED_ROUTER.read_text()
-    assert 'BILINEAR' in text or 'INTER_LINEAR' in text

@@ -80,16 +80,6 @@ def test_ingest_summary_zero_wall_does_not_divide_by_zero() -> None:
     assert out['images_per_s'] == 0.0
 
 
-def test_storage_summary_per_image() -> None:
-    out = rep.storage_summary(images=100, store_bytes=2_000_000, crop_cache_bytes=500_000)
-    assert out['store_bytes_per_image'] == 20_000
-    assert out['crop_cache_bytes_per_image'] == 5_000
-    assert (
-        rep.storage_summary(images=0, store_bytes=5, crop_cache_bytes=0)['store_bytes_per_image']
-        == 0.0
-    )
-
-
 def _report(rate: float, decode_mean: float) -> dict:
     return {
         'ingest': {'images_per_s': rate, 'failed': 0},
@@ -125,7 +115,6 @@ def test_markdown_report_has_tables_and_no_paths() -> None:
         'config': {'policy': 'all', 'batch_size': 32},
         'ingest': rep.ingest_summary([], wall_s=1.0, input_bytes=0),
         'stages': {'region_drain': {'wall_s': 3.5}},
-        'storage': rep.storage_summary(images=0, store_bytes=0, crop_cache_bytes=0),
         'gpu': {'0': {'util_mean_pct': 50.0, 'mem_peak_mb': 10.0, 'samples': 3}},
         'metrics': {
             'api': {

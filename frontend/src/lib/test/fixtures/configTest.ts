@@ -3,6 +3,7 @@
  * `POST /region_profiles/test`), shaped after the vendored contract
  * (PackTestResponse, RegionTestResponse) in the neutral widget/tag domain.
  */
+import { API_PREFIX } from '$lib/api';
 import type {
   PackTestResponse,
   RegionTestCandidate,
@@ -32,6 +33,7 @@ export function packTestResponseFixture(): PackTestResponse {
     results: [
       {
         crop_id: 'c_123',
+        thumbnail_url: `${API_PREFIX}/projects/p/crops/c_123/thumbnail?v=1&c=aaaaaaaaaaaa`,
         box_id: null,
         parsed: { class_name: 'widget', confidence: 0.91 },
         skipped: null,
@@ -55,13 +57,17 @@ export function candidateFixture(
     bbox_in_parent: [0.1, 0.1, 0.9, 0.9],
     box_id: null,
     candidate_index: 0,
-    cluster_distance: null,
-    cluster_id: null,
-    cluster_subid: null,
+    cluster_assigned_by: null,
+    cluster_margin: null,
+    cluster_partition_id: null,
+    cluster_score: null,
+    cluster_state: null,
+    cluster_uid: null,
     confidence: null,
     detected_at: null,
     detector: 'tag_detector_v1',
     detector_version: null,
+    display_name: 'Region 1',
     drop_reason: null,
     locked: false,
     mask_iou: null,
@@ -76,7 +82,14 @@ export function candidateFixture(
     text_choice: null,
     text_confidence: null,
     text_disagreement: null,
-    text_engine_version: null,
+    text_frame: null,
+    text_conf_char_min: null,
+    text_reader: null,
+    text_reader_version: null,
+    text_tier: null,
+    text_frames: null,
+    text_frames_agree: null,
+    text_vote_id: null,
     text_ocr: null,
     text_raw: null,
     text_source: null,
@@ -137,6 +150,7 @@ export function regionTestResponseFixture(
 ): Omit<RegionTestResponse, 'preview'> {
   return {
     crop_id: 'c_123',
+    thumbnail_url: `${API_PREFIX}/projects/p/crops/c_123/thumbnail?v=1&c=aaaaaaaaaaaa`,
     item_eligible: true,
     testable: true,
     legs: legsFixture(),

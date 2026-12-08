@@ -15,6 +15,7 @@ import { load as legacyLoad } from './[...legacy]/+page';
 import { load as projectLayoutLoad } from './p/[project]/+layout';
 
 const DEFAULT = testProject({ slug: 'default', prefix: API_PREFIX, is_default: true });
+const HOME = testProject({ slug: 'holiday', kind: 'library' });
 const ALPHA = testProject({ slug: 'alpha' });
 const WIP = testProject({
   slug: 'wip',
@@ -40,10 +41,11 @@ async function outcome(
 const parent = async () => ({ apiBase: '', projectsError: null });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const call = (fn: any, event: Record<string, unknown>) => fn({ parent, ...event });
+const call = (fn: any, event: Record<string, unknown>) =>
+  fn({ parent, route: { id: null }, untrack: <T>(f: () => T) => f(), ...event });
 
 beforeEach(() => {
-  projectsStore.list = [DEFAULT, ALPHA, WIP];
+  projectsStore.list = [DEFAULT, ALPHA, WIP, HOME];
   projectsStore.defaultSlug = 'default';
 });
 
@@ -64,18 +66,86 @@ describe('/ and the legacy bare paths', () => {
     expect(r.location).toBe('/p/alpha/dashboard');
   });
 
+  it('the return from Google sign-in finishes in the library the state names', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response('{"account_id":"a1"}', {
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const address = 'http://x/?state=holiday.Zr9k&code=4%2F0A';
+    const r = await outcome(() => call(rootLoad, { url: new URL(address) }));
+    expect(r).toEqual({ location: '/p/holiday/library/calendars', status: 307 });
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
+      `${HOME.prefix}/library/calendar/accounts/google/complete`,
+    ]);
+  });
+
+  it.each([
+    ['a code', 'state=alpha.Zr9k&code=1'],
+    ['a cancel', 'error=access_denied&state=alpha.Zr9k'],
+    ['an unknown library', 'state=nowhere.Zr9k&code=1'],
+  ])(
+    'a return that no library can finish (%s) goes to the dashboard without the sign-in query',
+    async (_why, query) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const r = await outcome(() =>
+        call(rootLoad, { url: new URL(`http://x/?${query}`) }),
+      );
+      expect(r).toEqual({ location: '/p/default/dashboard', status: 307 });
+      // an unlisted library is read by its slug (it may sit past the served page); nothing is posted
+      const urls = fetchMock.mock.calls.map(([u]) => String(u));
+      expect(urls.every((u) => /\/projects\/nowhere$/.test(u))).toBe(true);
+    },
+  );
+
+  it('a cancel at Google finishes in the library the state names and opens its calendars', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response(
+          '{"detail":{"error":"oauth_cancelled","message":"Cancelled; nothing was connected"}}',
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const address = 'http://x/?error=access_denied&state=holiday.Zr9k';
+    const r = await outcome(() => call(rootLoad, { url: new URL(address) }));
+    expect(r).toEqual({ location: '/p/holiday/library/calendars', status: 307 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('a bare section path keeps its sub-path and query', async () => {
     const r = await outcome(() =>
-      call(legacyLoad, { url: new URL('http://x/review?tab=regions&crop_id=c1') }),
+      call(legacyLoad, { url: new URL('http://x/classes?tab=regions&crop_id=c1') }),
     );
     expect(r).toEqual({
-      location: '/p/default/review?tab=regions&crop_id=c1',
+      location: '/p/default/classes?tab=regions&crop_id=c1',
       status: 307,
     });
     const nested = await outcome(() =>
-      call(legacyLoad, { url: new URL('http://x/clusters/12') }),
+      call(legacyLoad, { url: new URL('http://x/workspace?view=clusters') }),
     );
-    expect(nested.location).toBe('/p/default/clusters/12');
+    expect(nested.location).toBe('/p/default/workspace?view=clusters');
+  });
+
+  it('the retired page paths are the 404', async () => {
+    for (const path of [
+      '/clusters',
+      '/clusters/12',
+      '/review',
+      '/review?tab=all',
+      '/map',
+      '/audit',
+      '/label-ops',
+      '/near-duplicates',
+    ]) {
+      const r = await outcome(() =>
+        call(legacyLoad, { url: new URL(`http://x${path}`) }),
+      );
+      expect(r).toEqual({ status: 404 });
+    }
   });
 
   it('anything else is a 404', async () => {
@@ -89,7 +159,7 @@ describe('/ and the legacy bare paths', () => {
       (await outcome(() => call(rootLoad, { url: new URL('http://x/') }))).location,
     ).toBe('/projects');
     expect(
-      (await outcome(() => call(legacyLoad, { url: new URL('http://x/review') })))
+      (await outcome(() => call(legacyLoad, { url: new URL('http://x/classes') })))
         .location,
     ).toBe('/projects');
   });
@@ -114,7 +184,10 @@ describe('/p/[project] layout', () => {
 
   it('selects a listed selectable slug and boots it on its served prefix', async () => {
     const fetchMock = stubScopedBoot();
-    const data = await call(projectLayoutLoad, { params: { project: 'alpha' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'alpha' },
+      url: new URL('http://x/p/alpha/dashboard'),
+    });
     expect(data.resolution).toMatchObject({ kind: 'ok', project: { slug: 'alpha' } });
     expect(projectsStore.current?.slug).toBe('alpha');
     expect(scoped()).toBe(ALPHA.prefix);
@@ -125,7 +198,10 @@ describe('/p/[project] layout', () => {
 
   it('a served non-selectable slug is "unavailable" and never becomes active', async () => {
     const fetchMock = stubScopedBoot();
-    const data = await call(projectLayoutLoad, { params: { project: 'wip' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'wip' },
+      url: new URL('http://x/p/wip/dashboard'),
+    });
     expect(data.resolution).toMatchObject({
       kind: 'unavailable',
       project: { slug: 'wip' },
@@ -146,11 +222,64 @@ describe('/p/[project] layout', () => {
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
-    const data = await call(projectLayoutLoad, { params: { project: 'ghost' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'ghost' },
+      url: new URL('http://x/p/ghost/dashboard'),
+    });
     expect(data.resolution).toEqual({ kind: 'not_found', slug: 'ghost' });
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
       `${API_PREFIX}/projects/ghost`,
     ]);
     expect(scoped()).toBe(API_PREFIX);
+  });
+});
+
+describe('/p/[project] layout for a library', () => {
+  const LIB = testProject({ slug: 'lib', kind: 'library' });
+  const open = (path: string) =>
+    call(projectLayoutLoad, {
+      params: { project: 'lib' },
+      url: new URL(`http://x/p/lib${path}`),
+    });
+  const asked = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map((c) => String(c[0]));
+
+  beforeEach(() => {
+    projectsStore.list = [DEFAULT, ALPHA, LIB];
+  });
+
+  function stubFetch(): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('sends a workspace section to the library home before any scoped call', async () => {
+    const fetchMock = stubFetch();
+    expect(await outcome(() => open('/workspace'))).toEqual({
+      location: '/p/lib/library',
+      status: 307,
+    });
+    expect(await outcome(() => open('/train'))).toEqual({
+      location: '/p/lib/library',
+      status: 307,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('opens a library section and never asks the workspace map', async () => {
+    const fetchMock = stubFetch();
+    const data = await open('/library/albums');
+    expect(data.resolution).toMatchObject({ kind: 'ok', project: { slug: 'lib' } });
+    expect(asked(fetchMock).some((u) => u.endsWith('/map'))).toBe(false);
+  });
+
+  it('a workspace still asks for its map and keeps every section', async () => {
+    const fetchMock = stubFetch();
+    await call(projectLayoutLoad, {
+      params: { project: 'alpha' },
+      url: new URL('http://x/p/alpha/workspace'),
+    });
+    expect(asked(fetchMock).some((u) => u.endsWith('/map'))).toBe(true);
   });
 });

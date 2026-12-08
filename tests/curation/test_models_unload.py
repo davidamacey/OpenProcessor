@@ -21,7 +21,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.services.model_unload_guard import (
+from src.services.models.model_unload_guard import (
     core_pipeline_models,
     external_service_model_names,
     is_region_protected_model,
@@ -41,9 +41,6 @@ def app_client():
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation._common import _raw_opensearch_dep
-
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
     mount_curation_routers(app, models_mod.router)
     with TestClient(app) as client:
         yield client
@@ -51,10 +48,23 @@ def app_client():
 
 @pytest.fixture(autouse=True)
 def _no_other_projects(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _none(_client: object) -> dict[str, frozenset[str]]:
+    async def _none() -> dict[str, frozenset[str]]:
         return {}
 
-    monkeypatch.setattr('src.services.model_unload_guard.ingest_models_by_project', _none)
+    monkeypatch.setattr('src.services.models.model_unload_guard.ingest_models_by_project', _none)
+
+
+@pytest.fixture(autouse=True)
+def _only_the_default_projects_region_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guard reads every project's active region profile from the database; these tests
+    run one project, whose profile is whatever the test activates."""
+    from src.services.detection.profile_registry import get_active_region_profile
+
+    async def _profiles() -> dict[str, object]:
+        profile = get_active_region_profile()
+        return {} if profile is None else {'default': profile}
+
+    monkeypatch.setattr('src.services.models.model_unload_guard.active_region_profiles', _profiles)
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +90,7 @@ def _mock_unload(monkeypatch: pytest.MonkeyPatch, **overrides) -> AsyncMock:
 # =============================================================================
 
 
-@pytest.mark.parametrize('model_name', ['paddleocr_det_trt', 'paddleocr_rec_trt'])
+@pytest.mark.parametrize('model_name', ['paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'])
 def test_unload_refuses_region_protected_model(app_client, monkeypatch, model_name):
     mock = _mock_unload(monkeypatch)
     resp = app_client.delete(f'/curation/projects/default/models/{model_name}')
@@ -109,7 +119,7 @@ def test_unload_allows_an_unconfigured_lpr_shaped_name(app_client, monkeypatch):
     mock.assert_awaited_once()
 
 
-@pytest.mark.parametrize('model_name', ['paddleocr_det_trt'])
+@pytest.mark.parametrize('model_name', ['paddleocr_det_trt_uint8'])
 def test_unload_refuses_region_protected_model_even_with_force(app_client, monkeypatch, model_name):
     """force=true must NOT bypass the region-detector guard — this is the
     one guard in the whole endpoint with no override, per the "never
@@ -187,77 +197,48 @@ def test_unload_propagates_not_promoted_as_404(app_client, monkeypatch):
 
 
 # =============================================================================
-# _discover_promoted_models — /models/status surfacing
+# discover_promoted_models -- /models/status surfacing
 #
 # Before this existed, /models/status only ever returned the fixed core
-# models — a throwaway promote would be invisible to the UI entirely,
+# models -- a throwaway promote would be invisible to the UI entirely,
 # requiring a shell into the host to clean up.
 # =============================================================================
 
 
-def test_discover_promoted_models_finds_a_promoted_extra(tmp_path):
+@pytest.mark.asyncio
+async def test_discover_promoted_models_finds_a_promoted_extra(model_registry_fake):
     import src.services.training.promoted_models as models_mod
 
-    model_dir = tmp_path / 'op_vehicle_smoke_v1'
-    model_dir.mkdir()
-    (model_dir / 'promote.json').write_text(
-        '{"job_id": "job-abc", "version": "1", "promoted_at": "2026-09-11T00:00:00Z"}'
+    model_registry_fake.promote(
+        'op_vehicle_smoke_v1', owner='default', labels=['car'], run_job_id='job-abc', version=1
     )
 
-    found = models_mod.discover_promoted_models(models_dir=tmp_path)
-    assert found == [
-        {
-            'name': 'op_vehicle_smoke_v1',
-            'job_id': 'job-abc',
-            'version': '1',
-            'promoted_at': '2026-09-11T00:00:00Z',
-        }
+    found = await models_mod.discover_promoted_models()
+    assert [(m['name'], m['job_id'], m['version']) for m in found] == [
+        ('op_vehicle_smoke_v1', 'job-abc', '1')
     ]
+    assert found[0]['promoted_at'].startswith('2026-01-01')
 
 
-def test_discover_promoted_models_skips_fixed_pipeline_models(tmp_path):
+@pytest.mark.asyncio
+async def test_discover_promoted_models_skips_fixed_pipeline_models(model_registry_fake):
     import src.services.training.promoted_models as models_mod
 
-    # A fixed pipeline model dir that happens to also carry a promote.json
-    # (plausible if it was itself promoted through this pipeline once) must
-    # not be double-counted — /models already lists it via _core_models().
-    model_dir = tmp_path / 'mobileclip2_s2_image_encoder'
-    model_dir.mkdir()
-    (model_dir / 'promote.json').write_text('{"job_id": "job-xyz"}')
+    # A fixed pipeline model that also has a promotion (plausible if it was itself promoted
+    # through this pipeline once) must not be double-counted: /models already lists it via
+    # _core_models().
+    model_registry_fake.promote('mobileclip2_s2_image_encoder', owner='default', run_job_id='x')
 
-    found = models_mod.discover_promoted_models(models_dir=tmp_path)
-    assert found == []
+    assert await models_mod.discover_promoted_models() == []
 
 
-def test_discover_promoted_models_ignores_dirs_without_promote_json(tmp_path):
+@pytest.mark.asyncio
+async def test_discover_promoted_models_lists_only_this_projects_models(model_registry_fake):
     import src.services.training.promoted_models as models_mod
 
-    (tmp_path / 'yolov11_small_trt_end2end').mkdir()  # a real dir, no promote.json
+    model_registry_fake.promote('cars__det', owner='cars')
 
-    found = models_mod.discover_promoted_models(models_dir=tmp_path)
-    assert found == []
-
-
-def test_discover_promoted_models_missing_dir_returns_empty(tmp_path):
-    import src.services.training.promoted_models as models_mod
-
-    found = models_mod.discover_promoted_models(models_dir=tmp_path / 'does_not_exist')
-    assert found == []
-
-
-def test_discover_promoted_models_corrupt_promote_json_is_skipped_not_fatal(tmp_path):
-    import src.services.training.promoted_models as models_mod
-
-    model_dir = tmp_path / 'op_bad_promote_json'
-    model_dir.mkdir()
-    (model_dir / 'promote.json').write_text('{not valid json')
-
-    found = models_mod.discover_promoted_models(models_dir=tmp_path)
-    # Still discovered (the dir + promote.json presence is the trigger),
-    # just with no metadata since the file couldn't be parsed.
-    assert found == [
-        {'name': 'op_bad_promote_json', 'job_id': None, 'version': None, 'promoted_at': None}
-    ]
+    assert await models_mod.discover_promoted_models() == []
 
 
 def test_is_region_protected_model_matches_names_and_prefixes():
@@ -265,7 +246,7 @@ def test_is_region_protected_model_matches_names_and_prefixes():
     # merely by its name, only via the active profile's detector_model or
     # the fixed paddleocr_ OCR prefix.
     assert is_region_protected_model('lpr_nanov11_640') is False
-    assert is_region_protected_model('paddleocr_det_trt') is True
+    assert is_region_protected_model('paddleocr_det_trt_uint8') is True
     assert is_region_protected_model('op_vehicle_smoke_v1') is False
 
 
@@ -376,8 +357,7 @@ def _ingest_detector(monkeypatch: pytest.MonkeyPatch, model: str | None) -> None
 
     resolved = SimpleNamespace(
         source='env' if model is None else 'stored',
-        primary=SimpleNamespace(detector_model=model or 'env_model'),
-        secondary=None,
+        detectors=(SimpleNamespace(detector_model=model or 'env_model'),),
     )
     monkeypatch.setattr(
         'src.routers.curation.models.refreshed_ingest_profiles',

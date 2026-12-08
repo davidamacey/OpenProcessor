@@ -6,17 +6,21 @@ from typing import TYPE_CHECKING, get_args
 
 import pytest
 
+from curation.dataset_import.annotation_fixtures import sized
 from curation.dataset_import.harness import write_image
 from curation.dataset_import.native_fixtures import voc_object, write_voc
 from src.schemas.curation.dataset_issue import DatasetIssueCode
 from src.services.curation.dataset_import import voc
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
-from src.services.curation.dataset_import.voc import scan_voc
+from src.services.curation.dataset_import.voc import scan_voc as _scan_voc
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+scan_voc = sized(_scan_voc)
 
 
 def _codes(scan) -> set[str]:
@@ -101,16 +105,8 @@ def test_missing_size_is_read_from_the_image(tmp_path: Path) -> None:
     assert scan.entries[0].declared_size is None
 
 
-def test_a_wrong_declared_size_skips_the_image(tmp_path: Path) -> None:
+def test_a_declared_size_is_carried_without_opening_the_image(tmp_path: Path) -> None:
     write_voc(tmp_path, {'a': [voc_object('dog', (1, 1, 20, 20))]}, xml_size=(640, 480))
-    scan = scan_voc(tmp_path)
-    assert scan.entries == []
-    assert 'image_size_mismatch' in _codes(scan)
-
-
-def test_declared_size_is_carried_beyond_the_preview_checks(tmp_path: Path, monkeypatch) -> None:
-    write_voc(tmp_path, {'a': [voc_object('dog', (1, 1, 20, 20))]}, xml_size=(640, 480))
-    monkeypatch.setattr(voc, 'PREVIEW_SIZE_CHECKS', 0)
     scan = scan_voc(tmp_path)
     assert scan.entries[0].declared_size == (640, 480)
 

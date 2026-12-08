@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.routers.curation._common import config as curation_config
+from src.services.curation.export_support import export_path, exports_key
 
 
 if TYPE_CHECKING:
@@ -26,10 +27,9 @@ def _write_export(d: Path, **meta: Any) -> None:
 
 
 @pytest.fixture
-def export_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    # The bound project's export root: <OP_PROJECTS_DATA_ROOT>/default/exports.
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects'))
-    root = tmp_path / 'projects' / 'default' / 'exports'
+def export_root(export_store: Path) -> Path:
+    # The bound project's export root: in the store, ``projects/1/derived/exports``.
+    root = export_path(exports_key())
     # Multi-class versions directly under the root, `current` -> v2.
     _write_export(root / 'v1', version_tag='v1', exported_at='2026-01-01', image_count=10)
     _write_export(
@@ -93,7 +93,7 @@ def test_lists_both_kinds_newest_first(client: TestClient) -> None:
         assert set(row) == {
             'kind',
             'profile_name',
-            'export_dir',
+            'export_name',
             'version_tag',
             'image_count',
             'object_count',
@@ -104,6 +104,29 @@ def test_lists_both_kinds_newest_first(client: TestClient) -> None:
             'classes_with_objects',
             'is_current',
         }
+
+
+def test_rows_are_named_by_profile_and_folder_never_by_path(
+    client: TestClient, export_root: Path
+) -> None:
+    rows = {r['version_tag']: r for r in _rows(client)}
+    assert [
+        (r['profile_name'], r['export_name']) for r in (rows['v1'], rows['r1'], rows['s1'])
+    ] == [
+        (None, 'v1'),
+        ('regions_only', 'r1'),
+        ('subset_a', 's1'),
+    ]
+    assert all(str(export_root.parent) not in str(v) for r in rows.values() for v in r.values())
+    # every served row is a ref the server resolves back to the same folder
+    from src.schemas.curation.exports import ExportRef
+    from src.services.curation.export_support import resolve_export
+
+    for row in rows.values():
+        folder = resolve_export(
+            ExportRef(profile_name=row['profile_name'], export_name=row['export_name'])
+        )
+        assert folder.name == row['export_name']
 
 
 def test_kind_and_profile_per_row(client: TestClient) -> None:

@@ -1,0 +1,13 @@
+# What may differ between two answers of the core health routes (family core_health); adds to _defaults.toml.
+
+[[rule]]
+kind = "ignore_value"
+pointer = "/resources/memory_mb"
+reason = "resident memory of the serving process, read at the moment of the call; it differs on every call and between two processes, so only its presence and number type are compared"
+
+[[rule]]
+kind = "ignore_value"
+pointer = ""
+media_type = "text/plain"
+status = [200]
+reason = "the /metrics body is Prometheus text of live counters, gauges and durations of the serving process; it differs on every call, so the body is left out and only status and content type are compared"

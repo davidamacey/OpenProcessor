@@ -4,7 +4,6 @@ exporter's renderer produces for a default build, so an install or upgrade dirti
 
 from __future__ import annotations
 
-import ast
 import re
 import sys
 from pathlib import Path
@@ -17,10 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPORT_DIR = ROOT / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
-
-# What the default FP16 detector build emits (measured on the TensorRT 11.0 Triton image):
-# export_models.py's sync_output_dtypes rewrites the config to these after every build.
-DEFAULT_E2E_DTYPES = {'det_boxes': 'TYPE_FP32', 'det_scores': 'TYPE_FP16'}
 
 
 def signature(text: str) -> dict[str, Any]:
@@ -46,47 +41,35 @@ def committed(model: str) -> dict[str, Any]:
     return signature((ROOT / 'models' / model / 'config.pbtxt').read_text())
 
 
-def function_from(path: Path, name: str, **namespace: Any):
-    """One top-level function of an export script, without importing its torch/tensorrt imports."""
-    tree = ast.parse(path.read_text())
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
-    ns: dict[str, Any] = dict(namespace)
-    exec(compile(ast.Module([node], []), str(path), 'exec'), ns)
-    return ns[name]
+@pytest.mark.parametrize(
+    ('model', 'max_batch'),
+    [('yolov11_small_trt_end2end', 64), ('yolo26_small_trt', 32), ('identity_text_detector', 8)],
+)
+def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> None:
+    """Both head kinds are served as the same fused tensor, so one renderer writes both."""
+    from src.domain.fused_detector_config import render_fused_config
 
-
-def test_yolo11_end2end_config_matches_the_default_build() -> None:
-    render = function_from(
-        EXPORT_DIR / 'yolo_triton_config.py', 'generate_triton_config', IMG_SIZE=640
-    )
-    rendered = signature(
-        render(
-            'yolov11_small_trt_end2end',
-            'trt_end2end',
-            64,
-            has_nms=True,
-            output_dtypes=DEFAULT_E2E_DTYPES,
-        )
-    )
-    assert committed('yolov11_small_trt_end2end') == rendered
-
-
-def test_yolo26_config_matches_the_exporter(tmp_path: Path) -> None:
-    write = function_from(
-        EXPORT_DIR / 'export_yolo26.py',
-        'write_triton_config',
-        IMG_SIZE=640,
-        logger=__import__('logging').getLogger('t'),
-        Path=Path,
-    )
-    write(tmp_path, 'yolo26_small_trt', 32, 'output0', [300, 6])
-    assert committed('yolo26_small_trt') == signature((tmp_path / 'config.pbtxt').read_text())
+    rendered = signature(render_fused_config(model, max_batch, 'output0', [300, 6]))
+    assert committed(model) == rendered
 
 
 def test_pe_image_config_matches_the_renderer() -> None:
     from pe_image_triton_config import PETritonConfig, render_config
 
     assert committed('pe_image_encoder') == signature(render_config(PETritonConfig()))
+    assert committed('pe_crop_encoder') == signature(
+        render_config(PETritonConfig(model_name='pe_crop_encoder', image_size=224))
+    )
+
+
+def test_pe_crop_config_plans_the_measured_768_mib() -> None:
+    from pe_image_triton_config import PETritonConfig, render_config
+
+    crop = render_config(PETritonConfig(model_name='pe_crop_encoder', image_size=224))
+    frame = render_config(PETritonConfig())
+    assert 'string_value: "768"' in crop
+    assert 'string_value: "768"' in (ROOT / 'models/pe_crop_encoder/config.pbtxt').read_text()
+    assert 'string_value: "1536"' in frame
 
 
 def test_pe_text_config_matches_the_renderer() -> None:
@@ -103,3 +86,9 @@ def test_mobileclip_exporters_do_not_write_configs(model: str) -> None:
             'Create config.pbtxt and restart Triton', ''
         )
     assert (ROOT / 'models' / model / 'config.pbtxt').exists()
+
+
+def test_the_mobileclip_image_encoder_takes_uint8_like_every_model_the_engine_calls() -> None:
+    text = (ROOT / 'models/mobileclip2_s2_image_encoder/config.pbtxt').read_text()
+    assert text.count('TYPE_UINT8') == 1
+    assert 'TYPE_FP32\n    dims: [ 3, 256, 256 ]' not in text

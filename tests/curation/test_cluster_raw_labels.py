@@ -1,132 +1,114 @@
-"""Raw VLM label clustering — pure clustering logic plus the end-to-end
-contract with ``GET /review/raw_label_clusters`` (the script must write
-exactly the fields that endpoint aggregates on)."""
+"""Raw VLM label clustering: pure clustering logic plus the end-to-end contract with
+``GET /review/raw_label_clusters`` (the script writes the ``raw_label_clusters`` rows that endpoint reads)."""
 
 from __future__ import annotations
 
 import collections
+import uuid
 from typing import Any
 
 import numpy as np
 import pytest
 
-from src.config import get_curation_config
 from src.services.curation import raw_label_clusters as rlc
 
 
 # =============================================================================
-# In-memory OpenSearch covering the script's and the endpoint's query shapes
+# The record, as the script and the endpoint read and write it
 # =============================================================================
 
 
-def _matches(doc: dict[str, Any], query: dict[str, Any] | None) -> bool:
-    if not query:
-        return True
-    if 'bool' in query:
-        clauses = [*query['bool'].get('must', []), *query['bool'].get('filter', [])]
-        return all(_matches(doc, q) for q in clauses)
-    if 'exists' in query:
-        return doc.get(query['exists']['field']) is not None
-    if 'term' in query:
-        [(field, value)] = query['term'].items()
-        return doc.get(field) == value
-    raise AssertionError(f'unsupported query {query}')
+class FakeLabelRecord:
+    """The raw labels of one project (an opinion per item) and its ``raw_label_clusters`` rows.
+
+    The statements are ``src/db/repos/raw_labels.py`` and ``results.upsert_results`` (their SQL and
+    plans: ``tests/db/test_raw_labels.py``); here the flow is under test. ``upsert`` keeps a row
+    unless its values differ, as the statement does."""
+
+    def __init__(self, opinions: list[tuple[str | None, str, str | None]]) -> None:
+        self.opinions = opinions  # (raw label, outcome, class name)
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.upserts: list[list[str]] = []
+
+    async def label_counts(
+        self, _session: Any, _project: Any, *, max_terms: int, unmatched_only: bool
+    ) -> list[tuple[str, int]]:
+        counts = collections.Counter(
+            raw
+            for raw, outcome, _cls in self.opinions
+            if raw is not None and (outcome == 'unmatched' or not unmatched_only)
+        )
+        ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        return ranked[:max_terms]
+
+    async def upsert(self, _session: Any, _project: Any, writes: Any) -> int:
+        changed = 0
+        for write in writes:
+            assert write.table == 'raw_label_clusters'
+            self.upserts.append([r['raw_label'] for r in write.rows])
+            for row in write.rows:
+                if self.rows.get(row['raw_label']) != row:
+                    self.rows[row['raw_label']] = dict(row)
+                    changed += 1
+        return changed
+
+    async def clustered(self, _session: Any, _project: Any) -> list[Any]:
+        from src.db.repos.raw_labels import ClusteredLabel
+
+        groups: dict[tuple[str, str | None], list[str]] = collections.defaultdict(list)
+        for raw, outcome, cls in self.opinions:
+            if raw is not None and raw in self.rows:
+                groups[(raw, cls)].append(outcome)
+        return [
+            ClusteredLabel(
+                self.rows[raw]['label_cluster_id'],
+                self.rows[raw]['cluster_name'],
+                raw,
+                cls,
+                len(outcomes),
+                outcomes.count('unmatched'),
+            )
+            for (raw, cls), outcomes in sorted(
+                groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or '')
+            )
+        ]
+
+    def install(self, monkeypatch: pytest.MonkeyPatch, script: Any) -> None:
+        from contextlib import asynccontextmanager
+
+        from src.services.curation import review_terms
+
+        @asynccontextmanager
+        async def tx(*_a: Any, **_k: Any) -> Any:
+            yield object()
+
+        async def analyser(*_a: Any, **_k: Any) -> int:
+            return 7
+
+        monkeypatch.setattr(script, 'current_project_id', lambda: uuid.UUID(int=1))
+        monkeypatch.setattr(script, 'async_session_factory', lambda: lambda: tx())
+        monkeypatch.setattr(script, 'project_tx', tx)
+        monkeypatch.setattr(script, 'get_or_create_analyser', analyser)
+        monkeypatch.setattr(script, 'upsert_results', self.upsert)
+        monkeypatch.setattr(script.raw_labels, 'label_counts', self.label_counts)
+        monkeypatch.setattr(review_terms, 'project_tx', tx)
+        monkeypatch.setattr(review_terms.raw_labels, 'raw_label_clusters', self.clustered)
 
 
-def _agg(docs: list[dict[str, Any]], spec: dict[str, Any]) -> dict[str, Any]:
-    if 'filter' in spec:
-        return {'doc_count': sum(1 for d in docs if _matches(d, spec['filter']))}
-    terms = spec['terms']
-    groups: dict[Any, list[dict[str, Any]]] = collections.defaultdict(list)
-    for d in docs:
-        if d.get(terms['field']) is not None:
-            groups[d[terms['field']]].append(d)
-    ordered = sorted(groups.items(), key=lambda kv: (-len(kv[1]), str(kv[0])))
-    buckets = []
-    for key, members in ordered[: terms.get('size', 10)]:
-        bucket: dict[str, Any] = {'key': key, 'doc_count': len(members)}
-        for name, sub in (spec.get('aggs') or {}).items():
-            bucket[name] = _agg(members, sub)
-        buckets.append(bucket)
-    return {'buckets': buckets}
+def _corpus() -> FakeLabelRecord:
+    rows: list[tuple[str | None, str, str | None]] = []
 
+    def add(raw: str | None, count: int, outcome: str, class_name: str | None = None) -> None:
+        rows.extend([(raw, outcome, class_name)] * count)
 
-class FakeItemsOpenSearch:
-    def __init__(self, items: dict[str, dict[str, Any]]) -> None:
-        self.items = items
-        self.bulk_bodies: list[list[dict[str, Any]]] = []
-        self.mapping_puts: list[dict[str, Any]] = []
-        self.indices = self._Indices(self)
-
-    class _Indices:
-        def __init__(self, outer: FakeItemsOpenSearch) -> None:
-            self._outer = outer
-
-        async def put_mapping(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-            self._outer.mapping_puts.append(body)
-            return {'acknowledged': True}
-
-        async def exists(self, index: str) -> bool:  # noqa: ARG002
-            return True
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        docs = [d for d in self.items.values() if _matches(d, body.get('query'))]
-        aggs = body.get('aggs')
-        if aggs:
-            return {
-                'hits': {'hits': [], 'total': {'value': len(docs)}},
-                'aggregations': {name: _agg(docs, spec) for name, spec in aggs.items()},
-            }
-        docs.sort(key=lambda d: d['crop_id'])
-        after = body.get('search_after')
-        if after is not None:
-            docs = [d for d in docs if d['crop_id'] > after[0]]
-        page = docs[: body.get('size', 10)]
-        return {
-            'hits': {
-                'hits': [{'_id': d['crop_id'], '_source': d, 'sort': [d['crop_id']]} for d in page]
-            }
-        }
-
-    async def bulk(self, *, body: list[dict[str, Any]], refresh: Any = False) -> dict[str, Any]:  # noqa: ARG002
-        self.bulk_bodies.append(body)
-        out = []
-        for action, doc in zip(body[0::2], body[1::2], strict=True):
-            doc_id = action['update']['_id']
-            self.items[doc_id].update(doc['doc'])
-            out.append({'update': {'_id': doc_id, 'status': 200}})
-        return {'errors': False, 'items': out}
-
-
-def _item(crop_id: str, raw: str | None, *, unmatched: bool, class_name: str | None = None):
-    doc: dict[str, Any] = {
-        'crop_id': crop_id,
-        'class_source': rlc.UNMATCHED_CLASS_SOURCE if unmatched else 'vlm_matched',
-        'class_name': class_name,
-    }
-    if raw is not None:
-        doc[rlc.RAW_LABEL_FIELD] = raw
-    return doc
-
-
-def _corpus() -> dict[str, dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    n = 0
-
-    def add(raw: str | None, count: int, *, unmatched: bool, class_name: str | None = None):
-        nonlocal n
-        for _ in range(count):
-            rows.append(_item(f'c{n:04d}', raw, unmatched=unmatched, class_name=class_name))
-            n += 1
-
-    add('pickup truck', 6, unmatched=True)
-    add('pick-up truck', 4, unmatched=True)
-    add('pickup-truck', 3, unmatched=False, class_name='truck')
-    add('forklift', 5, unmatched=True)
-    add('fork lift', 3, unmatched=True)
-    add('zebra crossing', 1, unmatched=True)  # below min_count -> singleton
-    add(None, 4, unmatched=False)  # no raw label: must be left untouched
-    return {r['crop_id']: r for r in rows}
+    add('pickup truck', 6, 'unmatched')
+    add('pick-up truck', 4, 'unmatched')
+    add('pickup-truck', 3, 'matched', 'truck')
+    add('forklift', 5, 'unmatched')
+    add('fork lift', 3, 'unmatched')
+    add('zebra crossing', 1, 'unmatched')  # below min_count -> singleton
+    add(None, 4, 'matched', 'car')  # no raw label: never read
+    return FakeLabelRecord(rows)
 
 
 # =============================================================================
@@ -136,10 +118,10 @@ def _corpus() -> dict[str, dict[str, Any]]:
 
 class TestClusterTerms:
     def test_stable_id_is_positive_int32_and_deterministic(self) -> None:
-        a = rlc.stable_cluster_id('pickup truck')
-        assert a == rlc.stable_cluster_id('pickup truck')
+        a = rlc.stable_label_cluster_id('pickup truck')
+        assert a == rlc.stable_label_cluster_id('pickup truck')
         assert 0 <= a <= 0x7FFFFFFF
-        assert a != rlc.stable_cluster_id('forklift')
+        assert a != rlc.stable_label_cluster_id('forklift')
 
     def test_hash_embed_groups_spelling_variants(self) -> None:
         v = rlc.hash_embed(['pickup truck', 'pick-up truck', 'forklift'])
@@ -151,9 +133,9 @@ class TestClusterTerms:
         counts = [6, 4, 5, 3, 1]
         out = rlc.cluster_terms(terms, counts, rlc.hash_embed, distance_threshold=0.6)
         assert out['pick-up truck'].cluster_name == 'pickup truck'
-        assert out['pick-up truck'].cluster_id == out['pickup truck'].cluster_id
+        assert out['pick-up truck'].label_cluster_id == out['pickup truck'].label_cluster_id
         assert out['fork lift'].cluster_name == 'forklift'
-        assert out['forklift'].cluster_id != out['pickup truck'].cluster_id
+        assert out['forklift'].label_cluster_id != out['pickup truck'].label_cluster_id
         # Below min_count: its own singleton, zero distance.
         assert out['zebra crossing'].cluster_name == 'zebra crossing'
         assert out['zebra crossing'].distance == 0.0
@@ -184,35 +166,30 @@ def script_mod():
 
 
 @pytest.mark.asyncio
-async def test_script_populates_what_the_review_endpoint_reads(
+async def test_script_writes_one_row_per_raw_label_that_the_review_endpoint_reads(
     script_mod: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.routers.curation import review_terms as review
+    from src.services.curation import review_terms
 
-    fake = FakeItemsOpenSearch(_corpus())
-
-    async def _noop(_client: Any) -> None:
-        return None
-
-    monkeypatch.setattr(review, 'ensure_indexes', _noop)
+    record = _corpus()
+    record.install(monkeypatch, script_mod)
 
     # Before the script runs, the endpoint is the documented empty state.
-    before = await review.review_raw_label_clusters(fake, size=50, samples_per_cluster=5)
+    before = await review_terms.raw_label_clusters(None, uuid.UUID(int=1), 50, 5)  # type: ignore[arg-type]
     assert before['status'] == 'empty'
 
-    summary = await script_mod.run(
-        fake,
-        index=get_curation_config().items_index,
-        embed=rlc.hash_embed,
-        distance_threshold=0.6,
-        page_size=4,  # force several search_after pages
-    )
-    assert summary['write']['updated'] == 22
-    assert summary['write']['errors'] == 0
-    assert len(fake.bulk_bodies) > 1
-    assert fake.mapping_puts, 'cluster-field mapping must be ensured before writing'
+    summary = await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6)
+    # one row per label, not per item (the corpus has 22 labelled opinions)
+    assert summary['write'] == {'labels': 6, 'changed': 6}
+    assert set(record.rows) == {
+        'pickup truck', 'pick-up truck', 'pickup-truck', 'forklift', 'fork lift', 'zebra crossing',
+    }  # fmt: skip
+    for label, row in record.rows.items():
+        assert row['label_cluster_id'] == rlc.stable_label_cluster_id(row['cluster_name']), label
+        assert row['analyser_id'] == 7
+    assert record.upserts == [sorted(record.rows)]  # in label order, so two runs cannot deadlock
 
-    after = await review.review_raw_label_clusters(fake, size=50, samples_per_cluster=5)
+    after = await review_terms.raw_label_clusters(None, uuid.UUID(int=1), 50, 5)  # type: ignore[arg-type]
     assert after['status'] == 'ok'
     by_name = {c['cluster_name']: c for c in after['clusters']}
     pickup = by_name['pickup truck']
@@ -226,62 +203,55 @@ async def test_script_populates_what_the_review_endpoint_reads(
     assert pickup['parent_class_suggestion'] == 'truck'
     assert by_name['forklift']['n_crops'] == 8
     assert by_name['forklift']['parent_class_suggestion'] is None
-    # Ranked by volume, as the endpoint orders by count.
+    # Ranked by volume.
     assert after['clusters'][0]['cluster_name'] == 'pickup truck'
-    # Items without a raw label were never touched.
-    untouched = [d for d in fake.items.values() if rlc.RAW_LABEL_FIELD not in d]
-    assert untouched
-    assert all(rlc.CLUSTER_ID_FIELD not in d for d in untouched)
 
 
 @pytest.mark.asyncio
-async def test_dry_run_writes_nothing(script_mod: Any) -> None:
-    fake = FakeItemsOpenSearch(_corpus())
-    summary = await script_mod.run(
-        fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6, dry_run=True
-    )
+async def test_dry_run_writes_nothing(script_mod: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _corpus()
+    record.install(monkeypatch, script_mod)
+    summary = await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6, dry_run=True)
     assert summary['n_clusters'] >= 3
-    assert fake.bulk_bodies == []
-    assert fake.mapping_puts == []
-    assert all(rlc.CLUSTER_ID_FIELD not in d for d in fake.items.values())
+    assert record.upserts == []
+    assert record.rows == {}
 
 
 @pytest.mark.asyncio
-async def test_unmatched_only_skips_resolved_items(script_mod: Any) -> None:
-    fake = FakeItemsOpenSearch(_corpus())
-    await script_mod.run(
-        fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6, unmatched_only=True
-    )
-    resolved = [
-        d
-        for d in fake.items.values()
-        if d.get(rlc.RAW_LABEL_FIELD) and d['class_source'] != rlc.UNMATCHED_CLASS_SOURCE
-    ]
-    assert resolved
-    assert all(rlc.CLUSTER_ID_FIELD not in d for d in resolved)
+async def test_unmatched_only_skips_resolved_labels(
+    script_mod: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _corpus()
+    record.install(monkeypatch, script_mod)
+    await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6, unmatched_only=True)
+    assert 'pickup-truck' not in record.rows  # only ever resolved
+    assert 'pickup truck' in record.rows
 
 
 @pytest.mark.asyncio
-async def test_rerun_keeps_cluster_ids_stable(script_mod: Any) -> None:
-    fake = FakeItemsOpenSearch(_corpus())
-    await script_mod.run(fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6)
-    first = {k: d.get(rlc.CLUSTER_ID_FIELD) for k, d in fake.items.items()}
-    await script_mod.run(fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6)
-    assert {k: d.get(rlc.CLUSTER_ID_FIELD) for k, d in fake.items.items()} == first
+async def test_a_second_run_over_the_same_labels_changes_nothing(
+    script_mod: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _corpus()
+    record.install(monkeypatch, script_mod)
+    first = await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6)
+    stored = {k: dict(v) for k, v in record.rows.items()}
+    second = await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6)
+    assert (first['write']['changed'], second['write']['changed']) == (6, 0)
+    assert record.rows == stored  # same ids, so the screen's keys stay
 
 
 @pytest.mark.asyncio
-async def test_rerun_on_unchanged_corpus_writes_nothing(script_mod: Any) -> None:
-    """A re-cluster of an unchanged label corpus must not rewrite
-    every row — write_back skips docs whose stored cluster id already
-    matches the fresh assignment."""
-    fake = FakeItemsOpenSearch(_corpus())
-    await script_mod.run(fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6)
-    assert fake.bulk_bodies  # first run did write something
-    fake.bulk_bodies.clear()
-
-    await script_mod.run(fake, index='items', embed=rlc.hash_embed, distance_threshold=0.6)
-    assert fake.bulk_bodies == []
+async def test_a_label_past_max_terms_keeps_the_row_an_earlier_run_gave_it(
+    script_mod: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _corpus()
+    record.install(monkeypatch, script_mod)
+    await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6)
+    before = dict(record.rows['zebra crossing'])
+    await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6, max_terms=2)
+    assert record.rows['zebra crossing'] == before
+    assert len(record.rows) == 6
 
 
 def test_auto_embedder_falls_back_to_hash(script_mod: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,3 +263,34 @@ def test_auto_embedder_falls_back_to_hash(script_mod: Any, monkeypatch: pytest.M
     fn, label = script_mod.resolve_embedder('auto', 'm')
     assert label == 'hash'
     assert fn is rlc.hash_embed
+
+
+@pytest.mark.asyncio
+async def test_unmatched_terms_serves_the_total_and_the_top_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from src.services.curation import review_terms
+
+    @asynccontextmanager
+    async def tx(*_a: Any, **_k: Any) -> Any:
+        yield
+
+    async def total(_s: Any, _p: Any) -> int:
+        return 14
+
+    async def terms(_s: Any, _p: Any, *, size: int) -> list[tuple[str, int]]:
+        assert size == 2
+        return [('pickup truck', 10), ('forklift', 4)]
+
+    monkeypatch.setattr(review_terms, 'project_tx', tx)
+    monkeypatch.setattr(review_terms.raw_labels, 'unmatched_total', total)
+    monkeypatch.setattr(review_terms.raw_labels, 'unmatched_terms', terms)
+    assert await review_terms.unmatched_terms(None, uuid.UUID(int=1), 2) == {  # type: ignore[arg-type]
+        'total_unmatched': 14,
+        'top_terms': [
+            {'label': 'pickup truck', 'count': 10},
+            {'label': 'forklift', 'count': 4},
+        ],
+    }

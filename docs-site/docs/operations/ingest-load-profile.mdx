@@ -7,8 +7,9 @@ title: Ingest load profile and GPU memory
 
 Photo ingest calls three Triton models: the detector, the PE image encoder and (for text
 search) the PE text tower. By default Triton also preloads the face, MobileCLIP and OCR models.
-On a 48 GB card they take 27.7 GB, and `gpu_image_prep` (the GPU decode, about 2.3 GB per
-instance plus working memory) then competes for what is left.
+On a 48 GB card the face and MobileCLIP models take 14.5 GB, and the frame engine (the GPU decode, about 6 GB at its
+working sizes: its shared-memory region, its memory pool cap and the CUDA context) shares the
+card with them.
 
 ## What each model costs
 
@@ -21,48 +22,110 @@ Measured on an RTX A6000 (GPU memory after loading each model on top of the inge
 | `arcface_w600k_r50` | same as above | 2,754 MiB |
 | `mobileclip2_s2_image_encoder` | `/embed/image`, `/embed/batch`, `/embed/boxes`, `/search/image`, `/search/object`, `/analyze`, core `/ingest` | 3,454 MiB |
 | `mobileclip2_s2_text_encoder` | `/embed/text`, `/search/text` | 1,430 MiB |
-| `paddleocr_det_trt` | `/ocr/*`, `/search/ocr`, `/analyze`, curation text reading | 1,642 MiB |
-| `paddleocr_rec_trt` | same as above | 11,572 MiB |
-| `ocr_pipeline` (calls the two OCR models) | `/ocr/*` | 0 MiB (the two above load with it) |
-| Total | | 27,698 MiB |
+| Total | | 14,484 MiB |
 
-The detector, `pe_image_encoder` and `pe_text_encoder` (curation ingest, search and clustering)
-and `gpu_image_prep` are the same in both profiles. Face and OCR models are loaded on the first
-call under the ingest profile, so those calls pay a few seconds once.
+The OCR models (`paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`, used by `/ocr/*`, `/search/ocr`, `/analyze` and curation text reading) are not in this measurement.
+
+The detector, `pe_image_encoder`, `pe_crop_encoder` and `pe_text_encoder` (curation ingest, search and clustering)
+are the same on both lists, and the frame engine runs on both. Face and OCR models are loaded on the first
+call when the list leaves them out and `OP_TRITON_ON_DEMAND=true`, so those calls pay a few seconds once.
 
 ## What happens when the card is short of memory
 
-`gpu_image_prep` keeps a byte budget (`DEVICE_BUDGET_MIB`, default 2048). A photo reserves
-its decoded frame from it before decoding and waits its turn (at most `BUDGET_WAIT_SECONDS`)
-instead of failing a CUDA allocation. The budget is reserved when the model loads: an
-instance that cannot hold it fails to load, Triton shows the model unavailable and ingest
-decodes on the CPU; the route counters (`op_ingest_decode_total`) show it. A photo that still hits a
-failed allocation, a wait that times out, or a photo larger than the budget is answered with a
-status and decoded on the CPU, counted in `op_ingest_decode_total` as `cpu_gpu_memory` or
-`cpu_over_budget` (embed pass: `op_reprocess_decode_total`). The stage counter
-`op_gpu_prep_stage_seconds{stage="budget"}` is the time spent waiting.
+The frame engine keeps a byte budget (`OP_FRAME_ENGINE_BUDGET_MIB`, default 2048). A photo
+reserves its decoded frame from it before decoding and waits its turn (at most
+`OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, default 4) instead of failing a CUDA allocation. The
+budget is reserved when the engine starts: an engine that cannot hold it does not start, and
+ingest answers 503 `engine_unavailable` until it does (there is no decode in the API to fall
+back to). A wait that times out is an overload answer: the API retries it three times and then
+the photo fails `engine_unavailable`, which a bulk run waits out and retries without using an
+attempt. A photo larger than the whole budget fails `decode_failed` (`over_budget`). The stage
+counter `op_frame_engine_stage_seconds_total{stage="budget"}` is the time spent waiting, and
+`op_frame_engine_overloads_total` counts the overload answers.
 
-A non-zero `cpu_gpu_memory` rate means the card is too full: use the profile below, lower the
-`gpu_image_prep` instance count, or unload models you do not use. The `full` installer profile
-ships one instance for this reason.
+A rising overload count means the card is too full: use the shorter list below or unload models you
+do not use. More in [The frame engine](./frame-engine.mdx).
 
-## The opt-in profile
+## Preloading fewer models
+
+Two settings in `.env` decide which models sit on the card:
 
 ```bash
-# in .env
-OP_LOAD_PROFILE=ingest
+# the models Triton loads at start (what ingest calls)
+OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder
+# load every other model the first time a call needs it
+OP_TRITON_ON_DEMAND=true
 ./openprocessor restart
 ```
 
-The CLI then adds `docker-compose.ingest-focus.yml`, which preloads only the detector and the
-PE models. With the profile on, set `count: 2` in `models/gpu_image_prep/config.pbtxt` for the
-second instance (48.3 against 38.9 img/s measured; 2 x 2.3 GB reserved plus working memory fits
-because 27.7 GB are free). With plain Compose add `-f docker-compose.ingest-focus.yml` yourself. The default
-(`OP_LOAD_PROFILE=full`) is unchanged.
+`OP_TRITON_PRELOAD` is a comma list of model names. A start script in the Triton image
+(`docker/triton/start.sh`) turns it into `--load-model` flags: in explicit model control Triton
+loads only those models at start ([Triton model management](https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md)).
+Unset, it is every model the API can call. The CLI and the installer leave out of that default the models
+you never call: the face models with faces off (`OP_FACES_ENABLED=false`) and the embedding family the library
+encoder (`OP_CORE_ENCODER`) does not name. PE is the default, so MobileCLIP is not preloaded (it holds about 3 GB of card
+memory); with `OP_CORE_ENCODER=mobileclip` the PE models are left out unless the curation tier needs them
+(workspaces are PE only). The other family loads through Triton's model control when a call needs it, on
+every footprint, whatever `OP_TRITON_ON_DEMAND` says: choosing it for a library, or a library already on it,
+costs a few seconds once. A family that was never built is refused with Triton's error.
 
-Every other endpoint still answers. The first call that needs a model Triton does not hold
-(`/faces`, `/embed`, `/search`, `/ocr`, `/analyze`, the core `/ingest`, and curation text reading)
-makes the API ask Triton to load it, which takes a few seconds once; the model then stays
-resident. If the card cannot hold it the call fails with Triton's error. Loading a model back
-into a card that `gpu_image_prep` filled can fail: keep the default if you use those endpoints
-regularly.
+With `OP_TRITON_ON_DEMAND=true`, every other endpoint still answers. The first call that needs a
+model Triton does not hold (`/faces`, `/embed`, `/search`, `/ocr`, `/analyze`, the core `/ingest`,
+and curation text reading) makes the API ask Triton to load it, which takes a few seconds once; the
+model then stays resident. If the card cannot hold it the call fails with Triton's error. Loading a
+model back into a card that ingest filled can fail: keep the full list if you use those endpoints
+regularly. Without the switch, a model that is not in the list stays unloaded and a call that needs
+it fails.
+
+`/ready` follows the same split: a model in `OP_TRITON_PRELOAD` must be READY, and any other
+required model only has to be in Triton's repository and loadable (loaded, or unloaded). A model
+that is missing from the repository, or failed to load, still keeps `/ready` red. The body of
+`/ready` lists the loadable models as `services.models.loadable`, and `./openprocessor start` does
+not wait for them. The same rule applies when you switch the library encoder (`OP_CORE_ENCODER`) and
+when you start a reindex: a built engine that is only unloaded is accepted (the reindex loads it),
+while a missing or failed one still refuses.
+
+## Unloading models that sit idle
+
+With `OP_TRITON_ON_DEMAND=true` a model that nobody calls can give its card memory back. Set
+
+```bash
+# seconds without a call before a base model is unloaded; 0 turns it off (default 300)
+OP_TRITON_IDLE_UNLOAD_S=300
+```
+
+A beat tick, `op.periodic.model_idle_unload`, runs every 60 seconds on the `periodic` queue (only when
+`OP_TRITON_ON_DEMAND=true` and the value is above 0). It asks Triton for its repository index and each
+model's statistics, and unloads a model through the model control API
+([Triton model management](https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md),
+[statistics extension](https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_statistics.md))
+when all of this holds:
+
+- The model is one of the base models the installer exports (the detector, the face, OCR and encoder models).
+  A model you trained and promoted is never unloaded, and neither is a model of `OP_TRITON_PRELOAD`.
+- Its idle time is over the limit. The idle time counts from the model's last call (`last_inference`) or, for a
+  model nobody has called, from the first pass that saw it loaded, whichever is later.
+- It served no call since the previous pass (its `inference_count` is the one the last pass recorded).
+
+The next call that needs the model loads it again, as above. Triton documents nothing about a call in flight at
+the moment its model is unloaded, so a call that fails because of it is run once more after the model is loaded
+again (a second failure fails the call). `/ready` stays green across an unload, because an unloaded model counts as
+loadable.
+
+Why the retry is keyed on a loaded model and not on a status code: Triton answers an inference request for a model
+with no READY version with `NOT_FOUND` ("has no available versions", `model_lifecycle.cc` in Triton's core
+repository), and the frame engine reports a `NOT_FOUND` from the model server as a failed branch of its answer, not as
+the gRPC `UNAVAILABLE` it keeps for an unreachable server. So the call site cannot tell an unload from any other branch
+failure by the status. It retries only when the call failed and the plan's models are checked and one of them was not
+READY and has just been loaded; a photo that fails for any other reason fails once, as before.
+
+The load marker (when a pass first saw each model loaded, and its count at the last pass) is the one document
+`deployment_settings('triton_model_residency')`, written by the tick only when an entry is new, removed or its count
+changed. A Triton restart or a model unloaded by hand drops the model from the READY list, and its entry with it.
+
+An unload that Triton refuses is not hidden: the tick fails, with the model named in the task's error. With
+`OP_TRITON_ON_DEMAND=true` and no `OP_TRITON_PRELOAD`, the tick does nothing and logs
+`model_idle_unload_refused`: without the list it cannot tell the models you want resident from the ones a footprint
+left out. The `tiny` and `small` footprints set the value to 300, `standard` to 0.
+
+The old `OP_LOAD_PROFILE` setting is refused at start: replace it with the two settings above.

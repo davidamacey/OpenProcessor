@@ -41,8 +41,9 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1
-    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 holdout:1 label_ops:1
+    health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
+    ingest_folder:0
+    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     installer_uninstall:0 teardown:1
@@ -55,6 +56,7 @@ INSTALL_DIR=""
 MODELS_DIR=""
 SLUG="acc-$(date +%s)"
 IMAGES_DIR=""
+SOURCE_DIR=""
 IMAGE_COUNT=100
 VLM_CROPS=20
 VLM_ENDPOINT=""
@@ -68,15 +70,20 @@ HTTP_TIMEOUT=120
 REPORT="acceptance-report.json"
 ONLY=""
 SKIP=""
+NO_INSTALLER_PHASES=0
 STRICT=0
+WITH_LIBRARY=0
+EXCLUDE_CLASS=""
 VLM_SWITCH_ID=""
 VLM_SWITCH_FORCE=0
 UPGRADE_VERSION=""
 WORKDIR=""
 LOG_REPEAT_MAX=25
+METRICS_MAX_PROJECT_LABELS=50
 POLL_S="${ACC_POLL_S:-5}"
-CONTROL_PLANE_ONLY=0
-TRITON_METRICS_URL="${OP_TRITON_METRICS_URL:-}"
+GONE_TIMEOUT="${ACC_GONE_S:-120}" # seconds a deleted project may keep resolving (async delete)
+FRAME_ENGINE_METRICS_URL="${OP_FRAME_ENGINE_METRICS_URL:-}"
+API_METRICS_URL="${OP_API_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
 LABEL_OPS_CROPS=10
 LOOP_BUDGET_CROPS=100
@@ -84,15 +91,19 @@ LOOP_MIN_ROOT_SIZE=10
 
 usage() {
     sed -n '2,/^# =====.*$/p' "$0" | sed -n '2,40p' | sed 's/^# \{0,1\}//'
-    cat <<'EOF'
+    cat << 'EOF'
 
 Options:
   --base-url URL         API origin (default $OP_BASE_URL or http://127.0.0.1:4603)
+  --api-key KEY          the person's API key (default $OP_API_KEY; prefer the variable, a flag shows in the process list)
+  --allow-insecure-http  send the key to a plain http:// address that is not this machine
   --project-name NAME    compose project of the stack under test (log/lifecycle phases)
   --install-dir DIR      installer-managed directory (enables installer_* phases)
   --models-dir DIR       host models dir (promote/delete verify the model dir appears/vanishes)
   --project SLUG         throwaway OpenProcessor project slug (default acc-<epoch>)
   --images-dir DIR       COCO (or any) JPEG/PNG directory for ingest
+  --source-dir DIR       folder inside the stack's source root that holds photos (copy public photos there
+                         first); enables the ingest_folder phase (bulk route), required when given
   --image-count N        images to ingest (default 100)
   --vlm-crops N          crops to VLM-label (default 20)
   --vlm-endpoint NAME    VLM endpoint to activate for the vlm_label phase (default: `env` when the
@@ -104,6 +115,9 @@ Options:
   --phase-timeout S      seconds for other long polls (default 900)
   --only a,b             run only these phases (they are then all required)
   --skip a,b             skip these phases
+  --no-installer-phases  keep --install-dir (the evaluator and the other phases that use the CLI) but never
+                         run installer_rerun, installer_repair, installer_upgrade or installer_uninstall:
+                         for a gate against an install that must not be re-run or repaired
   --installer-args "A.." extra arguments for the installer_rerun/repair/upgrade phases, e.g. for a stack
                          installed from a local bundle: "--release-dir DIR --image-tag TAG"
                          (without them the installer re-downloads the published release over the install).
@@ -116,63 +130,168 @@ Options:
                          finds no root on a 100-image set and the phase skips with 422 no_roots)
   --vlm-switch-id ID     enable vlm_switch: `./openprocessor vlm use ID --yes`
   --vlm-switch-force     add --force to vlm use
-  --upgrade-version vX   enable installer_upgrade (upgrade to vX, then --rollback)
-  --control-plane-only   the stack runs without Triton: /health may omit services.models
-  --triton-metrics-url U Triton metrics endpoint (default $OP_TRITON_METRICS_URL, e.g. http://127.0.0.1:4602/metrics);
-                         enables the op_gpu_prep_stage_* check when the GPU decode route is active
+  --upgrade-version vX   enable installer_upgrade (same-version upgrade and the 0.6.0 refusal; the value
+                         is ignored, any non-empty text enables the checks)
+  --api-metrics-url U    the Python app's metrics endpoint inside the stack (default $OP_API_METRICS_URL, e.g.
+                         http://api-py:4613/metrics); the metrics phase asserts 404 on the public /metrics and
+                         reads the op_* series here; without it that part is skipped
+  --frame-engine-metrics-url U  frame engine metrics endpoint (default $OP_FRAME_ENGINE_METRICS_URL, e.g.
+                         http://127.0.0.1:4613/metrics); enables the op_frame_engine_stage_* check when the
+                         GPU decode route is active
+  --metrics-max-project-labels N  the stack's OP_METRICS_MAX_PROJECT_LABELS (default 50): with more projects than
+                         this the metrics phase accepts project="other" for the throwaway project's series
   --decode-fallback-max P  max percent of ingest decodes that fall back from the GPU route to the CPU (default 0.5)
   --label-ops-crops N    crops the label_ops phase relabels and undoes (default 10)
+  --with-library         fill the training project through a library: library_ingest uploads the images into
+                         a throwaway library project, send_to_project copies them all into the training
+                         project and ingest is skipped; both phases are then required
+  --exclude-class NAME   with --with-library: exclusion_rule sets a block rule on the object class NAME in
+                         the library (a class the detector finds often, e.g. person or car) and
+                         send_to_project checks the send leaves exactly those photos out; the phase is
+                         then required
   --strict               optional-phase failures also fail the run
   --report PATH          JSON report path (default acceptance-report.json)
-  --workdir DIR          scratch/evidence directory (default: mktemp)
+  --workdir DIR          scratch/evidence directory (default: mktemp); must hold no state of an earlier run
   --list                 print phase names and exit
 EOF
 }
 
-die_usage() { echo "acceptance_run.sh: $*" >&2; exit 2; }
+die_usage() {
+    echo "acceptance_run.sh: $*" >&2; exit 2
+}
 
 while (($#)); do
     case "$1" in
-        --base-url) BASE_URL="${2:?}"; shift 2 ;;
-        --project-name) PROJECT_NAME="${2:?}"; shift 2 ;;
-        --install-dir) INSTALL_DIR="${2:?}"; shift 2 ;;
-        --models-dir) MODELS_DIR="${2:?}"; shift 2 ;;
-        --project) SLUG="${2:?}"; shift 2 ;;
-        --images-dir) IMAGES_DIR="${2:?}"; shift 2 ;;
-        --image-count) IMAGE_COUNT="${2:?}"; shift 2 ;;
-        --vlm-crops) VLM_CROPS="${2:?}"; shift 2 ;;
-        --vlm-endpoint) VLM_ENDPOINT="${2:?}"; shift 2 ;;
-        --installer-args) INSTALLER_ARGS="${2:?}"; shift 2 ;;
-        --confirm-crops) CONFIRM_CROPS="${2:?}"; shift 2 ;;
-        --train-gpu) TRAIN_GPU="${2:?}"; shift 2 ;;
-        --train-epochs) TRAIN_EPOCHS="${2:?}"; shift 2 ;;
-        --train-timeout) TRAIN_TIMEOUT="${2:?}"; shift 2 ;;
-        --phase-timeout) PHASE_TIMEOUT="${2:?}"; shift 2 ;;
-        --only) ONLY="${2:?}"; shift 2 ;;
-        --skip) SKIP="${2:?}"; shift 2 ;;
-        --vlm-switch-id) VLM_SWITCH_ID="${2:?}"; shift 2 ;;
-        --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
-        --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
-        --control-plane-only) CONTROL_PLANE_ONLY=1; shift ;;
-        --triton-metrics-url) TRITON_METRICS_URL="${2:?}"; shift 2 ;;
-        --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;
-        --label-ops-crops) LABEL_OPS_CROPS="${2:?}"; shift 2 ;;
-        --loop-min-root-size) LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2 ;;
-        --strict) STRICT=1; shift ;;
-        --report) REPORT="${2:?}"; shift 2 ;;
-        --workdir) WORKDIR="${2:?}"; shift 2 ;;
+        --base-url)
+            BASE_URL="${2:?}"; shift 2
+            ;;
+        --api-key)
+            OP_API_KEY="${2:?}"; shift 2
+            ;;
+        --allow-insecure-http)
+            ALLOW_INSECURE_HTTP=1; shift
+            ;;
+        --project-name)
+            PROJECT_NAME="${2:?}"; shift 2
+            ;;
+        --install-dir)
+            INSTALL_DIR="${2:?}"; shift 2
+            ;;
+        --models-dir)
+            MODELS_DIR="${2:?}"; shift 2
+            ;;
+        --project)
+            SLUG="${2:?}"; shift 2
+            ;;
+        --images-dir)
+            IMAGES_DIR="${2:?}"; shift 2
+            ;;
+        --source-dir)
+            SOURCE_DIR="${2:?}"; shift 2
+            ;;
+        --image-count)
+            IMAGE_COUNT="${2:?}"; shift 2
+            ;;
+        --vlm-crops)
+            VLM_CROPS="${2:?}"; shift 2
+            ;;
+        --vlm-endpoint)
+            VLM_ENDPOINT="${2:?}"; shift 2
+            ;;
+        --installer-args)
+            INSTALLER_ARGS="${2:?}"; shift 2
+            ;;
+        --confirm-crops)
+            CONFIRM_CROPS="${2:?}"; shift 2
+            ;;
+        --train-gpu)
+            TRAIN_GPU="${2:?}"; shift 2
+            ;;
+        --train-epochs)
+            TRAIN_EPOCHS="${2:?}"; shift 2
+            ;;
+        --train-timeout)
+            TRAIN_TIMEOUT="${2:?}"; shift 2
+            ;;
+        --phase-timeout)
+            PHASE_TIMEOUT="${2:?}"; shift 2
+            ;;
+        --only)
+            ONLY="${2:?}"; shift 2
+            ;;
+        --skip)
+            SKIP="${2:?}"; shift 2
+            ;;
+        --no-installer-phases)
+            NO_INSTALLER_PHASES=1; shift
+            ;;
+        --vlm-switch-id)
+            VLM_SWITCH_ID="${2:?}"; shift 2
+            ;;
+        --vlm-switch-force)
+            VLM_SWITCH_FORCE=1; shift
+            ;;
+        --upgrade-version)
+            UPGRADE_VERSION="${2:?}"; shift 2
+            ;;
+        --api-metrics-url)
+            API_METRICS_URL="${2:?}"; shift 2
+            ;;
+        --frame-engine-metrics-url)
+            FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2
+            ;;
+        --metrics-max-project-labels)
+            METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2
+            ;;
+        --decode-fallback-max)
+            DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2
+            ;;
+        --label-ops-crops)
+            LABEL_OPS_CROPS="${2:?}"; shift 2
+            ;;
+        --loop-min-root-size)
+            LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2
+            ;;
+        --with-library)
+            WITH_LIBRARY=1; shift
+            ;;
+        --exclude-class)
+            EXCLUDE_CLASS="${2:?}"; shift 2
+            ;;
+        --strict)
+            STRICT=1; shift
+            ;;
+        --report)
+            REPORT="${2:?}"; shift 2
+            ;;
+        --workdir)
+            WORKDIR="${2:?}"; shift 2
+            ;;
         --list)
             for e in "${PHASES[@]}"; do echo "${e%%:*}"; done
-            exit 0 ;;
-        -h|--help) usage; exit 0 ;;
+            exit 0
+            ;;
+        -h | --help)
+            usage; exit 0
+            ;;
         *) die_usage "unknown option: $1" ;;
     esac
 done
 
-command -v curl >/dev/null || die_usage "curl is required"
-command -v jq >/dev/null || die_usage "jq is required"
+command -v curl > /dev/null || die_usage "curl is required"
+command -v jq > /dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
+[[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
+[[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
+if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then
+    _host="${BASE_URL#http://}"
+    _host="${_host%%[/:]*}"
+    case "$_host" in
+        localhost | 127.* | \[::1\]) ;;
+        *) die_usage "refusing to send the API key over plain http to ${_host}: use https, or pass --allow-insecure-http" ;;
+    esac
+fi
 for list in "$ONLY" "$SKIP"; do
     IFS=',' read -ra _names <<< "$list"
     for n in "${_names[@]}"; do
@@ -184,12 +303,23 @@ for list in "$ONLY" "$SKIP"; do
 done
 
 if [[ -z "$WORKDIR" ]]; then WORKDIR="$(mktemp -d)"; fi
+# The state files (cleaned, extra_projects, promoted_models, ...) are one run's record: a leftover `cleaned` makes
+# the teardown return at once, so a reused directory would silently skip this run's deletes.
+if [[ -n "$(ls -A "$WORKDIR/state" 2> /dev/null)" ]]; then
+    die_usage "--workdir $WORKDIR already holds state of an earlier run (its 'cleaned' flag would make the teardown skip this run's deletes): use a new directory"
+fi
+# curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
+# file is removed by the exit handler of acceptance_lib.sh.
+AUTH_HEADER_FILE="$(mktemp)"
+printf 'Authorization: Bearer %s\n' "$OP_API_KEY" > "$AUTH_HEADER_FILE"
+export AUTH_HEADER_FILE
 mkdir -p "$WORKDIR/state" || die_usage "cannot create $WORKDIR"
 PHASES_JSONL="$WORKDIR/phases.jsonl"
 : > "$PHASES_JSONL"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_EPOCH="$(date +%s)"
 read -r -a INSTALLER_ARGS_ARR <<< "${INSTALLER_ARGS}"
+((NO_INSTALLER_PHASES)) && SKIP="${SKIP:+${SKIP},}installer_rerun,installer_repair,installer_upgrade,installer_uninstall"
 PROJECT_API="${API_PREFIX}/projects/${SLUG}"
 
 _ACC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -201,14 +331,15 @@ source "${_ACC_DIR}/acceptance_phases.sh"
 source "${_ACC_DIR}/acceptance_phases_review.sh"
 # shellcheck source=scripts/release/acceptance_phases_import.sh
 source "${_ACC_DIR}/acceptance_phases_import.sh"
-
+# shellcheck source=scripts/release/acceptance_phases_library.sh
+source "${_ACC_DIR}/acceptance_phases_library.sh"
 
 # ===========================================================================
 # runner
 # ===========================================================================
 record() { # record NAME REQUIRED STATUS SECONDS MESSAGE
     local evjson
-    evjson="$(jq -Rsc 'split("\n") | map(select(length > 0))' < "$EV_FILE" 2>/dev/null || echo '[]')"
+    evjson="$(jq -Rsc 'split("\n") | map(select(length > 0))' < "$EV_FILE" 2> /dev/null || echo '[]')"
     jq -nc --arg n "$1" --argjson r "$2" --arg s "$3" --argjson t "$4" --arg m "$5" --argjson e "$evjson" \
         '{name:$n, required:($r == 1), status:$s, seconds:$t, message:$m, evidence:$e}' >> "$PHASES_JSONL"
 }
@@ -219,6 +350,7 @@ for entry in "${PHASES[@]}"; do
     required="${entry##*:}"
     EV_FILE="$WORKDIR/ev.${name}"
     : > "$EV_FILE"
+    rm -f "${EV_FILE}.failed"
     if ! is_selected "$name"; then
         echo "SKIP: not selected" > "$EV_FILE"
         record "$name" "$required" skip 0 "not selected (--only)"
@@ -232,21 +364,40 @@ for entry in "${PHASES[@]}"; do
         continue
     fi
     [[ -n "$ONLY" ]] && required=1
+    [[ "$name" == ingest_folder && -n "$SOURCE_DIR" ]] && required=1
+    [[ "$name" == library_ingest || "$name" == send_to_project ]] && ((WITH_LIBRARY)) && required=1
+    [[ "$name" == exclusion_rule && -n "$EXCLUDE_CLASS" ]] && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
-    ( "ph_${name}" ) >> "$WORKDIR/phase.${name}.out" 2>&1 &
+    ("ph_${name}") >> "$WORKDIR/phase.${name}.out" 2>&1 &
     CHILD=$!
     wait "$CHILD"
     rc=$?
     CHILD=""
     secs="$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN { printf "%.2f", b - a }')"
-    last="$(tail -n 1 "$EV_FILE" 2>/dev/null | sed 's/^\(FAIL\|SKIP\): //')"
+    # a `fail` that ran in a subshell of the phase still fails it (see fail in acceptance_lib.sh)
+    if [[ -e "${EV_FILE}.failed" && "$rc" == 0 ]]; then rc=1; fi
+    if [[ -e "${EV_FILE}.failed" ]]; then
+        last="$(grep -m1 '^FAIL: ' "$EV_FILE" | sed 's/^FAIL: //')"
+    else
+        last="$(tail -n 1 "$EV_FILE" 2> /dev/null | sed 's/^\(FAIL\|SKIP\): //')"
+    fi
     case "$rc" in
-        0)  status=pass;  n_pass=$((n_pass + 1)); last="ok" ;;
-        77) status=skip;  n_skip=$((n_skip + 1)) ;;
-        *)  status=fail;  n_fail=$((n_fail + 1))
+        0)
+            status=pass
+            n_pass=$((n_pass + 1))
+            last="ok"
+            ;;
+        77)
+            status=skip
+            n_skip=$((n_skip + 1))
+            ;;
+        *)
+            status=fail
+            n_fail=$((n_fail + 1))
             if ((required == 1 || STRICT == 1)); then req_failed=$((req_failed + 1)); fi
-            [[ -s "$WORKDIR/phase.${name}.out" ]] && ev "output: $(tail -c 300 "$WORKDIR/phase.${name}.out" | tr '\n' ' ')" ;;
+            [[ -s "$WORKDIR/phase.${name}.out" ]] && ev "output: $(tail -c 300 "$WORKDIR/phase.${name}.out" | tr '\n' ' ')"
+            ;;
     esac
     record "$name" "$required" "$status" "$secs" "$last"
     printf '%-4s %-18s %6ss  %s\n' "$(echo "$status" | tr '[:lower:]' '[:upper:]')" "$name" "$secs" "$last"
@@ -260,13 +411,16 @@ EXIT_CODE=0
 ((req_failed > 0)) && EXIT_CODE=1
 mkdir -p "$(dirname "$REPORT")"
 jq -s --argjson sv "$SCHEMA_VERSION" --arg base "$BASE_URL" --arg proj "$SLUG" --arg cp "$PROJECT_NAME" \
-    --arg s "$STARTED_AT" --arg f "$FINISHED_AT" --argjson secs "$(( $(date +%s) - START_EPOCH ))" \
+    --arg s "$STARTED_AT" --arg f "$FINISHED_AT" --argjson secs "$(($(date +%s) - START_EPOCH))" \
     --argjson p "$n_pass" --argjson fl "$n_fail" --argjson sk "$n_skip" --argjson rf "$req_failed" \
-    --argjson ec "$EXIT_CODE" --argjson cleaned "$([[ "$(st_get cleaned)" == 1 ]] && echo 1 || echo 0)" --arg ver "$(cat "$WORKDIR/state/version" 2>/dev/null || true)" \
+    --argjson ec "$EXIT_CODE" --argjson cleaned "$([[ "$(st_get cleaned)" == 1 ]] && echo 1 || echo 0)" --arg ver "$(cat "$WORKDIR/state/version" 2> /dev/null || true)" \
     '{schema_version:$sv, base_url:$base, project:$proj, compose_project:$cp, started_at:$s, finished_at:$f,
       total_seconds:$secs, cleanup_complete:($cleaned == 1), exit_code:$ec,
       summary:{passed:$p, failed:$fl, skipped:$sk, required_failed:$rf}, phases:.}' \
-    "$PHASES_JSONL" > "$REPORT" || { echo "acceptance_run.sh: cannot write report ${REPORT}" >&2; EXIT_CODE=1; }
+    "$PHASES_JSONL" > "$REPORT" || {
+        echo "acceptance_run.sh: cannot write report ${REPORT}" >&2
+        EXIT_CODE=1
+    }
 
 echo
 echo "acceptance: ${n_pass} passed, ${n_fail} failed (${req_failed} gating), ${n_skip} skipped; report: ${REPORT}"

@@ -4,14 +4,16 @@
    * order: name (link to the editor), source / status / locality through
    * the served labels, model, URL, catalog id, key reference (and whether
    * the host has it; never a key), a red chip with the served warning for
-   * an endpoint that sends crops outside the deployment, last probe,
+   * an endpoint that sends crops outside the deployment, last test,
    * revision, the projects running it (this one marked), and the row
    * actions. Delete is offered for stored rows only; an env row is
    * read-only. The registry is shared by every project; activation is per
    * project.
    */
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { resolve } from '$app/paths';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { projectHref } from '$lib/projectPaths';
   import type {
     VlmEndpointList,
@@ -50,155 +52,178 @@
 
   const label = (map: Record<string, string>, id: string | null): string =>
     id == null ? '—' : (map[id] ?? id);
+
+  const columns: Column<VlmEndpointSummary>[] = [
+    { id: 'name', label: 'Name', value: (e) => e.display_name },
+    { id: 'status', label: 'Status', value: (e) => label(list.labels.status, e.status) },
+    {
+      id: 'where',
+      label: 'Where',
+      value: (e) => label(list.labels.locality, e.locality),
+    },
+    { id: 'model', label: 'Model', value: (e) => e.model_label, full: (e) => e.model },
+    { id: 'connection', label: 'Connection' },
+    {
+      id: 'tested',
+      label: 'Last test',
+      value: (e) => e.last_probe_at ?? '',
+      full: (e) => e.last_probe_at ?? '',
+    },
+    { id: 'used', label: 'Used by' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
+
+  const probed = $derived(
+    list.endpoints.filter((e) => probes[e.name] || probeErrors[e.name]),
+  );
 </script>
 
 <div class="flex flex-col gap-2" data-testid="vlm-endpoints">
-  <p class="text-xs text-zinc-400">
-    The registry is shared by every project; activation is per project. External policy:
-    <span class="font-mono text-zinc-200" data-testid="vlm-external-policy"
-      >{list.external_policy}</span
-    >.
+  <p class="text-meta text-fg-2">
+    The registry is shared by every project; activation is per project.
   </p>
-  <div class="overflow-x-auto">
-    <table class="w-full text-left text-sm" data-testid="vlm-endpoints-table">
-      <thead class="text-xs text-zinc-500">
-        <tr>
-          <th class="py-1 pr-3 font-normal">Name</th>
-          <th class="py-1 pr-3 font-normal">Status</th>
-          <th class="py-1 pr-3 font-normal">Where</th>
-          <th class="py-1 pr-3 font-normal">Model</th>
-          <th class="py-1 pr-3 font-normal">Connection</th>
-          <th class="py-1 pr-3 font-normal">Last probe</th>
-          <th class="py-1 pr-3 font-normal">Used by</th>
-          <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each list.endpoints as e (e.name)}
-          <tr
-            class="border-t border-zinc-800 align-top"
+  <div data-testid="vlm-endpoints-table">
+    <DataTable
+      {columns}
+      rows={list.endpoints}
+      rowKey={(e) => e.name}
+      label="VLM endpoints"
+      maxHeightClass="max-h-none"
+    >
+      {#snippet cell(e, col)}
+        {#if col.id === 'name'}
+          <a
+            class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
             data-testid="vlm-endpoint-row"
             data-name={e.name}
+            href={resolve(
+              projectHref(`/settings/models/vlm/${encodeURIComponent(e.name)}`),
+            )}
           >
-            <td class="py-1.5 pr-3">
-              <a
-                class="font-mono text-blue-300 hover:underline"
-                href={resolve(
-                  projectHref(`/settings/models/vlm/${encodeURIComponent(e.name)}`),
-                )}>{e.name}</a
-              >
-              <span class="block text-xs text-zinc-500"
-                >{label(list.labels.source, e.source)}{e.revision != null
-                  ? ` · r${e.revision}`
-                  : ''}</span
-              >
-              {#if e.read_only}
-                <span
-                  class="rounded border border-zinc-600 px-1 text-[10px] text-zinc-400"
-                  data-testid="vlm-read-only">read-only</span
-                >
-              {/if}
-            </td>
-            <td class="py-1.5 pr-3 text-xs" data-testid="vlm-endpoint-status"
-              >{label(list.labels.status, e.status)}</td
+            {e.display_name}
+          </a>
+          <span class="block text-meta text-fg-3">
+            {label(list.labels.source, e.source)}{e.revision != null
+              ? ` · revision ${e.revision}`
+              : ''}
+          </span>
+          {#if e.read_only}
+            <span
+              class="rounded border border-line-strong px-1 text-caption text-fg-2"
+              data-testid="vlm-read-only"
             >
-            <td class="py-1.5 pr-3 text-xs">
-              {label(list.labels.locality, e.locality)}
-              {#if e.sends_images_externally}
-                <span
-                  class="mt-1 block rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[11px] text-red-200"
-                  data-testid="vlm-external-warning"
-                  >{e.warning ?? 'Sends crops outside this deployment.'}</span
-                >
-              {/if}
-            </td>
-            <td class="py-1.5 pr-3 font-mono text-xs">{e.model}</td>
-            <td class="py-1.5 pr-3 text-xs">
-              <span class="block break-all font-mono text-zinc-300">{e.base_url}</span>
-              {#if e.catalog_id}<span class="block text-zinc-500"
-                  >catalog <span class="font-mono">{e.catalog_id}</span></span
-                >{/if}
-              {#if e.api_key_ref}
-                <span class="block text-zinc-500" data-testid="vlm-key-ref"
-                  >key <span class="font-mono">{e.api_key_ref}</span>
-                  {e.api_key_present
-                    ? '(present on the host)'
-                    : '(not found on the host)'}</span
-                >
-              {/if}
-            </td>
-            <td class="py-1.5 pr-3 text-xs text-zinc-400" title={e.last_probe_at ?? ''}
-              >{formatTimestamp(e.last_probe_at)}</td
-            >
-            <td class="py-1.5 pr-3 text-xs" data-testid="vlm-active-in">
-              {#each e.active_in ?? [] as slug (slug)}
-                <span
-                  class="mr-1 inline-block rounded border px-1 font-mono {slug ===
-                  currentSlug
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-zinc-700 text-zinc-300'}"
-                  >{slug}{slug === currentSlug ? ' (this project)' : ''}</span
-                >
-              {:else}
-                <span class="text-zinc-500">none</span>
-              {/each}
-            </td>
-            <td class="py-1.5">
-              <div class="flex flex-wrap justify-end gap-1">
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={busy}
-                  data-testid="vlm-activate"
-                  onclick={() => onactivate(e)}>Activate here</button
-                >
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={busy || probing != null}
-                  data-testid="vlm-probe-btn"
-                  onclick={() => onprobe(e)}
-                  >{probing === e.name ? 'Probing…' : 'Probe'}</button
-                >
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={busy}
-                  data-testid="vlm-clone"
-                  onclick={() => onclone(e)}>Clone</button
-                >
-                {#if e.source === 'stored'}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    disabled={busy}
-                    data-testid="vlm-delete"
-                    onclick={() => ondelete(e)}>Delete</button
-                  >
-                {/if}
-              </div>
-            </td>
-          </tr>
-          {#if probes[e.name] || probeErrors[e.name]}
-            <tr data-testid="vlm-probe-row" data-name={e.name}>
-              <td colspan="8" class="pb-2">
-                <details open class="rounded border border-zinc-800 p-2">
-                  <summary class="cursor-pointer text-xs text-zinc-400"
-                    >Probe result for <span class="font-mono">{e.name}</span></summary
-                  >
-                  {#if probeErrors[e.name]}
-                    <p class="mt-1 text-xs text-red-300" data-testid="vlm-probe-error">
-                      {probeErrors[e.name]}
-                    </p>
-                  {:else if probes[e.name]}
-                    <div class="mt-1"><VlmProbePanel probe={probes[e.name]!} /></div>
-                  {/if}
-                </details>
-              </td>
-            </tr>
+              read-only
+            </span>
           {/if}
-        {/each}
-      </tbody>
-    </table>
+        {:else if col.id === 'status'}
+          <span class="text-meta" data-testid="vlm-endpoint-status">
+            {label(list.labels.status, e.status)}
+          </span>
+        {:else if col.id === 'where'}
+          <span class="text-meta">{label(list.labels.locality, e.locality)}</span>
+          {#if e.sends_images_externally}
+            <span
+              class="mt-1 block max-w-64 whitespace-normal rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-caption text-danger-text"
+              data-testid="vlm-external-warning"
+            >
+              {e.warning ?? 'Sends crops outside this deployment.'}
+            </span>
+          {/if}
+        {:else if col.id === 'model'}
+          <span class="text-meta" title={e.model}>{e.model_label}</span>
+        {:else if col.id === 'connection'}
+          <code class="block max-w-64 break-all text-meta text-fg-2">{e.base_url}</code>
+          {#if e.api_key_ref}
+            <span class="block text-meta text-fg-3" data-testid="vlm-key-ref">
+              Key: {e.api_key_label}
+              {e.api_key_present ? '' : '(not found on the server)'}
+            </span>
+          {/if}
+        {:else if col.id === 'tested'}
+          <span class="text-meta text-fg-2" title={e.last_probe_at ?? ''}>
+            {formatInstant(e.last_probe_at)}
+          </span>
+        {:else if col.id === 'used'}
+          <span class="text-meta" data-testid="vlm-active-in">
+            {#each e.active_in ?? [] as slug (slug)}
+              <span
+                class="mr-1 inline-block rounded border px-1 {slug === currentSlug
+                  ? 'border-success/40 bg-success/10 text-success-text'
+                  : 'border-line-strong text-fg-2'}"
+              >
+                {slug}{slug === currentSlug ? ' (this project)' : ''}
+              </span>
+            {:else}
+              <span class="text-fg-3">none</span>
+            {/each}
+          </span>
+        {:else if col.id === 'actions'}
+          <div class="flex flex-nowrap justify-end gap-1">
+            <button
+              type="button"
+              class="btn btn-sm whitespace-nowrap"
+              disabled={busy}
+              data-testid="vlm-activate"
+              aria-label="Activate here: {e.display_name}"
+              onclick={() => onactivate(e)}
+            >
+              Activate here
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm whitespace-nowrap"
+              disabled={busy || probing != null}
+              data-testid="vlm-probe-btn"
+              aria-label="{probing === e.name
+                ? 'Testing…'
+                : 'Test connection'}: {e.display_name}"
+              onclick={() => onprobe(e)}
+            >
+              {probing === e.name ? 'Testing…' : 'Test connection'}
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={busy}
+              data-testid="vlm-clone"
+              aria-label="Clone {e.display_name}"
+              onclick={() => onclone(e)}
+            >
+              Clone
+            </button>
+            {#if e.source === 'stored'}
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={busy}
+                data-testid="vlm-delete"
+                aria-label="Delete {e.display_name}"
+                onclick={() => ondelete(e)}
+              >
+                Delete
+              </button>
+            {/if}
+          </div>
+        {/if}
+      {/snippet}
+    </DataTable>
   </div>
+  {#each probed as e (e.name)}
+    <div data-testid="vlm-probe-row" data-name={e.name}>
+      <Disclosure
+        open
+        class="rounded border border-line p-2"
+        summaryClass="text-meta text-fg-2"
+      >
+        {#snippet summary()}Connection test for {e.display_name}{/snippet}
+        {#if probeErrors[e.name]}
+          <p class="mt-1 text-meta text-danger-text" data-testid="vlm-probe-error">
+            {probeErrors[e.name]}
+          </p>
+        {:else if probes[e.name]}
+          <div class="mt-1"><VlmProbePanel probe={probes[e.name]!} /></div>
+        {/if}
+      </Disclosure>
+    </div>
+  {/each}
 </div>

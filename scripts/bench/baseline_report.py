@@ -7,14 +7,34 @@ is unit-tested. A report never holds image content or image paths.
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from prometheus_client.parser import text_string_to_metric_families
 
 
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Sequence
+
+
 SCHEMA = 1
+
+# The front answers 404 for /metrics on the public port; the API's own metrics are on the Python
+# app, reachable inside the compose network (OP_API_METRICS_URL names it for the stack itself).
+DEFAULT_API_METRICS_URL = 'http://api-py:4613/metrics'
+
+
+def add_api_metrics_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        '--api-metrics-url',
+        default=os.environ.get('OP_API_METRICS_URL', DEFAULT_API_METRICS_URL),
+        help='the API metrics endpoint the stage and VLM series are read from: the Python app '
+        f'inside the stack, never the public port (404 there). Default {DEFAULT_API_METRICS_URL}, '
+        'or $OP_API_METRICS_URL',
+    )
 
 
 def _series_key(name: str, labels: dict[str, str]) -> str:
@@ -106,19 +126,21 @@ def percentile(values: list[float], pct: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
 
 
-GPU_PREP_SERIES = re.compile(r'op_gpu_prep_stage_(seconds|observations)(?:_total)?\{stage=(\w+)\}')
+FRAME_ENGINE_SERIES = re.compile(
+    r'op_frame_engine_stage_(seconds|observations)(?:_total)?\{stage=(\w+)\}'
+)
 
 
-def gpu_prep_stages(counters: dict[str, float]) -> dict[str, dict[str, float]]:
+def frame_engine_stages(counters: dict[str, float]) -> dict[str, dict[str, float]]:
     """Per-stage seconds, images, mean seconds per image and share of the stage seconds.
 
-    Input is the Triton metrics counter delta of a run (the Prometheus parser appends ``_total``
-    to counter names, Triton does not). Stage seconds are sums over concurrent requests, so the
+    Input is the frame engine's metrics counter delta of a run (``--frame-engine-metrics-url``;
+    the series may carry the ``_total`` suffix or not). Stage seconds are sums over concurrent requests, so the
     share compares stages with each other and says nothing about wall time.
     """
     by_kind: dict[str, dict[str, float]] = {'seconds': {}, 'observations': {}}
     for key, value in counters.items():
-        if m := GPU_PREP_SERIES.fullmatch(key):
+        if m := FRAME_ENGINE_SERIES.fullmatch(key):
             by_kind[m.group(1)][m.group(2)] = value
     seconds, seen = by_kind['seconds'], by_kind['observations']
     total = sum(seconds.values())
@@ -146,6 +168,24 @@ class BatchOutcome:
     items: int
     embedded: int
     seconds: float
+    #: Each photo the batch answered ``failed`` (:func:`failed_photos`): a count alone cannot say
+    #: which photo or why.
+    failures: tuple[dict[str, str], ...] = ()
+
+
+def failed_photos(results: Sequence[dict[str, Any]]) -> tuple[dict[str, str], ...]:
+    """The photos of one ``/ingest/batch`` or ``/ingest/upload`` response that failed: the name
+    (``image_path``, or the client's ``source_identifier`` for an upload), the machine
+    ``error_kind`` and the message ``error``."""
+    return tuple(
+        {
+            'name': str(r.get('source_identifier') or r.get('image_path') or ''),
+            'error_kind': str(r.get('error_kind') or ''),
+            'error': str(r.get('error') or ''),
+        }
+        for r in results
+        if r.get('status') == 'failed'
+    )
 
 
 def ingest_summary(
@@ -169,15 +209,6 @@ def ingest_summary(
         'input_mb_per_s': input_bytes / 1e6 / wall_s if wall_s > 0 else 0.0,
         'batch_s_p50': percentile(seconds, 50),
         'batch_s_p99': percentile(seconds, 99),
-    }
-
-
-def storage_summary(*, images: int, store_bytes: int, crop_cache_bytes: int) -> dict[str, float]:
-    return {
-        'store_bytes': store_bytes,
-        'crop_cache_bytes': crop_cache_bytes,
-        'store_bytes_per_image': store_bytes / images if images else 0.0,
-        'crop_cache_bytes_per_image': crop_cache_bytes / images if images else 0.0,
     }
 
 
@@ -246,12 +277,9 @@ def to_markdown(report: dict[str, Any]) -> str:
         lines += _table(
             ('stage', 'wall s'), [(k, _fmt(float(v.get('wall_s', 0.0)))) for k, v in stages.items()]
         )
-    storage = report.get('storage', {})
-    lines += ['### Storage after settle', '']
-    lines += _table(('measure', 'value'), [(k, _fmt(float(v))) for k, v in storage.items()])
-    prep = report.get('gpu_prep_stages', {})
+    prep = report.get('frame_engine_stages', {})
     if prep:
-        lines += ['### gpu_image_prep stages', '']
+        lines += ['### Frame engine stages', '']
         lines += _table(
             ('stage', 'images', 'sum s', 'mean ms / image', 'share'),
             [

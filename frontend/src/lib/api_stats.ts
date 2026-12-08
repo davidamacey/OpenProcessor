@@ -4,7 +4,13 @@
 import { apiFetch, globalApi, qs, scoped } from '$lib/api';
 import { apiErrorText } from '$lib/api_errors';
 import type { ClassThresholds } from '$lib/types_classes';
-import type { ApiHealth, GlobalHealth, StatsSummary } from '$lib/types_health';
+import type {
+  ApiHealth,
+  GlobalHealth,
+  StatsSummary,
+  SystemStatus,
+} from '$lib/types_health';
+import type { SortOption } from '$lib/types_cursor';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
 
 // -- endpoints -----------------------------------------------------------
@@ -17,6 +23,14 @@ export function getHealth(signal?: AbortSignal): Promise<ApiHealth> {
  *  the top-bar API status chip. */
 export function getGlobalHealth(signal?: AbortSignal): Promise<GlobalHealth> {
   return apiFetch<GlobalHealth>(`${globalApi()}/health`, {}, signal, { global: true });
+}
+
+/** `GET {globalApi()}/system/status` — the services readiness judges (database, queue, inference
+ *  server, library store, models, faces, disk), one row each. Feeds Settings, System status. */
+export function getSystemStatus(signal?: AbortSignal): Promise<SystemStatus> {
+  return apiFetch<SystemStatus>(`${globalApi()}/system/status`, {}, signal, {
+    global: true,
+  });
 }
 
 /**
@@ -36,12 +50,19 @@ export interface DatasetStats {
     by_human: number;
     by_vlm: number;
     by_classifier: number;
+    by_import: number;
     other: number;
+    /** Every provenance summed; `rows` add up to it. */
+    total: number;
+    /** One row per provenance, in the order to show; `share` is 0 to 1 of `total`. */
+    rows: Array<{ key: string; label: string; count: number; share: number }>;
   };
   regions: {
     /** Crops with a region_bbox_norm right now — the honest "crops with a
      *  region" count (matches the region cluster view). */
     boxed: number;
+    /** Fraction (0 to 1) of all crops that have a box. */
+    coverage_share: number;
     /** Crops the verifier confirmed carry a real region (region_status='detected'). */
     confirmed: number;
     /** Sum of region_detector credit — includes rejected/failed attempts,
@@ -97,12 +118,13 @@ export interface DatasetStats {
     method: string | null;
   };
   /** v0.4.0: items with and without a vector, and the served per-state
-   *  breakdown (legacy items report under `unknown`). Required on the wire. */
+   *  breakdown. `null` when the project has no primary item space: unknown,
+   *  never zero (the card is hidden). */
   embedding: {
     embedded: number;
     not_embedded: number;
     by_state: Record<string, number>;
-  };
+  } | null;
 }
 
 /**
@@ -122,7 +144,10 @@ export async function getMatchingItemCount(
   return typeof raw.total_crops === 'number' ? raw.total_crops : null;
 }
 
-export async function getStats(signal?: AbortSignal): Promise<StatsSummary> {
+export async function getStats(
+  options: { sort?: string; signal?: AbortSignal } = {},
+): Promise<StatsSummary> {
+  const { sort, signal } = options;
   // The API returns
   //   {API_PREFIX}/stats/dataset:  {total_crops, validated, test_holdout, by_source}
   //   {API_PREFIX}/stats/classes:  {classes:[{class_id, class_name, count, validated_count}, ...]}
@@ -138,6 +163,8 @@ export async function getStats(signal?: AbortSignal): Promise<StatsSummary> {
   type RawClasses = {
     classes: StatsSummary['per_class'];
     thresholds?: ClassThresholds;
+    sort_applied?: string;
+    sort_options?: SortOption[];
   };
   // allSettled, not Promise.all: /stats/dataset can 503 (G1 — the live
   // op_items region_status mapping isn't aggregatable) while
@@ -146,7 +173,7 @@ export async function getStats(signal?: AbortSignal): Promise<StatsSummary> {
   // falls back to an empty RawDataset rather than sinking both calls.
   const [dsResult, clsResult] = await Promise.allSettled([
     apiFetch<RawDataset>(`${scoped()}/stats/dataset`, {}, signal),
-    apiFetch<RawClasses>(`${scoped()}/stats/classes`, {}, signal),
+    apiFetch<RawClasses>(`${scoped()}/stats/classes${qs({ sort })}`, {}, signal),
   ]);
   const ds: RawDataset = dsResult.status === 'fulfilled' ? dsResult.value : {};
   const cls: RawClasses =
@@ -160,14 +187,18 @@ export async function getStats(signal?: AbortSignal): Promise<StatsSummary> {
     per_class: cls.classes.map((c) => ({
       class_id: c.class_id,
       class_name: c.class_name,
+      display_name: c.display_name,
       count: c.count,
       validated_count: c.validated_count,
       adequacy: c.adequacy,
+      adequacy_label: c.adequacy_label,
       aug_target: c.aug_target,
       aug_gap: c.aug_gap,
       trainable: c.trainable,
       trainable_gap: c.trainable_gap,
     })),
     thresholds: cls.thresholds,
+    sort_applied: cls.sort_applied ?? null,
+    sort_options: cls.sort_options ?? [],
   };
 }

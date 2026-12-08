@@ -1,0 +1,3 @@
+# Lane c9-fix: the imports row of the chapter 9 kit runs the Takeout import itself; two tests of the old pre-filled fake are replaced.
+tests/scripts/test_completeness_rows_intake.py::test_imports_row_scores_each_field_against_the_source	gone: replaced by tests/scripts/test_completeness_rows_imports.py; the row now runs the Takeout import itself, and the old fake library came pre-filled by an import nobody ran
+tests/scripts/test_completeness_rows_intake.py::test_imports_row_second_run_source_change_and_person_change	gone: replaced by tests/scripts/test_completeness_rows_imports.py; the old second run was the first import

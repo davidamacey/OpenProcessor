@@ -22,7 +22,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.config.storage import store_is_bucket
 from src.core.logging import get_logger
+from src.db.repos import bakeoff as bakeoff_repo
 from src.schemas.bakeoff.job_spec import BakeoffJobSpec, JobDataset, JobModel, JobQuantize
 from src.schemas.bakeoff.models import (
     BaselineModel,
@@ -51,11 +53,18 @@ from src.services.curation.bakeoff_resolve import (
     resolve_run_model,
     safe_job_id,
 )
+from src.services.curation.export_manifest import export_object_key
+from src.services.jobs.service import StartResult, start_job
 from src.services.training import jobs as train_jobs
 
 
 if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from scripts.curation.bakeoff import class_map as cmap
+    from src.db.repos.jobs import JobRow
     from src.schemas.bakeoff.run import (
         BakeoffRunRequest,
         BaselineModelRef,
@@ -252,6 +261,18 @@ def _resolve_external_ref(
     return _resolved(fields, mappings, dict.fromkeys(scored))
 
 
+def _calibration_export(
+    train_dir: Path | None, first: EvalDatasetRecord
+) -> tuple[str | None, str | None]:
+    """``(folder, store key)`` of the export that calibrates the quantized model: the export the run
+    trained on, else the first eval dataset. A bucket's export is named by its key, never a path."""
+    if train_dir is None:
+        return (None, first.store_key) if first.store_key else (str(first.path), None)
+    if store_is_bucket():
+        return None, export_object_key(train_dir)
+    return str(train_dir), None
+
+
 async def _resolve_quantize(
     request: BakeoffRunRequest,
     datasets: list[EvalDatasetRecord],
@@ -263,12 +284,14 @@ async def _resolve_quantize(
         return None
     run = await resolve_run_model(q.run_id)
     mappings = _mappings(lambda d, s: run_class_mapping(run, d, s), datasets, scored)
+    calib_dataset, calib_store_key = _calibration_export(run.train_export_dir, datasets[0])
     return JobQuantize(
         run_id=run.run_id,
         model_key_prefix=f'run:{run.run_id}',
         checkpoint=run.checkpoint_path,
         imgsz=run.imgsz,
-        calib_dataset=str(run.train_export_dir or datasets[0].path),
+        calib_dataset=calib_dataset,
+        calib_store_key=calib_store_key,
         calib_split=q.calib_split,
         n_calib=q.n_calib,
         formats=list(q.formats),
@@ -322,7 +345,8 @@ async def build_job_spec(
             JobDataset(
                 id=d.id,
                 dir_name=d.dir_name,
-                path=str(d.path),
+                path=None if d.store_key else str(d.path),
+                store_key=d.store_key,
                 test_label_sha=d.test_label_sha,
                 frozen_test_sha=d.frozen_test_sha,
                 eval_class_ids=scored[d.id],
@@ -350,3 +374,36 @@ async def build_job_spec(
         warnings=warnings,
     )
     return spec, accepted
+
+
+async def start_bakeoff(
+    session: AsyncSession, project: uuid.UUID, spec: BakeoffJobSpec
+) -> StartResult:
+    """Start the ``bakeoff`` job for ``spec`` with its ``bakeoff_runs`` row, in one transaction.
+
+    The job's parameters are the spec itself; ``created`` is false when the same job id was
+    already started in this project (the idempotency key names it).
+    """
+    models = [m.model for m in spec.models]
+    dataset_ids = [d.id for d in spec.datasets]
+
+    async def run_row(rows_session: AsyncSession, job: JobRow) -> None:
+        await rows_session.run_sync(
+            lambda sync: bakeoff_repo.insert_run(
+                sync,
+                job_id=job.id,
+                project_id=project,
+                eval_dataset_keys=dataset_ids,
+                models=models,
+            )
+        )
+
+    return await start_job(
+        session,
+        'bakeoff',
+        project,
+        params=spec.model_dump(mode='json'),
+        idempotency_key=f'bakeoff:{project}:{spec.job_id}',
+        requested_by='api',
+        with_rows=run_row,
+    )

@@ -48,7 +48,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
+from scripts.lib import api_auth
 from src.config.curation_accessors import base_curation_config as get_curation_config
 from src.services.curation.dataset_import.options import SourceFormat
 from src.services.projects.script_binding import add_project_argument, bind_script_project
@@ -68,6 +68,7 @@ class ImportCliError(Exception):
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     add_project_argument(p)
+    api_auth.add_api_key_argument(p)
     p.add_argument(
         '--api-base',
         default=f'http://localhost:4603{get_curation_config().api_prefix}',
@@ -273,7 +274,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     bind_script_project(args.project)
     try:
-        with httpx.Client(timeout=60.0) as client:
+        with httpx.Client(
+            timeout=60.0, headers=api_auth.headers_for(args.api_base, args)
+        ) as client:
             return run(args, client)
     except (ImportCliError, httpx.HTTPError) as exc:
         logger.error('%s', exc)

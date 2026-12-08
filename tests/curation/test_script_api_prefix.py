@@ -61,12 +61,15 @@ class _RecordingClient:
                 return None
 
             def json(self) -> dict[str, Any]:
-                return {}
+                return {'job_id': 'j1', 'status': 'completed', 'id': 'j1', 'result': {}}
 
         return _Resp()
 
+    async def get(self, url: str, **kwargs: Any) -> Any:
+        return await self.post(url, **kwargs)
 
-# vlm_worker.py/cluster_refresh_daemon.py no longer read OP_API_PREFIX
+
+# vlm_worker.py no longer reads OP_API_PREFIX
 # directly -- the caller resolves the prefix (from get_curation_config()
 # while a project is bound) and passes it in explicitly per project, so
 # these now exercise that explicit-prefix contract directly instead of
@@ -79,7 +82,7 @@ def custom_prefix(monkeypatch: pytest.MonkeyPatch) -> Any:
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_API_PREFIX', '/custom-mount')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     return '/custom-mount'
 
 
@@ -119,19 +122,9 @@ async def test_vlm_worker_uses_configured_prefix() -> None:
     await mod.label_batch(
         client, api='http://api', api_prefix='/custom-mount', slug='alpha', crop_ids=['c1']
     )
-    assert client.urls == ['http://api/custom-mount/projects/alpha/vlm/label_batch']
-
-
-@pytest.mark.unbound
-@pytest.mark.asyncio
-async def test_cluster_refresh_daemon_uses_configured_prefix() -> None:
-    mod = importlib.import_module('scripts.curation.cluster_refresh_daemon')
-    client = _RecordingClient()
-    await mod._trigger_auto_promote(client, 'http://api', '/custom-mount', 'alpha')
-    await mod._start_auto_label_job(client, 'http://api', '/custom-mount', 'alpha')
     assert client.urls == [
-        'http://api/custom-mount/projects/alpha/clusters/auto_promote',
-        'http://api/custom-mount/projects/alpha/pipeline/auto_label/start',
+        'http://api/custom-mount/projects/alpha/vlm/label_batch',
+        'http://api/custom-mount/projects/alpha/jobs/j1',
     ]
 
 
@@ -153,10 +146,10 @@ async def test_worker_event_publisher_posts_to_the_bound_project(
 
     class _Task:
         crop_id = 'beta-item-1'
-        update_doc = {bulk_writer.get_region_fields().status: 'detected'}
+        update_doc = {'region_status': 'detected'}
 
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
-    monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', _Client())
+    monkeypatch.setattr(bulk_writer, 'event_client', lambda: _Client())
     await bulk_writer._publish_region_events([_Task()])  # type: ignore[list-item]
     assert posted == [f'http://api{custom_prefix}/projects/beta/events/publish']
 
@@ -183,12 +176,13 @@ def test_ingest_tools_default_api_base_follows_prefix(
 
 @pytest.mark.parametrize(
     ('in_container', 'expected'),
-    [(False, 'http://localhost:4603/custom-mount'), (True, 'http://localhost:8000/custom-mount')],
+    [(False, 'http://localhost:4603/custom-mount'), (True, 'http://api:8000/custom-mount')],
 )
 def test_bulk_ingest_default_api_base_works_in_the_container_and_on_the_host(
     monkeypatch: pytest.MonkeyPatch, in_container: bool, expected: str
 ) -> None:
-    """Inside ``api`` the API listens on 8000; the published 4603 is the host's view (#288)."""
+    """Inside the Python API container nothing listens on 8000 (uvicorn is on 4613); the product's
+    API is the front, reached as ``api:8000``. The published 4603 is the host's view (#288)."""
     mod = importlib.import_module('scripts.curation.bulk_ingest')
     monkeypatch.setattr(mod, 'get_curation_config', _Cfg)
     monkeypatch.setattr(mod, '_in_container', lambda: in_container)

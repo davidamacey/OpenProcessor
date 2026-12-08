@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jobPhase } from '$lib/jobs/jobPhase';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * "Run probe predictions" control — `/train`, embedded in `RunResults`
@@ -22,7 +23,7 @@
     runProbe,
     type ProbeStatusResponse,
   } from '$lib/api_train';
-  import { canRunProbe, classifyProbePoll } from '$lib/probe';
+  import { canRunProbe, classifyProbePoll, FIND_DISAGREEMENTS } from '$lib/probe';
   import { toastStore } from '$stores/toast.svelte';
   import type { TrainJobStatus } from '$lib/types_train';
   import Modal from '$components/Modal.svelte';
@@ -115,7 +116,7 @@
   async function adoptInFlightJob(): Promise<void> {
     try {
       const st = await getProbeStatus();
-      if (st.status === 'running') {
+      if (jobPhase(st.status) === 'active') {
         job = st;
         startJobPoll();
       }
@@ -170,7 +171,7 @@
     cancelling = true;
     try {
       await cancelProbe();
-      toastStore.info('Probe cancelled.');
+      toastStore.info('Probe canceled.');
     } catch (e) {
       toastStore.error(`Cancel failed: ${apiErrorText(e)}`);
     } finally {
@@ -182,44 +183,51 @@
 </script>
 
 {#if eligible || runningHere || lastResult}
-  <div class="flex flex-wrap items-center gap-2 text-xs" data-testid="probe-control">
-    <span class="font-semibold text-zinc-400">Probe predictions</span>
+  <div class="flex flex-wrap items-center gap-2 text-meta" data-testid="probe-control">
+    <span
+      class="font-semibold text-fg-2"
+      title="Runs this model over the items so Disagreements lists where it differs from your labels"
+    >
+      New model
+    </span>
     {#if runningHere}
-      <span class="text-zinc-400">
+      <span class="text-fg-2">
         {job?.status === 'running' ? 'Running…' : job?.status}
       </span>
       <button
         type="button"
-        class="rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong px-2 py-0.5 text-fg-2 hover:bg-surface-2"
         onclick={() => void cancelRun()}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel'}
+        {cancelling ? 'Canceling…' : 'Cancel'}
       </button>
     {:else if runningElsewhere}
-      <span class="text-zinc-500" title={job?.train_job_id ?? undefined}>
+      <span class="text-fg-3" title={job?.train_job_id ?? undefined}>
         A probe is already running for another run.
       </span>
     {:else}
       <button
         type="button"
-        class="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-blue-300 hover:border-blue-500 hover:bg-blue-500/10"
+        class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-accent-text hover:border-accent hover:bg-accent/10"
         onclick={openConfirm}
         disabled={starting || !eligible}
         title={eligible
           ? undefined
           : 'This run has no exported checkpoint to probe from.'}
       >
-        {starting ? 'Starting…' : 'Run probe predictions'}
+        {starting ? 'Starting…' : FIND_DISAGREEMENTS}
       </button>
     {/if}
     {#if lastResult && !runningHere}
       {#if lastResult.status === 'failed'}
-        <span class="text-red-300">Failed: {lastResult.error ?? 'unknown error'}</span>
+        <span class="text-danger-text">
+          Failed: {lastResult.error ?? 'unknown error'}
+        </span>
       {:else if lastResult.status === 'cancelled'}
-        <span class="text-zinc-500">Cancelled.</span>
+        <span class="text-fg-3">Canceled.</span>
       {:else}
-        <span class="text-emerald-300">
+        <span class="text-success-text">
           Done{lastResult.updated_count != null
             ? ` — ${lastResult.updated_count.toLocaleString()} items updated`
             : ''}.
@@ -230,15 +238,14 @@
 {/if}
 
 {#if confirmOpen}
-  <Modal label="Confirm run probe predictions" onclose={closeConfirm}>
-    <h3 class="mb-3 text-base font-semibold">Run probe predictions</h3>
-    <p class="mb-3 text-sm text-zinc-300">
+  <Modal label="Confirm find disagreements" onclose={closeConfirm} layer="top">
+    <h3 class="mb-3 text-title font-semibold">{FIND_DISAGREEMENTS}</h3>
+    <p class="mb-3 text-body text-fg-2">
       Runs this run's exported checkpoint over the crop pool to populate
-      <code class="font-mono">probe_pred_*</code>. This is what the Uncertainty and
-      Model-disagreements review queues need — they stay empty until a probe has run at
-      least once.
+      <code>probe_pred_*</code>. This is what the Uncertainty and Model-disagreements
+      review queues need — they stay empty until a probe has run at least once.
     </p>
-    <p class="mb-3 text-xs text-zinc-400">
+    <p class="mb-3 text-meta text-fg-2">
       Deployment-wide, potentially long-running. Only one probe job can run at a time.
     </p>
     <div class="flex justify-end gap-2">

@@ -30,7 +30,6 @@ project's own exports under its own binding.
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import sys
 from pathlib import Path
@@ -40,44 +39,37 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
+from typing import TYPE_CHECKING
+
+from scripts.curation._prune_cli import new_prune_parser, run_over_projects
 from src.config import get_curation_config
-from src.config.project_context import bind_project
 from src.services.curation.export_retention import (
     apply_export_prune,
     collect_export_pins,
     plan_export_prune,
 )
-from src.services.projects.script_binding import (
-    abind_script_project,
-    add_project_argument,
-    script_project_registry,
-)
+from src.services.curation.export_support import export_store, exports_key
+
+
+if TYPE_CHECKING:
+    import argparse
 
 
 def _run_one_project(args: argparse.Namespace) -> int:
     """Prune exports for whatever project is currently bound.
-    ``train_jobs_dir``/``bakeoff_jobs_dir`` come from the bound
-    project's own ``CurationConfig`` view (PROJECT_SCOPED_FIELDS), not
-    a raw env var / the global GPU-arbiter config, so each project's
-    export pins are computed against its own dirs only."""
-    config = get_curation_config()
-    export_root = Path(args.export_root) if args.export_root else config.export_root
-    jobs_dir = config.train_jobs_dir
-    bakeoff_jobs_dir = config.bakeoff_jobs_dir
+    The pins come from the bound project's own training runs."""
+    exports = exports_key()
 
-    pins = collect_export_pins(
-        export_root=export_root, jobs_dir=jobs_dir, bakeoff_jobs_dir=bakeoff_jobs_dir
-    )
-    plan = plan_export_prune(export_root, args.keep_last, pins)
+    pins = collect_export_pins()
+    plan = plan_export_prune(export_store().list_folders(exports), args.keep_last, pins)
 
     if not plan:
-        print(f'Nothing to prune under {export_root} (keep_last={args.keep_last}).')
+        print(f'Nothing to prune under {exports} (keep_last={args.keep_last}).')
         return 0
 
     print(f'{len(plan)} export dir(s) planned for removal (keep_last={args.keep_last}):')
-    for path in plan:
-        print(f'  {path}')
+    for name in plan:
+        print(f'  {name}')
 
     if not args.apply:
         print('Dry-run only. Pass --apply to remove.')
@@ -88,47 +80,16 @@ def _run_one_project(args: argparse.Namespace) -> int:
     return 0
 
 
-async def run(args: argparse.Namespace) -> int:
-    """Prune every active + archived project (or just ``--project SLUG``
-    when given), each under its own binding."""
-    if args.project:
-        await abind_script_project(args.project)
-        return _run_one_project(args)
-
-    registry = script_project_registry()
-    await registry.refresh_strict()
-    projects = registry.active_projects() + registry.archived_projects()
-    rc = 0
-    for record in projects:
-        print(f'== project {record.slug} ({record.status}) ==')
-        with bind_project(record, read_only=record.status == 'archived'):
-            rc = _run_one_project(args) or rc
-    return rc
-
-
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    p = new_prune_parser(__doc__)
     p.add_argument('--keep-last', type=int, default=get_curation_config().export_keep_last)
-    p.add_argument('--export-root', default=None, help='Override CurationConfig.export_root.')
-    g = p.add_mutually_exclusive_group()
-    g.add_argument('--dry-run', dest='apply', action='store_false', default=False)
-    g.add_argument('--apply', dest='apply', action='store_true')
-    add_project_argument(p)
-    # Default: every active + archived project, each under its own binding.
-    p.set_defaults(project=None)
     return p
 
 
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    if args.export_root and not args.project:
-        # One override dir pruned against every project's pins would
-        # delete exports another project still pins.
-        parser.error('--export-root needs --project')
-    return asyncio.run(run(args))
+    return asyncio.run(run_over_projects(args, _run_one_project))
 
 
 if __name__ == '__main__':

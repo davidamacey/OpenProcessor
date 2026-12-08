@@ -1,0 +1,2 @@
+# Lane c-plans: a plan test renamed because the planner rightly reads the key set by the primary key, not the class index.
+tests/db/test_video_plans.py::test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index	python: tests/db/test_video_plans.py::test_v27_the_spans_of_named_classes_over_a_key_set_are_read_by_index

@@ -11,15 +11,15 @@ the API/CLI path are in the [Projects guide](../../guides/projects.mdx).
 ## URLs
 
 Every page except `/projects` itself lives under a project's slug:
-`/p/<project>/dashboard`, `/p/<project>/review`, and so on. The active
+`/p/<project>/dashboard`, `/p/<project>/workspace`, and so on. The active
 project is the URL — there is nothing else to reconstruct it from, so
 reloading, sharing a link, or opening a bookmark always lands you back in
 the same project.
 
 An old bare URL with no `/p/<project>` prefix (including plain `/`)
 redirects to the deployment's default project on the matching page — `/`
-goes to `/p/<default-project>/dashboard`, `/review?tab=all` goes to
-`/p/<default-project>/review?tab=all`, and so on. There is no unscoped
+goes to `/p/<default-project>/dashboard`, `/workspace?view=detections` goes to
+`/p/<default-project>/workspace?view=detections`, and so on. There is no unscoped
 "global" version of any of these pages anymore.
 
 ## Switching projects
@@ -37,10 +37,7 @@ read-only banner under the top bar for as long as it's active.
 ## The `/projects` page
 
 This one page is **not** scoped to any project — it manages the list
-itself. It shows every project (with a "show archived" toggle) and, when
-the deployment tracks it, a capacity banner naming how many search shards
-are in use against the deployment's recommended and hard limits, so you
-can see a capacity warning before it turns into a blocked create.
+itself. It shows every project (with a "show archived" toggle).
 
 At phone width the table becomes stacked rows: the counts sit under the
 project name and the Open, Edit and Archive buttons below them.
@@ -104,7 +101,7 @@ projects then see it on their [Models](./models.md) page, with classes
 matched to the project's own by name. Sharing, un-sharing and the
 force-unshare confirmation are described on that page.
 
-<Screenshot name="cropwright/projects-1600.png" alt="Cropwright projects page" caption="Projects — list, capacity banner, and lifecycle actions" />
+<Screenshot name="cropwright/projects-1600.png" alt="Cropwright projects page" caption="Projects — list and lifecycle actions" />
 
 <Screenshot name="cropwright/projects-delete-dry-run-1600.png" alt="Guarded project delete showing the dry-run report and a blocking reason" caption="Guarded delete — the dry-run report and any blocking reason come before the confirmation field" />
 

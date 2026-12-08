@@ -1,13 +1,16 @@
-"""POST /start and /start_campaign: job writing, refusals and the GPU-arbiter 409s."""
+"""POST /start and /start_campaign: queueing a run, refusals and the GPU-arbiter preflight."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
+
+from _export_refs import named_export
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from types import SimpleNamespace
 
     import pytest
     from fastapi.testclient import TestClient
@@ -19,9 +22,11 @@ from curation.train_router._helpers import _set_arbiter_config
 # =============================================================================
 
 
-def test_start_writes_job(app_client: TestClient, tmp_path: Any, project_export_root: Path) -> None:
+def test_start_queues_a_run(
+    app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
+) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
     }
     with patch(
@@ -36,14 +41,16 @@ def test_start_writes_job(app_client: TestClient, tmp_path: Any, project_export_
     assert r.status_code == 201, r.text
     out = r.json()
     assert out['job_id']
-    # File was written
-    assert any((tmp_path / 'projects' / 'default').glob(f'{out["job_id"]}.job.json'))
+    [(queued, _kwargs)] = train_fake.started
+    assert queued.profile == 'medium'
+    assert queued.dataset_export_dir == str(project_export_root / 'x')
+    assert queued.dataset_export.model_dump() == {'profile_name': None, 'export_name': 'x'}
 
 
 def test_start_rejects_optimizer_auto(app_client: TestClient, project_export_root: Path) -> None:
     """The router relies on the preflight check, which the live impl runs."""
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'hyperparameters': {'optimizer': 'auto'},
     }
@@ -55,59 +62,47 @@ def test_start_rejects_optimizer_auto(app_client: TestClient, project_export_roo
 
 
 def test_start_with_force_bypasses_block(
-    app_client: TestClient, tmp_path: Any, project_export_root: Path
+    app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'hyperparameters': {'optimizer': 'auto'},
     }
     r = app_client.post('/curation/projects/default/train/start?force=true', json=body)
     # Even with force, optimizer=auto block path emits 422 only when not forced.
-    # Here force=true allows past the blocked report. The route still writes.
+    # Here force=true allows past the blocked report. The route still queues the run.
     assert r.status_code == 201, r.text
-    job_id = r.json()['job_id']
-    assert any((tmp_path / 'projects' / 'default').glob(f'{job_id}.job.json'))
+    assert len(train_fake.started) == 1
 
 
 def test_start_returns_409_when_active_run_exists(
-    app_client: TestClient, tmp_path: Any, project_export_root: Path
+    app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
-    """Drop a status.json with state=running; /start should 409."""
-    import json
-    from datetime import UTC, datetime
+    """With a run in progress, /start answers 409 and queues nothing."""
+    from src.services.training.job_models import TrainJobStatus
 
-    (tmp_path / 'projects' / 'default' / 'live.status.json').write_text(
-        json.dumps(
-            {
-                'job_id': 'live',
-                'state': 'running',
-                'heartbeat_at': datetime.now(UTC).isoformat(),
-            }
-        )
-    )
+    train_fake.active = TrainJobStatus(job_id='live', state='running')
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
     }
     r = app_client.post('/curation/projects/default/train/start', json=body)
     assert r.status_code == 409, r.text
     detail = r.json()['detail']
     assert 'progress' in detail['message'].lower() or 'preflight' in detail
+    assert train_fake.started == []
 
 
-def test_start_refuses_with_409_when_gpu_stop_required_and_docker_unavailable(
+def test_start_queues_the_run_and_leaves_the_gpu_claim_to_the_trainer(
     app_client: TestClient,
-    tmp_path: Any,
+    train_fake: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     project_export_root: Path,
 ) -> None:
-    """A claim that needs to stop a configured GPU-resident container
-    (e.g. a large vLLM process sharing the requested GPU) must refuse
-    with 409 -- and must NOT write job.json -- when the docker SDK/socket
-    isn't usable, instead of silently falling back to a sentinel-only
-    pause that never actually stops the container.
-    """
+    """The API holds no Docker socket: /start never stops a service. The trainer reserves its
+    cards and waits for the arbiter tick (``tests/trainer``), so a configured service that
+    shares the card does not change the answer here."""
     from src.config import GpuArbiterConfig
 
     _set_arbiter_config(
@@ -118,12 +113,8 @@ def test_start_refuses_with_409_when_gpu_stop_required_and_docker_unavailable(
             container_gpus=(('vlm-inference-container', frozenset({0})),),
         ),
     )
-    from src.services.training import gpu_arbiter_docker
-
-    monkeypatch.setattr(gpu_arbiter_docker, '_docker_client', lambda: None)
-
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
@@ -137,18 +128,15 @@ def test_start_refuses_with_409_when_gpu_stop_required_and_docker_unavailable(
     ):
         r = app_client.post('/curation/projects/default/train/start', json=body)
 
-    assert r.status_code == 409, r.text
-    assert 'vlm-inference-container' in r.json()['detail']['message']
-    assert list((tmp_path / 'projects' / 'default').glob('*.job.json')) == []
+    assert r.status_code == 201, r.text
+    assert len(train_fake.started) == 1
 
 
-def test_preflight_reports_blocking_gpu_arbiter_check_when_docker_unavailable(
+def test_preflight_blocks_when_a_stop_is_required_and_no_arbiter_worker_is_alive(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch, project_export_root: Path
 ) -> None:
-    """The gpu_arbiter preflight check must go 'block' whenever the claim
-    would need to stop a container the docker SDK/socket can't reach --
-    surfaced to the frontend form before the user even submits.
-    """
+    """The gpu_arbiter preflight check goes 'block' when the claim would need to stop a service
+    and ``gpu-arbiter-worker`` has no fresh liveness row, before the user submits."""
     from src.config import GpuArbiterConfig
 
     _set_arbiter_config(
@@ -159,22 +147,46 @@ def test_preflight_reports_blocking_gpu_arbiter_check_when_docker_unavailable(
             container_gpus=(('vlm-inference-container', frozenset({0})),),
         ),
     )
-
-    from src.services.training import gpu_arbiter_docker
-
-    monkeypatch.setattr(gpu_arbiter_docker, '_docker_client', lambda: None)
+    monkeypatch.setattr(
+        'src.services.training.preflight_run.arbiter_consumer_live',
+        AsyncMock(return_value=False),
+    )
 
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     checks = {c['name']: c for c in r.json()['checks']}
-    assert 'gpu_arbiter' in checks
     assert checks['gpu_arbiter']['severity'] == 'block'
+    assert 'vlm-inference-container' in checks['gpu_arbiter']['message']
     assert r.json()['blocked'] is True
+
+
+def test_preflight_names_the_services_it_will_stop_when_the_arbiter_worker_is_alive(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch, project_export_root: Path
+) -> None:
+    from src.config import GpuArbiterConfig
+
+    _set_arbiter_config(
+        monkeypatch,
+        GpuArbiterConfig(
+            allowed_gpu_ids=frozenset({0}),
+            containers=('vlm-inference-container',),
+            container_gpus=(('vlm-inference-container', frozenset({0})),),
+        ),
+    )
+    body = {
+        'dataset_export': named_export(project_export_root),
+        'profile': 'medium',
+        'cuda_visible_devices': '0',
+    }
+    r = app_client.post('/curation/projects/default/train/preflight', json=body)
+    checks = {c['name']: c for c in r.json()['checks']}
+    assert checks['gpu_arbiter']['severity'] == 'ok'
+    assert checks['gpu_arbiter']['message'] == 'will stop: vlm-inference-container'
 
 
 # =============================================================================
@@ -182,44 +194,11 @@ def test_preflight_reports_blocking_gpu_arbiter_check_when_docker_unavailable(
 # =============================================================================
 
 
-def test_start_campaign_refuses_with_409_when_gpu_stop_required_and_docker_unavailable(
-    app_client: TestClient,
-    tmp_path: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    project_export_root: Path,
-) -> None:
-    from src.config import GpuArbiterConfig
-
-    _set_arbiter_config(
-        monkeypatch,
-        GpuArbiterConfig(
-            allowed_gpu_ids=frozenset({0}),
-            containers=('vlm-inference-container',),
-            container_gpus=(('vlm-inference-container', frozenset({0})),),
-        ),
-    )
-
-    from src.services.training import gpu_arbiter_docker
-
-    monkeypatch.setattr(gpu_arbiter_docker, '_docker_client', lambda: None)
-
-    body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
-        'cuda_visible_devices': '0',
-        'runs': [{'profile': 'nano', 'model_size': 'n'}],
-    }
-    r = app_client.post('/curation/projects/default/train/start_campaign?force=true', json=body)
-
-    assert r.status_code == 409, r.text
-    assert 'vlm-inference-container' in r.json()['detail']['message']
-    assert list((tmp_path / 'projects' / 'default').glob('*.job.json')) == []
-
-
-def test_start_campaign_writes_n_jobs(
-    app_client: TestClient, tmp_path: Any, project_export_root: Path
+def test_start_campaign_queues_n_runs(
+    app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'runs': [
             {'profile': 'nano', 'model_size': 'n'},
             {'profile': 'medium', 'model_size': 'm'},
@@ -229,15 +208,15 @@ def test_start_campaign_writes_n_jobs(
     assert r.status_code == 201, r.text
     out = r.json()
     assert len(out['job_ids']) == 2
-    for jid in out['job_ids']:
-        assert any((tmp_path / 'projects' / 'default').glob(f'{jid}.job.json'))
+    assert out['campaign_id'] == 'camp-1'
+    assert len(train_fake.campaigns[0].runs) == 2
 
 
 def test_start_campaign_rejects_empty_runs(
     app_client: TestClient, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'runs': [],
     }
     r = app_client.post('/curation/projects/default/train/start_campaign', json=body)

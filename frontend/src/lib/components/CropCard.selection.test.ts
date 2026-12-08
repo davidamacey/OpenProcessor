@@ -10,7 +10,6 @@ import type { Crop } from '$lib/types';
 
 const crop = {
   id: 'c1',
-  source_image_path: '/img.jpg',
   bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
   class_id: 3,
   class_name: 'widget_a',
@@ -55,11 +54,30 @@ describe('CropCard selection control', () => {
     }
   });
 
+  it('takes focus on the button that opens a dialog, so closing it returns focus there', () => {
+    // The grid's drag zone keeps a pressed button from taking focus; a dialog returns focus to
+    // whatever held it when it opened.
+    const el = render({ ondetail: () => {} });
+    for (const name of ['Show crop details', 'Expand']) {
+      const opener = el.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+      (document.activeElement as HTMLElement | null)?.blur();
+      opener.click();
+      expect(document.activeElement, name).toBe(opener);
+    }
+  });
+
   it('reflects the selected state on the select button', () => {
     const el = render({ selected: true });
     expect(el.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed')).toBe(
       'true',
     );
+  });
+
+  it('shows a check mark, not only a color, on a selected card', () => {
+    const mark = (el: HTMLElement) =>
+      el.querySelector('[data-testid="crop-selected-mark"]');
+    expect(mark(render({ selected: true }))).not.toBeNull();
+    expect(mark(render({ selected: false }))).toBeNull();
   });
 
   it('clicking the select button selects with the event', () => {

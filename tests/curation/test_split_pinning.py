@@ -42,6 +42,9 @@ class Row:
     dataset_split: str | None = None
 
 
+pytestmark = pytest.mark.usefixtures('export_store')
+
+
 def _rows(n: int = 30) -> list[Row]:
     return [Row(item_id=f'i{k}', class_id=k % 2, image_id=f'img{k}') for k in range(n)]
 

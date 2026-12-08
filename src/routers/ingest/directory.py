@@ -1,275 +1,246 @@
-"""POST /ingest/directory: bulk load from a directory path on the server."""
+"""``/ingest/directory*``: bulk load of a server-side folder into the ``core`` library.
 
-import logging
-import os
-import time
-from pathlib import Path
-from typing import Literal
+A thin adapter over the bulk-ingest run of the curation routes (``POST /ingest/bulk``): the same
+runner, queue, ledger and cancel, on the built-in ``core`` project. The run ingests every photo the
+way ``POST /ingest`` does with its defaults (every analysis on), so a query value that asks for
+anything else is refused with 422 rather than ignored. The folder must lie under a configured
+source root.
+"""
 
-from fastapi import HTTPException, Query, status
+from __future__ import annotations
 
-from src.core.dependencies import VisualSearchDep
-from src.routers._errors import server_error
-from src.routers.ingest._router import router
-from src.schemas.ingest import BatchIndexedCounts, DirectoryIngestResponse
+import uuid
+from typing import TYPE_CHECKING, Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import JobStartKey
+from src.routers.core_binding import bind_core
+from src.routers.curation._common import RegistryDep
+from src.routers.curation._ingest_bulk_wire import open_run
+from src.routers.curation.ingest_sources import start_run_now
+from src.schemas.ingest import (
+    BatchIndexedCounts,
+    DirectoryIngestAccepted,
+    DirectoryIngestResponse,
+    DirectoryIngestStatus,
+)
+from src.services.curation.bulk_ingest import limits
+from src.services.curation.bulk_ingest.source import (
+    BulkSource,
+    InvalidSourceError,
+    normalise_extensions,
+    validate_source,
+)
+from src.services.curation.bulk_ingest.sources import IngestSource, one_shot_source
+from src.services.jobs.service import cancel_job
 
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.jobs import JobView
+
+router = APIRouter(prefix='/ingest', tags=['Data Ingestion'])
+#: The ``source`` tag the photos of a directory run carry.
+SOURCE_TAG = 'directory'
+_FINISHED = {
+    'completed': 'success',
+    'completed_with_errors': 'partial',
+    'failed': 'error',
+    'cancelled': 'partial',
+}
+
+
+def _refuse(parameter: str, why: str) -> RequestRejectedError:
+    return RequestRejectedError(
+        status_code=422,
+        detail={
+            'code': 'core_directory_parameter_unsupported',
+            'parameter': parameter,
+            'detail': why,
+        },
+    )
+
+
+def refuse_unsupported(
+    *,
+    recursive: bool,
+    max_images: int | None,
+    skip_duplicates: bool,
+    analysis: dict[str, bool],
+    defer_heavy_ops: bool,
+) -> None:
+    """A directory run walks every sub-folder, stores each photo once and runs every analysis: a
+    value that asks for anything else is refused, never ignored."""
+    if not recursive:
+        raise _refuse('recursive', 'a directory run walks every sub-folder')
+    if max_images is not None:
+        raise _refuse('max_images', 'a directory run takes every photo of the folder')
+    if not skip_duplicates:
+        raise _refuse('skip_duplicates', 'a photo is stored once per content')
+    for name, on in analysis.items():
+        if not on:
+            raise _refuse(
+                name, 'a directory run runs every analysis; send single photos to /ingest'
+            )
+    if defer_heavy_ops:
+        raise _refuse('defer_heavy_ops', 'a directory run runs every analysis')
 
 
 @router.post(
     '/directory',
-    response_model=DirectoryIngestResponse,
-    status_code=status.HTTP_201_CREATED,
+    dependencies=[DISK_GUARD, Depends(bind_core)],
+    response_model=DirectoryIngestAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
-        201: {'description': 'Directory successfully processed'},
+        202: {'description': 'Queued; read the job at status_url'},
         400: {'description': 'Invalid input or directory not found'},
-        500: {'description': 'Internal server error'},
+        409: {'description': 'A bulk ingest of the core library is already running'},
+        422: {'description': 'A parameter asks for something a directory run does not do'},
+        503: {'description': 'The job queue is unavailable'},
     },
     summary='Bulk ingest from directory',
     description="""
-Bulk ingest all images from a server-side directory path.
-
-**Supported formats:** JPEG, PNG, WebP, BMP, TIFF
+Bulk ingest all images from a server-side directory path into the core library, as a background job.
 
 **Use case:** Initial library ingestion, server-side batch processing.
 
-**Note:** This endpoint reads files from the server filesystem.
-Ensure the directory path is accessible from within the container.
+**Note:** This endpoint reads files from the server filesystem, only from a folder under a
+configured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path
+answers 400 naming the roots. The originals are never moved or changed.
 
 **Processing:**
-- Files are processed in batches of 64 for optimal throughput
-- Progress is logged to server logs
-- Partial failures are allowed - check response for details
+- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result
+- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the
+  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them
+- Partial failures are allowed - check the result for details
+- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate
+- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,
+  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or
+  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use
+  `POST /ingest` for one photo with its own switches
 """,
 )
 async def ingest_directory(
-    search_service: VisualSearchDep,
-    directory: str = Query(
-        ...,
-        description='Absolute path to directory containing images',
-    ),
-    recursive: bool = Query(
-        True,
-        description='Recursively process subdirectories',
-    ),
-    max_images: int | None = Query(
-        None,
-        ge=1,
-        le=100000,
-        description='Maximum number of images to process (None = all)',
-    ),
-    batch_size: int = Query(
-        64,
-        ge=1,
-        le=64,
-        description='Batch size for processing (max 64)',
-    ),
-    skip_duplicates: bool = Query(
-        True,
-        description='Skip processing if image hash already exists',
-    ),
-    detect_near_duplicates: bool = Query(
-        True,
-        description='Check for near-duplicates and assign to groups',
-    ),
-    near_duplicate_threshold: float = Query(
-        0.99,
-        ge=0.90,
-        le=1.0,
-        description='Similarity threshold for near-duplicate grouping',
-    ),
-    enable_ocr: bool = Query(
-        True,
-        description='Run OCR on images',
-    ),
-    enable_detection: bool = Query(
-        True,
-        description='Run YOLO object detection',
-    ),
-    enable_faces: bool = Query(
-        True,
-        description='Run face detection and embedding extraction. '
-        'Ignored (always off) when OP_FACES_ENABLED=false.',
-    ),
-    enable_clip: bool = Query(
-        True,
-        description='Run MobileCLIP global image embedding',
-    ),
-    defer_heavy_ops: bool = Query(
-        False,
-        description='Defer heavy operations for faster bulk ingestion',
-    ),
-) -> DirectoryIngestResponse:
-    """
-    Bulk ingest all images from a server-side directory.
-
-    Files are processed in configurable batches with progress logging.
-    """
-
-    start_time = time.perf_counter()
-
+    session: DbSessionDep,
+    registry: RegistryDep,
+    directory: Annotated[
+        str,
+        Query(description='Absolute path to a directory containing images, under a source root'),
+    ],
+    recursive: Annotated[
+        bool, Query(description='Must be true: every sub-folder is walked')
+    ] = True,
+    max_images: Annotated[
+        int | None, Query(ge=1, le=100000, description='Not supported: leave it out')
+    ] = None,
+    batch_size: Annotated[
+        int, Query(ge=1, le=limits.MAX_BATCH_SIZE, description='Photos per batch of the run')
+    ] = limits.DEFAULT_BATCH_SIZE,
+    skip_duplicates: Annotated[bool, Query(description='Must be true')] = True,
+    detect_near_duplicates: Annotated[bool, Query(description='Must be true')] = True,
+    enable_ocr: Annotated[bool, Query(description='Must be true')] = True,
+    enable_detection: Annotated[bool, Query(description='Must be true')] = True,
+    enable_faces: Annotated[
+        bool, Query(description='Must be true (faces stay off when OP_FACES_ENABLED=false)')
+    ] = True,
+    enable_clip: Annotated[bool, Query(description='Must be true')] = True,
+    defer_heavy_ops: Annotated[bool, Query(description='Must be false')] = False,
+    _job_key: JobStartKey = None,
+) -> DirectoryIngestAccepted:
+    """Queue the ingest of a server-side directory and answer with its job."""
+    refuse_unsupported(
+        recursive=recursive,
+        max_images=max_images,
+        skip_duplicates=skip_duplicates,
+        analysis={
+            'detect_near_duplicates': detect_near_duplicates,
+            'enable_ocr': enable_ocr,
+            'enable_detection': enable_detection,
+            'enable_faces': enable_faces,
+            'enable_clip': enable_clip,
+        },
+        defer_heavy_ops=defer_heavy_ops,
+    )
+    extensions = normalise_extensions(None)
     try:
-        # Validate directory exists
-        dir_path = Path(directory)
-        if not dir_path.exists():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Directory not found: {directory}',
-            )
-
-        if not dir_path.is_dir():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Path is not a directory: {directory}',
-            )
-
-        # Supported image extensions
-        image_extensions = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff', '.tif'}
-
-        # Collect image files
-        if recursive:
-            all_files = list(dir_path.rglob('*'))
-        else:
-            all_files = list(dir_path.glob('*'))
-
-        image_files = [f for f in all_files if f.is_file() and f.suffix.lower() in image_extensions]
-
-        # Track skipped extensions
-        skipped_extensions = set()
-        for f in all_files:
-            if f.is_file() and f.suffix.lower() not in image_extensions:
-                skipped_extensions.add(f.suffix.lower())
-
-        if not image_files:
-            return DirectoryIngestResponse(
-                status='success',
-                directory=directory,
-                total_files=0,
-                total=0,
-                processed=0,
-                duplicates=0,
-                errors_count=0,
-                indexed=BatchIndexedCounts(),
-                near_duplicates=0,
-                skipped_extensions=list(skipped_extensions) if skipped_extensions else None,
-                total_time_ms=round((time.perf_counter() - start_time) * 1000, 2),
-            )
-
-        # Apply max_images limit
-        if max_images and len(image_files) > max_images:
-            image_files = image_files[:max_images]
-
-        total_files = len(image_files)
-        logger.info(f'Starting directory ingestion: {total_files} images from {directory}')
-
-        # Process in batches
-        total_processed = 0
-        total_duplicates = 0
-        total_errors = 0
-        total_near_duplicates = 0
-        aggregate_indexed = {
-            'global': 0,
-            'vehicles': 0,
-            'people': 0,
-            'faces': 0,
-            'ocr': 0,
-        }
-
-        for batch_start in range(0, total_files, batch_size):
-            batch_end = min(batch_start + batch_size, total_files)
-            batch_files = image_files[batch_start:batch_end]
-
-            # Read batch images
-            images_data: list[tuple[bytes, str, str | None]] = []
-            for file_path in batch_files:
-                try:
-                    image_bytes = file_path.read_bytes()
-                    if not image_bytes:
-                        continue
-
-                    # Use relative path from directory as image_id
-                    rel_path = file_path.relative_to(dir_path)
-                    img_id = str(rel_path).replace(os.sep, '/')
-                    img_path = str(file_path)
-
-                    images_data.append((image_bytes, img_id, img_path))
-                except Exception as e:
-                    logger.warning(f'Failed to read {file_path}: {e}')
-                    total_errors += 1
-
-            if not images_data:
-                continue
-
-            # Process batch
-            try:
-                result = await search_service.ingest_batch(
-                    images_data=images_data,
-                    skip_duplicates=skip_duplicates,
-                    detect_near_duplicates=detect_near_duplicates,
-                    near_duplicate_threshold=near_duplicate_threshold,
-                    enable_ocr=enable_ocr,
-                    enable_detection=enable_detection,
-                    enable_faces=enable_faces,
-                    enable_clip=enable_clip,
-                    defer_heavy_ops=defer_heavy_ops,
-                )
-
-                total_processed += result.get('processed', 0)
-                total_duplicates += result.get('duplicates', 0)
-                total_errors += result.get('errors_count', 0)
-                total_near_duplicates += result.get('near_duplicates', 0)
-
-                # Aggregate indexed counts
-                indexed = result.get('indexed', {})
-                aggregate_indexed['global'] += indexed.get('global', 0)
-                aggregate_indexed['vehicles'] += indexed.get('vehicles', 0)
-                aggregate_indexed['people'] += indexed.get('people', 0)
-                aggregate_indexed['faces'] += indexed.get('faces', 0)
-                aggregate_indexed['ocr'] += indexed.get('ocr', 0)
-
-                logger.info(
-                    f'Batch {batch_start // batch_size + 1}: '
-                    f'processed={result.get("processed", 0)}, '
-                    f'duplicates={result.get("duplicates", 0)}, '
-                    f'errors={result.get("errors_count", 0)}'
-                )
-
-            except Exception as e:
-                logger.error(f'Batch processing failed: {e}')
-                total_errors += len(images_data)
-
-        elapsed_ms = (time.perf_counter() - start_time) * 1000
-
-        # Determine status
-        status_value: Literal['success', 'partial', 'error'] = 'success'
-        if total_errors > 0:
-            if total_processed > 0:
-                status_value = 'partial'
-            else:
-                status_value = 'error'
-
-        logger.info(
-            f'Directory ingestion complete: {total_processed} processed, '
-            f'{total_duplicates} duplicates, {total_errors} errors in {elapsed_ms:.0f}ms'
+        validate_source(BulkSource('folder', directory, extensions))
+    except InvalidSourceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    source = await one_shot_source(
+        IngestSource(
+            name='',
+            backend='folder',
+            path=directory,
+            extensions=list(extensions),
+            source_tag=SOURCE_TAG,
+            batch_size=batch_size,
+            concurrency=limits.DEFAULT_CONCURRENCY,
         )
+    )
+    run = await start_run_now(session, source, registry, checked=True)
+    return DirectoryIngestAccepted(
+        job_id=run.run_id, status='queued', status_url=f'/ingest/directory/{run.run_id}'
+    )
 
-        return DirectoryIngestResponse(
-            status=status_value,
-            directory=directory,
-            total_files=total_files,
-            total=total_files,
-            processed=total_processed,
-            duplicates=total_duplicates,
-            errors_count=total_errors,
-            indexed=BatchIndexedCounts(**aggregate_indexed),
-            near_duplicates=total_near_duplicates,
-            skipped_extensions=list(skipped_extensions) if skipped_extensions else None,
-            total_time_ms=round(elapsed_ms, 2),
-        )
 
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f'Directory ingestion failed: {e}')
-        raise server_error(500, 'Directory ingestion failed', e) from e
+def _result(view: JobView, directory: str | None) -> DirectoryIngestResponse | None:
+    """The answer of a finished run, from its counters; ``None`` while it is live."""
+    verdict = _FINISHED.get(view.status)
+    if verdict is None:
+        return None
+    counters = view.progress.get('counters') or {}
+    discovered = int(counters.get('discovered') or 0)
+    return DirectoryIngestResponse(
+        status=verdict,
+        directory=directory or '',
+        total_files=discovered,
+        total=discovered,
+        processed=int(counters.get('ingested') or 0),
+        duplicates=int(counters.get('duplicates') or 0),
+        errors_count=int(counters.get('failed') or 0),
+        indexed=BatchIndexedCounts(
+            global_=int(counters.get('indexed_global') or 0),
+            vehicles=int(counters.get('indexed_vehicles') or 0),
+            people=int(counters.get('indexed_people') or 0),
+            faces=int(counters.get('indexed_faces') or 0),
+            ocr=int(counters.get('indexed_ocr') or 0),
+        ),
+        near_duplicates=int(counters.get('near_duplicates') or 0),
+        error=view.error_message,
+    )
+
+
+async def _status_of(session: AsyncSession, job_id: str) -> DirectoryIngestStatus:
+    view = await open_run(session, current_project_id(), job_id)
+    directory = ((view.params or {}).get('source') or {}).get('path')
+    return DirectoryIngestStatus(job=view, directory=directory, result=_result(view, directory))
+
+
+@router.get(
+    '/directory/{job_id}', dependencies=[Depends(bind_core)], response_model=DirectoryIngestStatus
+)
+async def directory_ingest_status(job_id: str, session: DbSessionDep) -> DirectoryIngestStatus:
+    """The run of one directory ingest: status, progress and, once it finished, the result."""
+    return await _status_of(session, job_id)
+
+
+@router.post(
+    '/directory/{job_id}/cancel',
+    dependencies=[Depends(bind_core)],
+    response_model=DirectoryIngestStatus,
+)
+async def cancel_directory_ingest(job_id: str, session: DbSessionDep) -> DirectoryIngestStatus:
+    """Stop after the batches in flight; images already stored stay stored."""
+    await open_run(session, current_project_id(), job_id)
+    try:
+        await cancel_job(session, uuid.UUID(job_id), current_project_id(), requested_by='api')
+    except RequestRejectedError as exc:
+        if exc.detail.get('error') != 'job_finished':
+            raise  # a run that finished keeps its status
+    return await _status_of(session, job_id)

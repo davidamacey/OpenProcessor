@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING
 import httpx
 
 from src.core.logging import get_logger
+from src.services.models.triton_control import ModelReloadError, load_model_safely
 from src.services.training.promote_errors import TritonLoadError
 from src.services.training.triton_repo import set_explicitly_unloaded
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
 
@@ -38,18 +39,16 @@ class TritonHttpControl:
         triton_name: str,
         input_size: int,
         max_batch_size: int,
-        on_phase: Callable[[str], None] | None = None,
+        on_phase: Callable[[str], Awaitable[None]] | None = None,
     ) -> bool:
-        """Throwaway inferences (blank images) so the TensorRT engine exists
-        before the first real request. The accelerator builds for the shapes it
-        has seen and rebuilds (~90 s) when a request arrives outside that range,
-        so batch 1 alone leaves the first dynamically-batched request cold:
-        warm batch 1 AND ``max_batch_size``. Best-effort: ``False`` unless every
-        warm-up succeeded; the promote itself is already complete."""
+        """Throwaway inferences (blank images) at batch 1 and ``max_batch_size`` once the plan
+        is loaded, so the first real request, single or dynamically batched, does not pay the
+        engine's first-run setup. Best-effort: ``False`` unless every warm-up succeeded; the
+        promote itself is already complete."""
         url = f'{self.triton_http_url}/v2/models/{triton_name}/infer'
+        if on_phase:
+            await on_phase('warming')
         for batch in sorted({1, max_batch_size}):
-            if on_phase:
-                on_phase('building' if batch == 1 else 'warming')
             body = {
                 'inputs': [
                     {
@@ -83,19 +82,22 @@ class TritonHttpControl:
                 return False
         return True
 
-    async def _trigger_load(self, triton_name: str) -> bool:
+    async def _trigger_load(self, triton_name: str, *, clear_marker: bool = True) -> bool:
         """POST ``/v2/repository/models/<name>/load`` to Triton.
 
         Returns True on 200, False on non-fatal errors (so the API
         caller can surface the on-disk paths even if Triton's polling
         isn't enabled — a follow-up manual ``model load`` will pick up
         the files we just wrote).
+
+        A successful load clears the model's unload marker, a write to the model repo. The
+        periodic reload runs where the repo is mounted read-only and only loads models that have
+        no marker, so it passes ``clear_marker=False`` and writes nothing.
         """
-        url = f'{self.triton_http_url}/v2/repository/models/{triton_name}/load'
         try:
             async with httpx.AsyncClient(timeout=self.http_timeout) as client:
-                resp = await client.post(url)
-        except httpx.HTTPError as exc:
+                resp = await load_model_safely(client, self.triton_http_url, triton_name)
+        except (httpx.HTTPError, ModelReloadError) as exc:
             logger.warning(
                 'train_promote_triton_load_unreachable',
                 triton_name=triton_name,
@@ -103,9 +105,10 @@ class TritonHttpControl:
             )
             return False
         if resp.status_code == 200:
-            await asyncio.to_thread(
-                set_explicitly_unloaded, self.triton_models_dir / triton_name, False
-            )
+            if clear_marker:
+                await asyncio.to_thread(
+                    set_explicitly_unloaded, self.triton_models_dir / triton_name, False
+                )
             return True
         logger.error(
             'train_promote_triton_load_failed',

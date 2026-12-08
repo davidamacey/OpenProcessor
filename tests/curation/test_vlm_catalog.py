@@ -4,6 +4,7 @@ the same rows and that the catalog contains what the docs promise."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -24,6 +25,8 @@ from src.services.labeling.vlm_catalog import (
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / 'scripts' / 'lib' / 'vlm_catalog.sh'
+
+LICENCE_FIELD = 'licence'  # uk-ok: the catalog column
 
 
 def _bash(script: str) -> str:
@@ -68,6 +71,7 @@ def test_bash_and_python_see_the_same_ids_in_the_same_order() -> None:
         ('reasoning_parser', 'reasoning_parser'),
         ('chat_template', 'chat_template'),
         ('extra_args', 'extra_args'),
+        ('revision', 'revision'),
     ],
 )
 def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str) -> None:
@@ -82,13 +86,22 @@ def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str)
 
 def test_licence_and_gating_agree() -> None:
     for entry in load_catalog():
-        assert _bash(f'vlm_catalog_field {entry.id} licence').strip().lower() == entry.license
+        assert (
+            _bash(f'vlm_catalog_field {entry.id} {LICENCE_FIELD}').strip() == entry.license
+        )  # uk-ok: the catalog column
         assert (_bash(f'vlm_catalog_field {entry.id} gated').strip() == 'true') is entry.gated
+
+
+def test_every_entry_has_a_name_a_person_can_read_and_no_two_share_one() -> None:
+    names = [e.display_name for e in load_catalog()]
+    assert all(n and '_' not in n and n != n.lower() for n in names)
+    assert len(set(names)) == len(names)
+    assert catalog_entry('qwen3-vl-8b-fp8').display_name == 'Qwen3-VL 8B (FP8)'  # type: ignore[union-attr]
 
 
 def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured() -> None:
     entries = load_catalog()
-    assert all(e.license == 'apache-2.0' for e in entries)
+    assert all(e.license == 'Apache-2.0' for e in entries)
     assert not any(e.gated for e in entries)
     tested = {e.id for e in entries if e.status == 'tested'}
     assert 'gemma-4-e4b' in tested
@@ -104,6 +117,23 @@ def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured(
     assert default.reasoning_parser == 'gemma4'
     assert default.chat_template.endswith('tool_chat_template_gemma4.jinja')
     assert default.text_reading_verified is True
+
+
+def test_every_row_pins_a_40_hex_commit_never_a_branch() -> None:
+    for entry in load_catalog():
+        assert re.fullmatch(r'[0-9a-f]{40}', entry.revision), (entry.id, entry.revision)
+
+
+@pytest.mark.parametrize('bad', ['', 'main', 'abc123', 'A' * 40, '0' * 39])
+def test_a_blank_short_or_branch_revision_is_refused(tmp_path: Path, bad: str) -> None:
+    lines = [ln for ln in DEFAULT_CATALOG_PATH.read_text().splitlines() if not ln.startswith('#')]
+    header = lines[0].split('\t')
+    row = lines[1].split('\t')
+    row[header.index('revision')] = bad
+    broken = tmp_path / 'catalog.tsv'
+    broken.write_text('\n'.join([lines[0], '\t'.join(row)]) + '\n')
+    with pytest.raises(ValueError, match='revision'):
+        load_catalog(broken)
 
 
 def test_a_catalog_missing_a_column_is_refused(tmp_path: Path) -> None:
@@ -186,6 +216,12 @@ def test_a_restart_is_required_until_the_probe_reports_the_desired_root() -> Non
     assert applied['poll_after_s'] is None
     assert applied['served']['catalog_id'] == qwen.id
 
+    assert waiting['served']['model_label'] == gemma.display_name
+    assert applied['served']['model_label'] == qwen.display_name
+    # never probed: the served alias is no model name, so the label is the service's
+    assert status(None, None)['served']['model_label'] == 'Local VLM'
+    # a model the catalog does not list is named by the repo the server reports
+    assert status('someone/else-7b', None)['served']['model_label'] == 'someone/else-7b'
     # never probed: a desired model is still "not applied"
     assert status(None, qwen.id)['restart_required'] is True
     assert status(gemma.hf_repo, None)['restart_required'] is False

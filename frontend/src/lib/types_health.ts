@@ -3,6 +3,7 @@
  * region profile and the stats summary.
  */
 import type { ClassThresholds } from '$lib/types_classes';
+import type { SortOption } from '$lib/types_cursor';
 
 export interface StatsSummary {
   /** Set when `/stats/dataset` failed; the totals below are then zeros,
@@ -16,11 +17,14 @@ export interface StatsSummary {
   per_class: Array<{
     class_id: number;
     class_name: string;
+    display_name: string;
     count: number;
     validated_count: number;
     /** Server-computed adequacy tier (`block`/`warn`/`ok`) — see
      *  `RegistryClass.adequacy`. */
     adequacy: string;
+    /** Words for `adequacy`, served. */
+    adequacy_label: string;
     /** Server-computed YOLO augmentation target for this class. */
     aug_target: number;
     /** `aug_target - validated_count`, served directly. */
@@ -35,6 +39,10 @@ export interface StatsSummary {
    *  `ClassesResponse.thresholds`. Absent only when `/stats/classes`
    *  itself failed to load. */
   thresholds?: ClassThresholds;
+  /** The order `per_class` came back in (`<field>:<asc|desc>`); null when `/stats/classes` failed. */
+  sort_applied: string | null;
+  /** The orders `/stats/classes` accepts, as served. */
+  sort_options: SortOption[];
 }
 
 /** `GET {globalApi()}/health` (P1 projects cutover) — unscoped, has no
@@ -45,18 +53,45 @@ export interface StatsSummary {
  *  an open object; it serves no endpoint name, question A-6). */
 export interface VlmHealth {
   reachable: boolean;
+  /** False when no VLM endpoint is set up (not an outage); absent on older answers. */
+  configured?: boolean;
   model?: string | null;
   last_error?: string | null;
   detail?: string | null;
+  /** The state in one sentence, so a screen never joins fragments into a contradiction. */
+  summary: string;
 }
 
 export interface GlobalHealth {
   status: 'ok' | 'degraded' | 'down';
   triton?: { reachable: boolean; detail?: string };
-  opensearch?: { reachable: boolean; indexes?: Record<string, boolean> };
   vlm?: VlmHealth;
   version?: string;
   api_version?: string;
+}
+
+/** One service of `GET {globalApi()}/system/status` (the readiness probes, one row each). */
+export interface SystemServiceRow {
+  /** `api`, `database`, `queue`, `inference`, `library`, `models`, `faces`, `disk` or `vlm`. */
+  key: string;
+  label: string;
+  /** False when the service is down; a service that only informs (faces) is always true. */
+  ok: boolean;
+  /** How the row reads: `warning` still works (low disk space), `error` is down or critical,
+   *  `off` is a service this deployment does not use (not a fault). */
+  level: 'ok' | 'warning' | 'error' | 'off';
+  /** The word for the level to show on the row. */
+  level_label: string;
+  /** What the probe said, in words. */
+  detail: string;
+}
+
+/** `GET {globalApi()}/system/status`: always answered 200, so a service that is down is a row
+ *  with `ok` false. */
+export interface SystemStatus {
+  status: 'ready' | 'not_ready';
+  version: string;
+  services: SystemServiceRow[];
 }
 
 /** `GET {scoped()}/health` — today's project-scoped shape (P1 projects
@@ -66,7 +101,6 @@ export interface GlobalHealth {
 export interface ApiHealth {
   status: 'ok' | 'degraded' | 'down';
   triton?: { reachable: boolean; detail?: string };
-  opensearch?: { reachable: boolean; indexes?: Record<string, boolean> };
   vlm?: VlmHealth;
   registry?: { path?: string; exists?: boolean; mtime?: string | null };
   /** The backend's active region profile, or `null` when none is

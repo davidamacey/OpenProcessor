@@ -11,12 +11,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+
+from tests.release.test_image_footprint import make_save
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,20 +36,25 @@ def _write_shim(path: Path, body: str) -> None:
 def sandbox(tmp_path: Path) -> Path:
     """A minimal repo: VERSION, one Dockerfile per image spec, git-initted."""
     repo = tmp_path / 'repo'
-    (repo / 'docker' / 'segmenter').mkdir(parents=True)
-    (repo / 'docker' / 'trainer').mkdir(parents=True)
+    (repo / 'docker' / 'frame-engine').mkdir(parents=True)
+    (repo / 'docker' / 'op-server').mkdir(parents=True)
+    (repo / 'docker' / 'postgres').mkdir(parents=True)
     (repo / 'frontend').mkdir()
     for df in [
         'Dockerfile',
         'Dockerfile.triton',
-        'docker/segmenter/Dockerfile',
-        'docker/trainer/Dockerfile',
+        'docker/frame-engine/Dockerfile',
+        'docker/op-server/Dockerfile',
+        'docker/postgres/Dockerfile',
         'frontend/Dockerfile',
     ]:
         (repo / df).write_text('FROM scratch\n')
     # the root Dockerfile is multi-target
     (repo / 'Dockerfile').write_text(
-        ''.join(f'FROM scratch AS {t}\n' for t in ('export', 'evaluator', 'api'))
+        ''.join(
+            f'FROM scratch AS {t}\n'
+            for t in ('export', 'ml', 'segmenter', 'trainer', 'render', 'api')
+        )
     )
     (repo / 'VERSION').write_text('1.2.3\n')
 
@@ -66,8 +75,23 @@ def sandbox(tmp_path: Path) -> Path:
     shutil.copy(SCRIPT, release_dir / 'build_and_publish.sh')
     (release_dir / 'build_and_publish.sh').chmod(0o755)
     (release_dir / 'trivy-allowlist.txt').write_text('# no waivers\n')
-    for name in ('audit_image_files.py', 'image_audit_allowlist.txt'):
+    # the script smoke-tests the Cropwright image after building it; the fake docker answers its runs
+    for name in (
+        'audit_image_files.py',
+        'build_ffmpeg_base.sh',
+        'image_audit_allowlist.txt',
+        'smoke_cropwright_nginx.sh',
+        'smoke_image_binaries.sh',
+        'image_footprint.py',
+        'image_budgets.tsv',
+    ):
         shutil.copy(REPO_ROOT / 'scripts' / 'release' / name, release_dir / name)
+    # the Cropwright smoke makes the self-signed certificate its https variants mount
+    (repo / 'scripts' / 'tls').mkdir()
+    shutil.copy(
+        REPO_ROOT / 'scripts' / 'tls' / 'make_self_signed.sh',
+        repo / 'scripts' / 'tls' / 'make_self_signed.sh',
+    )
 
     subprocess.run(['git', 'add', '-A'], cwd=repo, check=True)
     subprocess.run(['git', 'commit', '-q', '-m', 'add release script'], cwd=repo, check=True)
@@ -81,6 +105,8 @@ def fake_bin(tmp_path: Path) -> Path:
     bindir.mkdir()
 
     calls_log = tmp_path / 'docker_calls.log'
+    # `docker save` of any image: one 1000-byte layer (the footprint check reads it)
+    (bindir / 'save.tar').write_bytes(make_save([('only-layer', 1000)]))
 
     _write_shim(
         bindir / 'docker',
@@ -89,6 +115,12 @@ echo "$@" >> "{calls_log}"
 case "$1" in
     build) exit 0 ;;
     push) exit 0 ;;
+    run)
+        # the Triton shared-library check lists libraries; every other run (nginx -t ...) just succeeds
+        case "$*" in *" ldd "*) echo "/opt/tritonserver/bin/tritonserver:"; echo "    libtritonserver.so => /opt/x (0x1)" ;; esac
+        exit 0
+        ;;
+    save) cat "{bindir}/save.tar" ;;
     image)
         case "$2" in
             inspect)
@@ -173,7 +205,7 @@ def test_push_writes_images_lock_with_every_key_and_leaves_the_manifest(
     assert set(entries) == {'api', 'triton', *keys}
     for key in ('api', 'triton'):
         assert entries[key].startswith('davidamacey/openprocessor')  # default namespace
-    assert entries['opensearch'].startswith('opensearchproject/opensearch:3.6.0@sha256:')
+    assert entries['mlflow'].startswith('ghcr.io/mlflow/mlflow:v3.18.0@sha256:')
     for ref in entries.values():
         assert '@sha256:' in ref
         assert ':latest' not in ref
@@ -183,7 +215,7 @@ def test_push_writes_images_lock_with_every_key_and_leaves_the_manifest(
     sums = (sandbox / 'images.lock.sha256').read_text().split()
     assert sums == [hashlib.sha256(lock.read_bytes()).hexdigest(), 'images.lock']
     calls = (fake_bin.parent / 'docker_calls.log').read_text()
-    assert 'pull opensearchproject/opensearch:3.6.0' in calls
+    assert 'pull ghcr.io/mlflow/mlflow:v3.18.0' in calls
 
 
 def test_refuses_to_write_the_installer_manifest(sandbox: Path, fake_bin: Path) -> None:
@@ -251,19 +283,26 @@ def test_failed_docker_build_is_reported_not_logged_as_built(sandbox: Path, fake
     assert 'built ' not in result.stderr.replace('builds failed', '')
 
 
-def test_segmenter_builds_with_its_own_directory_as_context(
+def test_segmenter_builds_as_a_target_of_the_root_dockerfile(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'segmenter,api'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'segmenter,frame_engine,api'])
     assert result.returncode == 0, result.stderr
     builds = [
         ln
         for ln in (tmp_path / 'docker_calls.log').read_text().splitlines()
         if ln.startswith('build ')
     ]
-    seg = next(ln for ln in builds if 'docker/segmenter/Dockerfile' in ln)
-    api = next(ln for ln in builds if '/Dockerfile ' in ln and 'docker/' not in ln)
-    assert seg.endswith('/docker/segmenter')
+    seg = next(ln for ln in builds if '--target segmenter' in ln)
+    engine = next(ln for ln in builds if 'docker/frame-engine/Dockerfile' in ln)
+    api = next(ln for ln in builds if '--target api ' in ln)
+    assert '/Dockerfile ' in seg
+    assert 'docker/segmenter' not in seg
+    assert seg.endswith('/.')
+    # the engine image builds native/ from the repository root and embeds its wire contract from
+    # the named build context
+    assert engine.endswith('/.')
+    assert '--build-context contracts_json=' in engine
     assert api.endswith('/.')
 
 
@@ -271,7 +310,7 @@ def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) ->
     _write_shim(fake_bin / 'trivy', 'exit 10')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
-    assert 'CRITICAL finding' in result.stderr
+    assert 'CRITICAL,HIGH finding' in result.stderr
     assert not (sandbox / 'images.lock').exists()
 
 
@@ -282,7 +321,7 @@ def test_trivy_scanner_error_is_reported_as_error_not_a_finding(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'scan ERROR' in result.stderr
-    assert 'CRITICAL finding' not in result.stderr
+    assert 'CRITICAL,HIGH finding' not in result.stderr
 
 
 def test_trivy_gets_timeout_and_vuln_only_scanners(sandbox: Path, fake_bin: Path) -> None:
@@ -303,9 +342,10 @@ def test_allowlist_entry_without_reason_is_rejected(sandbox: Path, fake_bin: Pat
     assert 'reason' in result.stderr.lower()
 
 
-def test_missing_trivy_binary_warns_but_does_not_block_dry_run(
-    sandbox: Path, tmp_path: Path
-) -> None:
+def _run_without_trivy(
+    sandbox: Path, tmp_path: Path, args: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the release script with a docker shim and no trivy binary on PATH."""
     bindir = tmp_path / 'bin_no_trivy'
     bindir.mkdir()
     _write_shim(
@@ -332,13 +372,8 @@ esac
         path_dirs.append(str(mirror))
     env = os.environ.copy()
     env['PATH'] = os.pathsep.join([str(bindir), *path_dirs])
-    result = subprocess.run(
-        [
-            str(sandbox / 'scripts' / 'release' / 'build_and_publish.sh'),
-            '--dry-run',
-            '--only',
-            'api',
-        ],
+    return subprocess.run(
+        [str(sandbox / 'scripts' / 'release' / 'build_and_publish.sh'), *args],
         check=False,
         cwd=sandbox,
         env=env,
@@ -346,8 +381,22 @@ esac
         text=True,
         timeout=60,
     )
+
+
+def test_missing_trivy_binary_warns_but_does_not_block_dry_run(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    result = _run_without_trivy(sandbox, tmp_path, ['--dry-run', '--only', 'api'])
     assert result.returncode == 0, result.stderr
     assert 'not found' in result.stderr.lower()
+    assert not (sandbox / 'images.lock').exists()
+
+
+def test_push_without_trivy_exits_3(sandbox: Path, tmp_path: Path) -> None:
+    result = _run_without_trivy(sandbox, tmp_path, ['--push', '--only', 'api'])
+    assert result.returncode == 3, result.stderr
+    assert 'trivy' in result.stderr.lower()
+    assert not (sandbox / 'images.lock').exists()
 
 
 def test_release_lock_round_trips_through_the_installer_parser(
@@ -385,13 +434,50 @@ def test_release_lock_round_trips_through_the_installer_parser(
     assert by_key['api'][0] == 'OP_API_IMAGE'
     assert by_key['api'][1].startswith('davidamacey/openprocessor:1.2.3@sha256:')
     assert by_key['triton'][1].startswith('davidamacey/openprocessor-triton:1.2.3@sha256:')
-    assert by_key['opensearch'] == ('OPENSEARCH_IMAGE', by_key['opensearch'][1])
-    assert by_key['opensearch'][1].startswith('opensearchproject/opensearch:3.6.0@sha256:')
+    assert by_key['mlflow'] == ('MLFLOW_IMAGE', by_key['mlflow'][1])
+    assert by_key['mlflow'][1].startswith('ghcr.io/mlflow/mlflow:v3.18.0@sha256:')
     assert len(rows) == len(lock.read_text().splitlines())
 
 
 def _docker_calls(fake_bin: Path) -> list[str]:
     return (fake_bin.parent / 'docker_calls.log').read_text().splitlines()
+
+
+def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'cropwright'])
+    assert result.returncode == 0, result.stderr
+    tests = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and c.endswith('nginx -t')]
+    assert len(tests) >= 2
+    assert all(' davidamacey/cropwright:1.2.3 -c ' in c for c in tests), tests
+
+
+def test_the_triton_image_is_checked_for_missing_shared_libraries_before_anything_is_pushed(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'triton'])
+    assert result.returncode == 0, result.stderr
+    lines = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and ' ldd ' in c]
+    assert len(lines) == 1, lines
+    assert ' davidamacey/openprocessor-triton:1.2.3 -c ' in lines[0]
+
+
+def test_a_triton_image_with_a_missing_library_fails_the_release(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    docker = fake_bin / 'docker'
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$1" in',
+            'case "$1" in\n    run) echo "libtritonserver"; echo "libxml2.so.2 => not found"; exit 0 ;;',
+            1,
+        )
+    )
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'triton'])
+    assert result.returncode != 0
+    assert 'libxml2.so.2' in result.stderr
+    assert not any(c.startswith('push') for c in _docker_calls(fake_bin))
 
 
 def test_stable_release_pushes_latest(sandbox: Path, fake_bin: Path) -> None:
@@ -517,24 +603,31 @@ def _builds(fake_bin: Path) -> list[str]:
     return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
 
 
-def test_one_dockerfile_builds_three_targets_in_cache_friendly_order(
+def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
     sandbox: Path, fake_bin: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'evaluator']
+    assert targets == ['api', 'export', 'ml', 'segmenter', 'trainer', 'render']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
         'openprocessor:1.2.3',
         'openprocessor-export:1.2.3',
-        'openprocessor-evaluator:1.2.3',
+        'openprocessor-ml:1.2.3',
+        'openprocessor-segmenter:1.2.3',
+        'openprocessor-trainer:1.2.3',
+        'openprocessor-library-render:1.2.3',
     ]
-    # single-stage Dockerfiles are built without --target
+    # single-stage Dockerfiles are built without --target: server, triton, frame
+    # engine, cropwright and postgres
     others = [b for b in _builds(fake_bin) if '--target' not in b]
-    assert len(others) == 4
+    assert len(others) == 5
+    server = next(b for b in others if 'docker/op-server/Dockerfile' in b)
+    assert '--build-context contracts_json=' in server
+    assert server.endswith('/.')
 
 
 def test_only_accepts_export_and_lock_records_it(sandbox: Path, fake_bin: Path) -> None:
@@ -542,6 +635,52 @@ def test_only_accepts_export_and_lock_records_it(sandbox: Path, fake_bin: Path) 
     assert result.returncode == 0, result.stderr
     lock = (sandbox / 'images.lock').read_text()
     assert 'export=davidamacey/openprocessor-export:1.2.3@sha256:' in lock
+
+
+def _lock_without(sandbox: Path, fake_bin: Path, missing: str) -> dict[str, str]:
+    """A full lock as a release leaves it, minus the line of ``missing``."""
+    assert _run(sandbox, fake_bin, ['--push']).returncode == 0
+    lock = sandbox / 'images.lock'
+    kept = [ln for ln in lock.read_text().splitlines() if not ln.startswith(f'{missing}=')]
+    lock.write_text('\n'.join(kept) + '\n')
+    return dict(ln.split('=', 1) for ln in kept)
+
+
+def test_third_party_only_adds_the_missing_key_and_keeps_every_other_line(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    """A key added to the table after the release push (tusd in v0.7.0) gets its digest without a
+    rebuild: our own lines and the released third-party digests are byte-for-byte what they were."""
+    before = _lock_without(sandbox, fake_bin, 'tusd')
+    (fake_bin.parent / 'docker_calls.log').unlink()
+    result = _run(sandbox, fake_bin, ['--third-party-only'])
+    assert result.returncode == 0, result.stderr
+
+    lock = sandbox / 'images.lock'
+    after = dict(ln.split('=', 1) for ln in lock.read_text().splitlines())
+    assert {k: v for k, v in after.items() if k != 'tusd'} == before
+    assert after['tusd'].startswith('tusproject/tusd:v2.10.4@sha256:')
+    sums = (sandbox / 'images.lock.sha256').read_text().split()
+    assert sums == [hashlib.sha256(lock.read_bytes()).hexdigest(), 'images.lock']
+    calls = _docker_calls(fake_bin)
+    assert calls == [
+        'pull tusproject/tusd:v2.10.4',
+        'image inspect tusproject/tusd:v2.10.4 --format {{index .RepoDigests 0}}',
+    ]
+
+
+def test_third_party_only_needs_a_lock_with_every_image_of_ours(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    assert _run(sandbox, fake_bin, ['--third-party-only']).returncode == 1
+    _lock_without(sandbox, fake_bin, 'api')
+    result = _run(sandbox, fake_bin, ['--third-party-only'])
+    assert result.returncode == 1
+    assert "no 'api' line" in result.stderr
+
+
+def test_third_party_only_takes_no_only(sandbox: Path, fake_bin: Path) -> None:
+    assert _run(sandbox, fake_bin, ['--third-party-only', '--only', 'api']).returncode == 2
 
 
 def test_every_target_image_is_audited_against_its_own_stage(
@@ -553,10 +692,15 @@ def test_every_target_image_is_audited_against_its_own_stage(
         f'import sys\nopen("{audit_args}", "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
     )
     subprocess.run(['git', 'commit', '-q', '-am', 'stub audit'], cwd=sandbox, check=True)
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,evaluator'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml,segmenter'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
-    assert [ln.split('--target ')[1].split()[0] for ln in lines] == ['api', 'export', 'evaluator']
+    assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
+        'api',
+        'export',
+        'ml',
+        'segmenter',
+    ]
 
 
 def test_report_dir_writes_a_critical_and_high_json_report_per_image(
@@ -574,13 +718,32 @@ def test_report_dir_writes_a_critical_and_high_json_report_per_image(
     reports = [c for c in calls if '--format json' in c]
     assert len(gate) == 2
     assert len(reports) == 2
-    assert all('--severity CRITICAL ' in c or c.endswith('--severity CRITICAL') for c in gate)
+    assert all('--severity CRITICAL,HIGH ' in c for c in gate)
     # Like the CI scan, the gate blocks what has a fix; unfixed findings stay in the report.
     assert all('--ignore-unfixed' in c for c in gate)
     assert not any('--ignore-unfixed' in c for c in reports)
     assert all('--severity CRITICAL,HIGH' in c and '--exit-code' not in c for c in reports)
     assert (report / 'openprocessor-export.json').parent.is_dir()
     assert any('-o ' + str(report / 'openprocessor-export.json') in c for c in reports)
+
+
+def test_release_gate_matches_the_ci_image_scan() -> None:
+    # The release gate must not be laxer than CI's image scan: a HIGH finding that fails CI after a
+    # publish (postgres 0.7.0) has to fail the release first. Same severity, --ignore-unfixed, allowlist.
+    workflow = (REPO_ROOT / '.github' / 'workflows' / 'security-scan.yml').read_text()
+    image_scan = workflow.split('Trivy image scan', 1)[1]
+    ci_severity = re.search(r'severity: (\S+)', image_scan)
+    assert ci_severity
+    assert 'ignore-unfixed: true' in image_scan
+    ci_allowlist = re.search(r'trivyignores: (\S+)', image_scan)
+    script = SCRIPT.read_text()
+    default = re.search(r'^SCAN_SEVERITY="([^"]+)"', script, re.M)
+    assert default
+    assert default.group(1) == ci_severity.group(1)
+    assert ci_allowlist
+    assert ci_allowlist.group(1) == 'scripts/release/trivy-allowlist.txt'
+    assert 'trivy-allowlist.txt' in script
+    assert '--ignore-unfixed' in script
 
 
 def test_scan_severity_changes_the_gate(sandbox: Path, fake_bin: Path, tmp_path: Path) -> None:
@@ -612,3 +775,73 @@ def test_push_accepts_a_wider_gate_that_keeps_critical(
     )
     assert result.returncode == 0, result.stderr
     assert '--severity HIGH,CRITICAL' in log.read_text()
+
+
+# --- OS package refresh: a warm build cache must not replay an old `apt-get upgrade` ----------
+
+
+def _refresh_values(fake_bin: Path) -> list[str]:
+    values = []
+    for build in _builds(fake_bin):
+        words = build.split()
+        pairs = [w.split('=', 1)[1] for w in words if w.startswith('OS_PACKAGES_REFRESH=')]
+        assert len(pairs) == 1, f'build without exactly one OS_PACKAGES_REFRESH: {build}'
+        assert words[words.index(f'OS_PACKAGES_REFRESH={pairs[0]}') - 1] == '--build-arg'
+        values.append(pairs[0])
+    return values
+
+
+def test_every_build_gets_todays_utc_date_as_the_os_refresh_arg(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run'])
+    assert result.returncode == 0, result.stderr
+    today = datetime.now(UTC).strftime('%Y-%m-%d')
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime('%Y-%m-%d')
+    values = _refresh_values(fake_bin)
+    assert len(values) == 11  # every image the script builds
+    assert set(values) <= {today, yesterday}  # tolerates a midnight rollover during the run
+    assert len(set(values)) == 1
+    assert f'OS_PACKAGES_REFRESH={values[0]}' in result.stderr
+
+
+def test_os_refresh_can_be_pinned_for_a_reproducible_rebuild(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,triton', '--os-refresh', 'pin-7'])
+    assert result.returncode == 0, result.stderr
+    assert _refresh_values(fake_bin) == ['pin-7', 'pin-7']
+    assert 'OS_PACKAGES_REFRESH=pin-7' in result.stderr
+
+
+def test_an_empty_os_refresh_value_is_misuse(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--os-refresh', ''])
+    assert result.returncode == 2
+    assert not (fake_bin.parent / 'docker_calls.log').exists()  # nothing was built
+
+
+def test_usage_names_the_size_budget_check(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, [])
+    assert 'image_budgets.tsv' in result.stderr
+
+
+def test_a_full_build_fails_when_an_image_regrew_past_its_budget(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    budgets = tmp_path / 'tight.tsv'
+    budgets.write_text('api\t-\t999\n')
+    result = _run(sandbox, fake_bin, ['--dry-run'], {'IMAGE_BUDGETS_FILE': str(budgets)})
+    assert result.returncode == 1
+    assert 'OVER BUDGET api' in result.stderr
+
+
+def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run'])
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_subset_build_does_not_run_the_size_check(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    calls = tmp_path / 'docker_calls.log'
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
+    assert result.returncode == 0, result.stderr
+    assert ' save ' not in f' {calls.read_text()}'

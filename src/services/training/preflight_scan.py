@@ -3,7 +3,7 @@
 ``/curation/train/preflight``'s ``empty_labels`` and ``region_pairing``
 checks used to be hardcoded to always report ``'ok'`` -- stubbed, never
 implemented. This module does the real work: scan an export's label
-``.txt`` files once (cached per export dir + manifest hash, since
+``.txt`` files once (cached per manifest hash and class filter, since
 exports are immutable once written) and compute:
 
 * how many images have zero label rows once a subset ``include_classes``
@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_int
 
@@ -46,9 +46,11 @@ SPLITS = ('train', 'val', 'test')
 DEFAULT_SCAN_CAP = env_int('OP_PREFLIGHT_SCAN_CAP', 200000)
 
 # Small in-process cache: exports are immutable once written, so a repeat
-# preflight call for the same export dir (same manifest content) never
-# needs to re-scan the label files. Keyed on (export_dir, manifest sha256).
-_scan_cache: dict[tuple[str, str, tuple[int, ...] | None], ScanResult] = {}
+# preflight call for the same export (same manifest content) never needs to re-scan the label
+# files. Keyed on (export revision, class filter), never on the folder: with a bucket store every
+# call reads a new scratch copy. Bounded: the oldest entry goes first.
+SCAN_CACHE_MAX = 128
+_scan_cache: dict[tuple[str, tuple[int, ...] | None], ScanResult] = {}
 
 
 @dataclass(frozen=True)
@@ -63,19 +65,25 @@ class ScanResult:
     reason: str | None = None  # populated only when status == 'unknown'
 
 
-def _manifest_fingerprint(export_dir: Path) -> str:
-    """A cheap, stable fingerprint for cache invalidation.
+def _revision(export_dir: Path) -> str:
+    """The export revision a scan is cached under.
 
-    Exports are frozen once written (design invariant), so the manifest's
-    own bytes are a fine proxy for "has this export changed" without
-    hashing every label file on every preflight call.
+    Exports are frozen once written (design invariant) and the manifest holds the export's own
+    identity (its record id, checksum and times), so the manifest's sha256 names one revision of
+    one export wherever its files were copied to, without hashing every label file on every
+    preflight call. A folder with no manifest has no such identity: it is keyed on its path.
     """
-    manifest_path = export_dir / 'manifest.json'
     try:
-        data = manifest_path.read_bytes()
+        data = (export_dir / 'manifest.json').read_bytes()
     except OSError:
-        return 'no-manifest'
-    return hashlib.sha256(data).hexdigest()
+        return f'path:{export_dir}'
+    return f'manifest:{hashlib.sha256(data).hexdigest()}'
+
+
+def _remember(key: tuple[str, tuple[int, ...] | None], result: ScanResult) -> None:
+    _scan_cache[key] = result
+    while len(_scan_cache) > SCAN_CACHE_MAX:
+        del _scan_cache[next(iter(_scan_cache))]
 
 
 def _region_export_id(class_registry_payload: dict, class_name: str) -> int | None:
@@ -118,6 +126,55 @@ def _box_center_inside(
     )
 
 
+def _read_registry(export_dir: Path) -> tuple[dict[str, Any], dict[int, int]]:
+    """The export's ``class_registry.json`` payload and its registry-id -> dense-id map."""
+    registry_path = export_dir / 'class_registry.json'
+    try:
+        registry_payload = json.loads(registry_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        registry_payload = {}
+    export_id_map_raw = registry_payload.get('export_id_map')
+    export_id_map: dict[int, int] = (
+        {int(k): int(v) for k, v in export_id_map_raw.items()}
+        if isinstance(export_id_map_raw, dict)
+        else {}
+    )
+    return registry_payload, export_id_map
+
+
+def _label_rows(
+    lines: list[str], keep_dense_ids: set[int] | None
+) -> list[tuple[int, tuple[float, float, float, float]]]:
+    """Parse ``(dense class id, box)`` rows, skipping malformed rows and filtered classes."""
+    rows: list[tuple[int, tuple[float, float, float, float]]] = []
+    for line in lines:
+        parts = line.split()
+        if not parts:
+            continue
+        try:
+            cid = int(parts[0])
+            box = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
+        except (ValueError, IndexError):
+            continue
+        if keep_dense_ids is not None and cid not in keep_dense_ids:
+            continue
+        rows.append((cid, box))
+    return rows
+
+
+def _count_region_boxes(
+    rows: list[tuple[int, tuple[float, float, float, float]]], region_export_id: int
+) -> tuple[int, int]:
+    """``(region boxes, region boxes whose centre sits in no parent box)`` for one file."""
+    regions = [box for cid, box in rows if cid == region_export_id]
+    parents = [box for cid, box in rows if cid != region_export_id]
+    unpaired = 0
+    for rcx, rcy, _rw, _rh in regions:
+        if not any(_box_center_inside(pb, rcx, rcy) for pb in parents):
+            unpaired += 1
+    return len(regions), unpaired
+
+
 def scan_export_labels(
     export_dir: Path,
     *,
@@ -136,7 +193,7 @@ def scan_export_labels(
 
     # The class filter changes the result, so it is part of the key.
     class_filter = tuple(sorted(set(include_classes))) if include_classes else None
-    cache_key = (str(export_dir), _manifest_fingerprint(export_dir), class_filter)
+    cache_key = (_revision(export_dir), class_filter)
     cached = _scan_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -153,20 +210,10 @@ def scan_export_labels(
             total_images=len(label_files),
             reason=f'{len(label_files)} label files exceeds scan cap {scan_cap}',
         )
-        _scan_cache[cache_key] = result
+        _remember(cache_key, result)
         return result
 
-    registry_path = export_dir / 'class_registry.json'
-    try:
-        registry_payload = json.loads(registry_path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        registry_payload = {}
-    export_id_map_raw = registry_payload.get('export_id_map')
-    export_id_map: dict[int, int] = (
-        {int(k): int(v) for k, v in export_id_map_raw.items()}
-        if isinstance(export_id_map_raw, dict)
-        else {}
-    )
+    registry_payload, export_id_map = _read_registry(export_dir)
     from src.services.detection.profile_registry import get_active_region_profile
 
     active_profile = get_active_region_profile()
@@ -187,31 +234,14 @@ def scan_export_labels(
             lines = txt.read_text(encoding='utf-8').splitlines()
         except OSError:
             continue
-        rows: list[tuple[int, tuple[float, float, float, float]]] = []
-        for line in lines:
-            parts = line.split()
-            if not parts:
-                continue
-            try:
-                cid = int(parts[0])
-                box = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
-            except (ValueError, IndexError):
-                continue
-            if keep_dense_ids is not None and cid not in keep_dense_ids:
-                continue
-            rows.append((cid, box))
-
+        rows = _label_rows(lines, keep_dense_ids)
         if not rows:
             empty += 1
             continue
-
         if region_export_id is not None:
-            regions = [box for cid, box in rows if cid == region_export_id]
-            parents = [box for cid, box in rows if cid != region_export_id]
-            region_boxes += len(regions)
-            for rcx, rcy, _rw, _rh in regions:
-                if not any(_box_center_inside(pb, rcx, rcy) for pb in parents):
-                    unpaired += 1
+            file_regions, file_unpaired = _count_region_boxes(rows, region_export_id)
+            region_boxes += file_regions
+            unpaired += file_unpaired
 
     result = ScanResult(
         'ok',
@@ -220,8 +250,8 @@ def scan_export_labels(
         region_boxes=region_boxes,
         unpaired_region_boxes=unpaired,
     )
-    _scan_cache[cache_key] = result
+    _remember(cache_key, result)
     return result
 
 
-__all__ = ['DEFAULT_SCAN_CAP', 'ScanResult', 'scan_export_labels']
+__all__ = ['DEFAULT_SCAN_CAP', 'SCAN_CACHE_MAX', 'ScanResult', 'scan_export_labels']

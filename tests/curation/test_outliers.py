@@ -1,37 +1,75 @@
-"""Coverage for ``src/services/curation/clustering/outliers.py`` (a
-zero-coverage leaf feeding ``/curation/review/outliers``).
-"""
+"""The outlier ranking of ``src/services/curation/clustering/outliers.py`` reads the members' vectors
+from the record (the vector stream) and ranks them by distance from their centroid."""
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
 import pytest
 
 import src.services.curation.clustering.outliers as outliers_mod
-from src.services.curation.clustering.outliers import compute_outlier_order, make_cache_key
+from src.db.queries.item_filter import FilterSql
+from src.db.repos.vector_stream import VectorBlock
+from src.services.curation.clustering.outliers import (
+    compute_centroid_distances,
+    compute_outlier_order,
+    make_cache_key,
+)
+from src.services.curation.selection import pool_fetch
 
 
-class _FakeScrollOS:
-    """Minimal AsyncOpenSearch double for one scroll page (tests keep
-    each cluster well under ``_SCROLL_PAGE``, so a single page suffices)."""
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
-    def __init__(self, docs: dict[str, list[float]]) -> None:
-        self._docs = docs
+PROJECT = uuid.uuid4()
+WHERE = FilterSql('s.cluster_uid = :cluster_uid', {'cluster_uid': 'c-1'})
 
-    async def search(self, *, index: str, body: dict[str, Any], **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-        field = body['_source'][0]
-        hits = [{'_id': doc_id, '_source': {field: emb}} for doc_id, emb in self._docs.items()]
-        return {'_scroll_id': 'scroll-1', 'hits': {'hits': hits}}
 
-    async def scroll(self, *, scroll_id: str, **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
+@dataclass
+class _Space:
+    vector_table: str = 'vec.v7_i_pe_main'
+    dim: int = 3
+    space_key: str = 'pe'
 
-    async def clear_scroll(self, *, scroll_id: str, **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-        return {}
 
-    async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        return {'count': len(self._docs)}
+class _Record:
+    """The record as the stream sees it: the members' vectors, and the calls made to read them."""
+
+    def __init__(self, members: dict[uuid.UUID, list[float]]) -> None:
+        self.members = members
+        self.streams: list[dict[str, Any]] = []
+
+    async def stream(self, _s: Any, project: Any, **kw: Any) -> AsyncIterator[VectorBlock]:
+        self.streams.append({'project': project, **kw})
+        rows = list(self.members.items())
+        if kw.get('limit') is not None:
+            rows = rows[: kw['limit']]
+        if rows:
+            matrix = np.array([v for _, v in rows], dtype=np.float32)
+            yield VectorBlock(list(range(len(rows))), [k for k, _ in rows], matrix)
+
+    async def count(self, _s: Any, _p: Any, **kw: Any) -> int:
+        return min(len(self.members), kw['cap'])
+
+
+def _install(monkeypatch: pytest.MonkeyPatch, record: _Record) -> None:
+    async def space(_s: Any, _p: Any, _t: Any) -> _Space:
+        return _Space()
+
+    async def nothing_missing(*_a: Any, **_k: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(pool_fetch, 'get_primary_space', space)
+    monkeypatch.setattr(pool_fetch, 'missing_vector_tables', nothing_missing)
+    monkeypatch.setattr(pool_fetch, 'stream_item_vectors', record.stream)
+    monkeypatch.setattr(pool_fetch, 'count_filtered', record.count)
+
+
+def _ids(n: int) -> list[uuid.UUID]:
+    return [uuid.UUID(int=i + 1) for i in range(n)]
 
 
 @pytest.fixture(autouse=True)
@@ -39,151 +77,147 @@ def _clear_cache() -> None:
     outliers_mod._CACHE.clear()
 
 
-def test_make_cache_key_is_stable_regardless_of_query_key_order() -> None:
-    k1 = make_cache_key('idx', {'a': 1, 'b': 2}, 'pe_embedding')
-    k2 = make_cache_key('idx', {'b': 2, 'a': 1}, 'pe_embedding')
+def test_make_cache_key_is_stable_regardless_of_param_order() -> None:
+    k1 = make_cache_key(PROJECT, 't', FilterSql('x', {'a': 1, 'b': 2}))
+    k2 = make_cache_key(PROJECT, 't', FilterSql('x', {'b': 2, 'a': 1}))
     assert k1 == k2
 
 
-def test_make_cache_key_differs_across_index_field_or_query() -> None:
-    base = make_cache_key('idx', {'a': 1}, 'pe_embedding')
-    assert make_cache_key('other', {'a': 1}, 'pe_embedding') != base
-    assert make_cache_key('idx', {'a': 2}, 'pe_embedding') != base
-    assert make_cache_key('idx', {'a': 1}, 'other_field') != base
+def test_make_cache_key_differs_across_project_table_or_filter() -> None:
+    base = make_cache_key(PROJECT, 't', FilterSql('x', {'a': 1}))
+    assert make_cache_key(uuid.uuid4(), 't', FilterSql('x', {'a': 1})) != base
+    assert make_cache_key(PROJECT, 'other', FilterSql('x', {'a': 1})) != base
+    assert make_cache_key(PROJECT, 't', FilterSql('y', {'a': 1})) != base
+    assert make_cache_key(PROJECT, 't', FilterSql('x', {'a': 2})) != base
 
 
 @pytest.mark.asyncio
-async def test_planted_far_member_ranks_first() -> None:
+async def test_planted_far_member_ranks_first(monkeypatch: pytest.MonkeyPatch) -> None:
     # Four members tightly clustered around [1, 0, 0], one planted far
     # away near [0, 1, 0] — cosine-farthest from the centroid.
-    docs = {
-        'near-1': [1.0, 0.01, 0.0],
-        'near-2': [1.0, -0.01, 0.0],
-        'near-3': [0.99, 0.0, 0.01],
-        'far-outlier': [0.0, 1.0, 0.0],
-    }
-    client = _FakeScrollOS(docs)
-    order = await compute_outlier_order(
-        client, 'op_prj_default__items', {'term': {'cluster_id': 1}}
+    a, b, c, far = _ids(4)
+    _install(
+        monkeypatch,
+        _Record(
+            {a: [1.0, 0.01, 0.0], b: [1.0, -0.01, 0.0], c: [0.99, 0.0, 0.01], far: [0.0, 1.0, 0.0]}
+        ),
     )
+    order = await compute_outlier_order(cast('Any', None), PROJECT, WHERE)
     assert order is not None
-    assert order[0] == 'far-outlier'
-    assert set(order) == set(docs)
+    assert order[0] == far.hex
+    assert set(order) == {i.hex for i in (a, b, c, far)}
 
 
 @pytest.mark.asyncio
-async def test_single_member_cluster_returns_that_one_id() -> None:
-    client = _FakeScrollOS({'only-one': [1.0, 0.0, 0.0]})
-    order = await compute_outlier_order(
-        client, 'op_prj_default__items', {'term': {'cluster_id': 2}}
-    )
-    assert order == ['only-one']
+async def test_outlier_distances_match_the_centroid_distance_of_the_stored_vectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rng = np.random.default_rng(3)
+    vectors = rng.normal(size=(30, 3)).astype(np.float32)
+    ids = _ids(30)
+    _install(monkeypatch, _Record({k: v.tolist() for k, v in zip(ids, vectors, strict=True)}))
+    got = await compute_centroid_distances(cast('Any', None), PROJECT, WHERE)
+    assert got is not None
+    xn = vectors / (np.linalg.norm(vectors, axis=1, keepdims=True) + 1e-9)
+    centroid = xn.mean(axis=0)
+    centroid = centroid / np.linalg.norm(centroid)
+    expected = dict(zip((i.hex for i in ids), (1.0 - xn @ centroid).tolist(), strict=True))
+    assert sorted(got) == sorted(expected)
+    for crop_id, dist in expected.items():
+        assert got[crop_id] == pytest.approx(dist, abs=1e-6)
 
 
 @pytest.mark.asyncio
-async def test_empty_cluster_returns_empty_list() -> None:
-    client = _FakeScrollOS({})
-    order = await compute_outlier_order(
-        client, 'op_prj_default__items', {'term': {'cluster_id': 3}}
-    )
-    assert order == []
+async def test_the_read_is_the_projects_vector_table_under_the_given_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _Record({_ids(1)[0]: [1.0, 0.0, 0.0]})
+    _install(monkeypatch, record)
+    await compute_centroid_distances(cast('Any', None), PROJECT, WHERE)
+    (seen,) = record.streams
+    assert seen['project'] == PROJECT
+    assert (seen['table'], seen['dim']) == ('vec.v7_i_pe_main', 3)
+    assert seen['where'] == WHERE.where
+    assert seen['params'] == WHERE.params
+
+
+@pytest.mark.asyncio
+async def test_single_member_cluster_returns_that_one_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    (only,) = _ids(1)
+    _install(monkeypatch, _Record({only: [1.0, 0.0, 0.0]}))
+    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) == [only.hex]
+
+
+@pytest.mark.asyncio
+async def test_empty_cluster_returns_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install(monkeypatch, _Record({}))
+    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) == []
 
 
 @pytest.mark.asyncio
 async def test_too_large_cluster_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(outliers_mod, '_MAX_MEMBERS', 2)
-    docs = {f'm{i}': [1.0, float(i) * 0.01, 0.0] for i in range(5)}
-    client = _FakeScrollOS(docs)
-    order = await compute_outlier_order(
-        client, 'op_prj_default__items', {'term': {'cluster_id': 4}}
-    )
-    assert order is None
+    _install(monkeypatch, _Record({k: [1.0, 0.0, 0.0] for k in _ids(5)}))
+    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) is None
 
 
 @pytest.mark.asyncio
-async def test_cached_order_reused_when_count_unchanged() -> None:
-    docs = {'a': [1.0, 0.0, 0.0], 'b': [0.0, 1.0, 0.0]}
-    client = _FakeScrollOS(docs)
-    query = {'term': {'cluster_id': 5}}
+async def test_cached_order_reused_when_count_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    a, b = _ids(2)
+    record = _Record({a: [1.0, 0.0, 0.0], b: [0.0, 1.0, 0.0]})
+    _install(monkeypatch, record)
+    first = await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=2)
+    assert len(record.streams) == 1
 
-    first = await compute_outlier_order(client, 'op_prj_default__items', query, current_count=2)
-
-    # A client that would raise if actually queried again — proves the
-    # second call served from cache rather than re-scrolling.
-    class _BoomOS:
-        async def search(self, **_kw: Any) -> dict[str, Any]:
-            raise AssertionError('should not re-query while cache is valid')
-
-    second = await compute_outlier_order(_BoomOS(), 'op_prj_default__items', query, current_count=2)
+    # A second read would show in the calls: the cache must answer.
+    second = await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=2)
     assert second == first
+    assert len(record.streams) == 1
 
 
 @pytest.mark.asyncio
-async def test_cache_invalidated_when_member_count_changes() -> None:
-    docs = {'a': [1.0, 0.0, 0.0], 'b': [0.0, 1.0, 0.0]}
-    client = _FakeScrollOS(docs)
-    query = {'term': {'cluster_id': 6}}
-
-    await compute_outlier_order(client, 'op_prj_default__items', query, current_count=2)
-
-    docs3 = {**docs, 'c': [0.0, 0.0, 1.0]}
-    client2 = _FakeScrollOS(docs3)
-    second = await compute_outlier_order(client2, 'op_prj_default__items', query, current_count=3)
-    assert second is not None
-    assert set(second) == set(docs3)
-
-
-@pytest.mark.asyncio
-async def test_members_missing_embedding_field_are_skipped() -> None:
-    class _PartialOS:
-        async def search(self, *, index: str, body: dict[str, Any], **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-            return {
-                '_scroll_id': 's1',
-                'hits': {
-                    'hits': [
-                        {'_id': 'no-embedding', '_source': {}},
-                        {'_id': 'has-embedding', '_source': {'pe_embedding': [1.0, 0.0, 0.0]}},
-                    ]
-                },
-            }
-
-        async def scroll(self, *, scroll_id: str, **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-            return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-        async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-            return {'count': 2}
-
-        async def clear_scroll(self, *, scroll_id: str, **kw: Any) -> dict[str, Any]:  # noqa: ARG002
-            return {}
-
-    order = await compute_outlier_order(
-        _PartialOS(), 'op_prj_default__items', {'term': {'cluster_id': 7}}
-    )
-    assert order == ['has-embedding']
-
-
-@pytest.mark.asyncio
-async def test_too_large_cluster_never_issues_a_search_call(
+async def test_cache_invalidated_when_member_count_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The count-first check must skip the scroll entirely (not just
-    break out of it early) when the pool is already known to be too large."""
+    a, b, c = _ids(3)
+    record = _Record({a: [1.0, 0.0, 0.0], b: [0.0, 1.0, 0.0]})
+    _install(monkeypatch, record)
+    await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=2)
+
+    record.members[c] = [0.0, 0.0, 1.0]
+    second = await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=3)
+    assert second is not None
+    assert set(second) == {i.hex for i in (a, b, c)}
+    assert len(record.streams) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_filter_of_another_project_does_not_share_the_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _Record({_ids(1)[0]: [1.0, 0.0, 0.0]})
+    _install(monkeypatch, record)
+    await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=1)
+    await compute_outlier_order(cast('Any', None), uuid.uuid4(), WHERE, current_count=1)
+    assert len(record.streams) == 2
+
+
+@pytest.mark.asyncio
+async def test_too_large_cluster_never_reads_the_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The count-first check must skip the read entirely (not just stop it early) when the pool is
+    already known to be too large."""
     monkeypatch.setattr(outliers_mod, '_MAX_MEMBERS', 2)
+    record = _Record({k: [1.0, 0.0, 0.0] for k in _ids(500)})
+    _install(monkeypatch, record)
+    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) is None
+    assert record.streams == []
 
-    class _CountOnlyOS:
-        def __init__(self) -> None:
-            self.search_calls = 0
 
-        async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-            return {'count': 500}
+@pytest.mark.asyncio
+async def test_a_project_without_an_item_space_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_space(*_a: Any, **_k: Any) -> None:
+        return None
 
-        async def search(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
-            self.search_calls += 1
-            raise AssertionError('must not scroll a pool already known to exceed _MAX_MEMBERS')
-
-    client = _CountOnlyOS()
-    order = await compute_outlier_order(
-        client, 'op_prj_default__items', {'term': {'cluster_id': 9}}
-    )
-    assert order is None
-    assert client.search_calls == 0
+    monkeypatch.setattr(pool_fetch, 'get_primary_space', no_space)
+    with pytest.raises(pool_fetch.PoolSpaceError):
+        await compute_outlier_order(cast('Any', None), PROJECT, WHERE)

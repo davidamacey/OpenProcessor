@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$components/ui/Icon.svelte';
   /**
    * Free-text semantic search over crops (P2-14 — `GET
    * {API_PREFIX}/search/text`). Renders alongside `<StrategyBar>` on `/review` and
@@ -22,12 +23,13 @@
   import type { SemanticSearchResult } from '$lib/searchBox.svelte';
   import { onMount } from 'svelte';
   import UnembeddedBanner from '$components/embedding/UnembeddedBanner.svelte';
+  import SearchSpacePicker from '$components/SearchSpacePicker.svelte';
 
   interface Props {
     /** Extra query params threaded to `GET {API_PREFIX}/search/text` — e.g.
-     *  `{cluster_id}` on `/clusters/[id]`, or the effective tab + live
+     *  `{cluster_uid}` on `/clusters/[id]`, or the effective tab + live
      *  filter object on `/review`. Omitting any scoping key (e.g. no
-     *  `cluster_id`) means "search everything" — the global `/clusters`
+     *  `cluster_uid`) means "search everything" — the global `/clusters`
      *  search deliberately passes no cluster/tab scope. */
     filter?: Record<string, unknown>;
     pageSize?: number;
@@ -62,15 +64,29 @@
   let lastTotal = $state(0);
   let lastQuery = $state('');
   let lastUnembedded = $state<number | null>(null);
+  let lastSpace = $state<string | null>(null);
+  let lastFuse = $state<string[]>([]);
+  // Null searches the target's primary space; set by the space picker.
+  let space = $state<string | null>(null);
+  let fuse = $state<string[]>([]);
 
   const box = createSemanticSearchBox({
     debounceMs: 300,
-    search: (q, signal) => searchCrops(q, 1, pageSize, filter, signal),
+    search: (q, signal) =>
+      searchCrops(
+        q,
+        1,
+        pageSize,
+        { ...filter, space, fuse: fuse.length ? fuse : null },
+        signal,
+      ),
     onResults: (res) => {
       lastShown = res.items.length;
       lastTotal = res.total;
       lastQuery = box.query.trim();
       lastUnembedded = res.unembedded_in_scope ?? null;
+      lastSpace = res.space ?? null;
+      lastFuse = res.fuse ?? [];
       onResults?.(res);
     },
     onClear: () => onClear?.(),
@@ -85,27 +101,17 @@
   });
 </script>
 
-<div class="inline-flex items-center gap-2 text-xs">
+<div class="inline-flex items-center gap-2 text-meta">
   <div class="relative w-72 shrink-0">
     <span
-      class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
+      class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-3"
       aria-hidden="true"
     >
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-      >
-        <circle cx="6.75" cy="6.75" r="5" />
-        <line x1="10.5" y1="10.5" x2="14.5" y2="14.5" />
-      </svg>
+      <Icon name="search" size={14} />
     </span>
     <input
       type="text"
+      aria-label="Search by description"
       value={box.query}
       oninput={(e) => {
         const v = (e.currentTarget as HTMLInputElement).value;
@@ -120,35 +126,48 @@
       }}
       {placeholder}
       spellcheck="false"
-      class="input-sm w-full rounded-full pl-8 pr-7 placeholder:text-zinc-500"
+      class="input-sm w-full rounded-full pl-8 pr-7 placeholder:text-fg-3"
     />
     {#if box.query}
       <button
         type="button"
-        class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+        class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full px-1.5 py-0.5 text-fg-3 hover:bg-surface-2 hover:text-fg-1"
         onclick={() => {
           box.clear();
           onQueryChange?.('');
         }}
         title="Clear search"
       >
-        ×
+        <Icon name="x" size={14} />
       </button>
     {/if}
   </div>
 
+  <SearchSpacePicker
+    onChange={(choice) => {
+      space = choice.space;
+      fuse = choice.fuse;
+      box.submit();
+    }}
+  />
+
   {#if box.loading}
-    <span class="text-zinc-500">searching…</span>
+    <span class="text-fg-3">searching…</span>
   {:else if box.error}
     <span
-      class="rounded border border-red-500/50 bg-red-500/10 px-1.5 py-0.5 text-red-200"
+      class="rounded border border-danger/50 bg-danger/10 px-1.5 py-0.5 text-danger-text"
     >
       {box.error}
     </span>
   {:else if box.active}
-    <span class="text-zinc-400">
+    <span class="text-fg-2">
       Showing {lastShown} of {lastTotal} result{lastTotal === 1 ? '' : 's'} for “{lastQuery}”
     </span>
+    {#if lastSpace}
+      <span class="text-fg-3" data-testid="search-space-echo">
+        in {lastSpace}{lastFuse.length ? ` + ${lastFuse.join(', ')}` : ''}
+      </span>
+    {/if}
     <UnembeddedBanner count={lastUnembedded} context="search" />
   {/if}
 </div>

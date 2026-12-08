@@ -10,22 +10,36 @@
 #   http://127.0.0.1:<port>/...                -> canned healthy responses
 #                                                 ($SHIM_STATE/vlm_local.json: GET /curation/vlm/local,
 #                                                  probe_fail: POST .../probe answers 422,
+#                                                  api_key_required: /curation/* answers 401 without that key,
 #                                                  $SHIM_VLM_ROOT: the vLLM root at /v1/models,
 #                                                  $SHIM_STATE/health_down: refused,
-#                                                  api_not_ready: /health 503 (no Triton), OpenSearch ok,
-#                                                  monitoring_bad: Prometheus has no config)
+#                                                  api_not_ready: /health and /ready 503 (no Triton), the database ok
+#                                                  (ready_503_body: that 503's body, from the file),
+#                                                  monitoring_bad: Prometheus has no config;
+#                                                  triton_ready_<model>: loaded by /load, dropped by /unload)
 set -u
 printf 'curl %s\n' "$*" >> "${SHIM_LOG:?}"
 state="${SHIM_STATE:?}"
-out="" wfmt="" url="" fail=0
-while (( $# > 0 )); do
+out="" wfmt="" url="" fail=0 sent_headers=""
+while (($# > 0)); do
     case "$1" in
-        -o) out="$2"; shift 2 ;;
-        -w) wfmt="$2"; shift 2 ;;
-        -H|-X|--max-time|--connect-timeout|--retry|--proto|--proto-redir|-d|--data) shift 2 ;;
-        -f|-fsS|-fsSL|-sf|-sS) [[ "$1" == *f* ]] && fail=1; shift ;;
+        -o)
+            out="$2"; shift 2
+            ;;
+        -w)
+            wfmt="$2"; shift 2
+            ;;
+        -H)
+            [[ "$2" == @* ]] && sent_headers+="$(cat "${2#@}" 2> /dev/null)"$'\n'; shift 2
+            ;;
+        -X | --max-time | --connect-timeout | --retry | --proto | --proto-redir | -d | --data) shift 2 ;;
+        -f | -fsS | -fsSL | -sf | -sS)
+            [[ "$1" == *f* ]] && fail=1; shift
+            ;;
         -*) shift ;;
-        *) url="$1"; shift ;;
+        *)
+            url="$1"; shift
+            ;;
     esac
 done
 
@@ -41,29 +55,64 @@ case "$url" in
     https://api.github.com/*/commits/*) body="{
   \"sha\": \"${SHIM_BRANCH_SHA:-}\"
 }" ;;
-    https://huggingface.co/api/models/*) code="$(cat "${state}/hf_code" 2>/dev/null || echo 200)"; body="{}" ;;
-    http://127.0.0.1:*|http://0.0.0.0:*)
+    https://huggingface.co/api/models/*)
+        code="$(cat "${state}/hf_code" 2> /dev/null || echo 200)"
+        body="{}"
+        ;;
+    http://127.0.0.1:* | http://0.0.0.0:* | http://192.0.2.20:* | https://127.0.0.1:* | https://192.0.2.20:*)
         if [[ -e "${state}/health_down" ]]; then
             # real curl still prints 000 for -w http_code when the connection is refused
             [[ -n "$wfmt" ]] && printf '%s' "${wfmt//%\{http_code\}/000}"
             exit 7
         fi
-        path="/${url#http://*/}"
+        path="/${url#*://*/}"
+        # api_key_required: every /curation route answers 401 unless the call sends this Bearer key
+        # (read from a header file, as the CLI sends it: a key in argv would show in $SHIM_LOG)
+        if [[ "$path" == /curation/* && -f "${state}/api_key_required"
+            && "$sent_headers" != *"Authorization: Bearer $(cat "${state}/api_key_required")"* ]]; then
+            code=401
+            body='{"detail":"authentication required"}'
+            path=/_denied
+        fi
         case "$path" in
+            /_denied) ;;
             /v1/models) body="{\"data\": [{\"id\": \"local-vlm\", \"root\": \"${SHIM_VLM_ROOT:-}\"}]}" ;;
-            /health)
-                if [[ -e "${state}/api_not_ready" ]]; then code=503; os_ok=true; [[ -e "${state}/os_down" ]] && os_ok=false
-                    body="{\"status\":\"not_ready\",\"services\":{\"triton\":{\"ok\":false},\"opensearch\":{\"ok\":${os_ok}}}}"
-                else body='{"status": "ready", "loaded": true, "services":{"opensearch":{"ok":true}}}'; fi ;;
+            /health | /ready)
+                if [[ -e "${state}/api_not_ready" ]]; then
+                    code=503
+                    body="{\"status\":\"not_ready\",\"services\":{\"triton\":{\"ok\":false},\"database\":{\"ok\":true}}}"
+                    [[ -s "${state}/ready_503_body" ]] && body="$(cat "${state}/ready_503_body")"
+                else body='{"status": "ready", "loaded": true, "services":{"database":{"ok":true}}}'; fi
+                ;;
+            # Triton's explicit model control: a model is ready from its load until its unload
+            /v2/models/*/ready)
+                m="${path#/v2/models/}"
+                m="${m%/ready}"
+                [[ -e "${state}/triton_ready_${m}" ]] || code=404
+                ;;
+            /v2/repository/models/*/load)
+                m="${path#/v2/repository/models/}"
+                touch "${state}/triton_ready_${m%/load}"
+                ;;
+            /v2/repository/models/*/unload)
+                m="${path#/v2/repository/models/}"
+                rm -f "${state}/triton_ready_${m%/unload}"
+                ;;
             /curation/health) body='{"status": "ok"}' ;;
-            /curation/vlm/local) body="$(cat "${state}/vlm_local.json" 2>/dev/null || echo '{}')" ;;
+            /curation/vlm/local) body="$(cat "${state}/vlm_local.json" 2> /dev/null || echo '{}')" ;;
             /curation/vlm/endpoints/*/probe)
-                if [[ -e "${state}/probe_fail" ]]; then code=422; body='{"detail":"probe failed"}'
-                else body='{"ok":true,"issues":[{"code":"vlm_multi_box_unverified","severity":"warning","message":"Multi-box regions have not been verified on this model."}]}'; fi ;;
+                if [[ -e "${state}/probe_fail" ]]; then
+                    code=422
+                    body='{"detail":"probe failed"}'
+                else body='{"ok":true,"issues":[{"code":"vlm_multi_box_unverified","severity":"warning","message":"Multi-box regions have not been verified on this model."}]}'; fi
+                ;;
             /curation/vlm/local/select) body='{}' ;;
             /api/v1/status/config)
-                if [[ -e "${state}/monitoring_bad" ]]; then code=503; body='{}'
-                else body='{"status":"success","data":{"yaml":"scrape_configs:\n- job_name: triton\n"}}'; fi ;;
+                if [[ -e "${state}/monitoring_bad" ]]; then
+                    code=503
+                    body='{}'
+                else body='{"status":"success","data":{"yaml":"scrape_configs:\n- job_name: triton\n"}}'; fi
+                ;;
             *) body='{}' ;;
         esac
         ;;
@@ -78,7 +127,7 @@ if [[ -n "$file" ]]; then
     fi
 fi
 
-if (( code >= 400 )) && (( fail == 1 )) && [[ -z "$wfmt" ]]; then
+if ((code >= 400)) && ((fail == 1)) && [[ -z "$wfmt" ]]; then
     echo "curl: (22) The requested URL returned error: ${code}" >&2
     exit 22
 fi

@@ -1,8 +1,8 @@
 """Per-image grouping for the multi-class YOLO export.
 
 The standard YOLO layout is one image file and one label file per source
-image, with one line per object on it. The exporter scrolls validated
-*items* (one object each) off the items index; this module turns those
+image, with one line per object on it. The exporter reads validated
+*items* (one object each) from the export manifest; this module turns those
 into *images*: it groups objects by ``image_id``, renders their label
 lines, counts the objects on each exported image that are not labeled,
 and picks the stratum an image counts toward when a ``max_images`` cap
@@ -27,42 +27,47 @@ import asyncio
 import hashlib
 import random
 import re
-from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
+from itertools import batched
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.config.project_context import run_in_executor_bound
+from src.clients.s3_client import ObjectStoreError
+from src.clients.storage.scratch import remove_inside
+from src.config.storage import scratch_root
 from src.core.logging import get_logger
 from src.services.curation.export_readiness import NothingToExportError
 from src.services.curation.export_support import (
-    _copy_or_resize_one,
+    ImageJob,
+    copy_image_jobs,
     even_stratified_sample,
-    scroll_hits,
+    export_store,
+    is_stored_original,
 )
-from src.services.detection.frame_dedup import dedup_rows_by_embedding
+from src.services.near_duplicates.collapse import collapse_near_duplicates as collapse_rows
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
-    from src.config import CurationConfig
     from src.services.curation.export_support import _ExportRow
 
 
 logger = get_logger(__name__)
 
-# Keeps an unlabeled-items query's ``terms`` clause well under OpenSearch's
-# ``index.max_terms_count`` default (65,536).
-UNLABELED_QUERY_CHUNK = 1000
-
 _SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]')
+# Stored originals of a bucket that are on the scratch disk at once for a byte copy.
+FETCH_BATCH = 200
+ORIGINALS_DIR = 'export-originals'
 
 
 @dataclass
 class _ExportImage:
     """One source image and every validated object the export writes for it.
 
-    ``image_id`` + ``has_test_crop`` make it a ``frame_dedup._DedupRow``,
+    ``image_id`` + ``has_test_crop`` make it a ``CollapsibleRow``,
     so near-duplicate collapse runs on images directly. ``has_test_crop``
     is true when any object on the image is a frozen ``test_holdout``
     item; the whole image then goes to ``test``.
@@ -145,93 +150,123 @@ def rarest_class_key(image: _ExportImage, class_frequency: dict[int, int]) -> st
     return str(rarest)
 
 
-async def unlabeled_items_by_image(
-    opensearch: Any,
-    *,
-    index: str,
-    image_ids: list[str],
-    labeled_item_ids: set[str],
+def unlabeled_items_by_image(
+    rows: Iterable[_ExportRow], photo_items: dict[str, int]
 ) -> dict[str, int]:
     """``{image_id: n}`` for the images with at least one unlabeled object.
 
-    Reads every non-excluded, non-dismissed item on ``image_ids`` and
-    counts those the export does not write (not in ``labeled_item_ids``).
-    The excluded / dismissed filter is re-applied to each hit so a
-    partial result can never count one.
+    ``photo_items`` is each image's count of non-excluded, non-dismissed items, read in the
+    manifest's snapshot; the objects the export writes (``rows``) are subtracted from it.
     """
-    counts: dict[str, int] = {}
-    wanted = set(image_ids)
-    for start in range(0, len(image_ids), UNLABELED_QUERY_CHUNK):
-        chunk = image_ids[start : start + UNLABELED_QUERY_CHUNK]
-        hits = await scroll_hits(
-            opensearch,
-            index=index,
-            query={
-                'bool': {
-                    'filter': [{'terms': {'image_id': chunk}}],
-                    'must_not': [
-                        {'exists': {'field': 'review_dismissed_at'}},
-                        {'term': {'class_excluded': True}},
-                    ],
-                }
-            },
-            source=['crop_id', 'image_id', 'class_excluded', 'review_dismissed_at'],
-        )
-        for hit in hits:
-            src = hit.get('_source') or {}
-            item_id = str(src.get('crop_id') or hit.get('_id') or '')
-            image_id = str(src.get('image_id') or '')
-            if (
-                image_id not in wanted
-                or item_id in labeled_item_ids
-                or src.get('class_excluded')
-                or src.get('review_dismissed_at') is not None
-            ):
-                continue
-            counts[image_id] = counts.get(image_id, 0) + 1
-    return counts
+    written: dict[str, int] = {}
+    for row in rows:
+        written[row.image_id] = written.get(row.image_id, 0) + 1
+    counts = {image_id: n - written.get(image_id, 0) for image_id, n in photo_items.items()}
+    return {image_id: n for image_id, n in counts.items() if n > 0 and image_id in written}
 
 
 async def copy_export_images(
-    jobs: list[tuple[str, str]],
+    jobs: Sequence[ImageJob],
     *,
     resize_mode: Literal['aspect'] | None,
     image_size: int,
     max_workers: int,
+    strip_gps: bool = False,
 ) -> dict[str, Any]:
-    """Copy (optionally aspect-resize) every ``(src, dest)`` pair in a
-    process pool; returns the ``image_copy`` manifest block."""
-    if not jobs:
-        return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
-    loop = asyncio.get_running_loop()
-    copied = 0
-    failed = 0
-    errors: list[str] = []
-    with ProcessPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            run_in_executor_bound(
-                loop, pool, _copy_or_resize_one, src, dest, resize_mode, image_size
-            )
-            for src, dest in jobs
+    """Copy every image of ``jobs`` (``aspect`` resizes the long side down to ``image_size``, as
+    the engine's derived whole-frame cut) and return the ``image_copy`` manifest block.
+    ``strip_gps`` removes the GPS tags from byte copies (the project's ``drop`` location policy)."""
+    return await copy_image_jobs_from_store(
+        jobs,
+        max_side=image_size if resize_mode == 'aspect' else 0,
+        max_workers=max_workers,
+        strip_gps=strip_gps,
+    )
+
+
+async def copy_image_jobs_from_store(
+    jobs: Sequence[ImageJob], *, max_side: int, max_workers: int, strip_gps: bool = False
+) -> dict[str, Any]:
+    """:func:`copy_image_jobs` for sources that may be stored originals of a bucket (``store/...``).
+
+    A cut or a resize is the engine's, which reads the bucket itself. A byte copy needs the file:
+    those originals are downloaded ``FETCH_BATCH`` at a time into a folder under the scratch root,
+    copied (or stripped of GPS) into the export tree, and the folder is removed before the next
+    batch. A local source folder, and every source of a local store, is read in place as always.
+    """
+    stored = [job for job in jobs if is_stored_original(job.src)]
+    engine = [job for job in stored if job.box is not None or max_side > 0]
+    plain = [job for job in stored if job.box is None and max_side == 0]
+    in_place = [job for job in jobs if not is_stored_original(job.src)]
+    blocks = [
+        await copy_image_jobs(
+            [*in_place, *engine], max_side=max_side, max_workers=max_workers, strip_gps=strip_gps
+        )
+    ]
+    # One batch at a time: the scratch disk holds at most FETCH_BATCH originals.
+    blocks.extend(
+        [
+            await _copy_fetched_batch(batch, max_workers=max_workers, strip_gps=strip_gps)
+            for batch in batched(plain, FETCH_BATCH)
         ]
-        for fut in asyncio.as_completed(futures):
-            _dest, ok, err = await fut
-            if ok:
-                copied += 1
-            else:
-                failed += 1
-                if err:
-                    errors.append(err)
-    return {'attempted': len(jobs), 'copied': copied, 'failed': failed, 'errors': errors[:20]}
+    )
+    return {
+        'attempted': sum(b['attempted'] for b in blocks),
+        'copied': sum(b['copied'] for b in blocks),
+        'failed': sum(b['failed'] for b in blocks),
+        'errors': [error for b in blocks for error in b['errors']][:20],
+    }
+
+
+async def _copy_fetched_batch(
+    batch: Sequence[ImageJob], *, max_workers: int, strip_gps: bool
+) -> dict[str, Any]:
+    """Download ``batch`` into its own scratch folder, copy it, remove the folder (always)."""
+    folder = scratch_root() / ORIGINALS_DIR / uuid.uuid4().hex
+    try:
+        fetched = await _fetch_all(batch, folder, max_workers)
+        stats = await copy_image_jobs(
+            [job for job in fetched if isinstance(job, ImageJob)],
+            max_side=0,
+            max_workers=max_workers,
+            strip_gps=strip_gps,
+        )
+    finally:
+        remove_inside(folder)
+    errors = [error for error in fetched if isinstance(error, str)]
+    return {
+        'attempted': stats['attempted'] + len(errors),
+        'copied': stats['copied'],
+        'failed': stats['failed'] + len(errors),
+        'errors': [*errors, *stats['errors']],
+    }
+
+
+async def _fetch_all(
+    batch: Sequence[ImageJob], folder: Path, max_workers: int
+) -> list[ImageJob | str]:
+    """Each job of ``batch`` as the job on its downloaded file, or the error text of its download."""
+    store = export_store()
+    gate = asyncio.Semaphore(max_workers)
+
+    async def fetch_one(position: int, job: ImageJob) -> ImageJob | str:
+        local = folder / str(position)
+        async with gate:
+            try:
+                await asyncio.to_thread(store.fetch, job.src, local)
+            except (OSError, ObjectStoreError) as exc:
+                return f'{job.src}: {exc}'
+        return replace(job, src=str(local))
+
+    return await run_all([fetch_one(i, job) for i, job in enumerate(batch)])
 
 
 async def select_export_images(
-    opensearch: Any,
-    config: CurationConfig,
     rows: list[_ExportRow],
+    photo_items: dict[str, int],
     *,
     require_fully_labeled_images: bool,
-    dedup_threshold: float | None,
+    collapse_near_duplicates: bool,
     max_images: int | None,
     seed: int,
 ) -> tuple[list[_ExportImage], dict[str, int], dict[str, Any]]:
@@ -244,12 +279,7 @@ async def select_export_images(
     Returns ``(images, unlabeled_by_image, info)``.
     """
     images = group_rows_by_image(rows)
-    unlabeled = await unlabeled_items_by_image(
-        opensearch,
-        index=config.items_index,
-        image_ids=[im.image_id for im in images],
-        labeled_item_ids={r.item_id for r in rows},
-    )
+    unlabeled = unlabeled_items_by_image(rows, photo_items)
     dropped_partial = 0
     if require_fully_labeled_images:
         full = [im for im in images if not unlabeled.get(im.image_id)]
@@ -261,10 +291,8 @@ async def select_export_images(
             )
         images = full
     dedup_stats: dict[str, Any] = {'enabled': False}
-    if dedup_threshold is not None:
-        kept, dedup_stats = await dedup_rows_by_embedding(
-            opensearch, images, threshold=dedup_threshold, config=config
-        )
+    if collapse_near_duplicates:
+        kept, dedup_stats = await collapse_rows(images)
         images = sorted(kept, key=lambda im: im.image_id)
 
     sampling_mode = 'all'
@@ -288,7 +316,6 @@ async def select_export_images(
 
 
 __all__ = [
-    'UNLABELED_QUERY_CHUNK',
     'copy_export_images',
     'group_rows_by_image',
     'image_file_stem',

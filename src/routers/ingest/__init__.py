@@ -1,29 +1,11 @@
-"""
-Data Ingestion Router.
+"""Data ingestion router: ``POST /ingest/directory`` and its job.
 
-Provides endpoints for ingesting images into OpenSearch with automatic
-indexing to appropriate categories (global, vehicles, people, faces, ocr).
-
-Endpoints:
-- POST /ingest - Single image ingestion (high concurrency support)
-- POST /ingest/batch - Batch ingest (up to 64 images)
-- POST /ingest/directory - Bulk load from directory path on server
-
-Features:
-- Duplicate detection via imohash
-- Near-duplicate grouping via CLIP embeddings
-- Auto-routing to category indexes based on detections
-- OCR text extraction and indexing
-- Face detection and ArcFace embedding indexing
+``POST /ingest`` and ``POST /ingest/batch`` (and their ``/v1`` twins) are answered by the Rust front
+(``contracts/json/front_routes.json``); only the directory routes, which start and read a job, live
+here.
 """
 
-# Importing the endpoint modules registers their routes on the shared router in
-# import order, which fixes the route table order, so keep the order below
-# (isort would sort it alphabetically).
-from src.routers.ingest._router import router  # isort: skip
-from src.routers.ingest import single  # isort: skip  # noqa: F401  # importing the module registers its routes
-from src.routers.ingest import batch  # isort: skip  # noqa: F401  # importing the module registers its routes
-from src.routers.ingest import directory  # isort: skip  # noqa: F401  # importing the module registers its routes
+from src.routers.ingest.directory import router
 
 
 __all__ = ['router']

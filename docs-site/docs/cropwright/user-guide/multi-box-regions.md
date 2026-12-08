@@ -13,14 +13,14 @@ limit of its own; the only cap is the backend's per-write limit, shown as
 
 ## Box states
 
-Boxes are drawn in the colour of their state, using the vocabulary the backend
+Boxes are drawn in the color of their state, using the vocabulary the backend
 serves: accepted boxes are green, proposed boxes amber, and rejected or
-false-positive boxes dashed grey. Cards, the details panel and the source
+false-positive boxes dashed gray. Cards, the details panel and the source
 image overlay all show every box.
 
 ## Reviewing a region item
 
-On the region tab of [Review](./review.md):
+On the region queue of [Review](./review.md):
 
 | Action | Default key | Effect |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ item whose set of boxes is incomplete shows a chip.
 
 ## The region gallery
 
-The region gallery on `/clusters` shows item and box counts side by side, and
+The region gallery in the Workspace Clusters view shows item and box counts side by side, and
 adds a **Box state** filter. Opening a region cluster and triaging in bulk
 changes the **box** state of the selected boxes, not their sibling boxes on
 the same item. A "rows truncated" chip appears when the backend cut the

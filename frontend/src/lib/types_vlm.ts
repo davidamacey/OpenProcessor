@@ -22,6 +22,7 @@ export type VlmLocality = 'compose' | 'host' | 'private' | 'external' | 'unknown
 export type VlmEndpointSource = 'env' | 'stored';
 export type VlmEndpointStatus = 'ready' | 'unprobed' | 'probe_failed' | 'unreachable';
 export type VlmJsonMode = 'auto' | 'on' | 'off';
+export type VlmProvider = 'vllm' | 'ollama' | 'anthropic' | 'openai_compatible';
 
 /** `VlmEndpointBody` (strict). `api_key_ref` names a secret, never a key. */
 export type VlmEndpointBody = {
@@ -31,6 +32,9 @@ export type VlmEndpointBody = {
   catalog_id: string | null;
   allow_external: boolean;
   json_mode: VlmJsonMode;
+  provider: VlmProvider;
+  /** `null` sends no temperature. */
+  temperature: number | null;
   max_images_per_call: number;
   open_images_per_call: number | null;
   requests_per_second: number;
@@ -52,6 +56,10 @@ export interface VlmEndpointLabels {
 /** One `GET /vlm/endpoints` row. */
 export interface VlmEndpointSummary {
   name: string;
+  /** The name to show; `name` is the id. */
+  display_name: string;
+  /** The key in words, never its reference. */
+  api_key_label: string;
   source: VlmEndpointSource;
   read_only: boolean;
   revision: number | null;
@@ -59,6 +67,8 @@ export interface VlmEndpointSummary {
   description: string;
   base_url: string;
   model: string;
+  /** The model by name (`model` is the id): the catalog name when it lists the model. */
+  model_label: string;
   catalog_id: string | null;
   locality: VlmLocality | null;
   sends_images_externally: boolean;
@@ -101,9 +111,16 @@ export interface VlmEndpointGroup {
   label: string;
 }
 
+export interface VlmProviderDefaults {
+  json_mode: VlmJsonMode;
+  temperature: number | null;
+}
+
 export interface VlmEndpointSchema {
   fields: VlmEndpointFieldSchema[];
   groups: VlmEndpointGroup[];
+  /** `provider -> defaults` the server applies when the field is left out. */
+  provider_defaults: Record<string, VlmProviderDefaults>;
 }
 
 /** `POST /vlm/endpoints/{name}/probe` and `validate?probe=true`. */
@@ -129,6 +146,8 @@ export interface VlmProbeResult {
  *  may be `null`. */
 export interface VlmEndpointDoc {
   name: string;
+  display_name: string;
+  api_key_label: string;
   source: VlmEndpointSource;
   read_only: boolean;
   revision: number | null;
@@ -220,6 +239,8 @@ export interface VlmCatalogLabels {
 
 export interface VlmLocalServed {
   model: string | null;
+  /** The model by name (`model` is the alias the server answers to). */
+  model_label: string | null;
   root: string | null;
   catalog_id: string | null;
   max_model_len: number | null;

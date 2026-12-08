@@ -1,61 +1,80 @@
-"""`GET/PUT /ingest/policy` and `POST /ingest/policy/preview` over an in-memory index."""
+"""`GET/PUT /ingest/policy` over an in-memory settings store and `POST /ingest/policy/preview` over the
+record's stored items (a double of the repository read: no database, no search index)."""
 
 from __future__ import annotations
 
+import copy
+import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
+from config_store.memory_settings import current
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import SettingsFakeOpenSearch
-from src.config import IndexRole, get_curation_config, index_name
+from curation.sqlite_record import passthrough_tx
+from src.db.repos.policy_preview_reads import PreviewRow
 
 
 URL = '/curation/projects/default/ingest/policy'
 
 
-def _item(i: int, name: str, conf: float, area: float, image: str) -> tuple[str, dict[str, Any]]:
-    return f'c{i}', {
-        'crop_id': f'c{i}',
-        'image_id': image,
-        'proposal_name': name,
-        'confidence': conf,
-        'crop_area_norm': area,
-    }
-
-
-@pytest.fixture
-def fake() -> SettingsFakeOpenSearch:
-    items = dict(
-        [
-            _item(1, 'person', 0.9, 0.2, 'i1'),
-            _item(2, 'car', 0.8, 0.1, 'i1'),
-            _item(3, 'car', 0.4, 0.05, 'i2'),
-            _item(4, 'traffic light', 0.7, 0.01, 'i2'),
-        ]
+def _row(photo: int, name: str, conf: float, area: float, **kw: Any) -> PreviewRow:
+    return PreviewRow(photo, conf, area, None, name, 'detector', False, False, 'embedded')._replace(
+        **kw
     )
-    return SettingsFakeOpenSearch({get_curation_config().items_index: items})
 
 
 @pytest.fixture
-def client(fake: SettingsFakeOpenSearch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
+def stored(monkeypatch: pytest.MonkeyPatch) -> list[PreviewRow]:
+    """The stored items the preview reads (rows are replaced in place by a test), as the repository
+    answers them: grouped by photo, with the embedding state in the primary item space."""
+    from src.routers.curation import ingest_policy as router_module
+    from src.services.curation import ingest_policy_preview as service
+
+    rows = [
+        _row(1, 'person', 0.9, 0.2),
+        _row(1, 'car', 0.8, 0.1),
+        _row(2, 'car', 0.4, 0.05),
+        _row(2, 'traffic light', 0.7, 0.01),
+    ]
+
+    async def preview_rows(*_args: Any, max_items: int, **_kwargs: Any) -> list[PreviewRow]:
+        return rows[:max_items]
+
+    async def count_subjects(*_args: Any, **_kwargs: Any) -> int:
+        return len(rows)
+
+    async def get_primary_space(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(id=uuid.uuid4(), vector_table='vec.v1_i_pe_core_l14_crop224_v1')
+
+    monkeypatch.setattr(service, 'preview_rows', preview_rows)
+    monkeypatch.setattr(service, 'count_subjects', count_subjects)
+    monkeypatch.setattr(service, 'get_primary_space', get_primary_space)
+    monkeypatch.setattr(router_module, 'current_project_id', uuid.uuid4)
+    passthrough_tx(monkeypatch, service)
+    return rows
+
+
+@pytest.fixture
+def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
     registry = InMemoryRegistry()
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
 
-    async def _no_bootstrap(_: Any) -> None:
-        return None
-
-    monkeypatch.setattr('src.routers.curation.ingest_policy.ensure_indexes', _no_bootstrap)
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router
+
+    async def no_database() -> Any:
+        yield None
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = no_database
     with TestClient(app) as c:
         yield c
 
@@ -70,14 +89,12 @@ def test_get_returns_defaults_when_never_written(client: TestClient) -> None:
         'max_per_image': None,
         'classes': None,
         'exclude_classes': [],
-        'class_resolution': 'proposal',
+        'class_resolution': 'by_name',
     }
     assert 'detector' not in body
 
 
-def test_put_round_trips_and_bumps_the_revision(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
     put = {'expected_revision': 0, 'embedding': {'mode': 'selected', 'classes': ['Car', 'unicorn']}}
     first = client.put(URL, json=put)
     assert first.status_code == 200, first.text
@@ -95,18 +112,15 @@ def test_put_round_trips_and_bumps_the_revision(
     second = client.put(URL, json={'expected_revision': 1})
     assert second.json()['revision'] == 2
     assert client.get(URL).json()['embedding']['mode'] == 'all'
-    settings = fake.docs(index_name(get_curation_config(), IndexRole.SETTINGS))['default']
-    assert settings['ingest_policy']['revision'] == 2
+    assert current().policies['ingest_policy']['revision'] == 2
 
 
-def test_stale_expected_revision_is_409_and_writes_nothing(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_stale_expected_revision_is_409_and_writes_nothing(client: TestClient) -> None:
     assert client.put(URL, json={'expected_revision': 0}).status_code == 200
-    writes = fake.write_calls
+    stored_policies = copy.deepcopy(current().policies)
     stale = client.put(URL, json={'expected_revision': 0, 'embedding': {'mode': 'lazy'}})
     assert stale.status_code == 409
-    assert fake.write_calls == writes
+    assert current().policies == stored_policies
     assert client.get(URL).json()['embedding']['mode'] == 'all'
 
 
@@ -116,9 +130,9 @@ def test_selected_without_a_criterion_is_422(client: TestClient) -> None:
 
 
 def test_preview_counts_over_stored_items_and_writes_nothing(
-    client: TestClient, fake: SettingsFakeOpenSearch
+    client: TestClient, stored: list[PreviewRow]
 ) -> None:
-    writes = fake.write_calls
+    stored_policies = copy.deepcopy(current().policies)
     r = client.post(
         f'{URL}/preview',
         json={'embedding': {'mode': 'selected', 'classes': ['car'], 'min_confidence': 0.5}},
@@ -126,18 +140,25 @@ def test_preview_counts_over_stored_items_and_writes_nothing(
     assert r.status_code == 200, r.text
     body = r.json()
     assert (body['total_items'], body['scanned'], body['truncated']) == (4, 4, False)
-    assert (body['would_embed'], body['would_not_embed']) == (1, 3)  # only c2: car above 0.5
+    assert (body['would_embed'], body['would_not_embed']) == (1, 3)  # only the first car: above 0.5
     by = {c['name']: (c['would_embed'], c['would_not_embed']) for c in body['by_class']}
     assert by == {'car': (1, 1), 'person': (0, 1), 'traffic light': (0, 1)}
+    assert {c['name']: c['display_name'] for c in body['by_class']} == {
+        'car': 'Car',
+        'person': 'Person',
+        'traffic light': 'Traffic light',
+    }
     assert body['estimated_vector_mb'] == pytest.approx(1 * 1024 * 4 / 1e6, abs=0.01)
-    assert fake.write_calls == writes
+    assert current().policies == stored_policies
 
 
-def test_preview_caps_per_image_using_one_images_items(client: TestClient) -> None:
+def test_preview_caps_per_image_using_one_images_items(
+    client: TestClient, stored: list[PreviewRow]
+) -> None:
     body = client.post(
         f'{URL}/preview', json={'embedding': {'mode': 'selected', 'max_per_image': 1}}
     ).json()
-    assert body['would_embed'] == 2  # one per image (i1: person, i2: traffic light 0.7)
+    assert body['would_embed'] == 2  # one per image (photo 1: person, photo 2: traffic light 0.7)
 
 
 def test_a_stale_revision_is_a_typed_409(client: TestClient) -> None:
@@ -146,21 +167,39 @@ def test_a_stale_revision_is_a_typed_409(client: TestClient) -> None:
     assert r.json()['detail']['error'] == 'revision_conflict'
 
 
+def test_a_class_the_item_carries_names_it_before_the_detector_label(
+    client: TestClient, stored: list[PreviewRow]
+) -> None:
+    stored[0] = stored[0]._replace(class_name='pedestrian')
+    body = client.post(f'{URL}/preview', json={'embedding': {'mode': 'all'}}).json()
+    assert {c['name'] for c in body['by_class']} == {'pedestrian', 'car', 'traffic light'}
+
+
+def test_a_validated_item_with_no_vector_is_not_counted_as_labeled(
+    client: TestClient, stored: list[PreviewRow]
+) -> None:
+    stored[:] = [r._replace(embedding_state='deferred', class_validated=True) for r in stored]
+    body = client.post(
+        f'{URL}/preview', json={'embedding': {'mode': 'selected', 'classes': ['unicorn']}}
+    ).json()
+    assert (body['would_embed'], body['embedded_because_labeled']) == (0, 0)
+
+
 def test_preview_equals_the_ingest_selection_and_names_labeled_extras(
-    client: TestClient, fake: SettingsFakeOpenSearch
+    client: TestClient, stored: list[PreviewRow]
 ) -> None:
     from src.services.curation.ingest_policy import EmbeddingPolicy, select_for_embedding
     from src.services.curation.item_doc import DetectedItem
 
     policy = EmbeddingPolicy(mode='selected', classes=['car'])
-    by_image: dict[str, list[DetectedItem]] = {}
-    for src in fake.store[get_curation_config().items_index].values():
-        side = src['crop_area_norm'] ** 0.5
-        by_image.setdefault(src['image_id'], []).append(
+    by_image: dict[int, list[DetectedItem]] = {}
+    for row in stored:
+        side = row.area**0.5
+        by_image.setdefault(row.photo_key, []).append(
             DetectedItem(
                 bbox_pixel=(0, 0, side * 100, side * 100),
-                score=src['confidence'],
-                proposal_name=src['proposal_name'],
+                score=row.detector_confidence or 0.0,
+                proposal_name=row.detector_class_name,
             )
         )
     ingest = sum(
@@ -172,24 +211,31 @@ def test_preview_equals_the_ingest_selection_and_names_labeled_extras(
     assert body['would_embed'] == ingest == 2
     assert body['embedded_because_labeled'] == 0
 
-    fake.store[get_curation_config().items_index]['c1']['class_validated'] = True  # the person
+    stored[0] = stored[0]._replace(class_validated=True)  # the person validated its class
     body = client.post(f'{URL}/preview', json={'embedding': policy.model_dump()}).json()
     assert body['would_embed'] == ingest + 1
     assert body['embedded_because_labeled'] == 1
 
 
+@pytest.mark.parametrize('state', ['not_selected', 'deferred', 'failed'])
 def test_preview_ignores_a_label_on_an_item_stored_without_a_vector(
-    client: TestClient, fake: SettingsFakeOpenSearch
+    client: TestClient, stored: list[PreviewRow], state: str
 ) -> None:
     """Labeling a not_selected item later does not embed it (only a re-ingest
     does), so the preview must not count it either."""
     from src.services.curation.ingest_policy import EmbeddingPolicy
 
     policy = EmbeddingPolicy(mode='selected', classes=['car'])
-    items = fake.store[get_curation_config().items_index]
     before = client.post(f'{URL}/preview', json={'embedding': policy.model_dump()}).json()
-    items['c1']['class_validated'] = True
-    items['c1']['embedding_state'] = 'not_selected'
+    stored[0] = stored[0]._replace(class_validated=True, embedding_state=state)
     after = client.post(f'{URL}/preview', json={'embedding': policy.model_dump()}).json()
     assert after['would_embed'] == before['would_embed']
     assert after['embedded_because_labeled'] == 0
+
+
+def test_a_listing_cut_at_the_cap_says_it_is_truncated(
+    client: TestClient, stored: list[PreviewRow], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('src.services.curation.ingest_policy_preview.PREVIEW_MAX_ITEMS', 3)
+    body = client.post(f'{URL}/preview', json={'embedding': {'mode': 'all'}}).json()
+    assert (body['total_items'], body['scanned'], body['truncated']) == (4, 3, True)

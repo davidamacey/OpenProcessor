@@ -15,21 +15,23 @@ SHELL := /bin/bash
 # checkout, so it always adds that overlay -- detected by src/main.py
 # existing next to the compose file (same check scripts/setup.sh and
 # scripts/openprocessor.sh use).
-DEV_DEV_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.gpu-arbiter.yml --profile curation --profile segmenter --profile vlm --profile training
+# Recursive (=): OP_DATA_DIR comes from the `-include .env` further down.
+DEV_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.dev.yml$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml) -f docker-compose.gpu-arbiter.yml --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
-CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh curation-evaluator
-# Recursive (=): OP_FACES_ENABLED comes from the `-include .env` further down.
-COMPOSE = docker compose $(if $(wildcard src/main.py),-f docker-compose.yml -f docker-compose.dev.yml,-f docker-compose.yml)$(if $(filter 0 false no off False FALSE,$(OP_FACES_ENABLED)), -f docker-compose.faces-off.yml)$(if $(wildcard docker-compose.local.yml), -f docker-compose.local.yml)
+CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator
+# Recursive (=): OP_DATA_DIR comes from the `-include .env` further down.
+COMPOSE = docker compose $(if $(wildcard src/main.py),-f docker-compose.yml -f docker-compose.dev.yml,-f docker-compose.yml)$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml)$(if $(wildcard docker-compose.local.yml), -f docker-compose.local.yml)
 V := .venv/bin
 # Prefer the project venv's interpreter when it exists; fall back to
 # system python3 for a fresh checkout that hasn't created .venv yet.
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
-API_SERVICE := api
+# The Python API container (shell, profiling, benchmarks, restart after a route change). The Rust
+# front in front of it is the service `api`; `make logs-api` follows both.
+API_SERVICE := api-py
 # One-shot export-image container: TensorRT, ModelOpt and the export scripts are not in the API image.
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
 AUTO_LABEL_SERVICE := curation-auto-label-worker
 TRITON_SERVICE := triton-server
-OPENSEARCH_SERVICE := opensearch
 BENCHMARK_DIR := benchmarks
 SCRIPTS_DIR := scripts
 
@@ -40,6 +42,14 @@ SCRIPTS_DIR := scripts
 # assignment above is a plain `=` and make's command-line vars always win
 # regardless — see `man make` VARIABLES/OVERRIDING).
 -include .env
+
+# Faces off (OP_FACES_ENABLED=false): Triton does not preload the face models. Compose reads the
+# shell's OP_TRITON_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
+# unless .env or the command line already sets one (the CLI and the installer do the same).
+ifndef OP_TRITON_PRELOAD
+OP_TRITON_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_triton_preload .' 2>/dev/null)
+endif
+export OP_TRITON_PRELOAD
 
 # Port configurations (G-01/G-03: override via .env or `make API_PORT=...`)
 API_PORT ?= 4603
@@ -52,11 +62,15 @@ TRITON_METRICS_PORT ?= 4602
 PROMETHEUS_PORT ?= 4604
 GRAFANA_PORT ?= 4605
 LOKI_PORT ?= 4606
-OPENSEARCH_PORT ?= 4607
-OPENSEARCH_DASHBOARDS_PORT ?= 4608
 MLFLOW_PORT ?= 4609
 DCGM_PORT ?= 4610
 SEGMENTER_PORT ?= 4611
+# Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
+# own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
+PE_CROP_SIZE ?=
+# The PE plans are built on the card Triton serves from: the build script reads TRITON_GPU_ID, which
+# lives in .env, so the targets pass it on.
+PE_BUILD_ENV = $(if $(TRITON_GPU_ID),TRITON_GPU_ID=$(TRITON_GPU_ID))
 
 # Default target
 .DEFAULT_GOAL := help
@@ -88,9 +102,11 @@ help: ## Show this help message
 
 .PHONY: ensure-host-bind-mount-dirs
 ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invoking (host) user, before compose ever runs. Docker auto-creates a missing bind-mount source root-owned on first 'up', which then blocks any host-user write into it (e.g. 'make download-test-images') -- and, if a tracked placeholder file is ever shipped inside one of these, blocks 'git pull' too. Run before every 'up' target instead of shipping a tracked file inside them.
-	@mkdir -p test_images data/source cache/huggingface cache/vllm
+	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup onnx_assets
 	@(umask 077; mkdir -p secrets/vlm)
-	@for d in test_images data/source cache/huggingface cache/vllm secrets/vlm; do \
+	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets .'
+	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/data_dir.sh && dc() { $(COMPOSE) "$$@"; } && data_dir_prepare . "$(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))" && storage_check_data_location .'
+	@for d in test_images data/source cache/huggingface cache/vllm library-backup onnx_assets secrets/vlm; do \
 		owner="$$(stat -c '%U' "$$d" 2>/dev/null || echo unknown)"; \
 		if [ "$$owner" != "$$(id -un)" ] && [ "$$(stat -c '%u' "$$d" 2>/dev/null)" = "0" ]; then \
 			echo "WARNING: $$d is root-owned (likely from a Docker auto-create before this fix)."; \
@@ -99,7 +115,7 @@ ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invokin
 	done
 
 .PHONY: up
-up: ensure-host-bind-mount-dirs ## Start the core stack (Triton + API + OpenSearch) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
+up: ensure-host-bind-mount-dirs ## Start the core stack (Triton + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
 	@echo "Starting core services..."
 	$(COMPOSE) up -d --remove-orphans
 	@echo ""
@@ -127,11 +143,11 @@ up-monitoring: ensure-host-bind-mount-dirs ## Start the core stack PLUS monitori
 	@echo "Grafana dashboard: http://localhost:$(GRAFANA_PORT) (admin/admin)"
 
 .PHONY: dev-up
-dev-up: ensure-host-bind-mount-dirs ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
+dev-up: ensure-host-bind-mount-dirs ffmpeg-base ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
 	$(DEV_COMPOSE) up -d --build --remove-orphans
 
 .PHONY: dev-monitoring-up
-dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM + Dashboards); opt-in as in up-monitoring
+dev-monitoring-up: ensure-host-bind-mount-dirs ffmpeg-base ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
 	$(DEV_COMPOSE) --profile monitoring up -d --build --remove-orphans
 
 .PHONY: dev-down
@@ -140,7 +156,7 @@ dev-down: ## Stop the dev deployment started by 'make dev-up' (keeps volumes)
 
 .PHONY: dev-restart
 dev-restart: ## Restart the code-mounting containers (api + workers) after pulling/merging code; does not recreate or re-read .env
-	$(DEV_COMPOSE) restart api curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh
+	$(DEV_COMPOSE) restart api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker
 
 .PHONY: dev-ps
 dev-ps: ## Show the dev deployment's containers
@@ -177,10 +193,18 @@ restart-api: ## Restart only API service
 	@echo "Restarting API service..."
 	$(COMPOSE) restart $(API_SERVICE)
 
+.PHONY: ffmpeg-base
+ffmpeg-base: ## Build the local ffmpeg image (no libfdk-aac) the main image takes ffmpeg from; once, about 2 h; skipped when present
+	scripts/release/build_ffmpeg_base.sh
+
 .PHONY: build
-build: ## Build all containers
+build: ffmpeg-base ## Build all containers
 	@echo "Building containers..."
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
+
+.PHONY: video-engine-image
+video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream license)
+	$(COMPOSE) --profile video build video-engine-0
 
 .PHONY: rebuild
 rebuild: ## Rebuild containers without cache
@@ -200,12 +224,8 @@ logs-triton: ## Follow Triton server logs
 	$(COMPOSE) logs -f $(TRITON_SERVICE)
 
 .PHONY: logs-api
-logs-api: ## Follow API service logs
-	$(COMPOSE) logs -f $(API_SERVICE)
-
-.PHONY: logs-opensearch
-logs-opensearch: ## Follow OpenSearch logs
-	$(COMPOSE) logs -f $(OPENSEARCH_SERVICE)
+logs-api: ## Follow the API logs (the Rust front and the Python API)
+	$(COMPOSE) logs -f api $(API_SERVICE)
 
 .PHONY: status
 status: ## Check health of all services
@@ -290,8 +310,16 @@ test-api-health: ## Test API health
 	@curl -sf http://localhost:$(API_PORT)/health && echo " OK" || echo " FAILED"
 
 .PHONY: test
-test: ## Run the pytest suite
-	$(V)/python -m pytest tests/ -q
+test: ## Run the Docker-free pytest suite
+	$(V)/python -m pytest tests/ -q -m 'not live and not families and not db and not native'
+
+.PHONY: postgres-image
+postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
+	$(V)/python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
+
+.PHONY: test-db
+test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU)
+	$(V)/python -m pytest tests/ -q -n 12 --dist loadfile -m db --no-cov
 
 .PHONY: contracts
 contracts: ## Regenerate the committed API contracts under contracts/
@@ -308,6 +336,10 @@ gate: ## Run the local gate: installs, then the py and fe tracks in parallel (sc
 # ==================================================================================
 # Release (local, not CI -- see installer plan §11.1 item 2)
 # ==================================================================================
+
+.PHONY: release-preflight
+release-preflight: ## Release checklist step 1: clean tree, version, changelogs, pre-commit, contracts, docs, Trivy fs (slow)
+	scripts/release/preflight.sh
 
 .PHONY: release-dry-run
 release-dry-run: ## Build + Trivy-scan every published image; push nothing
@@ -427,10 +459,6 @@ shell-api: ## Open shell in API container
 .PHONY: shell-triton
 shell-triton: ## Open shell in Triton container
 	$(COMPOSE) exec $(TRITON_SERVICE) /bin/bash
-
-.PHONY: shell-opensearch
-shell-opensearch: ## Open shell in OpenSearch container
-	$(COMPOSE) exec $(OPENSEARCH_SERVICE) /bin/bash
 
 .PHONY: profile-api
 profile-api: ## Profile API with py-spy (DURATION=30, OUTPUT=profile.svg)
@@ -583,31 +611,41 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace, MobileCLIP)
+download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace; not MobileCLIP, export-mobileclip fetches its own)
 	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
 	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
 
 .PHONY: export-models
-export-models: ## Export YOLO models (TRT + End2End with normalized boxes)
-	@echo "Exporting YOLO models to TensorRT formats (normalized boxes)..."
+export-models: ## Export the default YOLO11 detector (fused TensorRT engine, boxes in input pixels)
+	@echo "Exporting the default detector to a TensorRT engine..."
 	@echo "(run 'make download-models' first on a fresh clone if yolo11s.pt is missing)"
-	$(EXPORT_RUN) python /app/export/export_models.py --models small --formats trt trt_end2end --normalize-boxes --save-labels --generate-config
+	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats trt
 
 .PHONY: export-all
-export-all: ## Export all models (nano through xlarge) in all formats
-	@echo "Exporting all YOLO models in all formats (normalized boxes)..."
+export-all: ## Export all YOLO11 sizes (nano through xlarge) as TensorRT engines
+	@echo "Exporting all YOLO11 sizes..."
 	@echo "WARNING: This will take 60-120 minutes depending on GPU"
-	$(EXPORT_RUN) python /app/export/export_models.py --models nano small medium large xlarge --formats all --normalize-boxes --save-labels --generate-config
-
-.PHONY: export-small
-export-small: ## Quick export for small model (TRT + End2End with normalized boxes)
-	@echo "Exporting small model (TRT + End2End, normalized boxes)..."
-	$(EXPORT_RUN) python /app/export/export_models.py --models small --formats trt trt_end2end --normalize-boxes --save-labels --generate-config
+	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models nano small medium large xlarge --formats all
 
 .PHONY: export-onnx
-export-onnx: ## Export ONNX-only format (with normalized boxes)
-	@echo "Exporting ONNX models only (normalized boxes)..."
-	$(EXPORT_RUN) python /app/export/export_models.py --models small --formats onnx onnx_end2end --normalize-boxes --save-labels
+export-onnx: ## Export the default detector's fused ONNX only (no engine)
+	@echo "Exporting the fused ONNX only..."
+	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats onnx
+
+# The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
+# the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
+VIDEO_CALIBRATION_DIR ?=
+VIDEO_CALIBRATION_LIST ?= manifests/coco2k.txt
+.PHONY: export-video-models
+export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
+	@if [ -z "$(VIDEO_CALIBRATION_DIR)" ]; then \
+		echo "Usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos [VIDEO_CALIBRATION_LIST=manifests/coco2k.txt]"; \
+		echo "  the list file holds one photo path per line, relative to VIDEO_CALIBRATION_DIR"; \
+		exit 1; \
+	fi
+	$(COMPOSE) run --rm --no-deps -T -v "$(abspath $(VIDEO_CALIBRATION_DIR)):/calibration:ro" model-export \
+		python /app/export/video_models.py --models yolo26_small,scrfd_10g --precision fp16,int8 \
+		--calibration-root /calibration --calibration-list "/calibration/$(VIDEO_CALIBRATION_LIST)"
 
 .PHONY: export-custom
 export-custom: ## Export custom model (usage: make export-custom MODEL=/path/to/model.pt [NAME=custom_name] [BATCH=32])
@@ -624,12 +662,9 @@ export-custom: ## Export custom model (usage: make export-custom MODEL=/path/to/
 	if [ -n "$(NAME)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:$(NAME)"; elif [ -n "$(BATCH)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:"; fi; \
 	if [ -n "$(BATCH)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:$(BATCH)"; fi; \
 	echo "Exporting custom model: $$CUSTOM_ARG"; \
-	$(EXPORT_RUN) python /app/export/export_models.py \
+	$(EXPORT_RUN) python /app/export/ultralytics_export.py \
 		--custom-model "$$CUSTOM_ARG" \
-		--formats trt trt_end2end \
-		--normalize-boxes \
-		--save-labels \
-		--generate-config
+		--formats trt
 
 .PHONY: export-config
 export-config: ## Export models from YAML config file (usage: make export-config CONFIG=/path/to/config.yaml)
@@ -646,19 +681,18 @@ export-config: ## Export models from YAML config file (usage: make export-config
 		exit 1; \
 	fi
 	@echo "Exporting models from config: $(CONFIG)"
-	$(EXPORT_RUN) python /app/export/export_models.py \
+	$(EXPORT_RUN) python /app/export/ultralytics_export.py \
 		--config-file "$(CONFIG)" \
-		--formats trt trt_end2end \
-		--normalize-boxes \
-		--save-labels \
-		--generate-config
+		--formats trt
 
 .PHONY: export-list
 export-list: ## List available built-in models
-	@$(EXPORT_RUN) python /app/export/export_models.py --list-models
+	@$(EXPORT_RUN) python /app/export/ultralytics_export.py --list-models
 
 .PHONY: export-mobileclip
-export-mobileclip: ## Export MobileCLIP models
+export-mobileclip: ## Download MobileCLIP's weights (research license, ATTRIBUTION.md) and export its models
+	@echo "Downloading MobileCLIP weights..."
+	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_model mobileclip_s2.pt'
 	@echo "Exporting MobileCLIP image encoder..."
 	$(EXPORT_RUN) python /app/export/export_mobileclip_image_encoder.py
 	@echo "Exporting MobileCLIP text encoder..."
@@ -667,8 +701,8 @@ export-mobileclip: ## Export MobileCLIP models
 
 # PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md
 # "PE-Core Encoders". Steps run in the model-export container (torch +
-# perception_models + the mounted HF cache); the TRT build shells out to
-# the Triton image for trtexec.
+# perception_models + the mounted HF cache); the TRT build runs in the same
+# image (export/build_pe_engine.py), on the card Triton serves from.
 .PHONY: pe-download
 pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into the HF cache
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
@@ -678,34 +712,38 @@ pe-export-image: ## PE-Core: image tower -> pytorch_models/pe_image_encoder.onnx
 	$(EXPORT_RUN) python /app/export/export_pe_image_encoder.py
 
 .PHONY: pe-build-trt
-pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (Path 1)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (built in the export image)
+	$(PE_BUILD_ENV) ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
 
-.PHONY: pe-build-ort
-pe-build-ort: ## PE-Core: serve the image ONNX via Triton onnxruntime instead (Path 2 fallback)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_ort_fallback.sh
+.PHONY: pe-export-crop
+pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (default) or 336) -> pytorch_models/pe_crop_encoder.onnx (+ config.pbtxt)
+	$(COMPOSE) run --rm --no-deps -T $(if $(PE_CROP_SIZE),-e PE_CROP_SIZE=$(PE_CROP_SIZE)) model-export python /app/export/export_pe_image_encoder.py --crop
+
+.PHONY: pe-build-crop-trt
+pe-build-crop-trt: ## PE-Core: crop ONNX -> TensorRT plan in models/pe_crop_encoder
+	$(PE_BUILD_ENV) PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
 
 .PHONY: pe-export-text
 pe-export-text: ## PE-Core: text tower -> pytorch_models/pe_text_encoder.onnx (parity-gated vs PyTorch)
 	$(EXPORT_RUN) python /app/export/export_pe_text_encoder.py
 
 .PHONY: pe-export-text-triton
-pe-export-text-triton: ## PE-Core: text export + install as optional Triton model pe_text_encoder
+pe-export-text-triton: ## PE-Core: text export; builds the FP16 TensorRT plan, parity-gates it and installs Triton model pe_text_encoder
 	$(EXPORT_RUN) python /app/export/export_pe_text_encoder.py \
 		--install-triton --models-dir /app/models
 
 .PHONY: pe-text-status
-pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text)
-	@curl -s http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
+pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
+	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
+	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
 
 .PHONY: export-pe
-export-pe: pe-download pe-export-image pe-build-trt pe-export-text-triton ## PE-Core: full chain (weights, image ONNX + TRT, text ONNX served via Triton)
-	@echo "If pe-build-trt failed on attention-pool ops: make pe-build-ort"
-	@echo "pe_text_encoder is now installed under models/pe_text_encoder/1/model.onnx --"
+export-pe: pe-download pe-export-image pe-build-trt pe-export-crop pe-build-crop-trt pe-export-text-triton ## PE-Core: full chain (weights, frame and crop image ONNX + TRT, text TensorRT plan served via Triton)
+	@echo "pe_text_encoder is now installed under models/pe_text_encoder/1/model.plan --"
 	@echo "reload/restart Triton (or 'make reload-promoted') to pick it up if it wasn't already loaded."
 	@$(MAKE) restart-triton
-	@echo "Restart the API to pick up the text ONNX: $(COMPOSE) restart $(API_SERVICE)"
+	@echo "Restart the API to pick up the text engine: $(COMPOSE) restart $(API_SERVICE)"
 
 .PHONY: export-status
 export-status: ## Show status of all exported models
@@ -752,6 +790,7 @@ download-face-models: ## Download ArcFace face recognition models
 export-face-recognition: ## Export ArcFace to TensorRT
 	@echo "Exporting ArcFace face recognition to TensorRT..."
 	$(EXPORT_RUN) python /app/export/export_face_recognition.py
+	$(EXPORT_RUN) python /app/export/export_face_recognition.py --uint8
 	@$(MAKE) load-face-models
 
 .PHONY: load-face-models
@@ -759,6 +798,8 @@ load-face-models: ## Load face models into Triton (SCRFD + ArcFace)
 	@echo "Loading face models into Triton..."
 	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps/load" || true
 	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/arcface_w600k_r50/load" || true
+	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps_uint8/load" || true
+	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/arcface_w600k_r50_uint8/load" || true
 	@echo "Face models loaded."
 
 .PHONY: setup-face-pipeline
@@ -783,11 +824,13 @@ download-face-test-data: ## Download LFW and WIDER Face test datasets
 export-scrfd: ## Download + export SCRFD to TensorRT for Triton
 	@echo "Exporting SCRFD face detection to TensorRT..."
 	$(EXPORT_RUN) python /app/export/export_scrfd.py
+	$(EXPORT_RUN) python /app/export/export_scrfd.py --uint8
 
 .PHONY: load-scrfd
 load-scrfd: ## Load SCRFD model into Triton
 	@echo "Loading SCRFD model..."
 	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps/load" || true
+	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps_uint8/load" || true
 	@echo "SCRFD loaded."
 
 .PHONY: setup-scrfd
@@ -814,22 +857,22 @@ test-models: ## Verify all Triton models are loaded
 	@./tests/test_endpoints.sh models
 
 # ==================================================================================
-# OCR (PP-OCRv5)
+# OCR (PP-OCRv6)
 # ==================================================================================
 
 .PHONY: download-paddleocr
-download-paddleocr: ## Download PP-OCRv5 ONNX models and dictionaries
-	@echo "Downloading PP-OCRv5 models..."
+download-paddleocr: ## Download PP-OCRv6 ONNX models and dictionaries
+	@echo "Downloading PP-OCRv6 models..."
 	$(EXPORT_RUN) python /app/export/download_paddleocr.py
 
 .PHONY: export-paddleocr-det
 export-paddleocr-det: ## Export PaddleOCR detection model to TensorRT
-	@echo "Exporting PP-OCRv5 detection to TensorRT..."
+	@echo "Exporting PP-OCRv6 detection to TensorRT..."
 	$(EXPORT_RUN) python /app/export/export_paddleocr_det.py
 
 .PHONY: export-paddleocr-rec
 export-paddleocr-rec: ## Export PaddleOCR recognition model to TensorRT
-	@echo "Exporting PP-OCRv5 recognition to TensorRT..."
+	@echo "Exporting PP-OCRv6 recognition to TensorRT..."
 	$(EXPORT_RUN) python /app/export/export_paddleocr_rec.py
 
 .PHONY: export-paddleocr
@@ -843,8 +886,8 @@ setup-ocr: download-paddleocr export-paddleocr restart-triton ## Complete OCR pi
 .PHONY: load-ocr-models
 load-ocr-models: ## Load OCR models into Triton
 	@echo "Loading OCR models into Triton..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_det_trt/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_rec_trt/load" || true
+	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_det_trt_uint8/load" || true
+	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_rec_trt_uint8/load" || true
 	@echo "OCR models loaded."
 
 # ==================================================================================
@@ -862,11 +905,6 @@ open-grafana: ## Open Grafana dashboard in browser
 open-prometheus: ## Open Prometheus UI in browser
 	@echo "Opening Prometheus..."
 	@xdg-open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || echo "Please open http://localhost:$(PROMETHEUS_PORT) in your browser"
-
-.PHONY: open-opensearch
-open-opensearch: ## Open OpenSearch Dashboards in browser
-	@echo "Opening OpenSearch Dashboards..."
-	@xdg-open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) 2>/dev/null || open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) 2>/dev/null || echo "Please open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) in your browser"
 
 .PHONY: metrics
 metrics: ## Show Triton metrics
@@ -950,7 +988,7 @@ triton-unload: ## Unload a model from Triton (usage: make triton-unload MODEL=mo
 # ==================================================================================
 
 .PHONY: check-all
-check-all: ## Full system health check (API + Triton + OpenSearch)
+check-all: ## Full system health check (API + Triton)
 	@echo "==================================================================================="
 	@echo "System Health Check"
 	@echo "==================================================================================="
@@ -960,9 +998,6 @@ check-all: ## Full system health check (API + Triton + OpenSearch)
 	@echo ""
 	@echo "--- Triton Server ---"
 	@curl -sf http://localhost:$(TRITON_HTTP_PORT)/v2/health/ready > /dev/null && echo "Triton is ready" || echo "Triton not ready"
-	@echo ""
-	@echo "--- OpenSearch ---"
-	@curl -sf http://localhost:$(OPENSEARCH_PORT)/_cluster/health > /dev/null && echo "OpenSearch is healthy" || echo "OpenSearch not responding"
 	@echo ""
 	@echo "--- GPU Status ---"
 	@nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo "Cannot query GPU"
@@ -1042,28 +1077,6 @@ clean-exports: ## Clean old model exports (keeps configs, prepares for re-export
 	@echo "Then run 'make export-models' or 'make export-all' to re-export."
 
 # ==================================================================================
-# OpenSearch / Data Management
-# ==================================================================================
-
-.PHONY: opensearch-reset
-opensearch-reset: ## Reset OpenSearch indices (WARNING: deletes all visual search data)
-	@echo "WARNING: This will delete all OpenSearch indices and data!"
-	@echo "Press Ctrl+C to cancel, or Enter to continue..."
-	@read
-	@curl -X DELETE "http://localhost:$(OPENSEARCH_PORT)/_all" || echo "Failed to delete indices"
-	@echo "OpenSearch indices cleared."
-
-.PHONY: opensearch-status
-opensearch-status: ## Show OpenSearch cluster status
-	@echo "OpenSearch Cluster Status:"
-	@curl -s http://localhost:$(OPENSEARCH_PORT)/_cluster/health?pretty
-
-.PHONY: opensearch-indices
-opensearch-indices: ## List OpenSearch indices
-	@echo "OpenSearch Indices:"
-	@curl -s http://localhost:$(OPENSEARCH_PORT)/_cat/indices?v
-
-# ==================================================================================
 # Documentation
 # ==================================================================================
 
@@ -1082,7 +1095,6 @@ info: ## Show service URLs and ports
 	@echo "  API:                       http://localhost:$(API_PORT)"
 	@echo "  Triton HTTP:               http://localhost:$(TRITON_HTTP_PORT)"
 	@echo "  Triton gRPC:               http://localhost:$(TRITON_GRPC_PORT)"
-	@echo "  OpenSearch:                http://localhost:$(OPENSEARCH_PORT)"
 	@echo ""
 	@echo "Monitoring:"
 	@echo "  Grafana:                   http://localhost:$(GRAFANA_PORT) (admin/admin)"
@@ -1154,7 +1166,7 @@ clone-ref: ## Clone a specific reference repo (usage: make clone-ref REPO=ultral
 # Curation subsystem — EXPERIMENTAL, opt-in compose profile
 # ==================================================================================
 # The curation worker services (curation-detection-worker, curation-vlm-worker,
-# curation-auto-label-worker, curation-assist-loop-worker, curation-cluster-refresh) all carry
+# curation-auto-label-worker, curation-assist-loop-worker,) all carry
 # `profiles: [curation]` in docker-compose.yml, so `make up`/`make down`
 # never touch them. Use the targets below instead.
 
@@ -1175,13 +1187,13 @@ curation-down: ## Stop the curation worker services
 curation-logs: ## Follow logs from the curation worker services
 	$(COMPOSE) --profile curation logs -f \
 		curation-detection-worker curation-vlm-worker \
-		curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh
+		curation-auto-label-worker curation-assist-loop-worker
 
 .PHONY: curation-status
 curation-status: ## Show running curation worker containers
 	$(COMPOSE) --profile curation ps \
 		curation-detection-worker curation-vlm-worker \
-		curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh curation-evaluator
+		curation-auto-label-worker curation-assist-loop-worker curation-evaluator
 
 .PHONY: sample-coco
 sample-coco: ## Fetch the public COCO sample set (800 images, 10 classes + upload/post_promote side sets)
@@ -1232,26 +1244,25 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
 # ==================================================================================
 
 .PHONY: help up down restart restart-triton restart-api build rebuild \
-        logs logs-triton logs-api logs-opensearch status health ps \
+        logs logs-triton logs-api status health ps \
         test-detect test-faces test-verify test-embed test-embed-text test-embed-boxes test-ocr test-analyze test-analyze-full test-search test-ingest test-all \
         test-api-health test \
         bench-quick bench-detect bench-faces bench-embed bench-ingest bench-search bench-results bench-python \
         models-list models-status models-reload \
-        shell-api shell-triton shell-opensearch profile-api resize-images test-create-images \
+        shell-api shell-triton profile-api resize-images test-create-images \
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
-        export-models export-all export-small export-onnx export-custom export-config export-list \
+        export-models export-all export-onnx export-custom export-config export-list \
         export-mobileclip export-status validate-exports \
         download-face-models export-face-recognition load-face-models setup-face-pipeline download-face-test-data download-test-images \
         export-scrfd load-scrfd setup-scrfd \
         download-paddleocr export-paddleocr-det export-paddleocr-rec export-paddleocr setup-ocr load-ocr-models \
-        open-grafana open-prometheus open-opensearch metrics gpu gpu-watch \
+        open-grafana open-prometheus metrics gpu gpu-watch \
         triton-health triton-models-ready triton-stats triton-metrics \
         triton-unload-all triton-models triton-load triton-unload \
         check-all \
         clean clean-all clean-logs clean-bench clean-exports \
-        opensearch-reset opensearch-status opensearch-indices \
         info docs docs-build \
         clone-refs-essential clone-refs-recommended clone-refs-all clone-refs-list clone-ref \
         dev-up dev-monitoring-up dev-down dev-restart dev-ps curation-up curation-down curation-logs curation-status curation-seed \

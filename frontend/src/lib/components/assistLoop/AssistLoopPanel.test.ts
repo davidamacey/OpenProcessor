@@ -2,10 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { ApiError } from '$lib/api_errors';
 import { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
-import { loopDeps, loopNode, loopState } from '$lib/test/fixtures/assistLoop';
+import {
+  loopControl,
+  loopDeps,
+  loopNode,
+  loopState,
+} from '$lib/test/fixtures/assistLoop';
 import { EMPTY_METHODS } from '$lib/strategies';
+import { stubSentinels } from '$lib/test/sentinel';
 import { strategiesStore } from '$stores/strategies.svelte';
 import AssistLoopPanel from '$components/assistLoop/AssistLoopPanel.svelte';
+
+const sentinels = stubSentinels();
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -108,7 +116,7 @@ describe('AssistLoopPanel', () => {
     expect((q('loop-rollback-all') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('says why a paused loop stopped and offers resume, not cancel', async () => {
+  it('says why a paused loop stopped and offers resume and cancel (the server allows both)', async () => {
     await render(
       loopDeps({
         list: async () => ({
@@ -131,11 +139,62 @@ describe('AssistLoopPanel', () => {
     await settle();
     expect(q('loop-status')?.textContent).toContain('second opinion disagreed');
     expect(q('loop-resume')).not.toBeNull();
-    expect(q('loop-cancel')).toBeNull();
+    expect(q('loop-cancel')).not.toBeNull();
+    expect(q('loop-pause')).toBeNull();
     const audit = q('loop-audit')?.textContent?.replace(/\s+/g, ' ') ?? '';
     expect(audit).toContain('30 of 40 sampled labels agreed');
     expect(audit).toContain('75.0 percent');
     expect(audit).toContain('lower bound 63.0 percent');
+  });
+
+  it('offers pause and the budget edit from the served control, and a pausing note', async () => {
+    const running = loopState('running');
+    await render(
+      loopDeps({
+        list: async () => ({ loops: [running] }),
+        get: async () => running,
+      }),
+    );
+    await settle();
+    expect(q('loop-pause')).not.toBeNull();
+    expect(q('loop-budget-edit')).not.toBeNull();
+    expect(q('loop-pausing')).toBeNull();
+    click('loop-budget-edit');
+    expect(q('loop-budget-dialog')).not.toBeNull();
+    expect((q('loop-budget-crops') as HTMLInputElement).value).toBe('2000');
+  });
+
+  it('says a pause was requested and hides the pause button', async () => {
+    const pausing = loopState('running', {
+      control: loopControl('running', { state: 'pausing', can_pause: false }),
+    });
+    await render(
+      loopDeps({ list: async () => ({ loops: [pausing] }), get: async () => pausing }),
+    );
+    await settle();
+    expect(q('loop-pausing')).not.toBeNull();
+    expect(q('loop-pause')).toBeNull();
+  });
+
+  it('names what blocks a resume instead of a resume button', async () => {
+    await render(
+      loopDeps({
+        list: async () => ({
+          loops: [
+            loopState('paused', {
+              pause_reason: 'vlm_unavailable',
+              control: loopControl('paused', {
+                can_resume: false,
+                resume_blocked_reason: 'vlm_unavailable',
+              }),
+            }),
+          ],
+        }),
+      }),
+    );
+    await settle();
+    expect(q('loop-resume')).toBeNull();
+    expect(q('loop-resume-blocked')?.textContent).toContain('VLM endpoint');
   });
 
   it('states that the audit was off rather than leaving it blank', async () => {
@@ -163,7 +222,7 @@ describe('AssistLoopPanel', () => {
               items_propagated: 0,
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );
@@ -183,7 +242,7 @@ describe('AssistLoopPanel', () => {
               reason_message: null,
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );
@@ -203,7 +262,7 @@ describe('AssistLoopPanel', () => {
               ],
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );
@@ -218,9 +277,38 @@ describe('AssistLoopPanel', () => {
     });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(q('loop-node-detail')?.textContent).toContain('widget_a 30, widget_b 3');
-    expect(target.querySelectorAll('[data-testid="loop-node-detail"] img')).toHaveLength(
-      2,
-    );
+    const imgs = [
+      ...target.querySelectorAll<HTMLImageElement>(
+        '[data-testid="loop-node-detail"] img',
+      ),
+    ];
+    expect(imgs).toHaveLength(2);
+    // the served urls, with their cache key: no picture url is built from a crop id here
+    expect(imgs.map((i) => new URL(i.src, 'http://x').searchParams.get('c'))).toEqual([
+      'aaaaaaaaaaaa',
+      'aaaaaaaaaaaa',
+    ]);
+  });
+
+  it('reads the next nodes by itself, one page at a time, with nothing to press', async () => {
+    let release: (v: unknown) => void = () => {};
+    const nodes = vi
+      .fn()
+      .mockResolvedValueOnce({ nodes: [loopNode()], next_cursor: 'r2' })
+      .mockImplementationOnce(() => new Promise((r) => (release = r)));
+    await render(loopDeps({ nodes }));
+    await settle();
+    expect(q('loop-nodes-more')).not.toBeNull();
+    expect(q('loop-nodes-more')?.querySelector('button')).toBeNull();
+    sentinels.enter();
+    sentinels.enter();
+    expect(nodes).toHaveBeenCalledTimes(2);
+    release({ nodes: [loopNode({ path: 'r2' })], next_cursor: null });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelectorAll('[data-testid="loop-node-row"]')).toHaveLength(2);
+    });
+    expect(q('loop-nodes-more')).toBeNull();
   });
 
   it('rolls back in two steps: the served dry run, then a confirmation', async () => {
@@ -229,7 +317,6 @@ describe('AssistLoopPanel', () => {
       matched: 267,
       restored: 260,
       kept_changed: 7,
-      conflicts: 0,
     }));
     await render(loopDeps({ rollback }));
     await settle();

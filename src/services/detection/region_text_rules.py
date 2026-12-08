@@ -6,7 +6,7 @@ echoes the example value its prompt showed ("ABC1234", or a truncation of
 it), answers a "can't read it" word ("NOT_READABLE", "N/A"), or a stock
 run ("999", "123456"). Stored as the region's text, those poison search,
 text-training data and dedup. :class:`RegionTextRules` rejects them so the
-chooser (:func:`src.services.detection.region_text.resolve_region_text`)
+chooser (:func:`src.domain.text_consensus.resolve_region_text`)
 treats them as no reading and can fall back to the other reader.
 
 Every rule is data: the region profile's normalization and length bounds
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
-from src.services.detection.region_text import TextNormalizer
+from src.domain.text_consensus import TextNormalizer
 
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from src.config import DetectionProfile
 
 
-# Why a reading is not text (``RegionFields.text_vlm_invalid``).
+# Why a reading is not text (the box's ``text_vlm_invalid``).
 INVALID_NO_READING = 'no_reading'
 INVALID_PLACEHOLDER = 'placeholder'
 INVALID_SEQUENCE = 'sequence'

@@ -9,14 +9,9 @@ This module groups the distinct raw strings by text-embedding similarity
 group after its most frequent member, and ranks the groups by item volume
 so a curator sees the biggest candidate sub-classes first.
 
-The output contract is the set of item fields that
-``GET {api_prefix}/review/raw_label_clusters`` aggregates on — the
-``*_FIELD`` constants below are the single definition both that endpoint
-and the offline writer (``scripts/curation/cluster_raw_labels.py``) use.
-The field *values* predate the generic port and are part of the live
-items-index mapping (see
-:func:`src.clients.curation_opensearch.ensure_fields.ensure_items_label_cluster_fields`),
-so they are not renamed here.
+The output is one ``raw_label_clusters`` row per distinct raw label (``label_cluster_id``,
+``cluster_name``, ``distance``), written by ``scripts/curation/cluster_raw_labels.py`` and read by
+``GET {api_prefix}/review/raw_label_clusters`` (:mod:`src.db.repos.raw_labels`).
 
 Cluster ids are ``blake2b(cluster_name)`` truncated to a positive int32:
 re-running on grown data keeps a cluster's id stable as long as its
@@ -37,24 +32,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
-# Pre-existing items-index field names (see module docstring) — named
-# after the VLM integration that first wrote them. Referenced only through
-# these constants so a future schema rename is a one-line change.
-RAW_LABEL_FIELD = 'vlm_raw_label'
-CLUSTER_ID_FIELD = 'vlm_label_cluster_id'
-CLUSTER_NAME_FIELD = 'vlm_label_cluster_name'
-CLUSTER_DISTANCE_FIELD = 'vlm_label_cluster_distance'
-UNMATCHED_CLASS_SOURCE = 'vlm_unmatched'
-
-
 @dataclass(frozen=True)
 class ClusterAssignment:
-    cluster_id: int
+    label_cluster_id: int
     cluster_name: str
     distance: float
 
 
-def stable_cluster_id(cluster_name: str) -> int:
+def stable_label_cluster_id(cluster_name: str) -> int:
     """Deterministic positive int32 id from a cluster name (fits an ``integer`` mapping)."""
     digest = hashlib.blake2b(cluster_name.encode('utf-8'), digest_size=4).digest()
     return int.from_bytes(digest, 'big') & 0x7FFFFFFF
@@ -143,19 +128,19 @@ def cluster_terms(
             # Ties broken by term text so the name (and so the id) is deterministic.
             best = max(members, key=lambda m: (counts[common[m]], terms[common[m]]))
             name = terms[common[best]]
-            cid = stable_cluster_id(name)
+            cid = stable_label_cluster_id(name)
             centroid = vecs[members].mean(axis=0)
             centroid /= float(np.linalg.norm(centroid)) or 1.0
             for m in members:
                 out[terms[common[m]]] = ClusterAssignment(
-                    cluster_id=cid,
+                    label_cluster_id=cid,
                     cluster_name=name,
                     distance=float(1.0 - float(np.dot(vecs[m], centroid))),
                 )
 
     for i in rare:
         out[terms[i]] = ClusterAssignment(
-            cluster_id=stable_cluster_id(terms[i]), cluster_name=terms[i], distance=0.0
+            label_cluster_id=stable_label_cluster_id(terms[i]), cluster_name=terms[i], distance=0.0
         )
     return out
 
@@ -170,8 +155,13 @@ def rank_clusters(
     by_id: dict[int, dict[str, Any]] = {}
     for term, a in assignments.items():
         bucket = by_id.setdefault(
-            a.cluster_id,
-            {'cluster_id': a.cluster_id, 'cluster_name': a.cluster_name, 'n_items': 0, 'terms': []},
+            a.label_cluster_id,
+            {
+                'label_cluster_id': a.label_cluster_id,
+                'cluster_name': a.cluster_name,
+                'n_items': 0,
+                'terms': [],
+            },
         )
         n = int(counts.get(term, 0))
         bucket['n_items'] += n
@@ -185,26 +175,10 @@ def rank_clusters(
     return ranked
 
 
-def cluster_update_doc(assignment: ClusterAssignment, now: str) -> dict[str, Any]:
-    """Partial item-document update written for one clustered item."""
-    return {
-        CLUSTER_ID_FIELD: int(assignment.cluster_id),
-        CLUSTER_NAME_FIELD: str(assignment.cluster_name),
-        CLUSTER_DISTANCE_FIELD: float(assignment.distance),
-        'updated_at': now,
-    }
-
-
 __all__ = [
-    'CLUSTER_DISTANCE_FIELD',
-    'CLUSTER_ID_FIELD',
-    'CLUSTER_NAME_FIELD',
-    'RAW_LABEL_FIELD',
-    'UNMATCHED_CLASS_SOURCE',
     'ClusterAssignment',
     'cluster_terms',
-    'cluster_update_doc',
     'hash_embed',
     'rank_clusters',
-    'stable_cluster_id',
+    'stable_label_cluster_id',
 ]

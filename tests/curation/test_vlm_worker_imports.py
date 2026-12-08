@@ -11,7 +11,7 @@ did any work with a passing pgrep healthcheck.
 
 Fix: the compose command now runs `python -m scripts.curation.vlm_worker`,
 which puts the repo root (cwd, `/app` in the container) on `sys.path[0]`.
-This test asserts the module is importable and `_build_pending_query`
+This test asserts the module is importable and `fetch_pending_ids`
 resolves when invoked the way `-m` actually runs it -- as a script whose
 `sys.path[0]` is the *current working directory*, not the script's own
 directory.
@@ -41,7 +41,7 @@ def test_vlm_worker_help_via_module_invocation() -> None:
     assert 'ModuleNotFoundError' not in result.stderr
 
 
-def test_build_pending_query_resolves_src_import_under_module_invocation() -> None:
+def test_pending_fetch_resolves_src_import_under_module_invocation() -> None:
     """Reproduces the exact failure: import as a bare script vs. `-m`.
 
     Run as a bare script (`python scripts/curation/vlm_worker.py`), this
@@ -50,9 +50,9 @@ def test_build_pending_query_resolves_src_import_under_module_invocation() -> No
     root. Run with `-m`, it succeeds. This test pins the `-m` behavior.
     """
     code = (
-        'from scripts.curation.vlm_pending import _build_pending_query;'
-        'q = _build_pending_query(0.80);'
-        'assert isinstance(q, dict) and "bool" in q, q'
+        'from scripts.curation.vlm_pending import fetch_pending_ids;'
+        'import inspect;'
+        'assert inspect.iscoroutinefunction(fetch_pending_ids)'
     )
     result = subprocess.run(
         [sys.executable, '-c', code],
@@ -70,7 +70,7 @@ def test_bare_script_invocation_reproduces_the_original_bug() -> None:
     """Documents the bug directly: with `scripts/curation` (not the repo
     root) as `sys.path[0]` -- exactly what bare `python
     scripts/curation/vlm_worker.py` produces -- the lazy `from
-    src.services...` import inside `_build_pending_query` fails with
+    src.services...` import inside `fetch_pending_ids` fails with
     `ModuleNotFoundError: No module named 'src'`.
     """
     code = (
@@ -79,8 +79,7 @@ def test_bare_script_invocation_reproduces_the_original_bug() -> None:
         "sys.modules.pop('scripts', None);"
         "spec = importlib.util.spec_from_file_location('vlm_worker', sys.argv[2]);"
         'mod = importlib.util.module_from_spec(spec);'
-        'spec.loader.exec_module(mod);'
-        'mod._build_pending_query(0.80)'
+        'spec.loader.exec_module(mod)'
     )
     script_dir = str(REPO_ROOT / 'scripts' / 'curation')
     script_path = str(REPO_ROOT / 'scripts' / 'curation' / 'vlm_worker.py')

@@ -1,7 +1,7 @@
 """Operator-facing ``op_*`` metrics behind the Grafana dashboards (issue #94).
 
 Definitions plus the few helpers the call sites share. Nothing here talks to
-OpenSearch; the scrape-time snapshot gauges are filled by
+the database; the scrape-time snapshot gauges are filled by
 :mod:`src.services.curation.ops_metrics_refresh`.
 
 Label cardinality: no per-item, per-crop or per-image label exists. The only
@@ -25,6 +25,7 @@ from typing import Any, Protocol
 from prometheus_client import Counter, Gauge, Histogram
 
 from src.config.env import env_int
+from src.domain.decode_route import check_route
 
 
 OTHER_PROJECT = 'other'
@@ -43,19 +44,48 @@ OP_INGEST_IMAGES_TOTAL = Counter(
     'Images through ingest, by project and outcome (ok / failed / skipped = duplicate).',
     labelnames=('project', 'outcome'),
 )
-OP_INGEST_DECODE_TOTAL = Counter(
-    'op_ingest_decode_total',
-    'Images decoded by ingest, by route: gpu (the GPU decode) or cpu_<reason> (the CPU path: '
-    'off, small, not_jpeg, progressive, truncated, decoder, call_failed, ...).',
-    labelnames=('route',),
+OP_DECODE_ROUTE_TOTAL = Counter(
+    'op_decode_route_total',
+    'Images decoded, by path (ingest, or reprocess for the embed reprocess pass) and route: gpu '
+    '(the GPU decode) or cpu_<reason> (the CPU path: off, small, not_jpeg, progressive, truncated, '
+    'decoder, call_failed, ...). The reprocess path counts only while the GPU decode is usable.',
+    labelnames=('route', 'path'),
 )
-OP_REPROCESS_DECODE_TOTAL = Counter(
-    'op_reprocess_decode_total',
-    'Photos of the embed reprocess pass, by route, counted while the GPU decode is usable: gpu '
-    '(embedded on the GPU decode) or cpu_<reason> (decoded in the API: small, not_image, '
-    'progressive, decoder, call_failed, box_count, ...).',
-    labelnames=('route',),
+
+
+OP_INGEST_BATCH_FALLBACK_TOTAL = Counter(
+    'op_ingest_batch_fallback_total',
+    'Ingest batches whose one-transaction database step failed as a whole and ran photo by photo '
+    'instead, by stage (claim, class_create) and the error class. A deployment where this keeps '
+    'rising has a failing batch path.',
+    labelnames=('stage', 'reason'),
 )
+
+
+def count_batch_fallback(stage: str, exc: BaseException) -> None:
+    """Count one batch that fell back to per-photo transactions at ``stage`` because of ``exc``."""
+    OP_INGEST_BATCH_FALLBACK_TOTAL.labels(stage=stage, reason=type(exc).__name__).inc()
+
+
+def count_decode_route(route: str, path: str) -> None:
+    """Count one photo on ``op_decode_route_total``; a route outside the closed list raises."""
+    OP_DECODE_ROUTE_TOTAL.labels(route=check_route(route), path=path).inc()
+
+
+OP_ENGINE_PROBE_TOTAL = Counter(
+    'op_engine_probe_total',
+    'Readiness probes of the frame engine before an ingest request, by outcome: ready, recovered '
+    '(ready on a later attempt after the transport refused an earlier one), not_ready (the '
+    'engine answered "not ready": the request is refused with 503), undelivered (no attempt got '
+    'an answer: the engine could not be asked, the request is refused with 503).',
+    labelnames=('outcome',),
+)
+
+
+def count_engine_probe(outcome: str) -> None:
+    OP_ENGINE_PROBE_TOTAL.labels(outcome=outcome).inc()
+
+
 OP_INGEST_ITEMS_TOTAL = Counter(
     'op_ingest_items_total',
     'Items (crops) indexed by ingest, by project.',
@@ -64,20 +94,8 @@ OP_INGEST_ITEMS_TOTAL = Counter(
 
 OP_QUEUE_DEPTH = Gauge(
     'op_queue_depth',
-    'Items waiting in a pipeline queue (embed, label, segment), by project. Snapshot.',
+    'Items waiting in a pipeline queue (label, segment), by project. Snapshot.',
     labelnames=('queue', 'project'),
-    multiprocess_mode='livemostrecent',
-)
-OP_QUEUE_OLDEST_ITEM_AGE_SECONDS = Gauge(
-    'op_queue_oldest_item_age_seconds',
-    'Age of the longest-waiting item in a queue, worst project. Snapshot.',
-    labelnames=('queue',),
-    multiprocess_mode='livemostrecent',
-)
-OP_EMBEDDING_STATE_ITEMS = Gauge(
-    'op_embedding_state_items',
-    'Items by embedding state (pending = deferred, embedded, failed), by project. Snapshot.',
-    labelnames=('project', 'state'),
     multiprocess_mode='livemostrecent',
 )
 
@@ -122,19 +140,6 @@ OP_VLM_REQUEST_SECONDS = Histogram(
     'VLM chat-completion request duration, by model and outcome (ok / error).',
     labelnames=('model', 'outcome'),
     buckets=(0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0),
-)
-
-OP_OPENSEARCH_SHARDS = Gauge(
-    'op_opensearch_shards',
-    'OpenSearch shards (primaries x (1 + replicas)) per project and index role. Snapshot.',
-    labelnames=('project', 'index_role'),
-    multiprocess_mode='livemostrecent',
-)
-OP_OPENSEARCH_STORE_BYTES = Gauge(
-    'op_opensearch_store_bytes',
-    'OpenSearch on-disk store bytes (primaries + replicas) per project and index role. Snapshot.',
-    labelnames=('project', 'index_role'),
-    multiprocess_mode='livemostrecent',
 )
 
 

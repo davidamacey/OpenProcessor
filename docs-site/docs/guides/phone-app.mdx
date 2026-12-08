@@ -1,0 +1,51 @@
+---
+sidebar_position: 40
+title: Phone apps
+---
+
+# The Cropwright phone apps
+
+The iPhone and Android apps back up your phone's photos and videos to your library and let you browse it on
+the phone.
+
+<Screenshot name="app/library-phones-1440.webp" alt="The Phones screen of a library" caption="Phones: connect a phone here and see the ones that back up" width={1440} height={900} />
+
+## Connect a phone
+
+1. Open **Phones** (sidebar, Server) and press **Connect a phone**. If asked, sign in again to prove it is you;
+   a QR code is shown.
+2. Scan it with the app. The dialog names the phone and its platform: press **Approve** (or **Deny**).
+3. The phone finishes in its own browser, where you sign in on your own server. The phone appears in the list
+   after its first backup. **Forget** ends its key. A code that was denied or ran out says so; press
+   **Show a new code**.
+
+The app keeps only a key that belongs to that phone. The phone must reach the web app and the upload port
+(`PHONE_UPLOAD_PORT`, 4617); `./openprocessor network lan` publishes both on your LAN. With the installer's own
+certificate authority, scanning the QR code is the whole trust step and nothing is installed on the phone; the
+phone's browser warns once at sign-in and you continue to the page. Step by step, how to try a test build and
+how to report a problem: [the phone testing guide](https://github.com/davidamacey/OpenProcessor/blob/main/docs/phone_device_testing.md).
+
+<Screenshot name="app/connect-phone-430.webp" alt="The connect page on a phone" caption="Opened without the app, the connect page asks you to start from the app" width={430} height={932} />
+
+## What the apps do
+
+- **Back up** in the background and on **Back up now**; Wi-Fi only by default; nothing is stored twice. A video
+  up to 4 GiB backs up (`OP_PHONE_UPLOAD_MAX_BYTES`; the upload resumes after a break) and is kept as a video.
+  A file above that limit, or a photo too large for the image engine to read (256 MiB by default), is refused
+  with the limit in its sentence. A large **Back up now** asks first and shows the count. **Pause backup** keeps
+  the queue until you resume.
+- **See where it stands** without the server: what is left and how big, what failed, and why it is not sending
+  (paused, no network, waiting for Wi-Fi).
+- **Change library** backs the phone up into another of your libraries; your sign-in stays.
+- **Free up space** after a number of days you choose, only for photos the library holds exactly; the phone's
+  system asks once more.
+- **Delete sync**, both ways, off by default; each act asks first and the library's trash can be undone.
+- **iPhone**: HDR display, Live Text in the viewer, on-device hints sent to the library (`OP_PHONE_HINTS`) and
+  memory title drafts (`OP_PHONE_TITLE_DRAFTS`, off by default).
+
+## Limits
+
+- Phones upload straight to the upload port, so a reverse proxy in front of that address must allow bodies of
+  the video size.
+- Full details: [docs/PHONE.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PHONE.md); developer view:
+  [Phone apps, for developers](../developer-guide/phone-dev.mdx).

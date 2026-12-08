@@ -109,6 +109,11 @@ def test_bash_dash_n_passes() -> None:
         assert result.returncode == 0, f'{rel}: bash -n failed: {result.stderr}'
 
 
+def _squeezed(line: str) -> str:
+    """A line as shfmt lays it out: a space after a redirect operator does not change it."""
+    return re.sub(r'([<>])\s+(?=/dev/)', r'\1', line.strip())
+
+
 def test_xtrace_is_never_enabled() -> None:
     for rel in ALL_SCRIPTS:
         for line in (REPO_ROOT / rel).read_text().splitlines():
@@ -121,9 +126,13 @@ def test_xtrace_is_never_enabled() -> None:
 
 def test_installer_main_disables_xtrace_before_anything_else() -> None:
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
-    body = text[text.index('\nmain() {') :]
-    first = [ln.strip() for ln in body.splitlines()[2:8] if not ln.strip().startswith('#')]
-    assert first[:3] == ['{ set +x; } 2>/dev/null', 'set -euo pipefail', 'shopt -s inherit_errexit']
+    body = text[text.index('\n    main() {') :]
+    first = [_squeezed(ln) for ln in body.splitlines()[2:8] if not ln.strip().startswith('#')]
+    assert first[:3] == [
+        '{ set +x; } 2>/dev/null',
+        'set -Eeuo pipefail',
+        'shopt -s inherit_errexit',
+    ]
 
 
 READ_RE = re.compile(r'\bread\s+((?:-[A-Za-z]+\s+|-p\s+"[^"]*"\s+)*)([A-Za-z_][A-Za-z0-9_]*)(.*)')
@@ -158,7 +167,8 @@ def test_secret_reads_are_silent_and_from_the_terminal() -> None:
                 )
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
     prompt_secret = text[text.index('prompt_secret() {') : text.index('confirm_yes() {')]
-    assert 'IFS= read -rs __reply </dev/tty' in prompt_secret
+    reads = [_squeezed(ln) for ln in prompt_secret.splitlines() if 'read -rs __reply' in ln]
+    assert reads == ['IFS= read -rs __reply </dev/tty || __reply=""']
     assert silent >= 2
 
 
@@ -176,32 +186,51 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/vlm_catalog.sh"',
         'source "${OP_DIR}/scripts/lib/model_setup.sh"',
         'source "${OP_DIR}/scripts/lib/image_keys.sh"',
-        'source "${OP_DIR}/scripts/lib/opensearch_heap.sh"',
+        'source "${OP_DIR}/scripts/lib/host_sizing.sh"',
+        'source "${OP_DIR}/scripts/lib/env_generator.sh"',
+        'source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"',
         'source "${OP_DIR}/scripts/lib/retired_env.sh"',
-        'source "${OP_DIR}/scripts/lib/cropwright_auth.sh"',
+        'source "${OP_DIR}/scripts/lib/cropwright_access.sh"',
+        'source "${OP_DIR}/scripts/lib/data_dir.sh"',
+        'source "${OP_DIR}/scripts/lib/backup_nas.sh"',
+        'source "${OP_DIR}/scripts/lib/bind_dirs.sh"',
         'source "${OP_DIR}/scripts/lib/install_summary.sh"',
-        'source "${OP_DIR}/scripts/lib/registry_migration.sh"',
+        'source "${OP_DIR}/scripts/lib/api_ready.sh"',
+        'source "${OP_DIR}/scripts/lib/source_roots.sh"',
+        'source "${OP_DIR}/scripts/lib/setup_access.sh"',
+        'source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"',
+        'source "${OP_DIR}/scripts/lib/transcribe.sh"',
+        # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR
+        'source "${dir}/scripts/lib/compose_files.sh"',
     }
-    body = text[text.index('\ndo_install() {') :]
+    manifest = (REPO_ROOT / 'release-manifest.txt').read_text().split()
+    for src in sources:
+        m = re.search(r'"\$\{OP_DIR\}/(scripts/lib/[^"]+)"', src)
+        if m:
+            assert m.group(1) in manifest, (
+                f'{m.group(1)} is sourced but not in release-manifest.txt'
+            )
+    body = text[text.index('\n    do_install() {') :]
     assert body.index('install_staged "${OP_DIR}/.install/staging"') < body.index(
         'source "${OP_DIR}/scripts/lib/vlm_catalog.sh"'
     )
-    assert 'BASH_SOURCE' not in text.split('__op_define && {', 1)[0].replace('BASH_SOURCE[0]:-', '')
+    assert body.index('fetch_release_artifacts "$INSTALL_REF"') < body.index(
+        'load_compose_files_lib "${OP_DIR}/.install/staging"'
+    )
+    # The ERR trap names the failing file in its report; nothing is decided from where the script lives.
+    defined = text.split('__op_define && {', 1)[0].replace('BASH_SOURCE[0]:-', '')
+    assert 'BASH_SOURCE' not in defined.replace('"${BASH_SOURCE[0]}" "$BASH_COMMAND"', '')
 
 
 def test_script_is_one_function_plus_a_single_call_line() -> None:
     lines = (REPO_ROOT / 'setup-openprocessor.sh').read_text().rstrip('\n').splitlines()
     code = [ln for ln in lines if ln.strip() and not ln.startswith('#')]
     assert code[0] == '__op_define() {'
-    assert code[-2] == '}'
-    assert code[-1].startswith('__op_define && {')
-    assert code[-1].endswith('main "$@"; }')
-
-
-def test_compose_opensearch_heap_is_driven_by_opensearch_heap() -> None:
-    compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert '"OPENSEARCH_JAVA_OPTS=-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"' in compose
-    assert re.search(r'^OPENSEARCH_HEAP=', (REPO_ROOT / 'env.template').read_text(), re.MULTILINE)
+    assert code[-5] == '}'
+    assert code[-4] == '__op_define && {'
+    assert code[-3].strip().startswith('_OP_SELF_PATH=')
+    assert code[-2].strip().endswith('|| main "$@"')
+    assert code[-1] == '}'
 
 
 def _compose_services() -> dict:
@@ -228,10 +257,6 @@ def test_every_compose_service_has_a_memory_reservation() -> None:
         assert svc.get('mem_reservation') or deploy_mem, f'{name}: no memory reservation'
 
 
-def test_opensearch_memory_reservation_follows_the_heap() -> None:
-    assert _compose_services()['opensearch']['mem_reservation'] == '${OPENSEARCH_HEAP:-2g}'
-
-
 def test_shellcheck_clean_on_all_scripts() -> None:
     result = subprocess.run(
         ['shellcheck', '--severity=warning', *[str(REPO_ROOT / s) for s in ALL_SCRIPTS]],
@@ -254,7 +279,7 @@ def test_committed_images_lock_has_a_digest_on_every_line_and_no_latest() -> Non
 _LAN_SENTENCES = (
     'Cropwright is reachable on your LAN by default, for homelab or\nsmall-business use.',
     'The API itself stays bound to 127.0.0.1.',
-    'On a LAN bind the\ninstaller puts a shared HTTP basic-auth login in front of Cropwright',
+    'On a LAN bind,\npeople sign in to Cropwright with their own accounts',
     'Pass `--local-only` to opt out and keep\neverything on 127.0.0.1.',
 )
 

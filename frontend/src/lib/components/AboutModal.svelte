@@ -1,4 +1,7 @@
 <script lang="ts">
+  import AboutBuild from '$components/about/AboutBuild.svelte';
+  import AboutLegal from '$components/about/AboutLegal.svelte';
+  import AppLogo from '$components/AppLogo.svelte';
   import Modal from '$components/Modal.svelte';
 
   interface Props {
@@ -11,39 +14,39 @@
 </script>
 
 {#if open}
-  <Modal label="About {appName}" {onclose}>
+  <Modal
+    label="About {appName}"
+    {onclose}
+    panelClass="w-full max-w-lg rounded-modal border border-line bg-surface-3 p-5 shadow-e3"
+  >
     <div class="mb-3 flex items-center gap-2">
-      <svg viewBox="0 0 128 128" class="h-8 w-8 shrink-0 rounded border border-zinc-700">
-        <rect width="128" height="128" rx="24" fill="#09090b" />
-        <rect x="26" y="70" width="30" height="30" rx="5" fill="#3f3f46" />
-        <rect x="60" y="70" width="30" height="30" rx="5" fill="#3f3f46" />
-        <rect x="26" y="34" width="30" height="30" rx="5" fill="#60a5fa" />
-        <rect x="60" y="34" width="30" height="30" rx="5" fill="#f59e0b" />
-        <path
-          d="M33 49 l6 6 l12 -12"
-          fill="none"
-          stroke="#09090b"
-          stroke-width="4"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-      <h3 class="text-base font-semibold">{appName}</h3>
+      <AppLogo class="h-8 w-8 shrink-0 rounded border border-line-strong" />
+      <h3 class="text-title font-semibold">{appName}</h3>
     </div>
 
-    <p class="mb-2 text-sm font-medium text-zinc-100">
-      Sort your crops smarter — cluster, label, and review with AI-assisted suggestions.
+    <p class="mb-3 text-body text-fg-2">
+      {appName} is the web app of OpenProcessor. It has two parts, and you move between them
+      with the switch at the top of the page.
     </p>
-    <p class="mb-3 text-sm text-zinc-300">
-      Any object class can be configured as an "annotation slot" — secondary bbox
-      detection, OCR/text fields, detector provenance, and review-queue lifecycle — so the
-      same app works across domains, not just one dataset.
-    </p>
+    <div class="mb-3 grid gap-2 sm:grid-cols-2">
+      <div class="rounded-md border border-line p-3" data-testid="about-library">
+        <p class="mb-1 text-body font-medium text-fg-1">Library</p>
+        <p class="text-meta text-fg-2">
+          Your own photos and videos: a timeline, people, places, memories, search,
+          sharing, prints and backup.
+        </p>
+      </div>
+      <div class="rounded-md border border-line p-3" data-testid="about-workspace">
+        <p class="mb-1 text-body font-medium text-fg-1">Projects workspace</p>
+        <p class="text-meta text-fg-2">
+          Build a model from your own images: bring in crops, cluster them, label and
+          review them, then train and promote a detector.
+        </p>
+      </div>
+    </div>
 
-    <div class="mb-4 rounded-md border border-zinc-800 bg-zinc-900/50 p-3">
-      <p class="mb-2 text-[11px] font-medium tracking-wide text-zinc-500 uppercase">
-        The dataset cycle
-      </p>
+    <div class="mb-4 rounded-md border border-line bg-surface-1/50 p-3">
+      <p class="mb-2 text-meta font-medium text-fg-2">The Projects workspace cycle</p>
       <svg
         viewBox="0 0 400 210"
         class="w-full"
@@ -75,9 +78,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="52" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Ingest</text
-          >
+          <text x="52" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Ingest
+          </text>
 
           <line
             x1="96"
@@ -98,9 +101,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="200" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Cluster</text
-          >
+          <text x="200" y="45" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Cluster
+          </text>
 
           <line
             x1="248"
@@ -121,12 +124,12 @@
             fill="#18181b"
             stroke="#60a5fa"
           />
-          <text x="349" y="40" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Label</text
-          >
-          <text x="349" y="53" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >&amp; Sort</text
-          >
+          <text x="349" y="40" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Label
+          </text>
+          <text x="349" y="53" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            &amp; Sort
+          </text>
 
           <!-- down from Label & Sort to Train -->
           <line
@@ -149,9 +152,9 @@
             fill="#18181b"
             stroke="#f59e0b"
           />
-          <text x="349" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Train</text
-          >
+          <text x="349" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Train
+          </text>
 
           <line
             x1="304"
@@ -172,9 +175,9 @@
             fill="#18181b"
             stroke="#3f3f46"
           />
-          <text x="200" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Evaluate</text
-          >
+          <text x="200" y="147" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Evaluate
+          </text>
 
           <line
             x1="150"
@@ -195,12 +198,12 @@
             fill="#18181b"
             stroke="#34d399"
           />
-          <text x="52" y="140" text-anchor="middle" font-size="12" fill="#e4e4e7"
-            >Promote</text
-          >
-          <text x="52" y="153" text-anchor="middle" font-size="11" fill="#a1a1aa"
-            >best model</text
-          >
+          <text x="52" y="140" text-anchor="middle" font-size="12" fill="#e4e4e7">
+            Promote
+          </text>
+          <text x="52" y="153" text-anchor="middle" font-size="11" fill="#a1a1aa">
+            best model
+          </text>
 
           <!-- loop back up to Ingest, routed left of the diagram -->
           <path
@@ -218,12 +221,10 @@
       </svg>
     </div>
 
-    <dl class="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-zinc-400">
-      <dt class="text-zinc-500">License</dt>
-      <dd>AGPL-3.0</dd>
-      <dt class="text-zinc-500">Stack</dt>
-      <dd>SvelteKit 2 · Svelte 5 runes · TypeScript</dd>
-    </dl>
+    <h4 class="mb-1 text-meta font-medium text-fg-2">What you are running</h4>
+    <div class="mb-4"><AboutBuild {appName} /></div>
+
+    <AboutLegal />
 
     <div class="flex justify-end">
       <button type="button" class="btn" onclick={onclose}>Close</button>

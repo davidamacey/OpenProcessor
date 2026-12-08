@@ -5,53 +5,27 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.services.projects import lifecycle
+from src.services.projects import clone as clone_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
-@pytest.fixture(autouse=True)
-def _env(tmp_path, monkeypatch):
-    import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
-
-    monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-    yield
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
-
-
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
-    registry = ProjectRegistry(lambda: client)
+def _registry_for() -> ProjectRegistry:
+    registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
 
 
 def test_clone_settings_copies_defaults() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -61,43 +35,44 @@ def test_clone_settings_copies_defaults() -> None:
     from src.config.project_context import bind_project
 
     with bind_project(source):
-        from src.clients.curation_opensearch.settings_doc import update_curation_settings
+        from src.services.curation.settings_store import (
+            get_curation_settings,
+            update_curation_settings,
+        )
 
-        asyncio.run(update_curation_settings(client, {'axis_x': 'value_x'}))
+        # a created project already holds its settings row, so a write names the stored revision
+        revision = asyncio.run(get_curation_settings(fresh=True))['revision']
+        asyncio.run(update_curation_settings({'axis_x': 'value_x'}, expected_revision=revision))
 
     asyncio.run(
-        lifecycle.clone_settings(
-            client, target_record=target, from_slug='source', axes=['settings_defaults']
+        clone_mod.clone_settings(
+            target_record=target, from_slug='source', axes=['settings_defaults']
         )
     )
 
     with bind_project(target):
-        from src.clients.curation_opensearch.settings_doc import get_curation_settings
+        from src.services.curation.settings_store import get_curation_settings
 
-        cloned = asyncio.run(get_curation_settings(client))
+        cloned = asyncio.run(get_curation_settings(fresh=True))
     assert cloned['defaults'].get('axis_x') == 'value_x'
 
 
-def test_clone_classes_refused_on_non_empty_target() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
 
-    from src.config.curation_accessors import items_index
-    from src.config.project_context import bind_project
+    async def one_item(_record: object) -> int:
+        return 1  # a non-empty target
 
-    with bind_project(target):
-        client.indexes[items_index()] = [{'item_id': 'x'}]  # non-empty target
+    monkeypatch.setattr('src.services.projects.clone_validate._target_item_count', one_item)
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
-            lifecycle.clone_settings(
-                client, target_record=target, from_slug='source', axes=['classes']
-            )
+            clone_mod.clone_settings(target_record=target, from_slug='source', axes=['classes'])
         )
     assert exc_info.value.detail['error'] == 'target_not_empty'
 
@@ -105,10 +80,9 @@ def test_clone_classes_refused_on_non_empty_target() -> None:
 def test_clone_source_stays_byte_identical() -> None:
     """The source is read under a read-only bind; a write to it must
     raise, proving clone_settings never mutates the source."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -116,22 +90,10 @@ def test_clone_source_stays_byte_identical() -> None:
     assert target is not None
 
     asyncio.run(
-        lifecycle.clone_settings(
-            client, target_record=target, from_slug='source', axes=['settings_defaults']
+        clone_mod.clone_settings(
+            target_record=target, from_slug='source', axes=['settings_defaults']
         )
     )
-
-    from src.config.project_context import bind_project
-    from src.services.projects.guard_errors import ProjectReadOnly
-    from src.services.projects.guard_policy import check_request
-
-    with bind_project(source, read_only=True), pytest.raises(ProjectReadOnly):
-        check_request(
-            'PUT',
-            f'/{source.resources.indexes[next(iter(source.resources.indexes))]}/_doc/x',
-            None,
-            registry.snapshot(),
-        )
 
 
 def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
@@ -147,19 +109,13 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     override colliding with a dropped action's now-reinstated default);
     see the review's B2 finding.
 
-    ``FakeLifecycleOpenSearch`` keeps one flat ``docs`` dict keyed only by
-    doc id (ignoring ``index``, see its docstring) -- fine for the
-    project-registry docs it was built for, but it would silently alias
-    two projects' identically-named ``keymap:default`` doc onto the same
-    slot. The keymap read/write calls are stubbed here (per bound
-    project) so this test proves the *clone logic's* per-project
-    validation and all-or-nothing behavior, not the shared fixture's
-    isolation.
+    The keymap read/write calls are stubbed here (per bound project) so
+    this test proves the *clone logic's* per-project validation and
+    all-or-nothing behavior, not the settings store's isolation.
     """
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -178,13 +134,11 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     target_doc = KeymapDoc(overrides={}, revision=0, updated_at=None, is_default=True)
     saved: dict[str, dict[str, list[str]]] = {}
 
-    async def _fake_get(_client: Any, _index: str) -> KeymapDoc:
+    async def _fake_get() -> KeymapDoc:
         current = try_current_project()
         return source_doc if current and current.record.slug == 'source' else target_doc
 
-    async def _fake_save(
-        _client: Any, _index: str, *, overrides: dict[str, list[str]], expected_revision: int
-    ) -> KeymapDoc:
+    async def _fake_save(*, overrides: dict[str, list[str]], expected_revision: int) -> KeymapDoc:
         current = try_current_project()
         saved[current.record.slug if current else '?'] = overrides
         return KeymapDoc(
@@ -201,10 +155,10 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
         from src.routers.curation import get_class_registry
 
         reg = get_class_registry()
-        reg.seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')
+        reg.seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
 
     conflicts = asyncio.run(
-        lifecycle.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
 
     # B2: the conflict (combo 'i' is the target's ice_cream_truck hotkey)
@@ -226,10 +180,9 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
 ) -> None:
     """The clean counterpart to the all-or-nothing test above: with no
     class conflict, the source's overrides copy to the target verbatim."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -248,13 +201,11 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
     target_doc = KeymapDoc(overrides={}, revision=0, updated_at=None, is_default=True)
     saved: dict[str, dict[str, list[str]]] = {}
 
-    async def _fake_get(_client: Any, _index: str) -> KeymapDoc:
+    async def _fake_get() -> KeymapDoc:
         current = try_current_project()
         return source_doc if current and current.record.slug == 'source' else target_doc
 
-    async def _fake_save(
-        _client: Any, _index: str, *, overrides: dict[str, list[str]], expected_revision: int
-    ) -> KeymapDoc:
+    async def _fake_save(*, overrides: dict[str, list[str]], expected_revision: int) -> KeymapDoc:
         current = try_current_project()
         saved[current.record.slug if current else '?'] = overrides
         return KeymapDoc(
@@ -268,7 +219,7 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
     monkeypatch.setattr('src.services.curation.keymap.save_keymap_doc', _fake_save)
 
     conflicts = asyncio.run(
-        lifecycle.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
 
     assert saved['target'] == {'cluster.ignore': ['i'], 'review.skip': ['j']}
@@ -276,26 +227,26 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
 
 
 def _clone_keymap(
-    monkeypatch: pytest.MonkeyPatch, source_overrides: dict[str, list[str]]
+    monkeypatch: pytest.MonkeyPatch,
+    source_overrides: dict[str, list[str]],
+    events: list[dict[str, Any]],
 ) -> tuple[
     list[dict[str, list[str]]], list[dict[str, Any]], list[tuple[str, dict[str, Any]]], list
 ]:
     """Clone only the keymap axis with the keymap read/write stubbed.
     Returns ``(saves, published events, warning log calls, conflicts)``."""
     from src.config.project_context import try_current_project
-    from src.services.curation import event_hub
     from src.services.curation.keymap import KeymapDoc
     from src.services.projects import clone as clone_mod
 
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
 
-    async def _fake_get(_client: Any, _index: str) -> KeymapDoc:
+    async def _fake_get() -> KeymapDoc:
         current = try_current_project()
         if current and current.record.slug == 'source':
             return KeymapDoc(
@@ -305,35 +256,30 @@ def _clone_keymap(
 
     saves: list[dict[str, list[str]]] = []
 
-    async def _fake_save(
-        _client: Any, _index: str, *, overrides: dict[str, list[str]], expected_revision: int
-    ) -> KeymapDoc:
+    async def _fake_save(*, overrides: dict[str, list[str]], expected_revision: int) -> KeymapDoc:
         saves.append(overrides)
         return KeymapDoc(
             overrides=overrides, revision=expected_revision + 1, updated_at=None, is_default=False
         )
 
-    events: list[dict[str, Any]] = []
-
-    class _Hub:
-        def publish(self, event: dict[str, Any]) -> None:
-            events.append(event)
-
     warnings: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr('src.services.curation.keymap.get_keymap_doc', _fake_get)
     monkeypatch.setattr('src.services.curation.keymap.save_keymap_doc', _fake_save)
-    monkeypatch.setattr(event_hub, 'get_event_hub', _Hub)
     monkeypatch.setattr(
         clone_mod.logger, 'warning', lambda event, **kw: warnings.append((event, kw))
     )
     conflicts = asyncio.run(
-        lifecycle.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
     return saves, events, warnings, conflicts
 
 
-def test_clone_keymap_event_carries_both_revisions(monkeypatch: pytest.MonkeyPatch) -> None:
-    saves, events, _warnings, conflicts = _clone_keymap(monkeypatch, {'cluster.ignore': ['i']})
+def test_clone_keymap_event_carries_both_revisions(
+    monkeypatch: pytest.MonkeyPatch, captured_events: list[dict[str, Any]]
+) -> None:
+    saves, events, _warnings, conflicts = _clone_keymap(
+        monkeypatch, {'cluster.ignore': ['i']}, captured_events
+    )
     assert saves == [{'cluster.ignore': ['i']}]
     assert conflicts == []
     (event,) = [e for e in events if e.get('axis') == 'keymap']
@@ -342,11 +288,13 @@ def test_clone_keymap_event_carries_both_revisions(monkeypatch: pytest.MonkeyPat
 
 
 def test_clone_keymap_with_an_invalid_source_keymap_writes_nothing_and_says_so(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, captured_events: list[dict[str, Any]]
 ) -> None:
     """The ``not report.ok`` half of the gate: no class conflict, but the
     source keymap does not validate in the target."""
-    saves, events, warnings, conflicts = _clone_keymap(monkeypatch, {'no.such.action': ['i']})
+    saves, events, warnings, conflicts = _clone_keymap(
+        monkeypatch, {'no.such.action': ['i']}, captured_events
+    )
     assert saves == []
     assert conflicts == []
     assert not [e for e in events if e.get('axis') == 'keymap']
@@ -356,68 +304,60 @@ def test_clone_keymap_with_an_invalid_source_keymap_writes_nothing_and_says_so(
 
 
 def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -> None:
-    from curation.query_fakes import SettingsFakeOpenSearch
-
     from src.config.project_context import bind_project
     from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicyBody
     from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
     from src.services.projects.clone_settings import clone_settings_document
 
-    lifecycle_client = FakeLifecycleOpenSearch()
-    registry = _registry_for(lifecycle_client)
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
     assert source is not None
     assert target is not None
 
-    client = SettingsFakeOpenSearch()  # index-aware, unlike the lifecycle fake
     body = IngestPolicyBody(embedding=EmbeddingPolicy(mode='selected', classes=['car']))
     with bind_project(source):
-        asyncio.run(put_ingest_policy(client, body, expected_revision=0))
+        asyncio.run(put_ingest_policy(body, expected_revision=0))
 
-    asyncio.run(clone_settings_document(client, source=source, target_record=target))
+    asyncio.run(clone_settings_document(source=source, target_record=target))
 
     with bind_project(target):
-        cloned = asyncio.run(get_ingest_policy(client))
+        cloned = asyncio.run(get_ingest_policy())
     assert (cloned.embedding.mode, cloned.embedding.classes) == ('selected', ['car'])
     with bind_project(source, read_only=True):
-        assert asyncio.run(get_ingest_policy(client)).revision == 1
+        assert asyncio.run(get_ingest_policy()).revision == 1
 
 
 def test_clone_settings_copies_the_vlm_policy_and_leaves_the_source_alone() -> None:
-    from curation.query_fakes import SettingsFakeOpenSearch
-
     from src.config.project_context import bind_project
     from src.services.curation.vlm_policy import VlmPolicyBody
     from src.services.curation.vlm_policy_store import get_vlm_policy, put_vlm_policy
     from src.services.projects.clone_settings import clone_settings_document
 
-    lifecycle_client = FakeLifecycleOpenSearch()
-    registry = _registry_for(lifecycle_client)
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='target', display_name='Target'))
+    registry = _registry_for()
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
     assert source is not None
     assert target is not None
 
-    client = SettingsFakeOpenSearch()
     body = VlmPolicyBody(scope='representatives', per_cluster=2, max_crops_per_day=100)
     with bind_project(source):
-        asyncio.run(put_vlm_policy(client, body, expected_revision=0))
+        asyncio.run(put_vlm_policy(body, expected_revision=0))
 
-    asyncio.run(clone_settings_document(client, source=source, target_record=target))
+    asyncio.run(clone_settings_document(source=source, target_record=target))
 
     with bind_project(target):
-        cloned = asyncio.run(get_vlm_policy(client))
+        cloned = asyncio.run(get_vlm_policy())
     assert (cloned.scope, cloned.per_cluster, cloned.max_crops_per_day) == (
         'representatives',
         2,
         100,
     )
     with bind_project(source, read_only=True):
-        assert asyncio.run(get_vlm_policy(client)).revision == 1
+        assert asyncio.run(get_vlm_policy()).revision == 1

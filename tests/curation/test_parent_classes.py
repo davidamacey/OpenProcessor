@@ -1,18 +1,25 @@
 """``parent_classes`` restricts the region stage to matching items: ingest
 seeds only those (``region_seed_status``) and the detection worker only
-fetches those (``_build_pending_query``). Matched on ``class_name`` or
-``proposal_name``, case-insensitively; an empty set matches every item."""
+fetches those (``_fetch_pending``, which hands the profile's parents to the SQL poll). Matched on
+``class_name`` or ``proposal_name``, case-insensitively (``lower()`` in the statement); an empty set
+matches every item. The match itself runs in PostgreSQL: ``tests/db/test_region_writes.py`` plans it."""
 
 from __future__ import annotations
 
+import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
-from scripts.curation.worker.cascade import _build_pending_query
-from src.config import get_region_fields
+from scripts.curation.worker import cascade
 from src.config.region_state import RegionStatus
+from src.db.repos.region_results import pending_region_statement
 from src.services.curation.item_doc import DetectedItem, region_seed_status
+
+
+PROJECT = uuid.UUID('01a1f653-62b8-76b4-966a-c935b412020a')
 
 
 @pytest.fixture
@@ -34,12 +41,33 @@ def _item(class_name: str | None = None, proposal_name: str | None = None) -> De
     )
 
 
-def _parent_clause(query: dict[str, Any]) -> dict[str, Any] | None:
-    for clause in query['bool']['filter']:
-        should = clause.get('bool', {}).get('should')
-        if should and all('term' in c for c in should):
-            return clause
-    return None
+def _sql(parents: list[str]) -> str:
+    statement = pending_region_statement(PROJECT, limit=8, parent_classes=parents)
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    return str(compiled) + repr(compiled.params)
+
+
+async def _parents_the_poll_asked_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    asked: dict[str, Any] = {}
+
+    async def poll(_session: Any, _project: Any, **kwargs: Any) -> list[Any]:
+        asked.update(kwargs)
+        return []
+
+    @asynccontextmanager
+    async def tx(session: Any, _project: Any):
+        yield session
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    monkeypatch.setattr(cascade, 'pending_region_items', poll)
+    monkeypatch.setattr(cascade, 'project_tx', tx)
+    monkeypatch.setattr(cascade, 'async_session_factory', lambda: lambda: session())
+    monkeypatch.setattr(cascade, 'current_project_id', lambda: PROJECT)
+    await cascade._fetch_pending(batch_size=8)
+    return list(asked['parent_classes'])
 
 
 class TestSeedStatus:
@@ -73,56 +101,34 @@ class TestSeedStatus:
 
 
 class TestPendingQuery:
-    def test_parent_classes_filter_both_fields_case_insensitively(self, profile_env: Any) -> None:
-        profile_env('Car,bus')
-        clause = _parent_clause(_build_pending_query())
-        assert clause is not None
-        assert clause['bool']['minimum_should_match'] == 1
-        terms = {
-            (field, spec['value'], spec['case_insensitive'])
-            for c in clause['bool']['should']
-            for field, spec in c['term'].items()
-        }
-        assert terms == {
-            ('class_name', 'bus', True),
-            ('class_name', 'car', True),
-            ('proposal_name', 'bus', True),
-            ('proposal_name', 'car', True),
-        }
-
-    def test_empty_parent_classes_add_no_filter(self, profile_env: Any) -> None:
-        profile_env('')
-        assert _parent_clause(_build_pending_query()) is None
-
-    def test_no_profile_adds_no_filter(self) -> None:
-        assert _parent_clause(_build_pending_query()) is None
-
-    def test_items_seeded_under_an_earlier_scope_are_skipped(self, profile_env: Any) -> None:
-        from curation.query_fakes import matches
-
-        status = get_region_fields().status
-        pending = {'image_path': '/x.jpg', 'bbox_norm': [0, 0, 1, 1], status: 'pending_detection'}
-        profile_env('car')
-        query = _build_pending_query()
-        assert matches({**pending, 'class_name': 'Car'}, query)
-        assert matches({**pending, 'class_name': 'suv', 'proposal_name': 'CAR'}, query)
-        assert not matches({**pending, 'class_name': 'person', 'proposal_name': 'person'}, query)
-
-
-class TestIngestSeeding:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(('parent_classes', 'seeded'), [('WIDGET', True), ('gadget', False)])
-    async def test_ingest_seeds_only_in_scope_items(
-        self, profile_env: Any, parent_classes: str, seeded: bool
+    async def test_the_poll_gets_the_profile_parents(
+        self, profile_env: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from .ingest_fakes import _jpeg_bytes, _make_service
+        profile_env('Car,bus')
+        assert sorted(p.lower() for p in await _parents_the_poll_asked_for(monkeypatch)) == [
+            'bus',
+            'car',
+        ]
 
-        profile_env(parent_classes)
-        svc, os_fake, _ = _make_service()
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+    def test_the_statement_matches_class_or_proposal_name_case_insensitively(self) -> None:
+        sql = _sql(['bus', 'car'])
+        assert 'lower(project_classes_1.name)' in sql
+        assert 'lower(detections_1.proposal_name)' in sql
+        assert "['bus', 'car']" in sql
 
-        status = get_region_fields().status
-        [doc] = list(os_fake.items.values())
-        assert doc['class_name'] == 'widget'
-        assert (status in doc) is seeded
-        assert result.n_region_queued == (1 if seeded else 0)
+    def test_the_statement_lowercases_the_parents_it_is_given(self) -> None:
+        statement = pending_region_statement(PROJECT, limit=8, parent_classes=['Car'])
+        assert "['car']" in repr(statement.compile(dialect=postgresql.psycopg.dialect()).params)
+
+    @pytest.mark.asyncio
+    async def test_empty_parent_classes_add_no_filter(
+        self, profile_env: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        profile_env('')
+        assert await _parents_the_poll_asked_for(monkeypatch) == []
+        assert 'EXISTS' not in _sql([])
+
+    @pytest.mark.asyncio
+    async def test_no_profile_adds_no_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert await _parents_the_poll_asked_for(monkeypatch) == []

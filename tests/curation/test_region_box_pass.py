@@ -8,13 +8,9 @@ from typing import Any
 
 import pytest
 
-from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 from src.domain.region_boxes import RegionBox, new_box_placeholder
 from src.services.curation.region_box_pass import box_pass_update, worker_stamps
-
-
-F = get_region_fields()
 
 
 def _box(box_id: str, state: str = 'accepted', source: str = 'sam3', x: float = 0.1) -> RegionBox:
@@ -24,7 +20,11 @@ def _box(box_id: str, state: str = 'accepted', source: str = 'sam3', x: float = 
 
 
 def _current(*boxes: RegionBox, seq: int = 0, revision: int = 4) -> dict:
-    return {F.boxes: [b.to_doc() for b in boxes], F.box_seq: seq, F.revision: revision}
+    return {
+        'region_boxes': [b.to_doc() for b in boxes],
+        'region_box_seq': seq,
+        'region_revision': revision,
+    }
 
 
 def test_fresh_boxes_get_real_ids_after_the_stored_high_water_mark() -> None:
@@ -38,11 +38,11 @@ def test_fresh_boxes_get_real_ids_after_the_stored_high_water_mark() -> None:
         empty_status=RegionStatus.NO_REGION_BOX,
     )
 
-    assert [b['box_id'] for b in result.update[F.boxes]] == ['b8', 'b9']
-    assert result.update[F.status] == RegionStatus.DETECTED
-    assert result.update[F.box_seq] == 9
-    assert result.update[F.revision] == 5
-    assert result.update[F.count] == 2
+    assert [b['box_id'] for b in result.update['region_boxes']] == ['b8', 'b9']
+    assert result.update['region_status'] == RegionStatus.DETECTED
+    assert result.update['region_box_seq'] == 9
+    assert result.update['region_revision'] == 5
+    assert result.update['region_count'] == 2
 
 
 def test_a_fresh_detection_replaces_machine_boxes_and_keeps_human_ones() -> None:
@@ -59,7 +59,7 @@ def test_a_fresh_detection_replaces_machine_boxes_and_keeps_human_ones() -> None
         empty_status=RegionStatus.NO_REGION_BOX,
     )
 
-    ids = [b['box_id'] for b in result.update[F.boxes]]
+    ids = [b['box_id'] for b in result.update['region_boxes']]
     assert ids == ['b2', 'b3'], 'the stale machine box is gone, the human box survives'
 
 
@@ -77,9 +77,9 @@ def test_a_reverify_pass_resolves_its_box_in_place_and_carries_siblings() -> Non
         empty_status=RegionStatus.NO_REGION_BOX,
     )
 
-    by_id = {b['box_id']: b['state'] for b in result.update[F.boxes]}
+    by_id = {b['box_id']: b['state'] for b in result.update['region_boxes']}
     assert by_id == {'b1': 'accepted', 'b2': 'rejected'}
-    assert result.update[F.status] == RegionStatus.DETECTED
+    assert result.update['region_status'] == RegionStatus.DETECTED
 
 
 def test_no_boxes_keeps_the_empty_status_and_an_explicit_status_wins() -> None:
@@ -102,9 +102,9 @@ def test_no_boxes_keeps_the_empty_status_and_an_explicit_status_wins() -> None:
         empty_status=RegionStatus.NO_REGION_BOX,
     )
 
-    assert empty.update[F.status] == RegionStatus.NO_REGION_BOX
-    assert empty.update[F.boxes] == []
-    assert forced.update[F.status] == RegionStatus.DETECTION_FAILED
+    assert empty.update['region_status'] == RegionStatus.NO_REGION_BOX
+    assert empty.update['region_boxes'] == []
+    assert forced.update['region_status'] == RegionStatus.DETECTION_FAILED
 
 
 def test_the_pass_does_not_touch_its_inputs() -> None:
@@ -166,66 +166,51 @@ def _stamps(*, vlm_called: bool, profile_name: str | None = 'wheels') -> dict[st
 
 def test_stamps_name_the_profile_and_only_claim_a_vlm_when_one_answered() -> None:
     assert _stamps(vlm_called=True) == {
-        F.profile: 'wheels',
-        F.profile_revision: 3,
+        'region_profile': 'wheels',
+        'region_profile_revision': 3,
         'vlm_prompt_pack': 'pack@2',
         'vlm_endpoint': 'ep@1',
         'vlm_model': 'real-model',
     }
-    assert _stamps(vlm_called=False) == {F.profile: 'wheels', F.profile_revision: 3}
-    assert F.profile not in _stamps(vlm_called=True, profile_name=None)
+    assert _stamps(vlm_called=False) == {'region_profile': 'wheels', 'region_profile_revision': 3}
+    assert 'region_profile' not in _stamps(vlm_called=True, profile_name=None)
 
 
-def _finalize(update: dict[str, Any], current: dict[str, Any], token: Any, **over: Any):
+def _finalize(update: dict[str, Any], current: dict[str, Any], **over: Any):
     from src.services.curation.region_box_pass import finalize_region_write
 
-    kwargs: dict[str, Any] = {
-        'doc_id': 'c1',
-        'class_token': token,
-        'trace': [],
-        'stamps': {'region_profile': 'p'},
-    }
+    kwargs: dict[str, Any] = {'trace': [], 'stamps': {'region_profile': 'p'}}
     kwargs.update(over)
     return finalize_region_write(update, current, **kwargs)
 
 
 def test_a_class_write_on_a_human_owned_class_is_stripped_but_the_region_write_lands() -> None:
-    from src.services.curation.class_write_guard import class_state_token
-
     current = {'class_id': 1, 'class_name': 'a', 'class_source': 'human', 'class_validated': True}
-    update = {'class_id': 2, 'class_name': 'b', 'class_source': 'vlm', F.status: 'detected'}
+    update = {'class_id': 2, 'class_name': 'b', 'class_source': 'vlm', 'region_status': 'detected'}
 
-    out = _finalize(update, current, class_state_token(current))
+    out = _finalize(update, current)
 
-    assert out[F.status] == 'detected'
+    assert out['region_status'] == 'detected'
     assert 'class_id' not in out
-    assert 'class_id_history' not in out
     assert out['region_profile'] == 'p'
 
 
 def test_an_update_stripped_to_nothing_stays_nothing_and_gets_no_stamps() -> None:
-    from src.services.curation.class_write_guard import class_state_token
-
     current = {'class_id': 1, 'class_source': 'human', 'class_validated': True}
 
-    assert (
-        _finalize({'class_id': 2, 'class_source': 'vlm'}, current, class_state_token(current)) == {}
-    )
+    assert _finalize({'class_id': 2, 'class_source': 'vlm'}, current) == {}
 
 
-def test_a_class_change_snapshots_the_previous_class_and_the_chain_merges() -> None:
-    from src.services.curation.class_write_guard import class_state_token
-
+def test_a_class_change_lands_and_the_chain_merges() -> None:
     current = {
         'class_id': 1,
         'class_name': 'a',
         'class_source': 'item_model',
-        F.detector_chain: ['x:hit'],
+        'region_detector_chain': ['x:hit'],
     }
     update = {'class_id': 2, 'class_name': 'b', 'class_source': 'vlm'}
 
-    out = _finalize(update, current, class_state_token(current), trace=['sam3:hit'])
+    out = _finalize(update, current, trace=['sam3:hit'])
 
     assert out['class_id'] == 2
-    assert out['class_id_history'][-1]['class_id'] == 1
-    assert out[F.detector_chain] == ['x:hit', 'sam3:hit']
+    assert out['region_detector_chain'] == ['x:hit', 'sam3:hit']

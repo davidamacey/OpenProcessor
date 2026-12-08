@@ -67,7 +67,7 @@ def test_the_max_tokens_the_estimate_assumes_are_the_ones_the_labeler_sends() ->
                             and key.value == 'max_tokens'
                             and isinstance(value, ast.Constant)
                         ):
-                            sent[node.name] = int(value.value)
+                            sent[node.name] = int(value.value)  # type: ignore[arg-type]
     method_for_call = {
         'class_batch': '_label_chunk',
         'open_class_batch': '_label_chunk_open',
@@ -102,7 +102,10 @@ def test_the_context_estimate_grows_with_images_and_classes() -> None:
     assert small is not None
     assert large is not None
     assert many is not None
-    by_call = lambda rows: {r['call']: r['estimate'] for r in rows}  # noqa: E731
+
+    def by_call(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        return {r['call']: r['estimate'] for r in rows}
+
     assert by_call(large)['combined_batch'] - by_call(small)['combined_batch'] == 7 * 260
     assert by_call(many)['class_batch'] > by_call(small)['class_batch']
 
@@ -154,7 +157,7 @@ def test_a_server_that_rejects_its_own_cap_is_an_error_in_every_mode() -> None:
         issues=[{'code': 'vlm_max_images_exceeds_server', 'severity': 'error', 'message': 'x'}],
     )
     for mode in ('activate', 'validate', 'run'):
-        issues = vlm_pairing_issues(_endpoint(probe=capped), None, None, mode=mode)  # type: ignore[arg-type]
+        issues = vlm_pairing_issues(_endpoint(probe=capped), None, None, mode=mode)
         codes = _codes(issues)
         assert codes.get('vlm_max_images_exceeds_server') == 'error', mode
         assert not next(i for i in issues if i.code == 'vlm_max_images_exceeds_server').bypassable
@@ -274,7 +277,7 @@ def test_entry_point_a_combined_change_that_switches_the_vlm_off_pairs_with_noth
         f'{SCOPED}/settings', json={'defaults': {'vlm': 'off', 'prompt_pack': 'mypack'}}
     )
     assert combined.status_code == 200, combined.text
-    assert vlm_api.active()['active'] == {'name': None, 'revision': None}
+    assert vlm_api.active()['active'] == {'name': None, 'revision': None, 'display_name': None}
 
 
 def test_entry_point_per_run_selection_only_warns_about_context(vlm_api) -> None:
@@ -288,7 +291,7 @@ def test_entry_point_per_run_selection_only_warns_about_context(vlm_api) -> None
 
     import asyncio
 
-    run = asyncio.run(resolve_run_vlm(vlm_api.fake_os, 'tiny', pack=None))
+    run = asyncio.run(resolve_run_vlm('tiny', pack=None))
     assert (run.name, run.revision) == ('tiny', 1)
 
 
@@ -302,13 +305,11 @@ def test_active_vlm_pairing_hook_reads_the_active_endpoint(vlm_api) -> None:
     vlm_api.probe_record[0] = TINY
     vlm_api.ready('tiny')
     assert vlm_api.activate('tiny', expected_active=None, force=True).status_code == 200
-    issues = asyncio.run(active_vlm_pairing_issues(vlm_api.fake_os, GENERIC_ITEM_PACK, None))
+    issues = asyncio.run(active_vlm_pairing_issues(GENERIC_ITEM_PACK, None))
     assert 'vlm_context_too_small' in [i.code for i in issues]
 
     # explicit "the VLM is being switched off in this request" pairs with nothing
-    off = asyncio.run(
-        active_vlm_pairing_issues(vlm_api.fake_os, GENERIC_ITEM_PACK, None, pending_vlm=None)
-    )
+    off = asyncio.run(active_vlm_pairing_issues(GENERIC_ITEM_PACK, None, pending_vlm=None))
     assert off == []
     assert ACTIVE.endswith('/vlm/endpoints')
 

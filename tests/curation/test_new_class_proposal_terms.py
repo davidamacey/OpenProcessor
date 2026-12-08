@@ -1,7 +1,6 @@
 """DQ-M11: new-class proposals are one selection, and junk terms are flagged.
 
-- ``GET /review/new_class_proposals/summary`` counts exactly the items
-  ``GET /review/new_class_proposals`` serves (it used to count only
+- ``GET /review/new_class_proposals/summary`` counts the items of the new-class selection (it used to count only
   ``vlm_new_class_pending`` rows, ignoring human / VLM ``needs_new_class``
   flags and dismissed / excluded items, so 164 != 191 live).
 - A resolve for a term matches exactly the summary's count for that term.
@@ -12,20 +11,17 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from curation.proposal_docs import in_proposal_queue, proposal_ids_stand_in
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
-
-
-ITEMS = base_curation_config().items_index
 
 
 @pytest.fixture
@@ -36,12 +32,12 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
     return reg
 
 
-def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+def _client(
+    docs: dict[str, dict[str, Any]], registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    from src.core.db_session import get_db
+    from src.routers.curation import review_resolve, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr(
         'src.services.curation.strategy_registry.resolve_effective_default',
@@ -51,8 +47,65 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
+    _serve_summary_from(docs, registry, monkeypatch)
     return TestClient(app)
+
+
+def _serve_summary_from(
+    docs: dict[str, dict[str, Any]], registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary's record reads (their statements: ``tests/db/test_raw_labels.py``) answered from the
+    documents: the queue members, their proposed names and the queue's summary total."""
+    from contextlib import asynccontextmanager
+
+    from src.db.repos import photo_reads
+    from src.db.repos.raw_labels import ProposedName
+    from src.routers.curation import review_proposals
+    from src.services.curation import new_class_terms
+
+    queue = [d for d in docs.values() if in_proposal_queue(d)]
+
+    async def groups(_s: Any, _p: Any, _where: Any, *, size: int, samples: int) -> list[Any]:
+        by_label: dict[str, list[str]] = {}
+        for doc in queue:
+            if doc.get('vlm_proposed_class'):
+                by_label.setdefault(doc['vlm_proposed_class'], []).append(doc['crop_id'])
+        ranked = sorted(by_label.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:size]
+        return [ProposedName(label, len(ids), ids[:samples]) for label, ids in ranked]
+
+    async def named(_s: Any, _p: Any, _where: Any) -> int:
+        return sum(1 for doc in queue if doc.get('vlm_proposed_class'))
+
+    async def totals(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {'new_class_proposals': len(queue)}
+
+    async def scope(*_a: Any, **_k: Any) -> Any:
+        from src.db.queries.item_filter import FilterScope
+
+        return FilterScope()
+
+    @asynccontextmanager
+    async def tx(*_a: Any, **_k: Any) -> Any:
+        yield
+
+    async def pictures(_s: Any, _p: Any, crop_ids: Any) -> dict[str, Any]:
+        return {c: photo_reads.CropPicture('aaaaaaaaaaaa', 9) for c in crop_ids}
+
+    monkeypatch.setattr(new_class_terms.photo_reads, 'crop_pictures', pictures)
+    monkeypatch.setattr(new_class_terms, 'project_api_base', lambda: '/p')
+    monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_groups', groups)
+    monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_named_count', named)
+    monkeypatch.setattr(new_class_terms, 'tab_totals', totals)
+    monkeypatch.setattr(new_class_terms, 'resolve_scope', scope)
+    monkeypatch.setattr(new_class_terms, 'project_tx', tx)
+    monkeypatch.setattr(new_class_terms, 'current_registry', lambda: _snapshot(registry))
+    monkeypatch.setattr(review_proposals, 'current_project_id', lambda: uuid.UUID(int=77))
+
+
+async def _snapshot(registry: InMemoryRegistry) -> Any:
+    return await registry.snapshot()
 
 
 def _pending(crop_id: str, label: str, **extra: Any) -> dict[str, Any]:
@@ -102,50 +155,36 @@ def _docs() -> dict[str, dict[str, Any]]:
     }
 
 
-def test_summary_total_equals_the_queue_total(
+def test_summary_counts_the_queue_selection(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
+    """The queue's own members (and that no_answer and already-classed items stay out of it) are
+    proved on PostgreSQL by ``tests/db/test_review_new_class_queue.py``; the summary reads
+    the record's summary total and counts the same nine."""
+    client = _client(_docs(), registry, monkeypatch)
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
-    assert summary['total_pending'] == queue['total'] == 9
+    assert summary['total_pending'] == 9
     assert summary['without_term'] == 1
     counted = sum(t['count'] for t in summary['top_terms'] + summary['flagged_terms'])
     assert counted + summary['without_term'] == summary['total_pending']
 
 
-def test_no_answer_items_are_excluded_from_the_queue(
+def test_every_sample_serves_its_thumbnail_with_the_content_cache_key(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R5: a VLM attempt with no answer at all (empty_reason=no_answer)
-    proposed nothing, so it must never appear in the new-class queue."""
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
-    ids = {row['crop_id'] for row in queue['items']}
-    assert 'no_answer1' not in ids
-
-
-def test_already_classed_items_are_excluded_from_the_queue(
-    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """R5: once an item has a resolved class_id, a stale needs_new_class
-    flag must not keep surfacing it as a new-class proposal."""
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
-    ids = {row['crop_id'] for row in queue['items']}
-    assert 'already_classed' not in ids
+    client = _client(_docs(), registry, monkeypatch)
+    summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
+    for term in summary['top_terms'] + summary['flagged_terms']:
+        assert term['sample_thumbnail_urls'] == [
+            f'/p/crops/{c}/thumbnail?v=9&c=aaaaaaaaaaaa' for c in term['sample_crop_ids']
+        ]
+        assert term['sample_crop_ids']
 
 
 def test_term_count_equals_resolve_match(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     sidecar = {t['label']: t for t in summary['top_terms']}['sidecar']
     assert sidecar['count'] == 3
@@ -159,11 +198,20 @@ def test_term_count_equals_resolve_match(
     assert sorted(r.json()['matched_ids']) == ['p1', 'p2', 'u1']
 
 
-def test_resolve_writes_the_vlm_flagged_row_too(
+def test_resolve_selects_the_vlm_flagged_row_too(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: _docs()})
-    client = _client(fake, registry, monkeypatch)
+    from src.routers.curation import review_resolve
+    from src.services.curation.new_class_resolve import ResolveOutcome
+
+    handed: list[list[str]] = []
+
+    async def resolve(crop_ids: Any, params: dict[str, Any]) -> ResolveOutcome:
+        handed.append(list(crop_ids))
+        return ResolveOutcome(list(crop_ids), [])
+
+    monkeypatch.setattr(review_resolve, 'resolve_items', resolve)
+    client = _client(_docs(), registry, monkeypatch)
     class_id = registry.load().classes[0].class_id
     r = client.post(
         '/curation/projects/default/review/new_class_proposals/resolve',
@@ -171,10 +219,8 @@ def test_resolve_writes_the_vlm_flagged_row_too(
     )
     assert r.status_code == 200, r.text
     assert sorted(r.json()['updated_ids']) == ['p1', 'p2', 'u1']
-    assert fake.docs(ITEMS)['u1']['needs_new_class'] is False
-    # Out-of-queue items are never swept up by a resolve.
-    assert fake.docs(ITEMS)['dismissed']['class_source'] == 'vlm_new_class_pending'
-    assert fake.docs(ITEMS)['excluded']['class_source'] == 'vlm_new_class_pending'
+    # Out-of-queue items (dismissed, excluded) are never swept up by a resolve.
+    assert [sorted(ids) for ids in handed] == [['p1', 'p2', 'u1']]
 
 
 def test_configured_and_registry_rules_flag_terms(
@@ -182,7 +228,7 @@ def test_configured_and_registry_rules_flag_terms(
 ) -> None:
     monkeypatch.setenv('OP_NEW_CLASS_GENERIC_TERMS', 'motorcycle, vehicle')
     monkeypatch.setenv('OP_NEW_CLASS_NON_OBJECT_TERMS', 'blur,empty_road')
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
 
     assert [t['label'] for t in body['top_terms']] == ['sidecar']
@@ -207,7 +253,7 @@ def test_no_configured_rule_flags_only_registry_matches(
 ) -> None:
     monkeypatch.delenv('OP_NEW_CLASS_GENERIC_TERMS', raising=False)
     monkeypatch.delenv('OP_NEW_CLASS_NON_OBJECT_TERMS', raising=False)
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     assert {t['label'] for t in body['flagged_terms']} == {'Cars', 'sedan'}
     assert body['term_rules']['generic_terms'] == []

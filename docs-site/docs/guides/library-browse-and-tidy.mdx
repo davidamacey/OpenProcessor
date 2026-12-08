@@ -1,0 +1,63 @@
+---
+sidebar_position: 24
+title: Folders, keywords and tidy-up
+---
+
+# Folders, keywords and tidy-up
+
+Browse by folder or keyword, and keep the library clean. Nothing here changes your source files unless you
+turn on quarantine, and every change can be undone from the operations list.
+
+<Screenshot name="app/library-folders-1440.webp" alt="The Folders screen" caption="Folders: where the originals sit, with counts" width={1440} height={900} />
+
+## Browse
+
+- **Folders** shows the folders your originals sit in, with counts. Open one to see its photos and
+  everything below it. Photos you uploaded are under `Uploads`. Counts stop at 10,000.
+- **Keywords** lists the words attached to photos, with counts. Rename one from its menu.
+- **Recently added** and **Favorites** are fixed lists in the sidebar.
+- **Metadata** shows what the files say about their cameras, dates and locations, and exports XMP sidecar
+  files of the photos you edited. Sidecars are written to the library's own folder, never beside your originals.
+- **Copy text:** in the viewer, **Select text** lets you copy the words the library read in a picture.
+- More file types open: AVIF, JPEG XL, TIFF, PSD, SVG and others; a 360 photo opens in a viewer and a motion
+  photo plays on hover.
+
+## Clean up
+
+<Screenshot name="app/library-cleanup-1440.webp" alt="The Clean up screen" caption="Clean up: what takes space, with what each group holds" width={1440} height={900} />
+
+**Clean up** lists what takes space: repeats of a stored file, near copies, screenshots and receipts, blurry
+photos and large videos, each with the space it holds. It removes nothing by itself; a group opens in Photos
+where you choose what goes to the trash. **Keep the best** of a [stack](./library-curate.mdx) moves the others
+to the trash and gives their albums, favorite, keywords and place to the one you keep, as one undoable step.
+A stack with a photo a trained model used, a test-holdout photo or a pick of yours is left whole.
+
+## Trash, hidden, archived, locked
+
+| Screen | What is there |
+|---|---|
+| **Trash** | Photos and GPS tracks you removed; restore them or **Empty trash**. Anything left is erased 30 days after it was trashed. |
+| **Hidden** | Photos you chose to hide from every other screen. |
+| **Archived** | Photos moved off the timeline. |
+| **Locked folder** | Photos behind a PIN; set the PIN in your account settings first. |
+
+<Screenshot name="app/library-trash-1440.webp" alt="The Trash screen" caption="Trash: Photos and Tracks tabs" width={1440} height={900} />
+
+## Rules
+
+**Rules** act on photos by themselves: "receipts go to my Receipts album". A rule has a trigger, a
+filter and actions from a closed list (add to an album, add a keyword, favorite, archive). **Preview** first;
+**Undo** takes a run back. A library holds at most 200 rules.
+
+<Screenshot name="app/library-rules-1440.webp" alt="The Rules screen" caption="Rules: act on photos by themselves, with a preview and undo" width={1440} height={900} />
+
+## Quarantine (optional)
+
+When on, emptying the trash moves a file you read from a folder into a hidden `.op-quarantine` folder instead
+of leaving it. Nothing is deleted for you. It is off by default and needs the overlay
+`docker-compose.quarantine.yml`, because the stack mounts your folders read-only. It is a rename inside the
+same folder, so it frees no space.
+
+## Limits
+
+- Developer view: [Browse and tidy, for developers](../developer-guide/library-browse-dev.mdx).

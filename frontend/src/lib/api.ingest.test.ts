@@ -1,6 +1,6 @@
 /**
  * Tests for the `/ingest` API wrappers
- * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §B.2/§B.3):
+ * (Ingest UI plan B.2/B.3):
  * URLs, methods, the multipart request shape, and error surfacing.
  */
 
@@ -148,8 +148,7 @@ describe('ingestUpload', () => {
     vi.stubGlobal('fetch', fetchMock);
     await ingestUpload({ files: [], identifiers: [], source: 'x' });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const headers = init.headers as Record<string, string>;
-    expect(headers['Content-Type']).toBeUndefined();
+    expect(new Headers(init.headers).get('Content-Type')).toBeNull();
   });
 
   it('surfaces a backend 413 detail on an oversized chunk', async () => {
@@ -210,7 +209,9 @@ describe('ingestBatch', () => {
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    await ingestBatch({ items: [{ path: '/data/a.jpg', source: 'nas' }] });
+    await ingestBatch({
+      items: [{ path: '/data/a.jpg', source: 'nas' }],
+    });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_PREFIX}/ingest/batch`);
     expect(init.method).toBe('POST');

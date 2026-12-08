@@ -108,6 +108,11 @@ def p2(raw: Path) -> dict:
     return out
 
 
+def r4(raw: Path) -> dict:
+    """Run R4: every aggregate JSON of ``raw`` (burst scores, gap counts, confirmations), keyed by file stem."""
+    return {p.stem: _load(p) for p in sorted(raw.glob('*.json')) if 'private' not in p.name}
+
+
 def _lite(m: dict) -> dict:
     return {
         'pooled_recall': m['pooled_recall']['recall'],
@@ -131,10 +136,18 @@ def write_sums(out_dir: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--raw', type=Path, required=True)
+    ap.add_argument('--raw', type=Path, help='nd:P0..P2 raw outputs')
     ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--r4-raw', type=Path, help='write r4_summary.json from this folder only')
     args = ap.parse_args(argv)
+    if not (args.raw or args.r4_raw):
+        ap.error('give --raw or --r4-raw')
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.r4_raw:
+        (args.out / 'r4_summary.json').write_text(json.dumps(r4(args.r4_raw), indent=1) + '\n')
+        write_sums(args.out)
+        sys.stdout.write(f'wrote {args.out}\n')
+        return 0
     for name, fn in (('p0', p0), ('p1_summary', p1), ('p2_summary', p2)):
         (args.out / f'{name}.json').write_text(json.dumps(fn(args.raw), indent=1) + '\n')
     write_sums(args.out)

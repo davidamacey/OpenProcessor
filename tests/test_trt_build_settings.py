@@ -21,7 +21,7 @@ EXPORT_DIR = ROOT / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import trt_build_settings as tbs  # noqa: E402  # path set up above
+import trt_build_settings as tbs
 
 
 GB = 1 << 30
@@ -41,8 +41,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ('arcface_w600k_r50', 4),
         ('mobileclip2_s2_image_encoder', 4),
         ('mobileclip2_s2_text_encoder', 4),
-        ('paddleocr_det_trt', 4),
-        ('paddleocr_rec_trt', 8),
+        ('paddleocr_det_trt_uint8', 4),
+        ('paddleocr_rec_trt_uint8', 8),
         ('pe_image_encoder', 8),
     ],
 )
@@ -56,15 +56,20 @@ def test_default_max_batch_is_untouched() -> None:
 
 def test_small_target_uses_2gb_workspace_for_every_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_TRT_BUILD_TARGET', 'small')
-    sizes = {tbs.workspace_bytes(m) for m in ('pe_image_encoder', 'yolo', 'paddleocr_rec_trt')}
+    sizes = {
+        tbs.workspace_bytes(m) for m in ('pe_image_encoder', 'yolo', 'paddleocr_rec_trt_uint8')
+    }
     assert sizes == {2 * GB}
 
 
-def test_small_profile_implies_the_small_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('GPU_PROFILE', 'small')
-    assert tbs.build_target() == 'small'
-    monkeypatch.setenv('GPU_PROFILE', 'standard')
-    assert tbs.build_target() == 'default'
+@pytest.mark.parametrize(('profile', 'target'), [
+    ('minimal', 'small'), ('small', 'small'), ('standard', 'default'), ('full', 'default'),
+])  # fmt: skip
+def test_small_profile_implies_the_small_target(
+    monkeypatch: pytest.MonkeyPatch, profile: str, target: str
+) -> None:
+    monkeypatch.setenv('GPU_PROFILE', profile)
+    assert tbs.build_target() == target
 
 
 def test_explicit_target_beats_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:

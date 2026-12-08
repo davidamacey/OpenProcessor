@@ -1,0 +1,54 @@
+<script lang="ts">
+  /**
+   * One album or smart album in a grid: its cover, name and a line of facts, as a link to its
+   * page. A collection with no cover shows its icon on a quiet tile.
+   */
+  import { resolve } from '$app/paths';
+  import Icon from '$components/ui/Icon.svelte';
+  import type { IconName } from '$components/ui/iconRegistry';
+  import { resolveApiUrl } from '$lib/api';
+
+  interface Props {
+    href: string;
+    title: string;
+    detail: string;
+    coverUrl: string | null;
+    icon: IconName;
+    testid?: string;
+  }
+  let {
+    href,
+    title,
+    detail,
+    coverUrl,
+    icon,
+    testid = 'collection-card',
+  }: Props = $props();
+</script>
+
+<a
+  href={resolve(href as '/')}
+  class="group flex min-w-0 flex-col gap-2 rounded-card focus-visible:outline-offset-2"
+  data-testid={testid}
+>
+  <div
+    class="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-card bg-surface-2"
+  >
+    {#if coverUrl}
+      <img
+        src={resolveApiUrl(coverUrl)}
+        alt=""
+        loading="lazy"
+        class="size-full object-cover transition duration-200 group-hover:scale-105"
+      />
+    {:else}
+      <Icon name={icon} size={32} class="text-fg-3" />
+    {/if}
+  </div>
+  <div class="min-w-0">
+    <p class="line-clamp-2 text-body font-medium break-words text-fg-1" {title}>
+      {title}
+    </p>
+    <p class="text-meta text-fg-2 tabular-nums">{detail}</p>
+  </div>
+</a>

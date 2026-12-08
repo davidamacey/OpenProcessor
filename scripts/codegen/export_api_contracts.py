@@ -4,13 +4,30 @@
 Writes, under ``contracts/`` (or ``--out-dir``):
 
 * ``json/item_wire.json`` — the item wire key set (the shared
-  ``serialize_item`` output, typed by the ``ItemDoc`` JSON schema), the
+  ``ItemDoc`` fields, which ``serialize_record`` fills, typed by the ``ItemDoc`` JSON schema), the
   ``region_*`` subset, and the per-endpoint extra keys.
 * ``ts/itemWire.ts`` — the same as a TypeScript ``ItemWire`` interface
   plus ``ITEM_WIRE_KEYS`` / ``REGION_WIRE_KEYS`` const arrays.
 * ``ts/classSources.ts`` — the ``class_source`` role vocabulary.
+* ``ts/classNames.ts`` — the one class-name equality rule (``normalize_class_name``).
 * ``openapi/curation.json`` — ``app.openapi()`` filtered to paths under
   ``CurationConfig.api_prefix`` plus only the components they reference.
+* ``openapi/core.json`` — the other operations of ``app.openapi()`` (every path
+  outside that prefix, ``/v1`` twins included) plus only the components they
+  reference; the baseline the native core routes are held to.
+* ``json/frame_engine_v1.json``, ``json/frame_engine_plan_cases.json`` and
+  ``json/frame_engine_source_cases.json`` — the frame engine's
+  protocol version 1 and every plan text with the answer of ``parse_plan``
+  (``frame_engine_contract.py``); the native engine is held to both.
+* ``openapi/library_models.json`` — the gallery's wire models (``src/schemas/curation/library_*.py``)
+  as an OpenAPI document with no paths.
+* ``ts/libraryWire.ts`` — the same models as TypeScript interfaces (``ts_interfaces``).
+* ``ts/curationWire.ts`` — TypeScript interfaces for the near-duplicate and ingest schemas of the curation
+  API, with ``Literal`` fields as unions (``render_curation_wire_ts``).
+* ``json/job_kinds.json`` — the job kind table, the job state machine and the lease timing the
+  Rust job runner reads (``job_kinds_contract.py``).
+* ``json/phone_lines.json`` — the phone feed's line union (``SyncLine``, tagged on ``type``), which no
+  route's response schema records; the phone core's contract test reads it.
 
 These need the app import, so the script re-runs itself under the
 project interpreter with a whitelisted environment (see
@@ -32,11 +49,13 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _contract_runtime
+import frame_engine_contract
+import job_kinds_contract
 
 
 if TYPE_CHECKING:
@@ -52,8 +71,74 @@ SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 ITEM_WIRE_JSON = Path('json/item_wire.json')
 ITEM_WIRE_TS = Path('ts/itemWire.ts')
 CLASS_SOURCES_TS = Path('ts/classSources.ts')
+CLASS_NAMES_TS = Path('ts/classNames.ts')
 OPENAPI_JSON = Path('openapi/curation.json')
+LIBRARY_MODELS_JSON = Path('openapi/library_models.json')
+LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
+CURATION_WIRE_TS = Path('ts/curationWire.ts')
+# The curation routes whose answers and bodies the frontend types come from, by schema-name prefix.
+CURATION_WIRE_PREFIXES = (
+    'NearDup',
+    'IngestImage',
+    'IngestBatch',
+    'IngestConfig',
+    'IngestStatus',
+    'IngestRegionDrain',
+    'IngestDetector',
+    'IngestPolicy',
+    'IngestObjects',
+    'IngestUpload',
+    'BatchIngest',
+    'CurationBatchIngest',
+    'DirectUpload',
+)
+# One module per gallery phase; each lists its models in ``WIRE_MODELS``.
+LIBRARY_MODEL_MODULES = (
+    'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_browse',
+    'src.schemas.curation.library_trash',
+    'src.schemas.curation.library_search',
+    'src.schemas.curation.library_rules',
+    'src.schemas.curation.library_metadata',
+    'src.schemas.curation.library_people',
+    'src.schemas.curation.library_video',
+    'src.schemas.curation.library_moment',
+    'src.schemas.curation.library_video_analysis',
+    'src.schemas.curation.library_storage',
+    'src.schemas.curation.library_create',
+    'src.schemas.curation.library_timeline',
+    'src.schemas.curation.library_calendar',
+    'src.schemas.curation.library_identity_text',
+    'src.schemas.curation.library_photo_identity_text',
+    'src.schemas.curation.library_vehicles',
+    'src.schemas.curation.library_curate',
+    'src.schemas.curation.library_encoder',
+    'src.schemas.curation.library_today',
+    'src.schemas.curation.library_tidy',
+    'src.schemas.curation.library_running',
+    'src.schemas.curation.library_points',
+    'src.schemas.curation.library_understand',
+    'src.schemas.curation.about',
+    'src.schemas.curation.system_capabilities',
+    'src.schemas.curation.accounts',
+    'src.schemas.curation.admin_accounts',
+    'src.schemas.curation.library_locked',
+    'src.schemas.curation.backup',
+    'src.schemas.curation.library_prints',
+    'src.schemas.curation.sharing',
+    'src.schemas.curation.sharing_account',
+    'src.schemas.curation.sharing_reads',
+    'src.schemas.curation.phone',
+    'src.schemas.curation.phone_titles',
+    'src.schemas.curation.phone_shared',
+)
+CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
+FRAME_ENGINE_JSON = Path('json/frame_engine_v1.json')
+FRAME_ENGINE_CASES_JSON = Path('json/frame_engine_plan_cases.json')
+FRAME_ENGINE_SOURCE_CASES_JSON = Path('json/frame_engine_source_cases.json')
+JOB_KINDS_JSON = Path('json/job_kinds.json')
+PHONE_LINES_JSON = Path('json/phone_lines.json')
 
 
 def _ts_header(source: str) -> str:
@@ -83,13 +168,6 @@ def _item_wire_facts() -> dict[str, Any]:
 
     model = _item_doc_model()
     keys = list(model.model_fields)
-    if set(keys) != set(wire.ITEM_WIRE_KEYS):
-        missing = sorted(set(wire.ITEM_WIRE_KEYS) - set(keys))
-        extra = sorted(set(keys) - set(wire.ITEM_WIRE_KEYS))
-        raise SystemExit(
-            f'ItemDoc fields diverge from serialize_item keys: '
-            f'missing from ItemDoc={missing}, not emitted by serialize_item={extra}'
-        )
     return {
         'item_keys': keys,
         'region_keys': list(wire.REGION_WIRE_KEYS),
@@ -108,7 +186,7 @@ def render_item_wire_json(facts: dict[str, Any]) -> str:
             'generated_by': SCRIPT_REL,
             'source': {
                 'model': 'src/routers/curation/_item_models.py:ItemDoc',
-                'serializer': 'src/services/curation/wire.py:serialize_item',
+                'serializer': 'src/services/curation/wire_record.py:serialize_record',
             },
             'notes': (
                 'Every item-returning endpoint emits exactly item_keys (all always '
@@ -126,13 +204,32 @@ _DEF_REF_PREFIX = '#/$defs/'
 _TS_IDENT = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*$')
 
 
-def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
+def _ts_map(schema: dict[str, Any], refs: set[str] | None, literals: bool = False) -> str:
+    """An ``object`` node: a map typed by its ``additionalProperties`` schema (``Partial`` over the
+    key enum when ``propertyNames`` closes the keys), else ``Record<string, unknown>``."""
+    values = schema.get('additionalProperties')
+    if not isinstance(values, dict) or not values:
+        return 'Record<string, unknown>'
+    value = ts_type(values, refs, literals)
+    keys = schema.get('propertyNames', {}).get('enum')
+    if keys:
+        return f'Partial<Record<{" | ".join(json.dumps(k) for k in keys)}, {value}>>'
+    return f'Record<string, {value}>'
+
+
+def ts_type(schema: dict[str, Any], refs: set[str] | None = None, literals: bool = False) -> str:
     """TypeScript type for one JSON-schema node (the subset pydantic emits
     for ``ItemDoc``). Unknown shapes raise rather than guess.
 
     A ``#/$defs/<Name>`` reference renders as ``Name`` and, when ``refs``
     is given, records ``Name`` so the caller emits its interface.
+
+    With ``literals`` a ``Literal`` field (``enum`` / ``const``) is its union of literal values; without,
+    it is the plain type, as the committed item and library files have always had it.
     """
+    if literals and ('enum' in schema or 'const' in schema):
+        values = schema['enum'] if 'enum' in schema else [schema['const']]
+        return ' | '.join(json.dumps(v).replace('"', "'") for v in values)
     if '$ref' in schema:
         ref = schema['$ref']
         name = ref[len(_DEF_REF_PREFIX) :] if ref.startswith(_DEF_REF_PREFIX) else ''
@@ -141,34 +238,32 @@ def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
         refs.add(name)
         return name
     if 'allOf' in schema and len(schema['allOf']) == 1:
-        return ts_type(schema['allOf'][0], refs)
-    if 'anyOf' in schema:
+        return ts_type(schema['allOf'][0], refs, literals)
+    if 'anyOf' in schema or 'oneOf' in schema:
         parts: list[str] = []
-        for sub in schema['anyOf']:
-            t = ts_type(sub, refs)
+        for sub in schema.get('anyOf') or schema['oneOf']:
+            t = ts_type(sub, refs, literals)
             if t not in parts:
                 parts.append(t)
         return ' | '.join(parts)
     if 'prefixItems' in schema:
-        return '[' + ', '.join(ts_type(s, refs) for s in schema['prefixItems']) + ']'
+        return '[' + ', '.join(ts_type(s, refs, literals) for s in schema['prefixItems']) + ']'
     kind = schema.get('type')
-    if kind is None:
-        if 'allOf' in schema or 'oneOf' in schema:
-            raise ValueError(f'unsupported schema node for TS export: {schema}')
-        return 'unknown'
-    simple = {'string': 'string', 'integer': 'number', 'number': 'number'}
+    if kind is None and 'allOf' in schema:
+        raise ValueError(f'unsupported schema node for TS export: {schema}')
+    simple = {'string': 'string', 'integer': 'number', 'number': 'number', None: 'unknown'}
     simple.update({'boolean': 'boolean', 'null': 'null'})
     if kind in simple:
         return simple[kind]
     if kind == 'array':
-        inner = ts_type(schema.get('items', {}), refs)
+        inner = ts_type(schema.get('items', {}), refs, literals)
         return f'({inner})[]' if ' | ' in inner else f'{inner}[]'
     if kind == 'object':
-        return 'Record<string, unknown>'
+        return _ts_map(schema, refs, literals)
     raise ValueError(f'unsupported JSON schema type for TS export: {kind!r}')
 
 
-def ts_interfaces(schema: dict[str, Any], roots: set[str]) -> list[str]:
+def ts_interfaces(schema: dict[str, Any], roots: set[str], literals: bool = False) -> list[str]:
     """``export interface`` blocks for every ``$defs`` entry reachable from
     ``roots`` (transitively), sorted by name. Keys follow the model's field
     order and are always present, matching what the serializers emit."""
@@ -184,7 +279,7 @@ def ts_interfaces(schema: dict[str, Any], roots: set[str]) -> list[str]:
         found: set[str] = set()
         body = [f'export interface {name} {{']
         for key, prop in defs[name].get('properties', {}).items():
-            body.append(f'  {key}: {ts_type(prop, found)};')
+            body.append(f'  {key}: {ts_type(prop, found, literals)};')
         body.append('}')
         rendered[name] = body
         pending |= found - set(rendered)
@@ -266,6 +361,29 @@ def render_class_sources_ts() -> str:
     return '\n'.join(lines)
 
 
+# --- class names -----------------------------------------------------------
+
+
+def render_class_names_ts() -> str:
+    from src.utils.class_names import NON_SLUG_RUN
+
+    lines = [
+        _ts_header('src/utils/class_names.py (normalize_class_name)'),
+        '/**',
+        ' * The one class-name equality rule: the registry slug of a typed name. The backend',
+        ' * stores a class under this slug and refuses a second class with the same slug, so a',
+        ' * picker that compares typed text through it finds the class `Traffic light` means.',
+        ' */',
+        f'export const NON_SLUG_RUN = /{NON_SLUG_RUN.pattern}/g;',
+        '',
+        'export function normalizeClassName(text: string): string {',
+        "  return text.trim().toLowerCase().replace(NON_SLUG_RUN, '_').replace(/^_+|_+$/g, '');",
+        '}',
+        '',
+    ]
+    return '\n'.join(lines)
+
+
 # --- OpenAPI ---------------------------------------------------------------
 
 
@@ -281,15 +399,17 @@ def _collect_refs(node: Any, out: set[str]) -> None:
             _collect_refs(value, out)
 
 
-def filter_openapi(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
-    """Keep paths under ``prefix`` and the transitive closure of the
-    components they reference; drop everything else."""
-    prefix = prefix.rstrip('/')
-    paths = {
-        p: item
-        for p, item in spec.get('paths', {}).items()
-        if p == prefix or p.startswith(prefix + '/')
-    }
+def _subset_openapi(
+    spec: dict[str, Any],
+    *,
+    keep: Callable[[str], bool],
+    suffix: str,
+    scope: str,
+    marker: dict[str, str],
+) -> dict[str, Any]:
+    """The paths ``keep`` accepts and the transitive closure of the
+    components they reference; everything else is dropped."""
+    paths = {p: item for p, item in spec.get('paths', {}).items() if keep(p)}
     components = spec.get('components', {})
     kept: dict[str, dict[str, Any]] = {}
     pending: set[str] = set()
@@ -310,26 +430,146 @@ def filter_openapi(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
     return {
         'openapi': spec['openapi'],
         'info': {
-            'title': f'{spec["info"]["title"]} curation API',
+            'title': f'{spec["info"]["title"]} {suffix}',
             # The app version is deliberately omitted so a release bump
             # doesn't register as contract drift; git history versions this file.
             'version': 'see git history',
             'description': (
-                f'Generated by {SCRIPT_REL}: app.openapi() filtered to paths under '
-                f'{prefix} and the components they reference.'
+                f'Generated by {SCRIPT_REL}: app.openapi() filtered to {scope} '
+                'and the components they reference.'
             ),
         },
-        'x-api-prefix': prefix,
+        **marker,
         'paths': paths,
         'components': kept,
     }
 
 
-def render_openapi_json() -> str:
+def _under(prefix: str) -> Callable[[str], bool]:
+    return lambda p: p == prefix or p.startswith(prefix + '/')
+
+
+def filter_openapi(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
+    """Keep paths under ``prefix`` and the components they reference."""
+    prefix = prefix.rstrip('/')
+    return _subset_openapi(
+        spec,
+        keep=_under(prefix),
+        suffix='curation API',
+        scope=f'paths under {prefix}',
+        marker={'x-api-prefix': prefix},
+    )
+
+
+def exclude_openapi(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
+    """Keep every path outside ``prefix`` and the components they reference."""
+    prefix = prefix.rstrip('/')
+    inside = _under(prefix)
+    return _subset_openapi(
+        spec,
+        keep=lambda p: not inside(p),
+        suffix='core API',
+        scope=f'paths outside {prefix}',
+        marker={'x-excluded-prefix': prefix},
+    )
+
+
+def render_openapi_json(*, core: bool = False) -> str:
     from src.config import get_curation_config
     from src.main import app
 
-    return _dump_json(filter_openapi(app.openapi(), get_curation_config().api_prefix))
+    split = exclude_openapi if core else filter_openapi
+    return _dump_json(split(app.openapi(), get_curation_config().api_prefix))
+
+
+def _library_schemas() -> dict[str, Any]:
+    """The gallery wire models as ``components.schemas``, sorted by name.
+
+    Answers are exported in serialization mode (every field required) and requests in validation
+    mode, the way FastAPI shows a route's response and body.
+    """
+    import importlib
+
+    from pydantic.json_schema import models_json_schema
+
+    from src.schemas.curation.config_common import JobRefWire
+    from src.schemas.curation.library_organise import LibraryResponse
+
+    models: list[type[BaseModel]] = [JobRefWire]
+    for name in LIBRARY_MODEL_MODULES:
+        models.extend(importlib.import_module(name).WIRE_MODELS)
+    schemas: dict[str, Any] = {}
+    modes: tuple[Literal['serialization', 'validation'], ...] = ('serialization', 'validation')
+    for mode in modes:
+        batch = [
+            (m, mode)
+            for m in models
+            if (issubclass(m, LibraryResponse) or m is JobRefWire) == (mode == 'serialization')
+        ]
+        _, defs = models_json_schema(batch, ref_template='#/components/schemas/{model}')
+        for name, schema in defs['$defs'].items():
+            if schemas.setdefault(name, schema) != schema:
+                raise ValueError(
+                    f'library model {name} has a different shape as request and answer'
+                )
+    return dict(sorted(schemas.items()))
+
+
+def render_library_models_json() -> str:
+    """The gallery wire models as an OpenAPI 3.1 document with no paths."""
+    return _dump_json(
+        {
+            'openapi': '3.1.0',
+            'info': {'title': 'OpenProcessor library wire models', 'version': '1'},
+            'paths': {},
+            'components': {'schemas': _library_schemas()},
+        }
+    )
+
+
+def render_library_wire_ts() -> str:
+    """One TypeScript interface per gallery wire model, from the same schemas as the JSON."""
+    schemas = _library_schemas()
+    as_defs = json.loads(
+        json.dumps({'$defs': schemas}).replace('#/components/schemas/', _DEF_REF_PREFIX)
+    )
+    lines = [
+        _ts_header(
+            'src/schemas/curation/library_*.py (WIRE_MODELS), contracts/openapi/library_models.json'
+        ),
+        *ts_interfaces(as_defs, set(schemas)),
+    ]
+    return '\n'.join(lines).rstrip('\n') + '\n'
+
+
+def render_curation_wire_ts() -> str:
+    """One TypeScript interface per near-duplicate and ingest schema of the curation API (and what they
+    reference), from the same ``app.openapi()`` that ``openapi/curation.json`` is cut from. A ``Literal``
+    field is its union of values. Every key is present, as in the library file."""
+    from src.config import get_curation_config
+    from src.main import app
+
+    schemas = filter_openapi(app.openapi(), get_curation_config().api_prefix)['components'][
+        'schemas'
+    ]
+    roots = {n for n in schemas if n.startswith(CURATION_WIRE_PREFIXES)}
+    as_defs = json.loads(
+        json.dumps({'$defs': schemas}).replace('#/components/schemas/', _DEF_REF_PREFIX)
+    )
+    lines = [
+        _ts_header('contracts/openapi/curation.json (the NearDup* and ingest schemas)'),
+        *ts_interfaces(as_defs, roots, literals=True),
+    ]
+    return '\n'.join(lines).rstrip('\n') + '\n'
+
+
+def render_phone_lines_json() -> str:
+    """The schema of one line of the phone feed: the tagged union, with its discriminator mapping."""
+    from pydantic import TypeAdapter
+
+    from src.schemas.curation.phone import SyncLine
+
+    return _dump_json(TypeAdapter(SyncLine).json_schema(mode='serialization'))
 
 
 # --- driver ----------------------------------------------------------------
@@ -357,8 +597,22 @@ def render_keymap_actions_json() -> str:
 GENERATORS: dict[str, Callable[[], dict[Path, str]]] = {
     'item-wire': _render_item_wire,
     'class-sources': lambda: {CLASS_SOURCES_TS: render_class_sources_ts()},
+    'class-names': lambda: {CLASS_NAMES_TS: render_class_names_ts()},
     'openapi': lambda: {OPENAPI_JSON: render_openapi_json()},
+    'core-openapi': lambda: {CORE_OPENAPI_JSON: render_openapi_json(core=True)},
+    'library-models': lambda: {
+        LIBRARY_MODELS_JSON: render_library_models_json(),
+        LIBRARY_WIRE_TS: render_library_wire_ts(),
+    },
+    'curation-wire': lambda: {CURATION_WIRE_TS: render_curation_wire_ts()},
     'keymap-actions': lambda: {KEYMAP_ACTIONS_JSON: render_keymap_actions_json()},
+    'frame-engine': lambda: {
+        FRAME_ENGINE_JSON: frame_engine_contract.render_protocol_json(),
+        FRAME_ENGINE_CASES_JSON: frame_engine_contract.render_plan_cases_json(),
+        FRAME_ENGINE_SOURCE_CASES_JSON: frame_engine_contract.render_source_cases_json(),
+    },
+    'job-kinds': lambda: {JOB_KINDS_JSON: job_kinds_contract.render_job_kinds_json()},
+    'phone-lines': lambda: {PHONE_LINES_JSON: render_phone_lines_json()},
 }
 
 

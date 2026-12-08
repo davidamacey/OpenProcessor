@@ -19,7 +19,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.domain.display_names import class_display_name, model_display_name
+from src.routers.curation._common import get_class_registry, router
+from src.routers.curation._open_vocab_models import SegmenterAvailability
+from src.routers.curation._segmenter_status import segmenter_status
 from src.services.curation.reprocess_vocabulary import (
     VocabEntry,
     filter_field_vocabulary,
@@ -29,7 +32,7 @@ from src.services.curation.reprocess_vocabulary import (
 )
 
 
-class Choice(BaseModel):
+class VocabularyChoice(BaseModel):
     id: str
     label: str
 
@@ -40,8 +43,9 @@ class Choice(BaseModel):
 CHOICE_SOURCES: dict[str, str] = {
     'detectors': 'detectors',
     'segmenters': 'segmenters',
-    'ocr_pipeline_models': 'ocr.pipeline_models',
     'ocr_rec_models': 'ocr.rec_models',
+    'ocr_line_reader_models': 'ocr.line_reader_models',
+    'text_recognizers': 'text_recognizers',
     'registry_classes': 'registry_classes',
     'text_reader_modes': 'text_reader_modes',
 }
@@ -51,7 +55,7 @@ class DetectorEntry(BaseModel):
     model_config = {'extra': 'allow'}
 
     name: str
-    choice: Choice
+    choice: VocabularyChoice
     source: str
     state: str | None = None
     ready: bool = False
@@ -62,7 +66,7 @@ class DetectorEntry(BaseModel):
 
 class SegmenterEntry(BaseModel):
     name: str
-    choice: Choice
+    choice: VocabularyChoice
     endpoint: str
     status: str
     masks: bool = True
@@ -72,6 +76,7 @@ class SegmenterEntry(BaseModel):
 
 class VlmEndpointEntry(BaseModel):
     name: str
+    display_name: str
     source: str
     model: str
     resolved_model: str | None = None
@@ -102,8 +107,9 @@ class ModelChoice(BaseModel):
     label: str
     scope: Literal['per_request', 'per_run', 'region_profile', 'config_store', 'deployment']
     current: str | None
+    current_label: str | None = Field(default=None, description='The name to show for `current`.')
     dims: int | None = None
-    choices: list[Choice]
+    choices: list[VocabularyChoice]
     settable: bool
     settable_via: str | None = None
     reason: str | None = None
@@ -111,7 +117,7 @@ class ModelChoice(BaseModel):
 
 class OcrModelEntry(BaseModel):
     name: str
-    choice: Choice
+    choice: VocabularyChoice
     source: str
     state: str | None = None
     ready: bool = False
@@ -120,24 +126,31 @@ class OcrModelEntry(BaseModel):
 
 class OcrBlock(BaseModel):
     available: bool
-    pipeline_models: list[OcrModelEntry]
     det_models: list[OcrModelEntry]
     rec_models: list[OcrModelEntry]
+    line_reader_models: list[OcrModelEntry]
 
 
 class TextReaderModeEntry(BaseModel):
     id: str
-    choice: Choice
+    choice: VocabularyChoice
     label: str
     reads_text: bool
     needs_vlm: bool
     needs_ocr: bool
 
 
-class RegistryClassEntry(BaseModel):
+class TextRecognizerEntry(BaseModel):
+    id: str
+    choice: VocabularyChoice
+    label: str
+    needs_line_reader_model: bool
+
+
+class VocabularyRegistryClass(BaseModel):
     class_id: int
     class_name: str
-    choice: Choice
+    choice: VocabularyChoice
 
 
 class PromptPackCallEntry(BaseModel):
@@ -152,7 +165,7 @@ class VocabularyLabels(BaseModel):
             'per_run': 'Per run',
             'region_profile': 'In the region profile',
             'config_store': 'Saved setting (hot switch)',
-            'deployment': 'Deployment (restart)',
+            'deployment': 'This installation (needs a restart)',
         }
     )
 
@@ -167,11 +180,13 @@ class ReprocessVocabulary(BaseModel):
 class ConfigVocabularyResponse(BaseModel):
     detectors: list[DetectorEntry]
     segmenters: list[SegmenterEntry]
+    segmenter_status: SegmenterAvailability
     vlm: VlmBlock
     ocr: OcrBlock
     model_choices: list[ModelChoice] = Field(default_factory=list)
     text_reader_modes: list[TextReaderModeEntry]
-    registry_classes: list[RegistryClassEntry]
+    text_recognizers: list[TextRecognizerEntry]
+    registry_classes: list[VocabularyRegistryClass]
     prompt_pack_calls: list[PromptPackCallEntry]
     labels: VocabularyLabels = Field(default_factory=VocabularyLabels)
     reprocess: ReprocessVocabulary
@@ -183,6 +198,11 @@ _TEXT_READER_LABELS: dict[str, str] = {
     'ocr': 'OCR',
     'vlm_then_ocr': 'VLM, then OCR',
     'both': 'VLM and OCR',
+}
+_TEXT_RECOGNIZER_LABELS: dict[str, str] = {
+    'ocr': 'Text detector and recognizer',
+    'line_reader': 'Line reader (the whole cut is one line)',
+    'pair': 'Both: the line reader and the text recognizer',
 }
 _TEXT_READER_NEEDS_VLM: frozenset[str] = frozenset({'vlm', 'vlm_then_ocr', 'both'})
 _TEXT_READER_NEEDS_OCR: frozenset[str] = frozenset({'ocr', 'vlm_then_ocr', 'both'})
@@ -198,38 +218,35 @@ _PROMPT_PACK_CALL_LABELS: dict[str, str] = {
 }
 
 
-async def _build_detectors(opensearch: Any, *, include_other_projects: bool) -> list[DetectorEntry]:
+async def _build_detectors(*, include_other_projects: bool) -> list[DetectorEntry]:
     from src.routers.curation._models_class_mapping import (
         bound_registry,
         discover_foreign_shared_models,
         listing_fields,
     )
+    from src.services.models.triton_control import TritonControlService
     from src.services.training.promoted_models import discover_promoted_models
-    from src.services.triton_control import TritonControlService
 
-    registry = await bound_registry(opensearch)
-    try:
-        repo = await TritonControlService().get_repository_index()
-    except Exception:
-        repo = []
+    registry = await bound_registry()
+    repo = await TritonControlService().get_repository_index()
     state_by_name: dict[str, dict[str, Any]] = {e['name']: e for e in repo if 'name' in e}
 
     raw: dict[str, dict[str, Any]] = {}
     for name, state in state_by_name.items():
         raw[name] = {
             'name': name,
-            'choice': Choice(id=name, label=name),
+            'choice': VocabularyChoice(id=name, label=model_display_name(name)),
             'source': 'triton',
             'state': state.get('state'),
             'ready': state.get('state') == 'READY',
             'versions': [state['version']] if state.get('version') else [],
         }
-    for promoted in discover_promoted_models():
+    for promoted in await discover_promoted_models():
         name = promoted['name']
         state = state_by_name.get(name, {})
         raw[name] = {
             'name': name,
-            'choice': Choice(id=name, label=f'{name} (promoted)'),
+            'choice': VocabularyChoice(id=name, label=f'{model_display_name(name)} (trained here)'),
             'source': 'promoted',
             'state': state.get('state'),
             'ready': state.get('state') == 'READY',
@@ -238,14 +255,17 @@ async def _build_detectors(opensearch: Any, *, include_other_projects: bool) -> 
             'job_id': promoted.get('job_id'),
         }
     if include_other_projects:
-        for shared in discover_foreign_shared_models():
+        for shared in await discover_foreign_shared_models():
             name = shared['name']
             if name in raw:
                 continue
             state = state_by_name.get(name, {})
             raw[name] = {
                 'name': name,
-                'choice': Choice(id=name, label=f'{name} (shared by {shared.get("project")})'),
+                'choice': VocabularyChoice(
+                    id=name,
+                    label=f'{model_display_name(name)} (shared by {shared.get("project")})',
+                ),
                 'source': 'promoted',
                 'state': state.get('state'),
                 'ready': state.get('state') == 'READY',
@@ -257,7 +277,7 @@ async def _build_detectors(opensearch: Any, *, include_other_projects: bool) -> 
     out: list[DetectorEntry] = []
     for name in sorted(raw):
         entry = raw[name]
-        entry.update(listing_fields(name, registry))
+        entry.update(await listing_fields(name, registry))
         out.append(DetectorEntry(**entry))
     return out
 
@@ -275,7 +295,7 @@ async def _build_segmenter() -> list[SegmenterEntry]:
     return [
         SegmenterEntry(
             name=built['name'],
-            choice=Choice(id=built['name'], label=built['name']),
+            choice=VocabularyChoice(id=built['name'], label=model_display_name(built['name'])),
             endpoint=built['endpoint'],
             status=built['status'],
             # No fixed server-side candidate cap exists in this codebase
@@ -288,7 +308,7 @@ async def _build_segmenter() -> list[SegmenterEntry]:
     ]
 
 
-async def _build_vlm(opensearch: Any) -> VlmBlock:
+async def _build_vlm() -> VlmBlock:
     """The ``vlm`` block from the endpoint registry (the ``env`` built-in
     among the entries); ``active`` is the BOUND project's."""
     from src.services.config_store import get_config_store
@@ -302,7 +322,7 @@ async def _build_vlm(opensearch: Any) -> VlmBlock:
     from src.services.labeling.vlm_url_policy import acompute_locality
 
     with contextlib.suppress(Exception):
-        await refresh_vlm_state(opensearch)
+        await refresh_vlm_state()
     try:
         active = active_vlm_endpoint()
     except VlmEndpointUnavailableError:
@@ -320,6 +340,7 @@ async def _build_vlm(opensearch: Any) -> VlmBlock:
         entries.append(
             VlmEndpointEntry(
                 name=endpoint.name,
+                display_name=endpoint.display_name,
                 source=endpoint.source,
                 model=endpoint.body.model,
                 resolved_model=endpoint.model_id,
@@ -340,19 +361,17 @@ async def _build_vlm(opensearch: Any) -> VlmBlock:
 
 async def _build_ocr() -> OcrBlock:
     from src.config.settings import TritonModelConfig
-    from src.services.triton_control import TritonControlService
+    from src.services.engine_inference import LINE_READER_MODEL
+    from src.services.models.triton_control import TritonControlService
 
-    try:
-        repo = await TritonControlService().get_repository_index()
-    except Exception:
-        repo = []
+    repo = await TritonControlService().get_repository_index()
     state_by_name = {e['name']: e for e in repo if 'name' in e}
 
     def _entry(name: str) -> OcrModelEntry:
         state = state_by_name.get(name, {})
         return OcrModelEntry(
             name=name,
-            choice=Choice(id=name, label=name),
+            choice=VocabularyChoice(id=name, label=model_display_name(name)),
             source='triton',
             state=state.get('state'),
             ready=state.get('state') == 'READY',
@@ -361,21 +380,19 @@ async def _build_ocr() -> OcrBlock:
 
     return OcrBlock(
         available=bool(repo),
-        pipeline_models=[_entry(TritonModelConfig.OCR_PIPELINE_MODEL)]
-        if getattr(TritonModelConfig, 'OCR_PIPELINE_MODEL', None)
-        else [],
         det_models=[_entry(TritonModelConfig.OCR_DET_MODEL)],
         rec_models=[_entry(TritonModelConfig.OCR_REC_MODEL)],
+        line_reader_models=[_entry(LINE_READER_MODEL)],
     )
 
 
 def _build_text_reader_modes() -> list[TextReaderModeEntry]:
-    from src.services.detection.region_text import TEXT_READER_MODES
+    from src.domain.text_consensus import TEXT_READER_MODES
 
     return [
         TextReaderModeEntry(
             id=mode,
-            choice=Choice(id=mode, label=_TEXT_READER_LABELS.get(mode, mode)),
+            choice=VocabularyChoice(id=mode, label=_TEXT_READER_LABELS.get(mode, mode)),
             label=_TEXT_READER_LABELS.get(mode, mode),
             reads_text=mode != 'none',
             needs_vlm=mode in _TEXT_READER_NEEDS_VLM,
@@ -385,13 +402,27 @@ def _build_text_reader_modes() -> list[TextReaderModeEntry]:
     ]
 
 
-async def _build_registry_classes(opensearch: Any) -> list[RegistryClassEntry]:
-    reg = await get_class_registry().snapshot(opensearch)
+def _build_text_recognizers() -> list[TextRecognizerEntry]:
+    from src.config.detection_profile import TEXT_RECOGNIZERS
+
     return [
-        RegistryClassEntry(
+        TextRecognizerEntry(
+            id=mode,
+            choice=VocabularyChoice(id=mode, label=_TEXT_RECOGNIZER_LABELS.get(mode, mode)),
+            label=_TEXT_RECOGNIZER_LABELS.get(mode, mode),
+            needs_line_reader_model=mode in ('line_reader', 'pair'),
+        )
+        for mode in TEXT_RECOGNIZERS
+    ]
+
+
+async def _build_registry_classes() -> list[VocabularyRegistryClass]:
+    reg = await get_class_registry().snapshot()
+    return [
+        VocabularyRegistryClass(
             class_id=c.class_id,
             class_name=c.class_name,
-            choice=Choice(id=c.class_name, label=c.class_name),
+            choice=VocabularyChoice(id=c.class_name, label=class_display_name(c.class_name)),
         )
         for c in reg.classes
         if not c.deprecated
@@ -407,33 +438,39 @@ def _build_prompt_pack_calls() -> list[PromptPackCallEntry]:
     ]
 
 
+def _detects_classes(entry: DetectorEntry) -> bool:
+    """True for a model with a class list; an encoder, a face model or an OCR model in the same
+    Triton index has none (``class_mapping`` is null) and is no detector choice."""
+    return (entry.model_extra or {}).get('class_mapping') is not None
+
+
 def _build_model_choices(detectors: list[DetectorEntry], ocr: OcrBlock) -> list[ModelChoice]:
     from src.services.curation.model_choices import build_model_choices
 
     return [
         ModelChoice.model_validate(row)
         for row in build_model_choices(
-            detector_ids=[d.name for d in detectors if d.ready],
-            ocr_pipeline_ids=[m.name for m in ocr.pipeline_models],
+            detector_ids=[d.name for d in detectors if d.ready and _detects_classes(d)],
+            ocr_rec_ids=[m.name for m in ocr.rec_models],
             promoted_ids=[d.name for d in detectors if d.source == 'promoted'],
         )
     ]
 
 
 @router.get('/config/vocabulary', response_model=ConfigVocabularyResponse)
-async def get_config_vocabulary(
-    opensearch: OpenSearchDep, include_other_projects: bool = False
-) -> ConfigVocabularyResponse:
-    detectors = await _build_detectors(opensearch, include_other_projects=include_other_projects)
+async def get_config_vocabulary(include_other_projects: bool = False) -> ConfigVocabularyResponse:
+    detectors = await _build_detectors(include_other_projects=include_other_projects)
     ocr = await _build_ocr()
     return ConfigVocabularyResponse(
         detectors=detectors,
         segmenters=await _build_segmenter(),
-        vlm=await _build_vlm(opensearch),
+        segmenter_status=await segmenter_status(),
+        vlm=await _build_vlm(),
         ocr=ocr,
         model_choices=_build_model_choices(detectors, ocr),
         text_reader_modes=_build_text_reader_modes(),
-        registry_classes=await _build_registry_classes(opensearch),
+        text_recognizers=_build_text_recognizers(),
+        registry_classes=await _build_registry_classes(),
         prompt_pack_calls=_build_prompt_pack_calls(),
         reprocess=ReprocessVocabulary(
             scopes=scope_vocabulary(),

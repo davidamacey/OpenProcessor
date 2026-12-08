@@ -9,19 +9,38 @@ page. The narrowed single-class export lives in
 
 from __future__ import annotations
 
-import json
+import asyncio
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from fastapi import HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.core.store_response import content_disposition, store_response
+from src.db.queries.item_filter import FilterNotMovedError
+from src.domain.stored_file import StoredFile
 from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, items_index, logger, router
-from src.routers.curation._common_models import ExportYoloRequest
+from src.routers._read_only import READ_ONLY_POST
+from src.routers.curation._api_error import api_error
+from src.routers.curation._common import RegistryDep, logger, router
+from src.routers.curation._export_models import ExportYoloRequest
+from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
+from src.services.curation.export_current import ArtifactMissingError, current_artifact_key
+from src.services.curation.export_datasets import (
+    MULTI_CLASS_DATASET_KIND,
+    SINGLE_CLASS_DATASET_KIND,
+    read_manifest,
+    scan_export_datasets,
+)
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
-from src.services.curation.export_readiness import NothingToExportError, export_blocking_reasons
+from src.services.curation.export_readiness import NothingToExportError, export_readiness_now
+from src.services.curation.export_source import DbExportSource
+from src.services.curation.location_policy_store import get_location_policy
+from src.services.curation.training_set import UnknownDetectorError
+from src.services.near_duplicates.collapse import NoCurrentRunError
 
 
 if TYPE_CHECKING:
@@ -45,10 +64,92 @@ class ExportSkippedItems(BaseModel):
     )
 
 
-@router.post('/export/yolo')
+class ExportYoloResponse(BaseModel):
+    """``POST /export/yolo``: the finished export's counts and integrity envelope."""
+
+    status: Literal['success']
+    export_name: str = Field(description="The version folder's name; the export is named by it.")
+    version_tag: str
+    dataset_sha: str
+    image_count: int
+    object_count: int
+    split_counts: ExportSplitCounts
+    class_count: int
+    classes_with_objects: int
+    split_object_counts: ExportSplitCounts
+    require_fully_labeled_images: bool
+    unlabeled_items_on_exported_images: int
+    images_with_unlabeled_items: int
+    images_dropped_not_fully_labeled: int
+    skipped_items: ExportSkippedItems
+    collapse_near_duplicates: bool
+    started_at: str | None
+    finished_at: str | None
+
+
+class ExportYoloPreviewResponse(BaseModel):
+    """``POST /export/yolo/preview``: what the export would write, nothing written."""
+
+    image_count: int = Field(description='Images with objects that would be exported.')
+    object_count: int = Field(description='Label lines (objects) that would be exported.')
+    images_dropped_not_fully_labeled: int = Field(
+        description='Images left out by require_fully_labeled_images (0 when it is off).'
+    )
+    images_with_unlabeled_items: int
+    unlabeled_items_on_exported_images: int
+    warning: str | None = Field(
+        description='The served reason to think twice (nothing, or mostly nothing, would be '
+        'exported); null otherwise.'
+    )
+
+
+@router.post(
+    '/export/yolo/preview',
+    response_model=ExportYoloPreviewResponse,
+    openapi_extra=READ_ONLY_POST,
+    dependencies=[Depends(require_near_dup_fresh)],
+)
+async def preview_export_yolo(
+    payload: ExportYoloRequest, session: DbSessionDep
+) -> ExportYoloPreviewResponse:
+    """Count what ``POST /export/yolo`` would export with the same body, without writing.
+
+    Same selection as the export: the partial-frame policy (``require_fully_labeled_images``),
+    near-duplicate collapse, the image cap and the item filter. An empty result is a ``200``
+    with zeros and a ``warning``; ``export_name`` and ``version_tag`` are ignored.
+    """
+    service = GenericYoloExportService(
+        DbExportSource(session, current_project_id()), location_policy=get_location_policy
+    )
+    try:
+        preview = await service.preview_dataset(
+            seed=payload.seed,
+            max_images=payload.max_images,
+            collapse_near_duplicates=payload.collapse_near_duplicates,
+            require_fully_labeled_images=payload.require_fully_labeled_images,
+            item_filter=payload.item_filter,
+            excluded_detectors=payload.excluded_detectors,
+        )
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
+    except NoCurrentRunError as exc:
+        raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
+    except Exception as exc:
+        logger.error('export_preview_failed', error=str(exc))
+        raise server_error(500, 'export preview failed', exc) from exc
+    return ExportYoloPreviewResponse(**asdict(preview))
+
+
+@router.post(
+    '/export/yolo',
+    response_model=ExportYoloResponse,
+    dependencies=[Depends(require_near_dup_fresh)],
+)
 async def export_yolo(
     payload: ExportYoloRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     registry: RegistryDep,  # noqa: ARG001 - kept for call-site parity with the reference handler
 ) -> dict[str, Any]:
     """Kick off a YOLO export job.
@@ -61,36 +162,42 @@ async def export_yolo(
     ``split_object_counts`` are label lines). ``422`` (``nothing to export:
     <reason>``) when no image is exportable; nothing is written then.
     """
-    from pathlib import Path as _Path
-
-    export_dir = _Path(payload.export_dir) if payload.export_dir else None
-    service = GenericYoloExportService(opensearch)
+    service = GenericYoloExportService(
+        DbExportSource(session, current_project_id()), location_policy=get_location_policy
+    )
     try:
         result = await service.export_dataset(
-            export_dir=export_dir,
+            export_name=payload.export_name,
             version_tag=payload.version_tag,
             seed=payload.seed,
             max_images=payload.max_images,
-            dedup_threshold=payload.dedup_threshold,
+            collapse_near_duplicates=payload.collapse_near_duplicates,
             require_fully_labeled_images=payload.require_fully_labeled_images,
             split_mode=payload.split_mode,
             include_negative_frames=payload.include_negative_frames,
             item_filter=payload.item_filter,
+            excluded_detectors=payload.excluded_detectors,
         )
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
     except NothingToExportError as exc:
         # Nothing exportable is the caller's data state, not a server
         # fault; nothing was written and `current` still points at the
         # previous export.
         logger.warning('export_refused_empty', reason=str(exc))
         raise HTTPException(status_code=422, detail=f'nothing to export: {exc}') from exc
+    except NoCurrentRunError as exc:
+        logger.warning('export_refused_no_near_dup_run', reason=str(exc))
+        raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
     except Exception as exc:
         logger.error('export_failed', error=str(exc))
         raise server_error(500, 'export failed', exc) from exc
     return {
         'status': 'success',
-        'export_dir': result.export_dir,
+        'export_name': result.export_name,
         'version_tag': result.version_tag,
-        'manifest_path': result.manifest_path,
         'dataset_sha': result.dataset_sha,
         'image_count': result.image_count,
         'object_count': result.object_count,
@@ -103,113 +210,37 @@ async def export_yolo(
         'images_with_unlabeled_items': result.images_with_unlabeled_items,
         'images_dropped_not_fully_labeled': result.images_dropped_not_fully_labeled,
         'skipped_items': ExportSkippedItems(**result.skipped_items),
-        'dedup': payload.dedup_threshold,
+        'collapse_near_duplicates': payload.collapse_near_duplicates,
         'started_at': result.started_at or None,
         'finished_at': result.finished_at or None,
     }
 
 
-# Dataset kinds on the wire — the same ids the /methods `export` axis
-# advertises for POST /export/{kind}.
-MULTI_CLASS_DATASET_KIND = 'yolo'
-SINGLE_CLASS_DATASET_KIND = 'single_class'
+class ExportDatasetRow(BaseModel):
+    """One materialized dataset version; manifest-sourced fields are ``null`` when unrecorded."""
+
+    kind: str
+    profile_name: str | None
+    export_name: str = Field(
+        description="The version folder's name; with ``profile_name`` it names the export."
+    )
+    version_tag: str
+    image_count: int | None
+    object_count: int | None
+    split_counts: dict[str, Any] | None
+    dataset_sha: str | None
+    exported_at: str | None
+    class_count: int | None
+    classes_with_objects: int | None
+    is_current: bool
 
 
-def _read_manifest(d: Path) -> dict[str, Any] | None:
-    from src.services.curation.export_models import ARTIFACT_FILENAMES
-
-    manifest = d / ARTIFACT_FILENAMES['manifest']
-    if not manifest.is_file():
-        return None
-    try:
-        meta = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, ValueError) as exc:
-        logger.warning('export_manifest_skip', dir=str(d), error=str(exc))
-        return None
-    return meta if isinstance(meta, dict) else None
+class ExportDatasetList(BaseModel):
+    datasets: list[ExportDatasetRow]
+    count: int
 
 
-def _dataset_row(
-    d: Path, meta: dict[str, Any], *, kind: str, profile_name: str | None, current: str | None
-) -> dict[str, Any]:
-    return {
-        'kind': kind,
-        'profile_name': profile_name,
-        'export_dir': str(d),
-        'version_tag': meta.get('version_tag') or '',
-        'image_count': meta.get('image_count'),
-        'object_count': meta.get('object_count'),
-        'split_counts': meta.get('split_counts'),
-        'dataset_sha': meta.get('dataset_sha'),
-        'exported_at': meta.get('exported_at') or meta.get('started_at'),
-        # class_count is the registry size written into data.yaml
-        # (nc); classes_with_objects is how many of those actually have a
-        # labeled object in this export -- older manifests written before
-        # this field existed serve null, never a fabricated 0.
-        'class_count': meta.get('class_count'),
-        'classes_with_objects': meta.get('classes_with_objects'),
-        'is_current': current is not None and str(d) == current,
-    }
-
-
-def _scan_export_datasets() -> list[dict[str, Any]]:
-    """Every materialized dataset version under the export root.
-
-    Multi-class versions live directly under the root
-    (``<root>/<version>/manifest.json``). Single-class exports live one
-    level down under their profile's own root
-    (``<root>/<profile_name>/<version>/manifest.json``), each with its own
-    ``current`` symlink, so a root child without a manifest is scanned as
-    a profile root.
-    """
-    from src.config import get_curation_config
-    from src.services.curation.export_models import SingleClassExportProfile
-    from src.services.curation.export_single_class import resolve_current_single_class_dir
-
-    cfg = get_curation_config()
-    root = cfg.export_root
-    if not root.is_dir():
-        return []
-    try:
-        current: str | None = str(resolve_current_export_dir(cfg))
-    except FileNotFoundError:
-        current = None
-    rows: list[dict[str, Any]] = []
-    for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name == 'current':
-            continue
-        meta = _read_manifest(d)
-        if meta is not None:
-            rows.append(
-                _dataset_row(
-                    d, meta, kind=MULTI_CLASS_DATASET_KIND, profile_name=None, current=current
-                )
-            )
-            continue
-        profile = SingleClassExportProfile(name=d.name)
-        try:
-            profile_current: str | None = str(resolve_current_single_class_dir(profile, cfg))
-        except FileNotFoundError:
-            profile_current = None
-        for v in sorted(d.iterdir()):
-            if not v.is_dir() or v.name == profile.current_link_name:
-                continue
-            vmeta = _read_manifest(v)
-            if vmeta is None:
-                continue
-            rows.append(
-                _dataset_row(
-                    v,
-                    vmeta,
-                    kind=SINGLE_CLASS_DATASET_KIND,
-                    profile_name=d.name,
-                    current=profile_current,
-                )
-            )
-    return rows
-
-
-@router.get('/export/datasets')
+@router.get('/export/datasets', response_model=ExportDatasetList)
 async def list_export_datasets(
     kind: Annotated[
         str | None,
@@ -229,7 +260,7 @@ async def list_export_datasets(
     against the row's own ``current`` symlink (the multi-class root's, or
     that single-class profile's).
     """
-    datasets = _scan_export_datasets()
+    datasets = await asyncio.to_thread(scan_export_datasets)
     if kind is not None:
         datasets = [d for d in datasets if d['kind'] == kind]
     if profile_name is not None:
@@ -259,7 +290,7 @@ class ExportStatusResponse(BaseModel):
 
     ``idle`` = no export yet (every other field ``null``); ``unknown`` =
     the ``current`` export exists but its manifest is missing or
-    unreadable (only ``path``/``export_dir`` set); ``success`` = every
+    unreadable (only ``export_name`` set); ``success`` = every
     field below read from that export's ``manifest.json``.
     A field the manifest doesn't record (an export written before it
     existed) is ``null``.
@@ -283,8 +314,20 @@ class ExportStatusResponse(BaseModel):
         default_factory=list,
         description="Why not, in the words the export route's 422 uses; empty when exportable.",
     )
-    path: str | None = Field(default=None, description='Resolved export directory.')
-    export_dir: str | None = Field(default=None, description='Same as ``path``.')
+    n_objects: int | None = Field(
+        default=None,
+        description=(
+            'Objects a new unfiltered export would write with the saved training-set choice, '
+            'counted to the cap; not `object_count`, which is the label lines of the last export.'
+        ),
+    )
+    n_objects_capped: bool | None = Field(
+        default=None, description='True when `n_objects` stopped at the cap (it is at least that).'
+    )
+    export_name: str | None = Field(
+        default=None,
+        description="The current export's version folder name; ``null`` when there is none.",
+    )
     last_run: str | None = Field(default=None, description='Finish (else start) time, ISO 8601.')
     version_tag: str | None = None
     dataset_sha: str | None = None
@@ -340,8 +383,7 @@ def _status_from_manifest(target: Path, meta: dict[str, Any]) -> ExportStatusRes
     skipped_items = meta.get('skipped_items')
     return ExportStatusResponse(
         status='success',
-        path=str(target),
-        export_dir=str(target),
+        export_name=target.name,
         last_run=meta.get('finished_at') or meta.get('started_at'),
         version_tag=meta.get('version_tag'),
         dataset_sha=meta.get('dataset_sha'),
@@ -371,41 +413,44 @@ def _status_from_manifest(target: Path, meta: dict[str, Any]) -> ExportStatusRes
 
 
 @router.get('/export/status', response_model=ExportStatusResponse)
-async def export_status(opensearch: OpenSearchDep) -> ExportStatusResponse:
+async def export_status(session: DbSessionDep) -> ExportStatusResponse:
     """Last completed export — the ``current`` symlink's manifest, if any —
     plus whether a new export is possible (``can_export`` /
-    ``blocking_reasons``, from the same cohort query the export runs)."""
-    reasons = await export_blocking_reasons(opensearch, items_index())
+    ``blocking_reasons``, from the same selection the export reads)."""
+    now = await export_readiness_now(session, current_project_id())
     readiness = {
-        'can_export': None if reasons is None else not reasons,
-        'blocking_reasons': reasons or [],
+        'can_export': not now.reasons,
+        'blocking_reasons': now.reasons,
+        'n_objects': now.objects.n,
+        'n_objects_capped': now.objects.capped,
     }
-    status = _last_export_status()
+    status = await asyncio.to_thread(_last_export_status)
     return status.model_copy(update=readiness)
 
 
 def _last_export_status() -> ExportStatusResponse:
+    """Blocking: the pointer and the manifest are files or store requests."""
     try:
         target = _resolve_current_export_dir()
     except FileNotFoundError:
         return ExportStatusResponse(status='idle')
-    meta = _read_manifest(target)
+    meta = read_manifest(target)
     if meta is None:
-        return ExportStatusResponse(status='unknown', path=str(target), export_dir=str(target))
+        return ExportStatusResponse(status='unknown', export_name=target.name)
     try:
         return _status_from_manifest(target, meta)
     except (TypeError, ValueError) as exc:
         logger.warning('export_manifest_malformed', dir=str(target), error=str(exc))
-        return ExportStatusResponse(status='unknown', path=str(target), export_dir=str(target))
+        return ExportStatusResponse(status='unknown', export_name=target.name)
 
 
 @router.get('/export/registry/{artifact}')
-async def export_registry_artifact(artifact: str) -> FileResponse:
+async def export_registry_artifact(artifact: str) -> Response:
     """Serve one frozen artifact from the *current* export snapshot.
 
     Serves ``class_registry.json``, ``data.yaml``, ``manifest.json``, and
-    ``label_stats.json`` byte-for-byte from disk, read-only, next to the
-    export they were produced with — never the live, possibly-since-changed
+    ``label_stats.json`` byte-for-byte (the front sends the stored file this route names),
+    read-only, next to the export they were produced with — never the live, possibly-since-changed
     class registry. This matters because these files must be read as one
     mutually consistent set: pairing a live-registry read with a frozen
     ``data.yaml`` could describe a mismatched dataset (different class ids,
@@ -415,43 +460,33 @@ async def export_registry_artifact(artifact: str) -> FileResponse:
 
     ``artifact`` is deliberately a plain ``str`` (not a ``Literal``) so an
     unknown value gets a clean 404 here rather than FastAPI's 422. The
-    whitelist check happens before any filesystem path is built, and the
-    resolved path is re-verified to be inside the real export directory as
-    defense-in-depth against a future whitelist-loosening mistake.
+    whitelist check happens before any key is built, and the key is built
+    only from the current export's folder name and that whitelisted name.
     """
     content_type = REGISTRY_ARTIFACT_CONTENT_TYPES.get(artifact)
     if content_type is None:
         raise HTTPException(status_code=404, detail=f'unknown export artifact: {artifact!r}')
 
     try:
-        export_dir = _resolve_current_export_dir()
+        key = await asyncio.to_thread(current_artifact_key, artifact)
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
             detail='no export available — run POST /curation/export/yolo first',
         ) from exc
-
-    candidate = (export_dir / artifact).resolve()
-    if export_dir not in candidate.parents and candidate != export_dir:
-        # Defense-in-depth: even though `artifact` came from a fixed
-        # whitelist above, never serve anything that resolves outside the
-        # export root.
-        raise HTTPException(status_code=404, detail=f'unknown export artifact: {artifact!r}')
-
-    if not candidate.is_file():
+    except ArtifactMissingError as exc:
         logger.warning(
-            'export_registry_artifact_missing',
-            artifact=artifact,
-            export_dir=str(export_dir),
+            'export_registry_artifact_missing', artifact=artifact, export_name=exc.export_name
         )
         raise HTTPException(
             status_code=404,
             detail=f'export exists but is missing artifact: {artifact}',
-        )
+        ) from exc
 
-    return FileResponse(
-        path=str(candidate),
-        media_type=content_type,
-        filename=artifact,
-        headers={'Cache-Control': 'no-store'},
+    return store_response(
+        StoredFile(
+            key,
+            content_type,
+            {'Cache-Control': 'no-store', 'Content-Disposition': content_disposition(artifact)},
+        )
     )

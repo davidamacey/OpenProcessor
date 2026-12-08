@@ -1,0 +1,4 @@
+# Lane S9d-b (chapter 2): the curation search-service client plumbing is deleted.
+tests/curation/test_seed_from_detector.py::test_seeding_never_touches_items	gone: proved the seed route made no search-service call through the dependency override; the route has no search-service client to call (lane S9d-b)
+tests/tasks/test_worker_tasks_use_the_worker_client.py::test_the_task_module_does_not_build_the_api_client	python: tests/storage/test_no_curation_search_path.py::test_no_module_reaches_the_curation_search_path
+tests/tasks/test_autolabel_task.py::test_the_run_is_called_once_with_the_params_the_client_and_a_progress	python: tests/tasks/test_autolabel_task.py::test_the_run_is_called_once_with_the_params_and_a_progress

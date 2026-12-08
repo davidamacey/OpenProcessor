@@ -1,0 +1,42 @@
+{
+  "generated_by": "scripts/codegen/front_routes_contract.py",
+  "sources": [
+    "native/op_api/src/health.rs",
+    "native/op_ingest/src/upload/mod.rs",
+    "native/op_api/src/upload/share.rs"
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/live"
+    },
+    {
+      "method": "POST",
+      "path": "/curation/projects/{project}/ingest/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/curation/s/{link_id}/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/curation/shared/albums/{share_id}/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/ingest"
+    },
+    {
+      "method": "POST",
+      "path": "/ingest/batch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ingest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ingest/batch"
+    }
+  ]
+}

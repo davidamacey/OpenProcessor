@@ -1,0 +1,1 @@
+tests/training/test_reserve_by_uuid.py::test_swapped_cuda_order_still_reserves_the_named_physical_card	gone: the trainer no longer reads positions from the gpu_devices row; the swapped numbering is reserved from NVML, python: tests/trainer/test_train_handler.py::test_a_swapped_numbering_still_reserves_the_named_host_card

@@ -1,6 +1,6 @@
 """OpenSearch k-NN adapter: the shipped index shape and every tuning arm of the plan.
 
-The field layout mirrors ``src/clients/curation_opensearch/base.py`` (``knn_vector`` with the
+The field layout is the shipped one (``knn_vector`` with the
 faiss HNSW method, cosine, one shard, no replica); only the scalar fields the benchmark filters
 on are mapped. The query is the product's: a ``knn`` clause with the filter inside it.
 """

@@ -15,9 +15,9 @@
   let { issues, showField = false }: Props = $props();
 
   const TONE: Record<string, string> = {
-    error: 'border-red-500/40 bg-red-500/10 text-red-200',
-    warning: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
-    info: 'border-zinc-600 bg-zinc-800/60 text-zinc-300',
+    error: 'border-danger/40 bg-danger/10 text-danger-text',
+    warning: 'border-warn/40 bg-warn/10 text-warn-text',
+    info: 'border-line-strong bg-surface-2/60 text-fg-2',
   };
 </script>
 
@@ -25,19 +25,18 @@
   <ul class="space-y-1" data-testid="config-issues">
     {#each issues as i (i.id)}
       <li
-        class="rounded border px-2 py-1 text-xs {TONE[i.severity] ?? TONE.info}"
+        class="rounded border px-2 py-1 text-meta {TONE[i.severity] ?? TONE.info}"
         data-testid="config-issue"
         data-code={i.code}
         data-severity={i.severity}
       >
         <span class="font-semibold">{i.severity}</span>
-        {#if showField && i.field}<code class="ml-1 font-mono opacity-80">{i.field}</code
-          >{/if}
+        {#if showField && i.field}<code class="ml-1 opacity-80">{i.field}</code>{/if}
         <span class="ml-1">{i.message}</span>
-        <code class="ml-1 font-mono text-[10px] opacity-60">{i.code}</code>
-        {#if i.bypassable}<span class="ml-1 text-[10px] opacity-80"
-            >(can be overridden)</span
-          >{/if}
+        <code class="ml-1 text-caption text-fg-3">{i.code}</code>
+        {#if i.bypassable}<span class="ml-1 text-caption opacity-80">
+            (can be overridden)
+          </span>{/if}
       </li>
     {/each}
   </ul>

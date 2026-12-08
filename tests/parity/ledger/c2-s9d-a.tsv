@@ -1,0 +1,38 @@
+# Lane S9d-a (chapter 2): project-level counts, the capacity check and the queue gauges leave the search service.
+tests/projects/test_project_counts.py::test_counts_are_top_level_documents_per_project	python: tests/projects/test_project_counts_summaries.py::test_project_counts_maps_totals_to_the_wire_and_skips_a_record_without_an_id
+tests/projects/test_project_counts.py::test_embedded_count_is_none_when_uncountable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_index_count_is_none_when_the_count_fails	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_term_count_is_none_when_the_count_fails	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_zero_count_stays_zero	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_project_list_counts_are_unknown_during_an_outage	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_wire_models_carry_null	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_project_list_shows_unknown_counts_when_opensearch_is_unreachable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_one_project_shows_unknown_counts_when_opensearch_is_unreachable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_project_list_shows_unknown_counts_when_the_client_cannot_connect	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_project_without_a_primary_space_lists_with_an_unknown_embedded_count	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_counts_are_unknown_while_the_indexes_are_being_deleted	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_failed_ping_is_not_cached_so_the_next_call_pings_again	gone: the search service and its project guard are deleted with their tests; the same facts are held by PostgreSQL row-level security (lane K3a)
+tests/curation/test_ops_metrics.py::test_refresh_sets_queue_embedding_and_storage_gauges	python: tests/curation/test_ops_metrics.py::test_refresh_sets_the_queue_depth_from_the_summaries
+tests/curation/test_ops_metrics_refresh_guard.py::test_refresh_populates_every_project_through_the_real_guard	python: tests/curation/test_ops_metrics_refresh_guard.py::test_refresh_sets_each_projects_depth_from_the_summaries
+tests/curation/test_ops_metrics_refresh_guard.py::test_one_failing_project_keeps_its_previous_value	python: tests/curation/test_ops_metrics.py::test_failed_read_keeps_the_previous_value_not_zero
+tests/projects/test_capacity.py::test_per_project_shards_matches_resources_for_new	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_status_ok_with_plenty_of_headroom	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_status_warn_near_soft_limit	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_status_blocked_past_hard_limit	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_unreachable_cluster_returns_none	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_result_is_cached_for_ttl	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_heap_sum_excludes_non_data_nodes	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_warn_message_rounds_a_half_gb_heap_honestly	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_invalidate_capacity_cache_forces_a_fresh_read	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_capacity.py::test_wire_names_the_binding_limit_and_the_total_after_a_create	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/opensearch/test_shard_budget_two_per_project.py::test_a_project_costs_one_shard_per_index_it_creates	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/opensearch/test_shard_budget_two_per_project.py::test_the_projected_shards_after_a_create_use_that_cost	gone: no per-project index after 0018; the capacity check is removed (S9d-a)
+tests/projects/test_project_lifecycle.py::test_create_project_capacity_blocked	python: tests/projects/test_project_lifecycle.py::test_create_project_never_asks_the_search_cluster_for_capacity
+tests/projects/test_project_lifecycle.py::test_create_project_capacity_warn_returns_warning	python: tests/projects/test_project_lifecycle.py::test_create_project_never_asks_the_search_cluster_for_capacity
+tests/projects/test_project_lifecycle_wire.py::test_projects_response_capacity_is_a_typed_model	python: tests/projects/test_project_lifecycle_wire.py::test_the_capacity_block_is_gone_from_the_contract
+tests/projects/test_project_lifecycle_wire.py::test_shard_budget_exceeded_409_carries_capacity	python: tests/projects/test_project_lifecycle_wire.py::test_the_capacity_block_is_gone_from_the_contract
+tests/projects/test_project_lifecycle_wire.py::test_error_detail_documents_a_typed_capacity	python: tests/projects/test_project_lifecycle_wire.py::test_the_capacity_block_is_gone_from_the_contract
+tests/projects/combine/test_combine_preview.py::test_capacity_warn_and_blocked	python: tests/projects/combine/test_combine_preview.py::test_the_preview_has_no_shard_issue
+tests/projects/test_projects_list.py::test_capacity_null_when_cluster_unreachable	python: tests/projects/test_projects_list.py::test_the_list_answers_no_capacity_field
+tests/projects/test_project_lifecycle_wire.py::test_counts_validated_is_null_on_every_route_when_uncountable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_lifecycle_wire.py::test_a_create_is_never_refused_for_the_cluster_shard_count	python: tests/projects/test_project_lifecycle.py::test_create_project_never_asks_the_search_cluster_for_capacity

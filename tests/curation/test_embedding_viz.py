@@ -9,13 +9,16 @@ uses for its own job entrypoint.
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any
-from unittest.mock import AsyncMock
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any, cast
 
 import numpy as np
 import pytest
+from config_store.memory_settings import current
 
+from curation import viz_read_fakes
+from src.domain.item_filter import ItemFilter
 from src.services.curation import embedding_viz_read
 
 
@@ -24,15 +27,14 @@ from src.services.curation import embedding_viz_read
 # =============================================================================
 
 
-def test_viz_state_paths_are_distinct_from_retired_clustering_reducer() -> None:
-    from src.config.curation_accessors import umap_state_index
+def test_viz_reducer_slot_is_distinct_from_the_clustering_reducers() -> None:
     from src.services.curation import embedding_viz
     from src.services.curation.clustering import umap_state
 
-    viz_path = embedding_viz.viz_state_joblib_path()
-    assert viz_path != umap_state.umap_state_joblib_path()
-    assert viz_path != umap_state.umap_state_joblib_path_cuml()
-    assert embedding_viz.umap_viz_state_index() != umap_state_index()
+    assert embedding_viz.VIZ_REDUCER_STATE_ID not in {
+        umap_state.state_id_for('gpu'),
+        umap_state.state_id_for('cpu'),
+    }
 
 
 # =============================================================================
@@ -64,127 +66,115 @@ def test_subsample_deterministic_and_capped() -> None:
 
 
 # =============================================================================
-# start_job — scope validation
+# run_projection_job — full run over a synthetic pool, fit mocked (the queue, busy and scope
+# validation of the start are in tests/curation/jobs_a)
 # =============================================================================
 
-
-@pytest.mark.asyncio
-async def test_start_job_rejects_unknown_scope(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import embedding_viz
-
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
-    with pytest.raises(ValueError, match='scope'):
-        await embedding_viz.start_job(AsyncMock(), scope='bogus')
+PROJECT = uuid.UUID(int=9)
 
 
-@pytest.mark.asyncio
-async def test_start_job_requires_cluster_id_for_cluster_scope(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.services.curation import embedding_viz
+class _Ctx:
+    """The surface of ``JobContext`` the job uses, with a session that is only a marker."""
 
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
-    with pytest.raises(ValueError, match='cluster_id'):
-        await embedding_viz.start_job(AsyncMock(), scope='cluster', cluster_id=None)
+    def __init__(self, **params: Any) -> None:
+        self.project_id = PROJECT
+        self.params = {'scope': 'residual', 'cluster_uid': None, 'max_n': 100} | params
+        self.progresses: list[tuple[Any, ...]] = []
+        self.cancel = False
+
+    def cancelled(self) -> bool:
+        return self.cancel
+
+    async def progress(self, *args: Any, **_: Any) -> None:
+        self.progresses.append(args)
+
+    @asynccontextmanager
+    async def session(self):
+        yield object()
 
 
-# =============================================================================
-# run_projection_job — full lifecycle over a synthetic pool, fit mocked
-# =============================================================================
+class _Record:
+    """The writes the projection makes: the analyser and the ``item_projections`` upserts."""
 
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.rows: list[dict[str, Any]] = []
+        self.tables: set[str] = set()
+        self.analysers: list[dict[str, Any]] = []
 
-async def _await_active_task() -> None:
-    """``start_job`` schedules a real ``asyncio.create_task`` -- await it
-    directly instead of racing the event loop (these tests don't go
-    through a ``TestClient``, so there's no separate loop iteration to
-    lean on). The task is kept per project; these tests run bound to
-    ``default``."""
-    from src.services.curation import embedding_viz
+        async def keys(_session: Any, _project: Any, ids: Any) -> dict[str, int]:
+            return {i: n for n, i in enumerate(ids)}
 
-    task = embedding_viz._active_tasks.get('default')
-    assert task is not None
-    await task
+        async def upsert(_session: Any, _project: Any, writes: Any) -> int:
+            for write in writes:
+                self.tables.add(write.table)
+                self.rows.extend(write.rows)
+            return 0
+
+        async def analyser(_session: Any, **kw: Any) -> int:
+            self.analysers.append(kw)
+            return 21
+
+        monkeypatch.setattr('src.db.repos.items.item_keys_by_crop_id', keys)
+        monkeypatch.setattr('src.db.repos.results.upsert_results', upsert)
+        monkeypatch.setattr('src.db.repos.analysers.get_or_create_analyser', analyser)
 
 
 def _fake_residual_fetch(ids_and_embeddings: list[tuple[str, list[float]]]):
     ids = [cid for cid, _ in ids_and_embeddings]
     emb = np.asarray([e for _, e in ids_and_embeddings], dtype=np.float32)
 
-    async def _fake(*args: Any, **kwargs: Any) -> tuple[list[str], np.ndarray]:
+    async def _fake(
+        _session: Any, _project: Any, *, exclude_holdout: bool
+    ) -> tuple[list[str], np.ndarray]:
+        assert exclude_holdout
         return ids, emb
 
     return _fake
 
 
 @pytest.mark.asyncio
-async def test_run_projection_job_writes_only_viz_fields_and_metadata(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+async def test_run_projection_job_writes_only_projection_rows_and_metadata(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.curation import embedding_viz
 
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
-
     pool = [(f'crop-{i}', [float(i), float(i + 1)]) for i in range(6)]
     monkeypatch.setattr(
-        'src.services.curation.clustering.residual_fetch.fetch_residual_embeddings_parallel',
+        'src.services.curation.clustering.residual_fetch.fetch_residual_embeddings',
         _fake_residual_fetch(pool),
     )
-
     fake_xy = np.arange(len(pool) * 2, dtype=np.float32).reshape(len(pool), 2)
 
     async def _fake_fit(embeddings):
         return fake_xy, '2026-09-11T00:00:00+00:00'
 
     monkeypatch.setattr(embedding_viz, 'fit_projection', _fake_fit)
+    record = _Record(monkeypatch)
 
-    fake_os = AsyncMock()
-    bulk_bodies: list[list[dict[str, Any]]] = []
+    result = await embedding_viz.run_projection_job(cast('Any', _Ctx()))
 
-    async def _capture_bulk(body: list[dict[str, Any]], refresh: bool = False) -> dict[str, Any]:
-        bulk_bodies.append(body)
-        return {'errors': False}
-
-    fake_os.bulk = AsyncMock(side_effect=_capture_bulk)
-    fake_os.index = AsyncMock(return_value=None)
-
-    state = await embedding_viz.start_job(fake_os, scope='residual', max_n=100)
-    job_id = state['job_id']
-    await _await_active_task()
-
-    final_state = embedding_viz.get_state()
-    assert final_state['job_id'] == job_id
-    assert final_state['status'] == 'completed'
-    assert final_state['n_written'] == len(pool)
-    assert final_state['projection_version'] == embedding_viz.VIZ_PROJECTION_VERSION
-
-    # Metadata was saved to embedding_viz's OWN index, never op_prj_default__umap_state.
-    fake_os.index.assert_awaited_once()
-    _, index_kwargs = fake_os.index.call_args
-    assert index_kwargs['index'] == embedding_viz.umap_viz_state_index()
-    assert index_kwargs['index'] != 'op_prj_default__umap_state'
-
-    # Every bulk doc body writes ONLY viz_x/viz_y/viz_projection_version --
-    # never cluster_id/cluster_subid/cluster_distance.
-    forbidden = {'cluster_id', 'cluster_subid', 'cluster_distance'}
-    written_ids: set[str] = set()
-    for body in bulk_bodies:
-        for action, doc in zip(body[0::2], body[1::2], strict=True):
-            assert set(action.keys()) == {'update'}
-            written_ids.add(action['update']['_id'])
-            assert set(doc['doc'].keys()) == {'viz_x', 'viz_y', 'viz_projection_version'}
-            assert not (set(doc['doc'].keys()) & forbidden)
-    assert written_ids == {cid for cid, _ in pool}
+    assert result['n_written'] == len(pool)
+    assert result['projection_version'] == embedding_viz.VIZ_PROJECTION_VERSION
+    saved = current().projection
+    assert saved is not None
+    assert saved['projection_version'] == embedding_viz.VIZ_PROJECTION_VERSION
+    assert saved['n_points'] == len(pool)
+    # one analyser, one table, every item once, and nothing of a cluster placement
+    assert record.tables == {'item_projections'}
+    assert {r['analyser_id'] for r in record.rows} == {21}
+    assert record.analysers[0]['kind'] == 'projection'
+    assert [[r['x'], r['y']] for r in record.rows] == fake_xy.tolist()
+    assert all(set(r) == {'item_key', 'analyser_id', 'x', 'y'} for r in record.rows)
 
 
 @pytest.mark.asyncio
 async def test_run_projection_job_empty_pool_completes_with_zero_written(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.curation import embedding_viz
 
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
     monkeypatch.setattr(
-        'src.services.curation.clustering.residual_fetch.fetch_residual_embeddings_parallel',
+        'src.services.curation.clustering.residual_fetch.fetch_residual_embeddings',
         _fake_residual_fetch([]),
     )
 
@@ -192,39 +182,111 @@ async def test_run_projection_job_empty_pool_completes_with_zero_written(
         raise AssertionError('fit_projection must not be called for an empty pool')
 
     monkeypatch.setattr(embedding_viz, 'fit_projection', _boom)
+    record = _Record(monkeypatch)
 
-    fake_os = AsyncMock()
-    await embedding_viz.start_job(fake_os, scope='residual', max_n=100)
-    await _await_active_task()
+    assert await embedding_viz.run_projection_job(cast('Any', _Ctx())) == {'n_written': 0}
+    assert record.rows == []
 
-    final_state = embedding_viz.get_state()
-    assert final_state['status'] == 'completed'
-    assert final_state['n_written'] == 0
-    fake_os.bulk.assert_not_awaited()
+
+# =============================================================================
+# The cluster scope reads the cluster's members through the record pool
+# =============================================================================
+
+
+class _Pool:
+    """Stands in for ``open_pool`` / ``fetch_pool``: a pool of ``size`` items that is ``truncated``
+    for any cap below it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, size: int) -> None:
+        self.size = size
+        self.scopes: list[Any] = []
+        self.caps: list[int] = []
+
+        async def open_pool(_session: Any, _project: Any, scope: Any) -> object:
+            self.scopes.append(scope)
+            return object()
+
+        async def fetch_pool(_session: Any, _project: Any, _query: Any, *, cap: int) -> Any:
+            from src.services.curation.selection.pool_fetch import PoolRead
+
+            self.caps.append(cap)
+            if self.size > cap:
+                return PoolRead([], np.zeros((0, 0), dtype=np.float32), True)
+            ids = [uuid.UUID(int=i + 1).hex for i in range(self.size)]
+            return PoolRead(ids, np.ones((self.size, 3), dtype=np.float32), False)
+
+        monkeypatch.setattr('src.services.curation.selection.pool_fetch.open_pool', open_pool)
+        monkeypatch.setattr('src.services.curation.selection.pool_fetch.fetch_pool', fetch_pool)
 
 
 @pytest.mark.asyncio
-async def test_double_start_raises_runtime_error(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_cluster_scope_reads_the_members_of_that_cluster(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from src.services.curation import embedding_viz
 
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
+    pool = _Pool(monkeypatch, 4)
+    uid = uuid.uuid4()
 
-    hang_forever = asyncio.Event()
+    ids, matrix = await embedding_viz._fetch_pool(
+        _Ctx().session, PROJECT, scope='cluster', cluster_uid=uid, max_n=10
+    )
 
-    async def _fake_run(job_id, opensearch, *, scope, cluster_id, max_n) -> None:
-        embedding_viz._job().touch_heartbeat()
-        await hang_forever.wait()
+    (scope,) = pool.scopes
+    assert scope.item_filter.cluster_uids == [uid]
+    assert scope.item_filter.review_tab is None
+    assert pool.caps == [10]
+    assert ids == [uuid.UUID(int=i + 1).hex for i in range(4)]  # the wire form of the ids
+    assert matrix.shape == (4, 3)
 
-    monkeypatch.setattr(embedding_viz, 'run_projection_job', _fake_run)
 
-    fake_os = AsyncMock()
-    await embedding_viz.start_job(fake_os, scope='residual')
-    with pytest.raises(RuntimeError, match='already in progress'):
-        await embedding_viz.start_job(fake_os, scope='residual')
+@pytest.mark.asyncio
+async def test_a_cluster_over_the_cap_is_read_again_wider_and_sampled_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation import embedding_viz
 
-    assert embedding_viz.cancel_job() is True
-    hang_forever.set()
-    await _await_active_task()
+    pool = _Pool(monkeypatch, 50)
+
+    ids, matrix = await embedding_viz._fetch_pool(
+        _Ctx().session, PROJECT, scope='cluster', cluster_uid=uuid.uuid4(), max_n=20
+    )
+
+    assert pool.caps == [20, 200]
+    assert len(ids) == 20
+    assert matrix.shape == (20, 3)
+
+
+@pytest.mark.asyncio
+async def test_a_cluster_beyond_ten_times_the_cap_fails_instead_of_drawing_part_of_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation import embedding_viz
+
+    _Pool(monkeypatch, 500)
+
+    with pytest.raises(ValueError, match='more than 100'):
+        await embedding_viz._fetch_pool(
+            _Ctx().session, PROJECT, scope='cluster', cluster_uid=uuid.uuid4(), max_n=10
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_project_with_no_primary_space_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation import embedding_viz
+    from src.services.curation.selection.pool_fetch import PoolSpaceError
+
+    async def no_space(*_args: Any, **_kw: Any) -> None:
+        raise PoolSpaceError('the project has no primary item embedding space to select from')
+
+    monkeypatch.setattr('src.services.curation.selection.pool_fetch.open_pool', no_space)
+
+    with pytest.raises(PoolSpaceError):
+        await embedding_viz._fetch_pool(
+            _Ctx().session, PROJECT, scope='cluster', cluster_uid=uuid.uuid4(), max_n=10
+        )
 
 
 # =============================================================================
@@ -236,24 +298,21 @@ async def test_double_start_raises_runtime_error(tmp_path, monkeypatch: pytest.M
 async def test_get_cached_projection_not_built_when_no_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_os = AsyncMock()
-    from opensearchpy.exceptions import NotFoundError
-
-    fake_os.get = AsyncMock(side_effect=NotFoundError(404, 'nf', {}))
+    reads = viz_read_fakes.Reads(monkeypatch)
+    current().projection = None
 
     with pytest.raises(embedding_viz_read.ProjectionNotBuiltError):
-        await embedding_viz_read.get_cached_projection(fake_os)
-    fake_os.search.assert_not_called()
+        await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    assert reads.limits == []
 
 
 @pytest.mark.asyncio
 async def test_get_cached_projection_never_triggers_a_fit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The load-bearing assertion: the GET
-    read path is genuinely unreachable from the fit function. Monkeypatch
-    `fit_projection` to explode if ever called, then drive the
-    full GET path with a metadata doc present and confirm no exception."""
+    """The load-bearing assertion: the GET read path is genuinely unreachable from the fit
+    function. Monkeypatch `fit_projection` to explode if ever called, then drive the full GET path
+    with a metadata row present and confirm no exception."""
     from src.services.curation import embedding_viz
 
     def _boom(*args: Any, **kwargs: Any) -> None:
@@ -261,40 +320,22 @@ async def test_get_cached_projection_never_triggers_a_fit(
 
     monkeypatch.setattr(embedding_viz, 'fit_projection', _boom)
     monkeypatch.setattr(embedding_viz, '_build_reducer', _boom)
+    viz_read_fakes.Reads(monkeypatch, [viz_read_fakes.point('crop-a')], items=1)
+    current().projection = {
+        'projection_version': 'umap_viz_v1',
+        'fitted_at': '2026-09-11T00:00:00+00:00',
+        'scope': 'residual',
+        'cluster_uid': None,
+        'n_points': 1,
+    }
 
-    fake_os = AsyncMock()
-    fake_os.get = AsyncMock(
-        return_value={
-            '_source': {
-                'projection_version': 'umap_viz_v1',
-                'fitted_at': '2026-09-11T00:00:00+00:00',
-                'scope': 'residual',
-                'cluster_id': None,
-                'n_points': 2,
-            }
-        }
+    result = await embedding_viz_read.get_cached_projection(
+        object(),  # type: ignore[arg-type]
+        PROJECT,
+        ItemFilter(),
+        max_points=10,
     )
-    fake_os.search = AsyncMock(
-        return_value={
-            'hits': {
-                'hits': [
-                    {
-                        '_id': 'crop-a',
-                        '_source': {
-                            'viz_x': 1.0,
-                            'viz_y': 2.0,
-                            'cluster_id': 10173,
-                            'class_name': '',
-                            'class_source': 'vlm_unmatched',
-                        },
-                    },
-                ]
-            }
-        }
-    )
-    fake_os.count = AsyncMock(return_value={'count': 0})
 
-    result = await embedding_viz_read.get_cached_projection(fake_os, max_points=10)
     assert result['projection_version'] == 'umap_viz_v1'
     assert result['fitted_at'] == '2026-09-11T00:00:00+00:00'
     assert result['stale'] is False
@@ -303,150 +344,103 @@ async def test_get_cached_projection_never_triggers_a_fit(
             'crop_id': 'crop-a',
             'x': 1.0,
             'y': 2.0,
-            'cluster_id': 10173,
-            'class_name': '',
+            'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11',
+            'class_name': None,
             'class_source': 'vlm_unmatched',
+            'matched': True,
+            'colour_index': 0,
+            'thumbnail_url': '/curation/projects/default/crops/crop-a/thumbnail?v=7&c=aaaaaaaaaaaa',
         }
     ]
 
 
 @pytest.mark.asyncio
-async def test_get_cached_projection_stale_when_uncovered_crops_exist(
+async def test_get_cached_projection_is_stale_when_items_outside_the_holdout_exceed_the_points(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_os = AsyncMock()
-    fake_os.get = AsyncMock(
-        return_value={'_source': {'projection_version': 'umap_viz_v1', 'fitted_at': 't0'}}
-    )
-    fake_os.search = AsyncMock(return_value={'hits': {'hits': []}})
-    fake_os.count = AsyncMock(return_value={'count': 3})  # 3 in-scope crops missing the projection
-
-    result = await embedding_viz_read.get_cached_projection(fake_os)
+    current().projection = {
+        'projection_version': 'umap_viz_v1',
+        'fitted_at': 't0',
+        'n_points': 10,
+    }
+    viz_read_fakes.Reads(monkeypatch, items=14, holdout=3)  # 11 items to draw, 10 points written
+    result = await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
     assert result['stale'] is True
 
+    viz_read_fakes.Reads(monkeypatch, items=13, holdout=3)
+    result = await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    assert result['stale'] is False
+
 
 @pytest.mark.asyncio
-async def test_get_cached_projection_applies_cluster_and_class_filters(
+async def test_get_cached_projection_reads_at_most_max_points_and_passes_the_filter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_os = AsyncMock()
-    fake_os.get = AsyncMock(
-        return_value={'_source': {'projection_version': 'umap_viz_v1', 'fitted_at': 't0'}}
-    )
-    fake_os.search = AsyncMock(return_value={'hits': {'hits': []}})
-    fake_os.count = AsyncMock(return_value={'count': 0})
+    """The shared filter only decides ``matched``: it is a column of the read, never a narrowing."""
+    current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 0}
+    reads = viz_read_fakes.Reads(monkeypatch)
 
     await embedding_viz_read.get_cached_projection(
-        fake_os, cluster_id=10173, class_id=7, max_points=5
+        object(),  # type: ignore[arg-type]
+        PROJECT,
+        ItemFilter(class_id=7),
+        max_points=5,
     )
 
-    search_kwargs = fake_os.search.call_args.kwargs
-    filter_clauses = search_kwargs['body']['query']['bool']['filter']
-    assert {'term': {'cluster_id': 10173}} in filter_clauses
-    assert {'term': {'class_id': 7}} in filter_clauses
-    assert search_kwargs['body']['size'] == 5
+    assert reads.limits == [5]
+    (where,) = reads.wheres
+    assert 's.class_id' in where.where
+    assert where.params
 
 
 @pytest.mark.asyncio
-async def test_get_cached_projection_pages_with_search_after_no_oversized_request(
+async def test_a_failed_read_is_unavailable_never_not_built(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OpenSearch's index.max_result_window is 10000, so a
-    single `size: max_points` request always 400s once max_points exceeds
-    it. get_cached_projection() must page with search_after in bounded
-    chunks instead -- no single search request may ask for size > 10000,
-    even when max_points is the router's full 200_000 cap.
-    """
+    from sqlalchemy.exc import OperationalError
 
-    fake_os = AsyncMock()
-    fake_os.get = AsyncMock(
-        return_value={'_source': {'projection_version': 'umap_viz_v1', 'fitted_at': 't0'}}
-    )
-    fake_os.count = AsyncMock(return_value={'count': 0})
+    current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 0}
+    viz_read_fakes.Reads(monkeypatch)
 
-    page_size = embedding_viz_read._VIZ_PROJECTION_PAGE_SIZE
+    async def down(*_a: Any, **_k: Any) -> Any:
+        raise OperationalError('select', {}, Exception('down'))
 
-    def _page(crop_id: str) -> dict[str, Any]:
-        return {
-            '_id': crop_id,
-            '_source': {
-                'viz_x': 1.0,
-                'viz_y': 2.0,
-                'cluster_id': 1,
-                'class_name': 'x',
-                'class_source': 'vlm',
-            },
-            'sort': [crop_id],
-        }
+    monkeypatch.setattr(embedding_viz_read, 'projection_points', down)
 
-    # Two full pages, then a short (final) page -> loop must stop there.
-    responses = [
-        {'hits': {'hits': [_page(f'a-{i}') for i in range(page_size)]}},
-        {'hits': {'hits': [_page(f'b-{i}') for i in range(page_size)]}},
-        {'hits': {'hits': [_page('c-0')]}},
-    ]
-    fake_os.search = AsyncMock(side_effect=responses)
-
-    result = await embedding_viz_read.get_cached_projection(fake_os, max_points=200_000)
-
-    assert fake_os.search.await_count == 3
-    for call in fake_os.search.await_args_list:
-        assert call.kwargs['body']['size'] <= 10_000
-        assert call.kwargs['body']['sort'] == [{'crop_id': 'asc'}]
-        assert call.kwargs['body']['track_total_hits'] is False
-    # second and third calls carry search_after from the previous page's last hit
-    assert fake_os.search.await_args_list[1].kwargs['body']['search_after'] == [
-        f'a-{page_size - 1}'
-    ]
-    assert fake_os.search.await_args_list[2].kwargs['body']['search_after'] == [
-        f'b-{page_size - 1}'
-    ]
-    assert len(result['points']) == 2 * page_size + 1
+    with pytest.raises(embedding_viz_read.ProjectionUnavailableError):
+        await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
 
 
 # =============================================================================
-# Regression guard — never writes cluster fields, mirrors
-# test_crop_scores.py::test_no_scorer_writes_cluster_fields /
-# test_select_router.py's structural source-scan guard.
+# The viz box is asked of the projection row by its primary key
 # =============================================================================
 
-_FORBIDDEN_CLUSTER_FIELDS = frozenset({'cluster_id', 'cluster_subid', 'cluster_distance'})
+
+def test_a_viz_box_is_a_primary_key_probe_of_the_projection_row() -> None:
+    from src.db.queries.item_filter import FilterScope as Scope, item_filter_sql
+
+    where = item_filter_sql(ItemFilter(viz_box=(0.0, -1.0, 2.5, 3.0)), Scope())
+
+    assert 'FROM item_projections p WHERE p.item_key = s.item_key' in where.where
+    assert 'p.x BETWEEN' in where.where
+    assert 'p.y BETWEEN' in where.where
+    assert sorted(cast('float', v) for v in where.params.values()) == [-1.0, 0.0, 2.5, 3.0]
 
 
-def test_bulk_write_coordinates_writes_only_viz_fields() -> None:
+# =============================================================================
+# Regression guard — never writes a cluster placement.
+# =============================================================================
+
+
+def test_the_projection_writer_writes_only_the_projection_table() -> None:
     import inspect
 
     from src.services.curation import embedding_viz
 
-    src = inspect.getsource(embedding_viz._bulk_write_coordinates)
-    assert "'viz_x'" in src
-    assert "'viz_y'" in src
-    assert "'viz_projection_version'" in src
-    for forbidden in _FORBIDDEN_CLUSTER_FIELDS:
-        assert f"'{forbidden}'" not in src
-
-
-def test_embedding_viz_source_never_mutates_cluster_fields() -> None:
-    """Structural guard over the whole module: no forbidden field name
-    ever appears as a bulk/update doc-body key."""
-    import re
-    from pathlib import Path
-
-    repo_root = Path(__file__).resolve().parents[2]
-    src = (repo_root / 'src/services/curation/embedding_viz.py').read_text()
-    # The only `doc` dict literal in this module is _bulk_write_coordinates's
-    # -- already asserted exactly above. This is a coarse belt-and-suspenders
-    # scan for any of the forbidden field names appearing anywhere as a
-    # quoted dict key (read-side `cluster_id` filters use a bare `{'term':
-    # {'cluster_id': ...}}` shape too, so this intentionally doesn't forbid
-    # the name outright -- just confirms no *new* write site was added
-    # without updating this test).
-    doc_body_pattern = re.compile(r"'doc':\s*\{([^}]*)\}", re.DOTALL)
-    for match in doc_body_pattern.finditer(src):
-        for forbidden in _FORBIDDEN_CLUSTER_FIELDS:
-            assert forbidden not in match.group(1), (
-                f'embedding_viz.py writes forbidden field {forbidden!r} in a doc body'
-            )
+    src = inspect.getsource(embedding_viz._write_coordinates)
+    assert "ResultWrite('item_projections'" in src
+    for forbidden in ('cluster_uid', 'cluster_state', 'cluster_distance', 'cluster_memberships'):
+        assert forbidden not in src
 
 
 if __name__ == '__main__':

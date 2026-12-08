@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import { jobPhase } from '$lib/jobs/jobPhase';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * "Curation scores" card — `/settings` (docs/design/
@@ -21,6 +24,7 @@
     computeScores,
     getScoresCoverage,
     getScoresStatus,
+    type ScoreCoverageEntry,
     type ScoresCoverage,
     type ScoresJob,
   } from '$lib/api_scores';
@@ -51,6 +55,18 @@
   let confirmScorers = $state<string[] | null | undefined>(undefined);
 
   const scorerIds = $derived(Object.keys(coverage));
+  const nameOf = (id: string): string => coverage[id]?.label ?? id;
+  const columns: Column<{ id: string; entry: ScoreCoverageEntry }>[] = [
+    { id: 'select', label: 'Select' },
+    { id: 'scorer', label: 'Score', value: (r) => r.entry.label },
+    {
+      id: 'counts',
+      label: 'Scored of total',
+      numeric: true,
+      value: (r) => r.entry.n_scored,
+    },
+    { id: 'coverage', label: 'Coverage', numeric: true, value: (r) => r.entry.pct },
+  ];
   const selectedIds = $derived(scorerIds.filter((id) => selected[id]));
 
   async function loadCoverage(): Promise<void> {
@@ -71,7 +87,7 @@
   async function adoptInFlightJob(): Promise<void> {
     try {
       const st = await getScoresStatus();
-      if (st.status === 'running') {
+      if (jobPhase(st.status) === 'active') {
         job = st;
         startJobPoll();
       }
@@ -171,7 +187,7 @@
       toastStore.info(
         scorers === null
           ? 'Computing every enabled curation score…'
-          : `Computing ${scorers.join(', ')}…`,
+          : `Computing ${scorers.map(nameOf).join(', ')}…`,
       );
     } catch (e) {
       const detail = apiErrorText(e);
@@ -188,7 +204,7 @@
     cancelling = true;
     try {
       await cancelScores();
-      toastStore.info('Curation-score compute cancelled.');
+      toastStore.info('Curation-score compute canceled.');
     } catch (e) {
       toastStore.error(`Cancel failed: ${apiErrorText(e)}`);
     } finally {
@@ -201,7 +217,7 @@
 
 <section class="surface flex flex-col gap-4 p-5">
   <div class="flex flex-wrap items-center gap-3">
-    <h2 class="text-base font-semibold">Curation scores</h2>
+    <h2 class="text-title font-semibold">Scorer coverage</h2>
     <span class="grow"></span>
     <button
       type="button"
@@ -209,102 +225,103 @@
       onclick={() => void loadCoverage()}
       disabled={loading}
     >
-      {loading ? 'Loading…' : 'Reload'}
+      {loading ? 'Loading…' : 'Refresh'}
     </button>
   </div>
 
-  <!-- F8 D9: the Uncertainty and Model Disagreements queues are driven by
-         probe predictions (run a probe on /train), not by these scorers. -->
-  <p class="text-xs text-zinc-400" data-testid="scores-intro">
-    Scores are computed on demand, not automatically. The score-based review sorts (for
-    example mistakenness) have nothing to sort by until their scorer has run at least
-    once. Mistakenness also needs model probe predictions; if those are missing, Compute
-    shows the backend's own error below. The Uncertainty and Model Disagreements queues
-    don't depend on these scorers: they fill from probe predictions (run a probe from a
-    finished training run on /train).
+  <!-- The Uncertainty and Model Disagreements queues are driven by a trained model's
+         predictions, not by these scorers. -->
+  <p class="text-meta text-fg-2" data-testid="scores-intro">
+    Scores are worked out when you ask, not automatically. A review sort by score has
+    nothing to sort by until that score has been computed once. The mistakenness score
+    also needs predictions from a trained model; if they are missing, Compute says so
+    below. The Uncertainty and Model Disagreements queues do not need these scores: they
+    fill from a trained model's predictions (check a finished training run on the Train
+    page).
   </p>
 
   {#if loadError}
     <p
-      class="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+      class="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-meta text-danger-text"
     >
       {loadError}
     </p>
   {/if}
 
   {#if scorerIds.length === 0 && !loading}
-    <p class="text-sm text-zinc-500">No scorers advertised.</p>
+    <p class="text-body text-fg-3">No scorers advertised.</p>
   {:else}
-    <table class="w-full text-left text-sm">
-      <thead>
-        <tr class="border-b border-zinc-800 text-xs text-zinc-500">
-          <th class="w-8 py-1.5 font-normal"><span class="sr-only">Select</span></th>
-          <th class="py-1.5 font-normal">Scorer</th>
-          <th class="py-1.5 font-normal">Field</th>
-          <th class="py-1.5 font-normal">Scored / total</th>
-          <th class="py-1.5 font-normal">Coverage</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each scorerIds as id (id)}
-          {@const entry = coverage[id]}
-          <tr class="border-b border-zinc-900">
-            <td class="py-1.5">
-              <input
-                type="checkbox"
-                checked={!!selected[id]}
-                onchange={() => toggleScorer(id)}
-                aria-label={`Select ${id}`}
-              />
-            </td>
-            <td class="py-1.5 font-mono text-xs">{id}</td>
-            <td class="py-1.5 font-mono text-xs text-zinc-500">{entry?.field ?? '—'}</td>
-            <td class="py-1.5 text-zinc-300">{formatCoverageCounts(entry)}</td>
-            <td class="py-1.5 text-zinc-300">{formatCoveragePct(entry)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <DataTable
+      {columns}
+      rows={scorerIds.map((id) => ({ id, entry: coverage[id]! }))}
+      rowKey={(r) => r.id}
+      label="Scorer coverage"
+      maxHeightClass="max-h-none"
+    >
+      {#snippet cell(r, col)}
+        {#if col.id === 'select'}
+          <label
+            class="flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center"
+          >
+            <input
+              type="checkbox"
+              checked={!!selected[r.id]}
+              onchange={() => toggleScorer(r.id)}
+              aria-label={`Select ${r.entry.label}`}
+            />
+          </label>
+        {:else if col.id === 'scorer'}
+          <span class="text-meta" title={r.id}>{r.entry.label}</span>
+        {:else if col.id === 'counts'}
+          <span class="text-fg-2">{formatCoverageCounts(r.entry)}</span>
+        {:else if col.id === 'coverage'}
+          <span class="text-fg-2">{formatCoveragePct(r.entry)}</span>
+        {/if}
+      {/snippet}
+    </DataTable>
   {/if}
 
   <div class="flex flex-wrap items-center gap-2">
-    <button
-      type="button"
-      class="btn btn-primary"
+    <Button
+      variant="primary"
       disabled={starting || job !== null || scorerIds.length === 0}
+      disabledReason={scorerIds.length === 0
+        ? 'There are no scores to compute.'
+        : 'A computation is already running.'}
       onclick={openConfirmAll}
     >
       Compute all
-    </button>
-    <button
-      type="button"
-      class="btn"
+    </Button>
+    <Button
       disabled={starting || job !== null || selectedIds.length === 0}
+      disabledReason={starting || job !== null
+        ? 'A computation is already running.'
+        : 'Tick at least one score first.'}
       onclick={openConfirmSelected}
     >
       Compute selected{selectedIds.length ? ` (${selectedIds.length})` : ''}
-    </button>
+    </Button>
     {#if job}
-      <span class="text-xs text-zinc-400">
-        Computing {job.scorers.join(', ') || 'scores'}
+      <span class="text-meta text-fg-2">
+        Computing {job.scorers.map(nameOf).join(', ') || 'scores'}
         {job.total
           ? ` — ${job.processed.toLocaleString()} / ${job.total.toLocaleString()}`
           : '…'}
       </span>
       <button
         type="button"
-        class="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800"
+        class="rounded border border-line-strong px-2 py-0.5 text-meta text-fg-2 hover:bg-surface-2"
         onclick={() => void cancelCompute()}
         disabled={cancelling}
       >
-        {cancelling ? 'Cancelling…' : 'Cancel'}
+        {cancelling ? 'Canceling…' : 'Cancel'}
       </button>
     {/if}
   </div>
 
   {#if computeError}
     <p
-      class="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+      class="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-meta text-danger-text"
     >
       {computeError}
     </p>
@@ -313,13 +330,13 @@
 
 {#if confirmScorers !== undefined}
   <Modal label="Confirm compute curation scores" onclose={closeConfirm}>
-    <h3 class="mb-3 text-base font-semibold">Compute curation scores</h3>
-    <p class="mb-3 text-sm text-zinc-300">
+    <h3 class="mb-3 text-title font-semibold">Compute curation scores</h3>
+    <p class="mb-3 text-body text-fg-2">
       {confirmScorers === null
         ? 'Runs every enabled scorer against the full pool.'
-        : `Runs: ${confirmScorers?.join(', ')}.`}
+        : `Runs: ${confirmScorers?.map(nameOf).join(', ')}.`}
     </p>
-    <p class="mb-3 text-xs text-zinc-400">
+    <p class="mb-3 text-meta text-fg-2">
       This is a deployment-wide, potentially long-running operation over the whole crop
       pool. Only one compute job can run at a time.
     </p>

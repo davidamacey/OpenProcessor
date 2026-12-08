@@ -1,0 +1,30 @@
+"""The two statements of the built-in ``core`` library's start: its single-creator lock and
+whether it already holds a photo."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import exists, select, text
+
+from src.config.advisory_locks import LIBRARY_CORE_ENSURE
+from src.db.models.photos import Photo
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+_LOCK = text(f'SELECT pg_advisory_xact_lock({LIBRARY_CORE_ENSURE}, 0)')  # nosec B608  an int constant
+
+
+async def lock_core_ensure(session: AsyncSession) -> None:
+    """Serialise the processes that start together on ``core``'s space check; held to the end of
+    the transaction."""
+    await session.execute(_LOCK)
+
+
+async def project_has_photos(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the project holds any photo (``ix_photos_project_photo``, one index probe)."""
+    return bool(await session.scalar(select(exists().where(Photo.project_id == project_id))))

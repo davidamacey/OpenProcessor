@@ -21,7 +21,6 @@ function row(cropId: string, boxId: string | null, thumb: string) {
   return {
     crop_id: cropId,
     id: cropId,
-    image_path: '/x.jpg',
     bbox_norm: [0, 0, 1, 1],
     region_box_id: boxId,
     row_key: `${cropId}#${boxId ?? 'item'}`,
@@ -79,6 +78,7 @@ describe('SlotGallery per-box rows', () => {
         items: [row('c1', 'b1', '/t/b1')],
         total: 2,
         total_rows: 2,
+        next_cursor: 'c2',
       } as never)
       .mockResolvedValueOnce({
         items: [row('c1', 'b2', '/t/b2')],

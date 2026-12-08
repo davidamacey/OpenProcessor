@@ -40,7 +40,7 @@ async function mountPage(): Promise<void> {
   instance = mount(ExportPage, { target } as never);
   await vi.waitFor(() => {
     flushSync();
-    expect(target.textContent).toContain('Last status');
+    expect(target.textContent).toContain('Last export');
   });
 }
 
@@ -68,7 +68,7 @@ describe('/export follows the served can_export', () => {
       ],
     });
     await mountPage();
-    expect(exportButton().disabled).toBe(true);
+    expect(exportButton().getAttribute('aria-disabled')).toBe('true');
     const list = target.querySelector('[data-testid="export-blocking-reasons"]');
     expect(list?.textContent).toContain('nothing to export: 0 items are class_validated');
     expect(list?.textContent).toContain('second reason');
@@ -77,13 +77,13 @@ describe('/export follows the served can_export', () => {
   it('can_export null never blocks and shows nothing guessed', async () => {
     stubFetch({ status: 'idle', last_run: null, can_export: null, blocking_reasons: [] });
     await mountPage();
-    expect(exportButton().disabled).toBe(false);
+    expect(exportButton().getAttribute('aria-disabled')).toBeNull();
     expect(target.querySelector('[data-testid="export-blocking-reasons"]')).toBeNull();
   });
 
   it('can_export true stays enabled even with no class rows (no client rule)', async () => {
     stubFetch({ status: 'idle', last_run: null, can_export: true, blocking_reasons: [] });
     await mountPage();
-    expect(exportButton().disabled).toBe(false);
+    expect(exportButton().getAttribute('aria-disabled')).toBeNull();
   });
 });

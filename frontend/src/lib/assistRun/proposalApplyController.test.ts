@@ -16,7 +16,6 @@ function reply(body: AssistApplyRequest): AssistApplyResponse {
     skipped_locked: 20,
     updated: body.dry_run === false ? 380 : 0,
     updated_ids: [],
-    conflicts: [],
     scope_now: SCOPE_NOW,
   };
 }

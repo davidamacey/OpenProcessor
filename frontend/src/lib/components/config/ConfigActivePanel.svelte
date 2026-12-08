@@ -34,7 +34,8 @@
   import type { Snippet } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import type { ConfigActive } from '$lib/config/configActive.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
+  import { humanizeId } from '$lib/humanizeId';
   import type { ActiveConfigResponse, ActiveRef } from '$lib/types_config';
 
   interface Props {
@@ -62,13 +63,22 @@
 
   let confirming = $state<'rollback' | 'deactivate' | null>(null);
 
+  /** The words for the served `source` of an active ref. */
+  function sourceWords(source: string): string {
+    if (source === 'env') return 'default for this installation';
+    if (source === 'stored') return 'chosen in the app';
+    if (source === 'off') return 'turned off';
+    return humanizeId(source).toLowerCase();
+  }
+
   function noneText(source: string | null | undefined): string {
     return source === 'env' && copy.noneEnvText ? copy.noneEnvText : copy.noneText;
   }
 
   function refText(ref: ActiveRef | null | undefined): string {
     if (!ref || ref.name == null) return 'none';
-    return ref.revision == null ? ref.name : `${ref.name} r${ref.revision}`;
+    const name = ref.display_name ?? ref.name;
+    return ref.revision == null ? name : `${name} r${ref.revision}`;
   }
 
   /** An applied ref: `null` is a worker that never reported the axis
@@ -76,7 +86,7 @@
   function appliedRefText(ref: ActiveRef | null | undefined): string {
     if (ref == null) return 'not reported';
     if (ref.name == null) return copy.appliedNoneText;
-    return ref.revision == null ? ref.name : `${ref.name} r${ref.revision}`;
+    return refText(ref);
   }
 
   function open(kind: 'rollback' | 'deactivate'): void {
@@ -91,34 +101,37 @@
 </script>
 
 <section
-  class="surface flex flex-col gap-2 p-4 text-sm"
+  class="surface flex min-w-0 flex-col gap-2 p-4 text-body"
   data-testid="config-active-panel"
   aria-label={copy.title}
 >
   {#if ctl.loadError && !ctl.active}
-    <p class="text-red-300">Could not read what is active: {ctl.loadError}</p>
+    <p class="text-danger-text">Could not read what is active: {ctl.loadError}</p>
   {:else if !ctl.active}
-    <p class="text-zinc-500">Loading what is active…</p>
+    <p class="text-fg-3">Loading what is active…</p>
   {:else}
     {@const a = ctl.active}
     <div class="flex flex-wrap items-center gap-2">
-      <span class="text-zinc-400">{copy.title}</span>
+      <span class="text-fg-2">{copy.title}</span>
       {#if a.active.name == null}
-        <span class="font-medium text-zinc-200" data-testid="active-ref"
-          >{noneText(a.source)}</span
-        >
+        <span class="font-medium text-fg-1" data-testid="active-ref">
+          {noneText(a.source)}
+        </span>
       {:else}
-        <span class="font-mono font-medium text-emerald-300" data-testid="active-ref"
-          >{refText(a.active)}</span
-        >
+        <code class="font-medium text-success-text" data-testid="active-ref">
+          {refText(a.active)}
+        </code>
       {/if}
-      {#if a.source}<span class="text-xs text-zinc-500" data-testid="active-source"
-          >({sourceLabels?.[a.source] ?? a.source})</span
-        >{/if}
-      {#if a.activated_at}
-        <span class="text-xs text-zinc-500" title={a.activated_at}
-          >since {formatTimestamp(a.activated_at)}</span
+      {#if a.source && !(a.active.name == null && a.source === 'env')}<span
+          class="text-meta text-fg-3"
+          data-testid="active-source"
         >
+          ({sourceLabels?.[a.source] ?? sourceWords(a.source)})
+        </span>{/if}
+      {#if a.activated_at}
+        <span class="text-meta text-fg-3" title={a.activated_at}>
+          since {formatInstant(a.activated_at)}
+        </span>
       {/if}
       <span class="grow"></span>
       {@render actions?.()}
@@ -127,8 +140,10 @@
           type="button"
           class="btn btn-sm"
           disabled={ctl.busy}
-          onclick={() => open('rollback')}>Roll back to {refText(a.previous)}</button
+          onclick={() => open('rollback')}
         >
+          Roll back to {refText(a.previous)}
+        </button>
       {/if}
       {#if copy.deactivate && ondeactivate && a.active.name != null}
         <button
@@ -136,22 +151,30 @@
           class="btn btn-sm"
           disabled={ctl.busy}
           data-testid="active-deactivate"
-          onclick={() => open('deactivate')}>{copy.deactivate.label}</button
+          onclick={() => open('deactivate')}
         >
+          {copy.deactivate.label}
+        </button>
       {/if}
     </div>
     {#if a.stale}
       <p
-        class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200"
+        class="rounded border border-warn/40 bg-warn/10 px-2 py-1 text-meta text-warn-text"
         data-testid="active-stale"
       >
         The server could not refresh its config and is showing its last known state.
       </p>
     {/if}
     {#if a.applied && a.applied.length > 0}
-      <div class="overflow-x-auto">
-        <table class="text-xs" data-testid="active-applied">
-          <thead class="text-left text-zinc-500">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="relative min-w-0 overflow-x-auto scroll-cue-x"
+        tabindex="0"
+        role="region"
+        aria-label="Where this config is applied"
+      >
+        <table class="text-meta" data-testid="active-applied">
+          <thead class="text-left text-fg-3">
             <tr>
               <th class="py-0.5 pr-3 font-normal">Process</th>
               <th class="py-0.5 pr-3 font-normal">Host</th>
@@ -163,21 +186,24 @@
           </thead>
           <tbody>
             {#each a.applied as r, i (i)}
-              <tr class="border-t border-zinc-800">
+              <tr class="border-t border-line">
                 <td class="py-0.5 pr-3">{r.process}</td>
-                <td class="py-0.5 pr-3 font-mono">{r.host}</td>
-                <td class="py-0.5 pr-3 font-mono">{appliedRefText(r[copy.appliedRef])}</td
-                >
-                <td class="py-0.5 pr-3 font-mono">{r.applied_config_revision}</td>
-                <td class="py-0.5 pr-3 font-mono" data-testid="applied-at"
-                  >{formatTimestamp(r.applied_at)}</td
-                >
+                <td class="py-0.5 pr-3"><code>{r.host}</code></td>
+                <td class="py-0.5 pr-3">
+                  <code>{appliedRefText(r[copy.appliedRef])}</code>
+                </td>
+                <td class="py-0.5 pr-3 tabular-nums">{r.applied_config_revision}</td>
+                <td class="py-0.5 pr-3 tabular-nums" data-testid="applied-at">
+                  {formatInstant(r.applied_at)}
+                </td>
                 <td class="py-0.5">
                   {#if r.lagging}
                     <span
-                      class="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 text-amber-200"
-                      data-testid="applied-lagging">lagging</span
+                      class="rounded border border-warn/40 bg-warn/10 px-1.5 text-warn-text"
+                      data-testid="applied-lagging"
                     >
+                      lagging
+                    </span>
                   {/if}
                 </td>
               </tr>
@@ -187,7 +213,7 @@
       </div>
     {/if}
     {#if ctl.actionError && !confirming}
-      <p class="text-xs text-red-300" data-testid="active-action-error">
+      <p class="text-meta text-danger-text" data-testid="active-action-error">
         {ctl.actionError}
       </p>
     {/if}
@@ -203,12 +229,12 @@
     oncancel={() => (confirming = null)}
   >
     <p>
-      <span class="font-mono">{refText(ctl.active.active)}</span>
+      <code>{refText(ctl.active.active)}</code>
       →
-      <strong class="font-mono">{refText(ctl.active.previous)}</strong>
+      <code>{refText(ctl.active.previous)}</code>
     </p>
-    <p class="text-xs text-zinc-400">{copy.rollbackBlurb}</p>
-    {#if ctl.actionError}<p class="text-red-300" data-testid="rollback-error">
+    <p class="text-meta text-fg-2">{copy.rollbackBlurb}</p>
+    {#if ctl.actionError}<p class="text-danger-text" data-testid="rollback-error">
         {ctl.actionError}
       </p>{/if}
   </ConfirmDialog>
@@ -224,12 +250,12 @@
     oncancel={() => (confirming = null)}
   >
     <p>
-      <span class="font-mono">{refText(ctl.active.active)}</span>
+      <code>{refText(ctl.active.active)}</code>
       →
       <strong>{copy.noneText}</strong>
     </p>
-    <p class="text-xs text-zinc-400">{copy.deactivate.blurb}</p>
-    {#if ctl.actionError}<p class="text-red-300" data-testid="deactivate-error">
+    <p class="text-meta text-fg-2">{copy.deactivate.blurb}</p>
+    {#if ctl.actionError}<p class="text-danger-text" data-testid="deactivate-error">
         {ctl.actionError}
       </p>{/if}
   </ConfirmDialog>

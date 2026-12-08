@@ -11,108 +11,116 @@ that needs it builds its own overlay on top of
 
 Pipeline, per image:
 
-1. Decode (EXIF-transposed) + imohash dedup against the images index.
-2. Run the primary detector (:class:`~src.config.DetectionProfile`,
-   an end2end model whose Triton response is already NMS'd) over the
-   full image.
-3. If a secondary ``DetectionProfile`` is configured, run it too (a
-   raw-output ensemble/backbone detector requiring client-side NMS via
-   :func:`~src.services.detection.ensemble_nms.apply_ensemble_nms`) and
-   resolve overlap against the primary boxes by IoU — a secondary hit
-   above its own confidence floor overrides the primary's class
-   assignment; below the floor, the box stays an unlabeled proposal
-   with a raw score for lineage.
-4. Per-crop PE embedding (:meth:`~src.clients.pe_encoder.PEEncoder.embed_crops`)
-   plus a whole-frame PE embedding
-   (:meth:`~src.clients.pe_encoder.PEEncoder.embed_whole_frame_image`).
-5. Primary-subject rank + blur quality
-   (:mod:`~src.services.detection.crop_quality`), and residual-pool
-   cluster assignment via the ingest-time IVF cache
-   (:mod:`~src.services.curation.clustering.ivf_ingest`).
-6. Bulk index: the images doc is a ``create`` under an id derived from the
-   content (:func:`~src.services.curation.ingest_index.content_image_id`), so
-   a copy that raced past step 1's lookup (a search does not see an
-   unrefreshed write) is refused 409 and reported ``duplicate`` with none of
-   its items or crops stored (#358). Items docs go through
-   :func:`~src.clients.occ_upsert.occ_upsert_bulk` with human-field guards so a
-   re-ingest never clobbers a human-applied label. With a region profile
-   active, new items are seeded ``pending_detection`` (never overwriting
-   an existing region status) so the region-detection worker picks them
-   up — see :func:`~src.services.curation.item_doc.region_seed_status`.
-7. Crop-cache write (:func:`~src.services.curation.source_image_cache.write_crop_cache`).
-8. After a successful write, one advisory ``crop.created`` event per
-   newly created item on the in-process event hub
-   (:func:`~src.services.curation.event_hub.publish_crop_created`).
+1. Exact-content dedup of the file's :class:`~src.domain.content_ref.ContentRef` (its SHA-256
+   against the project's ``photos``; the Rust front hashed the file), then the decode: by the frame
+   engine, which reads the file by its key. The API never decodes a photo.
+2. The engine runs every detector of the project's list (:class:`~src.config.DetectionProfile`),
+   each keeping all of its own boxes.
+3. Per-crop PE embedding and a whole-frame PE embedding, both by the engine in the same call.
+4. Blur quality (:mod:`~src.services.detection.crop_quality`).
+5. The record: each commit group in one transaction
+   (:func:`~src.services.curation.ingest_index.commit_group`): the photo row under an id derived
+   from the content (:func:`~src.services.near_duplicates.content_key.content_image_id`), its
+   objects through :func:`~src.services.record.attach.attach`, its vectors, and one
+   ``crop.created`` event per new item. A copy that raced past step 1's lookup answers
+   ``duplicate`` with nothing of it stored (#358).
+6. Derived files: the engine writes each object's crop and the grid thumbnail to the store in the
+   same call (the ``derived`` input); Python writes no crop file.
 
 Sibling modules, split out of this one to keep each to one concern:
 
-* :mod:`src.services.curation.ingest_helpers` — the imohash fingerprint, the
-  upright decode and ``MAX_INGEST_CONCURRENCY``.
+* :mod:`src.services.curation.ingest_helpers` — ``MAX_INGEST_CONCURRENCY``.
 * :mod:`src.services.curation.ingest_dedup` — the dedup lookups
   (:class:`IngestDedupMixin`).
-* :mod:`src.services.curation.ingest_items` — detecting one image's items and
-  bulk-writing its documents (:class:`IngestItemsMixin`, ``DetectResult``).
+* :mod:`src.services.curation.ingest_items` — filtering one image's detected items and
+  resolving their classes (:class:`IngestItemsMixin`, ``DetectResult``).
 * :mod:`src.services.curation.ingest_models` — the wire models.
-* :mod:`src.services.curation.ingest_detect` — steps 2-3, the
-  ``DetectionProfile``-driven Triton detector runners (single-image and
-  **batched**) and their tensor decoding.
-* :mod:`src.services.curation.ingest_batch` — ``ingest_batch``'s
-  implementation: one msearch dedup, one batched decode, **one batched
-  Triton call per detector per ``batch_limit`` chunk** (not one per
-  image), the results fed back into ``ingest_one`` through its
-  ``prefilled_image`` / ``prefilled_items`` / ``prefilled_secondary``
-  arguments, plus optional companion-YOLO-label import.
+* :mod:`src.services.curation.ingest_detect` — one detector's rows as items.
+* :mod:`src.services.curation.ingest_gpu_decode` — the frame engine as the decoder, detector and
+  embedder.
+* :mod:`src.services.curation.ingest_batch` — ``ingest_batch``'s implementation: one lookup of the
+  stored contents, admission, then the flow per wave.
+* :mod:`src.services.curation.ingest_stage` and :mod:`src.services.curation.ingest_finish` — one
+  photo's stage and the flow of a request (``ingest_one`` is a request of one
+  photo): each photo moves on its own to its write; the PostgreSQL steps (classes, then the
+  record) run in at most three commit groups.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.clients import frame_engine
 from src.config import get_curation_config
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.cluster_ids import RESIDUAL_CLUSTER_ID_OFFSET
-from src.services.curation.event_hub import publish_crop_created
-from src.services.curation.ingest_dedup import IngestDedupMixin
-from src.services.curation.ingest_detect import (
-    SECONDARY_IOU_MATCH,
-    SecondaryOutput,
-    WholeImageDetector,
-)
-from src.services.curation.ingest_helpers import _decode_image, _imohash_bytes
-from src.services.curation.ingest_index import (
-    PARKED_CLUSTER_ID,
-    ImageContext,
-    IndexOutcome,
-    content_image_id,
-    index_items,
-)
+from src.domain.photo_refresh import PathIdentity
+from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved
+from src.services.curation.ingest_detect import WholeImageDetector
+from src.services.curation.ingest_finish import PhotoJob, finish_photos, finish_sidecar_imports
+from src.services.curation.ingest_index import ImageContext, ImportOrigin, IndexOutcome, index_items
 from src.services.curation.ingest_items import IngestItemsMixin
 from src.services.curation.ingest_models import (
-    ERROR_KIND_DECODE_FAILED,
-    ERROR_KIND_DETECTOR_INFER,
+    ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_EMPTY,
+    ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_PATH_HELD_TWICE,
     BatchIngestResult,
     IngestResult,
     IngestSummary,
 )
 from src.services.curation.ingest_policy import IngestPolicy
-from src.services.curation.item_doc import DetectedItem, region_seed_status
-from src.services.curation.ops_metrics import record_ingest_result
-from src.utils.cpu_pool import encoded_nbytes, run_cpu
+from src.services.curation.ingest_recipe import curation_recipe
+from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Awaitable, Callable, Sequence
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.clients.pe_encoder import PEEncoder
     from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
-    from src.services.curation.image_decode import DecodedImage
+    from src.domain.capture_metadata import CaptureMetadata
+    from src.domain.class_registry import ClassRegistryFile
+    from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
+    from src.services.curation.ingest_items import ClassEnsurer
+    from src.services.curation.ingest_recipe import IngestRecipe
+    from src.services.curation.item_doc import DetectedItem
 
 
 logger = get_logger(__name__)
+
+_REFUSALS = {
+    ERROR_KIND_CONTENT_CHANGED_IN_PLACE: (
+        'the file changed on disk but its modification time shows no edit, so the photo is kept as it is; the '
+        'file is read again the next time it is saved'
+    ),
+    ERROR_KIND_PATH_HELD_TWICE: (
+        'two photos hold this file, so it is not read until one is left: run the repair job '
+        '(scripts/curation/repair_same_path_photos.py) and send the file again'
+    ),
+}
+
+
+@dataclass(frozen=True)
+class ImageIdentity:
+    """Who a file is: its ``imohash`` and its content's lookup (``resolved``)."""
+
+    image_hash: str
+    resolved: Resolved
+    adopt_existing: bool = False
+
+    @property
+    def image_id(self) -> str:
+        """The photo's wire id: the stored one (the photo a refresh rewrites keeps its own), or the id its content
+        gets."""
+        if self.resolved.at_key is not None:
+            return self.resolved.at_key.image_id
+        existing = self.resolved.existing
+        return content_image_id(self.resolved.key) if existing is None else existing['image_id']
 
 
 class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
@@ -125,63 +133,66 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def __init__(
         self,
         *,
-        opensearch: AsyncOpenSearch | Any,
         triton_pool: AsyncTritonPool | Any,
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
-        secondary_profile: DetectionProfile | None = None,
+        later_profiles: Sequence[DetectionProfile] = (),
         config: CurationConfig | None = None,
         policy: IngestPolicy | None = None,
+        location_policy: Callable[[], Awaitable[str]] | None = None,
+        class_ensurer: ClassEnsurer | None = None,
+        frame_engine: AsyncTritonPool | Any | None = None,
+        recipe: IngestRecipe | None = None,
     ) -> None:
-        # Accept either a wrapper exposing `.client` or a raw AsyncOpenSearch.
-        self.opensearch = getattr(opensearch, 'client', opensearch)
         self.triton_pool = triton_pool
+        # Which branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
+        self.recipe = recipe or curation_recipe()
+        # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.
+        self.frame_engine = frame_engine
         self.registry = registry
         self.profile = profile
-        self.secondary_profile = secondary_profile
+        # The detectors after the main one, in plan order; each decodes its own boxes.
+        self.later_profiles = tuple(later_profiles)
+        self.later_detectors = tuple(
+            WholeImageDetector(registry=registry, profile=later) for later in self.later_profiles
+        )
         self.pe_encoder = pe_encoder
         self.config = config or get_curation_config()
-        self.detector = WholeImageDetector(
-            triton_pool=triton_pool,
-            registry=registry,
-            profile=profile,
-            secondary_profile=secondary_profile,
-        )
-        self.region_seed_status = region_seed_status()
+        self.detector = WholeImageDetector(registry=registry, profile=profile)
         # The project's detect filter and embedding policy; defaults = today's behaviour.
         self.policy = policy or IngestPolicy()
+        self.class_ensurer = class_ensurer
+        self.ensured_classes = {}
+        # The location policy a new image is stored under; without a policy source no coordinate
+        # is stored (fail closed).
+        self._location_policy = location_policy
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    async def ingest_image(
+    async def identify(
         self,
-        image_bytes: bytes,
+        content: ContentRef,
         image_path: str,
-        source: str = 'unknown',
+        source_identifier: str | None,
         *,
-        prefilled_image: DecodedImage | None = None,
-        prefilled_frame: GpuDecodeFrame | None = None,
-        source_identifier: str | None = None,
-        ingest_run_id: str | None = None,
         adopt_existing: bool = False,
         known_existing: dict[str, Any] | None = None,
-    ) -> ImageContext | IngestResult:
-        """Decode, fingerprint and dedup one image.
+        resolved: Resolved | None = None,
+    ) -> ImageIdentity | IngestResult:
+        """Dedup one file by its content, without touching its bytes.
 
-        Returns the :class:`ImageContext` :func:`index_items` consumes, or
-        a terminal :class:`IngestResult`: ``failed`` for empty or
-        undecodable bytes, ``duplicate`` for an image the index already
-        holds. ``known_existing`` is a lookup result the caller already has
-        (an image it indexed moments ago that search cannot see yet).
-        ``adopt_existing=True`` (a dataset import, which must attach
-        labels to an already-indexed image) turns a duplicate into a
-        context with ``created=False`` carrying the existing doc's
-        ``image_id`` and ``image_path``.
+        Returns the :class:`ImageIdentity` the context is built from, or a terminal
+        :class:`IngestResult`: ``failed`` for an empty file, ``duplicate`` for a photo the project
+        stores. ``known_existing``
+        is a lookup result the caller already has (an image it indexed moments ago that search
+        cannot see yet); ``resolved`` is the whole lookup of this file the caller already made (a
+        batch resolves all its files at once). ``adopt_existing=True`` (a dataset import, which
+        must attach labels to an already-stored photo) never answers a duplicate.
         """
-        if not image_bytes:
+        if content.size == 0:
             return IngestResult(
                 status='failed',
                 image_path=image_path,
@@ -189,34 +200,25 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                 error='empty image bytes',
                 error_kind=ERROR_KIND_EMPTY,
             )
-
-        decoded: DecodedImage | None = None
-        if prefilled_frame is not None:
-            pass
-        elif prefilled_image is not None:
-            decoded = prefilled_image
-        else:
-            try:
-                decoded = await run_cpu(
-                    _decode_image, image_bytes, nbytes=encoded_nbytes(image_bytes)
-                )
-            except Exception as exc:
-                return IngestResult(
-                    status='failed',
-                    image_path=image_path,
-                    source_identifier=source_identifier,
-                    error=str(exc),
-                    error_kind=ERROR_KIND_DECODE_FAILED,
-                )
-
-        if decoded is not None:
-            width, height = decoded.pil.size
-        else:
-            assert prefilled_frame is not None
-            width, height = prefilled_frame.width, prefilled_frame.height
-
-        image_hash = _imohash_bytes(image_bytes)
-        existing = known_existing or await self._lookup_image(image_hash)
+        image_hash = content.imohash
+        if resolved is None:
+            resolved = (
+                Resolved(known_existing, image_hash)
+                if known_existing is not None
+                else await self._lookup_image(content)
+            )
+        if resolved.identity is PathIdentity.REFUSED:
+            return IngestResult(
+                status='failed',
+                image_path=image_path,
+                source_identifier=source_identifier,
+                imohash=image_hash,
+                error=_REFUSALS.get(
+                    resolved.refusal_kind or '', _REFUSALS[ERROR_KIND_CONTENT_CHANGED_IN_PLACE]
+                ),
+                error_kind=resolved.refusal_kind,
+            )
+        existing = resolved.existing
         if existing is not None and not adopt_existing:
             return IngestResult(
                 status='duplicate',
@@ -225,189 +227,156 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                 source_identifier=source_identifier,
                 imohash=image_hash,
             )
-        if existing is None:
-            image_id = content_image_id(image_hash)
-            resolved_path = image_path
-        else:
-            image_id = existing['image_id']
-            resolved_path = existing.get('image_path') or image_path
+        return ImageIdentity(image_hash, resolved, adopt_existing)
+
+    def context_for(
+        self,
+        identity: ImageIdentity,
+        content: ContentRef,
+        image_path: str,
+        source: str,
+        *,
+        width: int,
+        height: int,
+        decode_route: str,
+        gpu_frame: GpuDecodeFrame | None = None,
+        capture: CaptureMetadata | None = None,
+        source_identifier: str | None = None,
+        ingest_run_id: str | None = None,
+        client_metadata: dict[str, Any] | None = None,
+    ) -> ImageContext:
+        """The :class:`ImageContext` of an identified image whose pixels the engine decoded
+        (``gpu_frame``). ``capture`` is the file's capture
+        metadata for a new image or a refreshed one."""
         return ImageContext(
-            image_id=image_id,
-            image_path=resolved_path,
-            created=existing is None,
-            dataset_split=(existing or {}).get('dataset_split'),
-            pil=decoded.pil if decoded is not None else None,
-            rgb=decoded.rgb if decoded is not None else None,
-            gpu_frame=prefilled_frame,
+            image_id=identity.image_id,
+            image_path=image_path,
+            created=identity.resolved.existing is None,
+            refresh=identity.resolved.at_key,
+            source_version=identity.resolved.version,
+            gpu_frame=gpu_frame,
+            decode_route=decode_route,
             width=width,
             height=height,
-            imohash=image_hash,
+            imohash=identity.image_hash,
+            content=content,
             source=source,
             source_identifier=source_identifier,
             ingest_run_id=ingest_run_id,
+            capture=capture,
+            client_metadata=client_metadata,
         )
+
+    async def location_policy(self) -> str:
+        """The location policy a new image is stored under (``drop`` when none is wired)."""
+        return 'drop' if self._location_policy is None else await self._location_policy()
 
     async def index_items(
         self,
         ctx: ImageContext,
         items: list[DetectedItem],
         *,
-        seed_region: bool = True,
+        import_origin: ImportOrigin | None = None,
     ) -> IndexOutcome:
-        """Embed, score, place and bulk-index ``items`` for ``ctx`` (see
+        """Embed, score and store ``items`` for ``ctx`` (see
         :func:`~src.services.curation.ingest_index.index_items`)."""
-        return await index_items(self, ctx, items, seed_region=seed_region)
+        return await index_items(self, ctx, items, import_origin=import_origin)
 
     async def ingest_one(
         self,
-        image_bytes: bytes,
+        photo: PhotoFile,
         image_path: str,
         source: str = 'unknown',
         *,
-        prefilled_image: DecodedImage | None = None,
-        prefilled_items: list[DetectedItem] | None = None,
-        prefilled_secondary: SecondaryOutput | None = None,
-        prefilled_frame: GpuDecodeFrame | None = None,
         source_identifier: str | None = None,
         ingest_run_id: str | None = None,
     ) -> IngestResult:
-        """Run the full pipeline on a single image.
+        """Run the full pipeline on a single image: a request of one photo through the same flow
+        as a batch (:func:`~src.services.curation.ingest_finish.finish_photos`).
 
         Args:
-            image_bytes: Raw JPEG/PNG bytes. Required even when
-                ``prefilled_image`` is supplied — it is what the imohash
-                dedup fingerprint is computed from.
+            photo: The photo's file.
             image_path: Source path, persisted verbatim on the images doc.
             source: Free-form provenance tag.
-            prefilled_image: The already-decoded frame; skips the decode.
-            prefilled_items: Primary-detector output from
-                :meth:`_run_primary_detector_batch`; skips this image's
-                own single-image Triton round-trip. An empty list is
-                meaningful (the detector found nothing) and is *not*
-                treated as "not prefilled".
-            prefilled_secondary: Secondary-detector output (raw tensor
-                plus optional backbone feature map) from
-                :meth:`WholeImageDetector.run_secondary_raw_batch`; same deal.
-            prefilled_frame: The GPU decode's products for this image
-                (:mod:`~src.services.curation.ingest_gpu_decode`), with its
-                items in ``prefilled_items``; the API never decodes it.
 
-        Every ``prefilled_*`` argument defaults to ``None``, in which
-        case this method does the work itself — so direct callers
-        (``POST /curation/ingest/image``, scripts) behave exactly as they
-        did before the batch path existed.
+        Raises:
+            EngineUnavailableError: the frame engine could not take the photo and nothing was
+                stored (a person is waiting: the route answers 503 with ``Retry-After``). The
+                engine gets :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS` in all.
         """
-        ctx = await self.ingest_image(
-            image_bytes,
-            image_path,
-            source,
-            prefilled_image=prefilled_image,
-            prefilled_frame=prefilled_frame,
-            source_identifier=source_identifier,
-            ingest_run_id=ingest_run_id,
-        )
-        if isinstance(ctx, IngestResult):
-            return record_ingest_result(ctx)
-
-        try:
-            if ctx.pil is None:
-                detected = self.filter_detections(prefilled_items or [], ctx.width, ctx.height)
-            else:
-                detected = await self.detect_items(
-                    ctx.pil,
-                    image_path=image_path,
-                    prefilled_items=prefilled_items,
-                    prefilled_secondary=prefilled_secondary,
-                )
-        except Exception as exc:
-            logger.error('ingest_primary_detector_failed', path=image_path, error=str(exc))
-            return record_ingest_result(
-                IngestResult(
-                    status='failed',
-                    image_path=image_path,
+        [result] = await self.ingest_photos(
+            [
+                PhotoJob(
+                    photo,
+                    image_path,
+                    source,
                     source_identifier=source_identifier,
-                    error=str(exc),
-                    error_kind=ERROR_KIND_DETECTOR_INFER,
+                    ingest_run_id=ingest_run_id,
+                    engine_deadline_s=frame_engine.SYNC_DEADLINE_SECONDS,
                 )
-            )
-
-        outcome = await index_items(
-            self,
-            ctx,
-            detected.items,
-            secondary_detector_error=detected.secondary_detector_error,
+            ],
         )
-        outcome.result.n_filtered = detected.n_filtered
-        return record_ingest_result(outcome.result)
+        if result.error_kind == ERROR_KIND_ENGINE_UNAVAILABLE:
+            msg = result.error or 'the image engine is unavailable'
+            raise EngineUnavailableError(msg, stage_timeout=result.stage_timeout)
+        if result.status == 'success':
+            await schedule_open_vocab_after_ingest([result.image_id])
+        await finish_sidecar_imports([result])
+        return result
 
-    @staticmethod
-    def _publish_created(crop_ids: list[str], image_path: str) -> None:
-        """Announce newly written items on the live-update event hub.
-
-        Only ids ``occ_upsert_bulk`` confirmed as created are published —
-        a re-ingest update or a rejected create is not a new crop. Events
-        are advisory (the hub never blocks: bounded per-subscriber queues,
-        drop-oldest), so a publish error is logged and swallowed rather
-        than failing an ingest whose writes already succeeded.
-        """
-        for crop_id in crop_ids:
-            try:
-                publish_crop_created(crop_id, image_path)
-            except Exception as exc:
-                logger.warning('ingest_event_publish_failed', crop_id=crop_id, error=str(exc))
-
-    async def refresh_indexes(self) -> None:
-        """Make this call's writes visible to search (stats, previews) once the
-        ingest call ends: one refresh per call, never per item. A failure is
-        logged, not raised: the writes already succeeded."""
-        try:
-            await self.opensearch.indices.refresh(
-                index=f'{self.config.images_index},{self.config.items_index}'
-            )
-        except Exception as exc:
-            logger.warning('ingest_refresh_failed', error=str(exc))
+    async def ingest_photos(self, jobs: Sequence[PhotoJob]) -> list[IngestResult]:
+        """Ingest a request's photos (:func:`~src.services.curation.ingest_finish.finish_photos`):
+        one result per job, in order; each photo moves on its own, the database steps run in at
+        most three commit groups."""
+        return await finish_photos(self, jobs)
 
     async def ingest_batch(
         self,
-        images: list[bytes],
-        image_paths: list[str],
+        photos: Sequence[PhotoFile],
+        image_paths: Sequence[str],
         source: str = 'batch',
         source_identifiers: list[str | None] | None = None,
         ingest_run_id: str | None = None,
+        client_metadata: list[dict[str, Any] | None] | None = None,
     ) -> BatchIngestResult:
-        """Batch ingest: msearch dedup, batched detector inference, per-image finish.
+        """Batch ingest: one dedup lookup, then every new photo through the per-photo flow.
 
         Delegates to :func:`src.services.curation.ingest_batch.run_ingest_batch`
         — see that module's docstring for why the batch path is more than
         ``ingest_one`` run N times concurrently. To ingest an
-        already-labeled dataset, use ``POST /datasets/imports``
-        (planned, route not yet built).
+        already-labeled dataset, use ``POST /datasets/imports``.
 
         Args:
-            images: Raw image bytes, one per entry.
-            image_paths: Source paths, index-aligned with ``images``.
+            photos: The photos' files, one per entry.
+            image_paths: Source paths, index-aligned with ``photos``.
             source: Provenance tag stamped on every document.
 
         Raises:
-            ValueError: If ``image_paths`` is not the same length as
-                ``images``.
+            ValueError: If ``image_paths`` is not the same length as ``photos``.
         """
         from src.services.curation.ingest_batch import run_ingest_batch
 
-        return await run_ingest_batch(
+        batch = await run_ingest_batch(
             self,
-            images,
-            image_paths,
+            list(photos),
+            list(image_paths),
             source=source,
             source_identifiers=source_identifiers,
             ingest_run_id=ingest_run_id,
+            client_metadata=client_metadata,
         )
+        await schedule_open_vocab_after_ingest(
+            sorted({r.image_id for r in batch.results if r.status == 'success'}),
+            resent=sorted(
+                {r.image_id for r in batch.results if r.status == 'duplicate' and r.image_id}
+            ),
+            run_id=ingest_run_id,
+        )
+        await finish_sidecar_imports(batch.results)
+        return batch
 
 
 __all__ = [
-    'PARKED_CLUSTER_ID',
-    'RESIDUAL_CLUSTER_ID_OFFSET',
-    'SECONDARY_IOU_MATCH',
     'BatchIngestResult',
     'CurationIngestService',
     'IngestResult',

@@ -24,14 +24,11 @@ import math
 import sys
 from pathlib import Path
 
-import requests
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.datasets.fetch_test_images import FACES_IMAGE, IMAGE_DIR, STREET_IMAGE, fetch
 from scripts.validation.modality_checks import (
     validate_analyze,
@@ -42,13 +39,13 @@ from scripts.validation.modality_checks import (
     validate_ocr,
 )
 from scripts.validation.validate_models_lib import (
-    API_BASE,
     BOX_TOL,
     CONF_TOL,
     COSINE_TOL,
     EXPECTED_FILE,
     NORM_TOL,
     ValidationResult,
+    api_post,
     print_result,
 )
 
@@ -79,7 +76,7 @@ def update_ground_truth() -> None:
     # Detection - street image
     print('  1/7 Detection (street image)...')
     with STREET_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/detect', files={'image': img}, timeout=30)
+        r = api_post('/detect', files={'image': img}, timeout=30)
     data = r.json()
     class_counts: dict[str, int] = {}
     for d in data['detections']:
@@ -105,7 +102,7 @@ def update_ground_truth() -> None:
     # Detection - faces image
     print('  2/7 Detection (faces image)...')
     with FACES_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/detect', files={'image': img}, timeout=30)
+        r = api_post('/detect', files={'image': img}, timeout=30)
     data = r.json()
     class_counts = {}
     for d in data['detections']:
@@ -131,7 +128,7 @@ def update_ground_truth() -> None:
     # Face recognition - faces image
     print('  3/7 Face recognition (faces image)...')
     with FACES_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/faces/recognize', files={'image': img}, timeout=30)
+        r = api_post('/faces/recognize', files={'image': img}, timeout=30)
     data = r.json()
     faces_out = []
     for i, f in enumerate(data.get('faces', [])):
@@ -156,7 +153,7 @@ def update_ground_truth() -> None:
     # CLIP image embedding - street image
     print('  4/7 CLIP image embedding (street image)...')
     with STREET_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/embed/image', files={'image': img}, timeout=30)
+        r = api_post('/embed/image', files={'image': img}, timeout=30)
     data = r.json()
     emb = data['embedding']
     norm = math.sqrt(sum(x * x for x in emb))
@@ -170,9 +167,7 @@ def update_ground_truth() -> None:
 
     # CLIP text embedding
     print('  5/7 CLIP text embedding...')
-    r = requests.post(
-        f'{API_BASE}/embed/text', json={'text': 'a red double-decker bus on a street'}, timeout=30
-    )
+    r = api_post('/embed/text', json={'text': 'a red double-decker bus on a street'}, timeout=30)
     data = r.json()
     emb = data['embedding']
     norm = math.sqrt(sum(x * x for x in emb))
@@ -187,7 +182,7 @@ def update_ground_truth() -> None:
     # OCR - street image
     print('  6/7 OCR (street image)...')
     with STREET_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/ocr/predict', files={'image': img}, timeout=30)
+        r = api_post('/ocr/predict', files={'image': img}, timeout=30)
     data = r.json()
     ground_truth['ocr_street'] = {
         'image': STREET_IMAGE,
@@ -208,7 +203,7 @@ def update_ground_truth() -> None:
     # Analyze - street image
     print('  7/7 Analyze (street image)...')
     with STREET_PATH.open('rb') as img:
-        r = requests.post(f'{API_BASE}/analyze', files={'image': img}, timeout=60)
+        r = api_post('/analyze', files={'image': img}, timeout=60)
     data = r.json()
     det_classes = sorted({d.get('class_name', '') for d in data.get('detections', [])})
     ocr = data.get('ocr', {})

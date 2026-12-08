@@ -1,179 +1,116 @@
-"""The ``detect`` scope: re-run the ingest detectors on a stored image and
-merge under the lock rule (a proposal never overwrites a human or imported
-label; stale unlocked machine items go; new ones arrive)."""
+"""``redetect_image``: a stored photo is read by its key and goes through the ingest write path with
+the detectors' earlier output marked for replacement (slice S8d, step 1).
+
+Offline, on seams: the engine and ``index_items`` are replaced. What the write path does with the
+``Replaces`` is ``tests/curation/test_redetect_vectors.py`` (offline) and
+``tests/db/test_rerun_restores_state.py`` (the statements).
+"""
 
 from __future__ import annotations
 
-import copy
-from typing import TYPE_CHECKING, Any
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from curation.reprocess_fixtures import (
-    FakeTriton,
-    docs,
-    images_index,
-    jpeg_bytes,
-    make_fake,
-    make_service,
-    servable_root,
-)
-from src.services.curation.reprocess import apply_reprocess, plan_reprocess
-from src.services.curation.reprocess_models import ReprocessRequest, ReprocessTargets
+from src.db.repos.rerun_reads import StoredPhoto
+from src.services.curation import reprocess_detect as svc
+from src.services.curation.ingest_index import IndexOutcome
+from src.services.curation.ingest_models import IngestResult
+from src.services.curation.ingest_rerun import Replaces
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.services.curation.ingest import CurationIngestService
-
-D1 = (0.05, 0.05, 0.6, 0.6, 0.9, 1)
-D2 = (0.65, 0.65, 0.95, 0.95, 0.9, 0)
-HUMAN = {
-    'class_source': 'human',
-    'label_source': 'human',
-    'class_id': 0,
-    'class_name': 'gadget',
-    'class_validated': True,
-}
+PHOTO = StoredPhoto(5, 'a' * 32, 'source/photos/a.jpg')
+REAL_KEY_PATH = svc.photo_path_keys.key_path
 
 
-async def _world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, detections: list[tuple[Any, ...]]
-) -> tuple[QueryFakeOpenSearch, FakeTriton, CurationIngestService, str, list[str]]:
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
-    fake = make_fake([])
-    triton = FakeTriton(detections)
-    service = make_service(fake, triton)
-    res = await service.ingest_one(path.read_bytes(), str(path))
-    assert res.status == 'success'
-    return fake, triton, service, res.image_id, sorted(docs(fake))
+class Seams:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, file: object | None = object()) -> None:
+        self.keys: list[str] = []
+        self.named: list[str] = []
+        self.indexed: list[tuple[list[Any], Replaces | None]] = []
+        self.status = 'success'
+        self.items = [SimpleNamespace(name='one'), SimpleNamespace(name='two')]
+        self.file = file
+        monkeypatch.setattr(svc.photo_path_keys, 'key_path', lambda key: f'/lib/{key}')
+        monkeypatch.setattr(svc, 'photo_file_for_key', self.photo_file)
+        monkeypatch.setattr(svc, 'detect_file', self.detect)
+        monkeypatch.setattr(svc, 'reprocess_context', self.context)
+        monkeypatch.setattr(svc, 'frame_for_items', self.frame)
+        monkeypatch.setattr(svc, 'index_items', self.index)
 
+    async def photo_file(self, key: str) -> object | None:
+        self.keys.append(key)
+        return self.file
 
-def _req(image_id: str, *, dry_run: bool = False) -> ReprocessRequest:
-    return ReprocessRequest(
-        targets=ReprocessTargets(image_ids=[image_id]), scopes=['detect'], dry_run=dry_run
-    )
+    async def detect(self, _service: Any, _file: Any) -> Any:
+        return SimpleNamespace(items=self.items, width=400, height=300, decode_route='gpu')
 
+    async def context(self, _service: Any, image_id: str, path: str, *_a: Any, **_k: Any) -> Any:
+        self.named.append(path)
+        return SimpleNamespace(image_id=image_id, width=400, height=300, gpu_frame=None)
 
-def _factory(service: Any) -> Any:
-    async def build() -> Any:
-        return service
+    async def frame(self, _service: Any, _file: Any, items: Any, **_k: Any) -> str:
+        return f'frame-of-{len(items)}'
 
-    return build
+    async def index(
+        self, _service: Any, ctx: Any, items: Any, *, replaces: Replaces | None = None
+    ) -> IndexOutcome:
+        assert ctx.gpu_frame == 'frame-of-2'
+        self.indexed.append((list(items), replaces))
+        result = IngestResult(status=self.status, image_path='p', error='boom')
+        return IndexOutcome(result, ['k1', 'k2', 'k3'], ['k3'], removed=2)
 
 
 @pytest.mark.asyncio
-async def test_a_proposal_matching_a_locked_item_only_notes_the_match(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_stored_photo_is_read_by_its_key_and_replaces_the_detectors_earlier_output(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake, _triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    docs(fake)[crop_id].update(HUMAN)
-    before = copy.deepcopy(docs(fake)[crop_id])
+    seams = Seams(monkeypatch)
 
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
+    counts = await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
 
-    detect = resp.scopes[0]
-    assert (detect.queued, detect.failed, detect.locked_skipped) == (1, 0, 1)
-    assert detect.detail['merged'] == 1
-    assert list(docs(fake)) == [crop_id]
-    after = docs(fake)[crop_id]
-    assert after.pop('proposal_chain') == ['primary:match']
-    assert after == before  # class, provenance, holdout: all untouched
+    assert seams.keys == [PHOTO.storage_key]
+    assert seams.named == [f'/lib/{PHOTO.storage_key}']
+    assert seams.indexed == [(seams.items, Replaces(detectors=True))]
+    assert counts == {'refreshed': 2, 'created': 1, 'removed': 2}
 
 
 @pytest.mark.asyncio
-async def test_an_unlocked_machine_item_is_refreshed_in_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_an_unreadable_photo_is_an_error_naming_its_key(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake, _triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    docs(fake)[crop_id].update({'class_id': 0, 'class_name': 'gadget'})
+    seams = Seams(monkeypatch, file=None)
 
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
+    with pytest.raises(ValueError, match=r'source/photos/a\.jpg'):
+        await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
 
-    assert resp.scopes[0].detail['refreshed'] == 1
-    assert list(docs(fake)) == [crop_id]  # same crop_id: refreshed, not duplicated
-    assert docs(fake)[crop_id]['class_name'] == 'widget'
+    assert seams.indexed == []
 
 
 @pytest.mark.asyncio
-async def test_a_stale_machine_item_is_deleted_and_a_locked_one_never_is(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_failed_write_is_raised_so_the_photo_counts_failed(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake, triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    keep = {**copy.deepcopy(docs(fake)[crop_id]), 'crop_id': 'locked', **HUMAN}
-    keep['bbox_norm'] = [0.7, 0.7, 0.9, 0.9]
-    docs(fake)['locked'] = keep
-    before_locked = copy.deepcopy(keep)
-    triton.detections = []  # the detector no longer finds anything
+    seams = Seams(monkeypatch)
+    seams.status = 'failed'
 
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
-
-    detect = resp.scopes[0]
-    assert detect.detail['removed'] == 1
-    assert list(docs(fake)) == ['locked']
-    assert docs(fake)['locked'] == before_locked
+    with pytest.raises(RuntimeError, match='boom'):
+        await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_an_unmatched_proposal_becomes_a_new_item_and_inherits_the_split(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_photo_kept_in_a_bucket_store_is_read_by_its_key_and_named_by_it(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake, triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    docs(fake)[crop_id].update(HUMAN)
-    fake.docs(images_index())[image_id]['dataset_split'] = 'test'
-    triton.detections = [D1, D2]
+    """A bucket object has no file path: the photo is read by its key and the key names it."""
+    seams = Seams(monkeypatch)
+    monkeypatch.setattr(svc.photo_path_keys, 'key_path', REAL_KEY_PATH)
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    kept = StoredPhoto(6, 'b' * 32, f'store/projects/3/originals/ab/{"ab" * 32}')
 
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
+    counts = await svc.redetect_image(object(), kept)  # type: ignore[arg-type]
 
-    assert resp.scopes[0].detail['created'] == 1
-    assert len(docs(fake)) == 2
-    new = next(d for cid, d in docs(fake).items() if cid != crop_id)
-    assert new['class_validated'] is False
-    assert new['dataset_split'] == 'test'
-    assert docs(fake)[crop_id]['class_source'] == 'human'
-
-
-@pytest.mark.asyncio
-async def test_a_moved_unlocked_item_is_replaced(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake, _triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    moved = copy.deepcopy(docs(fake)[crop_id])
-    moved['crop_id'] = 'moved'
-    x1, y1, x2, y2 = moved['bbox_norm']
-    moved['bbox_norm'] = [x1 + 0.02, y1 + 0.02, x2 + 0.02, y2 + 0.02]
-    docs(fake).clear()
-    docs(fake)['moved'] = moved
-
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
-
-    assert resp.scopes[0].detail['replaced'] == 1
-    assert list(docs(fake)) == [crop_id]
-
-
-@pytest.mark.asyncio
-async def test_detect_counts_locked_items_in_the_dry_run_and_runs_no_detector(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake, triton, _service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])
-    docs(fake)[crop_id].update(HUMAN)
-    calls = triton.calls
-    plan = await plan_reprocess(fake, _req(image_id, dry_run=True))
-    assert (plan.results[0].selected, plan.results[0].locked_skipped) == (1, 1)
-    assert triton.calls == calls
-
-
-@pytest.mark.asyncio
-async def test_an_unservable_stored_path_is_never_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake, triton, service, image_id, _ids = await _world(tmp_path, monkeypatch, [D1])
-    servable_root(tmp_path / 'elsewhere', monkeypatch)  # the stored path is now outside every root
-    calls = triton.calls
-    resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
-    assert (resp.scopes[0].failed, resp.scopes[0].queued) == (1, 0)
-    assert triton.calls == calls
+    assert seams.keys == [kept.storage_key]
+    assert seams.named == [kept.storage_key]
+    assert counts == {'refreshed': 2, 'created': 1, 'removed': 2}

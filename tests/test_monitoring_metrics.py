@@ -89,6 +89,14 @@ _DCGM_METRICS = frozenset(
         'DCGM_FI_DEV_SM_CLOCK',
         'DCGM_FI_DEV_XID_ERRORS',
         'DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION',
+        # Profiling fields enabled by monitoring/dcgm-counters.csv (DCGM user guide, profiling
+        # metrics); not yet re-captured from a live exporter.
+        'DCGM_FI_PROF_SM_ACTIVE',
+        'DCGM_FI_PROF_SM_OCCUPANCY',
+        'DCGM_FI_PROF_PIPE_TENSOR_ACTIVE',
+        'DCGM_FI_PROF_DRAM_ACTIVE',
+        'DCGM_FI_PROF_PCIE_TX_BYTES',
+        'DCGM_FI_PROF_PCIE_RX_BYTES',
     }
 )
 
@@ -110,6 +118,16 @@ _NODE_EXPORTER_METRICS = frozenset(
 # ALERTS series. Captured 2026-10-03 from the live Prometheus label values.
 _API_METRICS = frozenset(
     {
+        # Defined in src/services/periodic/job_stats.py and src/core/metrics.py.
+        'op_jobs',
+        'op_jobs_oldest_queued_seconds',
+        'op_jobs_failed_24h',
+        'op_disk_free_ratio',
+        # src/tasks/runtime/job_metrics.py (served by every Celery worker).
+        'op_job_duration_seconds_bucket',
+        'op_job_duration_seconds_count',
+        'op_job_duration_seconds_sum',
+        'op_jobs_failed_total',
         'http_request_duration_seconds_count',
         'http_request_duration_seconds_bucket',
         'op_pipeline_stage_seconds_count',
@@ -119,13 +137,7 @@ _API_METRICS = frozenset(
         'op_source_image_decode_count_total',
         'op_source_image_prefetch_hits_total',
         'op_source_image_prefetch_misses_total',
-        'op_thumbnail_cache_hits_total',
-        'op_thumbnail_cache_misses_total',
-        'op_shm_crop_cache_hits_total',
-        'op_shm_crop_cache_misses_total',
-        'op_shm_crop_cache_evictions_total',
         'op_open_vocab_items_written_total',
-        'op_ingest_occ_final_conflict_total',
         'op_vlm_call_combined_count_total',
         'op_vlm_call_separate_count_total',
         'op_vlm_combined_parse_failure_total',
@@ -135,10 +147,8 @@ _API_METRICS = frozenset(
         'op_ingest_images_total',
         'op_ingest_items_total',
         'op_queue_depth',
-        'op_queue_oldest_item_age_seconds',
         'op_worker_last_heartbeat_timestamp_seconds',
         'op_worker_up',
-        'op_embedding_state_items',
         'op_region_segmenter_request_seconds_bucket',
         'op_region_segmenter_request_seconds_count',
         'op_region_segmenter_request_seconds_sum',
@@ -148,8 +158,6 @@ _API_METRICS = frozenset(
         'op_vlm_request_seconds_bucket',
         'op_vlm_request_seconds_count',
         'op_vlm_request_seconds_sum',
-        'op_opensearch_shards',
-        'op_opensearch_store_bytes',
         'node_load5',
         'node_load15',
         'ALERTS',
@@ -333,8 +341,8 @@ GRAFANA_ALERTING_PATH = REPO_ROOT / 'monitoring' / 'grafana-alerting.yml'
 
 def test_grafana_alert_rules_query_only_real_metrics() -> None:
     """The Grafana rules were never checked: Triton Model Not Ready, High GPU
-    Temperature, the error-rate rule (``http_requests_total``) and the OpenSearch rule
-    (``opensearch_cluster_status``) all read series nothing exports, so none could fire."""
+    Temperature and the error-rate rule (``http_requests_total``) read series nothing
+    exports, so none could fire."""
     rules = _grafana_alert_exprs(GRAFANA_ALERTING_PATH)
     assert rules
     unknown = {
@@ -369,3 +377,17 @@ def test_a_contact_point_that_cannot_deliver_says_so_in_its_name() -> None:
     policy = data['policies'][0]
     routed = {policy['receiver'], *(r['receiver'] for r in policy['routes'])}
     assert routed <= set(points)
+
+
+def test_the_ingest_dashboard_lists_every_ingest_stage() -> None:
+    """A stage timer nobody can pick in the stage selector is a measurement nobody reads (the
+    per-photo flow adds its own timers beside the engine call, claim and publish)."""
+    from src.utils.stage_timing import STAGES
+
+    dashboard = json.loads(
+        (REPO_ROOT / 'monitoring' / 'dashboards' / 'ingest-pipeline.json').read_text()
+    )
+    selector = next(v for v in dashboard['templating']['list'] if v['name'] == 'stage')
+    listed = set(selector['query'].split(','))
+    ingest_stages = {s for s in STAGES if not s.startswith('project_create')}
+    assert ingest_stages <= listed, sorted(ingest_stages - listed)

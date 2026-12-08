@@ -1,7 +1,7 @@
 """Plain REST calls to the benchmark-only OpenSearch (no OpenSearch client library).
 
 The product's guard refuses throwaway indexes and forbids raw client construction outside its
-factories, so this adapter speaks HTTP like ``scripts/bench/os_write_ceiling.py`` does.
+factories, so this adapter speaks HTTP.
 """
 
 from __future__ import annotations

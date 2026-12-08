@@ -37,7 +37,6 @@ describe('mapRawCrop slots mapping', () => {
   it('maps the region_boxes list, the item summary and the item-level fields into slots.widget_tag', async () => {
     const raw = {
       crop_id: 'c1',
-      image_path: '/img/1.jpg',
       bbox_norm: [0, 0, 0.4, 0.2],
       region_boxes: [
         {
@@ -56,7 +55,8 @@ describe('mapRawCrop slots mapping', () => {
           text_raw: 'tag-001',
           text_source: 'gemma',
           text_confidence: 0.8,
-          text_engine_version: '1',
+          text_reader: 'vlm',
+          text_reader_version: '1',
           cluster_id: null,
           thumbnail_url: null,
         },
@@ -100,7 +100,7 @@ describe('mapRawCrop slots mapping', () => {
   });
 
   it('is absent when region_boxes is missing/empty and there is no other evidence', async () => {
-    const raw = { crop_id: 'c2', image_path: '/img/2.jpg', bbox_norm: [0, 0, 0.4, 0.2] };
+    const raw = { crop_id: 'c2', bbox_norm: [0, 0, 0.4, 0.2] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(raw)));
     const out = await getCrop('c2');
     expect(out.slots?.widget_tag).toBeUndefined();
@@ -109,7 +109,6 @@ describe('mapRawCrop slots mapping', () => {
   it('does not crash on a degenerate item (NaN-safe — no parent-frame box served)', async () => {
     const raw = {
       crop_id: 'c3',
-      image_path: '/img/3.jpg',
       bbox_norm: [0, 0, 0, 0],
       region_boxes: [
         {
@@ -139,7 +138,7 @@ describe('mapRawCrop slots mapping', () => {
   });
 
   it('a crop with no region_* keys at all yields slots === {} (absence, not a block of nulls)', async () => {
-    const raw = { crop_id: 'c5', image_path: '/img/5.jpg', bbox_norm: [0, 0, 1, 1] };
+    const raw = { crop_id: 'c5', bbox_norm: [0, 0, 1, 1] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(raw)));
     const out = await getCrop('c5');
     expect(out.slots).toEqual({});
@@ -147,7 +146,7 @@ describe('mapRawCrop slots mapping', () => {
 
   it('a second registered slot maps under its own key with zero production-code change', async () => {
     installDeploymentSlots([aircraftTailNumberSlot]);
-    const raw = { crop_id: 'c6', image_path: '/img/6.jpg', bbox_norm: [0, 0, 1, 1] };
+    const raw = { crop_id: 'c6', bbox_norm: [0, 0, 1, 1] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(raw)));
     const out = await getCrop('c6');
     expect(out.slots?.widget_tag).toBeUndefined();
@@ -155,7 +154,6 @@ describe('mapRawCrop slots mapping', () => {
 
     const raw2 = {
       crop_id: 'c7',
-      image_path: '/img/7.jpg',
       bbox_norm: [0, 0, 1, 1],
       tail_status: 'detected',
     };
@@ -185,7 +183,6 @@ describe('mapRawCrop VLM fields', () => {
       vi.fn().mockResolvedValue(
         jsonResponse({
           crop_id: 'v1',
-          image_path: '/x.jpg',
           bbox_norm: [0, 0, 1, 1],
           label_source: 'vlm',
           vlm_confidence: 'medium',
@@ -207,7 +204,6 @@ describe('mapRawCrop VLM fields', () => {
       vi.fn().mockResolvedValue(
         jsonResponse({
           crop_id: 'v2',
-          image_path: '/x.jpg',
           bbox_norm: [],
           label_source: '',
         }),

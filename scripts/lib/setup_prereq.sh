@@ -31,7 +31,7 @@ check_prerequisites() {
     # Check Docker Compose
     if docker compose version &> /dev/null; then
         local compose_version
-        compose_version=$(docker compose version --short 2>/dev/null || echo "v2+")
+        compose_version=$(docker compose version --short 2> /dev/null || echo "v2+")
         log_success "Docker Compose: $compose_version"
     else
         log_error "Docker Compose not found"
@@ -50,7 +50,10 @@ check_prerequisites() {
     fi
 
     # Check Docker GPU access (via nvidia-container-toolkit)
-    if docker info 2>/dev/null | grep -qi "nvidia"; then
+    # Captured first: an early-exiting `grep -q` after a pipe under pipefail can read a match as none.
+    local docker_info_out
+    docker_info_out="$(docker info 2> /dev/null)" || true
+    if grep -qi "nvidia" <<< "$docker_info_out"; then
         log_success "Docker GPU access: OK (nvidia runtime detected)"
     else
         log_warn "NVIDIA container runtime not detected in docker info"

@@ -61,39 +61,6 @@ def enable_fp16(builder: trt.Builder, config: trt.IBuilderConfig) -> bool:
     return False
 
 
-def engine_output_dtypes(plan_path: str | Path) -> dict[str, str]:
-    """Map a serialized engine's output tensors to Triton dtype strings.
-
-    Output precisions are decided by TensorRT (e.g. the EfficientNMS_TRT
-    plugin emits FP16 boxes under TRT 11.0 but FP32 under 11.1), so
-    config.pbtxt must be written from the BUILT engine rather than
-    assumed — a hardcoded dtype breaks across TRT releases.
-    """
-    import tensorrt as trt
-
-    dtype_map = {
-        trt.DataType.FLOAT: 'TYPE_FP32',
-        trt.DataType.HALF: 'TYPE_FP16',
-        trt.DataType.INT32: 'TYPE_INT32',
-        trt.DataType.INT64: 'TYPE_INT64',
-        trt.DataType.BOOL: 'TYPE_BOOL',
-        trt.DataType.INT8: 'TYPE_INT8',
-    }
-    trt_logger = trt.Logger(trt.Logger.ERROR)
-    trt.init_libnvinfer_plugins(trt_logger, '')
-    runtime = trt.Runtime(trt_logger)
-    engine = runtime.deserialize_cuda_engine(Path(plan_path).read_bytes())
-    if engine is None:
-        raise RuntimeError(f'could not deserialize engine {plan_path}')
-
-    outputs: dict[str, str] = {}
-    for i in range(engine.num_io_tensors):
-        name = engine.get_tensor_name(i)
-        if engine.get_tensor_mode(name) == trt.TensorIOMode.OUTPUT:
-            outputs[name] = dtype_map.get(engine.get_tensor_dtype(name), 'TYPE_FP32')
-    return outputs
-
-
 # Ops whose float inputs must all share one element type; TensorRT rejects
 # a mix at ONNX parse (IEinsumLayer, ElementWiseOperation, ...).
 _SAME_FLOAT_TYPE_OPS = frozenset(
@@ -219,14 +186,15 @@ def _multiplier_depthwise_convs(model: ModelProto) -> list[str]:
     return names
 
 
-def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None) -> Path:
+def bake_fp16_onnx(
+    onnx_path: str | Path, output_path: str | Path | None = None, *, reuse: bool = False
+) -> Path:
     """Bake FP16 mixed precision into an ONNX for TRT >= 11 typed builds.
 
     TensorRT 11 removed the FP16 builder flag; reduced precision must live
     in the ONNX graph itself. Converts weights/activations to FP16 via
     onnxconverter-common's graph rewrite (no ONNX Runtime execution — it
-    also works on graphs containing TRT plugin ops like EfficientNMS_TRT,
-    which ORT-based tools cannot type-infer). ``keep_io_types=True`` keeps
+    also works on graphs containing TRT plugin ops, which ORT-based tools cannot type-infer). ``keep_io_types=True`` keeps
     graph inputs/outputs FP32, so Triton config dtypes (TYPE_FP32) remain
     valid and clients are unaffected.
 
@@ -239,12 +207,31 @@ def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None)
 
     On older TRT (classic FP16 flag still present) this is a no-op and
     returns the input path — :func:`enable_fp16` handles precision there.
+
+    With ``reuse`` an output already written from the same input by the same recipe is returned
+    untouched (``onnx_cache``): the build scripts set it for the files they keep in the shared
+    model cache.
     """
     import tensorrt as trt
 
     if getattr(trt.BuilderFlag, 'FP16', None) is not None:
         return Path(onnx_path)
 
+    out = Path(output_path) if output_path else Path(onnx_path).with_suffix('.fp16.onnx')
+    if reuse:
+        from onnx_cache import reuse_or_build
+
+        return reuse_or_build(
+            out,
+            lambda: _write_fp16_onnx(onnx_path, out),
+            inputs=[Path(onnx_path)],
+            params='bake_fp16_onnx',
+        )
+    _write_fp16_onnx(onnx_path, out)
+    return out
+
+
+def _write_fp16_onnx(onnx_path: str | Path, out: Path) -> None:
     import onnx
     from onnxconverter_common import float16
 
@@ -254,7 +241,6 @@ def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None)
     # angle precision.
     fp32_ops = {
         *float16.DEFAULT_OP_BLOCK_LIST,
-        'EfficientNMS_TRT',
         'Einsum',
         'NonMaxSuppression',
         'Range',
@@ -267,9 +253,7 @@ def bake_fp16_onnx(onnx_path: str | Path, output_path: str | Path | None = None)
         node_block_list=_multiplier_depthwise_convs(model),
     )
     _reconcile_float_types(fp16_model, fp32_ops)
-    out = Path(output_path) if output_path else Path(onnx_path).with_suffix('.fp16.onnx')
     onnx.save(fp16_model, str(out))
-    return out
 
 
 def bake_fp16_onnx_or_fallback(
@@ -289,10 +273,20 @@ def bake_fp16_onnx_or_fallback(
     """
     import logging
 
+    from google.protobuf.message import DecodeError
+
     logger = logging.getLogger(__name__)
     try:
         return bake_fp16_onnx(onnx_path, output_path), True
-    except Exception as exc:
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        DecodeError,
+    ) as exc:
         logger.warning('bake_fp16_onnx failed (%s); falling back to FP32: %s', onnx_path, exc)
         return Path(onnx_path), False
 
@@ -313,7 +307,7 @@ def validate_serialized_engine(engine_bytes: bytes) -> bool:
     runtime = trt.Runtime(trt_logger)
     try:
         engine = runtime.deserialize_cuda_engine(engine_bytes)
-    except Exception:
+    except (RuntimeError, ValueError, TypeError):  # the runtime refused the bytes
         return False
     return engine is not None
 

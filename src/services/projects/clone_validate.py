@@ -8,8 +8,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import bind_project
+from src.config.project_context import ProjectHasNoIdError, bind_project
 from src.config.projects import CLONEABLE_AXES
+from src.db.repos.reindex_reads import count_subjects
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import Target
 from src.services.rejections import rejection
 
 
@@ -21,7 +24,6 @@ _CLONE_SOURCE_READY_STATUSES = frozenset({'active', 'archived'})
 
 
 async def _validate_clone_source(
-    client: Any,  # noqa: ARG001 - kept for signature symmetry with _validate_clone
     *,
     target_slug: str,
     from_slug: str,
@@ -63,8 +65,17 @@ async def _validate_clone_source(
     return source, resolved_axes
 
 
+async def _target_item_count(target_record: ProjectRecord) -> int:
+    """The target's own items, counted from its summary."""
+    project_id = target_record.id
+    if project_id is None:
+        msg = f"project '{target_record.slug}' has no database id"
+        raise ProjectHasNoIdError(msg)
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        return await count_subjects(session, project_id, Target.ITEM)
+
+
 async def _validate_clone(
-    client: Any,
     *,
     target_record: ProjectRecord,
     from_slug: str,
@@ -79,21 +90,16 @@ async def _validate_clone(
     when no doc exists at all) -- ``_clone_activations`` must use this as
     ``expected_active`` instead of assuming an empty target."""
     source, resolved_axes = await _validate_clone_source(
-        client, target_slug=target_record.slug, from_slug=from_slug, axes=axes
+        target_slug=target_record.slug, from_slug=from_slug, axes=axes
     )
 
-    if 'classes' in resolved_axes:
-        with bind_project(target_record):
-            from src.config.curation_accessors import items_index
-
-            count_resp = await client.count(index=items_index())
-        if (count_resp.get('count') or 0) > 0:
-            raise rejection(
-                409,
-                'target_not_empty',
-                f"'{target_record.slug}' already has items; classes cannot be cloned",
-                project=target_record.slug,
-            )
+    if 'classes' in resolved_axes and await _target_item_count(target_record) > 0:
+        raise rejection(
+            409,
+            'target_not_empty',
+            f"'{target_record.slug}' already has items; classes cannot be cloned",
+            project=target_record.slug,
+        )
 
     if 'prompt_packs' in resolved_axes:
         # every STORED pack (not just the active one -- 'activations'
@@ -104,7 +110,7 @@ async def _validate_clone(
 
         with bind_project(target_record):
             target_store = get_config_store()
-            await target_store.ensure_fresh(client)
+            await target_store.ensure_fresh()
             if target_store.current.packs:
                 raise rejection(
                     409,
@@ -154,45 +160,36 @@ async def _validate_clone(
         #     the ensuing `ActiveConflictError`/`RevisionConflictError`.
         #     Fix: check the source's active NAME (per axis) against the
         #     target's config-store snapshot for either kind, up front.
-        from opensearchpy.exceptions import NotFoundError
-
         from src.services.config_store import get_config_store
-        from src.services.config_store.index import ConfigAxis, ConfigKind, get_activation
+        from src.services.config_store.documents import (
+            ConfigAxis,
+            ConfigKind,
+            current_revision,
+            read_activation,
+        )
 
         activation_axes: tuple[ConfigAxis, ...] = ('prompt_pack', 'detection_profile')
 
-        with bind_project(source, read_only=True):
-            from src.config import get_curation_config as _get_src_cfg
-
-            source_index = _get_src_cfg().configs_index
-            source_active_names: dict[ConfigAxis, str | None] = {}
-            # the revision goes
-            # with the name below, both needed to re-resolve the
-            # SOURCE's exact activated body for the target-context gate
-            # check.
-            source_active_refs: dict[ConfigAxis, tuple[str, int | None] | None] = {}
-            for axis in activation_axes:
-                src_activation = await get_activation(client, source_index, axis)
-                src_name = (src_activation or {}).get('name')
-                source_active_names[axis] = src_name
-                source_active_refs[axis] = (
-                    (src_name, (src_activation or {}).get('revision')) if src_name else None
-                )
+        source_active_names: dict[ConfigAxis, str | None] = {}
+        # the revision goes with the name below, both needed to re-resolve the SOURCE's exact
+        # activated body for the target-context gate check.
+        source_active_refs: dict[ConfigAxis, tuple[str, int | None] | None] = {}
+        for axis in activation_axes:
+            src_activation = await read_activation(source.slug, axis)
+            src_name = src_activation.name if src_activation is not None else None
+            source_active_names[axis] = src_name
+            source_active_refs[axis] = (
+                (src_name, src_activation.revision)
+                if src_name and src_activation is not None
+                else None
+            )
 
         with bind_project(target_record):
-            from src.config import get_curation_config as _get_cfg
-
-            target_index = _get_cfg().configs_index
             target_store = get_config_store()
-            await target_store.ensure_fresh(client)
+            await target_store.ensure_fresh()
             for axis in activation_axes:
-                # `get_activation` already maps a
-                # real (or fake -- tests/projects/conftest.py's
-                # ``FakeLifecycleOpenSearch.get`` now raises like the real
-                # client) 404 to `None` itself; nothing here can still
-                # raise `NotFoundError`/`KeyError`.
-                existing = await get_activation(client, target_index, axis)
-                if existing and existing.get('name'):
+                existing = await read_activation(target_record.slug, axis)
+                if existing is not None and existing.name:
                     raise rejection(
                         409,
                         'target_not_empty',
@@ -201,15 +198,9 @@ async def _validate_clone(
                         project=target_record.slug,
                     )
                 # `activate()`'s own OCC check compares `expected_active`
-                # against exactly `{'name':..., 'revision':...}` built
-                # from the stored doc, not the raw `_source` (which also
-                # carries `doc_type`/`axis`/`activated_at`/`previous`) --
-                # normalize the same way here so this genuinely matches.
-                target_activations[axis] = (
-                    {'name': existing.get('name'), 'revision': existing.get('revision')}
-                    if existing is not None
-                    else None
-                )
+                # against exactly `{'name':..., 'revision':...}` -- present
+                # the same shape here so this genuinely matches.
+                target_activations[axis] = existing.as_expected() if existing is not None else None
 
                 source_name = source_active_names.get(axis)
                 if source_name:
@@ -222,18 +213,10 @@ async def _validate_clone(
                     # `_clone_activations`'s `save_config(...,
                     # expected_revision=None)` would then partially write
                     # before hitting `RevisionConflictError`. Read the
-                    # specific doc straight from the client instead of
+                    # document straight from the database instead of
                     # trusting the cached snapshot.
-                    from src.services.config_store.index import config_doc_id
-
                     kind: ConfigKind = 'prompt_pack' if axis == 'prompt_pack' else 'region_profile'
-                    doc_id = config_doc_id(kind, source_name)
-                    try:
-                        await client.get(index=target_index, id=doc_id)
-                        name_taken = True
-                    except NotFoundError:
-                        name_taken = False
-                    if name_taken:
+                    if await current_revision(kind=kind, name=source_name) is not None:
                         raise rejection(
                             409,
                             'target_not_empty',
@@ -253,7 +236,6 @@ async def _validate_clone(
             )
 
             await check_activation_pair_in_target_context(
-                client,
                 source=source,
                 target_record=target_record,
                 source_active_refs=source_active_refs,
@@ -268,13 +250,12 @@ async def _validate_clone(
     for named in (OPEN_VOCAB, INGEST_PROFILE):
         if named.axis in resolved_axes:
             target_activations[named.axis] = await validate_named_axis_clone(
-                client, axis=named, target_record=target_record
+                axis=named, target_record=target_record
             )
     if 'vlm_activation' in resolved_axes:
         from src.services.projects.clone_vlm import validate_vlm_activation_clone
 
         target_activations['vlm'] = await validate_vlm_activation_clone(
-            client,
             source=source,
             target_record=target_record,
             with_activations='activations' in resolved_axes,

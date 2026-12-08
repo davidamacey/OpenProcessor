@@ -1,7 +1,7 @@
 # OpenProcessor
 
-**A backend for computer-vision dataset curation and training, with a fast
-inference API underneath.** Ingest images, detect and crop regions, label them
+**A self-hosted photo library and a backend for computer-vision dataset curation
+and training, with a fast inference API underneath.** Ingest images, detect and crop regions, label them
 with people and a vision-language model, import and combine datasets, export,
 train and promote models. It works for any image domain, not one built-in use
 case.
@@ -28,20 +28,32 @@ README is the overview, the install and a first result.
 
 ## What you get
 
+**Photo library** (Cropwright, signed in)
+
+- **A self-hosted photo library.** A timeline with a zoom, albums and smart albums, events and trips,
+  stacks of near-copies, a map with places, people and pets, memories and a calendar, and search by
+  meaning in six languages. Every photo is decoded once on the GPU and everything is stored in your
+  PostgreSQL.
+- **Video, prints and sharing.** Videos play with captions and are searchable by what is said or shown;
+  photo books, calendars, prints and collages export as PDF; share an album with people or a public link.
+- **Accounts and backup.** Passwords, passkeys, single sign-on and API keys; every route needs sign-in.
+  Backups (restic) go to a folder, a NAS or S3 and are checked by restoring and counting.
+- Install only the library with `--tiers core,cropwright,render`; see
+  [Library, projects, or both](INSTALLATION.md#library-projects-or-both). A phone app is in development.
+
 **Inference API** (port 4603, `/v1` twin for the core routes)
 
 - Object detection (YOLO11 and YOLO26 side by side), batch up to 64 images.
 - Face detection, ArcFace embeddings, 1:1 verify, search and 1:N identify.
-- MobileCLIP image and text embeddings, visual search over OpenSearch k-NN.
-- PP-OCRv5 text detection and recognition.
-- Combined analysis, ingest into the visual-search indexes, FAISS clustering
+- Image and text embeddings of the core routes (PE-Core by default, MobileCLIP on request with `OP_CORE_ENCODER`), visual search over the vectors stored in PostgreSQL.
+- PP-OCRv6 text detection and recognition.
+- Combined analysis, ingest into the core library, clustering
   and albums.
 
 **Curation and training** (`/curation`, all project scoped)
 
-- **Isolated projects.** Each project has its own indexes, directories, class
-  registry, settings and jobs. Isolation is enforced at the OpenSearch
-  transport layer.
+- **Isolated projects.** Each project has its own rows in the record store, directories, class
+  registry, settings and jobs. Isolation is enforced by row-level security in PostgreSQL.
 - **Config you can version.** Prompt packs, region profiles, keymaps and the
   VLM choice are revisioned documents with activate and roll back.
 - **One or many regions per item.** `region_boxes` is always a list; each box
@@ -82,6 +94,9 @@ guides are under [`docs-site/docs/guides/`](docs-site/docs/guides/).
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh | bash
 ```
 
+**Upgrading:** 0.6.x cannot be upgraded in place to 0.7.0; the installer refuses it. Export your
+labeled datasets and import them into a new install ([INSTALLATION.md](INSTALLATION.md#one-line-installer)).
+
 This installs the latest published release into `./openprocessor/`: no git
 clone, no local image build, no host Python. The script you pipe in resolves
 the release, downloads that release's own `setup-openprocessor.sh` and
@@ -98,14 +113,21 @@ pulls and TensorRT export. Full prerequisites:
 
 ### Tiers
 
-Six tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
-port 4603, OpenSearch), `curation`, `segmenter`, `vlm`, `trainer` and
-`cropwright`. Each adds images and needs VRAM; `core` needs about 50 GB of disk
+Eight tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
+port 4603, PostgreSQL, the task queue), `curation`, `segmenter`, `vlm`, `trainer`,
+`cropwright`, `render` (the slideshow render worker) and `video` (video analysis;
+its image is built on your machine after you accept NVIDIA's DeepStream license,
+see [Video analysis](INSTALLATION.md#video-analysis)). Each adds images and needs VRAM; `core` needs about 50 GB of disk
 and a 16 GB card (`--profile minimal` for 6-8 GB cards). The size and VRAM
 table per tier is in
 [the installer walkthrough](docs-site/docs/getting-started/installer.mdx), the
 flags in [INSTALLATION.md](INSTALLATION.md#installer-flags). Monitoring is not
 a tier: add `--with-monitoring`.
+
+Only want the photo library, like a self-hosted photo app? Install with
+`--tiers core,cropwright,render`; the project tiers (`curation,vlm,trainer`) can be added later with
+one more installer run and no re-ingest. See
+[Library, projects, or both](INSTALLATION.md#library-projects-or-both).
 
 ### Unattended install
 
@@ -138,8 +160,8 @@ releases are follow-up work.
 ### Network access
 
 Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-installer puts a shared HTTP basic-auth login in front of Cropwright. Pass
+small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
+people sign in to Cropwright with their own accounts (an administrator adds them). Pass
 `--local-only` to opt out and keep everything on 127.0.0.1. Never port-forward
 any OpenProcessor port to the public internet; use a reverse proxy with
 authentication if you need remote access. Policy: [SECURITY.md](SECURITY.md);
@@ -150,7 +172,7 @@ how-to: [Security and network exposure](docs-site/docs/deployment/security.mdx).
 ```bash
 cd openprocessor
 ./openprocessor status            # services and health
-./openprocessor logs api -f       # live logs
+./openprocessor logs api-py -f    # live logs (the Python API; `api` is the Rust front)
 ./openprocessor sample coco       # fetch a public COCO sample (200 images)
 ./openprocessor vlm list          # the local VLM catalog
 ./openprocessor upgrade           # to the latest release (backs up first)
@@ -222,7 +244,7 @@ make sample-coco-readme   # or, from an installed deployment: ./openprocessor sa
 ```
 
 It writes `data/samples/coco_va_readme/` (images, `ATTRIBUTION.csv`,
-`coco_gt.json`; gitignored) from a pinned selection filtered to Flickr licenses
+`coco_gt.json`, `annotations/instances_<split>.json`, the layout the COCO importer reads; gitignored) from a pinned selection filtered to Flickr licenses
 safe to redistribute crops of (never NonCommercial or NoDerivs).
 `make sample-coco`, `make sample-plates` and `make sample-clean` use the same
 tool. Then, in a source checkout:
@@ -241,9 +263,12 @@ OP_INGEST_PRIMARY_DETECTOR_MODEL=yolov11_small_trt_end2end
 OP_SOURCE_ROOT_HOST=./data/samples
 EOF
 make up && make curation-up
-# 3. --folder is a container path under the /data/source mount:
-docker compose -p openprocessor exec api python scripts/curation/bulk_ingest.py \
-  --folder /data/source/coco_va_readme/images --project cars
+# 3. --folder is a container path under the /data/source mount. Every call needs
+#    a person's API key (Cropwright, Account, API keys): export it as OP_API_KEY,
+#    and `-e OP_API_KEY` hands it to the container. The walker talks to the API
+#    over the compose network (plain http), which it allows with the flag:
+docker compose -p openprocessor exec -e OP_API_KEY api-py python scripts/curation/bulk_ingest.py \
+  --folder /data/source/coco_va_readme/images --project cars --allow-insecure-http
 ```
 
 An installed directory already has `OP_SOURCE_ROOT_HOST=./data`, so skip step 2
@@ -258,6 +283,7 @@ detector finds cars, then the region stage finds the wheels on each car.
 
 ```bash
 make sample-coco-cars      # 60 CC BY car images into data/samples/coco_car
+export OP_API_KEY=...      # your API key (Cropwright, Account, API keys); the script sends it as a bearer token
 .venv/bin/python scripts/examples/wheel_example_live.py \
   --api http://localhost:4603 --project wheels \
   --container-dir /data/source/coco_car/images
@@ -286,7 +312,7 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/faces/verify` | POST | 1:1 face comparison (two images) |
 | | `/faces/search` | POST | Find similar faces in the index |
 | | `/faces/identify` | POST | 1:N face identification |
-| Embeddings | `/embed/image`, `/embed/text` | POST | MobileCLIP 512-dim embeddings |
+| Embeddings | `/embed/image`, `/embed/text` | POST | Embeddings of the library encoder (`OP_CORE_ENCODER`: `pe`, 1024-dim, the default, or `mobileclip`, 512-dim; set at install with `--encoder pe\|mobileclip\|both`) |
 | | `/embed/batch` | POST | Batch image embeddings |
 | | `/embed/boxes` | POST | Per-box crop embeddings |
 | Search | `/search/image` | POST | Image-to-image similarity |
@@ -294,10 +320,10 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/search/face` | POST | Face similarity |
 | | `/search/ocr` | POST | Images by recognized text |
 | | `/search/object` | POST | Object-level search (vehicles and people; any other class is `422 object_class_not_indexed`) |
-| Ingest | `/ingest` | POST | Ingest one image (indexes faces, OCR, objects) |
-| | `/ingest/batch` | POST | Batch ingest (up to 64 images) |
-| | `/ingest/directory` | POST | Bulk ingest from a server directory |
-| OCR | `/ocr/predict` | POST | Extract text (PP-OCRv5) |
+| Ingest | `/ingest` | POST | Ingest one image into the core library (faces, OCR, objects; answered by the Rust front) |
+| | `/ingest/batch` | POST | Batch ingest (up to 64 images; answered by the Rust front) |
+| | `/ingest/directory` | POST | Bulk ingest from a server directory (a bulk-ingest run of the core library) |
+| OCR | `/ocr/predict` | POST | Extract text (PP-OCRv6) |
 | | `/ocr/batch` | POST | Batch OCR |
 | Analysis | `/analyze` | POST | Detection + faces + CLIP + OCR in one call |
 | | `/analyze/batch` | POST | Batch analysis |
@@ -309,9 +335,9 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/query/stats` | GET | Statistics for every index |
 | | `/query/duplicates` | GET | Duplicate groups |
 | Models | `/models` | GET | Models in the Triton repository |
-| | `/models/{model_name}/load`, `/unload` | POST | Runtime load and unload |
+| | `/models/{model_name}/load`, `/unload` | POST | Runtime load and unload (loading a model that is already loaded unloads it first and waits, so that model answers unavailable for a second or two) |
 | Health | `/health` | GET | Service health |
-| | `/ready` | GET | Readiness: Triton, its required models and OpenSearch; `503` names any model not `READY` |
+| | `/ready` | GET | Readiness: the database, the task queue, Triton and its required models; `503` names any model not `READY` |
 
 Persons, model upload and export, and the remaining query routes are in
 [Core routes](docs-site/docs/api-reference/core.mdx). With
@@ -325,10 +351,11 @@ and explained in
 [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md),
 and the TypeScript item types are in [`contracts/`](contracts/).
 
-**No authentication.** The core API and the curation subsystem have no
-authentication, authorization or rate limiting. Run them on a trusted machine
-or private network behind your own reverse proxy, never on the public internet.
-See **[SECURITY.md](SECURITY.md)**.
+**Sign-in.** Every route except the probes, the docs assets and the sign-in
+routes needs a signed-in account (a session cookie) or an API key a person made
+with limited scopes. This is not hardening for the open internet: run the stack
+on a trusted machine or private network, and put a reverse proxy with
+authentication and TLS in front of anything wider. See **[SECURITY.md](SECURITY.md)**.
 
 ### Usage examples
 
@@ -388,9 +415,9 @@ throughput: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 | YOLO11 / YOLO26 | Object detection (both served by one Triton and one API) | TensorRT |
 | SCRFD-10G | Face detection + landmarks | TensorRT |
 | ArcFace | Face embeddings (512-dim) | TensorRT |
-| MobileCLIP | Image/text embeddings (512-dim) | TensorRT |
-| PP-OCRv5 | Text detection + recognition | TensorRT |
-| PE-Core-L14-336 | Curation embeddings (1024-dim, image and text) | TensorRT image, Triton CPU text |
+| MobileCLIP | Library and core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research license, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
+| PP-OCRv6 | Text detection + recognition | TensorRT |
+| PE-Core-L14-336 | Curation embeddings and, by default, the library's and the core routes' (1024-dim, image and text) | TensorRT image, Triton CPU text |
 | Segmenter | Region proposals from a text prompt (optional) | HTTP service |
 | VLM | Class labels and region verdicts (optional) | OpenAI-compatible endpoint |
 
@@ -401,8 +428,8 @@ default detector (`YOLO_MODEL`) and uploading your own checkpoint:
 
 ## Architecture
 
-A FastAPI `api` service (port 4603) calls Triton for GPU inference and
-OpenSearch for k-NN search and the curation datastore; optional curation
+A Rust front (`api`, port 4603) forwards what it does not answer itself to the FastAPI `api-py` service, which calls Triton for GPU inference and
+PostgreSQL for the record, the vectors and the search; optional curation
 workers run the region cascade, VLM loop, auto-label driver and clustering
 refresh. Services, compose profiles and ports:
 [Compose profiles](docs-site/docs/getting-started/compose-profiles.mdx); roles
@@ -439,7 +466,7 @@ Every setting is in `.env` (template: [`env.template`](env.template), with a
 - **[docs/design/v070_rebuild/00_master_plan.md](docs/design/v070_rebuild/00_master_plan.md)**: what to do next (the backend rebuild plans for the next release, in order)
 - **[docs/design/curation_api_contract.md](docs/design/curation_api_contract.md)**: route and wire-model reference
 - **[docs/VISION_AND_GOALS.md](docs/VISION_AND_GOALS.md)**: scope and standards
-- **[docs/opensearch_schema_design.md](docs/opensearch_schema_design.md)**, **[docs/OCR.md](docs/OCR.md)**, **[docs/FACE_RECOGNITION_IMPLEMENTATION.md](docs/FACE_RECOGNITION_IMPLEMENTATION.md)**: index schemas, OCR and face details
+- **[docs/OCR.md](docs/OCR.md)**, **[docs/FACE_RECOGNITION_IMPLEMENTATION.md](docs/FACE_RECOGNITION_IMPLEMENTATION.md)**: OCR and face details
 - **[contracts/](contracts/)**: generated OpenAPI and TypeScript types
 - **[export/README.md](export/README.md)**, **[scripts/README.md](scripts/README.md)**, **[benchmarks/README.md](benchmarks/README.md)**: model export, scripts, benchmark tools
 - **[CLAUDE.md](CLAUDE.md)**: orientation for AI coding agents
@@ -450,6 +477,7 @@ Every setting is in `.env` (template: [`env.template`](env.template), with a
 ## Attribution
 
 This project uses:
+
 - [NVIDIA Triton Inference Server](https://github.com/triton-inference-server/server)
 - [Ultralytics YOLO](https://github.com/ultralytics/ultralytics)
 - [levipereira/ultralytics](https://github.com/levipereira/ultralytics) fork for End2End TensorRT export
@@ -467,8 +495,7 @@ See [ATTRIBUTION.md](ATTRIBUTION.md) for complete licensing information.
 ## License
 
 This project is licensed under the **GNU Affero General Public License
-v3.0 or later (AGPL-3.0-or-later)** — see [LICENSE](LICENSE). It vendors an
-AGPL-3.0 Ultralytics fork (`src/ultralytics_patches/`) whose copyleft terms
-propagate to the combined work. Third-party components retain their own
+v3.0 or later (AGPL-3.0-or-later)** — see [LICENSE](LICENSE). It depends on the
+AGPL-3.0 `ultralytics` package. Third-party components retain their own
 licenses (BSD, Apache-2.0, MIT, and others) — see
 [ATTRIBUTION.md](ATTRIBUTION.md) for the full per-component table.

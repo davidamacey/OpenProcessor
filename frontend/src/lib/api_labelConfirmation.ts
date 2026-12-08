@@ -5,8 +5,6 @@
  * modules circular). Types live in `$lib/types_labelConfirmation`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
-import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
-import type { Crop } from '$lib/types';
 import type {
   AuditReport,
   AuditStartRequest,
@@ -59,36 +57,4 @@ export function getAuditReport(
     {},
     signal,
   );
-}
-
-export interface AuditQueuePage {
-  items: Crop[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-/** `GET /audit/queue`: drawn crops still waiting for a human label. */
-export async function getAuditQueue(
-  page = 1,
-  pageSize = 30,
-  batchId?: string | null,
-  signal?: AbortSignal,
-): Promise<AuditQueuePage> {
-  const res = await apiFetch<{
-    items: RawCrop[];
-    total: number;
-    page: number;
-    page_size: number;
-  }>(
-    `${scoped()}/audit/queue${qs({ page, page_size: pageSize, batch_id: batchId ?? undefined })}`,
-    {},
-    signal,
-  );
-  return {
-    items: res.items.map(mapRawCrop),
-    total: res.total,
-    page: res.page,
-    pageSize: res.page_size,
-  };
 }

@@ -20,9 +20,15 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from src.config.env import env_bool
-from src.routers.curation._common import OpenSearchDep, router
-from src.services.curation.index_bootstrap import ensure_indexes
-from src.utils.upstream_errors import UpstreamError
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
+from src.routers.curation._common import router
+from src.routers.curation._latest_job_models import (
+    ScoresCancelResponse,
+    ScoresCoverageResponse,
+    ScoresState,
+)
 
 
 def _scores_enabled() -> bool:
@@ -36,17 +42,16 @@ class ScoresComputeRequest(BaseModel):
     )
 
 
-@router.post('/scores/compute')
+@router.post('/scores/compute', status_code=202, response_model=ScoresState)
 async def scores_compute(
-    payload: ScoresComputeRequest,
-    opensearch: OpenSearchDep,
+    payload: ScoresComputeRequest, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> dict[str, Any]:
+    """Queue the scoring job (202 with its state; 409 `job_busy` while one is active)."""
     if not _scores_enabled():
         raise HTTPException(
             status_code=400,
             detail='curation scoring is disabled (set OP_SCORES_ENABLED=1 to enable)',
         )
-    await ensure_indexes(opensearch)
 
     from src.services.curation.item_scores import available_scorers, job as scores_job
 
@@ -59,34 +64,37 @@ async def scores_compute(
             detail=f'unknown scorer(s): {unknown}; valid: {sorted(valid)}',
         )
 
-    try:
-        state = await scores_job.start_job(opensearch, requested)
-    except UpstreamError:
-        raise
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return state
+    await scores_job.start(session, current_project_id(), requested)
+    return await _state(session)
 
 
-@router.get('/scores/status')
-async def scores_status() -> dict[str, Any]:
+async def _state(session: Any) -> dict[str, Any]:
+    from src.services.curation.item_scores import job as scores_job
+    from src.services.curation.latest_job import latest_job
+
+    return scores_job.state_dict(await latest_job(session, scores_job.KIND))
+
+
+@router.get('/scores/status', response_model=ScoresState)
+async def scores_status(session: DbSessionDep) -> dict[str, Any]:
+    return await _state(session)
+
+
+@router.post('/scores/cancel', response_model=ScoresCancelResponse)
+async def scores_cancel(session: DbSessionDep) -> dict[str, Any]:
+    from src.services.curation.item_scores.job import KIND
+    from src.services.curation.latest_job import cancel_latest
+
+    cancelled = await cancel_latest(session, KIND)
+    return {'cancelled': cancelled, **await _state(session)}
+
+
+@router.get('/scores/coverage', response_model=ScoresCoverageResponse)
+async def scores_coverage(session: DbSessionDep) -> dict[str, Any]:
+    from src.db.session import project_tx
     from src.services.curation.item_scores import job as scores_job
 
-    return scores_job.get_state()
-
-
-@router.post('/scores/cancel')
-async def scores_cancel() -> dict[str, Any]:
-    from src.services.curation.item_scores import job as scores_job
-
-    cancelled = scores_job.cancel_job()
-    return {'cancelled': cancelled, **scores_job.get_state()}
-
-
-@router.get('/scores/coverage')
-async def scores_coverage(opensearch: OpenSearchDep) -> dict[str, Any]:
-    await ensure_indexes(opensearch)
-    from src.services.curation.item_scores import job as scores_job
-
-    coverage = await scores_job.compute_coverage(opensearch)
+    project = current_project_id()
+    async with project_tx(session, project):
+        coverage = await scores_job.compute_coverage(session, project)
     return {'coverage': coverage}

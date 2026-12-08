@@ -8,16 +8,16 @@ import { flushSync, mount, unmount } from 'svelte';
 import TrainForm from './TrainForm.svelte';
 import { classesStore } from '$stores/classes.svelte';
 import type { RegistryClass } from '$lib/types_classes';
-import type { TrainJobSpec } from '$lib/types_train';
+import type { TrainStartRequest } from '$lib/types_train';
 
 function cls(id: number, gap: number): RegistryClass {
   return {
     id,
     name: `widget_${id}`,
+    display_name: `Widget ${id}`,
     group: null,
     count: 0,
     validated_count: 0,
-    cluster_size: 0,
     added_at: '2026-01-01T00:00:00Z',
     adequacy: 'block',
     kind: 'item',
@@ -51,13 +51,13 @@ describe('TrainForm default class selection (V-4)', () => {
       ),
     );
     classesStore.classes = [cls(0, 0), cls(1, 0), cls(2, 20)];
-    const onPreflight = vi.fn<(spec: TrainJobSpec) => void>();
+    const onPreflight = vi.fn<(spec: TrainStartRequest) => void>();
     target = document.createElement('div');
     document.body.appendChild(target);
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/exports/current',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,
@@ -90,7 +90,7 @@ describe('TrainForm default class selection (V-4)', () => {
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/exports/current',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,

@@ -25,7 +25,7 @@ detect_gpu() {
     fi
 
     # Get GPU count
-    GPU_COUNT=$(nvidia-smi --query-gpu=count --format=csv,noheader,nounits 2>/dev/null | head -1)
+    GPU_COUNT=$(nvidia-smi --query-gpu=count --format=csv,noheader,nounits 2> /dev/null | head -1)
     if [[ -z "$GPU_COUNT" ]] || [[ "$GPU_COUNT" -eq 0 ]]; then
         log_error "No NVIDIA GPUs detected."
         return 1
@@ -34,12 +34,14 @@ detect_gpu() {
     # Get GPU info for first GPU (or specified GPU_ID)
     local gpu_id="${GPU_ID:-0}"
 
-    GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader -i "$gpu_id" 2>/dev/null)
-    GPU_VRAM_MB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits -i "$gpu_id" 2>/dev/null)
+    GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader -i "$gpu_id" 2> /dev/null)
+    GPU_VRAM_MB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits -i "$gpu_id" 2> /dev/null)
+    GPU_VRAM_USED_MB=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i "$gpu_id" 2> /dev/null)
+    GPU_VRAM_USED_MB="${GPU_VRAM_USED_MB:-0}"
 
     # Get compute capability
     local compute_cap
-    compute_cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i "$gpu_id" 2>/dev/null || echo "")
+    compute_cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i "$gpu_id" 2> /dev/null || echo "")
     if [[ -z "$compute_cap" ]]; then
         # Fallback: check via deviceQuery if available
         compute_cap="unknown"
@@ -49,7 +51,7 @@ detect_gpu() {
     # Convert to GB for display
     GPU_VRAM_GB=$((GPU_VRAM_MB / 1024))
 
-    export GPU_NAME GPU_VRAM_MB GPU_VRAM_GB GPU_COMPUTE_CAP GPU_COUNT
+    export GPU_NAME GPU_VRAM_MB GPU_VRAM_USED_MB GPU_VRAM_GB GPU_COMPUTE_CAP GPU_COUNT
 
     log_debug "Detected GPU: $GPU_NAME ($GPU_VRAM_GB GB, compute $GPU_COMPUTE_CAP)"
     return 0
@@ -86,29 +88,32 @@ check_gpu_memory() {
 # Profile Selection
 # =============================================================================
 
-# Profiles based on VRAM
-# minimal:  <10GB  (6-8GB GPUs like RTX 3060, RTX 4060)
-# small:    10-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
+# Profiles based on the card's FREE VRAM in whole GB (the same thresholds as
+# _profile_for_free_gb in setup-openprocessor.sh; tests/installer/test_profile_rules_agree.py
+# keeps the two equal)
+# minimal:  <12GB  (6-8GB GPUs like RTX 3060, RTX 4060; a 12GB card with other users)
+# small:    12-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
 #           each, engines built with the small TensorRT target (2 GB workspace, half max batch)
 # standard: 16-40GB (16-24GB GPUs like RTX 4080, RTX 4090)
 # full:     >=40GB (A6000, A100, etc.)
 
-# Auto-select profile based on detected GPU VRAM
+# Auto-select profile based on the detected GPU's free VRAM
 select_profile() {
     detect_gpu || return 1
 
-    if [[ "$GPU_VRAM_MB" -lt 10000 ]]; then
+    local free_gb=$(((GPU_VRAM_MB - GPU_VRAM_USED_MB) / 1024))
+    if ((free_gb < 12)); then
         SELECTED_PROFILE="minimal"
-    elif [[ "$GPU_VRAM_MB" -lt 16000 ]]; then
+    elif ((free_gb < 16)); then
         SELECTED_PROFILE="small"
-    elif [[ "$GPU_VRAM_MB" -lt 40000 ]]; then
+    elif ((free_gb < 40)); then
         SELECTED_PROFILE="standard"
     else
         SELECTED_PROFILE="full"
     fi
 
     export SELECTED_PROFILE
-    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${GPU_VRAM_GB}GB VRAM)"
+    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${free_gb}GB free VRAM)"
 }
 
 # Get profile description
@@ -134,12 +139,6 @@ get_profile_description() {
     esac
 }
 
-# 1 when the profile file turns the GPU decode on (it needs about 8.5 GB more on the
-# Triton card), else 0. A missing key is 0: never grow a card's footprint by omission.
-profile_ingest_gpu_decode() {
-    if grep -Eq '"ingest_gpu_decode"[[:space:]]*:[[:space:]]*true' "$1"; then echo 1; else echo 0; fi
-}
-
 # Load profile configuration from JSON
 load_profile() {
     local profile="${1:-$SELECTED_PROFILE}"
@@ -156,50 +155,24 @@ load_profile() {
     PROFILE_NAME=$(grep -o '"name"[[:space:]]*:[[:space:]]*"[^"]*"' "$profile_file" | cut -d'"' -f4)
     PROFILE_INSTANCE_COUNT=$(grep -o '"instance_count"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
     PROFILE_MAX_BATCH=$(grep -o '"max_batch_size"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
-    PROFILE_OCR_PIPELINE_INSTANCES=$(grep -o '"ocr_pipeline_instances"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
 
-    PROFILE_GPU_IMAGE_PREP_INSTANCES=$(grep -o '"gpu_image_prep_instances"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
-    PROFILE_GPU_IMAGE_PREP_INSTANCES="${PROFILE_GPU_IMAGE_PREP_INSTANCES:-1}"
+    PROFILE_FRAME_ENGINE_REGION_MIB=$(grep -o '"frame_engine_region_mib"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
+    PROFILE_FRAME_ENGINE_POOL_MIB=$(grep -o '"frame_engine_pool_mib"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
+    PROFILE_FRAME_ENGINE_BUDGET_MIB=$(grep -o '"frame_engine_budget_mib"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
+    PROFILE_FRAME_ENGINE_LANES=$(grep -o '"frame_engine_lanes"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
+    PROFILE_FRAME_ENGINE_WORKERS=$(grep -o '"frame_engine_workers"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
 
-    PROFILE_INGEST_GPU_DECODE=$(profile_ingest_gpu_decode "$profile_file")
-
-    export PROFILE_NAME PROFILE_INSTANCE_COUNT PROFILE_MAX_BATCH PROFILE_OCR_PIPELINE_INSTANCES PROFILE_GPU_IMAGE_PREP_INSTANCES PROFILE_INGEST_GPU_DECODE
+    export PROFILE_NAME PROFILE_INSTANCE_COUNT PROFILE_MAX_BATCH \
+        PROFILE_FRAME_ENGINE_REGION_MIB PROFILE_FRAME_ENGINE_POOL_MIB PROFILE_FRAME_ENGINE_BUDGET_MIB \
+        PROFILE_FRAME_ENGINE_LANES PROFILE_FRAME_ENGINE_WORKERS
 
     log_debug "Loaded profile: $PROFILE_NAME (instances=$PROFILE_INSTANCE_COUNT, batch=$PROFILE_MAX_BATCH)"
     return 0
 }
 
 # =============================================================================
-# CUDA Validation
+# Docker GPU runtime validation
 # =============================================================================
-
-# Check CUDA driver version compatibility
-validate_cuda() {
-    if ! command -v nvidia-smi &> /dev/null; then
-        log_error "nvidia-smi not found."
-        return 1
-    fi
-
-    local driver_version
-    driver_version=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)
-
-    # Extract major version
-    local major_version
-    major_version=$(echo "$driver_version" | cut -d'.' -f1)
-
-    # Triton 26.06 (CUDA 13.x) requires driver >= 570
-    local min_driver=570
-
-    if [[ "$major_version" -lt "$min_driver" ]]; then
-        log_error "NVIDIA driver $driver_version is too old."
-        log_error "Minimum required: $min_driver.x"
-        log_info "Update drivers: https://www.nvidia.com/drivers"
-        return 1
-    fi
-
-    log_debug "CUDA driver version: $driver_version (OK)"
-    return 0
-}
 
 # Check Docker with NVIDIA runtime
 validate_docker_nvidia() {
@@ -209,12 +182,16 @@ validate_docker_nvidia() {
     fi
 
     # Check if nvidia runtime is available
-    if ! docker info 2>/dev/null | grep -q "nvidia"; then
+    # Captured first: `docker info | grep -q` under pipefail reads a match as a non-match when grep exits
+    # before docker has written everything (SIGPIPE), about 1 run in 500.
+    local docker_info_out
+    docker_info_out="$(docker info 2> /dev/null)" || true
+    if ! grep -q "nvidia" <<< "$docker_info_out"; then
         log_warn "NVIDIA Docker runtime not detected."
         log_info "Install: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html"
 
         # Try a test container
-        if docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi &>/dev/null; then
+        if docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi &> /dev/null; then
             log_success "Docker GPU access verified via --gpus flag."
             return 0
         else
@@ -262,7 +239,7 @@ wait_for_gpu_memory() {
     local elapsed=0
     while [[ $elapsed -lt $timeout ]]; do
         local free_mb
-        free_mb=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$gpu_id" 2>/dev/null)
+        free_mb=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$gpu_id" 2> /dev/null)
 
         if [[ "$free_mb" -ge "$required_mb" ]]; then
             log_success "GPU memory available: ${free_mb}MB"
@@ -283,7 +260,7 @@ wait_for_gpu_memory() {
 
 # gpu_pe_placement IDS PE_MIB TABLE [TRITON_RUNNING] [PRIMARY_MIB]
 #   IDS     TRITON_GPU_ID as written in .env: "1" or "0,2" (host indexes)
-#   PE_MIB  GPU memory of one PE encoder instance
+#   PE_MIB  GPU memory of one instance of each PE encoder (frame + crop)
 #   TABLE   one GPU per line: index|name|total_mib|used_mib|compute_cap
 #   TRITON_RUNNING=1: this stack's Triton already holds its memory, so a
 #           shortfall of free memory is a warning, not a refusal
@@ -303,7 +280,11 @@ gpu_pe_placement() {
 
     while IFS='|' read -r idx n t u c; do
         [[ -z "$idx" ]] && continue
-        have+=("$idx"); name[$idx]="$n"; total[$idx]="$t"; used[$idx]="$u"; cc[$idx]="$c"
+        have+=("$idx")
+        name[$idx]="$n"
+        total[$idx]="$t"
+        used[$idx]="$u"
+        cc[$idx]="$c"
     done <<< "$table"
 
     if [[ -z "$ids_csv" ]]; then
@@ -318,24 +299,27 @@ gpu_pe_placement() {
         elif [[ "$seen" == *" ${id} "* ]]; then
             problems+=("GPU ${id} is listed twice in TRITON_GPU_ID")
         elif [[ -z "${total[$id]+x}" ]]; then
-            problems+=("GPU ${id} is not present on this host (it has: $(IFS=,; echo "${have[*]:-none}"))")
+            problems+=("GPU ${id} is not present on this host (it has: $(
+                IFS=,
+                echo "${have[*]:-none}"
+            ))")
             seen+="${id} "
         else
             seen+="${id} "
             listed+=("$id")
-            if [[ -z "$primary" ]] || (( id < primary )); then primary=$id; fi
+            if [[ -z "$primary" ]] || ((id < primary)); then primary=$id; fi
         fi
     done
 
     for id in "${listed[@]}"; do
-        free=$(( total[$id] - used[$id] ))
+        free=$((total[$id] - used[$id]))
         need=$pe_mib
-        what="the PE encoder needs about ${pe_mib} MiB"
-        if [[ "$id" == "$primary" ]] && (( primary_mib > pe_mib )); then
+        what="the PE encoder (frame and crop encoders) needs about ${pe_mib} MiB"
+        if [[ "$id" == "$primary" ]] && ((primary_mib > pe_mib)); then
             need=$primary_mib
             what="the primary card runs every Triton model and needs about ${primary_mib} MiB (put a larger card first, i.e. give it the lowest id)"
         fi
-        if (( free < need )); then
+        if ((free < need)); then
             line="GPU ${id} has ${free} MiB free; ${what}"
             if [[ "$running" == 1 ]]; then
                 warns+=("${line} (Triton is running: its own memory is already counted as used)")
@@ -346,10 +330,10 @@ gpu_pe_placement() {
         [[ " ${ccs} " == *" ${cc[$id]} "* ]] || ccs+="${cc[$id]} "
         kinds[${name[$id]}]=1
     done
-    if (( $(wc -w <<< "$ccs") > 1 )); then
+    if (($(wc -w <<< "$ccs") > 1)); then
         problems+=("the listed GPUs have different compute capabilities (${ccs% }): one TensorRT plan cannot serve them all")
     fi
-    if (( ${#kinds[@]} > 1 )); then
+    if ((${#kinds[@]} > 1)); then
         warns+=("the listed GPUs are different models; the PE plan is built on one model, TensorRT warns when another loads it and the cards run at their own speed")
     fi
 
@@ -359,12 +343,12 @@ gpu_pe_placement() {
         for id in $(printf '%s\n' "${listed[@]}" | sort -n); do
             local role=pe
             [[ "$id" == "$primary" ]] && role=primary
-            echo "gpu=${id} role=${role} name=${name[$id]} total_mib=${total[$id]} free_mib=$(( total[$id] - used[$id] )) compute_cap=${cc[$id]}"
+            echo "gpu=${id} role=${role} name=${name[$id]} total_mib=${total[$id]} free_mib=$((total[$id] - used[$id])) compute_cap=${cc[$id]}"
         done
     fi
     for line in "${warns[@]}"; do echo "warn=${line}"; done
     for line in "${problems[@]}"; do echo "problem=${line}"; done
-    (( ${#problems[@]} == 0 ))
+    ((${#problems[@]} == 0))
 }
 
 # =============================================================================
@@ -390,4 +374,93 @@ print_gpu_summary() {
     echo "-------------------------------------------"
     check_gpu_memory_usage "${GPU_ID:-0}"
     echo ""
+}
+
+# =============================================================================
+# One Triton server per card (installer-generated overlay)
+# =============================================================================
+
+# gpu_topo_cpusets TOPO_TEXT
+#   TOPO_TEXT  the output of `nvidia-smi topo -m`
+# Prints one line per GPU row: index|cpu_list (the "CPU Affinity" column, e.g. 0-11,24-35).
+# Returns 1 when the matrix has no GPU row with a CPU affinity. The affinity column sits right
+# after the matrix cells: one cell per header entry before the "CPU" column (GPUs and NICs).
+gpu_topo_cpusets() {
+    local text="$1" line cells=0 found=0 tok
+    local -a f
+    text="$(sed -E 's/\x1B\[[0-9;]*m//g' <<< "$text")"
+    while IFS= read -r line; do
+        read -ra f <<< "$line"
+        if ((cells == 0)); then
+            for tok in "${f[@]}"; do
+                [[ "$tok" == CPU ]] && break
+                [[ "$tok" =~ ^(GPU|NIC)[0-9]+$ ]] && cells=$((cells + 1))
+            done
+            continue
+        fi
+        if [[ "${f[0]:-}" =~ ^GPU([0-9]+)$ && -n "${f[$((cells + 1))]:-}" ]]; then
+            echo "${BASH_REMATCH[1]}|${f[$((cells + 1))]}"
+            found=1
+        fi
+    done <<< "$text"
+    ((found == 1))
+}
+
+# gpu_triton_cards_overlay IDS TOPO_TEXT
+#   IDS  TRITON_GPU_ID as written in .env ("0,2": host indexes, two or more cards)
+# Prints docker-compose.triton-cards.yml: `triton-server` keeps the lowest listed card (the
+# primary, where every Triton model runs) and every other card gets `triton-server-<slot>`,
+# an extension of it with no published ports; each is pinned (cpuset) to the CPUs of the
+# card's NUMA node, from the topology matrix. Fails closed: a card with no CPU affinity in
+# the matrix, a repeated or non-numeric id, or fewer than two cards prints nothing, returns 1.
+gpu_triton_cards_overlay() {
+    local ids_csv="$1" topo="$2" id primary="" seen=" " map
+    local -a want=() sorted=()
+    local -A cpus=()
+    map="$(gpu_topo_cpusets "$topo")" || {
+        echo "no CPU affinity in the topology matrix" >&2; return 1
+    }
+    while IFS='|' read -r id c; do cpus[$id]="$c"; done <<< "$map"
+    IFS=',' read -ra want <<< "$ids_csv"
+    for id in "${want[@]}"; do
+        id="${id// /}"
+        [[ "$id" =~ ^[0-9]+$ ]] || {
+            echo "GPU id '${id}' is not an index" >&2; return 1
+        }
+        [[ "$seen" == *" ${id} "* ]] && {
+            echo "GPU ${id} is listed twice" >&2; return 1
+        }
+        [[ -n "${cpus[$id]:-}" ]] || {
+            echo "GPU ${id} has no CPU affinity in the matrix" >&2; return 1
+        }
+        seen+="${id} "
+        sorted+=("$id")
+    done
+    ((${#sorted[@]} >= 2)) || {
+        echo "one card needs no per-card overlay" >&2; return 1
+    }
+    mapfile -t sorted < <(printf '%s\n' "${sorted[@]}" | sort -n)
+    primary="${sorted[0]}"
+    echo "# Written by the installer from TRITON_GPU_ID and \`nvidia-smi topo -m\`; do not edit."
+    echo "services:"
+    for id in "${sorted[@]}"; do
+        if [[ "$id" == "$primary" ]]; then
+            echo "  triton-server:"
+        else
+            echo "  triton-server-${id}:"
+            echo "    extends:"
+            echo "      file: docker-compose.yml"
+            echo "      service: triton-server"
+            echo "    ports: !override []"
+        fi
+        echo "    cpuset: \"${cpus[$id]}\""
+        echo "    deploy:"
+        echo "      resources:"
+        echo "        reservations:"
+        echo "          devices: !override"
+        echo "            - driver: nvidia"
+        echo "              device_ids: [ '${id}' ]"
+        echo "              capabilities:"
+        echo "                - gpu"
+    done
 }

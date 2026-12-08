@@ -32,7 +32,12 @@
   // fresh, and re-run the route load as soon as the server calls it selectable.
   $effect(() => {
     if (!building) return;
-    const id = setInterval(() => void projectsStore.refresh(), POLL_MS);
+    const slug = resolution.kind === 'unavailable' ? resolution.project.slug : '';
+    // The project may sit past the served first page: read it by slug after each refresh.
+    const id = setInterval(
+      () => void projectsStore.refresh().then(() => projectsStore.ensure(slug)),
+      POLL_MS,
+    );
     return () => clearInterval(id);
   });
   $effect(() => {
@@ -41,39 +46,39 @@
 </script>
 
 <div
-  class="flex h-screen flex-col items-center justify-center gap-3 bg-zinc-950 px-6 text-center text-zinc-100"
+  class="flex h-screen flex-col items-center justify-center gap-3 bg-surface-0 px-6 text-center text-fg-1"
   data-testid="project-unavailable"
 >
   {#if resolution.kind === 'not_found'}
-    <p class="text-lg font-semibold">Project not found</p>
-    <p class="max-w-md text-sm text-zinc-400">
-      There is no project named <span class="font-mono text-zinc-200"
-        >{resolution.slug}</span
-      >.
+    <p class="text-title font-semibold">Project not found</p>
+    <p class="max-w-md text-body text-fg-2">
+      There is no project named <code class="text-fg-1">{resolution.slug}</code>.
     </p>
   {:else}
-    <p class="text-lg font-semibold">Project not available</p>
-    <p class="max-w-md text-sm text-zinc-400">
-      <span class="text-zinc-200">{resolution.project.display_name}</span>
-      (<span class="font-mono">{resolution.project.slug}</span>) is
-      <span data-testid="project-unavailable-status"
-        >{projectsStore.statusLabel(resolution.project.status).toLowerCase()}</span
-      > and can't be opened right now.
+    <p class="text-title font-semibold">Project not available</p>
+    <p class="max-w-md text-body text-fg-2">
+      <span class="text-fg-1">{resolution.project.display_name}</span>
+      (<code>{resolution.project.slug}</code>) is
+      <span data-testid="project-unavailable-status">
+        {projectsStore.statusLabel(resolution.project.status).toLowerCase()}
+      </span> and can't be opened right now.
     </p>
   {/if}
   <div class="flex gap-2">
     <a
       href={resolve('/projects')}
-      class="rounded border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500"
-      >All projects</a
+      class="rounded border border-line-strong px-3 py-1.5 text-body hover:border-fg-3"
     >
+      All projects
+    </a>
     {#if fallback}
       <a
         data-sveltekit-preload-data="tap"
         href={resolve(projectHref('/dashboard', fallback.slug))}
-        class="rounded border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500"
-        >Open {fallback.display_name}</a
+        class="rounded border border-line-strong px-3 py-1.5 text-body hover:border-fg-3"
       >
+        Open {fallback.display_name}
+      </a>
     {/if}
   </div>
 </div>

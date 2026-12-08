@@ -22,6 +22,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.domain.storage_keys import QUARANTINE_DIR
+from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -36,8 +39,9 @@ class WalkStats:
 
     unreadable_dirs: int = 0
     symlinks: int = 0
-    # The first few unreadable directories, for the message.
+    # The first few unreadable directories and skipped symlinks, for the message.
     unreadable_samples: list[str] = field(default_factory=list)
+    symlink_samples: list[str] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add_unreadable(self, path: Path) -> None:
@@ -46,9 +50,11 @@ class WalkStats:
             if len(self.unreadable_samples) < UNREADABLE_SAMPLE_LIMIT:
                 self.unreadable_samples.append(str(path))
 
-    def add_symlink(self) -> None:
+    def add_symlink(self, path: Path) -> None:
         with self._lock:
             self.symlinks += 1
+            if len(self.symlink_samples) < UNREADABLE_SAMPLE_LIMIT:
+                self.symlink_samples.append(str(path))
 
 
 class _Walk:
@@ -92,8 +98,10 @@ class _Walk:
     def _visit(self, entry: os.DirEntry[str]) -> None:
         if entry.is_symlink():
             if self._stats is not None:
-                self._stats.add_symlink()
+                self._stats.add_symlink(Path(entry.path))
         elif entry.is_dir(follow_symlinks=False):
+            if entry.name == QUARANTINE_DIR:
+                return
             with self._pending_lock:
                 self._pending += 1
             self._executor.submit(self._scan, Path(entry.path))
@@ -140,7 +148,7 @@ class _Walk:
 
 def iter_image_paths(
     root: Path,
-    extensions: frozenset[str] = frozenset({'.jpg', '.jpeg', '.png'}),
+    extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS),
     workers: int = 8,
     stats: WalkStats | None = None,
     should_stop: Callable[[], bool] = lambda: False,

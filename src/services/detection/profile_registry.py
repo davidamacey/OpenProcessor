@@ -80,6 +80,7 @@ def register_profile(profile: DetectionProfile, *, default: bool = False) -> Non
 #: take the registry down.
 RETIRED_PROFILE_FIELDS = frozenset(
     {
+        'ocr_pipeline_model',
         'ocr_det_model',
         'ocr_det_version',
         'ocr_det_input_size',
@@ -140,6 +141,8 @@ def region_profile_from_dict(data: dict[str, Any], *, source: str = 'file') -> D
             kwargs[key] = tuple(value)
         elif annotation.startswith('frozenset'):
             kwargs[key] = frozenset(value)
+        elif annotation.startswith('dict'):
+            kwargs[key] = dict(value)
         else:
             kwargs[key] = value
     return DetectionProfile(**kwargs)  # type: ignore[arg-type]
@@ -213,18 +216,22 @@ def _stored_profiles() -> dict[str, DetectionProfile]:
     config-store snapshot (empty until profile CRUD stores any). No I/O --
     reads whatever the last refresh cached. Malformed stored bodies are
     skipped with a logged warning."""
-    try:
-        from src.services.config_store import get_config_store
-    except Exception:  # pragma: no cover - config_store always importable
-        return {}
+    from src.services.config_store import get_config_store
+
     snapshot = get_config_store().current
     profiles: dict[str, DetectionProfile] = {}
     for name, stored in snapshot.profiles.items():
         try:
             profiles[name] = region_profile_from_dict({**stored.body, 'name': name}, source=name)
-        except Exception as exc:
+        except (TypeError, ValueError) as exc:
             logger.warning('stored_region_profile_invalid', name=name, error=str(exc))
     return profiles
+
+
+def registered_profile_names() -> frozenset[str]:
+    """The names of the env/file-registered profiles (no stored profiles)."""
+    ensure_env_region_profile()
+    return frozenset(_REGISTRY)
 
 
 def get_profiles() -> dict[str, DetectionProfile]:
@@ -266,13 +273,10 @@ def get_active_region_profile() -> DetectionProfile | None:
     anything through the store.
     """
     ensure_env_region_profile()
-    try:
-        from src.services.config_store import get_config_store
+    from src.services.config_store import get_config_store
 
-        snapshot = get_config_store().current
-        ref = snapshot.active_profile
-    except Exception:  # pragma: no cover - config_store always importable
-        ref, snapshot = None, None
+    snapshot = get_config_store().current
+    ref = snapshot.active_profile
     if ref == 'off':
         return None
     if ref is not None:
@@ -290,7 +294,7 @@ def get_active_region_profile() -> DetectionProfile | None:
                 return region_profile_from_dict(
                     {**snapshot.active_profile_body.body, 'name': name}, source=name
                 )
-            except Exception as exc:
+            except (TypeError, ValueError) as exc:
                 logger.warning(
                     'active_region_profile_pinned_body_invalid', name=name, error=str(exc)
                 )
@@ -322,6 +326,27 @@ def get_active_region_profile() -> DetectionProfile | None:
     return _REGISTRY.get(_DEFAULT_NAME) if _DEFAULT_NAME is not None else None
 
 
+async def confirmed_active_region_profile() -> DetectionProfile | None:
+    """The active profile, with "none" confirmed against the config store first.
+
+    A request-path caller that is about to refuse because no profile is active must use this,
+    not :func:`get_active_region_profile`: an activation made through another API worker is only
+    in this worker's snapshot after the next poll tick, so a "none" is re-checked with
+    ``ConfigStore.refresh`` (one indexed epoch read, only on this path). Raises
+    :class:`~src.services.config_store.store.ConfigStoreUnavailableError` when the store cannot
+    be read, so the caller refuses instead of guessing."""
+    profile = get_active_region_profile()
+    if profile is not None:
+        return profile
+    from src.services.config_store import get_config_store
+    from src.services.config_store.store import ConfigStoreUnavailableError
+
+    if (await get_config_store().refresh()).stale:
+        msg = 'the config store could not be read'
+        raise ConfigStoreUnavailableError(msg)
+    return get_active_region_profile()
+
+
 def region_profile_or_neutral() -> DetectionProfile:
     """The active profile, or a neutral one (no detector model, generic
     name) for call sites that only need profile-independent identity
@@ -343,6 +368,7 @@ def _reset_registry_for_tests() -> None:
 
 __all__ = [
     'REGION_DETECTION_ENV_PREFIX',
+    'confirmed_active_region_profile',
     'ensure_env_region_profile',
     'get_active_region_profile',
     'get_default_profile_name',

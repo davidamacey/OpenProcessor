@@ -184,7 +184,7 @@ run once per API worker instead of once.
 ## Scope
 - PostgreSQL holds every control record (projects, classes, configs, jobs, training runs, models);
   the `jobs` row is the truth and Celery 5.6 on Valkey 9 is the transport; `task_id = job_id`; a
-  claim `UPDATE` with a fencing token admits one delivery ([02](../02_control_plane_database.md)).
+  claim `UPDATE` with a fencing token admits one delivery (`02`).
 - Postgres and Valkey with no published port, generated password files, Valkey AOF everysec and
   `noeviction`; one-shot `db-migrate`; core workers `jobs-worker`, `periodic-worker`,
   `open-vocab-worker`, `jobs-beat` (one scheduler, enforced by a database lock); Flower under the
@@ -617,7 +617,7 @@ Docs that stay need no comment now (their R-3 removals comment later): `triton_p
 | B4 PR merges | N1, #439 | closing keywords |
 | N14 items | N14 | each box checked in its batch PR; the issue closes when all are checked |
 | B5 sub-PRs | #45, #268 (B5a), N13 (B5a decision), #40, #407 (B5b), #219, #220 (B5c), #67 (B5d) | closing keywords in each sub-PR as its acceptance is met |
-| v0.7.0 tagged (last) | #411; then milestone v0.7.0 closed when it has no open issue | comment with the release link and the report location ([07_release_acceptance.md](../07_release_acceptance.md) section 7) |
+| v0.7.0 tagged (last) | #411; then milestone v0.7.0 closed when it has no open issue | comment with the release link and the report location (`07_release_acceptance.md` section 7) |
 | Side track | #42 | after the 12 GB run |
 | Re-check | after B3: if Stage B ships, any request for EfficientNMS-specific work is obsolete | comment and close |
 

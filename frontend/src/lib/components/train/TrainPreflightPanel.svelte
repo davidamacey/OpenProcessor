@@ -1,7 +1,10 @@
 <script lang="ts">
   /** The training form's inline preflight report. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import type { IconName } from '$components/ui/iconRegistry';
   import { checkSeverityClass } from '$lib/train/trainDisplay';
-  import type { PreflightReport } from '$lib/types_train';
+  import type { PreflightCheck, PreflightReport } from '$lib/types_train';
 
   interface Props {
     preflight: PreflightReport | null;
@@ -9,53 +12,99 @@
   }
 
   let { preflight, preflighting }: Props = $props();
+
+  // Severity is an icon and a word, never colour alone.
+  const SEVERITY_ICON: Record<PreflightCheck['severity'], IconName> = {
+    ok: 'circle-check',
+    warn: 'triangle-alert',
+    block: 'circle-x',
+  };
+  const SEVERITY_WORD: Record<PreflightCheck['severity'], string> = {
+    ok: 'OK',
+    warn: 'Warning',
+    block: 'Blocking',
+  };
+
+  // The OK rows are one disclosure: a report of 17 passes buries the one warning.
+  const attention = $derived(preflight?.checks.filter((c) => c.severity !== 'ok') ?? []);
+  const passed = $derived(preflight?.checks.filter((c) => c.severity === 'ok') ?? []);
 </script>
 
 <!-- Preflight panel -->
-<section class="rounded-md border border-zinc-800 bg-zinc-900 p-3">
+<section class="rounded-md border border-line bg-surface-1 p-3">
   <header class="mb-2 flex items-center gap-3">
-    <h3 class="text-[11px] uppercase tracking-wide text-zinc-500">Preflight</h3>
+    <h3 class="text-meta text-fg-2 font-semibold">Preflight</h3>
     {#if preflighting}
-      <span class="text-[11px] text-zinc-400">checking…</span>
+      <span class="text-caption text-fg-2">checking…</span>
     {:else if preflight}
       <span
-        class="rounded-sm border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide {preflight.blocked
-          ? 'border-red-500/40 bg-red-500/10 text-red-200'
-          : 'border-green-500/40 bg-green-500/10 text-green-200'}"
+        class="rounded-sm border px-1.5 py-0.5 text-caption font-medium capitalize {preflight.blocked
+          ? 'border-danger/40 bg-danger/10 text-danger-text'
+          : 'border-success/40 bg-success/10 text-success-text'}"
       >
         {preflight.blocked ? 'blocked' : 'ok'}
       </span>
-      <span class="text-xs text-zinc-400">{preflight.summary ?? ''}</span>
+      <span class="text-meta text-fg-2">{preflight.summary ?? ''}</span>
     {/if}
   </header>
+  {#if !preflight && !preflighting}
+    <p class="text-meta text-fg-3" data-testid="preflight-empty">
+      Not checked yet. Run the preflight to check the dataset before a run.
+    </p>
+  {:else if preflight && preflight.checks.length === 0}
+    <p class="text-meta text-fg-3" data-testid="preflight-empty">
+      No checks were reported for this dataset.
+    </p>
+  {/if}
   {#if preflight}
-    <ul class="space-y-1.5">
-      {#each preflight.checks as c (c.name)}
-        <li
-          class="flex items-start gap-2 rounded border px-2 py-1.5 text-xs {checkSeverityClass(
-            c.severity,
-          )}"
-        >
-          <span class="font-mono text-[10px] uppercase tracking-wide opacity-70">
-            {c.severity}
-          </span>
-          <span class="font-mono text-[10px] text-zinc-400">{c.name}</span>
-          <span class="grow">
-            {c.message}
-            {#if c.detail && Object.keys(c.detail).length > 0}
-              <details class="mt-1">
-                <summary class="cursor-pointer text-[10px] text-zinc-500">detail</summary>
-                <pre
-                  class="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-zinc-400">{JSON.stringify(
-                    c.detail,
-                    null,
-                    2,
-                  )}</pre>
-              </details>
-            {/if}
-          </span>
-        </li>
-      {/each}
-    </ul>
+    {#if attention.length > 0}
+      <ul class="space-y-1.5" data-testid="preflight-open-rows">
+        {#each attention as c (c.name)}
+          {@render row(c)}
+        {/each}
+      </ul>
+    {/if}
+    {#if passed.length > 0}
+      <Disclosure
+        data-testid="preflight-ok-rows"
+        class="mt-2"
+        summaryClass="text-caption text-fg-3"
+      >
+        {#snippet summary()}{passed.length} check{passed.length === 1 ? '' : 's'} passed{/snippet}
+        <ul class="mt-1.5 space-y-1.5">
+          {#each passed as c (c.name)}
+            {@render row(c)}
+          {/each}
+        </ul>
+      </Disclosure>
+    {/if}
   {/if}
 </section>
+
+{#snippet row(c: PreflightCheck)}
+  <li
+    class="flex items-start gap-2 rounded border px-2 py-1.5 text-meta {checkSeverityClass(
+      c.severity,
+    )}"
+  >
+    <span class="inline-flex shrink-0 items-center gap-1 text-caption font-medium">
+      <Icon name={SEVERITY_ICON[c.severity]} size={14} />
+      <span data-testid="preflight-severity">{SEVERITY_WORD[c.severity]}</span>
+    </span>
+    <span class="grow">
+      <span class="font-medium text-fg-1" data-testid="preflight-label">{c.label}</span>:
+      {c.message}
+      {#if c.detail && Object.keys(c.detail).length > 0}
+        <Disclosure class="mt-1" summaryClass="text-caption text-fg-3">
+          {#snippet summary()}detail{/snippet}
+          <pre
+            class="mt-1 text-caption break-all whitespace-pre-wrap text-fg-2">{JSON.stringify(
+              c.detail,
+              null,
+              2,
+            )}</pre>
+        </Disclosure>
+      {/if}
+    </span>
+  </li>
+{/snippet}

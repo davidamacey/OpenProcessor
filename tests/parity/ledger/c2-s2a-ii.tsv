@@ -1,0 +1,21 @@
+# Slice S2a-ii (class merge as a job over the record). A rename and a merge write no outbox row any more; the same three tests now assert that.
+tests/classes/test_rename_writes_outbox.py::test_rename_and_merge_each_leave_one_outbox_row	gone: search_projection_tasks is dropped (lane S9a, 0018); there is no outbox row to write
+tests/db/test_class_registry.py::test_a_rename_and_a_merge_write_their_outbox_rows_in_the_same_transaction	gone: search_projection_tasks is dropped (lane S9a, 0018); there is no outbox row to write
+tests/db/test_class_registry.py::test_a_rolled_back_rename_leaves_no_outbox_row	python: tests/db/test_class_registry.py::test_a_rolled_back_rename_leaves_the_name
+tests/curation/test_history.py::test_merge_class_appends_history	gone: the merge writes no document history; the claims of the record keep every class decision, and the merge adds none (15a section 7, class merge)
+tests/curation/test_history.py::test_merge_class_history_records_pre_merge_validation_state	gone: the merge writes no document history; an item's validated flag is part of its claims, which the merge leaves as they are
+tests/curation/test_history.py::test_merge_class_carries_over_validation_to_the_target	python: tests/families_b/test_class_merge_job.py::test_the_job_folds_the_source_items_in_chunks_and_none_stays
+tests/curation/test_write_guards.py::TestAutomatedClassWritersExcludeTestHoldout::test_classes_merge_query_has_holdout_must_not	python: tests/families_b/test_class_merge_job.py::test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
+tests/live/test_job_recovery_real_handlers.py::test_an_auto_resume_job_is_requeued_and_finished_after_the_worker_dies	gone: a rename queues no projection job any more (it was the only auto-resume kind the file ran); recovery of the merge job is the sigkill test of the same file
+tests/db/test_reaper_rules.py::test_rule_e_does_nothing_for_a_kind_nobody_registered	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_e_starts_the_sync_job_of_a_projection_task_once	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_e_waits_while_the_group_is_busy	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_i_starts_the_cluster_projection_sync	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/classes/test_projection_sync.py::test_a_class_merge_resets_the_writer_provenance_and_keeps_validation	gone: the merge no longer writes class_source or label_source; the fold gives the class and the writer words stay the claims'
+tests/classes/test_projection_sync.py::test_a_class_merge_writes_no_cluster_field	gone: the merge no longer writes a document; it adds no claim and touches no cluster field
+tests/classes/test_projection_sync.py::test_a_merge_row_moves_the_leftover_items_but_never_the_frozen_holdout	python: tests/families_b/test_class_merge_job.py::test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
+tests/classes/test_projection_sync.py::test_a_rename_that_already_matches_changes_no_item	gone: search_projection_tasks is dropped (lane S9a, 0018); there is no outbox row to write
+tests/classes/test_projection_sync.py::test_a_rename_updates_exactly_the_items_with_that_class_id_and_a_rerun_is_a_noop	gone: search_projection_tasks is dropped (lane S9a, 0018); there is no outbox row to write
+tests/classes/test_projection_sync.py::test_the_merge_job_merges_once_and_relabels_what_is_left	python: tests/families_b/test_class_merge_job.py::test_a_job_killed_after_a_chunk_resumes_with_the_items_still_on_the_source
+tests/classes/test_projection_sync.py::test_the_merge_job_refuses_a_frozen_holdout_crop_and_writes_nothing	python: tests/families_b/test_class_merge_job.py::test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
+tests/families_b/test_class_merge_job.py::test_the_registered_task_merges_and_relabels_once_through_the_wrapper	python: tests/families_b/test_class_merge_job.py::test_the_registered_task_merges_an_empty_source_through_the_wrapper

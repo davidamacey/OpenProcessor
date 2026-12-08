@@ -9,13 +9,13 @@ over the items already stored, without writing anything.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
-from collections import Counter
 
 from src.config import get_curation_config
-from src.domain.embedding_state import DEFERRED, EMBEDDED, FAILED, NOT_SELECTED
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._ingest_policy_models import (
     IngestPolicyPreview,
     IngestPolicyPutResponse,
@@ -24,45 +24,20 @@ from src.routers.curation._ingest_policy_models import (
 )
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.services.curation.detector_vocabulary import detector_labels
-from src.services.curation.index_bootstrap import ensure_indexes
 from src.services.curation.ingest_detector import project_ingest_profiles
-from src.services.curation.ingest_policy import (
-    IngestPolicy,
-    IngestPolicyBody,
-    candidate_from_doc,
-    embedding_states,
-    unknown_names,
-)
+from src.services.curation.ingest_policy import IngestPolicy, IngestPolicyBody, unknown_names
+from src.services.curation.ingest_policy_preview import preview_embedding
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
 from src.services.curation.policy_doc_store import PolicyConflictError
-from src.services.curation.reprocess_targets import scan_items
-from src.utils.class_names import normalize_class_name
 
 
-PREVIEW_MAX_ITEMS = 100_000
-_NO_VECTOR = (NOT_SELECTED, DEFERRED, FAILED)
-_PREVIEW_FIELDS = [
-    'image_id',
-    'confidence',
-    'crop_area_norm',
-    'class_name',
-    'proposal_name',
-    'class_validated',
-    'class_source',
-    'label_source',
-    'class_labeled_at',
-    'class_excluded',
-    'embedding_state',
-]
-
-
-async def _known_slugs(opensearch: OpenSearchDep) -> set[str]:
+async def _known_slugs() -> set[str]:
     """Names a policy can sensibly mention: registry classes and the labels of the
     detector the project will run."""
-    known = {c.class_name for c in (await get_class_registry().snapshot(opensearch)).classes}
+    known = {c.class_name for c in (await get_class_registry().snapshot()).classes}
     # An unresolvable profile propagates (503): an unknown-names answer built from
     # the wrong detector would be silently wrong.
-    profile = project_ingest_profiles().primary
+    profile = project_ingest_profiles().detectors[0]
     if profile.detector_model:
         # a detector with no readable label list contributes no names
         with contextlib.suppress(ValueError, OSError):
@@ -71,11 +46,10 @@ async def _known_slugs(opensearch: OpenSearchDep) -> set[str]:
 
 
 @router.get('/ingest/policy', response_model=IngestPolicy)
-async def get_policy(opensearch: OpenSearchDep) -> IngestPolicy:
+async def get_policy() -> IngestPolicy:
     """The project's ingest policy; the defaults (store and embed everything)
     when none was ever written."""
-    await ensure_indexes(opensearch)
-    return await get_ingest_policy(opensearch)
+    return await get_ingest_policy()
 
 
 @router.put(
@@ -83,25 +57,20 @@ async def get_policy(opensearch: OpenSearchDep) -> IngestPolicy:
     response_model=IngestPolicyPutResponse,
     responses={409: {'model': ApiErrorResponse}},
 )
-async def put_policy(
-    body: IngestPolicyUpdate, opensearch: OpenSearchDep
-) -> IngestPolicyPutResponse:
+async def put_policy(body: IngestPolicyUpdate) -> IngestPolicyPutResponse:
     """Replace the policy. ``409`` when ``expected_revision`` is not the stored
     revision (re-read and retry). Affects future ingests and explicit embed
     runs only, never stored data."""
-    await ensure_indexes(opensearch)
     policy_body = IngestPolicyBody(
         detect=body.detect,
         embedding=body.embedding,
         clustering=body.clustering,
     )
-    known = await _known_slugs(
-        opensearch
+    known = (
+        await _known_slugs()
     )  # before the write: a refused answer must not follow a stored policy
     try:
-        stored = await put_ingest_policy(
-            opensearch, policy_body, expected_revision=body.expected_revision
-        )
+        stored = await put_ingest_policy(policy_body, expected_revision=body.expected_revision)
     except PolicyConflictError as exc:
         raise api_error(409, 'revision_conflict', f'ingest policy changed: {exc}') from exc
     return IngestPolicyPutResponse(
@@ -109,57 +78,27 @@ async def put_policy(
     )
 
 
-@router.post('/ingest/policy/preview', response_model=IngestPolicyPreview)
-async def preview_policy(body: IngestPolicyBody, opensearch: OpenSearchDep) -> IngestPolicyPreview:
+@router.post(
+    '/ingest/policy/preview', response_model=IngestPolicyPreview, openapi_extra=READ_ONLY_POST
+)
+async def preview_policy(body: IngestPolicyBody, session: DbSessionDep) -> IngestPolicyPreview:
     """What ``body.embedding`` would embed over the stored items (one image's
     items at a time, the same function ingest runs). Read-only."""
-    await ensure_indexes(opensearch)
-    cfg = get_curation_config()
-    total = (await opensearch.count(index=cfg.items_index)).get('count', 0)
-    docs = await scan_items(
-        opensearch,
-        {'match_all': {}},
-        index=cfg.items_index,
-        includes=_PREVIEW_FIELDS,
-        max_docs=PREVIEW_MAX_ITEMS,
-    )
-    by_image: dict[str, list[dict]] = {}
-    for _, src in docs:
-        by_image.setdefault(src.get('image_id') or '', []).append(src)
-    embed: Counter[str] = Counter()
-    skip: Counter[str] = Counter()
-    display: dict[str, str] = {}
-    n_labeled = 0
-    for sources in by_image.values():
-        # A label given after ingest does not embed a stored vectorless item (only a
-        # re-ingest applies the labeled-always-embeds rule), so it must not count here.
-        cands = [
-            dataclasses.replace(c, labeled=c.labeled and s.get('embedding_state') not in _NO_VECTOR)
-            for s in sources
-            for c in (candidate_from_doc(s),)
-        ]
-        states = embedding_states(cands, body.embedding)
-        unlabeled = embedding_states(
-            [dataclasses.replace(c, labeled=False) for c in cands], body.embedding
-        )
-        for src, state, bare in zip(sources, states, unlabeled, strict=True):
-            # Class identity is the NAME (the detector label as stored), never the slug.
-            raw = src.get('class_name') or src.get('proposal_name') or ''
-            key = normalize_class_name(raw) or 'unnamed'
-            name = display.setdefault(key, raw or 'unnamed')
-            (embed if state == EMBEDDED else skip)[name] += 1
-            n_labeled += state == EMBEDDED and bare != EMBEDDED
-    n_embed, n_skip = sum(embed.values()), sum(skip.values())
-    names = sorted(set(embed) | set(skip), key=lambda n: -(embed[n] + skip[n]))
+    counts = await preview_embedding(session, current_project_id(), body.embedding)
     return IngestPolicyPreview(
-        total_items=int(total),
-        scanned=len(docs),
-        truncated=len(docs) >= PREVIEW_MAX_ITEMS and int(total) > len(docs),
-        would_embed=n_embed,
-        would_not_embed=n_skip,
-        embedded_because_labeled=n_labeled,
-        estimated_vector_mb=round(n_embed * cfg.encoder_embedding_dim * 4 / 1_000_000, 2),
+        total_items=counts.total_items,
+        scanned=counts.scanned,
+        truncated=counts.truncated,
+        would_embed=counts.would_embed,
+        would_not_embed=counts.would_not_embed,
+        embedded_because_labeled=counts.embedded_because_labeled,
+        estimated_vector_mb=round(
+            counts.would_embed * get_curation_config().encoder_embedding_dim * 4 / 1_000_000, 2
+        ),
         by_class=[
-            PolicyPreviewClass(name=n, would_embed=embed[n], would_not_embed=skip[n]) for n in names
+            PolicyPreviewClass(
+                name=c.name, would_embed=c.would_embed, would_not_embed=c.would_not_embed
+            )
+            for c in counts.by_class
         ],
     )

@@ -3,6 +3,7 @@ layouts (small hand-written public-style datasets, no downloads)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +11,7 @@ from curation.dataset_import.harness import write_image
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 COLORS = ['red', 'green', 'blue', 'white']
@@ -19,6 +21,35 @@ def _image(path: Path, index: int, size: tuple[int, int]) -> tuple[int, int]:
     actual = (size[0] + index, size[1])  # distinct bytes per image: no dedup
     write_image(path, size=actual, color=COLORS[index % 4])
     return actual
+
+
+def sized(reader: Callable[..., Any]) -> Callable[..., Any]:
+    """A format reader read the way ``scan_dataset`` reads it: the first pass notes the images whose
+    size the format does not declare, their sizes come from the files (the answer of the front's
+    ``fingerprint``), and the second pass uses them."""
+    from PIL import Image
+
+    from src.services.curation.dataset_import.native_common import ImageSizes
+
+    def scan(root: Path, **kwargs: Any) -> Any:
+        sizes = ImageSizes()
+        result = reader(root, sizes=sizes, **kwargs)
+        if not sizes.wanted:
+            return result
+        for image in sizes.wanted:
+            with Image.open(image) as picture:
+                sizes.known[image] = picture.size
+        return reader(root, sizes=sizes, **kwargs)
+
+    return scan
+
+
+def scan_now(source: Any, **kwargs: Any) -> Any:
+    """``scan_dataset`` for a sync test; a format that declares no sizes needs the front, so
+    those tests use ``sized`` or the harness."""
+    from src.services.curation.dataset_import.scan import scan_dataset
+
+    return asyncio.run(scan_dataset(source, **kwargs))
 
 
 CVAT_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -177,7 +208,7 @@ def write_labelme(
     root.mkdir(parents=True, exist_ok=True)
     for i, (stem, shapes) in enumerate(images.items()):
         actual = _image(root / f'{stem}.jpg', i, size)
-        doc = {
+        doc: dict[str, Any] = {
             'version': '5.2.1',
             'flags': {},
             'shapes': shapes,

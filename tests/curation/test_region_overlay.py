@@ -10,9 +10,9 @@ from __future__ import annotations
 import io
 
 import pytest
+from _image_helpers import make_jpeg
 from PIL import Image
 
-from src.config.region_fields import RegionFields
 from src.services.labeling.region_overlay import (
     MultiRegionKeysMissingError,
     box_verdicts,
@@ -23,10 +23,7 @@ from src.services.labeling.region_overlay import (
 
 
 def _jpeg(w: int = 200, h: int = 200) -> bytes:
-    img = Image.new('RGB', (w, h), color=(10, 20, 30))
-    buf = io.BytesIO()
-    img.save(buf, format='JPEG')
-    return buf.getvalue()
+    return make_jpeg(w, h, (10, 20, 30))
 
 
 def test_numbered_overlay_draws_distinct_pixels_per_box() -> None:
@@ -96,9 +93,8 @@ def test_render_region_block_overlay_failed_falls_back_to_coords() -> None:
 
 
 def test_box_verdicts_list_shape() -> None:
-    F = RegionFields()
     entry = {
-        F.boxes: [
+        'region_boxes': [
             {
                 'box': 1,
                 'region_bbox_correct': True,
@@ -108,7 +104,7 @@ def test_box_verdicts_list_shape() -> None:
             {'box': 2, 'region_bbox_correct': False, 'region_confidence': 'low'},
         ]
     }
-    verdicts = box_verdicts(entry, 3, F)
+    verdicts = box_verdicts(entry, 3)
     assert len(verdicts) == 3
     assert verdicts[0].box == 1
     assert verdicts[0].bbox_correct is True
@@ -120,34 +116,30 @@ def test_box_verdicts_list_shape() -> None:
 
 
 def test_box_verdicts_out_of_range_and_duplicate_ignored() -> None:
-    F = RegionFields()
     entry = {
-        F.boxes: [
+        'region_boxes': [
             {'box': 1, 'region_bbox_correct': True},
             {'box': 1, 'region_bbox_correct': False},  # duplicate -- first wins
             {'box': 99, 'region_bbox_correct': True},  # out of range -- ignored
         ]
     }
-    verdicts = box_verdicts(entry, 1, F)
+    verdicts = box_verdicts(entry, 1)
     assert len(verdicts) == 1
     assert verdicts[0].bbox_correct is True
 
 
 def test_box_verdicts_string_box_number_accepted() -> None:
-    F = RegionFields()
-    entry = {F.boxes: [{'box': 'box 2', 'region_bbox_correct': True}]}
-    verdicts = box_verdicts(entry, 2, F)
+    entry = {'region_boxes': [{'box': 'box 2', 'region_bbox_correct': True}]}
+    verdicts = box_verdicts(entry, 2)
     assert verdicts[1].bbox_correct is True
 
 
 def test_box_verdicts_missing_list_key_raises_pack_multi_region_keys_missing() -> None:
-    F = RegionFields()
     with pytest.raises(MultiRegionKeysMissingError) as exc_info:
-        box_verdicts({'region_bbox_correct': True}, 1, F)
+        box_verdicts({'region_bbox_correct': True}, 1)
     assert exc_info.value.code == 'pack_multi_region_keys_missing'
 
 
 def test_box_verdicts_non_list_value_raises() -> None:
-    F = RegionFields()
     with pytest.raises(MultiRegionKeysMissingError):
-        box_verdicts({F.boxes: 'not a list'}, 1, F)
+        box_verdicts({'region_boxes': 'not a list'}, 1)

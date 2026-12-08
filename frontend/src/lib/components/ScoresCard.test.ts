@@ -1,6 +1,6 @@
 /**
  * Mount-based behavior test for the `/settings` "Curation scores" card
- * (docs/design/frontend-coverage-audit-2026-09-24.md §G10): coverage
+ * (frontend coverage audit §G10): coverage
  * render, null → "—", the compute request body sourced from served
  * scorer keys (never hardcoded), polling to completion, cancel, and the
  * server's error detail surfacing verbatim.
@@ -51,7 +51,14 @@ vi.mock('$lib/api_settings', async () => {
 const { default: ScoresCard } = await import('./ScoresCard.svelte');
 
 function coverageEntry(overrides: Partial<ScoreCoverageEntry> = {}): ScoreCoverageEntry {
-  return { field: 'uniqueness_score', n_scored: 0, total: 7961, pct: 0, ...overrides };
+  return {
+    label: 'Uniqueness',
+    field: 'uniqueness_score',
+    n_scored: 0,
+    total: 7961,
+    pct: 0,
+    ...overrides,
+  };
 }
 
 function idleJob(overrides: Partial<ScoresJob> = {}): ScoresJob {
@@ -125,8 +132,15 @@ describe('ScoresCard: coverage render', () => {
       total: 7961,
       pct: 0,
     }),
-    near_dup: coverageEntry({ field: 'dup_group_id', n_scored: 0, total: 7961, pct: 0 }),
+    near_dup: coverageEntry({
+      label: 'Near duplicates',
+      field: 'dup_group_id',
+      n_scored: 0,
+      total: 7961,
+      pct: 0,
+    }),
     mistakenness: coverageEntry({
+      label: 'Mistakenness',
       field: 'mistakenness_score',
       n_scored: 3200,
       total: 7961,
@@ -139,7 +153,8 @@ describe('ScoresCard: coverage render', () => {
     const el = renderCard();
     await flushAsync();
     const intro = el.querySelector('[data-testid="scores-intro"]')?.textContent ?? '';
-    expect(intro).toContain('fill from probe predictions');
+    expect(intro).toContain("fill from a trained model's predictions");
+    expect(intro).not.toContain('/train');
     expect(intro).not.toMatch(/Disagreements review queues[^.]*stay empty/);
   });
 
@@ -147,9 +162,11 @@ describe('ScoresCard: coverage render', () => {
     getScoresCoverage.mockResolvedValue(coverage);
     const el = renderCard();
     await flushAsync();
-    expect(el.textContent).toMatch(/uniqueness/);
-    expect(el.textContent).toMatch(/near_dup/);
-    expect(el.textContent).toMatch(/mistakenness/);
+    expect(el.textContent).toMatch(/Uniqueness/);
+    expect(el.textContent).toMatch(/Near duplicates/);
+    expect(el.textContent).toMatch(/Mistakenness/);
+    // The field a score is stored in is plumbing, not shown.
+    expect(el.textContent).not.toMatch(/mistakenness_score/);
     expect(el.textContent).toMatch(/3,200 \/ 7,961/);
     expect(el.textContent).toMatch(/40\.2%/);
   });
@@ -166,7 +183,7 @@ describe('ScoresCard: coverage render', () => {
 describe('ScoresCard: compute request body from served keys', () => {
   const coverage: ScoresCoverage = {
     uniqueness: coverageEntry(),
-    near_dup: coverageEntry({ field: 'dup_group_id' }),
+    near_dup: coverageEntry({ label: 'Near duplicates', field: 'dup_group_id' }),
   };
 
   it('"Compute all" sends scorers: null, never an enumerated id list', async () => {
@@ -200,7 +217,7 @@ describe('ScoresCard: compute request body from served keys', () => {
     await flushAsync();
 
     const nearDupCheckbox = el.querySelector<HTMLInputElement>(
-      'input[aria-label="Select near_dup"]',
+      'input[aria-label="Select Near duplicates"]',
     )!;
     nearDupCheckbox.click();
     flushSync();

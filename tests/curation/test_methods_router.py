@@ -1,25 +1,29 @@
 """Tests for GET /curation/methods.
 
-Mounts the real curation router with OpenSearch stubbed (the endpoint does
-no OpenSearch I/O, but the shared app fixture follows the project's
-established pattern — see test_review_disagreements.py). Verifies:
+Mounts the real curation router with the database session stubbed and the record's field coverage
+answered by a probe double (``field_coverage_fakes``); no search dependency is involved. Verifies:
 
-* Every real cluster method (ivf/ahc/hdbscan) is reported stable, ivf is
-  the sole default (mirrors DEFAULT_METHOD).
+* There is no ``cluster`` axis: clustering takes its method per run.
 * Score-axis entries reflect OP_SCORES_ENABLED / OP_SCORES_SHADOW.
 * Disabled entries are never marked default; every advertised id resolves
-  via the real registries (cluster_methods.get_method /
-  crop_scores.get_scorer).
+  via the real registries (crop_scores.get_scorer).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from tests.curation.field_coverage_fakes import Probe, bind_app
+
+
+class _Client(TestClient):
+    """The test client with the fakes its fixture hangs on it."""
+
+    probe: Probe
 
 
 if TYPE_CHECKING:
@@ -28,13 +32,8 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake_os = AsyncMock()
-    fake_os.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
     monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
     monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
@@ -45,28 +44,21 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    client = TestClient(app)
-    client.fake_os = fake_os  # type: ignore[attr-defined]
+
+    client = _Client(app)
+    client.probe = bind_app(app, monkeypatch)
     return client
 
 
-def test_cluster_methods_are_stable_and_ivf_is_default(app_client: TestClient) -> None:
-    from src.services.curation.clustering.methods import DEFAULT_METHOD, available_methods
-
+def test_there_is_no_cluster_axis(app_client: _Client) -> None:
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
     body = r.json()
-    cluster_entries = {s['id']: s for s in body['strategies'] if s['axis'] == 'cluster'}
-    assert set(cluster_entries) == set(available_methods())
-    for entry in cluster_entries.values():
-        assert entry['status'] == 'stable'
-    assert cluster_entries[DEFAULT_METHOD]['default'] is True
-    non_default = [e for name, e in cluster_entries.items() if name != DEFAULT_METHOD]
-    assert all(e['default'] is False for e in non_default)
+    assert not [s for s in body['strategies'] if s['axis'] == 'cluster']
+    assert 'cluster' not in {a['axis'] for a in body['axes']}
 
 
-def test_score_entries_disabled_by_default(app_client: TestClient) -> None:
+def test_score_entries_disabled_by_default(app_client: _Client) -> None:
     from src.services.curation.item_scores import available_scorers
 
     r = app_client.get('/curation/projects/default/methods')
@@ -80,7 +72,7 @@ def test_score_entries_disabled_by_default(app_client: TestClient) -> None:
 
 
 def test_score_entries_shadow_when_enabled_and_shadow(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Validation promoted
     ``mistakenness`` and ``uniqueness`` one notch each (shadow ->
@@ -115,7 +107,7 @@ def test_score_entries_shadow_when_enabled_and_shadow(
 
 
 def test_score_entries_experimental_when_enabled_not_shadow(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_SCORES_ENABLED', '1')
     monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
@@ -126,20 +118,17 @@ def test_score_entries_experimental_when_enabled_not_shadow(
         assert entry['status'] == 'experimental'
 
 
-def test_every_advertised_id_resolves(app_client: TestClient) -> None:
-    from src.services.curation.clustering.methods import get_method
+def test_every_advertised_id_resolves(app_client: _Client) -> None:
     from src.services.curation.item_scores import get_scorer
 
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     for entry in body['strategies']:
-        if entry['axis'] == 'cluster':
-            get_method(entry['id'])  # raises ValueError if unknown
-        elif entry['axis'] == 'score':
+        if entry['axis'] == 'score':
             get_scorer(entry['id'])  # raises ValueError if unknown
 
 
-def test_diverse_overlay_entry_present_and_disabled_by_default(app_client: TestClient) -> None:
+def test_diverse_overlay_entry_present_and_disabled_by_default(app_client: _Client) -> None:
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     overlay_entries = {s['id']: s for s in body['strategies'] if s['axis'] == 'overlay'}
@@ -151,14 +140,14 @@ def test_diverse_overlay_entry_present_and_disabled_by_default(app_client: TestC
     assert body['flags']['select_diverse_enabled'] is False
 
 
-def test_diverse_overlay_serves_the_real_k_limits(app_client: TestClient) -> None:
+def test_diverse_overlay_serves_the_real_k_limits(app_client: _Client) -> None:
     """The served limits are the ones the routes enforce (openapi ``maximum``)."""
     entry = next(
         s
         for s in app_client.get('/curation/projects/default/methods').json()['strategies']
         if s['id'] == 'diverse'
     )
-    schema = app_client.app.openapi()
+    schema = app_client.app.openapi()  # type: ignore[attr-defined]
     crops = next(
         p for path, ops in schema['paths'].items() if path.endswith('/crops') for p in [ops['get']]
     )
@@ -169,7 +158,7 @@ def test_diverse_overlay_serves_the_real_k_limits(app_client: TestClient) -> Non
 
 
 def test_diverse_overlay_experimental_when_flag_on_but_never_stable(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Only diversity's cheap pre-screen
     passed; the full training A/B gate
@@ -184,7 +173,7 @@ def test_diverse_overlay_experimental_when_flag_on_but_never_stable(
     assert body['flags']['select_diverse_enabled'] is True
 
 
-def test_viz_projection_entry_present_and_disabled_by_default(app_client: TestClient) -> None:
+def test_viz_projection_entry_present_and_disabled_by_default(app_client: _Client) -> None:
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     entry = next(s for s in body['strategies'] if s['id'] == 'viz_projection')
@@ -197,7 +186,7 @@ def test_viz_projection_entry_present_and_disabled_by_default(app_client: TestCl
 
 
 def test_viz_projection_experimental_when_flag_on_but_never_stable(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The purity half of
     the protocol passed for real (the UMAP-viz
@@ -213,7 +202,7 @@ def test_viz_projection_experimental_when_flag_on_but_never_stable(
     assert body['flags']['viz_projection_enabled'] is True
 
 
-def test_viz_projection_carries_measured_purity_and_banner_flag(app_client: TestClient) -> None:
+def test_viz_projection_carries_measured_purity_and_banner_flag(app_client: _Client) -> None:
     """The real number from the offline purity-evaluation script (this
     pass, not a placeholder) plus the frontend-facing banner flag --
     ``requires_banner`` is False because the measured purity landed in the
@@ -230,7 +219,7 @@ def test_viz_projection_carries_measured_purity_and_banner_flag(app_client: Test
 
 
 def test_export_axis_advertises_yolo_and_single_class_and_omits_lpr(
-    app_client: TestClient,
+    app_client: _Client,
 ) -> None:
     """The frontend gates
     its export panels on this axis rather than probing the write endpoint.
@@ -250,7 +239,7 @@ def test_export_axis_advertises_yolo_and_single_class_and_omits_lpr(
     assert 'lpr' not in export_entries
 
 
-def test_detection_profile_axis_is_empty_by_default(app_client: TestClient) -> None:
+def test_detection_profile_axis_is_empty_by_default(app_client: _Client) -> None:
     """Neutral default: with no region profile configured, nothing is
     advertised -- the built-in reference plate profile is selectable by
     name but no longer self-registers as the default."""
@@ -265,7 +254,7 @@ def test_detection_profile_axis_is_empty_by_default(app_client: TestClient) -> N
 
 @pytest.mark.usefixtures('reference_region_profile')
 def test_detection_profile_axis_advertises_the_selected_profile(
-    app_client: TestClient,
+    app_client: _Client,
 ) -> None:
     """``reference_region_profile`` (``OP_REGION_PROFILE_PATH`` pointed at
     the ``license_plate`` example file) selects that profile; the axis
@@ -305,7 +294,7 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
 
         # No shared-settings override configured for this test -- pass the
         # registry's own hardcoded default straight through, same as
-        # resolve_effective_default('detection_profile', opensearch=None).
+        # resolve_effective_default('detection_profile').
         entries = {
             e['id']: e
             for e in detection_profile_strategies(profile_registry.get_default_profile_name())
@@ -321,7 +310,7 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
             profile_registry.register_profile(profile, default=profile.name == saved_default)
 
 
-def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: TestClient) -> None:
+def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: _Client) -> None:
     """With no ``OP_PROMPT_PACK_PATH``
     configured, the axis must advertise the built-in generic pack by its
     own ``name`` field."""
@@ -339,7 +328,7 @@ def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: TestClient) -
 
 
 def test_prompt_pack_axis_advertises_a_deployment_supplied_pack(
-    app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A deployment pointing ``OP_PROMPT_PACK_PATH`` at its own pack file
     (task a) sees that pack on the axis as the default, still alongside
@@ -367,7 +356,7 @@ def test_prompt_pack_axis_advertises_a_deployment_supplied_pack(
 
 
 def test_prompt_pack_axis_advertises_every_configured_pack(
-    app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app_client: _Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``OP_PROMPT_PACK_PATHS`` adds more selectable packs: the axis lists
     the generic pack, every extra pack, and the default pack, keyed by
@@ -406,7 +395,7 @@ def test_prompt_pack_axis_advertises_every_configured_pack(
     assert [k for k, e in pack_entries.items() if e['default']] == ['pallet_v1']
 
 
-def test_writes_never_include_cluster_fields(app_client: TestClient) -> None:
+def test_writes_never_include_cluster_fields(app_client: _Client) -> None:
     forbidden = {'cluster_id', 'cluster_subid', 'cluster_distance'}
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
@@ -415,36 +404,11 @@ def test_writes_never_include_cluster_fields(app_client: TestClient) -> None:
         assert not (writes & forbidden)
 
 
-def _coverage_search_count(client: TestClient) -> int:
-    """Coverage queries only: the config-store refreshes the route also does
-    (the VLM endpoint registry) search the configs indexes, not the pool."""
-    calls = client.fake_os.search.call_args_list  # type: ignore[attr-defined]
-    return sum(1 for c in calls if 'aggs' in (c.kwargs.get('body') or {}))
-
-
-def _fake_field_counts(*, total: int, per_field: dict[str, int] | None = None, default: int = 5):
-    """Build an ``AsyncMock`` side_effect for the one-``_search``-per-field
-    coverage query: ``size:0``/``track_total_hits:true`` for the
-    pool size, one ``filter: {exists}`` sub-agg per requested field."""
-    per_field = per_field or {}
-
-    async def _search(index: str, body: dict) -> dict:
-        fields = list(body['aggs'])
-        return {
-            'hits': {'total': {'value': total}},
-            'aggregations': {f: {'doc_count': per_field.get(f, default)} for f in fields},
-        }
-
-    return AsyncMock(side_effect=_search)
-
-
-def test_methods_emits_field_coverage_per_entry(app_client: TestClient) -> None:
-    """Phase 6 (P1-2/P1-3): every entry — including ones with no
-    ``requires_field`` — now carries a ``field_coverage`` key.
-    Before this fix, ``/curation/methods`` never emitted the key at all."""
-    app_client.fake_os.search = _fake_field_counts(  # type: ignore[attr-defined]
-        total=347_837, per_field={'cluster_distance': 124_921, 'crop_area_norm': 347_837}
-    )
+def test_methods_emits_field_coverage_per_entry(app_client: _Client) -> None:
+    """Every entry, including one with no ``requires_field``, carries a ``field_coverage`` key; the
+    total is the project's item total."""
+    app_client.probe.total = 347_837
+    app_client.probe.present = {'cluster_score': True}
 
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
@@ -454,85 +418,55 @@ def test_methods_emits_field_coverage_per_entry(app_client: TestClient) -> None:
         assert 'field_coverage' in entry, entry
 
     by_id = {s['id']: s for s in body['strategies'] if s['axis'] == 'sort'}
-    assert by_id['representativeness']['requires_field'] == 'cluster_distance'
-    assert by_id['representativeness']['field_coverage'] == 124_921
+    assert by_id['representativeness']['requires_field'] == 'cluster_score'
+    # some items carry the field: coverage is not a confirmed zero, so it is not counted
+    assert by_id['representativeness']['field_coverage'] is None
     assert by_id['representativeness']['field_coverage_total'] == 347_837
-    assert by_id['atypicality']['field_coverage'] == 124_921
+    assert by_id['atypicality']['field_coverage'] is None
 
-    # requires_field is None for 'recent' (updated_at -- every crop always
-    # has it) -- coverage doesn't apply, so field_coverage stays None. Note
-    # 'default' is deliberately excluded from the sort registry entirely
-    # (review_sorts.py's per-tab sentinel, not an independent entry).
+    # requires_field is None for 'recent' (updated_at, which every crop has): coverage does not apply
     assert by_id['recent']['requires_field'] is None
     assert by_id['recent']['field_coverage'] is None
+    assert by_id['recent']['field_coverage_total'] is None
 
 
-def test_methods_reports_zero_coverage_for_a_genuinely_inert_sort(
-    app_client: TestClient,
+def test_methods_serves_zero_when_the_record_shows_no_item_with_the_field(
+    app_client: _Client,
 ) -> None:
-    """mistakenness_score/probe_pred_entropy/uniqueness_score/dup_group_id
-    are 0% covered on the real pool today -- this must come through as a
-    real zero (hide the control), distinct from an unknown/None."""
-    app_client.fake_os.search = _fake_field_counts(  # type: ignore[attr-defined]
-        total=347_837,
-        per_field={
-            'probe_pred_entropy': 0,
-            'mistakenness_score': 0,
-            'uniqueness_score': 0,
-            'dup_group_id': 0,
-        },
-    )
-
-    r = app_client.get('/curation/projects/default/methods')
-    body = r.json()
-    by_id = {s['id']: s for s in body['strategies']}
-    assert by_id['uncertainty_entropy']['field_coverage'] == 0
-    assert by_id['mistakenness']['field_coverage'] == 0
-
-
-def test_methods_coverage_is_null_not_zero_on_opensearch_failure(
-    app_client: TestClient,
-) -> None:
-    """The fail-open direction matters: a dead OpenSearch
-    must not silently hide every control by reporting 0 coverage
-    everywhere. Before the fix there was no field_coverage at all; a naive
-    fix that defaults failures to 0 (mirroring
-    crop_scores/job.py::compute_coverage's precedent) would also fail this
-    test."""
-    app_client.fake_os.search = AsyncMock(side_effect=RuntimeError('opensearch unreachable'))  # type: ignore[attr-defined]
+    """The probe says ``False`` for ``cluster_score``: ``field_coverage`` is ``0`` (the control is
+    hidden), and a field the record does not count stays ``null`` (the control is offered). No search
+    dependency is overridden."""
+    app_client.probe.present = {
+        'cluster_score': False,
+        'probe_pred_entropy': False,
+        'mistakenness_score': False,
+        'uniqueness_score': False,
+    }
 
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
-    body = r.json()
-    for entry in body['strategies']:
-        if entry.get('requires_field'):
-            assert entry['field_coverage'] is None, entry
-            assert entry['field_coverage_total'] is None, entry
+    by_id = {s['id']: s for s in r.json()['strategies']}
+    assert by_id['representativeness']['field_coverage'] == 0
+    assert by_id['uncertainty_entropy']['field_coverage'] == 0
+    assert by_id['mistakenness']['field_coverage'] == 0
+    assert by_id['representativeness']['field_coverage_total'] == 1000
+    assert by_id['detector_confidence:desc']['field_coverage'] is None  # no answer: offered
 
 
-def test_methods_does_not_query_per_entry(app_client: TestClient) -> None:
-    """O(1) request, not O(entries) or O(distinct fields): every
-    distinct ``requires_field`` (several sorts share one, e.g. both
-    uncertainty_entropy and disagreement_entropy_asc need
-    probe_pred_entropy) is covered by one ``_search`` with a filter agg
-    per field -- not one query per field. A second request inside the 60s
-    TTL must not issue any new OpenSearch queries at all."""
-    app_client.fake_os.search = _fake_field_counts(total=1000)  # type: ignore[attr-defined]
-
+def test_methods_asks_the_record_once_for_every_distinct_field(app_client: _Client) -> None:
+    """One probe statement covers every distinct ``requires_field`` (several sorts share one, e.g.
+    ``uncertainty_entropy`` and ``disagreement_entropy_asc`` need ``probe_pred_entropy``), and nothing
+    is cached between requests: each request asks again."""
     r1 = app_client.get('/curation/projects/default/methods')
     assert r1.status_code == 200
-    n_entries = len(r1.json()['strategies'])
-    first_call_count = _coverage_search_count(app_client)
-    assert first_call_count == 1, (
-        f'{first_call_count} queries for {n_entries} entries -- expected exactly one '
-        '_search covering every distinct field via filter aggs'
-    )
+    fields = {e['requires_field'] for e in r1.json()['strategies'] if e.get('requires_field')}
+    assert app_client.probe.asked == [frozenset(fields)]
 
+    app_client.probe.present = {'cluster_score': False}
     r2 = app_client.get('/curation/projects/default/methods')
-    assert r2.status_code == 200
-    assert _coverage_search_count(app_client) == first_call_count, (
-        'a second request inside the TTL window must be served from cache'
-    )
+    by_id = {s['id']: s for s in r2.json()['strategies']}
+    assert by_id['representativeness']['field_coverage'] == 0
+    assert len(app_client.probe.asked) == 2
 
 
 def test_methods_contract_declares_field_coverage() -> None:
@@ -555,13 +489,9 @@ def test_methods_contract_declares_field_coverage() -> None:
     assert 'field_coverage_total' in entry_props
 
 
-def test_every_sort_with_requires_field_has_integer_coverage(app_client: TestClient) -> None:
-    """Regression guard (passes before this change too, per the plan): every
-    ``axis == 'sort'`` entry with a ``requires_field`` gets a real int
-    ``field_coverage`` / ``field_coverage_total``, never left null just
-    because a sort happens to declare one."""
-    app_client.fake_os.search = _fake_field_counts(total=1000)  # type: ignore[attr-defined]
-
+def test_every_sort_with_requires_field_has_an_integer_total(app_client: _Client) -> None:
+    """Every ``axis == 'sort'`` entry with a ``requires_field`` gets the integer item total, never
+    left null just because a sort happens to declare one."""
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
     body = r.json()
@@ -570,7 +500,7 @@ def test_every_sort_with_requires_field_has_integer_coverage(app_client: TestCli
         for e in body['strategies']
         if e['axis'] == 'sort'
         and e.get('requires_field')
-        and not isinstance(e.get('field_coverage'), int)
+        and not isinstance(e.get('field_coverage_total'), int)
     ]
     assert bad == []
 
@@ -579,24 +509,23 @@ if __name__ == '__main__':
     pytest.main([__file__, '-v'])
 
 
-def test_export_entries_serve_dedup_default_and_range(app_client: TestClient) -> None:
-    from src.services.detection.frame_dedup import DEFAULT_FRAME_DEDUP_THRESHOLD
-
+def test_export_entries_serve_no_cosine_cut(app_client: _Client) -> None:
     body = app_client.get('/curation/projects/default/methods').json()
     exports = {s['id']: s for s in body['strategies'] if s['axis'] == 'export'}
+    assert set(exports) == {'yolo', 'single_class'}
     for entry in exports.values():
-        assert entry['dedup_threshold_default'] == DEFAULT_FRAME_DEDUP_THRESHOLD == 0.98
-        assert (entry['dedup_threshold_min'], entry['dedup_threshold_max']) == (0.0, 1.0)
+        assert not [k for k in entry if k.startswith('dedup_threshold')]
 
 
-def test_export_requests_enforce_the_served_dedup_range() -> None:
+def test_export_requests_collapse_near_duplicates_is_off_by_default_and_a_cut_is_refused() -> None:
     from pydantic import ValidationError
 
-    from src.routers.curation._common_models import ExportSingleClassRequest, ExportYoloRequest
+    from src.routers.curation._export_models import ExportSingleClassRequest, ExportYoloRequest
 
-    ExportYoloRequest(dedup_threshold=1.0)
-    for bad in (-0.1, 1.01):
-        with pytest.raises(ValidationError):
-            ExportYoloRequest(dedup_threshold=bad)
-        with pytest.raises(ValidationError):
-            ExportSingleClassRequest(profile_name='p', class_ids=[1], dedup_threshold=bad)
+    assert ExportYoloRequest().collapse_near_duplicates is False
+    assert (
+        ExportSingleClassRequest(profile_name='p', class_ids=[1]).collapse_near_duplicates is False
+    )
+    assert ExportYoloRequest(collapse_near_duplicates=True).collapse_near_duplicates is True
+    with pytest.raises(ValidationError):
+        ExportYoloRequest(dedup_threshold=0.98)  # type: ignore[call-arg]

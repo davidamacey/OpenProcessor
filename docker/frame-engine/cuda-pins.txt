@@ -1,0 +1,5 @@
+# The CUDA user-space libraries the engine image copies from NVIDIA's pip wheels (the Dockerfile's
+# first stage reads this file; the exact builds the model server's image carries).
+nvidia-cuda-nvrtc==13.2.86
+nvidia-cuda-runtime==13.2.86
+nvidia-nvjpeg==13.2.3.58

@@ -1,0 +1,253 @@
+# Opt-in overlay: run the live harness against BUILT release images, with the
+# source tree NOT mounted, so the suite tests what ships.
+#
+#   export OP_TEST_IMAGE_TAG=b4-9629e5c
+#   export VERIFY_CONTAINER_PREFIX=op-live-built VERIFY_COMPOSE_PROJECT=op-live-built
+#   docker compose -p op-live-built -f docker/test/compose.yml \
+#     -f docker/test/compose.built.yml up -d --no-build --wait
+#
+# `!reset` drops the build blocks; `!override` replaces the volume lists, so the
+# src/, scripts/ and VERSION bind mounts are gone (Compose cannot delete single
+# list items). https://docs.docker.com/reference/compose-file/merge/
+services:
+  verify-data-init:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
+  db-migrate:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+    volumes: !override
+      # the builtin engine seed reads /app/models; the image keeps its copy elsewhere
+      - ../../models:/app/models:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres:/run/secrets/op_pg:ro
+      # the swap journal: the upgrade is skipped while it is open (scripts/db/migrate.py)
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/verify-data/state/maintenance:ro
+
+  harness-owner-email:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+
+  fake-triton:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+
+  frame-engine:
+    image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
+  # Profile `video` only; a local build of docker/video-engine (`make video-engine-image`, tagged
+  # for this overlay by hand): never pulled, never pushed.
+  video-engine-0:
+    image: op-local/openprocessor-video-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
+  front:
+    image: op-local/openprocessor-server:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
+  api:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+
+  jobs-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+
+  interactive-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  periodic-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
+
+  backup-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/pgdata:/pgdata:ro
+      - ./compose.yml:/install/docker-compose.yml:ro
+
+  jobs-beat:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  assist-loop-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+
+  cluster-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  library-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+
+  library-scan-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
+
+  media-remux-worker:
+    # the api image, as production runs it: FFmpeg (/opt/ffmpeg) makes the prepared versions
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
+
+  media-transcode-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  media-analyse-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  library-render:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  arbiter-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  trainer:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
+      - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  open-vocab-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  autolabel-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+
+  export-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  probe-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  eval-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  detection-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
+
+  fake-vlm:
+    image: op-local/openprocessor-fake-vlm:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null

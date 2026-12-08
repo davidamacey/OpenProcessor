@@ -3,24 +3,22 @@
 An item's class is identified by its ``class_name`` (registry slug) or its
 ``proposal_name`` (the detector's own raw label, e.g. ``traffic light``);
 ids are never compared. A requested name matches either one after
-:func:`~src.utils.class_names.normalize_class_name` (case, spaces, hyphens).
+:func:`~src.utils.class_names.normalize_class_name` (case, spaces, hyphens). The proposal
+names an item only while it has no class: an item labelled away from the detector's guess
+belongs to its class alone, so a class's list and its count are the same items.
 The in-memory test (ingest policy) and the stored-item query (every filtered
-list) are built from the same normalization so they cannot disagree.
+list, ``src/db/queries/item_filter/scope.py``) are built from the same normalization so they cannot disagree.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-
-
-NAME_FIELDS: tuple[str, ...] = ('class_name', 'proposal_name')
-DETECTOR_NAME_FIELDS: tuple[str, ...] = ('detector_class_name',)
 
 
 def normalized_names(names: Iterable[str]) -> set[str]:
@@ -31,38 +29,8 @@ def normalized_names(names: Iterable[str]) -> set[str]:
 def name_matches(
     names: Iterable[str], *, class_name: str | None, proposal_name: str | None
 ) -> bool:
-    """Whether the item's class or proposal name is one of ``names``."""
+    """Whether the item's class name, or its proposal name while it has no class, is one of
+    ``names``."""
     wanted = normalized_names(names)
-    return any(
-        normalize_class_name(candidate) in wanted
-        for candidate in (class_name, proposal_name)
-        if candidate
-    )
-
-
-def _spellings(name: str) -> set[str]:
-    """The stored spellings one normalized name can have: the slug, the
-    spaced form detectors emit, and the hyphenated form."""
-    slug = normalize_class_name(name)
-    return {slug, slug.replace('_', ' '), slug.replace('_', '-')} if slug else set()
-
-
-def name_clause(
-    names: Iterable[str], fields: tuple[str, ...] = NAME_FIELDS
-) -> dict[str, Any] | None:
-    """OpenSearch clause matching items whose class or proposal name (or, with
-    ``fields``, the named stored fields) is one of ``names`` (case-insensitive),
-    or ``None`` for an empty list (no filter)."""
-    spellings = sorted({s for n in names for s in _spellings(n)})
-    if not spellings:
-        return None
-    return {
-        'bool': {
-            'should': [
-                {'term': {field: {'value': spelling, 'case_insensitive': True}}}
-                for field in fields
-                for spelling in spellings
-            ],
-            'minimum_should_match': 1,
-        }
-    }
+    named = class_name or proposal_name
+    return named is not None and normalize_class_name(named) in wanted

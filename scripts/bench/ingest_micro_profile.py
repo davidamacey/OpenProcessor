@@ -4,9 +4,9 @@ Times, for each image, the operations `CurationIngestService` performs on the ev
 and that no stage timer covers or only partly covers: file read, SHA-256, PIL open plus EXIF
 transpose (the decode), the detector letterbox, the PE whole-frame preprocess, and for one
 central crop the crop-to-array, PE resize and normalize, and JPEG encode. Run it where the
-code runs (inside the API container, so the library versions match the stack):
+code runs (inside the Python API container, ``api-py``, so the library versions match the stack):
 
-    docker exec -i -w /app <api container> python3 - DIR_A DIR_B < scripts/bench/ingest_micro_profile.py
+    docker exec -i -w /app <api-py container> python3 - DIR_A DIR_B < scripts/bench/ingest_micro_profile.py
 
 Each argument is a directory of JPEGs; the output is one JSON line with the median
 milliseconds per operation for the first ``--limit`` images of each directory. Unlike the
@@ -34,10 +34,10 @@ if _HERE.is_file():  # piped through stdin inside the API container there is no 
     sys.path.insert(0, str(_HERE.resolve().parents[2]))
 sys.path.insert(0, '/app')
 
-# ruff: noqa: E402
 
-from src.services.detection.geometry import letterbox_to_square
-from src.utils.pe_preprocess import resize_crop_rgb, to_chw, whole_frame_chw_from_bytes
+from scripts.bench.letterbox import letterbox_to_square
+from scripts.bench.pe_preprocess import letterbox_crop_rgb, to_chw, whole_frame_chw_from_bytes
+from src.clients.pe_encoder import PE_CROP_SIZE
 
 
 OPERATIONS = (
@@ -75,7 +75,7 @@ def profile_image(path: Path) -> dict[str, float]:
     crop = img.crop((w // 4, h // 4, w // 4 + w // 3, h // 4 + h // 3))
     arr = np.asarray(crop)
     lap()
-    to_chw(resize_crop_rgb(arr))
+    to_chw(letterbox_crop_rgb(arr, PE_CROP_SIZE))
     lap()
     crop.save(io.BytesIO(), format='JPEG', quality=85)
     lap()

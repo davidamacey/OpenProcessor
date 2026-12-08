@@ -1,9 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IngestProfilePicker from './IngestProfilePicker.svelte';
+import { createIngestProfile } from '$lib/api_detector';
+import { getConfigVocabulary } from '$lib/api_profiles';
+import { goto } from '$app/navigation';
 import { IngestProfilePicker as Ctl } from '$lib/detector/ingestProfilePickerController.svelte';
 import { ApiError } from '$lib/api_errors';
 import type { IngestProfileList } from '$lib/types_detector';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$lib/api_detector', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_detector')>()),
+  createIngestProfile: vi.fn(),
+}));
+vi.mock('$lib/api_profiles', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_profiles')>()),
+  getConfigVocabulary: vi.fn(),
+}));
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -22,7 +35,8 @@ const LIST: IngestProfileList = {
       read_only: false,
       revision: 3,
       etag: 'a',
-      primary_model: 'yolo11_small_trt',
+      models: ['yolo11_small_trt'],
+      models_heading: 'Detector',
       active: true,
     },
     {
@@ -31,8 +45,8 @@ const LIST: IngestProfileList = {
       read_only: false,
       revision: 2,
       etag: 'b',
-      primary_model: 'yolo11_large_trt',
-      secondary_model: 'face_scrfd',
+      models: ['yolo11_large_trt', 'face_scrfd'],
+      models_heading: 'Detectors',
       active: false,
     },
   ],
@@ -65,7 +79,7 @@ function refusal(force: boolean): ApiError {
             code: 'detector_model_not_ready',
             id: 'detector_model_not_ready',
             severity: 'error',
-            field: 'primary_model',
+            field: 'detectors[0].model',
             message: 'yolo11_large_trt is not loaded in Triton',
             detail: {},
             bypassable: force,
@@ -106,6 +120,31 @@ describe('IngestProfilePicker', () => {
     const el = await render(ctl);
     expect(el.querySelector('[data-testid="ingest-profile-row"]')).toBeNull();
     expect(el.textContent).toContain('No ingest profiles');
+  });
+
+  it('shows every model of a profile, in order', async () => {
+    const ctl = new Ctl({
+      list: async () => ({
+        ...LIST,
+        profiles: [
+          {
+            ...LIST.profiles[0],
+            models: ['yolo11_small_trt', 'face_scrfd', 'car_type'],
+            models_heading: 'Served heading',
+          },
+        ],
+      }),
+      activate: vi.fn(),
+      onactivated: async () => {},
+    });
+    const el = await render(ctl);
+    const models = [
+      ...el.querySelectorAll('[data-testid="ingest-profile-models"] code'),
+    ].map((c) => c.textContent);
+    expect(models).toEqual(['yolo11_small_trt', 'face_scrfd', 'car_type']);
+    expect(
+      el.querySelector('[data-testid="ingest-profile-models"]')?.textContent,
+    ).toContain('Served heading');
   });
 
   it('shows the list read error', async () => {
@@ -309,7 +348,7 @@ describe('IngestProfilePicker', () => {
               code: 'w',
               id: 'w',
               severity: 'warning',
-              field: 'primary_model',
+              field: 'detectors[0].model',
               message: 'slow model',
               detail: {},
               bypassable: false,
@@ -353,5 +392,86 @@ describe('IngestProfilePicker', () => {
     const err = el.querySelector('[data-testid="ingest-profile-followup-error"]');
     expect(err?.getAttribute('role')).toBe('alert');
     expect(err?.textContent).toContain('was activated');
+  });
+});
+
+describe('IngestProfilePicker editor links', () => {
+  const ctl = () =>
+    new Ctl({ list: async () => LIST, activate: vi.fn(), onactivated: async () => {} });
+
+  it('links every stored row to its editor', async () => {
+    const el = await render(ctl());
+    const links = [
+      ...el.querySelectorAll<HTMLAnchorElement>('[data-testid="ingest-profile-edit"]'),
+    ];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '/p/default/settings/ingest-profiles/yolo-primary',
+      '/p/default/settings/ingest-profiles/yolo-large',
+    ]);
+    expect(links[1]!.getAttribute('aria-label')).toBe('Edit yolo-large');
+  });
+
+  async function openDialog(el: HTMLElement): Promise<void> {
+    vi.mocked(getConfigVocabulary).mockResolvedValue({
+      detectors: [{ choice: { id: 'face_scrfd', label: 'face_scrfd' } }],
+    } as never);
+    (el.querySelector('[data-testid="ingest-profile-new"]') as HTMLButtonElement).click();
+    await tick();
+    flushSync();
+  }
+
+  const field = <T extends HTMLElement>(id: string) =>
+    document.querySelector<T>(`[data-testid="${id}"]`)!;
+
+  it('New profile creates with a name and a main detector, then opens the editor', async () => {
+    vi.mocked(createIngestProfile).mockResolvedValue({ name: 'my-set' } as never);
+    const el = await render(ctl());
+    await openDialog(el);
+    const confirm = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+        b.textContent!.includes('Create profile'),
+      )!;
+    expect(confirm().disabled).toBe(true);
+    const name = field<HTMLInputElement>('new-profile-name');
+    name.value = 'my-set';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    const model = field<HTMLSelectElement>('new-profile-model');
+    expect([...model.options].map((o) => o.value)).toEqual(['', 'face_scrfd']);
+    model.value = 'face_scrfd';
+    model.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(confirm().disabled).toBe(false);
+    confirm().click();
+    await tick();
+    flushSync();
+    expect(createIngestProfile).toHaveBeenCalledWith({
+      name: 'my-set',
+      description: '',
+      body: { detectors: [{ model: 'face_scrfd' }] },
+    });
+    expect(goto).toHaveBeenCalledWith('/p/default/settings/ingest-profiles/my-set');
+  });
+
+  it('shows the served refusal of a create and stays open', async () => {
+    vi.mocked(createIngestProfile).mockRejectedValue(
+      new ApiError(409, '/x', {
+        detail: { error: 'name_conflict', message: "'my-set' is already taken" },
+      }),
+    );
+    const el = await render(ctl());
+    await openDialog(el);
+    const name = field<HTMLInputElement>('new-profile-name');
+    name.value = 'my-set';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    const model = field<HTMLSelectElement>('new-profile-model');
+    model.value = 'face_scrfd';
+    model.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent!.includes('Create profile'))!
+      .click();
+    await tick();
+    flushSync();
+    expect(field('new-profile-error').textContent).toContain('already taken');
   });
 });

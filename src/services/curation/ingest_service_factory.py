@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from src.config.project_context import current_project
+from src.config.projects import CORE_SLUG
 from src.core.exceptions import RequestRejectedError
+from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
+from src.services.curation.ingest_library_settings import with_library_settings
 from src.services.curation.ingest_policy_store import get_ingest_policy
+from src.services.curation.ingest_recipe import CoreFlags, core_recipe
+from src.services.curation.location_policy_store import get_location_policy
 
 
-async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestService:
-    """Refuses with 503 until the app has started and a detector is configured."""
-    from src.app.resources import get_async_triton_pool
+if TYPE_CHECKING:
+    from src.services.curation.ingest_recipe import IngestRecipe
+
+
+async def get_ingest_service(
+    registry: Any, recipe: IngestRecipe | None = None
+) -> CurationIngestService:
+    """The ingest service for ``recipe``; with none, the bound project's own: the core library's
+    default (every analysis on, the deployment's encoder), else the workspace recipe. Refuses with 503
+    until the app has started and a detector is configured."""
+    from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
 
     pe_encoder = getattr(app.state, 'pe_encoder', None)
@@ -25,11 +39,11 @@ async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestSe
             detail='PE encoder not initialized; ingest is unavailable until app startup completes',
         )
     try:
-        profiles = await refreshed_ingest_profiles(opensearch)
+        profiles = await refreshed_ingest_profiles()
     except (ValueError, IngestProfileUnresolvedError) as exc:
         raise RequestRejectedError(status_code=503, detail=f'ingest misconfigured: {exc}') from exc
-    profile, secondary = profiles.primary, profiles.secondary
-    policy = await get_ingest_policy(opensearch)
+    profile = profiles.detectors[0]
+    policy = await get_ingest_policy()
     if not profile.detector_model:
         raise RequestRejectedError(
             status_code=503,
@@ -40,12 +54,18 @@ async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestSe
                 'proposals for this deployment'
             ),
         )
+    if recipe is None and current_project().record.slug == CORE_SLUG:
+        recipe = core_recipe(CoreFlags())
+    recipe = await with_library_settings(recipe)
     return CurationIngestService(
-        opensearch=opensearch,
         triton_pool=get_async_triton_pool(),
-        registry=await registry.snapshot(opensearch),
+        registry=await registry.snapshot(),
         profile=profile,
-        secondary_profile=secondary,
+        later_profiles=profiles.detectors[1:],
         pe_encoder=pe_encoder,
         policy=policy,
+        location_policy=get_location_policy,
+        class_ensurer=ensure_detector_classes,
+        frame_engine=get_frame_engine_pool(),
+        recipe=recipe,
     )

@@ -8,10 +8,72 @@
 # that way. Create every one of them as the invoking user before compose runs.
 # secrets/ holds API keys, so it is created private (mode 700).
 
+# shellcheck source=secrets_control_plane.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+
+# --- The model cache: OP_MODEL_CACHE_DIR --------------------------------------
+# One host folder holds the Hugging Face hub cache (<dir>/huggingface), the vLLM cache (<dir>/vllm)
+# and the source weights (<dir>/pytorch_models); installs that name the same folder share one copy.
+# docker-compose.yml mounts the same paths (tests/compose/test_model_cache_mounts.py): with no
+# setting the hub and vLLM caches are ./cache/huggingface and ./cache/vllm and the weights are
+# ./pytorch_models, so an installed folder keeps its paths. The Triton model repository (./models:
+# the built engines belong to one card and one TensorRT version) and ./data never move.
+
+# model_cache_setting ROOT: the OP_MODEL_CACHE_DIR line of ROOT/.env (last one wins), else empty.
+model_cache_setting() {
+    local file="${1:-.}/.env"
+    [[ -f "$file" ]] || return 0
+    awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_MODEL_CACHE_DIR" { v = substr($0, i + 1) } END { print v }' "$file"
+}
+
+# _model_cache_path ROOT PATH: PATH made absolute against ROOT and normalised (symlinks are kept).
+_model_cache_path() {
+    case "$2" in
+        /*) realpath -m -s -- "$2" ;;
+        *) realpath -m -s -- "$1/$2" ;;
+    esac
+}
+
+# model_cache_hub_dir ROOT / model_cache_vllm_dir ROOT / model_cache_weights_dir ROOT: the host
+# folder compose mounts for each (absolute).
+model_cache_hub_dir() {
+    local set
+    set="$(model_cache_setting "$1")"
+    _model_cache_path "$1" "${set:-cache}/huggingface"
+}
+
+model_cache_vllm_dir() {
+    local set
+    set="$(model_cache_setting "$1")"
+    _model_cache_path "$1" "${set:-cache}/vllm"
+}
+
+model_cache_weights_dir() {
+    local set
+    set="$(model_cache_setting "$1")"
+    _model_cache_path "$1" "${set:-.}/pytorch_models"
+}
+
+# model_cache_make_dirs ROOT: create the three folders as the invoking user.
+model_cache_make_dirs() {
+    local dir
+    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")"; do
+        mkdir -p -- "$dir" || {
+            log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1
+        }
+    done
+}
+
 ensure_bind_mount_dirs() {
     local root="${1:-.}"
-    ( umask 077; mkdir -p "$root/secrets/vlm" )
-    mkdir -p "$root/data/source" "$root/cache/huggingface" "$root/cache/vllm"
+    (
+        umask 077
+        mkdir -p "$root/secrets/vlm"
+    )
+    ensure_control_plane_secrets "$root" || return 1
+    # onnx_assets: the release bundle's ONNX asset set, mounted read-only into the export container.
+    mkdir -p "$root/data/source" "$root/library-backup" "$root/onnx_assets"
+    model_cache_make_dirs "$root" || return 1
     # test_images is only mounted by the checkout (dev) overlay.
     if [[ -f "$root/src/main.py" ]]; then
         mkdir -p "$root/test_images"

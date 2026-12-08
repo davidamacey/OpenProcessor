@@ -18,39 +18,42 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import parse_qs, quote, unquote
 
+from src.clients.s3_client import (
+    ObjectFetchError,
+    ObjectForbiddenError,
+    ObjectGoneError,
+    ObjectStoreError,
+    classify_client_error,
+    make_s3_client,
+)
 from src.config.env import env_bool, env_int, env_str
+from src.config.storage import store_bucket
 
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-DEFAULT_INFLIGHT_MB = 256
-DEFAULT_MAX_OBJECT_MB = 256
-DEFAULT_FETCH_WORKERS = 8
+# The failure classes live in ``src.clients.s3_client`` (the shared client); this module's callers
+# keep importing them from here.
+__all__ = [
+    'Boto3ObjectStore',
+    'ListPage',
+    'ListedObject',
+    'ObjectFetchError',
+    'ObjectForbiddenError',
+    'ObjectGoneError',
+    'ObjectRef',
+    'ObjectStore',
+    'ObjectStoreError',
+    'S3Config',
+    'S3NotAllowedError',
+    'S3NotConfiguredError',
+    'StoreBucketRefusedError',
+    'get_object_store',
+]
+
 DEFAULT_LIST_WORKERS = 8
 LIST_PAGE_SIZE = 1000
-
-ERROR_KIND_GONE = 'gone'
-ERROR_KIND_FORBIDDEN = 'forbidden'
-ERROR_KIND_FETCH = 'fetch_error'
-
-
-class ObjectStoreError(Exception):
-    """Base of the classified object-store failures."""
-
-    error_kind = ERROR_KIND_FETCH
-
-
-class ObjectGoneError(ObjectStoreError):
-    error_kind = ERROR_KIND_GONE
-
-
-class ObjectForbiddenError(ObjectStoreError):
-    error_kind = ERROR_KIND_FORBIDDEN
-
-
-class ObjectFetchError(ObjectStoreError):
-    error_kind = ERROR_KIND_FETCH
 
 
 class S3NotConfiguredError(Exception):
@@ -59,6 +62,11 @@ class S3NotConfiguredError(Exception):
 
 class S3NotAllowedError(Exception):
     """The bucket or prefix is outside ``OP_S3_ALLOWED``."""
+
+
+class StoreBucketRefusedError(S3NotAllowedError):
+    """The bucket is the store's own (``OP_STORAGE_URL``): never a source, whatever
+    ``OP_S3_ALLOWED`` lists."""
 
 
 @dataclass(frozen=True)
@@ -118,14 +126,6 @@ class ObjectStore(Protocol):
         self, bucket: str, prefix: str, *, token: str | None, delimiter: str | None
     ) -> ListPage: ...
 
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        """The object's bytes with the reference it actually had (the etag of the
-        bytes returned, which differs from ``ref`` if the object changed after it was
-        listed)."""
-        ...
-
-    def head(self, ref: ObjectRef) -> ObjectRef: ...
-
     def presign(self, ref: ObjectRef, expires_in: int) -> str: ...
 
 
@@ -135,24 +135,26 @@ class S3Config:
     endpoint_url: str | None = None
     region: str | None = None
     path_style: bool = False
-    inflight_mb: int = DEFAULT_INFLIGHT_MB
-    max_object_mb: int = DEFAULT_MAX_OBJECT_MB
-    fetch_workers: int = DEFAULT_FETCH_WORKERS
     list_workers: int = DEFAULT_LIST_WORKERS
+    # The bucket of an ``s3://`` store. It holds every project's originals and pending direct
+    # uploads, so it is refused whole even when an operator lists it.
+    store_bucket: str | None = None
 
     @property
     def configured(self) -> bool:
         return bool(self.allowed)
 
-    @property
-    def max_object_bytes(self) -> int:
-        return self.max_object_mb * 1024 * 1024
-
     def check(self, bucket: str, key_or_prefix: str = '') -> None:
-        """Raise unless ``bucket`` and the key or prefix lie inside the allow-list."""
+        """Raise unless ``bucket`` and the key or prefix lie inside the allow-list and ``bucket``
+        is not the store's own (:class:`StoreBucketRefusedError`)."""
         if not self.configured:
             raise S3NotConfiguredError(
                 'S3 is not configured: set OP_S3_ALLOWED to bucket[/prefix] entries'
+            )
+        if bucket == self.store_bucket:
+            raise StoreBucketRefusedError(
+                f"s3://{bucket} is the store's own bucket: it holds every project's photos and "
+                'pending uploads, so it is never read as a source'
             )
         for allowed_bucket, allowed_prefix in self.allowed:
             if bucket == allowed_bucket and key_or_prefix.startswith(allowed_prefix):
@@ -173,26 +175,9 @@ class S3Config:
             endpoint_url=env_str('OP_S3_ENDPOINT_URL') or None,
             region=env_str('OP_S3_REGION') or None,
             path_style=env_bool('OP_S3_PATH_STYLE'),
-            inflight_mb=env_int('OP_S3_INFLIGHT_MB', DEFAULT_INFLIGHT_MB, minimum=1),
-            max_object_mb=env_int('OP_S3_MAX_OBJECT_MB', DEFAULT_MAX_OBJECT_MB, minimum=1),
-            fetch_workers=env_int('OP_S3_FETCH_WORKERS', DEFAULT_FETCH_WORKERS, minimum=1),
             list_workers=env_int('OP_S3_LIST_WORKERS', DEFAULT_LIST_WORKERS, minimum=1),
+            store_bucket=store_bucket(),
         )
-
-
-def classify_client_error(exc: Exception) -> ObjectStoreError:
-    """Map a botocore failure onto the three kinds the pipeline reports."""
-    response: dict[str, Any] = getattr(exc, 'response', None) or {}
-    code = str(response.get('Error', {}).get('Code', ''))
-    status = int(response.get('ResponseMetadata', {}).get('HTTPStatusCode', 0) or 0)
-    message = f'{type(exc).__name__}: {exc}'[:300]
-    if code in {'NoSuchKey', 'NoSuchVersion', 'NoSuchBucket', '404', 'NotFound'} or status == 404:
-        return ObjectGoneError(message)
-    if code in {'AccessDenied', '403', 'Forbidden', 'InvalidAccessKeyId', 'SignatureDoesNotMatch'}:
-        return ObjectForbiddenError(message)
-    if 400 <= status < 500 and status not in {408, 429}:
-        return ObjectForbiddenError(message)
-    return ObjectFetchError(message)
 
 
 def _strip_etag(value: Any) -> str:
@@ -204,21 +189,11 @@ class Boto3ObjectStore:
     client serves every thread of the process."""
 
     def __init__(self, config: S3Config) -> None:
-        import boto3
-        from botocore.config import Config
-
-        pool = config.fetch_workers + config.list_workers + 4
-        self._client = boto3.client(
-            's3',
+        self._client = make_s3_client(
             endpoint_url=config.endpoint_url,
-            region_name=config.region,
-            config=Config(
-                retries={'mode': 'standard', 'max_attempts': 5},
-                s3={'addressing_style': 'path' if config.path_style else 'auto'},
-                max_pool_connections=pool,
-                connect_timeout=10,
-                read_timeout=60,
-            ),
+            region=config.region,
+            path_style=config.path_style,
+            pool=config.list_workers + 4,
         )
 
     def list_page(
@@ -244,40 +219,6 @@ class Boto3ObjectStore:
         ]
         prefixes = [p['Prefix'] for p in resp.get('CommonPrefixes', [])]
         return ListPage(objects, prefixes, resp.get('NextContinuationToken'))
-
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.get_object(**params)
-            body = resp['Body'].read()
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        actual = ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            len(body),
-        )
-        return actual, body
-
-    def head(self, ref: ObjectRef) -> ObjectRef:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.head_object(**params)
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        return ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            resp.get('ContentLength'),
-        )
 
     def presign(self, ref: ObjectRef, expires_in: int) -> str:
         params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}

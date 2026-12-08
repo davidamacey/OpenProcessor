@@ -23,40 +23,68 @@ describe('multi-box mapping (region_boxes)', () => {
       text_raw: 'tag-001',
       text_source: 'gemma',
       text_confidence: 0.8,
-      text_engine_version: '2',
+      text_reader: 'paddleocr_rec_trt_uint8',
+      text_reader_version: '2',
       text_vlm: 'TAG-001',
       text_ocr: 'TAG-008',
       text_disagreement: true,
       text_choice: 'vlm_preferred',
       text_vlm_invalid: 'sequence',
-      cluster_id: 12,
-      cluster_subid: '12a',
-      cluster_distance: 0.2,
+      cluster_uid: '0b9f9a38-0000-4000-8000-00000000000c',
+      cluster_score: 0.8,
       detected_at: '2026-10-01T00:00:00Z',
       thumbnail_url: '/curation/crops/c_123/region_thumbnail?box_id=b1',
     });
-    expect(box).not.toBeNull();
-    expect(box?.boxId).toBe('b1');
-    expect(box?.state).toBe('accepted');
-    expect(box?.rawXyxy).toEqual([0.41, 0.62, 0.47, 0.71]);
-    expect(box?.parent).toEqual({ cx: 0.21, cy: 0.84, w: 0.18, h: 0.28 });
-    expect(box?.text).toBe('TAG-001');
-    expect(box?.textRaw).toBe('tag-001');
-    expect(box?.textSource).toBe('gemma');
+    expect(box).toMatchObject({
+      boxId: 'b1',
+      state: 'accepted',
+      rawXyxy: [0.41, 0.62, 0.47, 0.71],
+      parent: { cx: 0.21, cy: 0.84, w: 0.18, h: 0.28 },
+      text: 'TAG-001',
+      textRaw: 'tag-001',
+      textSource: 'gemma',
+      textReader: 'paddleocr_rec_trt_uint8',
+      textReaderVersion: '2',
+      textVlm: 'TAG-001',
+      textOcr: 'TAG-008',
+      textDisagreement: true,
+      textChoice: 'vlm_preferred',
+      textVlmInvalid: 'sequence',
+      locked: true,
+      bboxCorrect: true,
+      clusterUid: '0b9f9a38-0000-4000-8000-00000000000c',
+      detectedAt: '2026-10-01T00:00:00Z',
+      thumbnailUrl: '/curation/crops/c_123/region_thumbnail?box_id=b1',
+    });
     expect(box?.textConfidence).toBeCloseTo(0.8);
-    expect(box?.textEngineVersion).toBe('2');
-    expect(box?.textVlm).toBe('TAG-001');
-    expect(box?.textOcr).toBe('TAG-008');
-    expect(box?.textDisagreement).toBe(true);
-    expect(box?.textChoice).toBe('vlm_preferred');
-    expect(box?.textVlmInvalid).toBe('sequence');
-    expect(box?.locked).toBe(true);
-    expect(box?.bboxCorrect).toBe(true);
-    expect(box?.clusterId).toBe(12);
-    expect(box?.clusterSubid).toBe('12a');
-    expect(box?.clusterDistance).toBeCloseTo(0.2);
-    expect(box?.detectedAt).toBe('2026-10-01T00:00:00Z');
-    expect(box?.thumbnailUrl).toBe('/curation/crops/c_123/region_thumbnail?box_id=b1');
+    expect(box?.clusterScore).toBeCloseTo(0.8);
+  });
+
+  it('maps the vote fields of a reading: tier, frames seen, frames that agree and the vote id', () => {
+    const box = mapRegionBoxWire({
+      box_id: 'b1',
+      text: 'AB0112XYZ987',
+      text_tier: 'confident',
+      text_frames: 6,
+      text_frames_agree: 5,
+      text_vote_id: 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+    });
+    expect(box).toMatchObject({
+      textTier: 'confident',
+      textFrames: 6,
+      textFramesAgree: 5,
+      textVoteId: 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+    });
+  });
+
+  it('leaves the vote fields null on a box nobody voted over', () => {
+    const box = mapRegionBoxWire({ box_id: 'b1', state: 'accepted' });
+    expect(box).toMatchObject({
+      textTier: null,
+      textFrames: null,
+      textFramesAgree: null,
+      textVoteId: null,
+    });
   });
 
   it('leaves the text keys null when the profile serves none (a text-free box)', () => {
@@ -108,7 +136,7 @@ describe('readSlot / widgetTagSlot', () => {
       confidence: null,
       rejection_reason: null,
       text: null,
-      cluster_id: null,
+      cluster_uid: null,
       thumbnail_url: null,
       ...overrides,
     };
@@ -228,7 +256,7 @@ describe('readSlot — rejected box / auto-confirm', () => {
           confidence: null,
           rejection_reason: 'sanity_reject:aspect_ratio',
           text: null,
-          cluster_id: null,
+          cluster_uid: null,
           thumbnail_url: null,
         },
       ],

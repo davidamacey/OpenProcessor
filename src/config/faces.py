@@ -29,5 +29,21 @@ def require_faces() -> None:
         raise FacesDisabledError
 
 
+# The frame engine's uint8 builds of the two face models (export_scrfd.py / export_face_recognition.py
+# --uint8): served beside the FP32 pair, so faces off drops them too.
+FRAME_ENGINE_FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
+FRAME_ENGINE_FACE_RECOGNISER = 'arcface_w600k_r50_uint8'
+FRAME_ENGINE_FACE_MODELS = frozenset({FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER})
+
+
+# The side of the square the face recogniser takes (the aligned 112 px face crop).
+FACE_INPUT_SIZE = 112
+# The catalogue version of the face space a library project is created with: (model key, version).
+FACE_SPACE_ENCODER = ('arcface_w600k_r50', 1)
+
+
 def face_model_names() -> frozenset[str]:
-    return frozenset({TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL})
+    return (
+        frozenset({TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL})
+        | FRAME_ENGINE_FACE_MODELS
+    )

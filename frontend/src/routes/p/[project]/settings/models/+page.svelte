@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models`: which VLM this
    * project uses, the deployment-wide endpoint registry, the local-model
@@ -76,16 +78,9 @@
   }
 </script>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">Models</h1>
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings'))}>Back to settings</a
-    >
-  </header>
-  <p class="text-sm text-zinc-400">
+<div class="flex flex-col gap-4">
+  <PageHeader title="Models and VLM" />
+  <p class="text-body text-fg-2">
     The VLM reads crops and proposes labels. Register the endpoints it can run on, test
     them, and choose which one this project uses.
   </p>
@@ -104,14 +99,9 @@
         onrollback={() => models.rollback()}
         ondeactivate={() => models.deactivate()}
       />
-      <p class="text-xs text-zinc-400" data-testid="vlm-health">
+      <p class="text-meta text-fg-2" data-testid="vlm-health">
         {#if health}
-          VLM service for this project: {health.reachable ? 'reachable' : 'not reachable'}
-          {#if health.model}· model <span class="font-mono">{health.model}</span>{/if}
-          {#if health.detail}· {health.detail}{/if}
-          {#if health.last_error}
-            · <span class="text-red-300">{health.last_error}</span>
-          {/if}
+          {health.summary}
         {:else}
           No health read for this project yet.
         {/if}
@@ -120,20 +110,22 @@
 
     <section id="endpoints" class="surface flex flex-col gap-3 p-4">
       <div class="flex flex-wrap items-center gap-3">
-        <h2 class="text-base font-semibold">Endpoints (deployment-wide)</h2>
+        <h2 class="text-title font-semibold">Endpoints (shared by all projects)</h2>
         <span class="grow"></span>
         <a
           class="btn btn-sm"
           data-testid="vlm-new-endpoint"
-          href={resolve(projectHref('/settings/models/new-endpoint'))}>New endpoint</a
+          href={resolve(projectHref('/settings/models/new-endpoint'))}
         >
+          New endpoint
+        </a>
       </div>
       {#if models.loadError && !models.list}
-        <p class="text-sm text-red-300" data-testid="vlm-load-error">
+        <p class="text-body text-danger-text" data-testid="vlm-load-error">
           {models.loadError}
         </p>
       {:else if !models.list}
-        <p class="text-sm text-zinc-500">Loading…</p>
+        <p class="text-body text-fg-3">Loading…</p>
       {:else}
         <VlmEndpointsTable
           list={models.list}
@@ -154,41 +146,53 @@
       {/if}
     </section>
 
-    <section id="local-model" class="surface flex flex-col gap-3 p-4">
-      <h2 class="text-base font-semibold">Local model</h2>
-      {#if models.catalogError && !models.catalog}
-        <p class="text-sm text-red-300" data-testid="vlm-catalog-error">
-          {models.catalogError}
-        </p>
-      {:else if !models.catalog}
-        <p class="text-sm text-zinc-500">Loading…</p>
-      {:else}
-        <LocalVlmPanel
-          catalog={models.catalog}
-          busy={models.localBusy}
-          error={models.localError}
-          errorCode={models.localErrorCode}
-          onselect={(id, force) => models.selectLocal(id, force)}
-          onclear={() => models.clearLocal()}
-        />
-      {/if}
-    </section>
+    <Disclosure
+      id="local-model"
+      class="surface p-4"
+      summaryClass="text-title font-semibold"
+    >
+      {#snippet summary()}Local model{/snippet}
+      <div class="mt-3 flex flex-col gap-3">
+        {#if models.catalogError && !models.catalog}
+          <p class="text-body text-danger-text" data-testid="vlm-catalog-error">
+            {models.catalogError}
+          </p>
+        {:else if !models.catalog}
+          <p class="text-body text-fg-3">Loading…</p>
+        {:else}
+          <LocalVlmPanel
+            catalog={models.catalog}
+            busy={models.localBusy}
+            error={models.localError}
+            errorCode={models.localErrorCode}
+            onselect={(id, force) => models.selectLocal(id, force)}
+            onclear={() => models.clearLocal()}
+          />
+        {/if}
+      </div>
+    </Disclosure>
 
-    <section id="model-choices" class="surface flex flex-col gap-3 p-4">
-      <h2 class="text-base font-semibold">All model choices</h2>
-      {#if models.modelChoicesError}
-        <p class="text-sm text-red-300" data-testid="model-choices-error">
-          {models.modelChoicesError}
-        </p>
-      {:else if !models.modelChoices}
-        <p class="text-sm text-zinc-500">Loading…</p>
-      {:else}
-        <ModelChoicesTable
-          choices={models.modelChoices}
-          scopeLabels={models.modelChoiceLabels}
-        />
-      {/if}
-    </section>
+    <Disclosure
+      id="model-choices"
+      class="surface p-4"
+      summaryClass="text-title font-semibold"
+    >
+      {#snippet summary()}All model choices{/snippet}
+      <div class="mt-3 flex flex-col gap-3">
+        {#if models.modelChoicesError}
+          <p class="text-body text-danger-text" data-testid="model-choices-error">
+            {models.modelChoicesError}
+          </p>
+        {:else if !models.modelChoices}
+          <p class="text-body text-fg-3">Loading…</p>
+        {:else}
+          <ModelChoicesTable
+            choices={models.modelChoices}
+            scopeLabels={models.modelChoiceLabels}
+          />
+        {/if}
+      </div>
+    </Disclosure>
   </ConfigGate>
 </div>
 
@@ -233,15 +237,15 @@
     onconfirm={() => void doDelete()}
     oncancel={() => (deleting = null)}
   >
-    <p class="text-xs text-zinc-400">
+    <p class="text-meta text-fg-2">
       Deletes the stored endpoint and its revisions. A project that runs it blocks this.
     </p>
     {#if models.deleteError}
-      <p class="text-red-300" data-testid="vlm-delete-error">{models.deleteError}</p>
+      <p class="text-danger-text" data-testid="vlm-delete-error">{models.deleteError}</p>
     {/if}
     {#if models.deleteProjects.length > 0}
-      <p class="text-xs text-zinc-300" data-testid="vlm-delete-projects">
-        Used by: <span class="font-mono">{models.deleteProjects.join(', ')}</span>
+      <p class="text-meta text-fg-2" data-testid="vlm-delete-projects">
+        Used by: <code>{models.deleteProjects.join(', ')}</code>
       </p>
     {/if}
   </ConfirmDialog>

@@ -1,7 +1,7 @@
-"""Training-job wire models: the ``job.json`` / ``status.json`` shapes.
+"""Training-run models: the start request, the run spec (stored as ``training_runs.spec``) and
+the status the routes serve.
 
-Split out of :mod:`src.services.training.jobs`; the file-protocol readers and
-writers live there.
+Split out of :mod:`src.services.training.jobs`.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.config import get_gpu_arbiter_config
+from src.schemas.curation.exports import ExportRef
 from src.services.training.augmentation_presets import DEFAULT_AUGMENTATION_PRESET
 
 
@@ -97,21 +98,86 @@ def _reject_spec_fields_in_hyperparameters(
     return value
 
 
-class TrainJobSpec(BaseModel):
-    """Payload accepted by ``POST /curation/train/start``.
+class TrainStartRequest(BaseModel):
+    """Body of ``POST /curation/train/start`` and ``/train/preflight``: what a client may send.
 
-    All fields except the dataset path are optional -- the trainer
-    applies profile defaults from :mod:`src.services.training.profiles`
-    for anything not supplied.
+    Every field is optional -- the trainer applies profile defaults from
+    :mod:`src.services.training.profiles` for anything not supplied. The export is named by a
+    ref; the server resolves it (``jobs.run_spec``) into the :class:`TrainJobSpec` it queues, so
+    no path, lineage field or campaign field is on the wire.
+    """
+
+    model_config = ConfigDict(extra='forbid', populate_by_name=True)
+
+    submitted_by: str = Field(default='labeler-ui')
+    # Opt-in: on a finished run, auto-export the checkpoint to portable ONNX
+    # (fp32/fp16/int8) and benchmark it via the evaluator so a frontend
+    # QuantizationPanel updates with no manual step.
+    auto_quantize_bakeoff: bool = False
+    model_family: Literal['yolo26'] = 'yolo26'
+    model_size: Literal['n', 's', 'm', 'l', 'x'] = 'm'
+    profile: Literal['probe', 'nano', 'small', 'medium', 'large', 'xlarge', 'custom'] = 'medium'
+    dataset_export: ExportRef | None = Field(
+        default=None,
+        description=(
+            'The export to train on, by name. Null/omitted is the current export; with none, '
+            'preflight reports one blocking check (run POST /export/yolo).'
+        ),
+    )
+    include_classes: list[int] | None = Field(
+        default=None,
+        description='Subset of class_ids; null/empty means all classes in the export.',
+    )
+    single_cls: bool = False
+    cuda_visible_devices: str = Field(default_factory=default_train_gpu_value)
+    hyperparameters: dict[str, Any] = Field(default_factory=dict)
+    augmentation: AugmentationSpec | None = None
+    mlflow_run_name: str | None = None
+
+    @field_validator('hyperparameters')
+    @classmethod
+    def _hyperparameters_exclude_spec_fields(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _reject_spec_fields_in_hyperparameters(
+            v, set(TrainJobSpec.model_fields) - {'hyperparameters'}
+        )
+
+    @field_validator('include_classes')
+    @classmethod
+    def _validate_include_classes(cls, v: list[int] | None) -> list[int] | None:
+        return _check_include_classes(v)
+
+    @field_validator('cuda_visible_devices')
+    @classmethod
+    def _validate_cuda_visible_devices(cls, v: str) -> str:
+        return _validate_gpu_device_string(v)
+
+
+def _check_include_classes(v: list[int] | None) -> list[int] | None:
+    if v is None:
+        return None
+    if any(c < 0 for c in v):
+        msg = 'include_classes must be non-negative integers'
+        raise ValueError(msg)
+    if len(v) != len(set(v)):
+        msg = 'include_classes must be unique'
+        raise ValueError(msg)
+    return v
+
+
+class TrainJobSpec(BaseModel):
+    """The run spec: what the API queues, stores as ``training_runs.spec`` and the trainer reads.
+
+    Never a request body: ``jobs.run_spec`` builds it from a :class:`TrainStartRequest` (or a
+    campaign) and the export the ref resolved to. ``dataset_export`` is the export's identity
+    (the trainer records it in the run's lineage); ``dataset_export_dir`` is the local path the
+    server built from it.
     """
 
     model_config = ConfigDict(extra='forbid', populate_by_name=True)
 
     # Identity ---------------------------------------------------------------
-    job_id: str | None = None  # API fills this in if omitted
     campaign_id: str | None = None  # set by start_campaign()
     submitted_by: str = Field(default='labeler-ui')
-    submitted_at: str | None = None  # ISO; API fills in
 
     # Campaign metadata -- copied onto each per-job spec by
     # ``write_campaign``. The trainer reads these between runs to decide
@@ -137,13 +203,10 @@ class TrainJobSpec(BaseModel):
     # ever been run, preflight reports a single, clear blocking check
     # instead of the field forcing a 422 with no explanation of what's
     # actually missing or how to fix it (run POST /export/yolo).
+    dataset_export: ExportRef | None = None
     dataset_export_dir: str | None = Field(
         default=None,
-        description=(
-            'Absolute path (inside the trainer container) to a frozen export. '
-            'Null/omitted defaults to the current export '
-            "(the host's data/exports/current symlink target)."
-        ),
+        description='Absolute path (inside the trainer container) to the frozen export.',
     )
     include_classes: list[int] | None = Field(
         default=None,
@@ -162,7 +225,7 @@ class TrainJobSpec(BaseModel):
     mlflow_run_name: str | None = None
 
     # Lineage -----------------------------------------------------------------
-    # All of these are normally auto-filled by ``write_job`` at submit time
+    # All of these are normally auto-filled by ``start_run`` at submit time
     # and should not be set by API callers directly:
     #   - dataset_sha / frozen_test_sha / test_label_sha / dataset_version_tag:
     #     copied from the export's manifest.json (``src.services.training.
@@ -172,10 +235,8 @@ class TrainJobSpec(BaseModel):
     #     ``dataset_sha`` is the export's own claim and is never computed;
     #     the two test-split hashes are computed from disk when an older
     #     export's manifest lacks them.
-    #   - api_sha / trainer_image_id / trainer_image_revision: this API
-    #     process's own build identity plus the trainer container's image
-    #     id and baked-in revision label (``lineage.stamp_code_versions``).
-    #   - registry_sha / registry_snapshot_path: a sha256 + on-disk copy of
+    #   - api_sha: this API process's own build identity (``lineage.api_sha``).
+    #   - registry_sha / registry_snapshot_path: a sha256 + a stored copy of
     #     the class registry *at submit time*, so a class rename between
     #     export and promote can't silently relabel the served model
     #     (promote prefers this pinned snapshot over the live registry).
@@ -184,16 +245,14 @@ class TrainJobSpec(BaseModel):
     test_label_sha: str | None = None
     dataset_version_tag: str | None = None
     api_sha: str | None = None
-    trainer_image_id: str | None = None
-    trainer_image_revision: str | None = None
     registry_sha: str | None = None
     registry_snapshot_path: str | None = None
 
     # Project isolation (the project-isolation design
-    # §5.3) -- filled in by write_job() from the bound project, never set by
-    # API callers directly. ``project_export_root`` lets the trainer refuse
+    # §5.3) -- filled in by ``jobs.start_run`` from the bound project, never a client field.
+    # ``project_export_root`` lets the trainer refuse
     # a job whose ``dataset_export_dir`` escapes the project's own export
-    # tree (``export_outside_project``); ``mlflow_experiment`` is the
+    # tree (the trainer's own ``export_outside_project`` code); ``mlflow_experiment`` is the
     # project's own MLflow experiment name, read by the trainer instead of
     # any env-var-only experiment name.
     project: str | None = None
@@ -210,15 +269,7 @@ class TrainJobSpec(BaseModel):
     @field_validator('include_classes')
     @classmethod
     def _validate_include_classes(cls, v: list[int] | None) -> list[int] | None:
-        if v is None:
-            return None
-        if any(c < 0 for c in v):
-            msg = 'include_classes must be non-negative integers'
-            raise ValueError(msg)
-        if len(v) != len(set(v)):
-            msg = 'include_classes must be unique'
-            raise ValueError(msg)
-        return v
+        return _check_include_classes(v)
 
     @field_validator('cuda_visible_devices')
     @classmethod
@@ -227,10 +278,9 @@ class TrainJobSpec(BaseModel):
 
 
 class TrainJobStatus(BaseModel):
-    """``status.json`` shape.
+    """A run's status: its job row joined with its run row (``run_wire.to_status``).
 
-    Every field except ``job_id`` and ``state`` is nullable so the trainer
-    can write partial updates while the run is still spinning up.
+    Every field except ``job_id`` and ``state`` is nullable: a queued run has no epoch yet.
     """
 
     model_config = ConfigDict(extra='allow')
@@ -286,6 +336,8 @@ class TrainJobStatus(BaseModel):
     # Latest background promote of this run (``GET /train/status/{job_id}``
     # only; null in lists and when the run was never promoted async).
     promote: dict[str, Any] | None = None
+    # The readable Triton name the promote form starts with (project and run time).
+    suggested_triton_name: str | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -326,7 +378,7 @@ class TrainCampaignSpec(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     campaign_id: str | None = None  # API fills in
-    dataset_export_dir: str
+    dataset_export: ExportRef | None = None
     include_classes: list[int] | None = None
     single_cls: bool = False
     cuda_visible_devices: str = Field(default_factory=default_train_gpu_value)

@@ -6,17 +6,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, get_args
-from unittest.mock import AsyncMock
 
 import pytest
 
 from src.domain.embedding_state import EmbeddingState
+from src.domain.item_filter import Origin, ReviewStatus
 from src.routers.curation._stats_models import DatasetStatsResponse
 from src.routers.curation.stats import stats_dataset
 from src.services.curation import review_tabs
-from src.services.curation.item_filter import Origin, ReviewStatus
 from src.services.curation.review_filter_specs import EMBEDDING_STATE_LABELS, FILTER_SPECS
-from src.services.curation.stats_embedding import EmbeddingByState, embedding_summary
+from src.services.curation.stats_embedding import EmbeddingByState
+
+
+pytest_plugins = ['_records_world']
 
 
 CONTRACT = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi' / 'curation.json'
@@ -35,7 +37,7 @@ def _query_params(path: str) -> set[str]:
 # --- review tabs: one spec per served filter ---------------------------------
 
 
-@pytest.mark.parametrize('tab', review_tabs.KNOWN_TABS)
+@pytest.mark.parametrize('tab', review_tabs.QUEUES)
 def test_every_filter_a_tab_serves_has_a_spec(tab: str) -> None:
     filters = set(review_tabs.tab_filters(tab))
     assert filters <= set(FILTER_SPECS)
@@ -98,42 +100,17 @@ def test_the_review_tab_catalog_no_longer_lists_class_id() -> None:
 # --- dataset stats ------------------------------------------------------------
 
 
-def test_the_legacy_unknown_state_is_a_typed_documented_key() -> None:
-    assert 'unknown' in EmbeddingByState.model_fields
-    assert EmbeddingByState.model_fields['unknown'].description
+def test_the_embedding_states_are_the_four_filter_values() -> None:
+    assert set(EmbeddingByState.model_fields) == {'embedded', 'not_selected', 'deferred', 'failed'}
     schema = _contract()['components']['schemas']['EmbeddingByState']
-    assert set(schema['properties']) == {
-        'embedded',
-        'not_selected',
-        'deferred',
-        'failed',
-        'unknown',
-    }
-    assert 'embedding_state' in schema['properties']['unknown']['description']
+    assert set(schema['properties']) == set(EmbeddingByState.model_fields)
 
 
-def test_by_state_always_carries_every_key() -> None:
-    summary = embedding_summary({'embedded_items': {'doc_count': 1}}, 0)
-    assert summary['by_state'] == {
-        'embedded': 0,
-        'not_selected': 0,
-        'deferred': 0,
-        'failed': 0,
-        'unknown': 0,
-    }
-
-
-def test_a_state_outside_the_vocabulary_counts_as_unknown_instead_of_vanishing() -> None:
-    aggs = {'embedding_states': {'buckets': {'failed': {'doc_count': 0}}}}
-    assert embedding_summary(aggs, 5)['by_state']['unknown'] == 5
-
-
+@pytest.mark.db
 @pytest.mark.asyncio
-async def test_the_stats_model_names_every_key_the_route_emits() -> None:
+async def test_the_stats_model_names_every_key_the_route_emits(world: Any) -> None:
     """A key the model lacks would be a field clients cannot see in the contract."""
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(return_value={'hits': {'total': {'value': 0}}, 'aggregations': {}})
-    payload = await stats_dataset(os_client)
+    payload = await stats_dataset()
     assert DatasetStatsResponse.model_validate(payload).model_dump(mode='json') == payload
 
 
@@ -142,8 +119,10 @@ async def test_the_stats_model_names_every_key_the_route_emits() -> None:
 
 def test_the_selection_writes_publish_updated_ids() -> None:
     schemas = _contract()['components']['schemas']
-    for name in ('BatchRelabelResponse', 'BatchExcludeResponse', 'BatchUnexcludeResponse'):
+    for name in ('BatchExcludeResponse', 'BatchUnexcludeResponse'):
         assert 'updated_ids' in schemas[name]['properties']
+    # A relabel or move is queued: its ids are the job's result, the 202 names the job.
+    assert {'job_id', 'op_id'} <= set(schemas['LabelOpAccepted']['properties'])
 
 
 # --- reprocess detail ---------------------------------------------------------
@@ -196,13 +175,13 @@ def test_the_error_bodies_are_typed_in_the_contract(
 
 
 def test_an_ordering_with_nothing_unranked_suggests_nothing() -> None:
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.crop_orders import _embed_suggestion
-    from src.services.curation.item_filter import ItemFilter
 
     assert _embed_suggestion(ItemFilter(), 0) is None
-    request = _embed_suggestion(ItemFilter(cluster_id=7), 2)
+    request = _embed_suggestion(ItemFilter(class_id=7), 2)
     assert request is not None
-    assert request['targets']['filter']['cluster_id'] == 7
+    assert request['targets']['filter']['class_id'] == 7
 
 
 def test_the_crops_page_contract_publishes_the_suggestion() -> None:
@@ -225,8 +204,8 @@ def test_counters_accumulate_beside_non_counter_detail() -> None:
 
 
 def test_every_spec_serves_its_filter_model_default() -> None:
-    from src.services.curation.item_filter import ItemFilter
-    from src.services.curation.review_request import ReviewFilters
+    from src.domain.item_filter import ItemFilter
+    from src.services.curation.review_filters import ReviewFilters
 
     alias = {'class_name': 'class_names', 'exclude_class_name': 'exclude_class_names'}
     review, item = ReviewFilters(), ItemFilter()

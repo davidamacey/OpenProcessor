@@ -6,9 +6,7 @@ parse failures raise :class:`CombinedParseFailure` so the caller can fall
 back to the separate-call paths.
 
 The upstream VLM's own wire-reply keys (what the reply's JSON object is
-keyed by) are read via ``RegionFields`` in ``vlm_labeler_combined.py`` rather than
-hardcoded — these fixtures use the generic ``RegionFields``
-defaults (``region_visible``, ``region_boxes`` -- the list shape, one
+keyed by) are the fixed names ``vlm_labeler_combined.py`` reads; these fixtures use them (``region_visible``, ``region_boxes`` -- the list shape, one
 verdict object per candidate box: ``box`` (1-based), ``region_bbox_correct``,
 ``region_text``, ``region_confidence``) so the tests stay domain-neutral.
 
@@ -19,13 +17,12 @@ Single-box overlay-drawing coverage (numbered tag rendering) lives in
 
 from __future__ import annotations
 
-import io
 import json
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
-from PIL import Image
+from _image_helpers import make_jpeg
 
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import (
@@ -53,13 +50,11 @@ def _make_labeler(http_response_json: dict | list | str | None = None) -> VlmLab
     )
     resp.raise_for_status = MagicMock()
     fake.post = AsyncMock(return_value=resp)
-    return VlmLabeler(client=fake)
+    return VlmLabeler(client=fake, usage_source=None)
 
 
 def _make_jpeg(size: tuple[int, int] = (200, 100)) -> bytes:
-    buf = io.BytesIO()
-    Image.new('RGB', size, color=(10, 20, 30)).save(buf, format='JPEG', quality=85)
-    return buf.getvalue()
+    return make_jpeg(*size, (10, 20, 30))
 
 
 class TestLabelCombined:
@@ -97,7 +92,7 @@ class TestLabelCombined:
         assert reply.region_boxes[0].confidence == 'medium'
         # JSON-mode flag must be set so the upstream server grammar-
         # constrains output.
-        sent = labeler._client.post.await_args.kwargs['json']
+        sent = labeler._client.post.await_args.kwargs['json']  # type: ignore[attr-defined]
         assert sent['response_format'] == {'type': 'json_object'}
 
     @pytest.mark.asyncio
@@ -137,7 +132,7 @@ class TestLabelCombined:
     @pytest.mark.asyncio
     async def test_http_error_raises_combined_parse_failure(self) -> None:
         labeler = _make_labeler({})
-        labeler._client.post = AsyncMock(side_effect=httpx.ConnectError('boom'))
+        labeler._client.post = AsyncMock(side_effect=httpx.ConnectError('boom'))  # type: ignore[method-assign]
         with pytest.raises(CombinedParseFailure):
             await labeler.label_combined('crop-5', _make_jpeg(), class_names=['widget'])
 
@@ -274,7 +269,7 @@ class TestLabelCombinedBatch:
             ),
         ]
         await labeler.label_combined_batch(crops, class_names=['widget'])
-        sent = labeler._client.post.await_args.kwargs['json']
+        sent = labeler._client.post.await_args.kwargs['json']  # type: ignore[attr-defined]
         user_msg = sent['messages'][-1]['content']
         # Header + 2 (text directive, image) pairs.
         assert len(user_msg) == 1 + 2 * len(crops)
@@ -327,7 +322,7 @@ class TestLabelCombinedBatch:
         # No reply at all is not a reply without a verdict: the caller
         # retries an outage but caps no-verdict replies.
         labeler = _make_labeler({})
-        labeler._client.post = AsyncMock(side_effect=httpx.ConnectError('boom'))
+        labeler._client.post = AsyncMock(side_effect=httpx.ConnectError('boom'))  # type: ignore[method-assign]
         crops = [
             CombinedCrop(crop_id='c1', jpeg_bytes=_make_jpeg(), region_bboxes_norm=[]),
             CombinedCrop(crop_id='c2', jpeg_bytes=_make_jpeg(), region_bboxes_norm=[]),
@@ -357,7 +352,7 @@ class TestLabelCombinedBatch:
         out = await labeler.label_combined_batch(crops, class_names=['widget'])
         assert out['only'] is not None
         assert out['only'].region_boxes[0].text_reply == 'XYZ789'
-        sent = labeler._client.post.await_args.kwargs['json']
+        sent = labeler._client.post.await_args.kwargs['json']  # type: ignore[attr-defined]
         # Single-image path uses response_format json_object.
         assert sent.get('response_format') == {'type': 'json_object'}
 
@@ -383,7 +378,7 @@ class TestLabelCombinedBatch:
         out = await labeler.label_combined_batch(crops, class_names=['widget'])
         assert len(out) == 8
         # Both chunks made one upstream call each.
-        assert labeler._client.post.await_count == 2
+        assert labeler._client.post.await_count == 2  # type: ignore[attr-defined]
 
     @pytest.mark.asyncio
     async def test_multi_box_reply_aligns_by_position(self) -> None:

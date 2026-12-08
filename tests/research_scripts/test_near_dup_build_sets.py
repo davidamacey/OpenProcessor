@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from scripts.research.near_dup import build_sets
+from src.utils.http_download import sha256_file
 
 
 def _jpeg(path: Path, w: int, h: int, seed: int) -> None:
@@ -73,7 +74,7 @@ def test_build_copies_writes_hashed_files(tmp_path: Path) -> None:
     )
     assert {r['transform'] for r in rows} == {'T-q60', 'T-half'}
     for r in rows:
-        assert build_sets.sha256_file(Path(str(r['path']))) == r['sha256']
+        assert sha256_file(Path(str(r['path']))) == r['sha256']
 
 
 def test_read_copydays_pairs_variants_with_originals(tmp_path: Path) -> None:

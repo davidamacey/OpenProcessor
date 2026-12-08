@@ -17,6 +17,7 @@ from src.routers.curation._region_profile_models import (
     AppliesWhen,
     ChoicesFrom,
     FieldType,
+    RegionProfileBody,
     RegionProfileChoice,
     RegionProfileFieldSchema,
     RegionProfileGroup,
@@ -34,6 +35,7 @@ _TYPES: dict[str, FieldType] = {
     'tuple[float, float]': 'float_pair',
     'frozenset[str]': 'string_list',
     'frozenset[int]': 'int_list',
+    'dict[str, str]': 'string_map',
 }
 
 GROUPS: tuple[RegionProfileGroup, ...] = (
@@ -48,13 +50,14 @@ GROUPS: tuple[RegionProfileGroup, ...] = (
 )
 
 _CHOICES: dict[str, tuple[ChoicesFrom, RegionProfileChoice | None]] = {
-    'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector leg')),
+    'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector')),
     'segmenter_name': ('segmenters', None),
-    'ocr_pipeline_model': (
-        'ocr_pipeline_models',
-        RegionProfileChoice(id='', label='No OCR pipeline'),
-    ),
     'ocr_rec_model': ('ocr_rec_models', RegionProfileChoice(id='', label='No OCR recognizer')),
+    'text_recognizer': ('text_recognizers', None),
+    'text_line_reader_model': (
+        'ocr_line_reader_models',
+        RegionProfileChoice(id='', label='No line reader'),
+    ),
     'text_reader': ('text_reader_modes', None),
 }
 
@@ -83,12 +86,40 @@ _HELP: dict[str, str] = {
         'Skip the segmenter for an item class that keeps missing; the class is still sampled '
         'so it can recover. Skipped items stay re-runnable.'
     ),
-    'detector_model': 'Triton detector that proposes boxes. Empty turns the detector leg off.',
+    'detector_model': 'The detection model that proposes boxes. Leave it empty to find regions without one.',
     'confidence_floor': 'Detections scoring below this are dropped.',
     'max_regions_per_item': 'Boxes kept per item. Above 1 enables multi-box regions.',
-    'segmenter_text_prompt': 'Text prompt for the segmenter leg (one short line).',
+    'segmenter_text_prompt': 'The words the segmenter looks for, on one short line. Leave it empty to find regions without the segmenter.',
     'text_reader': 'Which reader fills the region text; none stores no text.',
-    'region_class_name': 'Registry class the region boxes are exported as.',
+    'text_recognizer': (
+        'What reads a region cut: the text detector and recognizer, one model that reads the '
+        'whole cut as one line, or both together (the text is the two readings folded, with '
+        'whether they agree).'
+    ),
+    'text_line_reader_model': 'The line reader, when the recognizer is the line reader or both.',
+    'text_confusables': (
+        'Characters a reader confuses, one per entry (for example O and 0). Used only to '
+        'match text; the shown text is never rewritten.'
+    ),
+    'identity_text': (
+        'The regions carry text that can identify someone or something, such as a registration '
+        "mark. The library's text mode then decides whether it is read, stored and shown."
+    ),
+    'text_confident_char_min': (
+        'A reading whose weakest character is at least this likely is marked confident. 0 gives '
+        'no confident tier.'
+    ),
+    'text_vote_method': (
+        'How the photos of one object agree on one reading: off (each photo keeps its own), '
+        'best_frame, or aligned_vote. A reading a person typed is never out-voted.'
+    ),
+    'text_vote_basis': (
+        'Which photos are frames of one object: near_dup (a near-duplicate group of the library) '
+        'or capture_window (that group, cut where two photos were taken further apart than the window).'
+    ),
+    'text_vote_window_s': 'Seconds between two photos of one object, for the capture_window basis.',
+    'text_vote_min_frames': 'Photos with a reading a group needs before it votes.',
+    'region_class_name': 'The class the region boxes are exported as.',
 }
 
 
@@ -103,7 +134,7 @@ def _group(name: str) -> str:
         return 'gating'
     if name.startswith('segmenter_'):
         return 'segmenter'
-    if name.startswith(('text_', 'ocr_')):
+    if name.startswith(('text_', 'ocr_')) or name == 'identity_text':
         return 'text'
     if name.startswith(('detector_', 'human_detector_')) or name in (
         'input_size',
@@ -121,7 +152,7 @@ def _group(name: str) -> str:
 def _applies_when(name: str) -> AppliesWhen | None:
     if name.startswith('text_hint_'):
         return 'text_hint'
-    if name.startswith(('text_', 'ocr_')) and name != 'text_reader':
+    if (name.startswith(('text_', 'ocr_')) and name != 'text_reader') or name == 'identity_text':
         return 'reads_text'
     if name.startswith(('segmenter_', 'gate_')):
         return 'segmenter'
@@ -145,7 +176,8 @@ def _default(f: dataclasses.Field[Any]) -> Any:
 def build_region_profile_schema() -> RegionProfileSchema:
     rows: list[RegionProfileFieldSchema] = []
     for f in dataclasses.fields(DetectionProfile):
-        if f.name == 'name':
+        # ``detector_output`` belongs to the ingest detectors; a region profile does not set it
+        if f.name == 'name' or f.name not in RegionProfileBody.model_fields:
             continue
         choices_from, empty_choice = _CHOICES.get(f.name, (None, None))
         low_high = PROFILE_FIELD_RANGES.get(f.name)

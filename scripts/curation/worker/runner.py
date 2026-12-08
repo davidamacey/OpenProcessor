@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import functools
 import os
 import signal
 import time
-from pathlib import Path
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from scripts.curation.worker.cascade import SegmenterClient
+from scripts.curation.worker.client import SegmenterClient
 from scripts.curation.worker.crash import log_drain_results, spawn_critical
 from scripts.curation.worker.crop_gate import CropGate
 from scripts.curation.worker.fairness import FairnessScheduler, liveness_loop
@@ -25,25 +26,28 @@ from scripts.curation.worker.pipeline import COMBINED_CHUNK, VISIBLE_CHUNK, Pipe
 from scripts.curation.worker.stage_a import stage_a_consumer, stage_a_vlm_visible
 from scripts.curation.worker.stage_b import stage_b_combined
 from scripts.curation.worker.stage_sam import stage_a_sam_consumer
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients.frame_engine import open_pool as open_engine_pool
 from src.core.logging import get_logger
 from src.services.curation.worker_liveness import heartbeat_loop
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
-from src.services.projects.guard import make_script_opensearch
+from src.services.models.model_wait import wait_while_models_load
+from src.services.serving_router import open_routed_pool, sync_router
+from src.utils.retry import TRITON_CALL_ERRORS
 
 
 logger = get_logger('curation_worker')
 
-
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Coroutine
 
     from aiohttp import web
 
     from scripts.curation.worker.state import _ItemTask
+    from src.clients.triton_pool_core import AsyncTritonPool
 
 
 async def _start_metrics_http_server(*, port: int) -> web.AppRunner:
@@ -74,31 +78,8 @@ async def _start_metrics_http_server(*, port: int) -> web.AppRunner:
     return runner
 
 
-async def run(args: argparse.Namespace) -> int:
-    """Streaming producer/consumer pipeline.
-
-    Replaces the burst pattern (fetch -> gather all -> bulk write -> repeat)
-    with a continuous flow:
-
-      Producer task: pulls _ItemTask batches from OpenSearch, builds the
-        crop JPEG in a thread (RAM cache or HDD fallback), and feeds a
-        bounded asyncio.Queue. Tracks an ``in_flight`` set so it
-        doesn't re-fetch crops the consumers haven't finished updating
-        in OS yet.
-
-      Writer task: drains completed tasks via asyncio.Queue and bulk-
-        updates OpenSearch on a small interval (or when a soft-batch
-        threshold hits). Decoupled from consumers so OS writes don't
-        block GPU work.
-
-      Consumer tasks (N = ``--concurrency``): pull from input queue,
-        run the segmenter + VLM + OCR chain in ``_process_crop``, push
-        the result to the writer queue.
-
-    Result: the secondary-segmenter GPU and the shared VLM stay
-    continuously fed; the OS poll + bulk-write phases overlap with GPU
-    work instead of stopping it.
-    """
+def _install_stop_signal_handlers() -> asyncio.Event:
+    """Return an event set by the first SIGINT/SIGTERM."""
     stop_event = asyncio.Event()
 
     def _on_signal(*_: object) -> None:
@@ -109,56 +90,106 @@ async def run(args: argparse.Namespace) -> int:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, _on_signal)
+    return stop_event
 
-    pool = AsyncTritonPool(url=args.triton, pool_size=args.pool_size, max_concurrent=64)
-    await pool.initialize()
 
-    # LG-1: write RegionFields.embedding at flush time so a fresh install
-    # doesn't depend solely on scripts/curation/backfill_region_embeddings.py
-    # (the one-off catch-up for items ingested before this stage existed).
-    # Gated: disabled entirely by OP_REGION_EMBED_ENABLED=false, or
-    # auto-disabled with a warning if Triton doesn't report pe_image_encoder
-    # READY at startup -- a missing/unloaded model must not spam a failure
-    # log every flush.
-    region_embed_pe = None
+async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
+    """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder
+    is not ready on the model server."""
+    region_embed_engine = None
     if os.environ.get('OP_REGION_EMBED_ENABLED', 'true').strip().lower() not in (
         '0',
         'false',
         'no',
     ):
-        from src.clients.pe_encoder import PE_IMAGE_MODEL, PEEncoder
+        from src.app.resources import get_frame_engine_pool
+        from src.clients.pe_encoder import PE_CROP_MODEL
 
         try:
-            model_ready = bool(await pool.is_model_ready(PE_IMAGE_MODEL))
-        except Exception as exc:
+            model_ready = bool(await pool.is_model_ready(PE_CROP_MODEL))
+        except TRITON_CALL_ERRORS as exc:
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
             model_ready = False
         if model_ready:
-            region_embed_pe = PEEncoder(triton_pool=pool)
+            region_embed_engine = get_frame_engine_pool()
         else:
             logger.warning(
                 'region_embed_disabled_model_not_ready',
-                model=PE_IMAGE_MODEL,
-                detail='region_box_embeddings will not be written this run',
+                model=PE_CROP_MODEL,
+                detail='box vectors will not be written this run',
             )
+    return region_embed_engine
 
-    # The VLM class catalog (prompt class list + name -> registry id) is
-    # per project: every classifying call reads bound_class_catalog()
-    # under the item's own binding, never a process-wide list.
-    opensearch = make_script_opensearch([args.opensearch])
+
+def _spawn_into(
+    pipeline: list[asyncio.Task[Any]], coro: Coroutine[Any, Any, Any], *, name: str
+) -> asyncio.Task[Any]:
+    task = spawn_critical(coro, name=name)
+    pipeline.append(task)
+    return task
+
+
+async def _cancel_all(tasks: list[asyncio.Task[Any]]) -> None:
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def run(args: argparse.Namespace) -> int:
+    """Streaming producer/consumer pipeline.
+
+    Replaces the burst pattern (fetch -> gather all -> bulk write -> repeat)
+    with a continuous flow:
+
+      Producer task: pulls _ItemTask batches from the record store, builds the
+        crop JPEG in a thread (RAM cache or HDD fallback), and feeds a
+        bounded asyncio.Queue. Tracks an ``in_flight`` set so it
+        doesn't re-fetch crops the consumers haven't finished updating
+        in the store yet.
+
+      Writer task: drains completed tasks via asyncio.Queue and bulk-
+        updates the record store on a small interval (or when a soft-batch
+        threshold hits). Decoupled from consumers so store writes don't
+        block GPU work.
+
+      Consumer tasks (N = ``--concurrency``): pull from input queue,
+        run the segmenter + VLM + OCR chain in ``_process_crop``, push
+        the result to the writer queue.
+
+    Result: the secondary-segmenter GPU and the shared VLM stay
+    continuously fed; the OS poll + bulk-write phases overlap with GPU
+    work instead of stopping it.
+    """
+    stop_event = _install_stop_signal_handlers()
+
+    from src.app.resources import AppResources
+
+    pool = await open_routed_pool(pool_size=args.pool_size, max_concurrent=64, url=args.triton)
+    # Sync callers (the OCR service, PE text) route through the same router.
+    AppResources.async_triton_pool = pool
+    # Derived files and the region detector call the engine through this pool.
+    AppResources.frame_engine_pool = await open_engine_pool(
+        pool_size=args.pool_size, max_concurrent=64
+    )
+
+    # LG-1: write the box embedding at flush time so a fresh install
+    # doesn't depend solely on the re-index of the box space
+    # (the one-off catch-up for items ingested before this stage existed).
+    # Gated: disabled entirely by OP_REGION_EMBED_ENABLED=false, or
+    # auto-disabled with a warning if Triton doesn't report pe_image_encoder
+    # READY at startup -- a missing/unloaded model must not spam a failure
+    # log every flush.
+    # Asked once, at start: the models must be READY first, or the embedder would be switched off
+    # for the life of this process because the crop encoder was still loading.
+    await wait_while_models_load(stop_event.is_set, sleep_s=args.claim_poll_interval)
+    region_embed_engine = await _build_region_embedder(pool)
 
     started_at = time.monotonic()
-    sentinel = Path(args.pause_sentinel)
 
     from src.services.projects.registry import ProjectRegistry
     from src.services.projects.script_binding import only_project
 
-    # Reuse the already-built (and, in tests, already-patched)
-    # `opensearch` client above -- a second script_project_registry()
-    # client would open its own real AsyncOpenSearch straight from
-    # args.opensearch, bypassing whatever fake a caller/test installed
-    # at make_script_opensearch.
-    registry = ProjectRegistry(lambda: opensearch)
+    registry = ProjectRegistry()
     project_filter = getattr(args, 'project', None)
 
     class _WorkerProjects:
@@ -167,6 +198,8 @@ async def run(args: argparse.Namespace) -> int:
 
         async def ensure_fresh(self) -> None:
             await registry.ensure_fresh()
+            # Once per producer cycle: follow a serving-profile change and the ready rows.
+            await sync_router(pool)
 
         def active_projects(self) -> list[Any]:
             return only_project(registry.active_projects(), project_filter)
@@ -201,10 +234,9 @@ async def run(args: argparse.Namespace) -> int:
     # project's sync, created here (before anything can create a live one) so
     # its snapshot only moves at a quiesce point like a project's own.
     registry_store = get_global_config_store(mode='pinned')
-    # M1: `runtime:detection_worker:<host>` is written at startup, at
-    # every swap, and at least every 60s (any_domain_plan.md sec 4.5
-    # steps 2.6 / L803-805) -- throttled per project so N active
-    # projects don't turn into N writes every single poll cycle.
+    # The worker's `config_runtime_reports` row is written at startup, at every swap, and at
+    # least every 60s -- throttled per project so N active projects don't turn into N writes
+    # every single poll cycle.
     _runtime_doc_last_written: dict[str, float] = {}
     _RUNTIME_DOC_INTERVAL_S = 60.0
     import socket as _socket
@@ -231,10 +263,8 @@ async def run(args: argparse.Namespace) -> int:
                 rt = await maybe_hot_reload(
                     store=store,
                     registry=registry_store,
-                    opensearch=opensearch,
                     holder=runtime_holder,
                     slug=record.slug,
-                    pool=pool,
                     args=args,
                     queues=[in_q, vlm_visible_q, sam_q, combined_q, out_q],
                     get_active_profile=get_active_region_profile,
@@ -243,7 +273,7 @@ async def run(args: argparse.Namespace) -> int:
                     region_detector_cls=RegionDetector,
                     ocr_recognizer_cls=PaddleOcrTextRecognizer,
                     segmenter_cls=SegmenterClient,
-                    build_vlm=build_vlm_labeler,
+                    build_vlm=partial(build_vlm_labeler, usage_source='vlm_worker'),
                 )
                 if rt is None:
                     return
@@ -252,15 +282,11 @@ async def run(args: argparse.Namespace) -> int:
                     return
                 from scripts.curation.worker.runtime import (
                     applied_config_revision,
-                    upsert_project_runtime_doc,
+                    report_applied_config,
                 )
 
-                await upsert_project_runtime_doc(
-                    opensearch,
-                    index=store.index,
+                await report_applied_config(
                     hostname=_hostname,
-                    project=record.slug,
-                    runtime=rt,
                     config_revision=applied_config_revision(
                         store, registry_store, runtime_holder, record.slug
                     ),
@@ -395,10 +421,8 @@ async def run(args: argparse.Namespace) -> int:
     ctx = PipelineContext(
         args=args,
         stop_event=stop_event,
-        opensearch=opensearch,
-        sentinel=sentinel,
         started_at=started_at,
-        region_embed_pe=region_embed_pe,
+        region_embed_engine=region_embed_engine,
         project_registry=project_registry,
         fairness_scheduler=fairness_scheduler,
         runtime_holder=runtime_holder,
@@ -420,7 +444,6 @@ async def run(args: argparse.Namespace) -> int:
 
     logger.info(
         'region_worker_start_streaming',
-        opensearch=args.opensearch,
         triton=args.triton,
         segmenter_url=args.segmenter_url,
         batch_size=args.batch_size,
@@ -430,29 +453,32 @@ async def run(args: argparse.Namespace) -> int:
         max_no_verdict_attempts=no_verdict_cap,
     )
 
+    pipeline: list[asyncio.Task[Any]] = []
+
+    _spawn = functools.partial(_spawn_into, pipeline)
+
     try:
-        prod_task = spawn_critical(producer(ctx, _sync_project_runtime), name='producer')
+        prod_task = _spawn(producer(ctx, _sync_project_runtime), name='producer')
         # Stage A.primary pool: primary-detector + pending_verification
         # routing only. Sized to keep the primary-detector Triton
         # instances saturated; secondary-segmenter work has moved to
         # its own pool below.
         stage_a_tasks = [
-            spawn_critical(stage_a_consumer(ctx, i), name=f'stage-a-{i}')
-            for i in range(args.concurrency)
+            _spawn(stage_a_consumer(ctx, i), name=f'stage-a-{i}') for i in range(args.concurrency)
         ]
         # Stage A.vlm_visible pool: batched yes/no region-visibility
         # filter for primary-miss / secondary-shape crops. Sized
         # smaller than the combined pool because the visibility prompt
         # is cheap.
         stage_a_visible_tasks = [
-            spawn_critical(stage_a_vlm_visible(ctx, i), name=f'stage-a-visible-{i}')
+            _spawn(stage_a_vlm_visible(ctx, i), name=f'stage-a-visible-{i}')
             for i in range(vlm_visible_concurrency)
         ]
         # Stage A.secondary pool: secondary-segmenter run on every crop
         # the visibility filter said could contain a region. Sized to
         # keep the secondary-segmenter deployment saturated.
         stage_a_sam_tasks = [
-            spawn_critical(stage_a_sam_consumer(ctx, i), name=f'stage-a-sam-{i}')
+            _spawn(stage_a_sam_consumer(ctx, i), name=f'stage-a-sam-{i}')
             for i in range(args.concurrency)
         ]
         # Stage B pool: batched combined VLM call (COMBINED_CHUNK
@@ -461,10 +487,9 @@ async def run(args: argparse.Namespace) -> int:
         # ONE combined VLM round-trip here (plus at most ONE yes/no
         # call up in the visibility stage = ≤ 2 per crop total).
         stage_b_tasks = [
-            spawn_critical(stage_b_combined(ctx, i), name=f'stage-b-{i}')
-            for i in range(vlm_concurrency)
+            _spawn(stage_b_combined(ctx, i), name=f'stage-b-{i}') for i in range(vlm_concurrency)
         ]
-        writer_task = spawn_critical(writer(ctx), name='writer')
+        writer_task = _spawn(writer(ctx), name='writer')
         metrics_task = asyncio.create_task(metrics_reporter(ctx))
         liveness_task = asyncio.create_task(
             liveness_loop(
@@ -482,6 +507,7 @@ async def run(args: argparse.Namespace) -> int:
                 stop_event,
             )
         )
+        pipeline.extend((metrics_task, liveness_task, heartbeat_task))
         # Phase 4c: stand up an aiohttp /metrics endpoint inside the
         # worker process so Prometheus can scrape the stage-timing
         # histograms (the worker is not an HTTP server otherwise).
@@ -548,6 +574,9 @@ async def run(args: argparse.Namespace) -> int:
         with contextlib.suppress(Exception):
             await metrics_server_runner.cleanup()
     finally:
+        # A cancelled run() ends with its stage tasks still alive; they would go on against the
+        # clients closed below and their crash handler would take the process down.
+        await _cancel_all(pipeline)
         # Close every project's own segmenter/VLM clients (B1: no
         # single process-wide pair to close anymore).
         for _rt in runtime_holder.current.values():
@@ -556,8 +585,11 @@ async def run(args: argparse.Namespace) -> int:
             if _rt.vlm is not None:
                 with contextlib.suppress(Exception):
                     await _rt.vlm.aclose()
-        await opensearch.close()
         await pool.close()
+        if AppResources.frame_engine_pool is not None:
+            await AppResources.frame_engine_pool.close()
+        AppResources.async_triton_pool = None
+        AppResources.frame_engine_pool = None
 
     elapsed_total = time.monotonic() - started_at
     logger.info(

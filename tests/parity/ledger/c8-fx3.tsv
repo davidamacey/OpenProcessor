@@ -1,0 +1,3 @@
+# Lane FX3 (chapter 8 stage fixes): an event is pinned by any claim, so a cleared note keeps it
+tests/db/test_events_pinned.py::test_an_event_whose_note_was_cleared_is_treated_as_any_other	python: tests/db/test_events_pinned.py::test_an_event_whose_note_was_cleared_keeps_its_claims_and_so_its_identity
+tests/db/test_memories8_plans.py::test_e1_the_pinned_events_of_a_window_read_the_entity_key_and_the_match_index	python: tests/db/test_memories8_plans.py::test_e1_the_pinned_events_of_a_window_read_the_claim_entity_and_match_indexes

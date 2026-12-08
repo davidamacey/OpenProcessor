@@ -1,6 +1,6 @@
 /**
  * Rendering helpers for the region-profile form (any_domain_plan.md §7.3,
- * §7.6 item 2; docs/design/w4-profile-editor-ui-plan-2026-09-27.md §4).
+ * §7.6 item 2; w4 profile editor UI plan §4).
  * Every list, label, group and range comes from the served schema and
  * vocabulary; these only look them up. No rule here judges a value.
  */
@@ -36,10 +36,12 @@ export function choiceList(
       return vocab.registry_classes.map((e) => e.choice);
     case 'text_reader_modes':
       return vocab.text_reader_modes.map((e) => e.choice);
-    case 'ocr_pipeline_models':
-      return vocab.ocr.pipeline_models.map((e) => e.choice);
     case 'ocr_rec_models':
       return vocab.ocr.rec_models.map((e) => e.choice);
+    case 'ocr_line_reader_models':
+      return vocab.ocr.line_reader_models.map((e) => e.choice);
+    case 'text_recognizers':
+      return vocab.text_recognizers.map((e) => e.choice);
     default:
       return null;
   }
@@ -128,10 +130,15 @@ export function groupFields(schema: RegionProfileSchema): FieldGroup[] {
   return groups.filter((g) => g.fields.length > 0);
 }
 
+/** A served value that says nothing: absent, an empty string or an empty list. */
+export function isEmptyValue(v: unknown): boolean {
+  return v == null || v === '' || (Array.isArray(v) && v.length === 0);
+}
+
 /** A served value as one line of text (defaults, list summaries). */
 export function valueText(v: unknown): string {
-  if (v == null || v === '') return '—';
-  if (Array.isArray(v)) return v.length === 0 ? '—' : v.join(', ');
+  if (isEmptyValue(v)) return '—';
+  if (Array.isArray(v)) return v.join(', ');
   if (typeof v === 'object') return JSON.stringify(v);
   return String(v);
 }

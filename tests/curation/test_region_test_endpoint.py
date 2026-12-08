@@ -9,14 +9,14 @@ from typing import Any
 
 import pytest
 
-from curation.config_test_stack import ITEM_BOX, profile_body
-from src.config import get_region_fields
+from curation.config_test_stack import ITEM_BOX, profile_body, record_of
+from src.domain.item_geometry import crop_revision
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
-from src.services.curation.wire import region_box_to_wire, serialize_item
+from src.services.curation.wire import region_box_to_wire, serialize_record
+from src.services.detection.cascade_detect import region_detector as region_detector_module
 
 
-F = get_region_fields()
 URL = '/region_profiles/test'
 
 #: Crop-frame candidates as the segmenter serves them: the third is an NMS
@@ -67,6 +67,15 @@ def test_every_candidate_is_reported_with_what_the_selection_did_to_it(stack, ca
     assert all(c['state'] == 'proposed' and c['box_id'] is None for c in candidates)
 
 
+def test_the_crop_is_served_with_its_thumbnail_and_the_content_cache_key(stack, car) -> None:
+    body = _run(stack).json()
+
+    token = crop_revision(ITEM_BOX)
+    assert body['thumbnail_url'] == (
+        f'/curation/projects/default/crops/car1/thumbnail?v={token}&c=aaaaaaaaaaaa'
+    )
+
+
 def test_a_candidate_is_a_complete_box_wire_element(stack, car) -> None:
     stored = RegionBox(box_id='b1', bbox_norm=(0.2, 0.2, 0.4, 0.4), state='accepted')
     wire_keys = set(region_box_to_wire(car, stored, crop_id='car1'))
@@ -94,7 +103,7 @@ def test_candidate_boxes_use_the_stored_box_math_in_both_frames(stack, car) -> N
                 current_src={},
             ),
         }
-        served = serialize_item(stored, 'car1')['region_boxes'][0]
+        served = serialize_record(record_of(stored, 1))['region_boxes'][0]
         assert served['bbox_in_parent'] == pytest.approx(candidate['bbox_in_parent'], abs=1e-6)
         px1, py1, px2, py2 = ITEM_BOX
         assert candidate['bbox_norm'][0] == pytest.approx(
@@ -143,7 +152,7 @@ def test_the_preview_is_the_item_the_worker_would_leave(stack, car) -> None:
     ), 'a text-free profile stores no text on any box'
     assert preview['region_profile'] is None, 'a draft carries no profile stamp'
     assert preview['region_detector_chain'] == ['sam3:hit', 'sam3:accepted_unverified']
-    # It is exactly serialize_item of the stored item with that write laid over it.
+    # It is the record's wire item with that write laid over it.
     write = {k: v for k, v in preview.items() if k.startswith('region_')}
     assert (
         write['region_boxes'][0]['bbox_norm']
@@ -164,7 +173,6 @@ def test_a_test_run_writes_nothing_anywhere(stack, car) -> None:
         stack.post(URL, crop_id='car1', **body)
 
     assert stack.snapshot() == before
-    assert stack.items.write_calls == 0
 
 
 def test_an_invalid_draft_is_a_422_with_the_report(stack, car) -> None:
@@ -261,53 +269,48 @@ def test_verify_runs_the_combined_call_and_the_verdicts_decide_the_boxes(stack, 
     assert sent['_host'] == 'a.vlm.test'
 
 
-class _DetectorPool:
-    """A Triton pool whose ``wheel_det`` answers the given anchors
-    (``[cx, cy, w, h, conf]`` in the 640 letterbox frame)."""
+class _DetectorEngine:
+    """The frame engine's ``region`` branch: answers the given detections
+    (``[cx, cy, w, h, conf]`` in a 640 frame) as boxes normalized to the crop."""
 
     def __init__(self, anchors: list[list[float]]) -> None:
         self.anchors = anchors
-        self.calls: list[str] = []
+        self.calls: list[Any] = []
 
-    async def get_model_input_datatype(self, model_name: str) -> str:  # noqa: ARG002
-        return 'UINT8'
-
-    async def get_model_output_shape(self, model_name: str, output_name: str) -> tuple[int, ...]:  # noqa: ARG002
-        return (-1, 5, -1)
-
-    async def infer(
-        self,
-        model_name: str,
-        inputs: list[Any],  # noqa: ARG002
-        outputs: list[Any],  # noqa: ARG002
-    ) -> Any:
+    async def __call__(self, pool: Any, photo: Any, plan: Any, boxes: Any, *, caller: str) -> Any:
         import numpy as np
 
-        self.calls.append(model_name)
-        raw = np.array([self.anchors], dtype=np.float32).transpose(0, 2, 1)
+        from src.domain import frame_engine_wire as wire
 
-        class Result:
-            @staticmethod
-            def as_numpy(name: str) -> Any:
-                assert name == 'output0'
-                return raw
-
-        return Result()
+        self.calls.append(plan.region_detector.model)
+        kept = [a for a in self.anchors if a[4] >= plan.region_detector.confidence_floor]
+        rows = [
+            [(cx - w / 2) / 640, (cy - h / 2) / 640, (cx + w / 2) / 640, (cy + h / 2) / 640]
+            for cx, cy, w, h, _ in self.anchors
+        ]
+        outputs = {
+            wire.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
+            wire.REGION_SCORES: np.array([a[4] for a in kept], np.float64),
+            wire.REGION_CLASSES: np.zeros(len(rows), np.int32),
+            wire.REGION_COUNTS: np.array([len(rows)], np.int32),
+        }
+        return type('Answer', (), {'outputs': outputs})()
 
 
 @pytest.fixture
 def detector(stack: Any, car: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
     """``wheel_det`` is READY in Triton and in the profile."""
     import src.app.resources as resources_module
-    from src.services.triton_control import TritonControlService
+    from src.services.models.triton_control import TritonControlService
 
     async def repo_index(_self: Any) -> list[dict[str, Any]]:
         return [{'name': 'wheel_det', 'state': 'READY', 'version': '1'}]
 
     monkeypatch.setattr(TritonControlService, 'get_repository_index', repo_index)
-    pool = _DetectorPool([[160, 320, 128, 128, 0.9], [480, 320, 128, 128, 0.8]])
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: pool)
-    return pool
+    engine = _DetectorEngine([[160, 320, 128, 128, 0.9], [480, 320, 128, 128, 0.8]])
+    monkeypatch.setattr(region_detector_module, 'call_engine', engine)
+    monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: object())
+    return engine
 
 
 def test_a_detector_hit_is_what_the_worker_uses_and_the_segmenter_is_not_run(
@@ -349,13 +352,14 @@ def test_a_detector_miss_falls_through_to_the_segmenter(stack, detector) -> None
 
 @pytest.fixture
 def unreachable_triton(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.app.resources as resources_module
+    """The region detector's engine call fails; the crop the route cuts first still renders."""
+    from src.services.detection.cascade_detect import region_detector
 
-    def no_pool() -> Any:
-        msg = 'triton pool unavailable'
+    async def no_pool(*_args: Any, **_kwargs: Any) -> Any:
+        msg = 'frame engine pool unavailable'
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', no_pool)
+    monkeypatch.setattr(region_detector, 'call_engine', no_pool)
 
 
 def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
@@ -366,7 +370,7 @@ def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
     assert response.status_code == 200, response.text
     leg = _only_leg(response, 'detector')
     assert leg['status'] == 'error'
-    assert 'triton pool unavailable' in leg['reason']
+    assert 'frame engine pool unavailable' in leg['reason']
     assert _only_leg(response, 'segmenter')['status'] == 'ok'
 
 

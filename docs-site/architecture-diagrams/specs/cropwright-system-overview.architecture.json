@@ -2,12 +2,13 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
+    "output": "cropwright-system-overview.html",
     "title": "Cropwright — System Overview",
     "quality_profile": "showcase",
     "viewBox": [1180, 700],
     "views": [
       { "id": "browser-path", "label": "Browser to API", "focus": ["browser", "nginx", "api"], "note": "One nginx origin proxies one API prefix by container name; every project is served under it. No cross-origin requests." },
-      { "id": "api-services", "label": "Behind the API", "focus": ["api", "opensearch", "triton", "vlm", "trainer", "segmenter"], "note": "Cropwright is a pure consumer — OpenSearch, Triton, the VLM, the trainer/evaluator and the segmenter are reached only through the API." },
+      { "id": "api-services", "label": "Behind the API", "focus": ["api", "postgres", "triton", "vlm", "trainer", "segmenter"], "note": "Cropwright is a pure consumer — PostgreSQL, Triton, the VLM, the trainer/evaluator and the segmenter are reached only through the API." },
       { "id": "contract", "label": "Wire contract", "focus": ["api", "contract"], "note": "The frontend's wire format is vendored from the backend's generated contract and checked by tests, not hand-copied." }
     ]
   },
@@ -15,7 +16,7 @@
     { "id": "browser", "type": "frontend", "label": "Browser", "sublabel": "SvelteKit static bundle", "pos": [60, 300], "size": [150, 64] },
     { "id": "nginx", "type": "frontend", "label": "Cropwright nginx", "sublabel": "non-root, :8080", "pos": [300, 300], "size": [160, 70] },
     { "id": "api", "type": "backend", "label": "OpenProcessor API", "sublabel": "curation service, no own DB", "pos": [580, 300], "size": [170, 70] },
-    { "id": "opensearch", "type": "database", "label": "OpenSearch", "sublabel": "crops / clusters / classes index", "pos": [900, 120], "size": [170, 64] },
+    { "id": "postgres", "type": "database", "label": "PostgreSQL", "sublabel": "items / clusters / classes", "pos": [900, 120], "size": [170, 64] },
     { "id": "triton", "type": "backend", "label": "Triton", "sublabel": "model registry + inference", "pos": [900, 220], "size": [170, 64] },
     { "id": "vlm", "type": "external", "label": "VLM", "sublabel": "suggestions + verification", "pos": [900, 320], "size": [170, 64] },
     { "id": "trainer", "type": "backend", "label": "Trainer / evaluator", "sublabel": "train jobs, bake-off, probe", "pos": [900, 420], "size": [170, 64] },
@@ -25,7 +26,7 @@
   "connections": [
     { "id": "browser-nginx", "from": "browser", "to": "nginx", "label": "same-origin HTTPS", "variant": "emphasis" },
     { "id": "nginx-api", "from": "nginx", "to": "api", "label": "docker network, prefix proxy", "variant": "emphasis", "labelDy": -29 },
-    { "id": "api-opensearch", "from": "api", "to": "opensearch", "variant": "default" },
+    { "id": "api-postgres", "from": "api", "to": "postgres", "variant": "default" },
     { "id": "api-triton", "from": "api", "to": "triton", "variant": "default" },
     { "id": "api-vlm", "from": "api", "to": "vlm", "variant": "default" },
     { "id": "api-trainer", "from": "api", "to": "trainer", "variant": "default" },

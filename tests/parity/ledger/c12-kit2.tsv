@@ -1,0 +1,6 @@
+tests/scripts/test_prints_eval.py::test_a_library_below_the_album_size_refuses_the_run	python: tests/scripts/test_prints_eval_prepare.py::test_a_library_below_the_album_size_refuses_the_run
+tests/scripts/test_prints_eval.py::test_prepare_is_idempotent	python: tests/scripts/test_prints_eval_prepare.py::test_prepare_is_idempotent
+tests/scripts/test_prints_eval.py::test_prepare_passes_the_memories_kits_failure_on	python: tests/scripts/test_prints_eval_prepare.py::test_prepare_passes_the_memories_kits_failure_on
+tests/scripts/test_prints_eval.py::test_prepare_without_references_is_refused	python: tests/scripts/test_prints_eval_prepare.py::test_prepare_without_references_is_refused
+tests/scripts/test_prints_eval.py::test_the_plan_fixes_the_album_year_and_birth_dates	python: tests/scripts/test_prints_eval_prepare.py::test_the_plan_fixes_the_album_year_and_birth_dates
+tests/scripts/test_prints_eval.py::test_the_prints_list_is_paged_by_the_routes_own_cursor_name	gone: every list pages by cursor, so the kit has no cursor-name lookup to test (lane c-cursorname; tests/curation/test_cursor_name_one.py)

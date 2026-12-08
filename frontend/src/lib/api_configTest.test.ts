@@ -57,7 +57,12 @@ describe('testPromptPack', () => {
   it('leaves preview null for a result with no preview_item (skipped)', async () => {
     const body = packTestResponseFixture();
     body.results = [
-      { crop_id: 'c_9', skipped: 'no box on this crop', preview_item: null },
+      {
+        crop_id: 'c_9',
+        thumbnail_url: '/p/crops/c_9/thumbnail?v=1&c=aaaaaaaaaaaa',
+        skipped: 'no box on this crop',
+        preview_item: null,
+      },
     ];
     capture(body);
     const res = await testPromptPack({ call: 'region_verify', crop_ids: ['c_9'] });

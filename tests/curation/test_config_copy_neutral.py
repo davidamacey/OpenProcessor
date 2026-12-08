@@ -10,14 +10,14 @@ This file also covers ``/region_profiles/schema`` and
 from __future__ import annotations
 
 import re
-from unittest.mock import AsyncMock
+from typing import Any
 
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._fake_config_opensearch import FakeConfigOpenSearch
+from tests.curation.field_coverage_fakes import bind_app
 
 
 # \bplate\b (not bare 'plate'): 'template'/'templates' are core, generic
@@ -40,15 +40,18 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake_os = FakeConfigOpenSearch()
+    async def empty_repository_index(_self: Any) -> list[dict[str, Any]]:
+        return []
+
     monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
+        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        empty_repository_index,
     )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    bind_app(app, monkeypatch)
     return TestClient(app)
 
 
@@ -82,6 +85,24 @@ def test_region_profile_schema_is_domain_neutral(app_client: TestClient) -> None
     r = app_client.get('/curation/projects/default/region_profiles/schema')
     assert r.status_code == 200, r.text
     _assert_no_leak(r.json())
+
+
+def _help_texts(schema: dict[str, Any]) -> list[str]:
+    return [f['help'] for f in schema['fields'] if f.get('help')]
+
+
+@pytest.mark.parametrize('route', ['open_vocab', 'region_profiles', 'prompt_packs'])
+def test_the_help_of_a_config_field_names_no_internal_term(
+    app_client: TestClient, route: str
+) -> None:
+    """A person reads this help: no model code name and no storage word."""
+    r = app_client.get(f'/curation/projects/default/{route}/schema')
+    assert r.status_code == 200, r.text
+    helps = _help_texts(r.json())
+    assert helps
+    internal = re.compile(r'(?i)\bSAM ?3\b|registry class')
+    for text in helps:
+        assert not internal.search(text), text
 
 
 def test_config_vocabulary_is_domain_neutral(app_client: TestClient) -> None:

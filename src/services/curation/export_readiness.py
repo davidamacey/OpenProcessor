@@ -1,170 +1,88 @@
-"""Export readiness: refuse an export with nothing in it, and tell a
-training preflight whether an export still describes the current dataset.
+"""Export readiness: refuse an export with nothing in it, and judge the manifest of an export for
+a training preflight.
 
-``POST /export/yolo`` used to write (and flip ``current`` to) an
-empty dataset when no item was exportable, and a training preflight
-passed a months-old export built from an items index that had since been
-rebuilt.
-
-**Staleness signal: the items index's identity, not item timestamps.**
-Every export records the items index it was built from
-(:func:`items_index_generation`: the concrete index name, its OpenSearch
-``uuid`` and ``creation_date``) in its manifest as ``items_index``.
-Preflight compares that with the live index:
-
-* same ``uuid`` → current;
-* different ``uuid`` → the index was deleted and recreated (a rebuild or
-  a restore) since the export: the export's item ids, splits and lineage
-  no longer resolve against the data, so training on it is blocked;
-* no recorded stamp (an export made before stamps existed) → fall back to
-  the manifest's ``exported_at`` against the live index's
-  ``creation_date``;
-* the live index can't be read, or the manifest has neither → ``unknown``
-  (never a silent pass, never a false block).
-
-A ``uuid`` is regenerated on every index creation and is immune to clock
-skew between the exporter and OpenSearch, which a timestamp comparison is
-not. Label edits *after* an export deliberately do not count as stale:
-exports are snapshots, and retraining on an older snapshot is a supported
-workflow (``GET /export/datasets``).
+``POST /export/yolo`` used to write (and flip ``current`` to) an empty dataset when no item was
+exportable. An export records its own id (``dataset_export_id`` in its manifest, the key of its
+``dataset_exports`` row); label edits *after* an export deliberately do not make it stale: exports
+are snapshots, and retraining on an older snapshot is a supported workflow
+(``GET /export/datasets``).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
-from src.core.logging import get_logger
+from src.db.repos.export_counts import count_exportable
+from src.db.session import project_tx
 from src.services.curation.dataset_thresholds import (
     MIN_TRAIN_INSTANCES_PER_CLASS,
     MIN_VAL_INSTANCES_PER_CLASS,
 )
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.export_choice import resolve_export_choice
 
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
 
-MANIFEST_GENERATION_KEY = 'items_index'
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.item_filter import ItemFilter
+    from src.domain.list_totals import Total
 
 Severity = Literal['ok', 'warn', 'block', 'unknown']
 CheckResult = tuple[Severity, str, dict[str, Any]]
 
 
+_SPLIT_WORDS = {'train': 'for training', 'val': 'for validation'}
+
 NO_VALIDATED_ITEMS_REASON = (
-    '0 items are class_validated (and not excluded or review-dismissed); '
-    'validate labels before exporting'
+    'No object has a label that a person has checked and kept. Check some labels before exporting'
 )
 
 
-def validated_export_query(item_filter: ItemFilter | None = None) -> dict[str, Any]:
-    """The cohort ``POST /export/yolo`` scrolls: validated items, minus
-    excluded / review-dismissed ones, narrowed by ``item_filter``. Shared
-    with ``GET /export/status``'s readiness count so the two cannot disagree
-    about what is exportable."""
-    return {
-        'bool': {
-            'filter': [
-                {'term': {'class_validated': True}},
-                *item_filter_clauses(item_filter or ItemFilter()),
-            ],
-            'must_not': [
-                {'exists': {'field': 'review_dismissed_at'}},
-                {'term': {'class_excluded': True}},
-            ],
-        }
-    }
+DETECTORS_OFF_REASON = (
+    'Every labeled object belongs to a detector that is switched off for training.'
+)
 
 
-async def export_blocking_reasons(
-    opensearch: Any, index: str, item_filter: ItemFilter | None = None
-) -> list[str] | None:
-    """Why an export would be refused right now (``[]`` = exportable), or
-    ``None`` when the cohort could not be counted. Covers the pre-scan
-    refusal only; reasons that need the scrolled rows (no box, unregistered
-    class, fully-labeled filter) are still raised by the export itself."""
-    try:
-        resp = await opensearch.count(
-            index=index, body={'query': validated_export_query(item_filter)}
+@dataclass(frozen=True)
+class ExportReadiness:
+    """What a new export would hold: ``objects`` (counted to the guard's cap) and the served
+    ``reasons`` it would be refused (empty when exportable)."""
+
+    objects: Total
+    reasons: list[str]
+
+
+async def export_readiness_now(
+    session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter | None = None
+) -> ExportReadiness:
+    """What an export started now would write, from the selection the export itself reads
+    (:func:`~src.db.repos.export_counts.count_exportable`) with the project's saved training-set
+    choice, in one transaction. When the choice empties a cohort that would not be empty without
+    it, the reason says so instead of "validate labels". Covers the pre-scan refusal only; reasons
+    that need the rows (no box, unregistered class, fully-labeled filter) are still raised by the
+    export itself. A saved choice that does not parse raises ``TrainingChoiceInvalidError``."""
+    async with project_tx(session, project_id):
+        choice = await resolve_export_choice(session, project_id, None)
+        total = await count_exportable(
+            session, project_id, item_filter, excluded_detector_ids=choice.analyser_ids
         )
-        count = int(resp.get('count') or 0)
-    except Exception as exc:
-        logger.warning('export_readiness_count_failed', index=index, error=str(exc))
-        return None
-    return [] if count else [NO_VALIDATED_ITEMS_REASON]
+        if total.n:
+            return ExportReadiness(total, [])
+        if choice.analyser_ids:
+            without = await count_exportable(
+                session, project_id, item_filter, cap=1, excluded_detector_ids=()
+            )
+            if without.n:
+                return ExportReadiness(total, [DETECTORS_OFF_REASON])
+    return ExportReadiness(total, [NO_VALIDATED_ITEMS_REASON])
 
 
 class NothingToExportError(Exception):
     """No item survived the export's selection; ``str(exc)`` says why."""
-
-
-async def items_index_generation(opensearch: Any, index: str) -> dict[str, Any] | None:
-    """``{index, uuid, created_at}`` of the concrete items index, or
-    ``None`` when it can't be read (logged; callers treat it as unknown)."""
-    try:
-        resp = await opensearch.indices.get_settings(index=index)
-    except Exception as exc:
-        logger.warning('items_index_generation_unavailable', index=index, error=str(exc))
-        return None
-    if not isinstance(resp, dict) or len(resp) != 1:
-        return None
-    ((name, body),) = resp.items()
-    settings = ((body or {}).get('settings') or {}).get('index') or {}
-    uuid = settings.get('uuid')
-    created_ms = settings.get('creation_date')
-    if not isinstance(uuid, str) or not uuid:
-        return None
-    created_at: str | None = None
-    if isinstance(created_ms, str | int) and str(created_ms).isdigit():
-        created_at = datetime.fromtimestamp(int(created_ms) / 1000, UTC).isoformat()
-    return {'index': str(name), 'uuid': uuid, 'created_at': created_at}
-
-
-def _parse_ts(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        ts = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
-
-
-def export_generation_check(
-    manifest: dict[str, Any], current: dict[str, Any] | None
-) -> CheckResult:
-    """``(severity, message, detail)`` for the ``export_generation`` preflight row."""
-    recorded = manifest.get(MANIFEST_GENERATION_KEY)
-    recorded = recorded if isinstance(recorded, dict) else {}
-    exported_at = manifest.get('exported_at') or manifest.get('finished_at')
-    detail = {'export': recorded or None, 'exported_at': exported_at, 'current': current}
-    if current is None:
-        return 'unknown', 'could not read the current items index to compare', detail
-    if recorded.get('uuid'):
-        if recorded['uuid'] == current['uuid']:
-            return 'ok', 'export was built from the current items index', detail
-        return (
-            'block',
-            (
-                f'export was built from a previous items index (uuid {recorded["uuid"]}); '
-                f'the index was rebuilt on {current.get("created_at") or "an unknown date"} '
-                f'(uuid {current["uuid"]}). Re-export before training.'
-            ),
-            detail,
-        )
-    exported = _parse_ts(exported_at)
-    created = _parse_ts(current.get('created_at'))
-    if exported is None or created is None:
-        return 'unknown', 'export records no index stamp or export time to compare', detail
-    if exported < created:
-        return (
-            'block',
-            (
-                f'export was made at {exported.isoformat()}, before the current items index '
-                f'was created ({created.isoformat()}). Re-export before training.'
-            ),
-            detail,
-        )
-    return 'ok', 'export was made after the current items index was created', detail
 
 
 def export_size_check(manifest: dict[str, Any]) -> CheckResult:
@@ -217,13 +135,13 @@ def export_splits_check(manifest: dict[str, Any]) -> CheckResult:
 
 
 def export_class_split_check(
-    manifest: dict[str, Any], include_classes: list[int] | None
+    manifest: dict[str, Any], judged_classes: Sequence[int] | None
 ) -> CheckResult:
     """``(severity, message, detail)`` for the ``export_class_split_coverage`` row.
 
-    Judges every class the run trains on — ``include_classes`` (registry
-    ids), else every class in the export — against the manifest's
-    ``class_split_counts``: fewer than :data:`MIN_TRAIN_INSTANCES_PER_CLASS`
+    Judges the classes the run trains on — ``judged_classes`` (registry ids; the preflight passes
+    the ones it judges for the balance row, an empty list judges none), else every class in the
+    export — against the manifest's ``class_split_counts``: fewer than :data:`MIN_TRAIN_INSTANCES_PER_CLASS`
     train or :data:`MIN_VAL_INSTANCES_PER_CLASS` val instances blocks. An
     ``include_classes`` id the export doesn't have is left to the
     ``include_classes_resolvable`` check.
@@ -238,7 +156,13 @@ def export_class_split_check(
             ),
             {},
         )
-    wanted = set(include_classes) if include_classes else None
+    wanted = None if judged_classes is None else set(judged_classes)
+    if wanted is not None and not wanted:
+        return (
+            'ok',
+            'no class has a checked object yet, so there is nothing to split',
+            {'classes': [], 'judged_classes': 0},
+        )
     judged = [
         r for r in rows if isinstance(r, dict) and (wanted is None or r.get('class_id') in wanted)
     ]
@@ -265,23 +189,28 @@ def export_class_split_check(
     }
     if gaps:
         listed = '; '.join(
-            f'{g["class_name"]} (class {g["class_id"]}): '
-            + ', '.join(f'{s}={g[s]}' for s in g['missing_splits'])
+            f'{g["class_name"]} ('
+            + ', '.join(f'{g[s]} {_SPLIT_WORDS[s]}' for s in g['missing_splits'])
+            + ')'
             for g in gaps
         )
         return (
             'block',
             (
-                f'{len(gaps)} class(es) this run trains on are below the per-class minimum of '
-                f'{MIN_TRAIN_INSTANCES_PER_CLASS} train / {MIN_VAL_INSTANCES_PER_CLASS} val '
-                f'instance(s): {listed}. Validate more items for them, or leave them out via '
-                'include_classes, then re-export.'
+                f'{len(gaps)} {"class" if len(gaps) == 1 else "classes"} this run trains on '
+                f'{"is" if len(gaps) == 1 else "are"} below the minimum of '
+                f'{MIN_TRAIN_INSTANCES_PER_CLASS} training and {MIN_VAL_INSTANCES_PER_CLASS} '
+                f'validation examples: {listed}. Check more items for them, or leave them out '
+                'of the export, then export again.'
             ),
             detail,
         )
     return (
         'ok',
-        f'all {len(judged)} class(es) this run trains on have train and val instances',
+        (
+            f'All {len(judged)} {"class" if len(judged) == 1 else "classes"} this run trains on '
+            'have training and validation examples'
+        ),
         detail,
     )
 
@@ -330,16 +259,15 @@ def export_unlabeled_objects_check(manifest: dict[str, Any]) -> CheckResult:
 
 
 __all__ = [
-    'MANIFEST_GENERATION_KEY',
+    'DETECTORS_OFF_REASON',
     'NO_VALIDATED_ITEMS_REASON',
     'CheckResult',
+    'ExportReadiness',
     'NothingToExportError',
     'Severity',
-    'export_blocking_reasons',
     'export_class_split_check',
-    'export_generation_check',
+    'export_readiness_now',
     'export_size_check',
     'export_splits_check',
     'export_unlabeled_objects_check',
-    'items_index_generation',
 ]

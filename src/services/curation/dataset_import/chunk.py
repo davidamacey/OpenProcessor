@@ -1,56 +1,53 @@
 """The per-image import flow and its chunk loop.
 
-For each image: load it, plan the item labels against what the image
-already holds, write the plan ahead to the ledger, then apply it: item
-labels through the single class-label writer, new items through the same
-``index_items`` ingest uses, region boxes, the negative-frame state, and
-(``propose``) machine proposals. Every write is idempotent, so a chunk the
-process died in is simply run again; the write-ahead ledger row is what
-keeps ``created`` vs ``updated`` truthful across that re-run.
+For each image: load it, plan the item labels against what the record already
+holds on it, write the plan ahead to the ledger, then apply it: the import's
+boxes and machine proposals as objects through the same ``index_items`` ingest
+uses, then the labels, region boxes, provenance row and proposal notes on the
+record (:mod:`~src.services.curation.dataset_import.record_write`). Every write
+is idempotent, so a chunk the process died in is simply run again; the
+write-ahead ledger row is what keeps ``created`` vs ``updated`` truthful across
+that re-run.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients.occ import occ_update_one
 from src.core.logging import get_logger
-from src.services.curation.dataset_import import reconcile, region_labels
-from src.services.curation.dataset_import.image_load import ImageLoadError, load_image_bytes
+from src.services.curation.dataset_import import reconcile, record_write
+from src.services.curation.dataset_import.image_load import ImageLoadError, load_photo
 from src.services.curation.dataset_import.image_plan import (
     ImagePlan,
-    NewItems,
     new_items,
     plan_image,
     split_boxes,
-)
-from src.services.curation.dataset_import.item_labels import (
-    ItemPlan,
-    apply_item_updates,
-    stamp_matched_noops,
 )
 from src.services.curation.dataset_import.op_export_stems import (
     project_item_crop_boxes,
     resolve_stems,
 )
-from src.services.curation.dataset_import.proposals import note_matches
+from src.services.curation.dataset_import.record_write import RegionTarget
 from src.services.curation.dataset_import.report import ImportReport
-from src.services.curation.ingest_index import ImageContext
+from src.services.curation.engine_detect import detect_file, frame_for_items, size_of_file
+from src.services.curation.ingest_finish import PhotoJob
+from src.services.curation.ingest_index import ImportOrigin
+from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, IngestResult
+from src.services.curation.ingest_stage import read_capture
 from src.services.curation.proposal_merge import count_disagreements
-from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
+    from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.dataset_import.context import ImportContext
-    from src.services.curation.dataset_import.scan import LabelBox, ScanEntry
-    from src.services.curation.dataset_import.store import ImportStore
+    from src.services.curation.dataset_import.item_labels import ItemPlan
+    from src.services.curation.dataset_import.scan import ScanEntry
+    from src.services.curation.ingest_index import ImageContext
+    from src.services.curation.item_doc import DetectedItem
     from src.services.curation.proposal_merge import MergePlan
 
 logger = get_logger(__name__)
-
-_FINAL = ('ok', 'failed', 'skipped')
 
 
 def _resolve_stem(ctx: ImportContext, entry: ScanEntry) -> ScanEntry:
@@ -62,44 +59,7 @@ def _resolve_stem(ctx: ImportContext, entry: ScanEntry) -> ScanEntry:
     if res is None:
         return entry
     boxes = project_item_crop_boxes(entry.boxes, res) if res.kind == 'item_crop' else entry.boxes
-    return dataclasses.replace(entry, abs_image_path=Path(res.image_path), boxes=list(boxes))
-
-
-def _image_stamp(
-    ctx: ImportContext, entry: ScanEntry, state: str, current: dict[str, Any]
-) -> dict[str, Any]:
-    ids = list(current.get('import_ids') or [])
-    if ctx.import_id not in ids:
-        ids.append(ctx.import_id)
-    stamp: dict[str, Any] = {
-        'import_ids': ids,
-        'import_source_stem': entry.source_stem,
-        'import_label_state': state,
-    }
-    if state == 'negative':
-        stamp['negative_for'] = ctx.negative_for
-    if entry.split:
-        stamp['dataset_split'] = entry.split
-    if entry.stratum:
-        stamp['import_stratum'] = entry.stratum
-    if entry.hard_negative:
-        stamp['import_hard_negative'] = True
-    return stamp
-
-
-async def _stamp_existing_image(
-    ctx: ImportContext, image_id: str, entry: ScanEntry, state: str
-) -> None:
-    def merger(current: dict[str, Any]) -> dict[str, Any]:
-        return _image_stamp(ctx, entry, state, current)
-
-    await occ_update_one(
-        ctx.opensearch,
-        doc_id=image_id,
-        merger=merger,
-        index=ctx.images_index,
-        writer_id=ctx.writer,
-    )
+    return dataclasses.replace(entry, stored_key=res.storage_key, boxes=list(boxes))
 
 
 @dataclasses.dataclass
@@ -111,38 +71,77 @@ class _Rejected:
     message: str = ''
 
 
-async def _ingest_entry_image(ctx: ImportContext, entry: ScanEntry) -> ImageContext | _Rejected:
-    """Load and ingest the entry's image; a load error, an unreadable image or a
-    declared size that disagrees with the pixels rejects the entry."""
+@dataclasses.dataclass
+class _Loaded:
+    """An entry's photo, identified and sized by the engine: ``detections`` are the project's
+    detector boxes when the import runs one (the engine's detect call also sized the photo)."""
+
+    img: ImageContext
+    file: PhotoFile
+    detections: list[DetectedItem]
+
+
+async def _ingest_entry_image(
+    ctx: ImportContext, entry: ScanEntry, stored: dict[str, Any] | None
+) -> _Loaded | _Rejected:
+    """Load, identify and size the entry's image; a load error, an unreadable image or a declared
+    size that disagrees with the engine's rejects the entry. ``stored`` is the image already known
+    to hold this content, when the caller has it."""
     try:
-        data, stored = load_image_bytes(ctx, entry)
+        file, name = await load_photo(ctx, entry)
     except ImageLoadError as exc:
         return _Rejected('failed', exc.kind, str(exc))
 
-    known = ctx.seen_images.get(_hash_of(data))
-    img = await ctx.service.ingest_image(
-        data,
-        str(stored),
-        ctx.options.source_tag,
-        ingest_run_id=ctx.import_id,
+    service = ctx.service
+    identity = await service.identify(
+        file.content,
+        name,
+        None,
         adopt_existing=True,
-        known_existing=known,
+        known_existing=stored or _seen_copy(ctx, file.content),
     )
-    if not isinstance(img, ImageContext):
-        return _Rejected('failed', img.error_kind or 'image_unreadable', img.error or '')
-    if entry.declared_size is not None:
-        actual = (img.width, img.height)
-        if actual != entry.declared_size:
-            return _Rejected('skipped', 'image_size_mismatch')
-    return img
+    if isinstance(identity, IngestResult):
+        return _Rejected('failed', identity.error_kind or 'image_unreadable', identity.error or '')
+    detections: list[DetectedItem] = []
+    try:
+        if ctx.uses_detector:
+            found = await detect_file(service, file)
+            detections = found.items
+            width, height, route = found.width, found.height, found.decode_route
+        else:
+            size = await size_of_file(service, file, identity.image_id)
+            width, height, route = size.width, size.height, size.decode_route
+    except ValueError as exc:
+        return _Rejected('failed', ERROR_KIND_DECODE_FAILED, str(exc))
+    if entry.declared_size is not None and (width, height) != entry.declared_size:
+        return _Rejected('skipped', 'image_size_mismatch')
+    capture = None
+    if identity.resolved.existing is None:
+        job = PhotoJob(file, name, ctx.options.source_tag)
+        got = await read_capture(job, new_photo=True)
+        if isinstance(got, IngestResult):
+            return _Rejected('failed', got.error_kind or 'image_unreadable', got.error or '')
+        capture = got
+    img = service.context_for(
+        identity,
+        file.content,
+        name,
+        ctx.options.source_tag,
+        width=width,
+        height=height,
+        decode_route=route,
+        capture=capture,
+        ingest_run_id=ctx.import_id,
+    )
+    return _Loaded(img, file, detections)
 
 
-def _reject(
-    store: ImportStore, chunk: int, base: dict[str, Any], rejected: _Rejected, report: ImportReport
+async def _reject(
+    ctx: ImportContext, base: dict[str, Any], rejected: _Rejected, report: ImportReport
 ) -> ImportReport:
     if rejected.outcome == 'skipped':
-        return _skipped(store, chunk, base, rejected.kind, report)
-    return _failed(store, chunk, base, rejected.kind, rejected.message, report)
+        return await _skipped(ctx, base, rejected.kind, report)
+    return await _failed(ctx, base, rejected.kind, rejected.message, report)
 
 
 def _pending_row(
@@ -159,8 +158,6 @@ def _pending_row(
             {
                 'crop_id': p.crop_id,
                 'action': p.action,
-                'snapshot_index': p.snapshot_index,
-                'holdout_prior': p.holdout_prior,
             }
             for p in plan.plans
         ]
@@ -181,12 +178,9 @@ def _tally_proposals(
 
 def _tally_image(
     report: ImportReport,
-    ctx: ImportContext,
-    entry: ScanEntry,
     state: str,
     created_image: Any,
-    plan: ImagePlan,
-    new: NewItems,
+    frozen: frozenset[str],
 ) -> None:
     """The per-image report counters that do not depend on the apply results."""
     if state == 'negative':
@@ -195,24 +189,32 @@ def _tally_image(
         report.unlabeled += 1
     report.images_created += 1 if created_image else 0
     report.images_reused += 0 if created_image else 1
-    if ctx.freeze_test and entry.split == 'test':
-        report.holdout_frozen += (
-            len(new.labeled)
-            + len(new.standalone)
-            + len(new.parents)
-            + sum(1 for p in plan.plans if p.action == 'updated')
-        )
+    report.holdout_frozen += len(frozen)
+
+
+def _frozen_ids(
+    ctx: ImportContext,
+    entry: ScanEntry,
+    plans: list[ItemPlan],
+    object_ids: list[str],
+) -> frozenset[str]:
+    """The items the import holds out: the frame of a ``test`` split under a frozen split. The
+    items it labels (created or updated; an item already held out is never written) and the
+    objects it adds (standalone regions, region parents, machine proposals) are all held out."""
+    if not (ctx.freeze_test and entry.split == 'test'):
+        return frozenset()
+    labelled = {p.crop_id for p in plans if p.action in ('created', 'updated')}
+    return frozenset(labelled | set(object_ids))
 
 
 async def _import_one(
     ctx: ImportContext,
-    store: ImportStore,
-    chunk: int,
     entry: ScanEntry,
     prior: dict[str, Any] | None,
+    stored: dict[str, Any] | None = None,
 ) -> ImportReport:
     report = ImportReport()
-    base = {
+    base: dict[str, Any] = {
         'source_stem': entry.source_stem,
         'rel_path': entry.rel_path,
         'split': entry.split,
@@ -225,40 +227,54 @@ async def _import_one(
     if state == 'labeled' and not boxes.items and not boxes.regions:
         state = 'unlabeled'  # every box was skipped: says nothing about the frame
 
-    img = await _ingest_entry_image(ctx, entry)
-    if isinstance(img, _Rejected):
-        return _reject(store, chunk, base, img, report)
+    loaded = await _ingest_entry_image(ctx, entry, stored)
+    if isinstance(loaded, _Rejected):
+        return await _reject(ctx, base, loaded, report)
+    img = loaded.img
     created_image = prior.get('image_created') if prior else img.created
-    img.image_extra = _image_stamp(ctx, entry, state, {})
-    now = now_iso()
 
-    plan = await plan_image(ctx, entry, boxes, state, img, prior)
+    existing = await record_write.read_photo_items(img.image_id)
+    plan = await plan_image(ctx, entry, boxes, state, img, prior, loaded.detections, existing)
     plans = plan.plans
-    new = new_items(ctx, entry, plan, img, state, now)
+    new = new_items(ctx, plan, img)
     parent_keys = {c.key for c in plan.parent_cands}
+    try:
+        img.gpu_frame = await frame_for_items(
+            ctx.service,
+            loaded.file,
+            new.all(),
+            width=img.width,
+            height=img.height,
+            image_id=img.image_id,
+            whole_frame=img.created,
+        )
+    except ValueError as exc:
+        return await _failed(ctx, base, ERROR_KIND_DECODE_FAILED, str(exc), report)
 
     row = _pending_row(base, img, created_image, plan)
-    store.append_ledger(chunk, row)
+    await ctx.ledger.write_ahead(base['rel_path'], row)
 
     # ---- apply
-    seed = ctx.options.processing == 'propose'
-    outcome = await ctx.service.index_items(img, new.all(), seed_region=seed)
+    outcome = await ctx.service.index_items(
+        img, new.all(), import_origin=ImportOrigin(ctx.import_id)
+    )
     if outcome.result.status == 'duplicate':
-        return await _import_onto_stored(ctx, store, chunk, entry, prior, img, base)
+        return await _import_onto_stored(ctx, entry, prior, img, base)
     if outcome.result.status == 'failed':
-        return _failed(
-            store,
-            chunk,
+        return await _failed(
+            ctx,
             base,
             outcome.result.error_kind or 'bulk_index',
             outcome.result.error or '',
             report,
         )
-    ctx.seen_images[img.imohash] = {'image_id': img.image_id, 'image_path': img.image_path}
-    if not img.created:
-        await _stamp_existing_image(ctx, img.image_id, entry, state)
-    await stamp_matched_noops(ctx, plans)
-    updates = await apply_item_updates(ctx, entry, plans, now)
+    ctx.seen_images[img.imohash] = {
+        'image_id': img.image_id,
+        'image_path': img.image_path,
+        'sha256': img.content.sha256,
+    }
+    if outcome.result.crops_created and not img.created:
+        ctx.added_to_existing.add(img.image_id)
     report.items_reconciled_removed += await reconcile.remove_dropped(ctx, plan.dropped)
 
     ledger_items = list(row['items'])
@@ -271,21 +287,31 @@ async def _import_one(
     ledger_items.extend({'crop_id': cid, 'action': 'parent'} for cid in parent_ids)
     ledger_items.extend({'crop_id': cid, 'action': 'proposal'} for cid in machine_ids)
 
-    ledger_boxes: list[dict[str, Any]] = []
-    await _write_regions(ctx, entry, plan.attach, parent_keys, state, now, report, ledger_boxes)
-
+    frozen = _frozen_ids(ctx, entry, plans, [*standalone_ids, *parent_ids, *machine_ids])
+    written = await record_write.write_image(
+        ctx,
+        entry,
+        state,
+        img.image_id,
+        classes={p.crop_id: p.target for p in plans if p.action in ('created', 'updated')},
+        regions=_region_targets(ctx, plan, state, parent_keys, standalone_ids),
+        merge_plan=plan.merge_plan,
+        frozen=frozen,
+    )
     if plan.merge_plan is not None:
-        await note_matches(ctx, plan.merge_plan)
         _tally_proposals(report, entry, plan.merge_plan, len(machine_ids))
+    updates = dict.fromkeys(written.conflicts, 'locked_conflict')
+    ledger_boxes: list[dict[str, Any]] = []
+    for cid, boxes_written in written.boxes.items():
+        if cid not in standalone_ids:
+            report.boxes_written += len(boxes_written)
+        ledger_boxes.extend({'crop_id': cid, **b} for b in boxes_written)
+    report.label_conflicts_locked += written.locked_regions
 
     _count_plans(report, plans, updates, n_labeled)
     report.parents_detected += n_parent
     report.standalone_regions += n_standalone
-    ledger_boxes.extend(
-        {'crop_id': cid, 'box_id': 'b1', 'bbox_norm': list(box.bbox_norm)}
-        for cid, box in zip(standalone_ids, plan.attach.standalone, strict=True)
-    )
-    _tally_image(report, ctx, entry, state, created_image, plan, new)
+    _tally_image(report, state, created_image, frozen)
 
     final = {
         **row,
@@ -294,14 +320,12 @@ async def _import_one(
         'boxes': ledger_boxes,
         'report': report.to_dict(),
     }
-    store.append_ledger(chunk, final)
+    await ctx.ledger.finish(base['rel_path'], final)
     return report
 
 
 async def _import_onto_stored(
     ctx: ImportContext,
-    store: ImportStore,
-    chunk: int,
     entry: ScanEntry,
     prior: dict[str, Any] | None,
     img: ImageContext,
@@ -314,15 +338,18 @@ async def _import_onto_stored(
     stored = await ctx.service.stored_image(img.image_id)
     if stored is None:
         message = f'images doc {img.image_id} was refused as existing but cannot be read'
-        return _failed(store, chunk, base, 'bulk_index', message, ImportReport())
-    ctx.seen_images[img.imohash] = stored
-    return await _import_one(ctx, store, chunk, entry, prior)
+        return await _failed(ctx, base, 'bulk_index', message, ImportReport())
+    return await _import_one(ctx, entry, prior, stored)
 
 
-def _hash_of(data: bytes) -> str:
-    from src.services.curation.ingest_helpers import _imohash_bytes
-
-    return _imohash_bytes(data)
+def _seen_copy(ctx: ImportContext, content: ContentRef) -> dict[str, Any] | None:
+    """The image this import already stored with exactly this content, or None. ``imohash`` only
+    picks the candidate; the SHA-256 recorded when that image was stored confirms it, so another
+    file that shares the ``imohash`` is never taken for it."""
+    seen = ctx.seen_images.get(content.imohash)
+    if seen is None or seen.get('sha256') != content.sha256:
+        return None
+    return seen
 
 
 def _count_plans(
@@ -340,45 +367,38 @@ def _count_plans(
             report.items_noop += 1
 
 
-async def _write_regions(
+def _region_targets(
     ctx: ImportContext,
-    entry: ScanEntry,
-    attach: Any,
-    parent_keys: set[str],
+    plan: ImagePlan,
     state: str,
-    now: str,
-    report: ImportReport,
-    ledger_boxes: list[dict[str, Any]],
-) -> None:
-    by_parent: dict[str, list[LabelBox]] = {}
-    for a in attach.attachments:
+    parent_keys: set[str],
+    standalone_ids: list[str],
+) -> dict[str, RegionTarget]:
+    """The items the dataset's region boxes are written on, by wire id: each parent the boxes
+    attach to, each parent of a reviewed negative frame, and each standalone item."""
+    negative_ok = bool(ctx.options.region_negatives and state in ('labeled', 'negative'))
+    by_parent: dict[str, list[Any]] = {}
+    for a in plan.attach.attachments:
         by_parent.setdefault(a.parent_key, []).append(a.box)
-    negative_ok = ctx.options.region_negatives and state in ('labeled', 'negative')
-    targets = list(by_parent)
+    targets = {key: RegionTarget(boxes, negative_ok) for key, boxes in by_parent.items()}
     if negative_ok:
-        targets += [k for k in sorted(parent_keys) if k not in by_parent]
-    for key in targets:
-        write = await region_labels.write_parent_regions(
-            ctx, entry, key, by_parent.get(key, []), now
-        )
-        if write.outcome == 'locked':
-            report.label_conflicts_locked += 1
-            continue
-        report.boxes_written += len(write.boxes)
-        ledger_boxes.extend({'crop_id': key, **b} for b in write.boxes)
+        for key in sorted(parent_keys):
+            targets.setdefault(key, RegionTarget([], negative=True))
+    for cid in standalone_ids:
+        targets[cid] = RegionTarget([], standalone=True)
+    return targets
 
 
-def _failed(
-    store: ImportStore,
-    chunk: int,
+async def _failed(
+    ctx: ImportContext,
     base: dict[str, Any],
     kind: str,
     message: str,
     report: ImportReport,
 ) -> ImportReport:
     report.images_failed += 1
-    store.append_ledger(
-        chunk,
+    await ctx.ledger.finish(
+        base['rel_path'],
         {
             **base,
             'status': 'failed',
@@ -390,35 +410,30 @@ def _failed(
     return report
 
 
-def _skipped(
-    store: ImportStore, chunk: int, base: dict[str, Any], kind: str, report: ImportReport
+async def _skipped(
+    ctx: ImportContext, base: dict[str, Any], kind: str, report: ImportReport
 ) -> ImportReport:
     report.images_skipped += 1
-    store.append_ledger(
-        chunk, {**base, 'status': 'skipped', 'error_kind': kind, 'report': report.to_dict()}
+    await ctx.ledger.finish(
+        base['rel_path'],
+        {**base, 'status': 'skipped', 'error_kind': kind, 'report': report.to_dict()},
     )
     return report
 
 
 async def import_chunk(
-    ctx: ImportContext, store: ImportStore, chunk: int, entries: list[ScanEntry]
+    ctx: ImportContext, entries: list[ScanEntry], priors: dict[str, dict[str, Any] | None]
 ) -> ImportReport:
-    """Import one chunk; returns its report. Images a previous (crashed) run
-    already finished are not redone."""
-    prior_rows = store.chunk_rows(chunk)
+    """Import one chunk of claimed images; returns its report. ``priors`` maps an image's
+    ``rel_path`` to the write-ahead row an earlier attempt left on it."""
     total = ImportReport()
     if ctx.source_format == 'openprocessor_export':
-        ctx.stem_resolutions = await resolve_stems(
-            ctx.opensearch, entries, images_index=ctx.images_index, items_index=ctx.items_index
-        )
+        ctx.stem_resolutions = await resolve_stems(entries)
+    ctx.added_to_existing.clear()
     for entry in entries:
-        prior = prior_rows.get(entry.rel_path)
-        if prior and prior.get('status') in _FINAL:
-            total.add(ImportReport.from_dict(prior.get('report') or {}))
-            continue
-        total.add(await _import_one(ctx, store, chunk, entry, prior))
-    for index in (ctx.images_index, ctx.items_index):
-        await ctx.opensearch.indices.refresh(index=index)
+        total.add(await _import_one(ctx, entry, priors.get(entry.rel_path)))
+    if ctx.enqueue_pending is not None and ctx.added_to_existing:
+        await ctx.enqueue_pending(sorted(ctx.added_to_existing))
     return total
 
 

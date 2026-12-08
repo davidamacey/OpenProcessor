@@ -1,0 +1,2 @@
+# Lane FX-ROW4 (chapter 4 gate): the kind-count test renamed when sidecar_import made nineteen kinds.
+tests/domain/test_library_operations.py::test_the_eighteen_kinds_are_label_operation_kinds	python: tests/domain/test_library_operations.py::test_every_library_kind_is_a_label_operation_kind

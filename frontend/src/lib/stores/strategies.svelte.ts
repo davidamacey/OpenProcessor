@@ -28,14 +28,6 @@ class StrategiesStore {
   loaded = $state<boolean>(false);
   error = $state<string | null>(null);
 
-  /** Convenience accessor for the entry the backend (or the fallback)
-   *  marks as its default cluster method — 'ivf' until a server ever
-   *  says otherwise. Nothing writes cluster_id off this; it's read-only
-   *  capability metadata. */
-  defaultClusterMethodId = $derived(
-    this.methods.cluster_methods.find((m) => m.default)?.id ?? 'ivf',
-  );
-
   #inflight: Promise<void> | null = null;
   #gen = 0;
 
@@ -48,7 +40,8 @@ class StrategiesStore {
    * — kept for future observability, not because it's expected to fire.
    */
   async init(): Promise<void> {
-    if (this.loaded) return;
+    // A load that failed is not a load: the next caller (a view switch, a page mounting) retries.
+    if (this.loaded && this.error === null) return;
     if (this.#inflight) return this.#inflight;
     this.loading = true;
     const gen = this.#gen;

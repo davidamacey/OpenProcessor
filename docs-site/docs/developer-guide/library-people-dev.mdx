@@ -1,0 +1,41 @@
+---
+sidebar_position: 11
+title: People (developers)
+---
+
+# People in the library, for developers
+
+Router: `src/routers/curation/library_people.py`; wire models `src/schemas/curation/library_people.py`.
+Routes are under `/curation/projects/{project}/library` (`{L}`).
+
+| Purpose | Route |
+|---|---|
+| List people | `GET {L}/people` |
+| Grouping state and a grouping run | `GET {L}/people/grouping/status`, `POST {L}/people/grouping/runs` |
+| One person | `GET`/`PATCH {L}/people/{person_id}` |
+| Their photos and faces | `GET {L}/people/{person_id}/photos`, `GET {L}/people/{person_id}/faces` |
+| Confirm, reject or move faces (by id or a whole list; a dry run counts first) | `POST {L}/people/{person_id}/faces/confirm`, `.../faces/reject`, `.../faces/move` |
+| Likely faces not yet placed | `GET {L}/people/{person_id}/suggestions` |
+| Merge, split, forget | `POST {L}/people/merge`, `POST {L}/people/{person_id}/split`, `POST {L}/people/{person_id}/forget` |
+| A face crop | `GET {L}/faces/{face_id}/thumbnail` |
+| Calendar link | `PUT {L}/calendar/events/{calendar_event_id}/person` |
+
+## Rules
+
+- A full grouping run (`src/services/face_identity/grouping.py`) has two merge-only passes: average
+  linkage of the faces at cosine 0.45 (groups of three faces are persons), then centroid linkage of
+  those persons at 0.50, so one person split by pose or light is one person again. Both keep the
+  same-photo rule, anchored persons and refused faces. Evidence: `docs/research/face_identity_eval.md`.
+- Every full run records its grouping configuration digest; a library whose last full run was made
+  under another one is grouped again by the next people tick (`src/services/library/people/chain.py`).
+- Merge, split, confirm, reject and edit are library **operations** (`GET {L}/operations`, undo with
+  `POST {L}/operations/{op_id}/undo`).
+- A person a `hide` exclusion rule names answers 404 on its page, as on the list; a full regroup
+  keeps the key of a person a rule names. The inference API's `DELETE /persons/{person_id}` answers
+  409 `person_has_exclusion_rules` while an enabled rule names the person; the library's forget route
+  removes the person and its rules together.
+- A person rule fails closed: a photo whose faces are not yet detected and grouped counts as covered,
+  and the rule's coverage says how many photos still wait.
+- Confirmed and rejected faces feed the exclusion search for that person
+  ([Curate your library](./library-curate-dev.mdx)).
+- Faces and people are not copied by send to project (identity fields are stripped).

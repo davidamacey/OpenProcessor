@@ -11,7 +11,6 @@ from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
-from src.routers.curation._common import _raw_opensearch_dep
 
 
 def _removal_routes() -> list[tuple[str, str]]:
@@ -45,23 +44,24 @@ def test_route_refuses_an_ocr_model_and_removes_nothing(
     removers = [AsyncMock(return_value=(True, ''))]
     monkeypatch.setattr(public.TritonControlService, 'unload_model', removers[0])
     monkeypatch.setattr(public, 'TRITON_MODELS_DIR', tmp_path / 'models')
-    (tmp_path / 'models' / 'paddleocr_det_trt').mkdir(parents=True)
+    (tmp_path / 'models' / 'paddleocr_det_trt_uint8').mkdir(parents=True)
     curation_unload = AsyncMock()
     monkeypatch.setattr('src.routers.curation.models.unload_triton_model', curation_unload)
-    monkeypatch.setattr('src.routers.curation.models.project_owns_model', lambda _n: True)
+
+    async def _owns(_name: str) -> bool:
+        return True
+
+    monkeypatch.setattr('src.routers.curation.models.project_owns_model', _owns)
     monkeypatch.setattr(triton_promote, 'unload_triton_model', curation_unload)
     removers.append(curation_unload)
 
-    url = path.replace('{project}', 'default').replace('{model_name}', 'paddleocr_det')
-    if path.endswith('/unload') or '/curation/' in path:
-        url = url.replace('paddleocr_det', 'paddleocr_det_trt')
+    url = path.replace('{project}', 'default').replace('{model_name}', 'paddleocr_det_trt_uint8')
     app = create_app()
     # The project delete also reads the ingest policy; the OCR guard refuses
     # before that, so no OpenSearch is needed (or reachable) here.
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
     resp = TestClient(app).request(method, url, params={'force': str(force).lower()})
 
     assert resp.status_code == 403, (path, resp.text)
     for remover in removers:
         remover.assert_not_awaited()
-    assert (tmp_path / 'models' / 'paddleocr_det_trt').exists()
+    assert (tmp_path / 'models' / 'paddleocr_det_trt_uint8').exists()

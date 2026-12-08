@@ -6,9 +6,8 @@ Models:
 - SCRFD-10G-GNKPS: Face detection with 5-point landmarks (~17MB)
 - ArcFace w600k_r50: Face recognition ResNet-50 (~166MB)
 
-Sources:
-- InsightFace GitHub releases
-- InsightFace HuggingFace model hub
+Sources: InsightFace mirrors on the HuggingFace model hub, each pinned to a commit and checked
+against the file's SHA-256 (``hub_pins.py``); a file that does not match is refused.
 
 Usage:
     # From api container:
@@ -25,6 +24,9 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import urlretrieve
 
+from hub_pins import ChecksumMismatchError, HubFilePin, matches_any, verify_file
+from scrfd_constants import DOWNLOAD_PINS as SCRFD_PINS
+
 
 # =============================================================================
 # Model Configuration
@@ -36,12 +38,8 @@ MODELS: dict[str, dict[str, Any]] = {
     # Note: bnkps = Batch Norm + KeyPoints, gnkps = Group Norm + KeyPoints
     # Using bnkps as it's more widely available
     'scrfd_10g_bnkps': {
-        'urls': [
-            # Primary: HuggingFace LPDoctor mirror
-            'https://huggingface.co/LPDoctor/insightface/resolve/main/scrfd_10g_bnkps.onnx',
-            # Backup: HuggingFace Aitrepreneur mirror (antelopev2)
-            'https://huggingface.co/Aitrepreneur/insightface/resolve/main/models/antelopev2/scrfd_10g_bnkps.onnx',
-        ],
+        # LPDoctor mirror first, then the Aitrepreneur antelopev2 mirror (same bytes)
+        'pins': SCRFD_PINS,
         'filename': 'scrfd_10g_bnkps.onnx',
         'size_mb': 17,
         'description': 'SCRFD face detector with 5-point landmarks (95.2%/93.9%/83.1% WiderFace)',
@@ -51,26 +49,29 @@ MODELS: dict[str, dict[str, Any]] = {
     # ArcFace w600k ResNet-50 (WebFace600K trained)
     # Production-grade face recognition
     'arcface_w600k_r50': {
-        'urls': [
-            # Primary: InsightFace buffalo_l model pack (need to extract w600k_r50.onnx)
-            'https://huggingface.co/public-data/insightface/resolve/main/models/buffalo_l/w600k_r50.onnx',
-            # Backup
-            'https://github.com/deepinsight/insightface/releases/download/v0.7/w600k_r50.onnx',
+        'pins': [
+            # The file scripts/lib/download.sh fetches and examples/embedding/catalog.tsv records;
+            # both downloaders write pytorch_models/arcface_w600k_r50.onnx, so they must agree.
+            HubFilePin(
+                repo_id='facefusion/models-3.0.0',
+                filename='arcface_w600k_r50.onnx',
+                revision='728b9659bd9691bf32cbf7f61af478d94b7ba81e',
+                sha256='f1f79dc3b0b79a69f94799af1fffebff09fbd78fd96a275fd8f0cbbea23270d1',
+                size_bytes=174_388_474,
+            ),
+            # Fallback: the InsightFace buffalo_l pack's recognition model (a re-export of the same
+            # network with other bytes), accepted when an earlier run left it behind
+            HubFilePin(
+                repo_id='public-data/insightface',
+                filename='models/buffalo_l/w600k_r50.onnx',
+                revision='33c1063c49c785b7652d3fd529f86fa4f149392b',
+                sha256='4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43',
+                size_bytes=174_383_860,
+            ),
         ],
         'filename': 'arcface_w600k_r50.onnx',
         'size_mb': 166,
         'description': 'ArcFace recognition model (99.8% LFW, 512-dim embeddings)',
-        'input_shape': '[B, 3, 112, 112]',
-        'output': '512-dim L2-normalized embeddings',
-    },
-    # MobileFaceNet (lightweight alternative)
-    'arcface_w600k_mbf': {
-        'urls': [
-            'https://huggingface.co/public-data/insightface/resolve/main/models/buffalo_s/w600k_mbf.onnx',
-        ],
-        'filename': 'arcface_w600k_mbf.onnx',
-        'size_mb': 13,
-        'description': 'MobileFaceNet recognition (99.7% LFW, faster, smaller)',
         'input_shape': '[B, 3, 112, 112]',
         'output': '512-dim L2-normalized embeddings',
     },
@@ -170,34 +171,35 @@ def download_model(model_id: str, config: dict, force: bool = False) -> bool:
     print(f'Output: {config["output"]}')
     print(f'Output path: {output_path}')
 
-    # Check if already exists
+    # Check if already exists: only the pinned file is reused
     if output_path.exists() and not force:
-        actual_size = get_file_size_mb(output_path)
-        expected_size = config['size_mb']
-
-        # Allow 20% tolerance for size
-        if abs(actual_size - expected_size) / expected_size < 0.2:
-            print(f'  Already exists: {actual_size:.1f} MB')
+        if matches_any(output_path, config['pins']):
+            print(
+                f'  Already exists and is the pinned file: {get_file_size_mb(output_path):.1f} MB'
+            )
             if verify_onnx_model(output_path):
                 print('  Skipping download (use --force to re-download)')
                 return True
             print('  Existing file invalid, re-downloading...')
         else:
-            print(
-                f'  Existing file wrong size ({actual_size:.1f} vs {expected_size} MB), re-downloading...'
-            )
+            print('  Existing file is not the pinned file, re-downloading...')
 
-    # Try each URL
-    for i, url in enumerate(config['urls']):
-        print(f'\n  Trying source {i + 1}/{len(config["urls"])}...')
-        if download_with_progress(url, output_path, config['filename']):
-            actual_size = get_file_size_mb(output_path)
-            print(f'  Downloaded: {actual_size:.1f} MB')
-
-            if verify_onnx_model(output_path):
-                return True
-            print('  Model verification failed, trying next source...')
+    # Try each pinned source
+    for i, pin in enumerate(config['pins']):
+        print(f'\n  Trying source {i + 1}/{len(config["pins"])}...')
+        if not download_with_progress(pin.url, output_path, config['filename']):
+            continue
+        print(f'  Downloaded: {get_file_size_mb(output_path):.1f} MB')
+        try:
+            verify_file(output_path, pin)
+        except ChecksumMismatchError as exc:
+            print(f'  Refused: {exc}')
             output_path.unlink(missing_ok=True)
+            continue
+        if verify_onnx_model(output_path):
+            return True
+        print('  Model verification failed, trying next source...')
+        output_path.unlink(missing_ok=True)
 
     print(f'\n  Failed to download {model_id} from all sources')
     return False
@@ -210,7 +212,6 @@ def download_all_models(models: list[str] | None = None, force: bool = False) ->
 
     # Select models to download
     if models is None:
-        # Default: SCRFD + ArcFace R50 (not MBF)
         models = ['scrfd_10g_bnkps', 'arcface_w600k_r50']
 
     results = {}

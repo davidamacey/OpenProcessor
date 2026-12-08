@@ -5,16 +5,16 @@ slot, apart from the class."""
 from __future__ import annotations
 
 import dataclasses
-from types import SimpleNamespace
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry, use_registry
+from _class_registry_fake import InMemoryRegistry, use_registry
 
+from curation.autolabel_record_fakes import AutolabelRecord
 from curation.conftest import SCOPED
-from curation.query_fakes import QueryFakeOpenSearch
-from curation.test_vlm_empty_class_answer import ITEMS, _item
+from curation.vlm_record_world import VlmWorld, item
 from src.services.labeling.vlm_attributes import AttributeSpec
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import AttributeValue, VlmClassPrediction
@@ -60,10 +60,19 @@ class _Labeler:
 
 async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, image_serving
+    from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
-    fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in ('a', 'b')}})
+    AutolabelRecord({None: ['a', 'b']}).install(monkeypatch)
+    assist_rows: dict[str, dict[str, Any]] = {}
+
+    async def write_assist_answers(_meta: Any, rows: Any, _crops: Any) -> int:
+        assist_rows.update(rows)
+        return len(rows)
+
+    monkeypatch.setattr(vlm_stage, 'write_assist_answers', write_assist_answers)
+    world = VlmWorld({cid: item() for cid in ('a', 'b')})
+    world.install(monkeypatch, with_registry=False)
     labeler = _Labeler()
     monkeypatch.setattr(selection, 'classifier_class_sources', lambda: frozenset({'det_model'}))
     monkeypatch.setattr(vlm_stage, 'get_vlm_labeler', lambda *_a, **_k: labeler)
@@ -71,52 +80,46 @@ async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
     monkeypatch.setattr(
         auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
     )
-    monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
     registry = InMemoryRegistry()
     registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
     use_registry(registry)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(
-        image_serving,
-        'THUMBNAIL_CACHE',
-        SimpleNamespace(get_or_compute=lambda *_a, **_k: b'jpeg'),
-    )
     result = await pipeline_auto_label(
-        opensearch=fake, train_clusters=False, run_vlm=True, vlm_attributes=vlm_attributes
+        run_vlm=True,
+        vlm_attributes=vlm_attributes,
     )
-    return result, fake, labeler
+    return result, assist_rows, labeler, world
 
 
 @pytest.mark.asyncio
-async def test_a_run_with_attributes_asks_the_combined_call_and_stores_the_slot(
+async def test_a_run_with_attributes_asks_the_combined_call_and_stores_the_assist_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    result, fake, labeler = await _run(monkeypatch, vlm_attributes=True)
+    result, assist_rows, labeler, world = await _run(monkeypatch, vlm_attributes=True)
 
     assert labeler.calls == ['assist']
     assert result['stages']['vlm']['updated'] == 2
+    assert set(assist_rows) == {'a', 'b'}
+    run_ids = {row['run_id'] for row in assist_rows.values()}
+    assert len(run_ids) == 1
     for cid in ('a', 'b'):
-        doc = fake.store[ITEMS][cid]
-        assert doc['class_name'] == 'sportscar'
-        slot = doc['assist']
-        assert slot['attributes'] == [{'key': 'color', 'value': 'red', 'confidence': 'high'}]
-        assert slot['class_name'] == 'sportscar'
-        assert slot['prompt_pack'] == 'cars'
-        assert slot['run_id'].startswith('al_')
+        row = assist_rows[cid]
+        assert world.written[cid]['class_name'] == 'sportscar'
+        assert row['attributes'] == [{'key': 'color', 'value': 'red', 'confidence': 'high'}]
+        assert row['class_name'] == 'sportscar'
+        assert isinstance(row['run_id'], uuid.UUID)
 
 
 @pytest.mark.asyncio
-async def test_a_run_without_attributes_keeps_the_classify_call_and_writes_no_slot(
+async def test_a_run_without_attributes_keeps_the_classify_call_and_writes_no_assist_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _result, fake, labeler = await _run(monkeypatch, vlm_attributes=False)
+    _result, assist_rows, labeler, _world = await _run(monkeypatch, vlm_attributes=False)
 
     assert labeler.calls == ['classify']
-    assert 'assist' not in fake.store[ITEMS]['a']
+    assert assist_rows == {}
 
 
 def test_start_refuses_attributes_without_the_vlm_stage(stack: Any) -> None:

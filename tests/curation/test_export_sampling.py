@@ -103,7 +103,7 @@ async def test_max_images_cap_keeps_rare_classes_and_hits_the_cap(tmp_path):
     assert label_stats['car'] == 8
     assert sum(label_stats.values()) == 12
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['sampling_mode'] == 'stratified_even'
     assert manifest['max_images'] == 12
     assert manifest['image_count'] == 12
@@ -115,7 +115,7 @@ async def test_uncapped_export_records_sampling_mode_all(tmp_path):
 
     result = await service.export_dataset(seed=42, copy_images=False)
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['sampling_mode'] == 'all'
     assert manifest['max_images'] is None
     assert result.image_count == 44
@@ -133,3 +133,6 @@ async def test_capped_export_is_reproducible_from_the_recorded_seed(tmp_path):
 
     assert result_a.dataset_sha == result_b.dataset_sha
     assert result_a.split_counts.to_dict() == result_b.split_counts.to_dict()
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

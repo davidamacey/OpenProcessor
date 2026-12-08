@@ -18,11 +18,10 @@ switch off.
 ## 0. Prerequisites
 
 1. Core stack up and the PE-Core encoders built (`make export-pe`).
-   Without `pe_image_encoder`, ingest writes no `pe_embedding`, and
+   Without `pe_image_encoder` and `pe_crop_encoder`, ingest writes no `pe_embedding`, and
    semantic search, near-duplicate detection and clustering have nothing
    to work on.
-2. OpenSearch indexes are created automatically, per project, when the
-   project is created.
+2. The project's tables need no setup: its data is rows in PostgreSQL.
 3. You bring the models: an item detector (a stock COCO YOLO works to
    start), and optionally a VLM, a region detector and a segmenter. See
    [Models you must supply](#models-you-must-supply).
@@ -51,13 +50,10 @@ omits that prefix. A project can copy another's settings at creation
 
 ## 2. Classes
 
-Each project has its own class registry, one OpenSearch document written with
-optimistic concurrency (two users adding classes at once never lose one). Start
+Each project has its own class registry, written with optimistic concurrency
+(two users adding classes at once never lose one). Start
 from zero with `POST /classes` (see the
-[Quick start](../getting-started/quick-start.mdx)), copy
-`data/class_registry.example.json` (a small warehouse example) to the project's
-`class_registry.json`, edit it and load it with
-`./openprocessor curation migrate-registry --project $P`,
+[Quick start](../getting-started/quick-start.mdx)),
 seed every class a detector knows with
 `scripts/curation/seed_class_registry.py --project $P --model <detector.onnx>`
 so class ids can't drift from the model's order, or let a
@@ -84,8 +80,8 @@ is also seeded `pending_detection` for the detection worker.
 
 <Screenshot
   name="cropwright/clusters-1600.png"
-  alt="Cluster cards served by GET /curation/projects/{project}/clusters, captured from Cropwright, a frontend for this backend"
-  caption="Cluster cards from GET /clusters (captured from Cropwright, a frontend for this backend)"
+  alt="The Clusters view of the Cropwright Workspace: cluster cards served by GET /curation/projects/{project}/clusters"
+  caption="Cluster cards from GET /clusters, in the Workspace Clusters view of Cropwright (a frontend for this backend)"
 />
 
 ```bash
@@ -95,47 +91,32 @@ curl -s "$API/curation/projects/$P/pipeline/auto_label/status"     # poll until 
 curl -s "$API/curation/projects/$P/clusters" | jq '.clusters[0]'
 ```
 
-Clustering groups items by embedding (residual clustering reduces
-`pe_embedding` by default). Cluster ids have fixed ranges: below 0 is
-unassigned/noise, `0..N` mirrors class ids, and ids from 10000 up are
-**candidate** clusters that still need a class. Each card carries
-`cluster_kind`, dominant class, purity, validated count, sub-clusters
-and representatives; `POST /clusters/refine/{cluster_id}` splits one
-further, and `POST /clusters/auto_promote` validates classifier-labelled
-items in high-purity clusters. Promotion is gated on the accuracy audit
-([section 5](#5-label-vlm-suggestions-and-review-queues)): every class a run
-would promote needs at least `min_per_class` audited crops and an audited
-detector precision of at least `promote_min_precision` (default 0.95), else
-the call answers `409 audit_required` or `409 audit_precision_low` with the
-classes listed and writes nothing. `force=true` bypasses the gate and is
-logged; a dry run is never gated. `curation-cluster-refresh` calls
-auto-promote as each project's pool grows, so it promotes nothing until the
-audit clears the classes.
-
-:::caution Known issue: a gated promote stops the retrain
-The daemon treats the `409 audit_required` answer as a failure. It logs
-`auto_promote failed` and returns before it queues the centroid retrain, so a
-project with an unaudited promotable class stops refreshing its clusters until the
-audit passes. (issue #280). See
-[Pipeline modes](../guides/pipeline-modes.mdx#4-known-issue-the-audit-gate-stops-the-retrain).
-:::
+Clustering groups items by embedding. A run writes a **partition**; one partition per
+target and level is serving, and every cluster has a stable `cluster_uid` that later runs keep
+when its members mostly stay together. A member is `assigned`, `review` or `unassigned`. Each
+card carries `cluster_uid`, dominant class, `label_agreement`, validated count, quality flags
+and representatives. A run starts when the project has grown (the cluster refresh tick, see
+[Pipeline modes](../guides/pipeline-modes.mdx#b-detection-embedding-and-clustering)) or when you
+start one with `POST /curation/projects/{project}/clusters/runs`; a finished partition is
+served after `PUT /curation/projects/{project}/clusters/activation` unless the profile
+activates it at once. Review it first with `GET .../clusters/partitions/{partition_id}`.
 
 ## 5. Label: VLM suggestions and review queues
 
 <Screenshot
   name="cropwright/review-1600.png"
-  alt="Review queue served by GET /curation/projects/{project}/review/{tab}, captured from Cropwright, a frontend for this backend"
-  caption="Review queue from GET /review/{tab} (captured from Cropwright, a frontend for this backend)"
+  alt="The Review view of the Cropwright Workspace: a queue served by GET /curation/projects/{project}/review/{tab}"
+  caption="Review queue from GET /review/{tab}, in the Workspace Review view of Cropwright (a frontend for this backend)"
 />
 
 - **VLM assist.** A project runs its active VLM endpoint and calls no VLM until it
   activates one (the `env` endpoint from `OP_VLM_URL`/`OP_VLM_MODEL` included), so
   nothing waits for a VLM. Switch an active project off with
   `POST /vlm/endpoints/deactivate` (see
-  [VLM selection](../guides/vlm-selection.mdx#turn-the-vlm-off-for-a-project)), or run
+  [VLM selection](../guides/vlm-selection.mdx#activate-for-a-project)), or run
   the VLM for one job only with `vlm=<name>` (see the
-  [selective recipe](../guides/pipeline-modes.mdx#recipe-ingest-without-the-vlm-cluster-name-by-hand-then-run-the-vlm-for-one-thing)). Run
-  `auto_label/start?run_vlm=true`, label a cluster, a sub-cluster or a
+  [selective recipe](../guides/pipeline-modes.mdx#recipe-cluster-name-by-hand-then-run-the-vlm-for-one-thing)). Run
+  `auto_label/start?run_vlm=true`, label a cluster or a
   sample with `POST /assist/runs`, or let `curation-vlm-worker`
   suggest classes continuously. Register and activate other endpoints as
   in [VLM selection](../guides/vlm-selection.mdx); `?vlm=<name>` picks one
@@ -144,25 +125,31 @@ audit passes. (issue #280). See
 - **Prompts.** The VLM's prompts are a [prompt pack](../guides/prompt-packs.mdx);
   test a draft on stored crops with `POST /prompt_packs/test` before you
   activate it ([Test on a crop](../guides/test-on-crop.mdx)).
-- **Review queues.** `GET /review/tabs` lists them; the main ones are
-  `all`, `mismatches` (VLM answer didn't match the registry),
-  `vlm_low_conf`, `detector_disagreements` (the VLM's class differs from the
-  detector's own), `outliers`, `uncertainty` and `model_disagreements`
-  (both fed by the probe), `primary_low_conf`, `classifier_blind_spots`,
-  `new_class_proposals`, `imported` and `regions`.
+- **Review queues.** `GET /review/tabs` lists five plain queues, each with the
+  number of items it holds under your filter: `to_label` (no class yet),
+  `check_machine` (a machine class nobody confirmed, least confident first),
+  `disagreements` (the VLM answer matched no registry class, the VLM's class
+  differs from the detector's own, or the probe's model disagrees with a
+  validated label), `new_class_proposals`, and `audit` while a drawn sample
+  waits for labels; `regions` joins them while a region profile is active. A
+  queue that cannot fill is not listed. The older tab ids (`mismatches`,
+  `vlm_low_conf`, `detector_disagreements`, `outliers`, `uncertainty`,
+  `model_disagreements`, `primary_low_conf`, `classifier_blind_spots`,
+  `imported`) remain `review_tab` filter values on the list routes.
 - **Accuracy audit.** Nothing else measures how often the detector or the VLM
-  is right. `POST /audit/start` draws a stratified sample of machine-labelled,
+  is right. `POST /audit/start` draws a stratified sample of machine-labeled,
   unvalidated, non-holdout crops that carry the detector's answer
-  (`min_per_class` per detector class, `sample_size` in total), `GET /audit/queue`
-  lists them, and you label them through the normal label routes. Each human
+  (`min_per_class` per detector class, `sample_size` in total), the `audit`
+  review queue lists them, and you label them through the normal label routes. Each human
   label stamps whether the detector, the VLM, both or neither was right.
   `GET /audit/report` returns per-class precision with Wilson 95% intervals, the
   `{detector class: {human class: n}}` confusion matrix and an
   `insufficient_sample` flag for a class with too few audited crops. Audited
-  crops that a human labelled are ordinary human labels, so they are
+  crops that a human labeled are ordinary human labels, so they are
   holdout-eligible.
 - **Label writes.** `PUT /crops/{crop_id}/label`, `PUT /crops/batch_label`,
-  `POST /crops/move`, exclude/discard, and undo for each. Every write is
+  `POST /crops/move`, exclude/discard, and undo for each. A label or move, single or bulk, is
+  a [label operation](../guides/label-operations-and-undo.mdx) undone by its `op_id`. Every write is
   recorded in `GET /crops/{crop_id}/history`. A human label is
   **locked**: no worker, VLM pass, re-ingest or reprocess overwrites it.
 - **Keyboard.** Each project has its own [keymap](../guides/keymaps.mdx).
@@ -243,7 +230,7 @@ VLM or trained dataset. A deployment provides:
 
 | What | Required? | How |
 |---|---|---|
-| PE-Core-L14-336 image and text encoders | Yes | `make export-pe`; the Triton names `pe_image_encoder` / `pe_text_encoder` are fixed |
+| PE-Core-L14-336 frame, crop and text encoders | Yes | `make export-pe`; the Triton names `pe_image_encoder` / `pe_crop_encoder` / `pe_text_encoder` are fixed |
 | Item detector | Yes, for ingest | Any end2end Triton model via `OP_INGEST_PRIMARY_DETECTOR_MODEL` |
 | Secondary detector | No | Raw-output model via `OP_INGEST_SECONDARY_DETECTOR_MODEL` |
 | Region profile + region detector | No | A stored profile activated per project ([Region profiles](../guides/region-profiles.mdx)), or the deployment default from `OP_REGION_PROFILE_PATH` / `OP_REGION_PROFILE`; see [advanced configuration](../configuration/advanced.mdx#region-detection-profile) |

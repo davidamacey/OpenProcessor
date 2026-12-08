@@ -45,8 +45,7 @@ async function flushMicrotasks(): Promise<void> {
 const EXPORT_STATUS_SUCCESS = {
   status: 'success',
   last_run: '2026-09-24T12:00:00Z',
-  export_dir: '/data/export/yolo/v1',
-  path: '/data/export/yolo/v1',
+  export_name: 'v1',
   version_tag: 'v1',
   dataset_sha: 'abc123',
   seed: null,
@@ -71,8 +70,7 @@ const EXPORT_STATUS_SUCCESS = {
 const EXPORT_STATUS_PRE_D5343CB = {
   status: 'success',
   last_run: '2026-09-20T12:00:00Z',
-  export_dir: '/data/export/yolo/v0',
-  path: '/data/export/yolo/v0',
+  export_name: 'v0',
   version_tag: 'v0',
   dataset_sha: 'old123',
   seed: 42,
@@ -98,9 +96,11 @@ function makeFetchMock(
       {
         class_id: 1,
         class_name: 'widget_a',
+        display_name: 'widget_a',
         count: 300,
         validated_count: 200,
         adequacy: 'ok',
+        adequacy_label: 'Enough',
         aug_target: 500,
         aug_gap: 300,
         trainable: 200,
@@ -135,7 +135,7 @@ function makeFetchMock(
       return Promise.resolve(
         jsonResponse({
           status: 'success',
-          export_dir: '/data/export/yolo/v2',
+          export_name: 'v2',
           image_count: 500,
           object_count: 620,
           split_counts: { train: 400, val: 80, test: 20 },
@@ -200,7 +200,7 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
     expect(target.textContent).toContain('grouped by image_id');
     expect(target.textContent).toContain('images: train 400');
     expect(target.textContent).toContain('objects: train 500');
-    expect(target.textContent).toContain('images dropped');
+    expect(target.textContent).toContain('Photos left out');
     expect(target.textContent).toContain('30');
 
     const summary = Array.from(target.querySelectorAll('summary')).find((s) =>
@@ -215,12 +215,12 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
     const audiRow = Array.from(target.querySelectorAll('tr')).find((tr) =>
       tr.textContent?.includes('widget_b'),
     );
-    expect(audiRow?.className).toContain('bg-red-500/10');
+    expect(audiRow?.querySelector('[data-missing]')).not.toBeNull();
 
     const bmwRow = Array.from(target.querySelectorAll('tr')).find((tr) =>
       tr.textContent?.includes('widget_a'),
     );
-    expect(bmwRow?.className ?? '').not.toContain('bg-red-500/10');
+    expect(bmwRow?.querySelector('[data-missing]')).toBeNull();
   });
 
   it('renders a null 4c9499a field as "—", never 0, for an export written before it was recorded', async () => {
@@ -240,7 +240,7 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
     // split_object_counts is null -> that badge doesn't render at all.
     expect(target.textContent).not.toContain('objects: train');
     // No partial-frame block — every field on it is null.
-    expect(target.textContent).not.toContain('require_fully_labeled_images');
+    expect(target.textContent).not.toContain('Only fully labeled photos');
     // class_split_counts is null -> no per-class table.
     expect(
       Array.from(target.querySelectorAll('summary')).some((s) =>
@@ -270,8 +270,16 @@ describe('/export — served split counts (OpenProcessor df01309)', () => {
 
     const chip = target.querySelector('[data-testid="export-skipped-items"]');
     expect(chip?.textContent?.replace(/\s+/g, ' ')).toContain(
-      '3 no image id · 7 no usable box/class',
+      '3 without a source image id · 7 without a usable box or class',
     );
+    // Plain labels, never the raw parameter names.
+    expect(target.textContent).not.toContain('require_fully_labeled_images');
+    expect(target.textContent).not.toContain('no_image_id');
+    expect(
+      target
+        .querySelector('[data-testid="export-quality"]')
+        ?.textContent?.replace(/\s+/g, ' '),
+    ).toContain('Only fully labeled photos on');
   });
 });
 
@@ -397,9 +405,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 1,
             class_name: 'alpha_empty',
+            display_name: 'alpha_empty',
             count: 38,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -408,9 +418,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 2,
             class_name: 'beta_empty',
+            display_name: 'beta_empty',
             count: 5,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -419,9 +431,11 @@ describe('/export — class table puts classes with data first', () => {
           {
             class_id: 3,
             class_name: 'gamma_full',
+            display_name: 'gamma_full',
             count: 120,
             validated_count: 35,
             adequacy: 'ok',
+            adequacy_label: 'Enough',
             aug_target: 500,
             aug_gap: 465,
             trainable: 35,
@@ -447,7 +461,7 @@ describe('/export — class table puts classes with data first', () => {
       '[data-testid="export-empty-classes-toggle"]',
     );
     expect(toggle?.textContent?.replace(/\s+/g, ' ')).toContain(
-      '2 classes with no validated crops',
+      '2 classes with no checked objects',
     );
     toggle!.click();
     flushSync();
@@ -469,9 +483,11 @@ describe('/export — Gap column describes the served trainable_gap', () => {
           {
             class_id: 1,
             class_name: 'alpha_empty',
+            display_name: 'alpha_empty',
             count: 38,
             validated_count: 0,
             adequacy: 'block',
+            adequacy_label: 'Too few',
             aug_target: 500,
             aug_gap: 500,
             trainable: 0,
@@ -491,7 +507,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
       '[data-testid="export-empty-classes-toggle"]',
     );
     expect(toggle?.textContent?.replace(/\s+/g, ' ')).toContain(
-      '1 class with no validated crops',
+      '1 class with no checked objects',
     );
   });
 
@@ -503,9 +519,11 @@ describe('/export — Gap column describes the served trainable_gap', () => {
           {
             class_id: 3,
             class_name: 'gamma_short',
+            display_name: 'gamma_short',
             count: 120,
             validated_count: 35,
             adequacy: 'warn',
+            adequacy_label: 'Borderline',
             aug_target: 500,
             aug_gap: 465,
             trainable: 12,
@@ -529,7 +547,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
     flushSync();
 
     const header = Array.from(target.querySelectorAll('th')).find(
-      (th) => th.textContent?.trim() === 'Gap',
+      (th) => th.textContent?.trim() === 'Still needed',
     );
     expect(header?.getAttribute('title')).toContain('per-class minimum');
     expect(header?.getAttribute('title')).not.toMatch(/aug target/i);
@@ -537,7 +555,7 @@ describe('/export — Gap column describes the served trainable_gap', () => {
       (el) => el.textContent?.trim() === '+8',
     );
     expect(cell?.getAttribute('title')).toBe(
-      '8 more trainable crops needed to reach the per-class minimum of 20',
+      '8 more usable objects needed to reach the per-class minimum of 20',
     );
   });
 });

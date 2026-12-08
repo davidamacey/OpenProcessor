@@ -1,57 +1,35 @@
-"""Curation router sub-module — multi-box region-box list edit routes.
+"""Curation router sub-module: multi-box region-box list edit routes.
 
-``PUT /crops/{id}/regions`` (+ the batch form), ``PATCH
-/crops/{id}/regions/{box_id}`` and ``POST /regions/batch_box_state``.
-These are the only human routes that write box geometry or per-box
-state; the box transitions live in
-:mod:`src.services.curation.region_box_edits` and the item-level update
-document in :func:`src.services.curation.region_writes.human_box_write`.
-
-Split into its own module (not appended to ``regions_edit.py``) to stay
-under the repo's 700-LOC-per-module ceiling.
+``PUT /crops/{id}/regions`` (+ the batch form), ``PATCH /crops/{id}/regions/{box_id}`` and
+``POST /regions/batch_box_state``. These are the only human routes that write box geometry or
+per-box state. Each validates its request and calls one function of
+:mod:`src.services.curation.region_writes`, which writes the person's act as claims.
 """
 
 from __future__ import annotations
 
-import dataclasses
 from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from src.clients.occ import OCCFinalConflictError, occ_update_one
-from src.config import get_region_fields
-from src.config.curation_accessors import get_curation_config
 from src.config.region_state import RegionStatus
-from src.domain.region_boxes import RegionBoxWriteError, read_boxes
-from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
+from src.domain.region_boxes import RegionBoxWriteError
+from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_write_models import (
     RegionBatchWriteResponse,
     RegionBoxPatchResponse,
     RegionItemWriteResponse,
 )
-from src.routers.curation.regions_edit import (
-    _batch_write,
-    _Recorder,
-    _write_error,
-    empty_batch_result,
-)
 from src.services.curation.region_box_edits import (
-    apply_put_boxes,
-    boxes_with_status,
-    human_text_fields,
+    batch_state_builder,
+    patch_builder,
+    put_builder,
     validate_box_state,
-    with_state,
 )
-from src.services.curation.region_box_refresh import refresh_box_embeddings
-from src.services.curation.region_rows import as_row
-from src.services.curation.region_writes import (
-    human_box_write,
-    parent_to_source_bbox,
-    post_write_item,
-)
-from src.utils.timeutil import now_iso
+from src.services.curation.region_writes import BatchWrite, write_batch, write_one
+from src.services.embedding_spaces.readers import max_boxes_per_write
 
 
 class BoxWriteElement(BaseModel):
@@ -61,7 +39,7 @@ class BoxWriteElement(BaseModel):
     ``box_id`` alone (no other keys) is left untouched (sibling-preserving,
     any_domain_plan.md §7.7)."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     box_id: str | None = None
     bbox_norm: list[float] | None = None
@@ -72,7 +50,7 @@ class BoxWriteElement(BaseModel):
 class ItemRegionsRequest(BaseModel):
     """Body for ``PUT /crops/{crop_id}/regions``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     boxes: list[BoxWriteElement] = Field(default_factory=list)
     frame: Literal['source', 'parent'] = 'source'
@@ -84,7 +62,7 @@ class ItemRegionsRequest(BaseModel):
 class ItemBatchRegionsRequest(BaseModel):
     """Body for ``PUT /crops/batch_regions``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     crop_ids: list[str]
     boxes: list[BoxWriteElement] = Field(default_factory=list)
@@ -103,7 +81,7 @@ class ItemBatchRegionsRequest(BaseModel):
 class BoxPatchRequest(BaseModel):
     """Body for ``PATCH /crops/{crop_id}/regions/{box_id}``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     state: str | None = None
     text: str | None = None
@@ -129,14 +107,7 @@ class BatchBoxStateRequest(BaseModel):
     expected_region_revisions: dict[str, int] | None = None
 
 
-class RegionConflictError(Exception):
-    """A stale ``expected_region_revision`` (409 ``region_conflict``)."""
-
-    def __init__(self, current: dict[str, Any]) -> None:
-        self.current = current
-
-
-def _check_text_allowed(elements: list[BoxWriteElement] | list[Any], profile: Any) -> None:
+def _check_text_allowed(elements: list[Any], profile: Any) -> None:
     """422 ``region_text_disabled`` when any element sets ``text`` on a
     profile that doesn't read text (moved off ``region_meta``)."""
     if profile.reads_text:
@@ -162,8 +133,8 @@ def _check_box_states(route: str, elements: list[Any]) -> None:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _too_many_boxes_check(n_boxes: int) -> None:
-    limit = get_curation_config().region_max_boxes_per_write
+async def _too_many_boxes_check(n_boxes: int) -> None:
+    limit = await max_boxes_per_write()
     if n_boxes > limit:
         raise HTTPException(
             status_code=422,
@@ -188,98 +159,13 @@ def _check_put_status(payload: ItemRegionsRequest | ItemBatchRegionsRequest) -> 
         )
 
 
-def _check_revision(current: dict[str, Any], expected: int | None) -> None:
-    if expected is None:
-        return
-    F = get_region_fields()
-    current_rev = int(current.get(F.revision) or 0)
-    if current_rev != expected:
-        raise RegionConflictError(current)
-
-
-def _region_conflict_detail(crop_id: str, current: dict[str, Any]) -> dict[str, Any]:
-    F = get_region_fields()
-    boxes = read_boxes(current, F)
-    return {
-        'error': 'region_conflict',
-        'current_region_revision': int(current.get(F.revision) or 0),
-        'current_box_ids': [b.box_id for b in boxes],
-        'item': post_write_item(current, {}, crop_id),
-    }
-
-
-async def _write_one_boxes(opensearch: Any, crop_id: str, rec: _Recorder, writer_id: str) -> None:
-    """Like :func:`_write_one`, but a :class:`RegionConflictError` from the
-    merger becomes 409 ``region_conflict`` instead of falling through to
-    the generic 404 handler."""
-    try:
-        await occ_update_one(
-            opensearch, doc_id=crop_id, merger=rec, refresh='wait_for', writer_id=writer_id
-        )
-    except OCCFinalConflictError:
-        raise
-    except RegionConflictError as exc:
-        raise HTTPException(
-            status_code=409, detail=_region_conflict_detail(crop_id, exc.current)
-        ) from exc
-    except RegionBoxWriteError as exc:
-        raise _write_error(exc) from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}: {exc}') from exc
-
-
-def _put_boxes_build(
-    payload: ItemRegionsRequest | ItemBatchRegionsRequest,
-    profile: Any,
-    *,
-    frame: str,
-    check_revision: int | None = None,
-) -> Any:
-    """Merger body shared by the single and batch PUT: build the new box
-    list from the request, apply the optional whole-set status, and write
-    it through :func:`human_box_write` (one revision bump)."""
-    now = now_iso()
-    requested = [b.model_dump() for b in payload.boxes]
-
-    def _build(current: dict[str, Any]) -> dict[str, Any]:
-        F = get_region_fields()
-        _check_revision(current, check_revision)
-        boxes = apply_put_boxes(
-            current,
-            requested,
-            frame=frame,
-            F=F,
-            project_parent_to_source=parent_to_source_bbox,
-            human_detector=profile.human_detector_name,
-            human_detector_version=profile.human_detector_version,
-            now=now,
-        )
-        if payload.region_status is not None:
-            boxes = boxes_with_status(payload.region_status, boxes)
-        return human_box_write(
-            current,
-            boxes,
-            label_source=payload.region_label_source,
-            now=now,
-            human_name=profile.human_detector_name,
-            human_version=profile.human_detector_version,
-        )
-
-    return _build
-
-
 @router.put(
     '/crops/{crop_id}/regions',
     response_model=None,
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionItemWriteResponse}},
 )
 async def set_crop_regions(
-    crop_id: str,
-    payload: ItemRegionsRequest,
-    opensearch: OpenSearchDep,
-    profile: RegionProfileDep,
+    crop_id: str, payload: ItemRegionsRequest, profile: RegionProfileDep
 ) -> dict[str, Any]:
     """Set the full per-item box list.
 
@@ -299,17 +185,25 @@ async def set_crop_regions(
     ``region_text_disabled``. An out-of-range or degenerate ``bbox_norm``
     is 422.
     """
-    _too_many_boxes_check(len(payload.boxes))
+    await _too_many_boxes_check(len(payload.boxes))
     _check_text_allowed(payload.boxes, profile)
     _check_box_states('PUT /crops/{crop_id}/regions', payload.boxes)
     _check_put_status(payload)
-    build = _put_boxes_build(
-        payload, profile, frame=payload.frame, check_revision=payload.expected_region_revision
+    requested = [b.model_dump() for b in payload.boxes]
+    done = await write_one(
+        crop_id,
+        kind='region_edit',
+        writer='human:set_crop_regions',
+        params={'selected': 1, 'boxes': len(requested)},
+        make=lambda op_id: put_builder(
+            requested,
+            frame=payload.frame,
+            whole_set_status=payload.region_status,
+            expected_revision=payload.expected_region_revision,
+            op_id=op_id,
+        ),
     )
-    rec = _Recorder(build, 'human:set_crop_regions')
-    await _write_one_boxes(opensearch, crop_id, rec, 'human:set_crop_regions')
-    embedding = await refresh_box_embeddings(opensearch, [crop_id])
-    return {'crop_id': crop_id, 'item': rec.item(crop_id), 'vector_refresh': embedding}
+    return {'crop_id': crop_id, 'item': done.item, 'vector_refresh': done.vector_refresh}
 
 
 @router.put(
@@ -318,31 +212,36 @@ async def set_crop_regions(
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionBatchWriteResponse}},
 )
 async def batch_set_crop_regions(
-    payload: ItemBatchRegionsRequest,
-    opensearch: OpenSearchDep,
-    profile: RegionProfileDep,
+    payload: ItemBatchRegionsRequest, profile: RegionProfileDep
 ) -> dict[str, Any]:
     """Replace each crop's box list with the same **new** boxes
     (typically ``boxes: []`` = "none visible"). Every element must
     have ``box_id: null`` (422 ``box_id_in_batch``): ids are per item. A
     ``text`` element on a text-free profile is 422 ``region_text_disabled``.
     """
-    # Validate BEFORE the empty-`crop_ids` early return -- an empty batch
-    # is trivially valid (0 items to write), but an invalid
-    # `state`/oversized/text-disabled payload must still 422 even when it
-    # would touch nothing, not silently short-circuit to 200.
-    _too_many_boxes_check(len(payload.boxes))
+    # Validate BEFORE the empty-`crop_ids` early return: an invalid payload
+    # must still 422 even when it would touch nothing.
+    await _too_many_boxes_check(len(payload.boxes))
     _check_text_allowed(payload.boxes, profile)
     _check_box_states('PUT /crops/batch_regions', payload.boxes)
     _check_put_status(payload)
     if not payload.crop_ids:
-        return empty_batch_result()
-    build = _put_boxes_build(payload, profile, frame='source')
-    result = await _batch_write(opensearch, payload.crop_ids, build, 'human:batch_set_crop_regions')
-    embedding = await refresh_box_embeddings(
-        opensearch, [item['crop_id'] for item in result['items']]
+        return BatchWrite().as_response()
+    requested = [b.model_dump() for b in payload.boxes]
+    done = await write_batch(
+        payload.crop_ids,
+        kind='region_edit',
+        writer='human:batch_set_crop_regions',
+        params={'selected': len(payload.crop_ids), 'boxes': len(requested)},
+        make=lambda op_id: put_builder(
+            requested,
+            frame='source',
+            whole_set_status=payload.region_status,
+            expected_revision=None,
+            op_id=op_id,
+        ),
     )
-    return {**result, 'vector_refresh': embedding}
+    return done.as_response()
 
 
 @router.patch(
@@ -351,11 +250,7 @@ async def batch_set_crop_regions(
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionBoxPatchResponse}},
 )
 async def patch_crop_region_box(
-    crop_id: str,
-    box_id: str,
-    payload: BoxPatchRequest,
-    opensearch: OpenSearchDep,
-    profile: RegionProfileDep,
+    crop_id: str, box_id: str, payload: BoxPatchRequest, profile: RegionProfileDep
 ) -> dict[str, Any]:
     """Per-box state/text patch -- the review panel's per-box
     accept/reject action. Every other box in the item's list is left
@@ -365,41 +260,24 @@ async def patch_crop_region_box(
         raise HTTPException(status_code=400, detail='at least one of state, text is required')
     _check_text_allowed([payload], profile)
     _check_box_states('PATCH /crops/{crop_id}/regions/{box_id}', [payload])
-    now = now_iso()
-
-    def _build(current: dict[str, Any]) -> dict[str, Any]:
-        F = get_region_fields()
-        _check_revision(current, payload.expected_region_revision)
-        boxes = read_boxes(current, F)
-        if not any(b.box_id == box_id for b in boxes):
-            msg = f'unknown box_id: {box_id!r}'
-            raise RegionBoxWriteError(msg)
-
-        def _patched(b: Any) -> Any:
-            if payload.state is not None:
-                b = with_state(b, payload.state)
-            if payload.text is not None:
-                b = dataclasses.replace(b, **human_text_fields(payload.text))
-            return b
-
-        new_boxes = [_patched(b) if b.box_id == box_id else b for b in boxes]
-        return human_box_write(
-            current,
-            new_boxes,
-            label_source=payload.region_label_source,
-            now=now,
-            human_name=profile.human_detector_name,
-            human_version=profile.human_detector_version,
-        )
-
-    rec = _Recorder(_build, 'human:patch_crop_region_box')
-    await _write_one_boxes(opensearch, crop_id, rec, 'human:patch_crop_region_box')
-    embedding = await refresh_box_embeddings(opensearch, [crop_id])
+    done = await write_one(
+        crop_id,
+        kind='region_edit',
+        writer='human:patch_crop_region_box',
+        params={'selected': 1, 'box_id': box_id},
+        make=lambda op_id: patch_builder(
+            box_id,
+            state=payload.state,
+            text=payload.text,
+            expected_revision=payload.expected_region_revision,
+            op_id=op_id,
+        ),
+    )
     return {
         'crop_id': crop_id,
         'box_id': box_id,
-        'item': rec.item(crop_id),
-        'vector_refresh': embedding,
+        'item': done.item,
+        'vector_refresh': done.vector_refresh,
     }
 
 
@@ -409,75 +287,33 @@ async def patch_crop_region_box(
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionBatchWriteResponse}},
 )
 async def batch_set_region_box_state(
-    payload: BatchBoxStateRequest,
-    opensearch: OpenSearchDep,
-    profile: RegionProfileDep,
+    payload: BatchBoxStateRequest, _profile: RegionProfileDep
 ) -> dict[str, Any]:
     """One state on many boxes across items (region-gallery triage).
     Flips only the named box on each targeted item -- never its
     siblings (contrast ``POST /regions/batch_status``, which flips every
     box of each item). ``items`` are rows: the post-write wire item once
     per targeted box, with that box as ``region_box_id``."""
-    # Validate BEFORE the empty-`targets` early return -- see
-    # `batch_set_crop_regions`'s matching comment for why.
     try:
         validate_box_state('POST /regions/batch_box_state', payload.state)
     except RegionBoxWriteError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not payload.targets:
-        return empty_batch_result()
-
+        return BatchWrite().as_response()
     by_crop: dict[str, list[str]] = {}
     for t in payload.targets:
         by_crop.setdefault(t.crop_id, []).append(t.box_id)
-    expected_revisions = payload.expected_region_revisions or {}
-    now = now_iso()
-
-    def _build_for(crop_id: str, box_ids: list[str]) -> Any:
-        def _build(current: dict[str, Any]) -> dict[str, Any]:
-            F = get_region_fields()
-            _check_revision(current, expected_revisions.get(crop_id))
-            boxes = read_boxes(current, F)
-            known_ids = {b.box_id for b in boxes}
-            missing = set(box_ids) - known_ids
-            if missing:
-                msg = f'unknown box_id(s): {sorted(missing)!r}'
-                raise RegionBoxWriteError(msg)
-            new_boxes = [with_state(b, payload.state) if b.box_id in box_ids else b for b in boxes]
-            return human_box_write(
-                current,
-                new_boxes,
-                label_source=payload.region_label_source,
-                now=now,
-                human_name=profile.human_detector_name,
-                human_version=profile.human_detector_version,
-            )
-
-        return _build
-
-    updated = 0
-    conflicts: list[dict[str, Any]] = []
-    invalid: list[dict[str, Any]] = []
-    items: list[dict[str, Any]] = []
-    for crop_id, box_ids in by_crop.items():
-        rec = _Recorder(_build_for(crop_id, box_ids), 'human:batch_set_region_box_state')
-        try:
-            await _write_one_boxes(opensearch, crop_id, rec, 'human:batch_set_region_box_state')
-        except HTTPException as exc:
-            if exc.status_code == 409:
-                detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
-                conflicts.append({'crop_id': crop_id, **detail})
-            else:
-                invalid.append({'crop_id': crop_id, 'detail': exc.detail})
-            continue
-        updated += 1
-        item = rec.item(crop_id)
-        items.extend(as_row(item, box_id) for box_id in box_ids)
-    embedding = await refresh_box_embeddings(opensearch, list(by_crop))
-    return {
-        'updated': updated,
-        'conflicts': conflicts,
-        'invalid': invalid,
-        'items': items,
-        'vector_refresh': embedding,
-    }
+    done = await write_batch(
+        list(by_crop),
+        kind='region_edit',
+        writer='human:batch_set_region_box_state',
+        params={'selected': len(by_crop), 'state': payload.state},
+        make=lambda op_id: batch_state_builder(
+            by_crop,
+            payload.state,
+            expected_revisions=payload.expected_region_revisions or {},
+            op_id=op_id,
+        ),
+        box_ids_by_crop=by_crop,
+    )
+    return done.as_response()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import AsyncMock, MagicMock
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -11,69 +11,72 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from src.clients.photo_path_errors import PhotoPathError
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
+from src.db.repos.photo_reads import PhotoSource
+from src.db.repos.vector_search import Hit
+from src.domain import frame_engine_wire as wire
+from src.domain.content_ref import ContentRef, PhotoFile
+from src.services.curation.ingest_gpu_decode import crop_embed_spec
+from tests._engine_fake import install
+from tests.curation import search_fakes
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
 
 URL = '/curation/projects/default/search/image'
 PE_DIM = 1024
 QUERY_VECTOR = [1.0] + [0.0] * (PE_DIM - 1)
 
-_HIT = {
-    '_id': 'crop_1',
-    '_score': 0.9,
-    '_source': {
-        'crop_id': 'crop_1',
-        'image_path': '/data/foo.jpg',
-        'region_boxes': [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.5, 0.5], 'state': 'accepted'}],
-        'region_box_embeddings': [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}],
-    },
-    'inner_hits': {'matched_box': {'hits': {'hits': [{'_nested': {'offset': 0}}]}}},
-}
 
-
-def _image(fmt='PNG', size=(40, 20), mode='RGB', orientation=None) -> bytes:
+def _image(size=(40, 20), mode='RGB') -> bytes:
     img = Image.new(mode, size, (200, 30, 30, 255)[: len(mode)] if mode != 'L' else 128)
     buf = io.BytesIO()
-    kwargs = {}
-    if orientation is not None:
-        exif = Image.Exif()
-        exif[0x0112] = orientation
-        kwargs['exif'] = exif
-    img.save(buf, format=fmt, **kwargs)
+    img.save(buf, format='PNG')
     return buf.getvalue()
-
-
-def _encoder() -> MagicMock:
-    enc = MagicMock()
-    enc.embed_crops = AsyncMock(return_value=np.asarray([QUERY_VECTOR], dtype=np.float32))
-    return enc
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch):
-    import src.config.curation_accessors as accessors
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-
-    fake_os = AsyncMock()
-    fake_os.search = AsyncMock(return_value={'hits': {'hits': [_HIT], 'total': {'value': 1}}})
-    fake_os.count = AsyncMock(return_value={'count': 4})
-    fake_os.get = AsyncMock(return_value={'found': False})
-
-    app = FastAPI()
     from _curation_app import mount_curation_routers
 
+    import src.config.curation_accessors as accessors
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router
+    from src.services.curation import semantic_search_image
+
+    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
+    accessors.base_curation_config.cache_clear()
+
+    calls = search_fakes.install(monkeypatch)
+    calls.answer('pe_core_l14_336_v1', Hit(1, 0.1, 'b1', False))
+    calls.unembedded = 4
+    photos: dict[str, PhotoSource] = {}
+
+    async def find_photo(_session: object, _project: object, image_id: str) -> PhotoSource:
+        if image_id not in photos:
+            raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
+        return photos[image_id]
+
+    monkeypatch.setattr(semantic_search_image, 'find_photo', find_photo)
+
+    engine = install(monkeypatch)
+    engine.outputs = {wire.CROP_EMBEDDINGS: np.asarray([QUERY_VECTOR], np.float32)}
+
+    async def no_database() -> AsyncIterator[None]:
+        yield None
+
+    app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.state.pe_encoder = _encoder()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    app.dependency_overrides[get_db] = no_database
     c = TestClient(app)
-    c.fake_os = fake_os  # type: ignore[attr-defined]
-    c.encoder = app.state.pe_encoder  # type: ignore[attr-defined]
+    c.calls = calls  # type: ignore[attr-defined]
+    c.photos = photos  # type: ignore[attr-defined]
+    c.engine = engine  # type: ignore[attr-defined]
     yield c
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
 
 
 def _post(client, data: bytes | None = None, *, form=None, params=None):
@@ -81,33 +84,64 @@ def _post(client, data: bytes | None = None, *, form=None, params=None):
     return client.post(URL, files=files, data=form or {}, params=params or {})
 
 
-def _knn_body(client) -> dict:
-    return client.fake_os.search.call_args_list[0].kwargs['body']
-
-
 def test_disabled_flag_is_400(client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'false')
     resp = _post(client, _image())
     assert resp.status_code == 400
     assert 'OP_SEMANTIC_SEARCH_ENABLED' in resp.json()['detail']
-    client.encoder.embed_crops.assert_not_called()
+    assert not client.engine.calls
 
 
-def test_happy_path_encodes_once_as_a_crop_and_returns_the_text_shape(client):
-    resp = _post(client, _image())
+def test_happy_path_sends_the_engine_one_call_with_the_pe_crop_plan(client):
+    data = _image()
+    resp = _post(client, data)
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {'items', 'total', 'page', 'page_size', 'unembedded_in_scope'}
-    assert body['items'][0]['semantic_score'] == 0.9
+    assert set(body) == {
+        'items',
+        'total',
+        'page',
+        'page_size',
+        'unembedded_in_scope',
+        'space',
+        'fuse',
+    }
+    assert body['items'][0]['semantic_score'] == pytest.approx(0.9)
     assert body['unembedded_in_scope'] == 4
-    client.encoder.embed_crops.assert_awaited_once()
-    (crops,), _ = client.encoder.embed_crops.call_args
-    assert len(crops) == 1
-    assert crops[0].shape == (20, 40, 3)
-    assert not hasattr(client.encoder, 'embed_whole_frame_image') or (
-        not client.encoder.embed_whole_frame_image.called
-    )
-    assert _knn_body(client)['query']['knn']['pe_embedding']['vector'][0] == 1.0
+    ((photo, plan, boxes),) = client.engine.calls
+    assert photo == data
+    assert plan.branches == ('embed_crops',)
+    assert plan.crop_embed == crop_embed_spec(None)
+    assert boxes.tolist() == [[0.0, 0.0, 1.0, 1.0]]
+    assert client.calls.vectors[0].startswith('[1.0,0.0,0.0')
+    assert client.calls.transactions == 1
+
+
+@pytest.mark.parametrize('encoder', ['pe', 'mobileclip'])
+def test_no_core_encoder_setting_changes_the_plan(
+    client, monkeypatch: pytest.MonkeyPatch, encoder: str
+):
+    from src.config.settings import TritonModelConfig
+
+    class _ReadyPool:
+        """Triton with every model loaded; records which models the call made sure of."""
+
+        def __init__(self) -> None:
+            self.asked: list[str] = []
+
+        async def is_model_ready(self, name: str, **_: object) -> bool:
+            self.asked.append(name)
+            return True
+
+    pool = _ReadyPool()
+    monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    assert _post(client, _image()).status_code == 200
+    ((_, plan, _),) = client.engine.calls
+    assert plan.crop_embed == crop_embed_spec(None)
+    # The plan is the same; only where its model sits differs: the PE model of an install serving
+    # MobileCLIP loads on demand (the inactive family), on a PE install it is preloaded.
+    assert pool.asked == ([] if encoder == 'pe' else [plan.crop_embed.model])
 
 
 def test_item_target_does_not_report_a_matched_box(client):
@@ -119,18 +153,33 @@ def test_box_target_reports_the_matched_box(client):
     resp = _post(client, _image(), params={'target': 'box'})
     assert resp.status_code == 200
     assert resp.json()['items'][0]['matched_box_id'] == 'b1'
-    assert 'nested' in _knn_body(client)['query']['bool']['must'][0]
+    assert resp.json()['items'][0]['matched_box_stale'] is False
+
+
+def test_a_project_built_at_the_other_crop_size_is_refused_before_encoding(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    """A picture encoded at 336 cannot be ranked against vectors made at 224 (and the reverse)."""
+    from src.clients import pe_encoder
+
+    monkeypatch.setattr(pe_encoder, 'PE_CROP_SIZE', 336)  # the default project's spaces are 224
+    resp = _post(client, _image())
+    assert resp.status_code == 422
+    message = resp.json()['detail']['message']
+    assert '224x224' in message
+    assert '336x336' in message
+    assert not client.engine.calls
 
 
 def test_unknown_target_is_422(client):
     assert _post(client, _image(), params={'target': 'frame'}).status_code == 422
 
 
-def test_box_crops_before_encoding(client):
+def test_a_box_goes_to_the_engine_as_the_boxes_input(client):
     resp = _post(client, _image(size=(100, 50)), form={'box': '0.5,0,1,0.5'})
     assert resp.status_code == 200
-    (crops,), _ = client.encoder.embed_crops.call_args
-    assert crops[0].shape == (25, 50, 3)
+    ((_, _, boxes),) = client.engine.calls
+    assert boxes.tolist() == [[0.5, 0.0, 1.0, 0.5]]
 
 
 @pytest.mark.parametrize(
@@ -141,7 +190,6 @@ def test_box_crops_before_encoding(client):
         '-0.1,0,1,1',
         'a,b,c,d',
         '0.1,0.1,0.5',
-        '0,0,0.001,1',
         'nan,0,1,1',
     ],
 )
@@ -149,93 +197,82 @@ def test_bad_box_is_400(client, box: str):
     resp = _post(client, _image(size=(100, 50)), form={'box': box})
     assert resp.status_code == 400
     assert resp.json()['detail']['error'] == 'bad_box'
-    client.encoder.embed_crops.assert_not_called()
+    assert not client.engine.calls
+
+
+def test_a_box_under_one_pixel_is_400(client):
+    client.engine.outputs = {wire.CROP_EMBEDDINGS: np.empty((0, PE_DIM), np.float32)}
+    resp = _post(client, _image(size=(100, 50)), form={'box': '0,0,0.001,1'})
+    assert resp.status_code == 400
+    assert resp.json()['detail']['error'] == 'bad_box'
 
 
 def test_undecodable_bytes_are_400(client):
+    client.engine.status = 'corrupt'
     resp = _post(client, b'this is not a picture')
     assert resp.status_code == 400
     assert resp.json()['detail']['error'] == 'image_unreadable'
-    client.encoder.embed_crops.assert_not_called()
 
 
-def test_oversize_bytes_are_413_before_any_decode(client, monkeypatch: pytest.MonkeyPatch):
+def test_oversize_bytes_are_413_before_the_engine_is_asked(client, monkeypatch: pytest.MonkeyPatch):
     import src.config.curation_accessors as accessors
 
     monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_BYTES', '100')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-    decode = MagicMock()
-    monkeypatch.setattr('src.services.curation.semantic_search_image.decode_image', decode)
+    accessors.base_curation_config.cache_clear()
     resp = _post(client, _image(size=(200, 200)))
     assert resp.status_code == 413
     assert resp.json()['detail']['error'] == 'upload_too_large'
-    decode.assert_not_called()
-    client.encoder.embed_crops.assert_not_called()
+    assert not client.engine.calls
 
 
-def test_too_many_pixels_are_413_before_full_decode(client, monkeypatch: pytest.MonkeyPatch):
-    import src.config.curation_accessors as accessors
-
-    monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_PIXELS', '100')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-    decode = MagicMock()
-    monkeypatch.setattr('src.services.curation.semantic_search_image.decode_image', decode)
-    resp = _post(client, _image(size=(20, 20)))
+@pytest.mark.parametrize('status', ['huge', 'over_budget'])
+def test_a_picture_the_engine_calls_too_large_is_413(client, status: str):
+    client.engine.status = status
+    resp = _post(client, _image())
     assert resp.status_code == 413
-    decode.assert_not_called()
+    assert resp.json()['detail']['error'] == 'upload_too_large'
 
 
-def test_encoder_failure_is_503_never_an_empty_200(client):
-    client.encoder.embed_crops = AsyncMock(side_effect=RuntimeError('triton down'))
+def test_a_busy_engine_is_503_never_an_empty_200(client):
+    client.engine.error = EngineUnavailableError('the image engine did not answer (busy)')
     resp = _post(client, _image())
     assert resp.status_code == 503
     assert resp.json()['detail']['error'] == 'image_encoder_unavailable'
-    client.fake_os.search.assert_not_called()
+    assert client.calls.spaces_searched == []
 
 
-def test_missing_encoder_is_503(client):
-    client.app.state.pe_encoder = None
+def test_a_failed_crop_branch_is_503(client):
+    client.engine.branch_states = {'embed_crops': ('failed', 'oom')}
     resp = _post(client, _image())
     assert resp.status_code == 503
     assert resp.json()['detail']['error'] == 'image_encoder_unavailable'
+    assert client.calls.spaces_searched == []
 
 
-def test_exif_orientation_is_applied_before_the_crop(client):
-    data = _image(fmt='JPEG', size=(40, 20), orientation=6)
-    assert _post(client, data).status_code == 200
-    (crops,), _ = client.encoder.embed_crops.call_args
-    assert crops[0].shape == (40, 20, 3)
-
-
-def test_rgba_and_grayscale_become_three_channels(client):
-    for mode in ('RGBA', 'L'):
-        client.encoder.embed_crops.reset_mock()
-        assert _post(client, _image(mode=mode)).status_code == 200
-        (crops,), _ = client.encoder.embed_crops.call_args
-        assert crops[0].shape[2] == 3
-
-
-def test_filters_reach_the_knn_filter(client):
-    resp = _post(client, _image(), params={'cluster_id': 7, 'min_score': 0.3})
+def test_filters_reach_the_search(client):
+    resp = _post(
+        client,
+        _image(),
+        params={'date_from': '2024-01-01', 'min_score': 0.95, 'include_test': 'true'},
+    )
     assert resp.status_code == 200
-    body = _knn_body(client)
-    assert {'term': {'cluster_id': 7}} in body['query']['knn']['pe_embedding']['filter']['bool'][
-        'filter'
-    ]
-    assert body['min_score'] == 0.3
+    (where,) = client.calls.wheres
+    assert where.params['search_from'] == '2024-01-01'
+    assert 'NOT s.holdout' not in where.where
+    assert resp.json()['items'] == []  # the hit scores 0.9, below min_score
 
 
-def test_malformed_item_filter_band_is_400(client):
-    resp = _post(client, _image(), params={'conf_min': 0.9, 'conf_max': 0.1})
+def test_a_filter_that_has_not_moved_is_400(client, monkeypatch):
+    from src.db.queries.item_filter.registry import PENDING
+
+    monkeypatch.setitem(PENDING, 'projections', ('viz_box',))  # a family held back by its lane
+    resp = _post(client, _image(), params={'viz_box': '0,0,1,1'})
     assert resp.status_code == 400
+    assert 'viz_box' in resp.text
+    assert not client.engine.calls
 
 
-def test_only_the_bound_projects_indexes_are_read(client):
-    _post(client, _image())
-    seen = {c.kwargs['index'] for c in client.fake_os.search.call_args_list}
-    seen |= {c.kwargs['index'] for c in client.fake_os.count.call_args_list}
-    assert seen
-    assert all(i.endswith('__items') for i in seen)
+def test_a_project_that_does_not_exist_is_404(client):
     resp = client.post(
         '/curation/projects/nope/search/image', files={'image': ('q.png', _image(), 'image/png')}
     )
@@ -264,37 +301,94 @@ def test_unknown_image_id_is_404(client):
     assert resp.json()['detail']['error'] == 'image_not_found'
 
 
-def test_referenced_image_is_read_from_the_project_and_boxed(
-    client, tmp_path, monkeypatch: pytest.MonkeyPatch
-):
-    import src.config.curation_accessors as accessors
-
-    (tmp_path / 'a.png').write_bytes(_image(size=(100, 50)))
-    monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path))
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-    client.fake_os.get = AsyncMock(
-        return_value={'found': True, '_source': {'image_path': str(tmp_path / 'a.png')}}
+def _stored(
+    client, monkeypatch: pytest.MonkeyPatch, *, sha: str | None = None, outcome=None
+) -> None:
+    client.photos['img1'] = PhotoSource(
+        photo_key=5,
+        image_id='img1',
+        storage_key='source/source_root/a.png',
+        size_bytes=123,
+        imohash='a' * 32,
+        content_sha256=sha,
+        width=100,
+        height=50,
     )
+    asked: list[list[str]] = []
+
+    class _Front:
+        async def fingerprint(self, keys):
+            asked.append(list(keys))
+            return [outcome or ContentRef(size=123, imohash='a' * 32, sha256='b' * 64)]
+
+    monkeypatch.setattr(
+        'src.services.curation.semantic_search_image.get_photo_path_client', lambda: _Front()
+    )
+    client.asked_keys = asked
+
+
+def test_referenced_image_goes_to_the_engine_as_a_file_and_boxed(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    _stored(client, monkeypatch, sha='b' * 64)
     resp = _post(client, form={'image_id': 'img1', 'box': '0,0,0.5,1'})
     assert resp.status_code == 200
-    (crops,), _ = client.encoder.embed_crops.call_args
-    assert crops[0].shape == (50, 50, 3)
-    assert client.fake_os.get.call_args.kwargs['id'] == 'img1'
+    ((photo, plan, boxes),) = client.engine.calls
+    assert photo == PhotoFile(
+        'source/source_root/a.png', ContentRef(size=123, imohash='a' * 32, sha256='b' * 64)
+    )
+    assert client.asked_keys == []  # the row already holds the content hash
+    assert plan.branches == ('embed_crops',)
+    assert boxes.tolist() == [[0.0, 0.0, 0.5, 1.0]]
 
 
-def test_referenced_image_outside_the_source_roots_is_refused(
-    client, tmp_path, monkeypatch: pytest.MonkeyPatch
+def test_referenced_image_the_front_cannot_find_is_404(client, monkeypatch: pytest.MonkeyPatch):
+    _stored(client, monkeypatch, outcome=PhotoPathError('k', 'not_found', 'gone'))
+    resp = _post(client, form={'image_id': 'img1'})
+    assert resp.status_code == 404
+    assert resp.json()['detail']['error'] == 'image_not_found'
+    assert not client.engine.calls
+
+
+def test_referenced_image_the_engine_cannot_decode_is_404_not_400(
+    client, monkeypatch: pytest.MonkeyPatch
 ):
+    """The client's request is valid; the stored file is what is broken."""
+    _stored(client, monkeypatch, sha='b' * 64)
+    client.engine.status = 'corrupt'
+    resp = _post(client, form={'image_id': 'img1'})
+    assert resp.status_code == 404
+    assert resp.json()['detail']['error'] == 'image_not_found'
+
+
+@pytest.mark.parametrize('status', ['huge', 'over_budget'])
+def test_referenced_image_the_engine_calls_too_large_is_still_413(
+    client, monkeypatch: pytest.MonkeyPatch, status: str
+):
+    _stored(client, monkeypatch, sha='b' * 64)
+    client.engine.status = status
+    resp = _post(client, form={'image_id': 'img1'})
+    assert resp.status_code == 413
+
+
+def test_referenced_image_over_the_byte_cap_is_413(client, monkeypatch: pytest.MonkeyPatch):
     import src.config.curation_accessors as accessors
 
-    root = tmp_path / 'root'
-    root.mkdir()
-    (tmp_path / 'secret.png').write_bytes(_image())
-    monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-    client.fake_os.get = AsyncMock(
-        return_value={'found': True, '_source': {'image_path': str(tmp_path / 'secret.png')}}
-    )
+    _stored(client, monkeypatch, sha='b' * 64)
+    monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_BYTES', '100')
+    accessors.base_curation_config.cache_clear()
     resp = _post(client, form={'image_id': 'img1'})
-    assert resp.status_code == 400
-    client.encoder.embed_crops.assert_not_called()
+    assert resp.status_code == 413
+    assert not client.engine.calls
+
+
+def test_referenced_image_not_hashed_yet_is_fingerprinted_by_the_front(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    _stored(client, monkeypatch, sha=None)
+    assert _post(client, form={'image_id': 'img1'}).status_code == 200
+    ((photo, _, _),) = client.engine.calls
+    assert photo == PhotoFile(
+        'source/source_root/a.png', ContentRef(size=123, imohash='a' * 32, sha256='b' * 64)
+    )
+    assert client.asked_keys == [['source/source_root/a.png']]

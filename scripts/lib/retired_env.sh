@@ -20,9 +20,23 @@ RETIRED_ENV_NAMES=(
     CROPWRIGHT_DATASET_UPLOAD_MAX_MB
 )
 
+# Removed with no replacement of the same meaning: a value left in .env would look like a working
+# setting that does nothing. Each entry is NAME|what to do instead.
+RETIRED_REMOVED_ENV=(
+    "OP_INGEST_GPU_MIN_MEGAPIXELS|the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets where its nvJPEG route starts"
+    "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS|the engine is native and has no interpreter lock to tune"
+    "OP_INGEST_READ_THREADS|the front hashes a photo and the engine reads it by key; the API reads no photo file"
+    "OP_SEARCH_IMAGE_MAX_PIXELS|the engine's size limit answers the 413"
+    "OP_INGEST_INFLIGHT_MB|the engine decodes every photo; the API holds no decoded pixels to bound"
+    "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
+    "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
+    "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
+    "OP_LOAD_PROFILE|OP_TRITON_PRELOAD lists the models Triton loads at start and OP_TRITON_ON_DEMAND=true loads every other model on first use"
+)
+
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE
 refuse_retired_env() {
-    local file="$1" name found=0
+    local file="$1" name entry found=0
     [[ -f "$file" ]] || return 0
     for name in "${RETIRED_ENV_NAMES[@]}"; do
         if awk -v k="$name" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$file"; then
@@ -30,5 +44,20 @@ refuse_retired_env() {
             found=1
         fi
     done
-    (( found == 0 )) || exit 2
+    for entry in "${RETIRED_REMOVED_ENV[@]}"; do
+        name="${entry%%|*}"
+        if awk -v k="$name" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$file"; then
+            echo "[ERROR] ${name} was removed: ${entry#*|}; delete the line from ${file}" >&2
+            found=1
+        fi
+    done
+    ((found == 0)) || exit 2
+}
+
+# refuse_control_plane_only_install DIR -- exit 2 for an install made with the retired
+# --control-plane-only mode (its docker-compose.cpu.yml moves Triton to a dead profile)
+refuse_control_plane_only_install() {
+    [[ -f "$1/docker-compose.cpu.yml" ]] || return 0
+    echo "[ERROR] this install was made with --control-plane-only, which no longer exists in 0.7.0: every service needs its dependencies and the API refuses to start without Triton. Reinstall on a host with an NVIDIA GPU, or stay on 0.6.0." >&2
+    exit 2
 }

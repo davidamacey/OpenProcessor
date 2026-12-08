@@ -54,10 +54,10 @@ break is after phase G with the stack left up.
 | Phase | What it proves | Pass criteria (all required) |
 |---|---|---|
 | A. Preflight | Safe to start | snapshot files written; install directory absent or empty; the target GPU has the free memory the tiers need |
-| B. Build the release candidate | The release assets are real | all backend images and the frontend image build under local tags; the Trivy CRITICAL gate runs and passes (allowlist: `scripts/release/trivy-allowlist.txt`); `scripts/release/verify_release_assets.sh` passes; the class-identity end-to-end test exists and is green |
+| B. Build the release candidate | The release assets are real | all backend images and the frontend image build under local tags; the Trivy CRITICAL,HIGH gate runs and passes (allowlist: `scripts/release/trivy-allowlist.txt`); `scripts/release/verify_release_assets.sh` passes; the class-identity end-to-end test exists and is green |
 | C. Clean install | A stranger can install | the piped one-liner (`curl ... \| bash`) from an empty directory exits 0 using the release candidate assets; every health check is green; ports bind to loopback unless LAN access was chosen; no token appears in any log; the installer summary prints the URLs and the no-login warning |
 | D. Projects and isolation | Datasets never mix | two projects created through `/curation/projects`; the default project is archive-only; API, event stream, logs and metrics of one project show nothing of the other; capacity is served and consistent with the shard budget |
-| E. Data per project | Every data path works | a YOLO-format import and a COCO-format import (via `/datasets/preview` then `/datasets/imports`), an own-export round trip, and plain ingest, one per project; class names map by name, never by index; a second import of the same files is a no-op |
+| E. Data per project | Every data path works | a YOLO-format import and a COCO-format import (via `/datasets/preview` then `/datasets/imports`), an own-export round trip, plain ingest, and a folder ingest through the bulk route (`ingest_folder`, run with `--source-dir`), one per project; class names map by name, never by index; a second import of the same files is a no-op |
 | F. Pipeline | Detect, regions, embeddings, VLM | region detection with the multi-box example profile (parent class to child boxes, text-free mode, VLM verify); embeddings and clusters populate; VLM labeling stamps provenance; the review UI (per-box keys, multi-box edit, undo, stale-edit guard) agrees with the API; prompt-pack and region-profile editors, test-on-crop and rollback work; keymap change, conflict, lock and reset work; VLM selection works through API, CLI and UI |
 | G. Train, bake-off, promote, inference | Class identity survives every hop | freeze the test holdout; export (`export/yolo`) and check the registry files; train; run the bake-off; promote; run inference; at **every** hop (export registry, training labels, bake-off report, promoted model labels, inference output) class id and name match the project registry. Sharing a promoted model with another project is opt-in and surfaces unmapped names |
 | H. Combine | A superset project is correct | `/curation/projects/combine/preview` then `/curation/projects/combine`: counts, class mapping, preserved test splits, flagged label conflicts and provenance are right; source projects are byte-identical before and after (compare index doc counts and a checksum of their registries) |
@@ -79,6 +79,12 @@ Notes that apply across phases:
   `--upgrade-version`. The `bakeoff` phase starts and stops the on-demand `curation-evaluator`
   (needs `--install-dir` and `--project-name`), and the `loop` phase passes
   `--loop-min-root-size` (default 10) so a 100-image set has clusters big enough to plan.
+- With `--with-library` the scripted run fills the training project through a library: `library_ingest`
+  uploads the images into a throwaway library project (its month counts must add up) and
+  `send_to_project` copies them all into the training project (the job's counts must equal the dry
+  run's and the project's photo total); `ingest` is skipped and both phases become required.
+  With `--exclude-class NAME` the `exclusion_rule` phase sets a block rule on that class (it must cover some
+  photos, not all) and the send must leave out exactly those photos.
 - The segmenter tier needs a HuggingFace token for the gated SAM 3 model. Export
   `HF_TOKEN_FILE=<path>` before an unattended install; without it the installer drops the
   segmenter tier, so a run that must cover it fails unattended.

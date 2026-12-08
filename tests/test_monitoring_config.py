@@ -118,7 +118,7 @@ def test_worker_and_segmenter_logs_are_kept_for_this_project_only(project: str) 
     for service in _WORKER_SERVICES:
         assert _kept(block, _container(project, service), env), service
         assert not _kept(block, _container('opfinal', service), env), service
-    for service in ('api', 'triton-server', 'opensearch', 'curation-cluster-refresh'):
+    for service in ('api', 'triton-server', 'loki'):
         assert not _kept(block, _container(project, service), env), service
     # fullmatch: a look-alike service name must not slip through
     assert not _kept(block, _container(project, 'segmenter-extra'), env)
@@ -138,7 +138,7 @@ def test_every_block_is_scoped_by_the_project_label_not_the_name() -> None:
 def test_compose_passes_the_project_to_alloy() -> None:
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     alloy = compose[compose.index('\n  alloy:\n') :]
-    alloy = alloy[: alloy.index('\n  # ====')]
+    alloy = alloy[: alloy.index('\nnetworks:')]
     assert '- OP_LOG_PROJECT=${COMPOSE_PROJECT_NAME:-openprocessor}' in alloy
 
 
@@ -190,6 +190,7 @@ def test_prometheus_scrapes_each_worker_on_the_port_it_serves() -> None:
         for j in yaml.safe_load((REPO_ROOT / 'monitoring' / 'prometheus.yml').read_text())[
             'scrape_configs'
         ]
+        if 'static_configs' in j  # api and triton are dns_sd (test_monitoring_targets)
     }
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     expected = {
@@ -202,11 +203,6 @@ def test_prometheus_scrapes_each_worker_on_the_port_it_serves() -> None:
             '4610',
             'OP_VLM_WORKER_METRICS_PORT',
             'scripts/curation/vlm_worker.py',
-        ),
-        'curation-auto-label-worker': (
-            '4611',
-            'OP_AUTO_LABEL_WORKER_METRICS_PORT',
-            'scripts/curation/auto_label_worker.py',
         ),
     }
     for service, (port, env_var, source) in expected.items():

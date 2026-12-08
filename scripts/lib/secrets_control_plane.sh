@@ -1,0 +1,231 @@
+#!/bin/bash
+# =============================================================================
+# secrets_control_plane.sh - Postgres, Valkey, Flower and library secrets
+# =============================================================================
+# Created as the installing user, mode 600 in 700 directories, with umask 077 before compose
+# runs (else Docker creates a root-owned directory). Missing or empty files are created, existing
+# ones are never rotated, so the same call serves a fresh install, `upgrade` and `repair`.
+# A value is written by the printf builtin and never becomes an argument of another process.
+#
+# Ownership rule (spikes S0 and S1, "rule B"): the files stay owned by the installing user at mode
+# 600 in 700 directories. Postgres reads its superuser password as root and keeps CAP_DAC_OVERRIDE
+# for it. Valkey runs as the installing user (`user: OP_UID:OP_GID`, recorded in an existing .env
+# below), because the image's own drop to uid 999 cannot read those files. The application image
+# runs as uid 1000, so the installing user should be uid 1000 as for secrets/vlm.
+
+[[ -n "${_SECRETS_CONTROL_PLANE_SH_LOADED:-}" ]] && return 0
+_SECRETS_CONTROL_PLANE_SH_LOADED=1
+
+# shellcheck source=env_generator.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
+
+# _cp_random -> 48 hex characters on stdout
+_cp_random() {
+    head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'
+}
+
+# _cp_refuse_directory FILE -> fail when FILE is a directory. Docker creates a root-owned directory at a
+# missing bind-mount path; never delete it for the user.
+_cp_refuse_directory() {
+    local file="$1"
+    [[ -d "$file" ]] || return 0
+    echo "error: $file is a directory (Docker creates one when a container starts before the secrets exist)." >&2
+    echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$file'), then rerun." >&2
+    return 1
+}
+
+# _cp_ensure_empty_file FILE -> create an empty FILE at mode 600 when none exists; never writes into an
+# existing one. An empty credential file means "use the default chain" (the bucket settings, lane BK1).
+_cp_ensure_empty_file() {
+    local file="$1"
+    _cp_refuse_directory "$file" || return 1
+    [[ -e "$file" ]] && return 0
+    (
+        umask 077
+        : > "$file"
+    ) || return 1
+    chmod 600 "$file"
+}
+
+# _cp_ensure_file FILE [PREFIX] -> create FILE with PREFIX + a random value unless it has content
+_cp_ensure_file() {
+    local file="$1" prefix="${2:-}" value
+    _cp_refuse_directory "$file" || return 1
+    [[ -f "$file" && -s "$file" ]] && return 0
+    value="$(_cp_random)" || return 1
+    [[ -n "$value" ]] || return 1
+    (
+        umask 077
+        printf '%s%s' "$prefix" "$value" > "$file"
+    ) || return 1
+    chmod 600 "$file"
+}
+
+# _cp_fernet_key -> a Fernet key on stdout: 32 random bytes in URL-safe base64, 44 characters
+# (https://cryptography.io/en/latest/fernet/#cryptography.fernet.Fernet.generate_key)
+_cp_fernet_key() {
+    head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'
+}
+
+# _cp_ensure_fernet_file FILE -> create FILE with one Fernet key unless it has content. The file holds
+# keys one per line, newest first (MultiFernet); an existing file is never rewritten, a rotation adds
+# a line on top by hand.
+_cp_ensure_fernet_file() {
+    local file="$1" value
+    _cp_refuse_directory "$file" || return 1
+    [[ -f "$file" && -s "$file" ]] && return 0
+    value="$(_cp_fernet_key)" || return 1
+    [[ "${#value}" -eq 44 ]] || return 1
+    (
+        umask 077
+        printf '%s\n' "$value" > "$file"
+    ) || return 1
+    chmod 600 "$file"
+}
+
+# _cp_ensure_base64_file FILE -> create FILE with 32 random bytes in base64 (44 characters) unless it has
+# content. The default backup repository's password must exist before the first backup and is never
+# rotated: losing it loses the copies (https://restic.readthedocs.io/en/stable/070_encryption.html).
+_cp_ensure_base64_file() {
+    local file="$1" value
+    _cp_refuse_directory "$file" || return 1
+    [[ -f "$file" && -s "$file" ]] && return 0
+    value="$(head -c 32 /dev/urandom | base64 | tr -d '\n')" || return 1
+    [[ "${#value}" -eq 44 ]] || return 1
+    (
+        umask 077
+        printf '%s' "$value" > "$file"
+    ) || return 1
+    chmod 600 "$file"
+}
+
+# ensure_backup_secrets ROOT -> secrets/backup/local/repository_password (the default backup target's
+# password) and secrets/backup/verify_db_password (the scratch server a verify restores into), mode 600
+# in 700 folders, created here so Docker never makes the bind-mounted file a root-owned folder. Existing
+# files are never rewritten, so `backup init` run twice, or on a machine that already has them, changes nothing.
+ensure_backup_secrets() {
+    local sdir="${1:-.}/secrets/backup"
+    (
+        umask 077
+        mkdir -p "$sdir/local"
+    ) || return 1
+    chmod 700 "$sdir" "$sdir/local"
+    _cp_ensure_base64_file "$sdir/local/repository_password" || return 1
+    _cp_ensure_base64_file "$sdir/verify_db_password" || return 1
+}
+
+# ensure_storage_secret_files ROOT -> secrets/storage_s3 (the bucket credentials the store services mount
+# at /run/secrets/op_s3) and secrets/storage_s3_local (the root user of the local S3 server profile),
+# each file empty at mode 600 when missing and never rotated; compose bind-mounts both folders.
+ensure_storage_secret_files() {
+    local sdir="${1:-.}/secrets" dir file
+    for dir in storage_s3 storage_s3_local; do
+        (
+            umask 077
+            mkdir -p "$sdir/$dir"
+        ) || return 1
+        chmod 700 "$sdir/$dir"
+    done
+    for file in storage_s3/access_key_id storage_s3/secret_access_key \
+        storage_s3_local/root_user storage_s3_local/root_password; do
+        _cp_ensure_empty_file "$sdir/$file" || return 1
+    done
+}
+
+# SERVICE_KEY_NAMES: the services that call the API with a key of their own (SERVICE_KEY_SCOPES in
+# src/services/accounts/service_keys.py; tests/installer keeps the two lists equal).
+SERVICE_KEY_NAMES=(detection-worker vlm-worker)
+
+# ensure_service_key_files ROOT -> secrets/service_keys/<name>, each empty at mode 600 when missing and
+# never rewritten: compose bind-mounts each file, and a missing one becomes a root-owned directory. The
+# keys are written into them by `./openprocessor user service-keys` (the database must be up).
+ensure_service_key_files() {
+    local sdir="${1:-.}/secrets" name
+    (
+        umask 077
+        mkdir -p "$sdir/service_keys"
+    ) || return 1
+    chmod 700 "$sdir/service_keys"
+    for name in "${SERVICE_KEY_NAMES[@]}"; do
+        _cp_ensure_empty_file "$sdir/service_keys/$name" || return 1
+    done
+}
+
+# ensure_tls_dir ROOT [--check] -> secrets/tls (the folder the web app and phone upload mount for the
+# certificate and key) made by the installing user at mode 755: the containers mount only this folder and
+# read it as their own users (nginx as uid 101) and both files are 644; at 700 nginx found no certificate,
+# served plain http while the API expected https, and nobody could sign in. secrets/ stays 700. Docker creates a missing bind source as root
+# (https://docs.docker.com/engine/storage/bind-mounts/), after which nothing here can write into it:
+# an unwritable empty folder is replaced (the parent is the user's, so rmdir works); one with files in it
+# is refused with the exact command that hands it back. With --check nothing is created or removed, so
+# the installer can refuse before it stops anything.
+ensure_tls_dir() {
+    local root="${1:-.}" tls="${1:-.}/secrets/tls"
+    if [[ -d "$tls" && ! -w "$tls" ]]; then
+        if [[ -n "$(ls -A "$tls" 2> /dev/null)" ]]; then
+            echo "error: ${tls} is not writable by this user (Docker made it root-owned) and holds files." >&2
+            echo "  Hand it back, then run this again: sudo chown -R \"\$(id -u):\$(id -g)\" ${tls}" >&2
+            return 1
+        fi
+        [[ "${2:-}" == --check ]] || rmdir "$tls" || return 1
+    fi
+    [[ "${2:-}" == --check ]] && return 0
+    (
+        umask 077
+        mkdir -p "$root/secrets" "$tls"
+    ) || return 1
+    chmod 700 "$root/secrets" && chmod 755 "$tls"
+}
+
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe} under ROOT (and the
+# empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
+# token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
+# mail account's `password` file (OP_SMTP_PASSWORD_FILE); the directory exists so Docker never creates it root-owned.
+# secrets/transcribe is empty until the owner adds the OpenTranscribe service token as `token`
+# (OP_TRANSCRIBE_TOKEN_FILE); the directory exists for the same reason.
+ensure_control_plane_secrets() {
+    local root="${1:-.}" image="${2:-}" sdir pw
+    sdir="$root/secrets"
+    # 0.6.0 bind-mounts ./secrets/vlm without creating it, so Docker made ./secrets root-owned on
+    # an install that never stored a remote VLM key; hand it back through the image, as the
+    # installer does for models/ and data/.
+    if [[ -d "$sdir" && ! -w "$sdir" ]]; then
+        [[ -n "$image" ]] || image="$(env_get_key "$root/.env" OP_API_IMAGE 2> /dev/null || true)"
+        [[ -n "$image" ]] || image="${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}"
+        docker run --rm --user 0 --entrypoint chown -v "${root}:/w" "$image" \
+            -R "$(id -u):$(id -g)" /w/secrets || return 1
+    fi
+    (
+        umask 077
+        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+    ) || return 1
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+    local name
+    for name in super_password owner_password app_password vector_password; do
+        _cp_ensure_file "$sdir/postgres/$name" || return 1
+    done
+    _cp_ensure_file "$sdir/valkey/password" || return 1
+    pw="$(< "$sdir/valkey/password")"
+    # The conf is derived from the password, so a lost or stale conf is rebuilt, never the password.
+    if [[ ! -f "$sdir/valkey/valkey.conf" || "$(< "$sdir/valkey/valkey.conf")" != "requirepass ${pw}" ]]; then
+        (
+            umask 077
+            printf 'requirepass %s\n' "$pw" > "$sdir/valkey/valkey.conf"
+        ) || return 1
+    fi
+    chmod 600 "$sdir/valkey/valkey.conf"
+    _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
+    _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
+    ensure_storage_secret_files "$root" || return 1
+    ensure_service_key_files "$root" || return 1
+    ensure_tls_dir "$root" || return 1
+    ensure_backup_secrets "$root" || return 1
+    # Compose reads these for the valkey service's user; an existing value is never overwritten.
+    if [[ -f "$root/.env" ]]; then
+        env_get_key "$root/.env" OP_UID > /dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1
+        env_get_key "$root/.env" OP_GID > /dev/null || env_set_key "$root/.env" OP_GID "$(id -g)" || return 1
+    fi
+    if [[ "$(id -u)" != 1000 ]]; then
+        echo "note: the application image runs as uid 1000; secrets owned by uid $(id -u) need a matching host user" >&2
+    fi
+}

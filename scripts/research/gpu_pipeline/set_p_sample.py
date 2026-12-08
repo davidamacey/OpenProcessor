@@ -11,7 +11,6 @@ the repository. The printed result carries counts only.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import random
@@ -20,17 +19,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.utils.http_download import sha256_file
 
-CHUNK = 8 * 1024 * 1024
+
 JPEG_SUFFIXES = ('.jpg', '.jpeg')
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as fh:
-        while chunk := fh.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def list_jpegs(src: Path) -> list[str]:

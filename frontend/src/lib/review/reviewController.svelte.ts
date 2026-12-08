@@ -1,6 +1,6 @@
 /**
  * Review-queue action controller — assign / discard / skip / undo,
- * extracted out of `review/+page.svelte` (docs/design/test-audit-2026-09-24.md
+ * extracted out of `review/+page.svelte` (test audit
  * P1-4) so the queue-mutation logic (optimistic remove + rollback-on-failure,
  * cursor advance, undo re-insert) is unit-testable without mounting the
  * page. Three of these survived mutation under only the source-scan test
@@ -17,7 +17,11 @@
  * a page-level and a controller-level copy that can drift apart.
  */
 
-import { putCropLabel, reviewDismissCrop } from '$lib/api_cropWrites';
+import {
+  dismissProbeDisagreement,
+  putCropLabel,
+  reviewDismissCrop,
+} from '$lib/api_cropWrites';
 import { apiErrorText } from '$lib/api_errors';
 import type { Pager } from '$lib/pager.svelte';
 import type { ReviewItem } from '$lib/types_review';
@@ -80,8 +84,8 @@ export function createReviewQueueController(opts: ReviewQueueControllerOptions) 
     // Optimistic: drop from list and advance.
     const restore = removeFromQueue(item);
     try {
-      await putCropLabel(item.id, classId);
-      undoStore.recordWrites([item.id]);
+      const written = await putCropLabel(item.id, classId);
+      undoStore.recordLabelOp(written.op_id, [item.id]);
       toastStore.success(`Labeled "${cls?.name ?? classId}".`);
     } catch (e) {
       restore();
@@ -109,6 +113,19 @@ export function createReviewQueueController(opts: ReviewQueueControllerOptions) 
     }
   }
 
+  /** "Keep my label": the model disagrees, the person keeps theirs. Undoable with Z. */
+  async function keepLabel(item: ReviewItem): Promise<void> {
+    const restore = removeFromQueue(item);
+    try {
+      await dismissProbeDisagreement(item.id);
+      undoStore.recordProbeDismiss(item.id);
+      toastStore.success('Kept your label. Z undoes.');
+    } catch (e) {
+      restore();
+      toastStore.error(`Keep label failed: ${apiErrorText(e)}`);
+    }
+  }
+
   async function undoLast(): Promise<void> {
     const crops = await undoStore.undoLast();
     if (crops.length === 0) return;
@@ -130,7 +147,7 @@ export function createReviewQueueController(opts: ReviewQueueControllerOptions) 
     }
   }
 
-  return { removeFromQueue, assign, skip, discard, undoLast };
+  return { removeFromQueue, assign, skip, discard, keepLabel, undoLast };
 }
 
 export type ReviewQueueController = ReturnType<typeof createReviewQueueController>;

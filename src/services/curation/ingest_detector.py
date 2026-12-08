@@ -1,5 +1,6 @@
 """The ingest detectors a project runs: the deployment's ``OP_INGEST_*`` profiles,
-or the project's active ``ingest_profile`` laid over them.
+or the project's active ``ingest_profile`` laid over them (entry 1 over the primary
+settings, every later entry over the secondary ones).
 
 :func:`project_ingest_profiles` is the one place the active profile is resolved,
 so ingest, the detector info, class seeding, a dataset import's propose mode,
@@ -44,8 +45,9 @@ class IngestProfileUnresolvedError(RuntimeError):
 
 @dataclass(frozen=True)
 class IngestProfiles:
-    primary: DetectionProfile
-    secondary: DetectionProfile | None
+    """The detectors of one ingest, main detector first. Every detector adds its objects."""
+
+    detectors: tuple[DetectionProfile, ...]
     source: Literal['env', 'stored']
     ref: tuple[str, int] | None = None
 
@@ -58,6 +60,7 @@ def lay_spec(base: DetectionProfile, spec: IngestDetectorSpec) -> DetectionProfi
         'detector_version': spec.version,
         'labels_path': spec.labels_path,
         'assigns_class': False,
+        'detector_output': spec.output,
     }
     for field in ('input_size', 'confidence_floor', 'batch_limit'):
         if getattr(spec, field) is not None:
@@ -91,8 +94,10 @@ def project_ingest_profiles() -> IngestProfiles:
         raise IngestProfileUnresolvedError(msg)
     ref = current.active_ingest_profile
     if not isinstance(ref, tuple):
+        secondary = ingest_secondary_profile()
         return IngestProfiles(
-            primary=ingest_primary_profile(), secondary=ingest_secondary_profile(), source='env'
+            detectors=(ingest_primary_profile(), *((secondary,) if secondary else ())),
+            source='env',
         )
     pinned = current.active_ingest_profile_body
     if pinned is None or ref[1] is None:
@@ -103,18 +108,21 @@ def project_ingest_profiles() -> IngestProfiles:
         raise IngestProfileUnresolvedError(msg)
     body = _decode(pinned)
     secondary_base = DetectionProfile.from_env(INGEST_SECONDARY_ENV_PREFIX, name='secondary')
+    first, *later = body.detectors
     return IngestProfiles(
-        primary=lay_spec(ingest_primary_profile(), body.primary),
-        secondary=lay_spec(secondary_base, body.secondary) if body.secondary else None,
+        detectors=(
+            lay_spec(ingest_primary_profile(), first),
+            *(lay_spec(secondary_base, spec) for spec in later),
+        ),
         source='stored',
         ref=(ref[0], ref[1]),
     )
 
 
-async def refreshed_ingest_profiles(client: Any) -> IngestProfiles:
+async def refreshed_ingest_profiles() -> IngestProfiles:
     """:func:`project_ingest_profiles` after refreshing the snapshot when it is
     over a second old, so an activation made through another worker is seen."""
-    await get_config_store().ensure_fresh(client)
+    await get_config_store().ensure_fresh()
     return project_ingest_profiles()
 
 

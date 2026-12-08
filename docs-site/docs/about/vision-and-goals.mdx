@@ -21,19 +21,16 @@ The pipeline, end to end: ingest, detection, region stage (one or many boxes per
 embedding and clustering, human and AI review, import of labeled datasets, export,
 training, bake-off, and promotion back into serving.
 
-## What v0.6.0 delivers
+## What v0.7.0 delivers
 
-- Isolated projects, each with its own indexes, directories and class registry.
-- Editable prompt packs and region profiles, versioned and revertible.
-- One or many regions per item.
-- Per-project keyboard shortcuts.
-- A selectable VLM, local or remote.
-- Dataset import (YOLO, COCO, Pascal VOC, Open Images, OpenProcessor exports) and project combine, with classes
-  mapped by name.
-- A one-line installer.
-- Assist runs: send a crop, a selection, a cluster or a filter to the VLM and apply the proposed label explicitly.
-- Bulk ingest from a folder, a manifest or S3, with a preview, and measured ingest speed-ups (decode once, uint8 inputs, FP16 embeddings, GPU decode, multi-GPU embedding).
-- Documentation for every feature, and a public, reproducible cars-and-wheels example.
+- A photo library in Cropwright: timeline, albums, map, people, memories, search by meaning, video,
+  print products, sharing, accounts and backup.
+- PostgreSQL 18 as the record (OpenSearch is gone), jobs on Celery and Valkey, and a native Rust frame
+  engine that decodes each photo once on the GPU.
+- The curation workflow of earlier releases: isolated projects, editable prompt packs and region
+  profiles, one or many regions per item, a selectable VLM, dataset import and combine with classes
+  mapped by name, assist runs, bulk ingest, a one-line installer.
+- Sign-in on every route, and no in-place upgrade from 0.6.x (export your labeled datasets and import them).
 
 ## Standards the code is held to
 
@@ -46,14 +43,11 @@ training, bake-off, and promotion back into serving.
   operation.
 - Work is merged in waves, each with its own gate.
 
-## After v0.6.0
+## After v0.7.0
 
-v0.6.0 is the latest published release. Work since then is on the `[Unreleased]` list in
-`CHANGELOG.md`; the next release is cut only when its whole program is implemented
-and tested. Not in v0.6.0, and still not shipped: the full zero-copy GPU pipeline (issue #40),
-the 1M-image scale step (a goal, not a claim), request-driven processing plans (#67), faces
-and OCR on resident crops (#220), slimmer images (#41) and more domain showcases. Smaller-GPU
-engine builds (#42) are in `[Unreleased]`. The plan is in the repository file above.
+The next release, v0.8.0, moves the media path to native Rust for images and video (the plan is in the
+repository file above; nothing in it is built yet). Not shipped in any release: the 1M-image scale step
+(a goal, not a claim) and the iPhone and Android apps (in development).
 
 ## More detail
 

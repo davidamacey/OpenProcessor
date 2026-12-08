@@ -1,0 +1,2 @@
+# Lane FDp (chapter 1): reds the stage D merges left; a test of deleted behaviour has its reason.
+tests/test_embed_boxes_comment.py::test_boxes_comment_describes_bilinear	gone: /embed/boxes no longer resizes crops in Python, so the router has no resampler comment to describe; the engine plan names the crop recipe (letterbox, or center_crop_bilinear for the MobileCLIP family)

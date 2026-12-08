@@ -45,7 +45,7 @@ jobs:
 
   # Every published image is built and scanned, one image per job so a hosted runner's disk
   # fits it; the free-disk step reclaims ~30 GB of preinstalled toolchains first and each job's
-  # image is removed after its scan. Sizes are in docs/image_size_audit.md.
+  # image is removed after its scan.
   image-scan:
     name: Image scan (${{ matrix.image }})
     runs-on: ubuntu-latest
@@ -62,23 +62,39 @@ jobs:
             file: Dockerfile
             context: .
             target: export
-          - image: evaluator
+          - image: ml
             file: Dockerfile
             context: .
-            target: evaluator
-          - image: trainer
-            file: docker/trainer/Dockerfile
+            target: ml
+          - image: server
+            file: docker/op-server/Dockerfile
             context: .
             target: ''
+          - image: trainer
+            file: Dockerfile
+            context: .
+            target: trainer
+          - image: library_render
+            file: Dockerfile
+            context: .
+            target: render
           - image: segmenter
-            file: docker/segmenter/Dockerfile
-            context: docker/segmenter
+            file: Dockerfile
+            context: .
+            target: segmenter
+          - image: frame_engine
+            file: docker/frame-engine/Dockerfile
+            context: .
             target: ''
           - image: cropwright
             file: frontend/Dockerfile
             context: frontend
             target: ''
-          # ~32 GB: the Triton NGC base plus the TensorRT pin layer. Needs the free-disk step.
+          - image: postgres
+            file: docker/postgres/Dockerfile
+            context: .
+            target: ''
+          # The built image is about 7 GB, but the build pulls the 21 GB NGC full image as its copy source. Needs the free-disk step.
           - image: triton
             file: Dockerfile.triton
             context: .
@@ -98,22 +114,41 @@ jobs:
               - 'Dockerfile'
               - 'requirements.txt'
               - 'requirements-export.txt'
-              - 'requirements-export-y11.txt'
+              - 'requirements-ml.txt'
               - 'scripts/curation/bakeoff/requirements.txt'
             api: *root
             export: *root
-            evaluator: *root
+            ml: *root
+            server:
+              - 'docker/op-server/Dockerfile'
             trainer:
-              - 'docker/trainer/Dockerfile'
-              - 'docker/trainer/requirements.txt'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/trainer/**'
+            library_render:
+              - 'Dockerfile'
+              - 'docker/library-render/requirements.txt'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
             segmenter:
-              - 'docker/segmenter/Dockerfile'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/segmenter/**'
+            frame_engine:
+              - 'docker/frame-engine/Dockerfile'
+              - 'docker/frame-engine/cuda-pins.txt'
             cropwright:
               - 'frontend/Dockerfile'
               - 'frontend/package.json'
               - 'frontend/package-lock.json'
+              - 'frontend/src/**'
+              - 'contracts/ts/**'
             triton:
               - 'Dockerfile.triton'
+            postgres:
+              - 'docker/postgres/Dockerfile'
 
       - name: Decide whether this image needs a scan
         id: gate
@@ -135,12 +170,29 @@ jobs:
           sudo docker image prune --all --force
           df -h /
 
+      # The api and render stages copy /ffmpeg from the local ffmpeg-base image, which
+      # scripts/release/build_ffmpeg_base.sh builds in about 2 h and no registry publishes, so a hosted
+      # runner cannot pull it. Trivy reads the OS and language packages of the layers and does not
+      # analyse a static C binary, so the scan is the same with an empty stand-in of the same tag and
+      # layout (/ffmpeg, /COPYING.GPLv3). The tag is read from the Dockerfile so the two cannot drift.
+      - name: Stand in for the locally built ffmpeg-base image
+        if: steps.gate.outputs.run == 'true' && contains(fromJSON('["api", "library_render"]'), matrix.image)
+        run: |
+          ref="$(sed -n 's/^ARG FFMPEG_BASE_IMAGE=//p' Dockerfile)"
+          dir="$(mktemp -d)"
+          : > "$dir/ffmpeg"
+          : > "$dir/COPYING.GPLv3"
+          printf 'FROM scratch\nCOPY ffmpeg COPYING.GPLv3 /\n' > "$dir/Dockerfile"
+          docker build -t "$ref" "$dir"
+
       - name: Build image
         if: steps.gate.outputs.run == 'true'
         env:
           TARGET: ${{ matrix.target }}
         run: >
           docker build ${TARGET:+--target "$TARGET"}
+          ${{ matrix.image == 'cropwright' && '--build-context contracts=contracts' || '' }}
+          ${{ contains(fromJSON('["server", "frame_engine"]'), matrix.image) && '--build-context contracts_json=contracts/json' || '' }}
           -t openprocessor-scan:${{ matrix.image }}
           -f ${{ matrix.file }} ${{ matrix.context }}
 

@@ -1,0 +1,4 @@
+# Lane B11 (chapter 11): the 0031 queue-list test now asserts a prefix, since 0034 adds a queue
+tests/storage/test_library9_schema_offline.py::test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares	python: tests/storage/test_library9_schema_offline.py::test_the_queue_list_is_frozen_and_is_the_queues_the_build_declared_then
+# lane cfix-db2: the r14 plan test is named for the index it reads
+tests/db/test_backup_plans.py::test_r14_the_newest_unchecked_backup_of_each_target_uses_the_target_index	python: tests/db/test_backup_plans.py::test_r14_the_newest_unchecked_backup_of_each_target_uses_the_restore_points_index

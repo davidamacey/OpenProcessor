@@ -10,22 +10,20 @@ from typing import Any
 import pytest
 
 from curation.dataset_import.op_export_fixtures import (
-    IMAGES,
-    ITEMS,
     config,
     export_multi_class,
     export_region_whole_frame,
+    export_source,
     item,
     multi_registry,
     region_item,
 )
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class import SingleClassExportService
 
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('export_store')]
 
 
 def _neg(image_id: str, negative_for: list[str], **extra: Any) -> dict[str, Any]:
@@ -117,9 +115,8 @@ async def test_negative_scan_ignores_docs_that_are_not_marked_negative(tmp_path:
 
 async def _item_mode(tmp_path: Path, images: dict, **export_kwargs: Any):
     reg = multi_registry(tmp_path / 'reg', ['car', 'truck'])
-    fake = QueryFakeOpenSearch({ITEMS: _docs(), IMAGES: images})
     service = SingleClassExportService(
-        fake,
+        source=export_source(_docs(), images),
         profile=SingleClassExportProfile(name='cars', class_ids=(0,), box_source='item'),
         config=config(tmp_path),
         registry=reg,
@@ -202,35 +199,3 @@ async def test_item_crop_mode_adds_no_frame_sized_backgrounds(tmp_path: Path) ->
         tmp_path, docs, images={'plateNeg': _neg('plateNeg', ['plate'])}, image_mode='item_crop'
     )
     assert 'plateNeg' not in _placed(export_dir)
-
-
-class _IgnoresTheQuery:
-    """A fake that returns the same hits whatever it is asked, like a real
-    index would if the server-side term filter were missing or wrong."""
-
-    def __init__(self, docs: list[dict[str, Any]]) -> None:
-        self.docs = docs
-
-    async def search(self, **_kw: Any) -> dict[str, Any]:
-        hits = [{'_id': d.get('image_id'), '_source': d} for d in self.docs]
-        return {'_scroll_id': 's', 'hits': {'hits': hits}}
-
-    async def scroll(self, **_kw: Any) -> dict[str, Any]:
-        return {'_scroll_id': 's', 'hits': {'hits': []}}
-
-    async def clear_scroll(self, **_kw: Any) -> dict[str, Any]:
-        return {}
-
-
-async def test_the_negative_scan_re_checks_the_state_client_side() -> None:
-    from src.services.curation.export_negatives import scroll_negative_frames
-
-    fake = _IgnoresTheQuery(
-        [
-            _neg('yes', ['car']),
-            {'image_id': 'no', 'image_path': '/d/no.jpg', 'negative_for': ['car']},
-            {**_neg('labeled', ['car']), 'import_label_state': 'labeled'},
-        ]
-    )
-    frames = await scroll_negative_frames(fake, images_index=IMAGES)
-    assert [f.image_id for f in frames] == ['yes']

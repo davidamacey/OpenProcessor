@@ -1,7 +1,7 @@
 """
 OCR Router - Text Detection and Recognition.
 
-Provides OCR endpoints using PP-OCRv5 for text extraction from images.
+Provides OCR endpoints using PP-OCRv6 for text extraction from images.
 
 Endpoints:
 - POST /ocr/predict - Extract text from single image
@@ -16,10 +16,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
+from src.core.exceptions import EngineUnavailableError
 from src.routers._errors import server_error
 from src.schemas.detection import ImageMetadata
-from src.services.ocr_service import OcrService
-from src.utils.retry import RetryExhaustedError
+from src.services import engine_inference
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -131,7 +131,7 @@ class BatchOcrResponse(BaseModel):
 
 
 @router.post('/predict', response_model=OcrPredictResponse)
-def ocr_predict(
+async def ocr_predict(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
     min_det_score: Annotated[
         float, Query(ge=0.0, le=1.0, description='Minimum detection confidence')
@@ -144,15 +144,15 @@ def ocr_predict(
     ] = True,
 ) -> OcrPredictResponse:
     """
-    Extract text from a single image using PP-OCRv5.
+    Extract text from a single image using PP-OCRv6.
 
     Pipeline:
     1. Image preprocessing
-    2. PP-OCRv5 detection (text localization)
-    3. PP-OCRv5 recognition (text decoding)
+    2. PP-OCRv6 detection (text localization)
+    3. PP-OCRv6 recognition (text decoding)
     4. Results with quad boxes and confidence scores
 
-    PP-OCRv5 supports multiple languages and handles various text styles
+    PP-OCRv6 supports multiple languages and handles various text styles
     including curved text, rotated text, and dense text layouts.
 
     Args:
@@ -167,15 +167,17 @@ def ocr_predict(
     filename = image.filename or 'uploaded_image'
 
     try:
-        image_bytes = image.file.read()
+        image_bytes = await image.read()
 
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        # Get OCR service with configured thresholds
-        service = OcrService(min_det_score=min_det_score, min_rec_score=min_rec_score)
-
-        result = service.extract_text(image_bytes, filter_by_score=filter_by_score)
+        result = await engine_inference.extract_text(
+            image_bytes,
+            filter_by_score=filter_by_score,
+            min_det_score=min_det_score,
+            min_rec_score=min_rec_score,
+        )
 
         if (failure := ocr_error_http(result)) is not None:
             raise failure
@@ -217,7 +219,7 @@ def ocr_predict(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'OCR failed for {filename}: {e}')
@@ -225,7 +227,7 @@ def ocr_predict(
 
 
 @router.post('/batch', response_model=BatchOcrResponse)
-def ocr_batch(
+async def ocr_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 32')],
     min_det_score: Annotated[
         float, Query(ge=0.0, le=1.0, description='Minimum detection confidence')
@@ -233,23 +235,25 @@ def ocr_batch(
     min_rec_score: Annotated[
         float, Query(ge=0.0, le=1.0, description='Minimum recognition confidence')
     ] = 0.8,
-    max_workers: Annotated[int, Query(ge=1, le=32, description='Parallel processing threads')] = 16,
+    max_workers: Annotated[
+        int, Query(ge=1, le=32, description='Unused: the engine does the parallel work')
+    ] = 16,
 ) -> BatchOcrResponse:
     """
     Batch OCR processing for multiple images.
 
-    Processes up to 32 images in parallel using thread pool execution.
-    Optimized for throughput when processing many documents.
+    Processes up to 32 images, one engine call each.
 
     Args:
         images: List of image files (max 32)
         min_det_score: Minimum detection confidence
         min_rec_score: Minimum recognition confidence
-        max_workers: Parallel processing threads
+        max_workers: Unused (the engine does the parallel work)
 
     Returns:
         Per-image OCR results and summary statistics.
     """
+    del max_workers  # kept for the documented signature; the engine does the parallel work
     MAX_BATCH = 32
 
     if len(images) > MAX_BATCH:
@@ -274,7 +278,7 @@ def ocr_batch(
     for idx, img in enumerate(images):
         filename = img.filename or f'image_{idx}'
         try:
-            image_bytes = img.file.read()
+            image_bytes = await img.read()
             if not image_bytes:
                 failures.append(
                     {
@@ -304,15 +308,13 @@ def ocr_batch(
             failures=failures,
         )
 
-    # Process with OCR service batch method
-    service = OcrService(min_det_score=min_det_score, min_rec_score=min_rec_score)
-
-    image_bytes_list = [d[0] for d in images_data]
-    ocr_results = service.extract_text_batch(
-        image_bytes_list,
-        filter_by_score=True,
-        max_workers=min(max_workers, len(images_data)),
-    )
+    # One engine call per image, one after the other: the engine batches across requests
+    ocr_results = [
+        await engine_inference.extract_text(
+            data, filter_by_score=True, min_det_score=min_det_score, min_rec_score=min_rec_score
+        )
+        for data, _, _ in images_data
+    ]
 
     # Build response
     results = []

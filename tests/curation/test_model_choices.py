@@ -3,7 +3,10 @@ choose, one uniform row each, built from the live source it describes."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
+
+from src.domain.display_names import model_display_name
 
 
 if TYPE_CHECKING:
@@ -36,7 +39,7 @@ ROLES = [
 def _rows(**kw: Any) -> dict[str, dict[str, Any]]:
     args = {
         'detector_ids': ['det_a', 'det_b'],
-        'ocr_pipeline_ids': ['ocr_x'],
+        'ocr_rec_ids': ['ocr_x'],
         'promoted_ids': ['prom_1'],
     }
     args.update(kw)
@@ -44,7 +47,7 @@ def _rows(**kw: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_every_role_appears_once_in_a_stable_order() -> None:
-    table = build_model_choices(detector_ids=[], ocr_pipeline_ids=[], promoted_ids=[])
+    table = build_model_choices(detector_ids=[], ocr_rec_ids=[], promoted_ids=[])
     assert [row['role'] for row in table] == ROLES
 
 
@@ -55,6 +58,7 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
             'label',
             'scope',
             'current',
+            'current_label',
             'dims',
             'choices',
             'settable',
@@ -69,8 +73,9 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
             'deployment',
             'per_run',
         }
-        for choice in row['choices']:
-            assert choice == {'id': choice['id'], 'label': choice['id']}
+        if row['role'] not in {'vlm', 'local_vlm_model'}:  # their labels come from their own tables
+            for choice in row['choices']:
+                assert choice == {'id': choice['id'], 'label': model_display_name(choice['id'])}
         if row['settable']:
             assert row['settable_via'], row['role']
         else:
@@ -79,7 +84,7 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
 
 
 def test_choices_come_from_the_lists_the_caller_read_live() -> None:
-    rows = _rows(detector_ids=['only_this'], ocr_pipeline_ids=['ocr_y'], promoted_ids=['p1', 'p2'])
+    rows = _rows(detector_ids=['only_this'], ocr_rec_ids=['ocr_y'], promoted_ids=['p1', 'p2'])
     assert [c['id'] for c in rows['detect_model']['choices']] == ['only_this']
     assert [c['id'] for c in rows['region_detector']['choices']] == ['only_this']
     assert [c['id'] for c in rows['region_ocr']['choices']] == ['ocr_y']
@@ -102,7 +107,7 @@ def test_the_region_rows_follow_the_active_profile(reference_region_profile: Non
     assert rows['region_detector']['current'] == profile.detector_model
     assert rows['region_segmenter']['current'] == profile.segmenter_name
     assert rows['region_segmenter']['settable'] is False
-    assert rows['region_ocr']['current'] == profile.ocr_pipeline_model
+    assert rows['region_ocr']['current'] == profile.ocr_rec_model
 
 
 def test_without_a_region_profile_the_region_rows_have_no_current_model() -> None:
@@ -117,7 +122,7 @@ def test_embeddings_are_fixed_and_carry_their_dimensions() -> None:
         assert rows[role]['settable'] is False
         assert isinstance(rows[role]['dims'], int)
         assert rows[role]['dims'] > 0
-        assert 're-index' in rows[role]['reason']
+        assert 'indexed' in rows[role]['reason']
     assert rows['item_embedding']['dims'] != rows['search_embedding']['dims']
     assert rows['face_models']['settable'] is False
 
@@ -138,6 +143,10 @@ def test_the_vlm_rows_reflect_the_registry_and_the_local_stack(
     assert by_role['local_vlm_model']['settable'] is False
     assert by_role['local_vlm_model']['reason']
     assert load_catalog()[0].id in [c['id'] for c in by_role['local_vlm_model']['choices']]
+    assert {c['id']: c['label'] for c in by_role['local_vlm_model']['choices']} == {
+        e.id: e.display_name for e in load_catalog()
+    }
+    assert [c['label'] for c in by_role['vlm']['choices']] == ['Alpha', 'Beta']
 
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm:8000/v1')
     monkeypatch.setenv('OP_VLM_MODEL', 'local-vlm')
@@ -157,9 +166,58 @@ def test_the_served_vocabulary_matches_the_builder(vlm_api) -> None:
             'label',
             'scope',
             'current',
+            'current_label',
             'dims',
             'choices',
             'settable',
             'settable_via',
             'reason',
         }
+
+
+def test_an_active_ingest_profile_makes_the_ingest_rows_project_scoped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.detection_profile import DetectionProfile
+    from src.services.curation import model_choices as mc
+    from src.services.curation.ingest_detector import IngestProfiles
+
+    primary = DetectionProfile.from_env('OP_INGEST_PRIMARY', name='primary')
+    stored = IngestProfiles(detectors=(primary, primary), source='stored', ref=('house_profile', 3))
+    monkeypatch.setattr(mc, 'project_ingest_profiles', lambda: stored)
+    rows = _rows()
+    for role in ('item_detector', 'secondary_classifier'):
+        assert rows[role]['scope'] == 'config_store', role
+        assert rows[role]['settable'] is True, role
+        assert 'ingest profile' in rows[role]['settable_via'], role
+    assert 'house_profile' in rows['item_detector']['reason']
+
+
+def _with_detectors(
+    monkeypatch: pytest.MonkeyPatch, models: list[str]
+) -> dict[str, dict[str, Any]]:
+    from src.config.detection_profile import DetectionProfile
+    from src.services.curation import model_choices as mc
+    from src.services.curation.ingest_detector import IngestProfiles
+
+    base = DetectionProfile.from_env('OP_INGEST_PRIMARY', name='primary')
+    detectors = tuple(
+        dataclasses.replace(base, detector_model=model, name=f'd{n}')
+        for n, model in enumerate(models)
+    )
+    monkeypatch.setattr(
+        mc, 'project_ingest_profiles', lambda: IngestProfiles(detectors=detectors, source='env')
+    )
+    return _rows()
+
+
+def test_one_row_per_later_detector(monkeypatch: pytest.MonkeyPatch) -> None:
+    one = _with_detectors(monkeypatch, ['a'])
+    assert one['item_detector']['current'] == 'a'
+    assert one['secondary_classifier']['current'] is None
+    assert 'secondary_classifier_2' not in one
+
+    three = _with_detectors(monkeypatch, ['a', 'b', 'c'])
+    assert [three[r]['current'] for r in ('item_detector', 'secondary_classifier')] == ['a', 'b']
+    assert three['secondary_classifier_2']['current'] == 'c'
+    assert three['secondary_classifier_2']['label'] != three['secondary_classifier']['label']

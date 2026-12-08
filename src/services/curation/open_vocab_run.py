@@ -1,38 +1,52 @@
-"""The full-image SAM 3 pass: run an active prompt set on one stored image and
-write every surviving hit as a normal item.
+"""The full-image SAM 3 pass: run an active prompt set on one stored photo and
+write every surviving hit as a normal item on the record.
 
-One function, :func:`run_open_vocab_image`, serves the reprocess scope and the
-ingest-time hook. The segmenter call is injected (the API process and the
-tests pass different callables); what it raises on an outage is
-:class:`~src.services.detection.segmenter_http.SegmenterCallError`, which
-aborts the image BEFORE anything is written or deleted: an outage is never "no
-hit", and the image stays as it was.
+One function, :func:`run_open_vocab_image`, serves the reprocess scope, the drain and the ingest-time
+hook. The segmenter call is injected (the API process and the tests pass different callables); what
+it raises on an outage is :class:`~src.services.detection.segmenter_http.SegmenterCallError`, which
+aborts the photo BEFORE anything is written or deleted: an outage is never "no hit", and the photo
+stays as it was.
 
-Writing goes through the same :func:`~src.services.curation.ingest_index.index_items`
-ingest uses, so a hit gets its crop, embedding, cluster and region seed like a
-detector item. Ids are deterministic in (image, box), so a re-run upserts. Own
-output of the SAME set that a re-run no longer produces is removed; a locked
-item (human or imported label, locked box) is never overwritten, replaced or
-deleted: a hit overlapping one is skipped and counted.
+Writing goes through the same :func:`~src.services.curation.ingest_index.index_items` ingest uses,
+with an :class:`~src.services.curation.ingest_index.OpenVocabOrigin` and a
+:class:`~src.services.curation.ingest_rerun.Replaces` of the set: under the photo lock the set's
+earlier detections are deleted (the prompts of targets the gate skipped stay, they were not looked at)
+and the new ones attached, each with the class opinion of its target. A person's claims survive and
+find their subject again; a hit overlapping an item a person decided is dropped and counted.
 """
 
 from __future__ import annotations
 
 import asyncio
-import io
 import time
 from collections import Counter
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.clients.curation_opensearch.registry import get_class_registry
-from src.config import get_curation_config
+from src.clients import photo_path_keys
+from src.config.project_context import current_project_id
 from src.core.logging import get_logger
+from src.db.repos.rerun_reads import PhotoItem, photo_items
+from src.db.session import async_session_factory, project_tx
+from src.domain.derived_keys import MAX_CUT_MAX_SIDE
 from src.domain.ingest_class_sources import OPEN_VOCAB_CLASS_SOURCE, OPEN_VOCAB_TARGET_CLASS_SOURCE
-from src.services.curation.class_ensure import ResolvedClass, ensure_class_by_name
-from src.services.curation.ingest_index import index_items
-from src.services.curation.item_delete import delete_items
+from src.services.classes.registry import get_class_registry
+from src.services.classes.resolve import ResolvedClass, ensure_class_by_name
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
+from src.services.curation.engine_detect import (
+    frame_for_items,
+    oriented_size,
+    photo_file_for_key,
+    reprocess_context,
+)
+from src.services.curation.ingest_index import OpenVocabOrigin, index_items
+from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.metrics import (
     OP_OPEN_VOCAB_CALL_SECONDS,
@@ -40,10 +54,7 @@ from src.services.curation.metrics import (
     OP_OPEN_VOCAB_ITEMS_WRITTEN_TOTAL,
     OP_SEGMENTER_GATE_DECISIONS_TOTAL,
 )
-from src.services.curation.open_vocab_gate import VlmVisibleFn  # noqa: TC001 - dataclass field type
-from src.services.curation.reprocess_detect import load_image_context
-from src.services.curation.reprocess_locks import item_locked
-from src.services.curation.reprocess_targets import items_by_terms
+from src.services.curation.reprocess_detect import REPROCESS_SOURCE
 from src.services.detection import segmenter_latency
 from src.services.detection.geometry import crop_id, stored_bbox_norm
 from src.services.detection.open_vocab_select import (
@@ -57,11 +68,10 @@ from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-    from PIL import Image
-
-    from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus
+    from src.db.repos.rerun_reads import StoredPhoto
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.open_vocab_gate import VlmVisibleFn
     from src.services.detection.cascade_detect.candidate import RegionCandidate
     from src.services.detection.open_vocab_set import OpenVocabSet, OpenVocabTarget
 
@@ -72,8 +82,8 @@ OPEN_VOCAB_DETECTOR = 'sam3'
 OPEN_VOCAB_DETECTOR_VERSION = '1'
 #: Registry group of classes created by a prompt target.
 OPEN_VOCAB_CLASS_GROUP = 'open_vocab'
-_JPEG_QUALITY = 90
 _POLYGON_DECIMALS = 5
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 
 
 class SegmentImage(Protocol):
@@ -116,39 +126,51 @@ class OpenVocabImageResult:
         }
 
 
-def encode_for_segmenter(pil: Image.Image, max_side: int) -> bytes:
-    """JPEG of ``pil``, scaled down (never up) so its long side is at most
-    ``max_side``. The frame is the whole image, so returned normalized
-    coordinates need no projection: scaling preserves them."""
-    img = pil.convert('RGB')
-    long_side = max(img.size)
-    if long_side > max_side:
-        scale = max_side / long_side
-        img = img.resize(
-            (max(1, round(img.width * scale)), max(1, round(img.height * scale))),
+@dataclass(frozen=True)
+class SegmenterFrame:
+    """The picture the segmenter is asked about: a JPEG of the whole photo, its long side at most
+    the set's ``image_max_side`` (never enlarged). It is the whole frame, so the normalized
+    coordinates the segmenter returns need no projection: scaling preserves them. ``width`` and
+    ``height`` are the photo's oriented size, not the JPEG's."""
+
+    jpeg: bytes
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class StoredFrame(SegmenterFrame):
+    """A stored photo as the segmenter sees it, with the file the engine reads by its key."""
+
+    file: PhotoFile
+
+
+async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
+    """The stored photo for the segmenter: its oriented size from the photo front and the
+    whole-frame cut the engine writes (``derived_files``), read as bytes. The engine reads the photo
+    by its key.
+
+    Raises:
+        ValueError: the photo cannot be read.
+        DerivedBusyError: the engine cannot write the cut now (a retry can succeed).
+    """
+    path = photo_path_keys.kept_location(photo.storage_key)
+    file = await photo_file_for_key(photo.storage_key, dimensions=True)
+    if file is None:
+        raise ValueError(f'the stored image could not be read: {photo.storage_key!r}')
+    try:
+        width, height = oriented_size(file)
+    except ValueError as exc:
+        raise ValueError(f'the stored image could not be read: {photo.storage_key!r}') from exc
+    cut = CropCut(_WHOLE_FRAME, max_side=min(max_side, MAX_CUT_MAX_SIDE))
+    try:
+        [key] = await crop_store_keys(
+            DerivedPhoto(photo.image_id, path, storage_key=photo.storage_key), [cut]
         )
-    buf = io.BytesIO()
-    img.save(buf, format='JPEG', quality=_JPEG_QUALITY)
-    return buf.getvalue()
-
-
-def _existing_includes() -> list[str]:
-    from src.config.region_fields import get_region_fields
-
-    F = get_region_fields()
-    return [
-        'bbox_norm',
-        'class_id',
-        'class_name',
-        'proposal_name',
-        'class_source',
-        'class_validated',
-        'test_holdout',
-        'open_vocab_set',
-        F.boxes,
-        F.validated,
-        F.verifier,
-    ]
+        jpeg = await asyncio.to_thread(derived_bytes, key)
+    except (FileNotFoundError, DerivedRenderError, OSError) as exc:
+        raise ValueError(f'the stored image could not be read: {photo.storage_key!r}') from exc
+    return StoredFrame(jpeg, width, height, file)
 
 
 def _polygon(candidate: RegionCandidate) -> list[list[float]] | None:
@@ -160,22 +182,34 @@ def _polygon(candidate: RegionCandidate) -> list[list[float]] | None:
     ]
 
 
+def open_vocab_origin(ov: OpenVocabSet, revision: int | None) -> OpenVocabOrigin:
+    """The run of ``ov`` at ``revision`` as its hits' box origin: the analyser of kind
+    ``open_vocab`` named by the set and revision, configured by the segmenter and the set's body."""
+    return OpenVocabOrigin(
+        set_name=ov.name,
+        revision='' if revision is None else str(revision),
+        params={
+            'segmenter': OPEN_VOCAB_DETECTOR,
+            'segmenter_version': OPEN_VOCAB_DETECTOR_VERSION,
+            'set': asdict(ov),
+        },
+    )
+
+
 def _detected(
     hit: Hit,
     target: OpenVocabTarget,
-    ov: OpenVocabSet,
-    revision: int | None,
+    origin: OpenVocabOrigin,
     registry_class: ResolvedClass | None,
     width: int,
     height: int,
 ) -> DetectedItem:
     x1, y1, x2, y2 = hit.candidate.bbox_norm
-    extra: dict[str, Any] = {'source_prompt': hit.prompt, 'open_vocab_set': ov.name}
-    if revision is not None:
-        extra['open_vocab_revision'] = revision
+    extra: dict[str, Any] = {'source_prompt': hit.prompt}
     polygon = _polygon(hit.candidate) if target.mask else None
     if polygon is not None:
         extra['mask_polygon'] = polygon
+    set_name, revision = origin.pair
     return DetectedItem(
         bbox_pixel=(x1 * width, y1 * height, x2 * width, y2 * height),
         score=hit.candidate.score,
@@ -184,6 +218,8 @@ def _detected(
         class_source=OPEN_VOCAB_TARGET_CLASS_SOURCE if registry_class else OPEN_VOCAB_CLASS_SOURCE,
         # Discovery mode: no class yet, the prompt names the proposal.
         proposal_name=None if hit.class_name else hit.prompt,
+        box_detector=set_name,
+        box_detector_version=revision,
         class_detector=OPEN_VOCAB_DETECTOR,
         class_detector_version=OPEN_VOCAB_DETECTOR_VERSION,
         extra_fields=extra,
@@ -256,47 +292,44 @@ class ImagePlan:
     locked_untouched: int
 
 
+async def _existing(photo_key: int, set_name: str) -> list[PhotoItem]:
+    async with async_session_factory()() as session, project_tx(session, current_project_id()):
+        return await photo_items(session, photo_key, set_name)
+
+
 async def plan_open_vocab_image(
-    opensearch: AsyncOpenSearch,
-    image_id: str,
-    pil: Image.Image,
+    photo_key: int | None,
+    jpeg: bytes,
     ov: OpenVocabSet,
     targets: tuple[OpenVocabTarget, ...],
     *,
     segment: SegmentImage,
     gate: GateContext | None = None,
 ) -> ImagePlan:
-    """Gate, segment and select for ``targets`` on ``pil`` against the image's
-    items. Writes nothing. Raises ``SegmenterCallError`` on an outage."""
+    """Gate, segment and select for ``targets`` on ``jpeg`` (a :class:`SegmenterFrame`'s picture)
+    against the photo's items. Writes nothing. Raises ``SegmenterCallError`` on an outage."""
     gate = gate or GateContext()
-    jpeg = await asyncio.to_thread(encode_for_segmenter, pil, ov.image_max_side)
-    existing_docs = await items_by_terms(
-        opensearch,
-        'image_id',
-        [image_id],
-        index=get_curation_config().items_index,
-        includes=_existing_includes(),
-    )
+    items = [] if photo_key is None else await _existing(photo_key, ov.name)
     existing: list[ExistingBox] = []
     own: dict[str, str | None] = {}
     existing_ids: dict[str, str | None] = {}
     names: list[str | None] = []
     locked_count = 0
-    for doc_id, src in existing_docs:
-        box = src.get('bbox_norm')
-        if not box or len(box) != 4:
+    for item in items:
+        names.append(item.class_name)
+        if item.own_prompt is not None and not item.locked:
+            own[item.crop_id] = item.own_prompt
             continue
-        name = src.get('class_name') or src.get('proposal_name')
-        names.append(name)
-        locked = item_locked(src)
-        if src.get('open_vocab_set') == ov.name and not locked:
-            own[doc_id] = src.get('source_prompt')
-            continue
-        existing_ids[doc_id] = name
+        existing_ids[item.crop_id] = item.class_name
         existing.append(
-            ExistingBox(bbox_norm=(box[0], box[1], box[2], box[3]), class_name=name, locked=locked)
+            ExistingBox(
+                bbox_norm=item.bbox,
+                class_name=item.class_name,
+                locked=item.locked,
+                detector_bbox_norm=item.detector_bbox,
+            )
         )
-        locked_count += int(locked)
+        locked_count += int(item.locked)
 
     subject = GateSubject(names=tuple(names))
     precheck = ov.gating.tier2_vlm_precheck and gate.vlm_visible is not None
@@ -338,33 +371,9 @@ async def plan_open_vocab_image(
     )
 
 
-async def stamp_open_vocab_status(
-    opensearch: AsyncOpenSearch, image_id: str, status: OpenVocabStatus
-) -> None:
-    """Record the pass's state on the image doc (see :data:`OpenVocabStatus`).
-    The state is bookkeeping: a failed stamp is logged, never allowed to fail the image whose items are already written."""
-    try:
-        await opensearch.update(
-            index=get_curation_config().images_index,
-            id=image_id,
-            body={
-                'doc': {
-                    'open_vocab_status': status,
-                    'open_vocab_status_at': datetime.now(UTC).isoformat(),
-                }
-            },
-        )
-    except Exception as exc:
-        logger.warning(
-            'open_vocab_status_stamp_failed', image_id=image_id, status=status, error=str(exc)
-        )
-
-
 async def run_open_vocab_image(
-    opensearch: AsyncOpenSearch,
     service: CurationIngestService,
-    image_id: str,
-    image_doc: dict[str, Any],
+    photo: StoredPhoto,
     ov: OpenVocabSet,
     *,
     revision: int | None,
@@ -372,19 +381,27 @@ async def run_open_vocab_image(
     targets: tuple[OpenVocabTarget, ...] | None = None,
     gate: GateContext | None = None,
 ) -> OpenVocabImageResult:
-    """Run ``targets`` (default: every enabled one) of ``ov`` on one stored
-    image and write the surviving hits. Raises ``ValueError`` for an
-    unservable or undecodable image and ``SegmenterCallError`` on an outage;
-    in both cases nothing was written."""
-    cfg = get_curation_config()
-    ctx = await load_image_context(service, image_id, image_doc)
+    """Run ``targets`` (default: every enabled one) of ``ov`` on one stored photo and write the
+    surviving hits. Raises ``ValueError`` for an unreadable photo, ``DerivedBusyError`` or
+    ``EngineUnavailableError`` when the engine cannot take the photo now, and ``SegmenterCallError``
+    on an outage; in every case nothing was written."""
     todo = ov.enabled_targets if targets is None else targets
     result = OpenVocabImageResult()
     if not todo:
         return result
+    frame = await load_stored_frame(photo, ov.image_max_side)
+    ctx = await reprocess_context(
+        service,
+        photo.image_id,
+        photo_path_keys.kept_location(photo.storage_key),
+        frame.file,
+        REPROCESS_SOURCE,
+        width=frame.width,
+        height=frame.height,
+    )
 
     plan = await plan_open_vocab_image(
-        opensearch, image_id, ctx.require_pil(), ov, todo, segment=segment, gate=gate
+        photo.photo_key, frame.jpeg, ov, todo, segment=segment, gate=gate
     )
     selection, own, existing_ids = plan.selection, plan.own_ids, plan.existing_ids
     result.calls = len(plan.ran)
@@ -401,7 +418,9 @@ async def run_open_vocab_image(
     seen: set[str] = set()
     kept: list[Hit] = []
     for h in selection.kept:
-        cid = crop_id(image_id, stored_bbox_norm(h.candidate.bbox_norm, ctx.width, ctx.height))
+        cid = crop_id(
+            photo.image_id, stored_bbox_norm(h.candidate.bbox_norm, ctx.width, ctx.height)
+        )
         if cid in existing_ids or cid in seen:
             result.dropped['id_collision'] += 1
             continue
@@ -410,6 +429,8 @@ async def run_open_vocab_image(
     result.hits = len(kept)
     for reason, count in result.dropped.items():
         OP_OPEN_VOCAB_HITS_DROPPED_TOTAL.labels(reason=reason).inc(count)
+    if not kept and not own:
+        return result
 
     by_target = {(t.prompt, t.class_name): t for t in todo}
     registry = get_class_registry()
@@ -417,52 +438,41 @@ async def run_open_vocab_image(
     for name in {h.class_name for h in kept if h.class_name}:
         resolved[name] = await ensure_class_by_name(
             registry,
-            opensearch,
             normalize_class_name(name),
             group=OPEN_VOCAB_CLASS_GROUP,
             notes='created by an open-vocabulary pass',
         )
+    origin = open_vocab_origin(ov, revision)
     items = [
         _detected(
             h,
             by_target[(h.prompt, h.class_name)],
-            ov,
-            revision,
+            origin,
             resolved.get(h.class_name),
             ctx.width,
             ctx.height,
         )
         for h in kept
     ]
-
-    new_ids: list[str] = []
-    if items:
-        outcome = await index_items(service, ctx, items)
-        if outcome.result.status != 'success':
-            raise RuntimeError(outcome.result.error or 'index_items failed')
-        new_ids = outcome.crop_ids
-        result.written = len(new_ids)
-        OP_OPEN_VOCAB_ITEMS_WRITTEN_TOTAL.inc(result.written)
-
+    ctx.gpu_frame = await frame_for_items(
+        service,
+        frame.file,
+        items,
+        width=ctx.width,
+        height=ctx.height,
+        image_id=photo.image_id,
+        whole_frame=False,
+    )
     # A target the gate skipped was not looked at, so its earlier output stays.
-    protected = {t.prompt for t, _d in plan.skipped}
-    stale = sorted(i for i, prompt in own.items() if i not in new_ids and prompt not in protected)
-    if stale:
-
-        async def still_unlocked(_crop_id: str, doc: dict[str, Any]) -> bool:
-            return not item_locked(doc)
-
-        deleted = await delete_items(
-            opensearch,
-            stale,
-            items_index=cfg.items_index,
-            crop_cache_dir=cfg.crop_cache_dir,
-            deletable=still_unlocked,
-        )
-        if deleted['errors']:
-            raise RuntimeError(f'delete failed: {deleted["errors"][:3]}')
-        result.removed = len(stale) - len(deleted['skipped'])
-        result.locked_untouched += len(deleted['skipped'])
+    replaces = Replaces(
+        open_vocab_set=ov.name, keep_prompts=tuple(sorted({t.prompt for t, _d in plan.skipped}))
+    )
+    outcome = await index_items(service, ctx, items, open_vocab=origin, replaces=replaces)
+    if outcome.result.status != 'success':
+        raise RuntimeError(outcome.result.error or 'index_items failed')
+    result.written = len(outcome.created_ids)
+    result.removed = outcome.removed
+    OP_OPEN_VOCAB_ITEMS_WRITTEN_TOTAL.inc(result.written)
     return result
 
 
@@ -474,8 +484,10 @@ __all__ = [
     'ImagePlan',
     'OpenVocabImageResult',
     'SegmentImage',
-    'encode_for_segmenter',
+    'SegmenterFrame',
+    'StoredFrame',
+    'load_stored_frame',
+    'open_vocab_origin',
     'plan_open_vocab_image',
     'run_open_vocab_image',
-    'stamp_open_vocab_status',
 ]

@@ -39,9 +39,9 @@ origin and the top-bar **Resources** menu links to it.
 **The curation API has no request authentication.** Anyone who can
 reach Cropwright's nginx origin can label, discard, ingest, export and
 train — the app has no user accounts or tokens, by design (the backend
-owns that decision). The nginx container can add one shared HTTP basic-auth
-login (`OP_CROPWRIGHT_BASIC_AUTH`; the installer turns it on for a LAN bind),
-which is not a user system: see the repository `SECURITY.md`. **Never expose Cropwright or the
+owns that decision). The nginx container serves https when a certificate is mounted
+(`secrets/tls`), with HSTS when `OP_TLS_HSTS` is on; the old shared basic-auth login is gone:
+see the repository `SECURITY.md`. **Never expose Cropwright or the
 OpenProcessor API it proxies to the public internet.** Run it only on a
 trusted LAN/VPN, or put it behind an authenticating reverse proxy
 (`oauth2-proxy`, nginx basic auth). See [SECURITY.md](../SECURITY.md).
@@ -73,8 +73,10 @@ the API's own Swagger UI at `/docs` (ReDoc at `/redoc`); the top bar's **Resourc
 links to them, to the documentation when it is running, and to any dashboards the backend
 serves. The image runs nginx as a non-root user (uid 101) on port 8080 inside the container.
 
-**Verify it's connected:** the top-bar status chip polls `{PUBLIC_API_PREFIX}/health` and is
-green when the backend answers, or `curl http://localhost:5184/curation/health`.
+**Verify it's connected:** the app polls `{PUBLIC_API_PREFIX}/health` and shows nothing in the top
+bar while the backend answers; a red or amber link appears there when it does not, and
+Settings, **System status** lists the services (read from `{PUBLIC_API_PREFIX}/system/status`). Or
+`curl http://localhost:5184/curation/health`.
 
 ## What each feature needs from the backend
 
@@ -85,10 +87,10 @@ backend hasn't mounted.
 
 | Feature                                                      | Backend requirement                                                                                                    |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Region review tab, `/clusters` region gallery, sub-box edit  | A region profile served on `GET {API_PREFIX}/health` (`region_profile`) — absent, no region UI anywhere                |
+| Region review tab, Workspace region gallery, sub-box edit    | A region profile served on `GET {API_PREFIX}/health` (`region_profile`) — absent, no region UI anywhere                |
 | Score chips, mistakenness/uniqueness sort options            | `OP_SCORES_ENABLED`                                                                                                    |
-| Diverse-selection overlay on `/clusters/[id]`                | `OP_SELECT_DIVERSE_ENABLED`                                                                                            |
-| Embedding-plot lasso tool on `/clusters`                     | `OP_VIZ_PROJECTION_ENABLED`                                                                                            |
+| Diverse-selection overlay on an open cluster                 | `OP_SELECT_DIVERSE_ENABLED`                                                                                            |
+| Embedding-plot lasso tool in the Workspace                   | `OP_VIZ_PROJECTION_ENABLED`                                                                                            |
 | Semantic (embedding) search box                              | `OP_SEMANTIC_SEARCH_ENABLED` (on by default)                                                                           |
 | `/train` (preflight, launch, promote)                        | The backend's trainer container/worker running                                                                         |
 | `/bakeoff`                                                   | The backend's on-demand evaluator container, and its `/bakeoff/*` router mounted                                       |
@@ -100,7 +102,7 @@ build flag.
 
 ## End-to-end workflow
 
-`/ingest` (bring images in) → `/review` + `/clusters` (label and
+`/ingest` (bring images in) → `/review` + `/workspace` (label and
 triage) → `/classes` (manage the class registry) → `/export` (freeze a
 test holdout, export YOLO) → `/train` (launch, promote) → `/bakeoff`
 (compare models) → back to `/review` for the next cycle
@@ -140,8 +142,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for a full route-by-route walkthrough,
 and [CLAUDE.md](CLAUDE.md)'s Routes and Keyboard shortcuts
 sections for the authoritative, current tables (kept in lockstep with
 the code, not duplicated here to avoid drift). Highlights: `/dashboard`
-(pipeline health), `/ingest` (bring images in), `/clusters` +
-`/clusters/[id]` (cluster-based triage, drag-and-drop, and **Assist…**: VLM runs
+(pipeline health), `/ingest` (bring images in), `/workspace`
+(Clusters and Detections views, cluster-based triage, drag-and-drop, and **Assist…**: VLM runs
 on a cluster, sub-cluster, selection, crop or box with a label proposal), `/review`
 (keyboard-driven queues), `/classes`, `/export`, `/train`, `/models`,
 `/bakeoff`, `/settings`.
@@ -164,7 +166,7 @@ key a registered region slot's own keymap declares.
 | `OP_CROPWRIGHT_PORT`                   | `5184`               | Docker        | Host port nginx is published on.                                                                                                                                            |
 | `OP_CROPWRIGHT_BIND_ADDRESS`           | `0.0.0.0`            | Docker        | Host address the port is published on: this machine and the local network. `127.0.0.1` limits it to this machine. Keep it on a trusted network.                             |
 | `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`  | `256`                | Docker        | Upload cap for `/ingest` (nginx `client_max_body_size`); kept in lockstep with the client-side chunk planner.                                                               |
-| `OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB`  | `2048`               | Docker        | Upload cap for a dataset archive on `/datasets/import` (nginx `client_max_body_size`); the client refuses a larger file before sending.                                     |
+| `OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB`  | `2048`               | Docker        | Upload cap for a dataset archive in Ingest › Import dataset (nginx `client_max_body_size`); the client refuses a larger file before sending.                                |
 | `PUBLIC_APP_NAME` / `PUBLIC_APP_BADGE` | `Cropwright` / `CW`  | build time    | Top-bar wordmark/badge, for a white-labeled deployment.                                                                                                                     |
 
 The app is a pure SPA consumer of the OpenProcessor API — there is
@@ -172,6 +174,23 @@ The app is a pure SPA consumer of the OpenProcessor API — there is
 the browser keeps only `sessionStorage` state that is rebuilt on demand (the
 clusters sort and unlabeled toggle, and a one-reload guard for a failed
 chunk load).
+
+### Video files and the mounts
+
+nginx sends the bytes of a library video itself (the standard `X-Accel-Redirect` pattern): the API checks
+the project and the request and answers with an empty body that names the file, and nginx serves it with
+`sendfile` and its own byte ranges. For that the container needs two **read-only** mounts, which the root
+`docker-compose.yml` gives the `cropwright` service:
+
+| Container path | Compose source                          | What nginx serves from it                               |
+| -------------- | --------------------------------------- | ------------------------------------------------------- |
+| `/data/store`  | `openprocessor-store` volume            | prepared versions (remux, HLS) and kept originals       |
+| `/data/source` | `${OP_SOURCE_ROOT_HOST:-./data/source}` | the originals read in place from the main source folder |
+
+They are reached only through two `internal` locations (`/_op_store/`, `/_op_source/`), so a client cannot ask
+for them. A container started without the mounts still plays video: nginx asks the API to stream the bytes
+(`@op_video_stream`). A folder added through `OP_SOURCE_PATH_ALIASES` is not mounted here and is streamed by
+the API.
 
 ## Development
 
@@ -196,12 +215,12 @@ entirely unless that env var is set; structurally read-only (aborts any
 non-GET/HEAD request to the API and fails the test if one was even
 attempted).
 
-A stack made by the installer puts Cropwright behind basic auth. Give the tier the
-login with `OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path
-to a file holding the password, so it never appears on a command line or in the
-environment):
-`OP_CROPWRIGHT_LIVE_URL=http://host:5184 OP_CROPWRIGHT_LIVE_USER=admin OP_CROPWRIGHT_LIVE_PASSWORD_FILE=~/.cropwright.pw npm run test:live`.
-Setting only one of the two is an error.
+A deployment asks every request for a signed-in person. Give the tier the owner's
+sign-in with `OP_API_KEY`, or with `OP_LIVE_OWNER_EMAIL` plus `OP_LIVE_OWNER_PASSWORD_FILE`
+(a path to a file holding the password, so it never appears on a command line or in the
+environment), or with `OP_LIVE_SESSION_FILE` (a file holding a session cookie value):
+`OP_CROPWRIGHT_LIVE_URL=https://host OP_LIVE_OWNER_EMAIL=owner@example.org OP_LIVE_OWNER_PASSWORD_FILE=~/.owner.pw npm run test:live`.
+A half-set login is an error.
 
 **Mutation testing** (`npm run test:mutation`, ~15-20 min) checks
 whether the test suite actually notices a deliberately broken line, not
@@ -221,7 +240,7 @@ repository root builds and publishes it (see `docs/releases/RELEASE_CHECKLIST.md
 
 | Symptom                                               | Likely cause                                                                                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Top-bar status chip red / "API unavailable"           | Backend not reachable at `API_UPSTREAM` (Docker) or `PUBLIC_TRITON_API_URL` (dev); or `{API_PREFIX}/health` returns 5xx              |
+| Top-bar "API unreachable" link / "API unavailable"    | Backend not reachable at `API_UPSTREAM` (Docker) or `PUBLIC_TRITON_API_URL` (dev); or `{API_PREFIX}/health` returns 5xx              |
 | A write returns 409 "no region profile is configured" | The backend has no region profile set — region-specific actions (confirm/reject a sub-box, etc.) are unavailable until it does       |
 | Upload to `/ingest` fails with 413                    | File(s) exceed `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB` (nginx) or the backend's own configured upload cap — raise the env var, rebuild |
 | Empty cluster grid / review queues                    | The backend's index isn't populated yet — ingest some images first                                                                   |
@@ -237,7 +256,7 @@ dataset, photograph or deployment detail.
 
 ## License
 
-GNU Affero General Public License v3.0 (AGPL-3.0-only), Copyright (c) 2026
+GNU Affero General Public License v3.0 (AGPL-3.0-or-later), Copyright (c) 2026
 OpenProcessor Contributors. See [LICENSE](../LICENSE). Cropwright is the frontend companion to
 [OpenProcessor](https://github.com/davidamacey/OpenProcessor) (by David
 Macey, also AGPL-3.0), which handles inference, search and clustering

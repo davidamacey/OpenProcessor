@@ -1,0 +1,15 @@
+# The home layout (docker-compose.home.yml) with the NAS backup place (docker-compose.backup-nas.yml): the
+# merged `worker` runs the scheduled backups there, so it gets the same mount as `backup-worker`.
+# `compose_file_args` (scripts/lib/compose_files.sh) adds this file only when both are on; a `worker` stub
+# in a layout that has no such service would fail the start. See docker-compose.backup-nas.yml.
+# https://docs.docker.com/reference/compose-file/services/#volumes
+
+services:
+  worker:
+    volumes:
+      - type: bind
+        source: ${OP_BACKUP_NAS_DIR:?set OP_BACKUP_NAS_DIR to the absolute host path of the mounted NAS folder}
+        target: /backup/nas
+        bind:
+          create_host_path: false
+          propagation: rslave

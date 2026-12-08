@@ -5,7 +5,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type { ReprocessRequest } from '$lib/types_import';
-import type { PaginatedResponse } from '$lib/types';
+import type { CursorPage, ListPosition } from '$lib/types_cursor';
 import type {
   ResolveNewClassRequest,
   ResolveNewClassResponse,
@@ -34,6 +34,7 @@ export const REVIEW_FILTER_KINDS = [
   'number',
   'integer',
   'text',
+  'date',
 ] as const;
 export type ReviewFilterKind = (typeof REVIEW_FILTER_KINDS)[number];
 
@@ -71,6 +72,15 @@ export interface ReviewTabVocabularyEntry {
   filter_defaults: Record<string, unknown>;
   /** Self-describing enum filters this tab honours (empty for none). */
   filter_specs: ReviewFilterSpec[];
+  /** Items the queue holds under the filter the request carried. */
+  count: number;
+  /** `count` stopped at the server's cap: show "10,000+". */
+  count_capped: boolean;
+  /** The count did not finish in time: show "many". */
+  count_unknown: boolean;
+  /** False when the queue cannot be read yet: show it disabled with `unavailable_reason`. */
+  available: boolean;
+  unavailable_reason: string | null;
 }
 
 /** `empty_state` on `GET {API_PREFIX}/review/tabs` — whether the
@@ -82,10 +92,9 @@ export interface ReviewEmptyState {
   has_probe_predictions: boolean;
   has_item_scores: boolean;
   /** Whether any labeled-dataset import has written labels. */
-  has_imported_labels: boolean;
   /** v0.4.0: whether any item has no vector, and the request that would
    *  embed them (served only then). */
-  has_unembedded_items: boolean;
+  has_unembedded_items: boolean | null;
   suggested_reprocess: ReprocessRequest | null;
 }
 
@@ -93,23 +102,27 @@ export interface ReviewEmptyState {
 export interface ReviewTabsResponse {
   tabs: ReviewTabVocabularyEntry[];
   empty_state: ReviewEmptyState;
+  /** The first queue, in served order, that holds work; null when every queue is empty. */
+  default_tab: string | null;
 }
 
-/** Every review tab's served vocabulary, in served order, plus the
- *  deployment-wide `empty_state`. The frontend keeps its own tab
- *  structure/ids (`reviewTabs.ts`) and only overlays the served
- *  label/description/filters on top. */
-export function getReviewTabs(signal?: AbortSignal): Promise<ReviewTabsResponse> {
-  return apiFetch<ReviewTabsResponse>(`${scoped()}/review/tabs`, {}, signal);
+/** The review queues in served order, each with its `count` under `filter` (the Workspace filter,
+ *  as query parameters), plus the deployment-wide `empty_state`. A queue that cannot fill is not
+ *  listed. */
+export function getReviewTabs(
+  filter: Record<string, unknown> = {},
+  signal?: AbortSignal,
+): Promise<ReviewTabsResponse> {
+  return apiFetch<ReviewTabsResponse>(`${scoped()}/review/tabs${qs(filter)}`, {}, signal);
 }
 
 export async function getReviewQueue(
-  tab: ReviewTab,
-  page = 1,
-  pageSize = 30,
+  tab: ReviewTab | string,
+  cursor: string | null = null,
+  limit = 30,
   filter: Record<string, unknown> = {},
   signal?: AbortSignal,
-): Promise<PaginatedResponse<ReviewItem>> {
+): Promise<CursorPage<ReviewItem>> {
   // The {API_PREFIX}/review API ships bbox_norm + region_bbox_norm as
   // [x1,y1,x2,y2] arrays. The labeler's ReviewItem extends Crop where
   // bboxes are {cx,cy,w,h} objects. Normalize each item through
@@ -127,21 +140,9 @@ export async function getReviewQueue(
     needs_new_class?: boolean;
     needs_new_class_note?: string | null;
   };
-  type RawPage = {
-    total: number;
-    page: number;
-    page_size: number;
-    items: RawReviewItem[];
-    /** Set when the requested `?sort=` fell back to the default — see
-     *  PaginatedResponse.sort_fallback_reason in types.ts. */
-    sort_fallback_reason?: string | null;
-    /** The sort id actually applied — see PaginatedResponse.sort_applied. */
-    sort_applied?: string | null;
-    /** Set when total === 0 — see PaginatedResponse.empty_reason (#36 item 9). */
-    empty_reason?: string | null;
-  };
+  type RawPage = Omit<CursorPage<ReviewItem>, 'items'> & { items: RawReviewItem[] };
   const raw = await apiFetch<RawPage>(
-    `${scoped()}/review/${tab}${qs({ page, page_size: pageSize, ...filter })}`,
+    `${scoped()}/review/${tab}${qs({ cursor: cursor ?? undefined, limit, ...filter })}`,
     {},
     signal,
   );
@@ -157,15 +158,7 @@ export async function getReviewQueue(
       needs_new_class_note: it.needs_new_class_note ?? null,
     };
   });
-  return {
-    items,
-    total: raw.total ?? items.length,
-    page: raw.page ?? page,
-    page_size: raw.page_size ?? pageSize,
-    sort_fallback_reason: raw.sort_fallback_reason ?? null,
-    sort_applied: raw.sort_applied ?? null,
-    empty_reason: raw.empty_reason ?? null,
-  };
+  return { ...raw, items };
 }
 
 /** `GET {API_PREFIX}/review/{tab}/locate`— where a specific crop sits in a
@@ -174,44 +167,27 @@ export async function getReviewQueue(
  *  `in_queue: false` means the crop doesn't match this tab's
  *  filters (or is already handled) — `reason` explains why when the
  *  backend sends one. */
-export interface ReviewLocateResult {
+export interface ReviewLocateResult extends ListPosition {
   crop_id: string;
   in_queue: boolean;
-  rank: number | null;
-  page: number | null;
-  page_size: number;
-  total: number;
-  reason: string | null;
   sort_applied: string | null;
-  /** M11: mirrors `PaginatedResponse.sort_fallback_reason` — set when the
+  /** M11: mirrors `CursorPage.sort_fallback_reason` — set when the
    *  sort `/locate` resolved (tab default, or the caller's own `sort`)
    *  fell back because its field has 0% coverage. */
   sort_fallback_reason: string | null;
 }
 
-export async function locateInReviewQueue(
+export function locateInReviewQueue(
   tab: string,
   cropId: string,
-  pageSize: number,
   filter: Record<string, unknown> = {},
   signal?: AbortSignal,
 ): Promise<ReviewLocateResult> {
-  const raw = await apiFetch<Partial<ReviewLocateResult>>(
-    `${scoped()}/review/${tab}/locate${qs({ crop_id: cropId, page_size: pageSize, ...filter })}`,
+  return apiFetch<ReviewLocateResult>(
+    `${scoped()}/review/${tab}/locate${qs({ crop_id: cropId, ...filter })}`,
     {},
     signal,
   );
-  return {
-    crop_id: raw.crop_id ?? cropId,
-    in_queue: !!raw.in_queue,
-    rank: raw.rank ?? null,
-    page: raw.page ?? null,
-    page_size: raw.page_size ?? pageSize,
-    total: raw.total ?? 0,
-    reason: raw.reason ?? null,
-    sort_applied: raw.sort_applied ?? null,
-    sort_fallback_reason: raw.sort_fallback_reason ?? null,
-  };
 }
 
 /** `GET {API_PREFIX}/review/new_class_proposals/summary` — the aggregate
@@ -227,6 +203,8 @@ export interface NewClassProposalTerm {
   label: string;
   count: number;
   sample_crop_ids: string[];
+  /** The served thumbnail of each sample, in order, with its `c` cache key; null for an item that is gone. */
+  sample_thumbnail_urls: (string | null)[];
   flag: 'existing_class' | 'generic_parent' | 'non_object' | null;
   class_id: number | null;
 }
@@ -271,6 +249,9 @@ function asProposalTerms(v: unknown): NewClassProposalTerm[] {
       count: typeof r.count === 'number' ? r.count : 0,
       sample_crop_ids: Array.isArray(r.sample_crop_ids)
         ? (r.sample_crop_ids as string[])
+        : [],
+      sample_thumbnail_urls: Array.isArray(r.sample_thumbnail_urls)
+        ? (r.sample_thumbnail_urls as (string | null)[])
         : [],
       flag:
         r.flag === 'existing_class' ||

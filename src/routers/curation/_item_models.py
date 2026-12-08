@@ -13,7 +13,23 @@ from pydantic import BaseModel, Field
 
 # Runtime import: pydantic resolves the annotation from module globals.
 from src.domain.embedding_state import EmbeddingState
+from src.schemas.curation.views import HiddenCounts, SortOption
 from src.services.curation.reprocess_models import ReprocessRequest
+
+
+class ClusterRef(BaseModel):
+    """The served cluster of an item (the active partition's assignment)."""
+
+    uid: str | None = None
+    partition_id: str
+    state: Literal['assigned', 'review', 'unassigned'] | None = None
+    score: float | None = None
+    margin: float | None = None
+    display_no: int | None = Field(
+        default=None,
+        description='The number the serving partition gave the cluster; null until a list route '
+        'looks it up or when no serving partition numbers it.',
+    )
 
 
 class ItemTextLine(BaseModel):
@@ -27,7 +43,7 @@ class ItemTextLine(BaseModel):
 
 
 class AssistAttributeWire(BaseModel):
-    """One suggested attribute: a pack-declared ``key``, its normalised
+    """One suggested attribute: a pack-declared ``key``, its normalized
     ``value`` and the VLM's confidence."""
 
     key: str
@@ -57,6 +73,27 @@ class ItemAssistWire(BaseModel):
     boxes: list[AssistBoxWire] = Field(default_factory=list)
 
 
+class ItemCapture(BaseModel):
+    """When and with what the photo was taken; never a coordinate. A list row carries the two
+    times only (the rest null); `GET /crops/{id}` carries all of it. `taken_local` is wall-clock
+    time without a zone; `taken_utc` is set only when the offset is known."""
+
+    taken_local: str | None = None
+    taken_utc: str | None = None
+    offset_minutes: int | None = None
+    time_source: str | None = None
+    offset_source: str | None = None
+    time_precision: str | None = None
+    camera_make: str | None = None
+    camera_model: str | None = None
+    lens_model: str | None = None
+    focal_length_mm: float | None = None
+    focal_length_35mm: float | None = None
+    orientation: int | None = None
+    has_location: bool | None = None
+    exif_status: str | None = None
+
+
 class ItemDoc(BaseModel):
     """The wire item every item-returning endpoint emits.
 
@@ -64,24 +101,21 @@ class ItemDoc(BaseModel):
     ``src.services.curation.wire.serialize_item`` output directly (a test
     pins this model's fields to that serializer's keys), so a stored value
     of an unexpected type never 500s a browse page. Region attributes use
-    the fixed ``region_<attr>`` wire names regardless of any
-    ``OP_REGION_FIELD_*`` storage override.
+    the fixed ``region_<attr>`` wire names.
     """
 
     id: str
     crop_id: str
     image_id: str = ''
-    image_path: str = ''
-    source_image_path: str = ''
     bbox_norm: list[float] = Field(default_factory=list)
     class_id: int | None = None
     class_name: str | None = ''
     class_source: str | None = ''
     # The detector/classifier score, whatever wrote the label.
     confidence: float = 0.0
-    # 'embedded' = has a vector; the other values say why not. Null = written
-    # before the field existed (unknown; treat as embedded when it has a cluster).
-    embedding_state: EmbeddingState | None = None
+    # Per item space (keyed by space key): 'embedded' = has a vector in it; the other values
+    # say why not. A space with no entry: written before the field existed, or not built yet.
+    embedding_states: dict[str, EmbeddingState] = Field(default_factory=dict)
     # Confidence of the writer that set the label: the VLM category mapped
     # through high 0.92 / medium 0.70 / low 0.40 ('vlm'), or the classifier
     # score ('model'); null for human / merge / import / proposal labels.
@@ -121,19 +155,13 @@ class ItemDoc(BaseModel):
     # class (name falls back to the raw unmatched VLM answer).
     proposed_class_id: int | None = None
     proposed_class_name: str = ''
+    # The one name to show for the item and where it came from (class, proposed class, the
+    # detector's own label, or none).
+    display_name: str = ''
+    display_name_kind: Literal['class', 'proposed', 'detector', 'none'] = 'none'
     needs_new_class: bool = False
     needs_new_class_note: str | None = None
-    cluster_id: int | None = None
-    cluster_kind: Literal['class', 'candidate', 'unassigned'] | None = None
-    cluster_distance: float | None = None
-    # Similarity to the centroid (one minus the cosine distance, clamped);
-    # core when at or above GET /clusters core_similarity_min.
-    cluster_similarity: float | None = None
-    cluster_is_core: bool | None = None
-    # Cluster whose centroid is nearest this item (cluster-geometry pass).
-    cluster_nearest_id: int | None = None
-    # AHC sub-cluster id (e.g. "47a"); cleared whenever cluster_id changes.
-    cluster_subid: str | None = None
+    cluster: ClusterRef | None = None
     class_excluded: bool = False
     excluded_reason: str | None = None
     excluded_at: str | None = None
@@ -154,6 +182,8 @@ class ItemDoc(BaseModel):
     crop_rank_in_image: int | None = None
     crop_area_norm: float | None = None
     blur_lap_ratio: float | None = None
+    clarity_label: Literal['soft', 'clear', 'sharp'] | None = None
+    rank_label: str | None = None
     proposal_name: str | None = None
     # The detector's own answer (set at ingest, never overwritten by a relabel):
     # its label in registry-name form, its raw score, and its registry id when the
@@ -164,7 +194,7 @@ class ItemDoc(BaseModel):
     # Full-image open-vocabulary pass provenance: the target prompt that found
     # the item, the prompt set and revision that ran it, and the outline
     # (normalized (x, y) points in the source frame; null in list responses,
-    # present on GET /crops/{id} and the items of GET /crops/{id}/context).
+    # present on GET /crops/{id} and the items of GET /images/{image_id}).
     source_prompt: str | None = None
     open_vocab_set: str | None = None
     open_vocab_revision: int | None = None
@@ -197,11 +227,19 @@ class ItemDoc(BaseModel):
     mistakenness_version: str | None = None
     mistakenness_scored_at: str | None = None
     uniqueness_score: float | None = None
-    dup_group_id: Any = None
-    dup_group_size: int | None = None
-    dup_is_representative: bool | None = None
+    near_dup_group_id: Any = None
+    near_dup_group_size: int | None = None
+    near_dup_is_representative: bool | None = None
     updated_at: str = ''
     thumbnail_url: str = ''
+    # The item's box with its surroundings (`GET /crops/{id}/preview`; the client adds `pad`).
+    preview_url: str = ''
+    # The box: how many times a person has edited it (0 = never), who set it, and whether an
+    # editor may move it (not for a person's own box), with the text to show for that.
+    geometry_revision: int = 0
+    geometry_source: Literal['detector', 'human', 'import'] = 'detector'
+    geometry_locked: bool = False
+    lock_label: str | None = None
     region_status: str | None = None
     region_reason: str | None = None
     region_rejection_reason: str | None = None
@@ -233,7 +271,7 @@ class ItemDoc(BaseModel):
     # The per-item box list plus its item-level summary fields. A box's own
     # data (state, geometry in both frames, score, detector, text, cluster
     # placement, thumbnail_url) is an element; element keys are fixed
-    # strings, not RegionFields-indirected.
+    # strings.
     region_boxes: list[dict[str, Any]] = Field(default_factory=list)
     region_count: int = 0
     region_rejected_count: int = 0
@@ -263,13 +301,64 @@ class ItemDoc(BaseModel):
     item_text_lines: list[ItemTextLine] = Field(default_factory=list)
     # The VLM's assist-run suggestions; null when no run answered this item.
     assist: ItemAssistWire | None = None
+    # Capture time (list rows) and camera details (item detail); null when none was read.
+    capture: ItemCapture | None = None
+
+
+class CropLocate(BaseModel):
+    """``GET /crops/locate``: where a crop sits in the list the same filters and sort would serve."""
+
+    crop_id: str
+    in_view: bool
+    index: int | None = Field(description='0-based position in the list; null when not in it.')
+    total: int = Field(description='Items in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    index_capped: bool = Field(
+        default=False,
+        description='`index` is a lower bound: more than 10,000 items come before this one.',
+    )
+    cursor_before: str | None = Field(
+        description='Pass as `cursor` to `GET /crops` for the page that starts at this crop; '
+        'null for the first row and when not in the list.'
+    )
+    cursor_after: str | None = Field(
+        description='Pass as `cursor` for the page right after this crop; null when not in the list.'
+    )
+    reason: Literal['not_found', 'filtered_out'] | None = Field(
+        description='Why it is not in the list; null when in_view.'
+    )
+    reason_message: str | None = Field(description='The served sentence for `reason`.')
 
 
 class CropsPageResponse(BaseModel):
-    total: int
-    page: int
-    page_size: int
+    total: int = Field(description='Items in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page; null on the last page, and for the computed '
+        'orders `outliers` and `diverse`, which serve one bounded page.'
+    )
+    limit: int
     crops: list[ItemDoc]
+    sort_applied: str = Field(
+        description="The applied sort id, the computed `order` when one ranked the page, or 'ids' for an id lookup."
+    )
+    sort_options: list[SortOption] = Field(
+        description='Every sort id `sort` takes, with its label.'
+    )
+    empty_reason: Literal['no_items', 'no_match'] | None = Field(
+        description='Why a zero-result list is empty; null when it has items.'
+    )
+    empty_message: str | None = Field(description='The served sentence for `empty_reason`.')
     # Only set for a pool-scale overlay ordering (order='outliers' /
     # 'diverse') — the operator-facing "from N crops in scope" caption
     # needs to know it's looking at a ranked overlay rather than the
@@ -283,11 +372,15 @@ class CropsPageResponse(BaseModel):
     # With n_unembedded > 0: the embed request to POST to /reprocess (dry run first)
     # for the items the ordering could not rank; reads never embed. Null otherwise.
     suggested_reprocess: ReprocessRequest | None = None
+    hidden: HiddenCounts | None = Field(
+        default=None, description='What this page hides; null for an id lookup.'
+    )
 
 
 __all__ = [
     'AssistAttributeWire',
     'AssistBoxWire',
+    'CropLocate',
     'CropsPageResponse',
     'ItemAssistWire',
     'ItemDoc',

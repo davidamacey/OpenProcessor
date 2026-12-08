@@ -13,7 +13,7 @@ graph on the ONNX Runtime CPU provider. The heavy halves (loading real PE
 weights through ``torch.onnx.export``, and the ``trtexec`` engine build) are
 covered only by a real export run against real hardware.
 
-Import convention follows ``tests/curation/trainer_protocol/``: the
+Import convention follows ``tests/curation/trainer_runs/``: the
 export scripts ship as standalone entry points rather than an installed
 package, so the directory is put on ``sys.path`` explicitly.
 """
@@ -25,19 +25,18 @@ from pathlib import Path
 
 import pytest
 
-from src.clients.pe_encoder import PE_EMBEDDING_DIM, PE_IMAGE_MODEL
-from src.utils.pe_preprocess import PE_SIZE
+from src.clients.pe_encoder import PE_EMBEDDING_DIM, PE_IMAGE_MODEL, PE_SIZE
 
 
 EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import export_pe_image_encoder as pe_export  # noqa: E402
-import pe_image_constants  # noqa: E402
-import pe_image_triton_config  # noqa: E402
-import pe_image_validate  # noqa: E402
-import pe_onnx_common  # noqa: E402
+import export_pe_image_encoder as pe_export
+import pe_image_constants
+import pe_image_triton_config
+import pe_image_validate
+import pe_onnx_common
 
 
 # =============================================================================
@@ -57,12 +56,6 @@ class TestClientContract:
         # InferRequestedOutput('image_embeddings').
         assert cfg.input_name == 'images'
         assert cfg.output_name == 'image_embeddings'
-
-    def test_crop_batching_fits_under_max_batch(self) -> None:
-        """PEEncoder chunks crops at PE_CROP_MAX_BATCH; Triton must accept that."""
-        from src.clients.pe_encoder import PE_CROP_MAX_BATCH
-
-        assert pe_image_triton_config.PETritonConfig().max_batch_size >= PE_CROP_MAX_BATCH
 
     def test_committed_template_matches_the_renderer(self) -> None:
         committed = Path(__file__).resolve().parents[1] / 'models' / PE_IMAGE_MODEL
@@ -110,14 +103,6 @@ class TestRenderConfig:
         )
         assert 'preferred_batch_size: [ 2 ]' in out
 
-    def test_ort_platform_switches_backend_and_provenance(self) -> None:
-        out = pe_image_triton_config.render_config(
-            pe_image_triton_config.PETritonConfig(platform='onnxruntime_onnx')
-        )
-        assert 'platform: "onnxruntime_onnx"' in out
-        assert 'tensorrt_plan' not in out
-        assert 'build_pe_ort_fallback.sh' in out
-
     def test_trt_platform_points_at_the_trt_builder(self) -> None:
         out = pe_image_triton_config.render_config(pe_image_triton_config.PETritonConfig())
         assert 'build_pe_trt.sh' in out
@@ -164,16 +149,15 @@ class TestConfigValidation:
             ('output_name', ''),
             ('gpu_ids', ()),
             ('gpu_ids', (-1,)),
-            ('platform', 'openvino'),
         ],
     )
     def test_rejects_invalid_field(self, field: str, value: object) -> None:
         with pytest.raises(ValueError, match=field.split('_', maxsplit=1)[0]):
-            pe_image_triton_config.PETritonConfig(**{field: value})
+            pe_image_triton_config.PETritonConfig(**{field: value})  # type: ignore[arg-type]
 
-    def test_accepts_the_two_supported_platforms(self) -> None:
-        for platform in pe_image_constants.PLATFORMS:
-            assert pe_image_triton_config.PETritonConfig(platform=platform).platform == platform
+    def test_the_serving_form_is_not_configurable(self) -> None:
+        with pytest.raises(TypeError, match='platform'):
+            pe_image_triton_config.PETritonConfig(platform='onnxruntime_onnx')  # type: ignore[call-arg]
 
 
 # =============================================================================
@@ -185,13 +169,63 @@ class TestCli:
     def test_defaults_describe_the_reference_model(self) -> None:
         args = pe_export.build_parser().parse_args([])
         assert args.method == 'perception-models'
-        assert args.platform == 'tensorrt_plan'
+        pe_export.resolve_role(args)
         assert args.triton_name == PE_IMAGE_MODEL
         assert args.max_batch == 32
         assert args.image_size == PE_SIZE
         assert args.embedding_dim == PE_EMBEDDING_DIM
         assert args.write_config is True
         assert args.config_only is False
+
+    def test_crop_presets_the_crop_encoder_and_the_api_names_it(self) -> None:
+        """``--crop`` is the model the API calls ``PE_CROP_MODEL`` at its ``PE_CROP_SIZE``."""
+        from src.config.settings import TritonModelConfig
+
+        PE_CROP_MODEL, PE_CROP_SIZE = (
+            TritonModelConfig.PE_CROP_MODEL,
+            TritonModelConfig.PE_CROP_SIZE,
+        )
+        args = pe_export.build_parser().parse_args(['--crop'])
+        cfg = pe_export.config_from_args(args)
+        assert (args.triton_name, args.image_size) == (PE_CROP_MODEL, PE_CROP_SIZE)
+        assert args.onnx_out.name == f'{PE_CROP_MODEL}.onnx'
+        assert (cfg.model_name, cfg.image_size) == (PE_CROP_MODEL, PE_CROP_SIZE)
+        explicit = pe_export.build_parser().parse_args(['--crop', '--image-size', '280'])
+        assert pe_export.config_from_args(explicit).image_size == 280
+
+    def test_the_crop_size_follows_pe_crop_size(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for raw, want in (('', 224), ('224', 224), ('336', 336)):
+            monkeypatch.setenv('PE_CROP_SIZE', raw)
+            args = pe_export.build_parser().parse_args(['--crop'])
+            assert pe_export.config_from_args(args).image_size == want
+        monkeypatch.setenv('PE_CROP_SIZE', '336')
+        frame = pe_export.build_parser().parse_args([])
+        assert pe_export.config_from_args(frame).image_size == pe_image_constants.IMAGE_SIZE
+
+    @pytest.mark.parametrize('bad', ['300', '448', 'abc'])
+    def test_an_unsupported_crop_size_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, bad: str
+    ) -> None:
+        monkeypatch.setenv('PE_CROP_SIZE', bad)
+        args = pe_export.build_parser().parse_args(['--crop'])
+        with pytest.raises(ValueError, match='PE_CROP_SIZE'):
+            pe_export.config_from_args(args)
+
+    def test_the_export_sizes_are_the_api_sizes(self) -> None:
+        """The export tree cannot import ``src`` (the host build runs without it): one rule, two
+        readers, kept equal here."""
+        from src.config.crop_encoder import CROP_ENCODERS, DEFAULT_CROP_SIZE
+
+        assert set(pe_image_constants.CROP_IMAGE_SIZES) == set(CROP_ENCODERS)
+        assert pe_image_constants.DEFAULT_CROP_IMAGE_SIZE == DEFAULT_CROP_SIZE
+
+    def test_the_crop_config_describes_the_letterbox_square(self, tmp_path: Path) -> None:
+        rc = pe_export.main(['--crop', '--config-only', '--models-dir', str(tmp_path)])
+        assert rc == 0
+        text = (tmp_path / 'pe_crop_encoder' / 'config.pbtxt').read_text()
+        assert 'dims: [ 3, 224, 224 ]' in text
+        assert 'letterbox_crop_rgb' in text
+        assert 'center-cropped' not in text
 
     def test_no_write_config_flips_the_default(self) -> None:
         args = pe_export.build_parser().parse_args(['--no-write-config'])
@@ -204,7 +238,7 @@ class TestCli:
 
     def test_unknown_platform_is_rejected_by_argparse(self) -> None:
         with pytest.raises(SystemExit) as exc:
-            pe_export.build_parser().parse_args(['--platform', 'openvino'])
+            pe_export.build_parser().parse_args(['--platform', 'onnxruntime_onnx'])
         assert exc.value.code == 2
 
     def test_unknown_method_is_rejected_by_argparse(self) -> None:
@@ -232,14 +266,6 @@ class TestConfigOnlyMode:
         body = written.read_text()
         assert f'name: "{PE_IMAGE_MODEL}"' in body
         assert 'platform: "tensorrt_plan"' in body
-
-    def test_ort_platform_is_honored(self, tmp_path: Path) -> None:
-        rc = pe_export.main(
-            ['--config-only', '--platform', 'onnxruntime_onnx', '--models-dir', str(tmp_path)]
-        )
-        assert rc == 0
-        body = (tmp_path / PE_IMAGE_MODEL / 'config.pbtxt').read_text()
-        assert 'platform: "onnxruntime_onnx"' in body
 
     def test_rewriting_is_idempotent(self, tmp_path: Path) -> None:
         pe_export.main(['--config-only', '--models-dir', str(tmp_path)])
@@ -428,14 +454,28 @@ class TestRotaryLayoutStep:
     """The perception-models export hands its ONNX to the rotary layout pass; the HF route does not."""
 
     @staticmethod
-    def _run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, method: str) -> list[Path]:
+    def _run(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, method: str, *extra: str
+    ) -> list[tuple[Path, int]]:
         import pe_rope_layout
 
-        applied: list[Path] = []
+        applied: list[tuple[Path, int]] = []
         onnx_path = tmp_path / 'pe.onnx'
-        monkeypatch.setattr(pe_export, 'export_via_perception_models', lambda path, **_: path)
+        checkpoint = tmp_path / 'pe.pt'
+        checkpoint.write_bytes(b'checkpoint')
+
+        def write_onnx(path: Path, **_kw: object) -> Path:
+            path.write_bytes(b'onnx')
+            return path
+
+        monkeypatch.setattr(pe_export, 'resolve_checkpoint', lambda *_a, **_kw: checkpoint)
+        monkeypatch.setattr(pe_export, 'export_via_perception_models', write_onnx)
         monkeypatch.setattr(pe_export, 'export_via_optimum', lambda path, **_: path)
-        monkeypatch.setattr(pe_rope_layout, 'apply_if_supported', lambda p: applied.append(Path(p)))
+        monkeypatch.setattr(
+            pe_rope_layout,
+            'apply_if_supported',
+            lambda p, geometry: applied.append((Path(p), geometry.seq_len)),
+        )
         rc = pe_export.main(
             [
                 '--onnx-out',
@@ -444,6 +484,7 @@ class TestRotaryLayoutStep:
                 method,
                 '--skip-validate',
                 '--no-write-config',
+                *extra,
             ]
         )
         assert rc == 0
@@ -452,7 +493,17 @@ class TestRotaryLayoutStep:
     def test_perception_models_export_applies_the_pass_to_its_onnx(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        assert self._run(monkeypatch, tmp_path, 'perception-models') == [tmp_path / 'pe.onnx']
+        assert self._run(monkeypatch, tmp_path, 'perception-models') == [
+            (tmp_path / 'pe.onnx', 577)
+        ]
+
+    def test_the_crop_export_hands_the_pass_its_own_token_count(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A 224 input has 16 x 16 patches and a class token: a pass told 577 would skip the graph."""
+        assert self._run(monkeypatch, tmp_path, 'perception-models', '--crop') == [
+            (tmp_path / 'pe.onnx', 257)
+        ]
 
     def test_optimum_export_is_left_alone(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

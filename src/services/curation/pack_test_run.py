@@ -5,8 +5,8 @@ The VLM call is the production one, observed
 (:func:`~src.services.labeling.vlm_probe.probe`); each parsed answer is turned
 into the item write by the same functions the production writer calls
 (``resolve_combined_reply`` -> ``box_pass_update`` -> ``finalize_region_write``
-for the combined call, ``label_batch_update`` / ``label_batch_merge`` for the
-class calls, ``verify_regions_update`` for region verify), then laid over the
+for the combined call, ``prediction_opinion`` for the class calls,
+``verify_regions_update`` for region verify), then laid over the
 stored item. Nothing is written.
 """
 
@@ -18,15 +18,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from src.config import get_curation_config, get_region_fields
+from src.config import get_curation_config
+from src.domain.fold_locks import is_locked_class
 from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import class_state_token, class_write_locked
-from src.services.curation.crop_bytes import (
-    load_item_crop_jpeg,
-    load_region_jpeg,
-    load_vlm_item_jpeg,
-)
-from src.services.curation.label_batch_write import label_batch_merge, label_batch_update
 from src.services.curation.region_box_pass import (
     box_pass_update,
     finalize_region_write,
@@ -34,15 +28,17 @@ from src.services.curation.region_box_pass import (
 )
 from src.services.curation.region_preview import preview_item
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
+from src.services.curation.vlm_batch import CropRequest, crop_jpegs, vlm_crop_jpegs
+from src.services.curation.vlm_rows import prediction_opinion, preview_class_fields
 from src.services.labeling.vlm_class_names import resolve_class_name
 from src.services.labeling.vlm_probe import ProbeCrop, probe
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from src.config import DetectionProfile
+    from src.db.repos.item_records import ItemRecord
+    from src.services.curation.derived_files import DerivedPhoto
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeCall, ProbeResult
 
@@ -77,9 +73,11 @@ def _check_capacity(n_images: int, capacity: int) -> None:
 @dataclass(frozen=True)
 class CropInput:
     crop_id: str
+    #: The item's fields under the names the planners read (:func:`stored_source`).
     source: dict[str, Any]
-    #: The stored image path, already resolved under the crop root.
-    image_path: Path
+    record: ItemRecord
+    #: The photo the item is cut from.
+    photo: DerivedPhoto
     bbox: tuple[float, float, float, float]
 
 
@@ -109,11 +107,18 @@ def jsonable(value: Any) -> dict[str, Any] | bool | None:
     return dict(value)
 
 
-def _jpeg(crop: CropInput) -> bytes:
-    jpeg = load_item_crop_jpeg(crop.crop_id, str(crop.image_path), crop.bbox)
-    if jpeg is None:
-        raise CropImageUnavailableError(crop.crop_id)
-    return jpeg
+async def _jpegs(crops: list[CropInput], *, at_vlm_size: bool) -> dict[str, bytes]:
+    """The JPEG of each crop by its id: the source-size crop, or the VLM payload's size. A crop
+    whose image cannot be read raises :class:`CropImageUnavailableError`."""
+    requests = [CropRequest(c.crop_id, c.photo, c.bbox) for c in crops]
+    if at_vlm_size:
+        found = await vlm_crop_jpegs(requests)
+    else:
+        found = await crop_jpegs(requests, max_side=get_curation_config().crop_max_side)
+    for c in crops:
+        if c.crop_id not in found:
+            raise CropImageUnavailableError(c.crop_id)
+    return found
 
 
 async def _combined(
@@ -133,11 +138,10 @@ async def _combined(
     from src.services.detection.region_text_rules import region_text_rules
 
     _check_capacity(len(crops), capacity)
-    F = get_region_fields()
-    jpegs = {c.crop_id: _jpeg(c) for c in crops}
+    jpegs = await _jpegs(crops, at_vlm_size=False)
     candidates = {
         c.crop_id: (
-            [task_box_from_stored(b, item_bbox_norm=c.bbox) for b in read_boxes(c.source, F)]
+            [task_box_from_stored(b, item_bbox_norm=c.bbox) for b in read_boxes(c.source)]
             if use_region_box == 'current'
             else []
         )
@@ -187,7 +191,15 @@ async def _combined(
         cands = candidates[crop.crop_id]
         if not cands:
             # No box offered: the call only classifies and answers visibility.
-            update = _combined_class_update(reply, names, vlm_model=model, name_to_id=name_to_id)
+            parts = _combined_class_update(reply, names, name_to_id=name_to_id)
+            update = {
+                **parts.update,
+                **(
+                    preview_class_fields(parts.opinion, model=model, now=now_iso())
+                    if parts.opinion
+                    else {}
+                ),
+            }
             trace: list[str] = []
         else:
             resolution = await resolve_combined_reply(
@@ -201,7 +213,7 @@ async def _combined(
                 profile=profile,
                 rules=region_text_rules(profile),
                 ocr=None,
-                crop_jpeg=jpegs[crop.crop_id],
+                cuts=None,
                 crop_id=crop.crop_id,
             )
             if resolution.outcome == 'no_verdict':
@@ -213,21 +225,27 @@ async def _combined(
                 resolution.boxes,
                 reverify=True,
                 merge_machine_boxes=False,
-                baseline=read_boxes(crop.source, F),
+                baseline=read_boxes(crop.source),
                 status=None,
                 empty_status=resolution.status,
             )
-            update = {**resolution.extra, **box_pass.update}
+            update = {
+                **resolution.extra,
+                **(
+                    preview_class_fields(resolution.opinion, model=model, now=now_iso())
+                    if resolution.opinion
+                    else {}
+                ),
+                **box_pass.update,
+            }
             trace = [f'{cands[0].detector}:hit', *resolution.trace]
         write = finalize_region_write(
             update,
             crop.source,
-            doc_id=crop.crop_id,
-            class_token=class_state_token(crop.source),
             trace=trace,
             stamps=stamps,
         )
-        item.preview = preview_item(crop.source, write, crop.crop_id)
+        item.preview = preview_item(crop.record, write)
     return run
 
 
@@ -242,13 +260,8 @@ async def _classify(
     capacity: int,
 ) -> PackTestRun:
     _check_capacity(len(crops), capacity)
-    cache_dir = get_curation_config().crop_cache_dir
-    probe_crops = []
-    for c in crops:
-        jpeg = load_vlm_item_jpeg(c.crop_id, str(c.image_path), c.bbox, cache_dir=cache_dir)
-        if jpeg is None:
-            raise CropImageUnavailableError(c.crop_id)
-        probe_crops.append(ProbeCrop(crop_id=c.crop_id, jpeg=jpeg))
+    jpegs = await _jpegs(crops, at_vlm_size=True)
+    probe_crops = [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops]
     result = await probe(labeler, call, probe_crops, class_names=class_names)
     run = PackTestRun(probe=result)
     now = now_iso()
@@ -259,24 +272,24 @@ async def _classify(
     for crop, entry in zip(crops, result.parsed, strict=True):
         item = CropResult(crop.crop_id, parsed=jsonable(entry.value))
         run.results.append(item)
-        if class_write_locked(crop.source):
+        if is_locked_class(
+            class_source=crop.source.get('class_source'),
+            class_validated=bool(crop.source.get('class_validated')),
+            holdout=bool(crop.source.get('test_holdout')),
+        ):
             item.skipped = 'class_locked'
             continue
-        update, _proposal = label_batch_update(
-            entry.value,
-            name_to_id=name_to_id,
-            resolve=resolve,
-            now=now,
-            pack_stamp=pack_stamp,
-            vlm_endpoint=labeler.identity.endpoint_ref,
-            vlm_model=labeler.identity.model,
-        )
-        if update is None:
+        row, _proposal = prediction_opinion(entry.value, name_to_id=name_to_id, resolve=resolve)
+        if row is None:
             item.skipped = 'request_failed'
             continue
-        item.preview = preview_item(
-            crop.source, label_batch_merge(update, crop.source), crop.crop_id
-        )
+        update = {
+            **preview_class_fields(row, model=labeler.identity.model, now=now, current=crop.source),
+            'vlm_prompt_pack': pack_stamp,
+            'vlm_endpoint': labeler.identity.endpoint_ref,
+            'vlm_model': labeler.identity.model,
+        }
+        item.preview = preview_item(crop.record, update)
     return run
 
 
@@ -292,13 +305,8 @@ async def _assist(
     suggestion stored apart from the item's class and boxes, so there is no
     item write to preview."""
     _check_capacity(len(crops), capacity)
-    cache_dir = get_curation_config().crop_cache_dir
-    probe_crops = []
-    for c in crops:
-        jpeg = load_vlm_item_jpeg(c.crop_id, str(c.image_path), c.bbox, cache_dir=cache_dir)
-        if jpeg is None:
-            raise CropImageUnavailableError(c.crop_id)
-        probe_crops.append(ProbeCrop(crop_id=c.crop_id, jpeg=jpeg))
+    jpegs = await _jpegs(crops, at_vlm_size=True)
+    probe_crops = [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops]
     result = await probe(labeler, call, probe_crops, class_names=class_names)
     run = PackTestRun(probe=result)
     run.results = [
@@ -311,20 +319,20 @@ async def _assist(
 async def _region_verify(
     labeler: VlmLabeler, crops: list[CropInput], *, pack_stamp: str, capacity: int
 ) -> PackTestRun:
-    F = get_region_fields()
     owner: list[tuple[CropInput, Any]] = []
     for c in crops:
-        owner.extend((c, box) for box in verifiable_boxes(c.source, F))
+        owner.extend((c, box) for box in verifiable_boxes(c.source))
     if not owner:
         raise NoRegionBoxError
     _check_capacity(len(owner), capacity)
-    probe_crops = [
-        ProbeCrop(
-            crop_id=f'{c.crop_id}#{box.box_id}',
-            jpeg=load_region_jpeg(str(c.image_path), box.bbox_norm),
-        )
-        for c, box in owner
+    requests = [
+        CropRequest(f'{c.crop_id}#{box.box_id}', c.photo, box.bbox_norm) for c, box in owner
     ]
+    found = await vlm_crop_jpegs(requests)
+    for (c, _box), request in zip(owner, requests, strict=True):
+        if request.key not in found:
+            raise CropImageUnavailableError(c.crop_id)
+    probe_crops = [ProbeCrop(crop_id=r.key, jpeg=found[r.key]) for r in requests]
     result = await probe(labeler, 'region_verify', probe_crops)
     run = PackTestRun(probe=result)
     verdicts: dict[str, list[BoxVerdict]] = {}
@@ -354,7 +362,7 @@ async def _region_verify(
                 'vlm_model': labeler.identity.model,
             },
         )
-        previews[crop.crop_id] = preview_item(crop.source, write, crop.crop_id) if write else None
+        previews[crop.crop_id] = preview_item(crop.record, write) if write else None
     for item in run.results:
         item.preview = previews.get(item.crop_id)
         if item.preview is None:
@@ -366,10 +374,11 @@ async def _region_visible(
     labeler: VlmLabeler, crops: list[CropInput], *, capacity: int
 ) -> PackTestRun:
     _check_capacity(len(crops), capacity)
+    jpegs = await _jpegs(crops, at_vlm_size=False)
     result = await probe(
         labeler,
         'region_visible',
-        [ProbeCrop(crop_id=c.crop_id, jpeg=_jpeg(c)) for c in crops],
+        [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops],
     )
     run = PackTestRun(probe=result)
     run.results = [

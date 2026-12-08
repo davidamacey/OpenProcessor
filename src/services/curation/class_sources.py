@@ -15,22 +15,26 @@ It also derives the VLM class suggestion carried on every wire item
 
 from __future__ import annotations
 
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
+from src.config.ingest_profiles import ingest_secondary_name
+from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import (
-    CLUSTER_MAJORITY_CLASS_SOURCE,
     DEFAULT_PROPOSAL_CLASS_SOURCE,
+    DETECTOR_CLASS_SOURCE,
     HUMAN_CLASS_SOURCE,
     LABEL_IMPORT_CLASS_SOURCE,
     OPEN_VOCAB_CLASS_SOURCE,
     OPEN_VOCAB_TARGET_CLASS_SOURCE,
     PROPAGATED_CLASS_SOURCE,
     VLM_CLASS_SOURCE,
-    is_classifier_class_source,
 )
-from src.services.curation.cluster_ids import RESIDUAL_CLUSTER_ID_OFFSET
+from src.domain.text_consensus import VLM_TEXT_CONFIDENCE
 from src.services.curation.ingest_detector import project_ingest_profiles
-from src.services.detection.region_text import VLM_TEXT_CONFIDENCE
+
+
+if TYPE_CHECKING:
+    from src.config.detection_profile import DetectionProfile
 
 
 VLM_UNMATCHED_CLASS_SOURCE = 'vlm_unmatched'
@@ -79,6 +83,7 @@ CLASS_SOURCE_ROLES: tuple[str, ...] = (
     'label_import',
     'open_vocab',
     'propagated',
+    'detector',
 )
 
 _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
@@ -102,7 +107,6 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
         'vlm_reclassified',
         'VLM rematch',
     ),
-    (CLUSTER_MAJORITY_CLASS_SOURCE, 'Cluster majority agreement', 'cluster', 'Cluster'),
     (HUMAN_CLASS_SOURCE, 'Labeled by a human', 'human', 'Human'),
     (HUMAN_MOVE_CLASS_SOURCE, 'Moved to a cluster by a human', 'human', 'Human move'),
     (CLASS_MERGE_CLASS_SOURCE, 'Relabeled by a class merge', 'merge', 'Merge'),
@@ -120,6 +124,12 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
         'Target class',
     ),
     (
+        DETECTOR_CLASS_SOURCE,
+        'Class named by the detector for its box',
+        'detector',
+        'Detector',
+    ),
+    (
         PROPAGATED_CLASS_SOURCE,
         'Carried over from a VLM-labeled sample of its cluster',
         'propagated',
@@ -132,13 +142,26 @@ def _entry(source_id: str, label: str, role: str, short_label: str) -> dict[str,
     return {'id': source_id, 'label': label, 'role': role, 'short_label': short_label}
 
 
+def _later_detector_entries(later: list[DetectionProfile]) -> list[dict[str, str]]:
+    """The three words every detector after the first can write, by the name the
+    deployment gives them (``ingest_secondary_name``). Later detectors share the words, so a
+    label names all their models."""
+    name = ingest_secondary_name()
+    models = ', '.join(d.detector_model or d.name for d in later)
+    return [
+        _entry(f'{name}_proposal', f'Proposed by {models}', 'proposal', 'Proposal'),
+        _entry(f'{name}_low_conf', f'{models} below confidence floor', 'low_conf', 'Low conf'),
+        _entry(f'{name}_model', f'Classified by {models}', 'model', 'Classifier'),
+    ]
+
+
 def class_source_catalog() -> list[dict[str, str]]:
     """``[{id, label, role, short_label}, ...]`` for every ``class_source`` value this
     deployment can write: the configured ingest profiles' values first,
     then the fixed writer values. Reads the ingest env on every call."""
     out: list[dict[str, str]] = []
     ingest = project_ingest_profiles()
-    primary = ingest.primary
+    primary, *later = ingest.detectors
     p_model = primary.detector_model or primary.name
     out.append(_entry(f'{primary.name}_proposal', f'Proposed by {p_model}', 'proposal', 'Proposal'))
     if primary.assigns_class:
@@ -151,15 +174,23 @@ def class_source_catalog() -> list[dict[str, str]]:
             )
         )
         out.append(_entry(f'{primary.name}_model', f'Classified by {p_model}', 'model', 'Model'))
-    secondary = ingest.secondary
-    if secondary is not None:
-        s_model = secondary.detector_model or secondary.name
-        out.append(
-            _entry(f'{secondary.name}_model', f'Classified by {s_model}', 'model', 'Classifier')
-        )
+    if later:
+        out.extend(_later_detector_entries(later))
     seen = {e['id'] for e in out}
     out.extend(_entry(*fixed) for fixed in _FIXED_ENTRIES if fixed[0] not in seen)
     return out
+
+
+VLM_SUGGESTION_FIELDS: Final = (
+    'class_id',
+    'class_name',
+    'class_source',
+    'class_validated',
+    'vlm_proposed_class',
+    'vlm_dismissed_class_id',
+    'vlm_dismissed_class_name',
+)
+"""The stored fields :func:`vlm_suggestion` and :func:`vlm_suggestion_dismissed` read."""
 
 
 def _raw_vlm_suggestion(src: dict[str, Any]) -> tuple[int | None, str | None]:
@@ -185,30 +216,16 @@ def vlm_suggestion_dismissed(src: dict[str, Any]) -> bool:
     return name is not None and src.get('vlm_dismissed_class_name') == name
 
 
-def class_confidence(src: dict[str, Any]) -> tuple[float | None, str | None]:
-    """``(class_confidence, class_confidence_source)`` for a stored item:
-    the confidence of the writer that set the current label.
-
-    * a VLM source: the stored ``vlm_confidence`` category mapped through
-      :data:`VLM_CATEGORY_SCORE`, source ``'vlm'`` (``None`` for a missing
-      or unknown category, never a guess);
-    * a configured classifier source: the stored ``confidence`` score,
-      source ``'model'``;
-    * anything else (human, merge, import, cluster vote, an unclassified
-      proposal): ``(None, None)`` — no machine confidence applies.
-
-    ``confidence`` itself is always the detector/classifier score, whatever
-    wrote the label.
-    """
-    source = src.get('class_source')
-    if source in VLM_CLASS_SOURCES:
-        score = VLM_CATEGORY_SCORE.get(str(src.get('vlm_confidence') or ''))
-        return (score, 'vlm') if score is not None else (None, None)
-    if is_classifier_class_source(source):
-        raw = src.get('confidence')
-        if isinstance(raw, int | float) and not isinstance(raw, bool):
-            return float(raw), 'model'
-    return None, None
+def class_write_locked(source: dict[str, Any]) -> bool:
+    """True when no automated class write may touch the item: a person owns its class, a validated
+    import set it, it is held out (:func:`src.domain.fold_locks.is_locked_class`), or any writer
+    validated it."""
+    validated = bool(source.get('class_validated'))
+    return validated or is_locked_class(
+        class_source=source.get('class_source'),
+        class_validated=validated,
+        holdout=bool(source.get('test_holdout')),
+    )
 
 
 def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
@@ -218,25 +235,12 @@ def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
     A ``vlm_unmatched`` write means "the VLM read a label that isn't in the
     registry" -- keeping the item's *prior* ``class_id``/``class_name``
     (usually from a proposal/classifier/earlier VLM pass) would show a class
-    the write's own ``class_source`` says wasn't matched. Clearing it is
-    restorable: the caller's history snapshot (``record_class_snapshot`` /
-    ``with_class_snapshot``) records the prior state before this lands.
+    the write's own ``class_source`` says wasn't matched.
 
-    Returns ``{}`` when the item is human-owned or class-validated
-    (:func:`src.services.curation.class_write_guard.class_write_locked`) --
+    Returns ``{}`` when the item's class is locked (:func:`class_write_locked`) --
     an unmatched VLM answer must never reset a locked item's class out from
     under a human decision.
-
-    When ``current``'s ``cluster_id`` is a *class* cluster (``0 <=
-    cluster_id < RESIDUAL_CLUSTER_ID_OFFSET``, i.e. it mirrored the class
-    that's being cleared), also resets ``cluster_id=-1`` and
-    ``cluster_subid=None`` so the residual clustering pass re-clusters the
-    item instead of leaving it parked in a class cluster it no longer
-    belongs to. A candidate cluster (``>= RESIDUAL_CLUSTER_ID_OFFSET``) is
-    left alone -- the item's residual grouping isn't a class-cluster fact.
     """
-    from src.services.curation.class_write_guard import class_write_locked
-
     if class_write_locked(current):
         return {}
     out: dict[str, Any] = {
@@ -247,14 +251,6 @@ def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
         'class_labeler': None,
         'class_labeled_at': None,
     }
-    cluster_id = current.get('cluster_id')
-    if (
-        isinstance(cluster_id, int)
-        and not isinstance(cluster_id, bool)
-        and 0 <= cluster_id < RESIDUAL_CLUSTER_ID_OFFSET
-    ):
-        out['cluster_id'] = -1
-        out['cluster_subid'] = None
     return out
 
 
@@ -282,10 +278,11 @@ __all__ = [
     'VLM_NEW_CLASS_PENDING_CLASS_SOURCE',
     'VLM_RECLASSIFIED_CLASS_SOURCE',
     'VLM_SUGGESTION_CLASS_SOURCES',
+    'VLM_SUGGESTION_FIELDS',
     'VLM_UNMATCHED_CLASS_SOURCE',
     'HumanLabelSource',
-    'class_confidence',
     'class_source_catalog',
+    'class_write_locked',
     'unmatched_class_clear',
     'vlm_suggestion',
     'vlm_suggestion_dismissed',

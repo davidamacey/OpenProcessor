@@ -1,0 +1,102 @@
+[
+  {
+    "name": "rgb_420",
+    "file": "rgb_420.heic",
+    "pixels": "rgb_420.rgb",
+    "size": [
+      160,
+      112
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "odd_size",
+    "file": "odd_size.heic",
+    "pixels": "odd_size.rgb",
+    "size": [
+      101,
+      67
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "chroma_444",
+    "file": "chroma_444.heic",
+    "pixels": "chroma_444.rgb",
+    "size": [
+      96,
+      64
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "grey",
+    "file": "grey.heic",
+    "pixels": "grey.rgb",
+    "size": [
+      96,
+      64
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "alpha",
+    "file": "alpha.heic",
+    "pixels": "alpha.rgb",
+    "size": [
+      96,
+      64
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "ten_bit",
+    "file": "ten_bit.heic",
+    "pixels": "ten_bit.rgb",
+    "size": [
+      96,
+      64
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "orient_6_rotated",
+    "file": "orient_6_rotated.heic",
+    "pixels": "orient_6_rotated.rgb",
+    "size": [
+      112,
+      160
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "orient_5_transposed",
+    "file": "orient_5_transposed.heic",
+    "pixels": "orient_5_transposed.rgb",
+    "size": [
+      112,
+      160
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "orient_2_mirrored",
+    "file": "orient_2_mirrored.heic",
+    "pixels": "orient_2_mirrored.rgb",
+    "size": [
+      160,
+      112
+    ],
+    "icc_sha256": null
+  },
+  {
+    "name": "p3_profile",
+    "file": "p3_profile.heic",
+    "pixels": "p3_profile.rgb",
+    "size": [
+      96,
+      64
+    ],
+    "icc_sha256": "cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d"
+  }
+]

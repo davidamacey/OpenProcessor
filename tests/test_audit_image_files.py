@@ -78,10 +78,10 @@ def test_untracked_model_in_the_seed_fails() -> None:
 
 def test_pyc_is_accepted_only_next_to_its_tracked_source() -> None:
     audit = _load()
-    tracked = TRACKED | {'src/utils/retry.py', 'models/gpu_image_prep/1/model.py'}
+    tracked = TRACKED | {'src/utils/retry.py', 'models/yolo/1/model.py'}
     ok = '/app/src/utils/__pycache__/retry.cpython-312.pyc'
     assert audit.untracked_files(DOCKERFILE, '.', tracked, {ok}) == []
-    no_source = f'{SEED}/gpu_image_prep/1/__pycache__/foo.cpython-312.pyc'
+    no_source = f'{SEED}/yolo/1/__pycache__/foo.cpython-312.pyc'
     orphan = '/app/src/__pycache__/ghost.cpython-312.pyc'
     assert audit.untracked_files(DOCKERFILE, '.', tracked, {no_source, orphan}) == [
         orphan,
@@ -176,10 +176,18 @@ def test_model_roots_come_from_the_dockerfile_models_copy() -> None:
     assert '/srv/model_repo' in audit.model_roots(other)
 
 
-def test_the_checked_in_allowlist_is_empty() -> None:
+def test_every_checked_in_allowlist_entry_has_its_reason_on_the_line_above() -> None:
     audit = _load()
     allowlist = REPO_ROOT / 'scripts' / 'release' / 'image_audit_allowlist.txt'
-    assert audit.load_allowlist(allowlist) == []
+    lines = allowlist.read_text().splitlines()
+    entries = audit.load_allowlist(allowlist)
+    assert entries == [
+        '/opt/hpcx/nccl_spectrum-x_plugin/share/tuner-models/nccl_ml_tuner_v9.2.onnx'
+    ]
+    for entry in entries:
+        above = lines[lines.index(entry) - 1]
+        assert above.startswith('# '), entry
+        assert len(above) > 20, entry
 
 
 # The exact lines the 0.6.0 API and evaluator Dockerfiles use.
@@ -193,9 +201,9 @@ REAL_TRACKED = {
     'src/utils/cpu_pool.py',
     'src/utils/retry.py',
     'src/utils/vectors.py',
-    'models/ocr_pipeline/config.pbtxt',
+    'models/paddleocr_det_trt_uint8/config.pbtxt',
     'models/pe_image_encoder/config.pbtxt',
-    'models/paddleocr_rec_trt/ppocrv5_dict.txt',
+    'models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt',
     'models/yolo26_small_trt/labels.txt',
 }
 

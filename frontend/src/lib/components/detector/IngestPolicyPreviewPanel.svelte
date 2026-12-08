@@ -4,9 +4,27 @@
   ingests. Every number is the served one.
 -->
 <script lang="ts">
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
 
   let { editor }: { editor: IngestPolicyEditor } = $props();
+
+  type ClassRow = NonNullable<IngestPolicyEditor['preview']>['by_class'][number];
+  const columns: Column<ClassRow>[] = [
+    { id: 'class', label: 'Class', value: (c) => c.display_name },
+    {
+      id: 'embed',
+      label: 'Would embed',
+      numeric: true,
+      value: (c) => c.would_embed,
+    },
+    {
+      id: 'not',
+      label: 'Would not',
+      numeric: true,
+      value: (c) => c.would_not_embed,
+    },
+  ];
 
   const p = $derived(editor.preview);
   const summary = $derived(
@@ -22,55 +40,57 @@
 </script>
 
 <section class="surface space-y-2 p-4" data-testid="policy-preview">
-  <h2 class="text-sm font-semibold">Cost preview</h2>
-  <p class="text-xs text-zinc-500">
+  <h2 class="text-body font-semibold">Cost preview</h2>
+  <p class="text-meta text-fg-3">
     For detections already stored; the policy changes only future ingests.
   </p>
   {#if editor.previewError}
-    <p class="text-xs text-red-300" data-testid="policy-preview-error">
+    <p class="text-meta text-danger-text" data-testid="policy-preview-error">
       {editor.previewError}
     </p>
   {:else if p}
     {#if editor.previewStale}
-      <p class="text-xs text-amber-300" data-testid="policy-preview-stale">
+      <p class="text-meta text-warn-text" data-testid="policy-preview-stale">
         Recomputing for the edited policy; the figures below are for the previous one.
       </p>
     {/if}
     <p
-      class="text-sm text-zinc-200 {editor.previewStale ? 'opacity-40' : ''}"
+      class="text-body text-fg-1 {editor.previewStale ? 'opacity-40' : ''}"
       data-testid="policy-preview-summary"
     >
       {summary}
     </p>
-    <p class="text-xs text-zinc-400" data-testid="policy-preview-labeled">
+    <p class="text-meta text-fg-2" data-testid="policy-preview-labeled">
       {labeledText}
     </p>
     {#if p.truncated}
-      <p class="text-xs text-zinc-400" data-testid="policy-preview-truncated">
+      <p class="text-meta text-fg-2" data-testid="policy-preview-truncated">
         Estimated from {p.scanned} detections.
       </p>
     {/if}
     {#if p.by_class.length > 0}
-      <table class="w-full text-left text-xs">
-        <thead class="text-zinc-500">
-          <tr>
-            <th class="pr-3">class</th>
-            <th class="pr-3">would embed</th>
-            <th>would not</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each p.by_class as c (c.name)}
-            <tr class="border-t border-zinc-900">
-              <td class="pr-3 text-zinc-200">{c.name}</td>
-              <td class="pr-3 text-zinc-300">{c.would_embed}</td>
-              <td class="text-zinc-400">{c.would_not_embed}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <div data-testid="policy-preview-classes">
+        <DataTable
+          {columns}
+          rows={p.by_class}
+          rowKey={(c) => c.name}
+          label="Would embed, by class"
+          maxHeightClass="max-h-80"
+          stack
+        >
+          {#snippet cell(row, col)}
+            {#if col.id === 'class'}
+              <span class="text-fg-1">{row.display_name}</span>
+            {:else if col.id === 'embed'}
+              {row.would_embed.toLocaleString()}
+            {:else}
+              {row.would_not_embed.toLocaleString()}
+            {/if}
+          {/snippet}
+        </DataTable>
+      </div>
     {/if}
   {:else if editor.previewing}
-    <p class="text-xs text-zinc-500">Estimating...</p>
+    <p class="text-meta text-fg-3">Estimating...</p>
   {/if}
 </section>

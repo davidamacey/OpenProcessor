@@ -39,6 +39,7 @@ Exit status is 1 when any check finds a miss.
 
 from __future__ import annotations
 
+import collections
 import json
 import re
 import subprocess  # nosec B404 - fixed git invocation, no shell
@@ -76,8 +77,18 @@ _EXTERNAL_ROUTE_PREFIXES = ('/v2/',)
 # Resolution prefixes for abbreviated paths, tried in order.
 _ROUTE_PREFIXES = ('', '/curation', '/curation/projects/{project}')
 
+# Routes the Rust front serves that no generated contract holds (the front's own routes are not in
+# the Python OpenAPI): ``(METHOD, path)`` from ``contracts/json/front_routes.json``.
+_FRONT_ROUTES = tuple(
+    (route['method'], route['path'])
+    for route in json.loads((REPO_ROOT / 'contracts' / 'json' / 'front_routes.json').read_text())[
+        'routes'
+    ]
+)
+
 _CODE_ENV_ROOTS = (
     'src',
+    'native/frame_engine/src',
     'scripts',
     'docker',
     'openprocessor',
@@ -91,10 +102,21 @@ _CODE_ENV_FILES = (
     'docker-compose.yml',
     'docker-compose.dev.yml',
     'docker-compose.gpu-arbiter.yml',
+    'docker-compose.quarantine.yml',
+    'docker-compose.home.yml',
     'Makefile',
     'Dockerfile',
 )
-
+# Test harness files that read a documented variable (CONTRIBUTING.md names OP_TEST_DATABASE_URL
+# and OP_TEST_EVENTS_DATABASE_URL, which the database fixtures read; docker/test/README.md names
+# OP_TEST_TRITON_GRPC, which the GPU tier reads; no code under the scanned
+# roots does). The whole of tests/ is not scanned: a variable only a test reads should still be
+# named here on purpose.
+_TEST_ENV_FILES = (
+    'tests/fixtures/postgres.py',
+    'tests/fixtures/postgres_events.py',
+    'tests/gpu/test_gpu_decode_parity.py',
+)
 
 _STATE: dict[str, list[Path] | None] = {'only': None}
 
@@ -140,7 +162,7 @@ def doc_files() -> list[Path]:
             # Diagram specs are the only json that carries prose.
             if 'architecture-diagrams' not in rel.parts:
                 continue
-        elif path.name in _EXCLUDED_FILES and len(rel.parts) == 1:
+        elif path.name in _EXCLUDED_FILES:
             continue
         if rel.parts[0] == 'tests' or rel.parts[:2] == ('docs', 'security'):
             continue
@@ -154,8 +176,8 @@ def _norm(path: str) -> str:
 
 
 def known_routes() -> set[tuple[str, str]]:
-    """``(METHOD, normalised path)`` from the OpenAPI contract plus the app."""
-    routes: set[tuple[str, str]] = set()
+    """``(METHOD, normalised path)`` from the OpenAPI contract, the app and the front's own routes."""
+    routes: set[tuple[str, str]] = {(method, _norm(path)) for method, path in _FRONT_ROUTES}
     for spec in sorted((REPO_ROOT / 'contracts' / 'openapi').glob('*.json')):
         for path, ops in json.loads(spec.read_text())['paths'].items():
             for method in ops:
@@ -206,7 +228,7 @@ def check_routes() -> list[str]:
 
 def _env_corpus() -> str:
     parts = []
-    for name in _CODE_ENV_FILES:
+    for name in (*_CODE_ENV_FILES, *_TEST_ENV_FILES):
         p = REPO_ROOT / name
         if p.is_file():
             parts.append(p.read_text(encoding='utf-8', errors='replace'))
@@ -215,7 +237,7 @@ def _env_corpus() -> str:
         for p in base.rglob('*'):
             if not p.is_file() or set(p.relative_to(REPO_ROOT).parts) & _SKIP_DIR_NAMES:
                 continue
-            if p.suffix in {'.py', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
+            if p.suffix in {'.py', '.rs', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
                 parts.append(p.read_text(encoding='utf-8', errors='replace'))
     parts.extend(
         p.read_text(encoding='utf-8', errors='replace')
@@ -228,8 +250,8 @@ def check_env() -> list[str]:
     corpus = _env_corpus()
     errors = []
     for doc in doc_files():
-        if _is_design_doc(doc):
-            continue
+        if _is_design_doc(doc) or {'releases', 'research'} & set(doc.parts):
+            continue  # historical notes name the variables of their day
         text = doc.read_text(encoding='utf-8', errors='replace')
         for var in sorted(set(_ENV_RE.findall(text))):
             if var not in corpus:
@@ -240,6 +262,7 @@ def check_env() -> list[str]:
 _COMPOSE_VAR_RE = re.compile(r'(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)')
 _TEMPLATE_ASSIGN_RE = re.compile(r'^#?[ \t]*([A-Z][A-Z0-9_]*)=', re.M)
 _RETIRED_BLOCK_RE = re.compile(r'RETIRED_ENV_NAMES=\((.*?)\)', re.S)
+_WORD_RE = re.compile(r'\w+')
 
 
 def _template_names() -> set[str]:
@@ -274,13 +297,15 @@ def check_template_names() -> list[str]:
     """A non-OP_ setting in env.template that no compose file, script or code reads is
     advertised but does nothing (OP_ names are covered by tests/test_env_surface.py)."""
     template = (REPO_ROOT / 'env.template').read_text(encoding='utf-8', errors='replace')
-    corpus = _env_corpus()
+    # One pass over each text: `\bNAME\b` matches exactly the `\w+` tokens equal to NAME, so
+    # counting tokens once replaces a regex scan of the whole corpus per name.
+    in_corpus = collections.Counter(_WORD_RE.findall(_env_corpus()))
+    in_template = collections.Counter(_WORD_RE.findall(template))
     errors = []
     for name in sorted(_template_names()):
         if name.startswith('OP_'):
             continue
-        word = re.compile(rf'\b{re.escape(name)}\b')
-        if len(word.findall(corpus)) <= len(word.findall(template)):
+        if in_corpus[name] <= in_template[name]:
             errors.append(
                 f'env.template: {name} is set by no compose file, script or code'
             )  # the append carries a formatted message built next to its check
@@ -380,8 +405,8 @@ def _user_docs() -> list[Path]:
 
 def _cli_commands() -> set[str]:
     main = (REPO_ROOT / 'openprocessor').read_text(encoding='utf-8').split('main() {', 1)[1]
-    labels = re.findall(r'^ {8}([a-z\-|]+)\)$', main, re.M)
-    return {w for label in labels for w in label.split('|') if w[0].isalpha()}
+    labels = re.findall(r'^ {8}([a-z\-| ]+)\)$', main, re.M)
+    return {w for label in labels for w in map(str.strip, label.split('|')) if w[0].isalpha()}
 
 
 def _cli_corpus() -> str:
@@ -454,6 +479,7 @@ def check_envfiles() -> list[str]:
                 local = re.search(rf'\$\{{?{name}\b', doc_text)
                 if (
                     not name.startswith('OP_')
+                    and name not in _FOREIGN_ENV_NAMES
                     and not local
                     and not re.search(rf'\b{name}\b', corpus)
                 ):
@@ -469,7 +495,13 @@ _ENV_CONTEXT_RE = re.compile(r'\benv(?:ironment)?\b|\.env\b|variable|\bexport\b|
 # the monitoring stack, the frontend build config).
 _NAME_EXTRA_ROOTS = ('export', 'models', 'monitoring', 'frontend/src', 'frontend/static')
 # Variables that belong to a tool the code does not read itself.
-_FOREIGN_ENV_NAMES = frozenset({'LD_LIBRARY_PATH'})
+_FOREIGN_ENV_NAMES = frozenset(
+    {
+        'LD_LIBRARY_PATH',
+        # The Packer DigitalOcean plugin reads its API token from this variable (deploy/cloud/digitalocean).
+        'DIGITALOCEAN_TOKEN',
+    }
+)
 
 
 def check_env_names() -> list[str]:

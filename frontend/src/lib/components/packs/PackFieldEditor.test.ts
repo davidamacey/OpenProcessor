@@ -57,8 +57,8 @@ describe('PackFieldEditor', () => {
     expect(
       chips.map((c) => [c.textContent?.trim(), c.getAttribute('data-required')]),
     ).toEqual([
-      ['{class_block} required', 'true'],
-      ['{region_block} required', 'true'],
+      ['{class_block}', 'true'],
+      ['{region_block}', 'true'],
     ]);
     const keys = [...target.querySelectorAll('[data-testid="reply-key-chip"]')].map((c) =>
       c.textContent?.trim(),
@@ -70,7 +70,20 @@ describe('PackFieldEditor', () => {
       'box',
       'region_set_complete optional',
     ]);
-    expect(target.textContent).toContain('used by: detection_worker_combined_verify');
+    // The steps a field is used by are written out, not a second info icon beside the label.
+    expect(
+      target.querySelector('[data-testid="pack-field-used-by"]')?.textContent,
+    ).toContain('Used by:');
+    expect(
+      target.querySelector('button[title="Show the steps that use this field"]'),
+    ).toBeNull();
+  });
+
+  it('says in words which placeholders the text must include, not a bare "required" in code style', () => {
+    render({ field: field('combined_user_template'), value: '{class_block}' });
+    expect(
+      target.querySelector('[data-testid="placeholder-required-label"]')?.textContent,
+    ).toBe('Must include:');
   });
 
   it('marks an allowed-but-not-required placeholder as optional', () => {
@@ -193,9 +206,10 @@ describe('PackFieldEditor', () => {
       value: { x: [1, 2] } as unknown as PackFieldValue,
       onchange,
     });
-    expect(target.querySelector('[data-testid="pack-unknown"]')!.textContent).toContain(
-      '"x"',
-    );
+    const unknown = target.querySelector('[data-testid="pack-unknown"]')!.textContent;
+    expect(unknown).toContain('"x"');
+    expect(unknown).toContain('cannot be edited on this page');
+    expect(unknown).not.toContain('matrix');
     expect(target.querySelector('textarea')).toBeNull();
     expect(target.querySelectorAll('input')).toHaveLength(0);
     expect(onchange).not.toHaveBeenCalled();

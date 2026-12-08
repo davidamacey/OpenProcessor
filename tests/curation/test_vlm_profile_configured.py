@@ -7,7 +7,7 @@ import pytest
 
 from curation.conftest import SCOPED
 from curation.test_profile_validation import _body
-from src.services.triton_control import TritonControlService
+from src.services.models.triton_control import TritonControlService
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +21,6 @@ def _no_triton(monkeypatch: pytest.MonkeyPatch) -> None:
 def _validate(vlm_api) -> dict:
     body = _body(
         text_reader='vlm',
-        ocr_pipeline_model='',
         ocr_rec_model='',
         detector_model='',
         segmenter_text_prompt='thing',

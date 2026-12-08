@@ -1,0 +1,2 @@
+# Lane L-A3 (chapter 4): the library query builder, timeline, rules, smart albums and facets.
+tests/schemas/test_library_organise_wire.py::test_a_selection_is_ids_or_a_filter_never_both_nor_neither	python: tests/schemas/test_library_organise_wire.py::test_a_selection_is_ids_a_filter_or_both_never_neither

@@ -51,9 +51,9 @@ def test_every_field_is_classified_exactly_once() -> None:
 
 def test_scoped_field_resolves_per_bound_project() -> None:
     with bind_project(_record('alpha')):
-        assert get_curation_config().items_index == 'op_prj_alpha__items'
+        assert get_curation_config().project_state_dir.name == 'alpha'
     with bind_project(_record('beta')):
-        assert get_curation_config().items_index == 'op_prj_beta__items'
+        assert get_curation_config().project_state_dir.name == 'beta'
 
 
 def test_global_field_works_unbound() -> None:
@@ -71,16 +71,8 @@ def test_unbound_scoped_field_fails_closed(field: str) -> None:
 def test_module_level_captured_view_follows_a_later_binding() -> None:
     config = get_curation_config()  # simulates `config = get_curation_config()` at import time
     with bind_project(_record('alpha')):
-        assert config.items_index == 'op_prj_alpha__items'
+        assert config.project_state_dir.name == 'alpha'
     with bind_project(_record('beta')):
-        assert config.items_index == 'op_prj_beta__items'
+        assert config.project_state_dir.name == 'beta'
     with pytest.raises(ProjectNotBound):
-        _ = config.items_index
-
-
-def test_idx_helper_matches_index_name() -> None:
-    from src.config import IndexRole, index_name
-    from src.config.curation_accessors import idx
-
-    with bind_project(_record('alpha')):
-        assert idx(IndexRole.ITEMS) == index_name(get_curation_config(), IndexRole.ITEMS)
+        _ = config.project_state_dir

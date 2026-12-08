@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import csv
 import functools
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from src.domain.display_names import model_display_name
 
 
 DEFAULT_CATALOG_PATH = Path(__file__).resolve().parents[3] / 'examples' / 'vlm' / 'catalog.tsv'
@@ -46,7 +49,11 @@ COLUMNS = (
     'extra_args',
     'multi_box_verified',
     'text_reading_verified',
+    'revision',
+    'display_name',
 )
+
+_REVISION = re.compile(r'[0-9a-f]{40}')
 
 
 @dataclass(frozen=True)
@@ -71,6 +78,8 @@ class CatalogEntry:
     extra_args: str
     multi_box_verified: bool | None
     text_reading_verified: bool | None
+    revision: str
+    display_name: str
 
     @property
     def license_url(self) -> str:
@@ -88,12 +97,21 @@ def _opt_bool(raw: str) -> bool | None:
     return value == 'true'
 
 
+def _revision(row: dict[str, str]) -> str:
+    """The pinned commit of the row's repo; a blank, short or branch-like value refuses the catalog."""
+    revision = row['revision'].strip()
+    if not _REVISION.fullmatch(revision):
+        msg = f'catalog row {row["id"]!r}: revision must be a 40-hex commit, got {revision!r}'
+        raise ValueError(msg)
+    return revision
+
+
 def _entry(row: dict[str, str]) -> CatalogEntry:
     return CatalogEntry(
         id=row['id'].strip(),
         hf_repo=row['hf_repo'].strip(),
         family=row['family'].strip(),
-        license=row['licence'].strip().lower(),
+        license=row['licence'].strip(),
         gated=row['gated'].strip().lower() == 'true',
         params_b=_opt_float(row['params_b']),
         quantization=row['quantization'].strip() or None,
@@ -110,6 +128,8 @@ def _entry(row: dict[str, str]) -> CatalogEntry:
         extra_args=row['extra_args'].strip(),
         multi_box_verified=_opt_bool(row['multi_box_verified']),
         text_reading_verified=_opt_bool(row['text_reading_verified']),
+        revision=_revision(row),
+        display_name=row['display_name'].strip(),
     )
 
 
@@ -146,6 +166,18 @@ def catalog_entry_for_root(root: str | None) -> CatalogEntry | None:
     if not root:
         return None
     return next((e for e in load_catalog() if e.hf_repo == root), None)
+
+
+def served_model_label(root: str | None, alias: str | None) -> str | None:
+    """The model the local server runs, by name: the catalog's name for the repo it reports, else
+    that repo, else (never probed) the service's own name, since the served alias (`local-vlm`) is
+    no model name."""
+    entry = catalog_entry_for_root(root)
+    if entry is not None:
+        return entry.display_name
+    if root:
+        return root
+    return model_display_name(alias) if alias else None
 
 
 def fits(entry: CatalogEntry, gpu_total_gb: float | None) -> bool | None:
@@ -201,6 +233,7 @@ def local_vlm_status(
                 'model': served_model,
                 'root': served_root,
                 'catalog_id': served_entry.id if served_entry else None,
+                'model_label': served_model_label(served_root, served_model),
                 'max_model_len': served_max_model_len,
             }
             if configured
@@ -237,4 +270,5 @@ __all__ = [
     'gpu_total_gb_from_env',
     'load_catalog',
     'local_vlm_status',
+    'served_model_label',
 ]

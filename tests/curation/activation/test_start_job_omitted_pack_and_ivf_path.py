@@ -3,19 +3,19 @@ self-trigger resolves to a pipeline function that accepts the worker's call shap
 
 from __future__ import annotations
 
-import inspect
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 
 from curation.activation.constants import PREFIX, pack_body
-from curation.test_auto_label_selection import _run_kwargs, job_dir, labeler_spy, packs  # noqa: F401 - fixtures
-from curation.test_pipeline import _FakeOpenSearch, install_registry
+from curation.autolabel_record_fakes import AutolabelRecord
+from curation.test_auto_label_selection import _run_kwargs
+from curation.test_pipeline import install_registry
+from src.domain.item_filter import ItemFilter
 from src.services.curation.auto_label_run import run_auto_label
-from src.services.curation.item_filter import ItemFilter
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[3] / 'scripts' / 'curation'
@@ -26,51 +26,18 @@ if str(SCRIPTS_DIR) not in sys.path:
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 
-def test_ivf_pipeline_path_accepts_worker_call_shape() -> None:
-    """auto_label_worker._run_one always calls
-    ``pipeline_fn(opensearch=..., progress=..., **args)``
-    (auto_label_worker.py:257). The IVF self-trigger's ``pipeline`` path
-    must resolve to a callable whose signature actually binds that shape
-    with the IVF trigger's own args. Pointing ``_IVF_PIPELINE_PATH`` at the
-    public route wrapper ``pipeline_auto_label`` (which has no ``progress``
-    param) must make this fail.
-    """
-    import auto_label_worker as w
-
-    fn = w._resolve_pipeline_fn(w._IVF_PIPELINE_PATH)
-    args = w._ivf_retrain_trigger()['args']
-    # Must not raise TypeError.
-    inspect.signature(fn).bind(opensearch=None, progress=object(), **args)
+@pytest.fixture(autouse=True)
+def _auto_label_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select: one plain pallet item."""
+    AutolabelRecord({3: ['pallet-1']}).install(monkeypatch)
 
 
-def test_ivf_pipeline_path_is_the_internal_implementation() -> None:
-    """Belt-and-suspenders: the resolved callable must be the real
-    ``run_auto_label`` internal, not the public route wrapper -- the
-    wrapper forces ``prompt_pack_resolved=False``/``prompt_pack_
-    revision=None``, silently re-resolving (and potentially re-pinning)
-    every IVF retrain even if its signature happened to accept
-    ``progress`` in the future."""
-    import auto_label_worker as w
+@pytest.fixture(autouse=True)
+def _readable_crops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select are plain readable crops."""
+    from curation.vlm_record_world import VlmWorld
 
-    from src.services.curation.auto_label_run import run_auto_label
-
-    fn = w._resolve_pipeline_fn(w._IVF_PIPELINE_PATH)
-    assert fn is run_auto_label
-
-
-def test_start_job_pipeline_path_also_binds_worker_call_shape() -> None:
-    """Every pipeline path the worker can be asked to resolve -- not just
-    the IVF constant -- must accept the worker's call shape."""
-    import auto_label_worker as w
-
-    from src.services.curation.auto_label_run import run_auto_label
-    from src.services.curation.autolabel.job import _pipeline_import_path
-
-    path = _pipeline_import_path(run_auto_label)
-    fn = w._resolve_pipeline_fn(path)
-    inspect.signature(fn).bind(
-        opensearch=None, progress=object(), train_clusters=False, run_vlm=False
-    )
+    VlmWorld({}, anything=True).install(monkeypatch, with_registry=False, empty_answers=True)
 
 
 # =============================================================================
@@ -82,7 +49,7 @@ def test_start_job_pipeline_path_also_binds_worker_call_shape() -> None:
 @pytest.mark.usefixtures('packs')
 @pytest.mark.asyncio
 async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_labeler(
-    labeler_spy: list[Any],  # noqa: F811 - pytest fixture param shadows the import
+    labeler_spy: list[Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A leftover settings-doc key says 'food_v2'; nothing is activated in
@@ -91,10 +58,10 @@ async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_label
     only source of truth) and the job echoes exactly what it ran."""
 
     monkeypatch.setattr(
-        'src.clients.curation_opensearch.settings_doc.get_curation_settings',
+        'src.services.curation.settings_store.get_curation_settings',
         AsyncMock(return_value={'defaults': {'prompt_pack': 'food_v2'}}),
     )
-    summary = await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **_run_kwargs())
+    summary = await run_auto_label(**_run_kwargs())
     ran = [inst._pack.name for inst in labeler_spy]
     assert summary['prompt_pack'] == 'pallet_v1'
     assert ran == [summary['prompt_pack']]
@@ -103,7 +70,7 @@ async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_label
 @pytest.mark.usefixtures('packs')
 @pytest.mark.asyncio
 async def test_omitted_store_active_pack_still_uses_none_none(
-    labeler_spy: list[Any],  # noqa: F811 - pytest fixture param shadows the import
+    labeler_spy: list[Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When the omitted default DOES come from the config store's own
@@ -159,20 +126,22 @@ async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omit
     later resolve the labeler against ``(None, None)`` (the env/file
     default) while echoing 'food_v2'."""
     from src.routers.curation import pipeline_start
-    from src.services.curation.autolabel import job
+    from src.services.curation.autolabel import service as job
 
     captured: dict[str, Any] = {}
 
-    async def _fake_start(_os: object, _fn: object, kwargs: dict[str, Any]) -> dict[str, Any]:
+    async def _fake_start(_session: object, kwargs: dict[str, Any]) -> dict[str, Any]:
         captured.update(kwargs)
         return {'args': {k: v for k, v in kwargs.items() if k != 'opensearch'}}
 
-    monkeypatch.setattr(job, 'start_job', _fake_start)
+    monkeypatch.setattr(job, 'start', _fake_start)
     monkeypatch.setattr(
-        'src.clients.curation_opensearch.settings_doc.get_curation_settings',
+        'src.services.curation.settings_store.get_curation_settings',
         AsyncMock(return_value={'defaults': {'prompt_pack': 'food_v2'}}),
     )
-    await pipeline_start.pipeline_auto_label_start(opensearch=object(), item_filter=ItemFilter())
+    await pipeline_start.pipeline_auto_label_start(
+        session=cast('Any', object()), item_filter=ItemFilter()
+    )
     assert captured['prompt_pack'] == 'pallet_v1'
     assert captured['prompt_pack_omitted'] is False
 
@@ -180,7 +149,7 @@ async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omit
 @pytest.mark.asyncio
 async def test_start_then_active_switch_real_job_serves_pinned_or_new(
     app_client,
-    labeler_spy: list[Any],  # noqa: F811 - pytest fixture param shadows the import
+    labeler_spy: list[Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Drives the production call site of ``labeler_resolution_args`` inside
@@ -210,15 +179,15 @@ async def test_start_then_active_switch_real_job_serves_pinned_or_new(
 
     captured: dict[str, Any] = {}
 
-    async def _fake_start(_os: object, _fn: object, kwargs: dict[str, Any]) -> dict[str, Any]:
+    async def _fake_start(_session: object, kwargs: dict[str, Any]) -> dict[str, Any]:
         captured.update(kwargs)
         return {'job_id': 'x'}
 
-    from src.services.curation.autolabel import job as auto_label_job
+    from src.services.curation.autolabel import service as auto_label_job
 
-    monkeypatch.setattr(auto_label_job, 'start_job', _fake_start)
+    monkeypatch.setattr(auto_label_job, 'start', _fake_start)
     r = c.post('/curation/projects/default/pipeline/auto_label/start')
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
     assert captured['prompt_pack_omitted'] is True
 
     switch = c.post(
@@ -227,15 +196,14 @@ async def test_start_then_active_switch_real_job_serves_pinned_or_new(
     assert switch.status_code == 200, switch.text
 
     args = {k: v for k, v in captured.items() if k != 'opensearch'}
-    args['train_clusters'] = False
     args['run_vlm'] = True
     install_registry((3, 'wooden_pallet'))
     # `ensure_fresh` (prompt_pack_resolved=True) is a no-op here -- the
     # config-store snapshot was just written < 1s ago by the activate
     # calls above -- so this items-search-only client (distinct from
-    # `c.fake_os`, which only models the configs index) never needs to
+    # `object()`, which only models the configs index) never needs to
     # answer a config-store read.
-    await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **args)
+    await run_auto_label(**args)
 
     ran = [inst._pack.class_system for inst in labeler_spy]
     assert ran
@@ -246,13 +214,13 @@ async def test_start_then_active_switch_real_job_serves_pinned_or_new(
 @pytest.mark.usefixtures('packs')
 @pytest.mark.asyncio
 async def test_direct_call_omitted_labeler_matches_active(
-    labeler_spy: list[Any],  # noqa: F811 - pytest fixture param shadows the import
+    labeler_spy: list[Any],
 ) -> None:
     """Same guard for the direct-call branch (never through ``/start``):
     a real ``run_auto_label`` call with ``prompt_pack`` omitted must
     use the currently-active pack for the labeler."""
 
-    summary = await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **_run_kwargs())
+    summary = await run_auto_label(**_run_kwargs())
     assert [inst._pack.name for inst in labeler_spy] == [summary['prompt_pack']]
 
 
@@ -277,9 +245,7 @@ async def test_direct_call_branch_computes_omitted_signal(
         return real(resolved_name)
 
     monkeypatch.setattr(auto_label_run, 'omitted_pack_is_store_active', _spy)
-    await run_auto_label(
-        opensearch=_FakeOpenSearch({}), **_run_kwargs(train_clusters=False, run_vlm=False)
-    )
+    await run_auto_label(**_run_kwargs(run_vlm=False))
     assert calls == ['pallet_v1']
 
 

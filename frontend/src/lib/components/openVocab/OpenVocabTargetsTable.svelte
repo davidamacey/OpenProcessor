@@ -9,6 +9,7 @@
    * (`targets[2].prompt`). Nothing here blocks enabling more targets than
    * the served limit: the validator answers that.
    */
+  import Button from '$components/ui/Button.svelte';
   import ProfileFieldEditor from '$components/profiles/ProfileFieldEditor.svelte';
   import {
     issuePath,
@@ -74,18 +75,18 @@
 
 <section class="flex flex-col gap-3" data-testid="open-vocab-targets">
   <div class="flex flex-wrap items-baseline gap-3">
-    <h2 class="text-sm font-semibold text-zinc-200">Targets</h2>
-    <span class="text-xs text-zinc-400" data-testid="targets-facts">{facts}</span>
+    <h2 class="text-body font-semibold text-fg-1">Targets</h2>
+    <span class="text-meta text-fg-2" data-testid="targets-facts">{facts}</span>
     <span class="grow"></span>
     {#if !readonly}
-      <button type="button" class="btn btn-sm" data-testid="target-add" onclick={onadd}
-        >Add target</button
-      >
+      <button type="button" class="btn btn-sm" data-testid="target-add" onclick={onadd}>
+        Add target
+      </button>
     {/if}
   </div>
 
   {#if targets.length === 0}
-    <p class="text-sm text-zinc-400" data-testid="targets-empty">
+    <p class="text-body text-fg-2" data-testid="targets-empty">
       No targets yet. Add one to say what to look for.
     </p>
   {/if}
@@ -96,40 +97,42 @@
 
   <ol class="flex flex-col gap-3">
     {#each targets as t, i (i)}
-      <li
-        class="rounded border border-zinc-800 p-3"
-        data-testid="target-row"
-        data-index={i}
-      >
+      <li class="rounded border border-line p-3" data-testid="target-row" data-index={i}>
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="font-mono text-xs text-zinc-500">#{i}</span>
-          <span class="truncate text-sm text-zinc-200"
-            >{t.prompt || 'untitled target'}</span
-          >
+          <span class="text-meta text-fg-3 tabular-nums">Target {i + 1}</span>
+          <span class="truncate text-body text-fg-1">
+            {t.prompt || 'untitled target'}
+          </span>
           <span class="grow"></span>
           {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
-              aria-label="Move target {i} up"
+            <Button
+              size="sm"
+              aria-label="Move target {i + 1} up"
               disabled={i === 0}
+              disabledReason="This is the first target."
               data-testid="target-up"
-              onclick={() => onmove(i, -1)}>Up</button
+              onclick={() => onmove(i, -1)}
             >
-            <button
-              type="button"
-              class="btn btn-sm"
-              aria-label="Move target {i} down"
+              Up
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Move target {i + 1} down"
               disabled={i === targets.length - 1}
+              disabledReason="This is the last target."
               data-testid="target-down"
-              onclick={() => onmove(i, 1)}>Down</button
+              onclick={() => onmove(i, 1)}
             >
+              Down
+            </Button>
             <button
               type="button"
               class="btn btn-sm"
               data-testid="target-remove"
-              onclick={() => onremove(i)}>Remove</button
+              onclick={() => onremove(i)}
             >
+              Remove
+            </button>
           {/if}
         </div>
 
@@ -138,13 +141,21 @@
             {#if r.field === 'class_name'}
               <div class="flex flex-col gap-1.5" data-testid="target-class-cell">
                 <label
-                  class="text-sm font-medium text-zinc-100"
-                  for="target-{i}-class-name">{r.label}</label
+                  class="text-body font-medium text-fg-1"
+                  for="target-{i}-class-name"
                 >
-                {#if r.help}<p class="text-xs text-zinc-400">{r.help}</p>{/if}
+                  {r.label}
+                </label>
+                {#if r.help}<p class="text-meta text-fg-2">{r.help}</p>{/if}
+                {#if (t.class_name ?? '') === ''}
+                  <p class="text-caption text-fg-3" data-testid="discovery-hint">
+                    Empty: discovery mode, hits are stored as unlabeled proposals named by
+                    the prompt.
+                  </p>
+                {/if}
                 <input
                   id="target-{i}-class-name"
-                  class="input input-sm max-w-md font-mono"
+                  class="input input-sm mt-auto max-w-md"
                   list="open-vocab-class-names"
                   value={t.class_name ?? ''}
                   {readonly}
@@ -155,17 +166,11 @@
                       (e.currentTarget as HTMLInputElement).value,
                     )}
                 />
-                {#if (t.class_name ?? '') === ''}
-                  <p class="text-[11px] text-zinc-500" data-testid="discovery-hint">
-                    Empty: discovery mode, hits are stored as unlabeled proposals named by
-                    the prompt.
-                  </p>
-                {/if}
                 {#each issuesForTargetField(report, i, r.field) as iss (iss.id)}
                   <p
-                    class="text-xs {iss.severity === 'error'
-                      ? 'text-red-300'
-                      : 'text-amber-300'}"
+                    class="text-meta {iss.severity === 'error'
+                      ? 'text-danger-text'
+                      : 'text-warn-text'}"
                     data-testid="cell-issue"
                   >
                     {iss.message}
@@ -190,11 +195,12 @@
         {#if advanced.length > 0}
           <button
             type="button"
-            class="mt-2 text-xs text-blue-300 hover:underline"
+            class="mt-2 inline-flex min-h-6 touch:min-h-11 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
-            >{open[i] ? 'Hide' : 'Show'} advanced ({advanced.length})</button
           >
+            {open[i] ? 'Hide' : 'Show'} advanced fields ({advanced.length})
+          </button>
           {#if open[i]}
             <div class="mt-2 grid gap-3 md:grid-cols-2" data-testid="target-advanced">
               {#each advanced as r (r.field)}

@@ -5,7 +5,12 @@ title: Troubleshooting
 
 # Troubleshooting
 
-## The status chip stays red / "API OK" never shows
+## The top bar shows "API unreachable"
+
+A healthy API shows nothing in the top bar. When it does not answer, a red link appears there
+(amber when the inference server is unreachable); it opens Settings, **System status**, which
+lists the services (the database, the task queue, the inference server, the library store, the
+models, faces and disk space, and the labeling model) with the reason the API gave for each.
 
 - Confirm `PUBLIC_API_PREFIX` matches the backend's own `OP_API_PREFIX`
   exactly.
@@ -30,10 +35,12 @@ and on a current OpenProcessor release.
 ## Upload fails with a 413
 
 Either the server-path batch's own item cap, or nginx's
-`client_max_body_size` (`OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`). The upload
-run controller retries once at half the chunk size on the backend's own
-JSON 413; an nginx HTML 413 stops the run outright rather than retrying —
-raise the cap and re-run.
+`client_max_body_size` (`OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`). nginx
+answers its own refusal in the API's 413 shape (`File too large. Maximum: <N>MB`,
+`max_file_size_mb`, `request_id`, and `code: proxy_body_too_large`), naming the cap that
+refused. The upload run controller retries once at half the chunk size on the backend's
+own 413 (no `code`); the proxy's `proxy_body_too_large` stops the run outright rather
+than retrying — raise the cap and re-run.
 
 ## A class hotkey binding was silently rejected
 

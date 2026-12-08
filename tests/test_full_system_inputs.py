@@ -44,7 +44,6 @@ def test_the_run_stops_with_failure_before_any_check(
         msg = 'a check ran with the test images missing'
         raise AssertionError(msg)
 
-    monkeypatch.setattr(system_test, 'clear_opensearch_data', _must_not_run)
     monkeypatch.setattr(system_test, 'test_health_checks', _must_not_run)
 
     assert system_test.run_all_tests() is False

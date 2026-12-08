@@ -17,8 +17,9 @@ ROUTERS = Path(__file__).resolve().parents[1] / 'src' / 'routers'
 
 EXC_NAMES = {'e', 'ex', 'exc', 'err', 'error', 'exception'}
 # The detail is the fixed, curated text of ExportWorkerUnavailableError (it names the worker
-# service the operator must start), not a caught arbitrary exception.
-ALLOWED = {('models_export.py', 'str')}
+# service the operator must start), not a caught arbitrary exception. The two routes that queue an
+# engine build answer it: the model export and the promote.
+ALLOWED = {('models_export.py', 'str'), ('promote.py', 'str')}
 
 
 def _is_http_exception(call: ast.Call) -> bool:

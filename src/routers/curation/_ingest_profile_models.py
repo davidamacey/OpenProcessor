@@ -11,7 +11,7 @@ from src.schemas.curation.ingest_profile import IngestProfileBody
 
 
 ProfileSourceWire = Literal['stored', 'template']
-FieldScope = Literal['primary', 'secondary']
+FieldScope = Literal['main', 'later']
 FieldType = Literal['string', 'int', 'float']
 
 
@@ -21,8 +21,8 @@ class IngestProfileSummary(BaseModel):
     read_only: bool
     revision: int | None
     etag: str
-    primary_model: str
-    secondary_model: str | None = None
+    models: list[str]
+    models_heading: str
     active: bool
     active_revision: int | None = None
     updated_at: str | None = None
@@ -33,7 +33,7 @@ class IngestProfileTemplateSummary(BaseModel):
     source: Literal['template'] = 'template'
     read_only: Literal[True] = True
     path: str
-    primary_model: str
+    models: list[str]
 
 
 class IngestProfileList(BaseModel):
@@ -44,7 +44,19 @@ class IngestProfileList(BaseModel):
     stale: bool = False
 
 
-class IngestProfileDoc(BaseModel):
+class IngestProfileCost(BaseModel):
+    """What a body costs and changes, in the backend's own words; a screen shows them as served."""
+
+    model_calls_per_photo: int
+    cost_sentence: str
+    main_change_sentence: str | None = None
+
+
+class IngestProfileValidation(ValidationReport, IngestProfileCost):
+    pass
+
+
+class IngestProfileDoc(IngestProfileCost):
     name: str
     source: ProfileSourceWire
     read_only: bool
@@ -104,7 +116,7 @@ class IngestProfileActivateRequest(BaseModel):
 
 
 class IngestProfileActivateResponse(ActivateResponse):
-    pass
+    main_change_sentence: str | None = None
 
 
 class IngestProfileRollbackRequest(BaseModel):
@@ -124,11 +136,13 @@ class IngestProfileFieldSchema(BaseModel):
     min: float | None = None
     max: float | None = None
     help: str = ''
+    choices: list[str] = []
 
 
 class IngestProfileSchema(BaseModel):
-    """One row per detector field, for both the ``primary`` and ``secondary``
-    detector, so a form renders each control with its range. A field left null
-    inherits the deployment's ``OP_INGEST_*`` value."""
+    """One row per detector field, for the ``main`` detector and for a ``later`` one,
+    so a form renders each control with its range. A field left null inherits the
+    deployment's ``OP_INGEST_*`` value. ``max_detectors`` is the cap on the list."""
 
     fields: list[IngestProfileFieldSchema]
+    max_detectors: int

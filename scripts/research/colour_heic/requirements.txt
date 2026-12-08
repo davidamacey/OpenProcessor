@@ -1,0 +1,8 @@
+# Run R6 libheif venv (outside the repo):
+#   python3.12 -m venv $SCRATCH/venvs/colour-heic
+#   $SCRATCH/venvs/colour-heic/bin/pip install -r scripts/research/colour_heic/requirements.txt
+# make_twins.py, score_colour.py and heic_decode.py run in it; engine_vectors.py needs the repo
+# environment (.venv/bin/python). pillow-heif 1.8.1 wheels bundle libheif 1.23.6 (LGPL-3.0).
+numpy==2.5.5
+pillow==13.0.0
+pillow-heif==1.9.0

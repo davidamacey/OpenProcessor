@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * V-4: default/exclude selection keyed only off the served
  * `trainable_gap` (and served `kind`), never a client threshold.
@@ -9,6 +10,7 @@ import {
   classesLackingData,
   defaultTrainSelection,
   excludeLackingData,
+  leftOutForLackOfData,
 } from './trainClassSelection';
 import ClassSubsetPicker from '$lib/components/ClassSubsetPicker.svelte';
 
@@ -16,10 +18,10 @@ function cls(id: number, over: Partial<RegistryClass> = {}): RegistryClass {
   return {
     id,
     name: `widget_${id}`,
+    display_name: `Widget ${id}`,
     group: null,
     count: 0,
     validated_count: 0,
-    cluster_size: 0,
     added_at: '2026-01-01T00:00:00Z',
     adequacy: 'block',
     kind: 'item',
@@ -54,6 +56,42 @@ describe('trainClassSelection', () => {
   it('exclude drops the lacking classes from an explicit or "all" selection', () => {
     expect(excludeLackingData([0, 2], registry)).toEqual([0]);
     expect(excludeLackingData(null, registry)).toEqual([0, 1, 3]);
+  });
+});
+
+describe('leftOutForLackOfData', () => {
+  it('names the short classes the selection leaves out, with the served shortfall', () => {
+    expect(leftOutForLackOfData([0, 1], registry)).toEqual([
+      { name: 'widget_2', trainable: 0, gap: 20 },
+    ]);
+  });
+
+  it('is empty for "all" and when the short class is selected', () => {
+    expect(leftOutForLackOfData(null, registry)).toEqual([]);
+    expect(leftOutForLackOfData([0, 2], registry)).toEqual([]);
+  });
+});
+
+describe('ClassSubsetPicker left-out note', () => {
+  it('explains why the default selection holds fewer classes than the registry', () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const instance = mount(ClassSubsetPicker, {
+      target,
+      props: {
+        classes: registry,
+        selected: [0, 1],
+        setSelected: () => {},
+        singleCls: false,
+        setSingleCls: () => {},
+      },
+    });
+    flushSync();
+    expect(
+      target.querySelector('[data-testid="left-out-classes"]')?.textContent,
+    ).toContain('widget_2 (0, needs 20 more)');
+    unmount(instance);
+    target.remove();
   });
 });
 

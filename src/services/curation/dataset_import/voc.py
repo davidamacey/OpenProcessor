@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING
 
 from src.services.curation.dataset_import.box_norm import CLAMP_TOLERANCE_PX, normalize_box
 from src.services.curation.dataset_import.capped_io import read_bytes_capped
-from src.services.curation.dataset_import.coco import PREVIEW_SIZE_CHECKS
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import MAX_VOC_XML_BYTES, preview_max_files
 from src.services.curation.dataset_import.native_common import (
+    ImageSizes,
     entry_state,
     read_split_lists,
     rel_path,
@@ -41,7 +41,6 @@ from src.services.curation.dataset_import.scan import (
     LabelBox,
     ScanEntry,
     class_box_counts,
-    exif_transposed_size,
 )
 from src.services.curation.dataset_import.yolo import IMAGE_EXTENSIONS
 
@@ -77,7 +76,7 @@ class _Ctx:
     issues: IssueCollector
     path_guard: PathGuard | None
     splits: dict[str, str]
-    size_checks_left: int
+    sizes: ImageSizes
 
 
 def _images_dir(root: Path) -> Path:
@@ -128,19 +127,9 @@ def _voc_size(
     when the image must be skipped."""
     declared = _declared_size(el)
     if declared is not None:
-        if ctx.size_checks_left > 0:
-            ctx.size_checks_left -= 1
-            actual = exif_transposed_size(image)
-            if actual is not None and actual != declared:
-                ctx.issues.add(
-                    'image_size_mismatch',
-                    file=rel_xml,
-                    detail={'declared': list(declared), 'actual': list(actual)},
-                )
-                return None
         return declared, declared
     ctx.issues.add('voc_size_missing', file=rel_xml)
-    actual = exif_transposed_size(image)
+    actual = ctx.sizes.get(image)
     if actual is None:
         ctx.issues.add('image_unreadable', file=rel_xml)
         return None
@@ -251,7 +240,9 @@ def _read_voc_file(xml_path: Path, ctx: _Ctx) -> ScanEntry | None:
     )
 
 
-def scan_voc(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_voc(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     ann_dir = _annotation_dir(root)
@@ -271,7 +262,7 @@ def scan_voc(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
         issues=issues,
         path_guard=path_guard,
         splits=read_split_lists(root / 'ImageSets' / 'Main', issues),
-        size_checks_left=PREVIEW_SIZE_CHECKS,
+        sizes=sizes or ImageSizes(),
     )
     entries = [e for e in (_read_voc_file(p, ctx) for p in xml_files) if e is not None]
     return DatasetScan(

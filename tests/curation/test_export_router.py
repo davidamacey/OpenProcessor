@@ -7,17 +7,46 @@ plus the registry-artifact-serving endpoints (pure filesystem serving).
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from _route_helpers import api_routes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fixtures.fake_bucket import use_bucket_store
 
-from src.routers.curation._common_models import ExportYoloRequest
-from src.routers.curation.export import export_yolo as export_yolo_handler
-from src.services.curation.export_models import ExportResult, SplitCounts
+from src.core.exceptions import RequestRejectedError
+from src.routers.curation._export_models import ExportYoloRequest
+from src.routers.curation.export import (
+    export_yolo as export_yolo_handler,
+    preview_export_yolo as preview_handler,
+)
+from src.routers.curation.near_dup_gate import require_near_dup_fresh
+from src.services.curation.export_models import ExportPreview, ExportResult, SplitCounts
+
+
+def _assert_names_only(body: Any, *forbidden: str) -> None:
+    """No string anywhere in a wire body is a path under the exports folder or the store."""
+    if isinstance(body, dict):
+        for value in body.values():
+            _assert_names_only(value, *forbidden)
+    elif isinstance(body, list):
+        for value in body:
+            _assert_names_only(value, *forbidden)
+    elif isinstance(body, str):
+        assert not body.startswith('/'), body
+        assert not any(root in body for root in forbidden), body
+
+
+@pytest.fixture(autouse=True)
+def _bound_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The handlers read the bound project's id for the export source; the services are fakes."""
+    for module in ('export', 'export_single_class'):
+        monkeypatch.setattr(
+            f'src.routers.curation.{module}.current_project_id', lambda: uuid.UUID(int=5)
+        )
 
 
 if TYPE_CHECKING:
@@ -37,8 +66,6 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag=kwargs.get('version_tag', ''),
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(),
             image_count=0,
@@ -46,7 +73,6 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
             classes_with_objects=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
         )
 
     monkeypatch.setattr(
@@ -61,6 +87,42 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
     assert captured.get('seed') == 1234
     assert captured.get('require_fully_labeled_images') is False
     assert response['version_tag'] == 'audit-smoke-v1'
+    assert response['export_name'] == 'fake-export'
+    assert not {'export_dir', 'manifest_path', 'data_yaml_path', 'current_symlink'} & set(response)
+    _assert_names_only(response, '/tmp')
+
+
+@pytest.mark.asyncio
+async def test_export_yolo_handler_passes_the_export_name_to_the_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def _fake_export_dataset(self: GenericYoloExportService, **kwargs: Any) -> ExportResult:
+        captured.update(kwargs)
+        return ExportResult(
+            export_dir='/tmp/fake-export/v7',
+            version_tag='',
+            dataset_sha='deadbeef',
+            split_counts=SplitCounts(),
+            image_count=0,
+            class_count=0,
+            classes_with_objects=0,
+            started_at='2026-01-01T00:00:00+00:00',
+            finished_at='2026-01-01T00:00:01+00:00',
+        )
+
+    monkeypatch.setattr(
+        'src.services.curation.export.GenericYoloExportService.export_dataset',
+        _fake_export_dataset,
+    )
+
+    response = await export_yolo_handler(
+        ExportYoloRequest(export_name='v7'), MagicMock(), MagicMock()
+    )
+
+    assert captured['export_name'] == 'v7'
+    assert response['export_name'] == 'v7'
 
 
 @pytest.mark.asyncio
@@ -74,8 +136,6 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag='',
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(train=8, val=1, test=1),
             image_count=10,
@@ -83,7 +143,6 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
             classes_with_objects=2,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
             object_count=17,
             split_object_counts=SplitCounts(train=13, val=2, test=2),
             unlabeled_items_on_exported_images=0,
@@ -122,8 +181,6 @@ async def test_export_yolo_response_surfaces_skipped_items(
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag='',
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(),
             image_count=0,
@@ -131,7 +188,6 @@ async def test_export_yolo_response_surfaces_skipped_items(
             classes_with_objects=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
             skipped_items={'no_image_id': 3, 'no_usable_box_or_class': 5},
         )
 
@@ -155,19 +211,29 @@ async def test_export_yolo_response_surfaces_skipped_items(
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake_os = AsyncMock()
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
+    app.dependency_overrides[require_near_dup_fresh] = lambda: None
+    app.dependency_overrides[get_db] = lambda: None  # the services are fakes; none reads it
     return TestClient(app)
+
+
+def test_export_yolo_refuses_while_the_near_duplicate_groups_are_stale(
+    app_client: TestClient,
+) -> None:
+    async def stale() -> None:
+        raise RequestRejectedError(409, {'code': 'near_dup_stale', 'levels': []})
+
+    app_client.app.dependency_overrides[require_near_dup_fresh] = stale  # type: ignore[attr-defined]
+    response = app_client.post('/curation/projects/default/export/yolo', json={})
+    assert response.status_code == 409, response.text
+    assert response.json()['detail']['code'] == 'near_dup_stale'
 
 
 def test_export_yolo_rejects_unknown_keys(app_client: TestClient) -> None:
@@ -205,14 +271,23 @@ def test_export_registry_route_is_mounted(app_client: TestClient) -> None:
         assert response.status_code != 405
 
 
+EXPORT_NAME = '20260912T000000Z_v7-test'
+
+
+def _exports_folder(export_store: Path) -> Path:
+    """The bound project's exports folder in the local store (the project has the key 1)."""
+    return export_store / 'projects' / '1' / 'derived' / 'exports'
+
+
 @pytest.fixture
-def fake_export_dir(tmp_path: Path) -> Path:
-    export_dir = tmp_path / '20260912T000000Z_v7-test'
-    export_dir.mkdir()
+def fake_export_dir(export_store: Path) -> Path:
+    export_dir = _exports_folder(export_store) / EXPORT_NAME
+    export_dir.mkdir(parents=True)
     (export_dir / 'class_registry.json').write_text('{"classes": ["car", "truck"]}\n')
     (export_dir / 'data.yaml').write_text('nc: 2\nnames: [car, truck]\n')
     (export_dir / 'manifest.json').write_text('{"dataset_sha": "deadbeef"}\n')
     (export_dir / 'label_stats.json').write_text('{"car": 10}\n')
+    (export_dir.parent / 'current').symlink_to(export_dir.name, target_is_directory=True)
     return export_dir
 
 
@@ -227,20 +302,19 @@ def fake_export_dir(tmp_path: Path) -> Path:
 )
 def test_registry_artifact_happy_path(
     app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
     fake_export_dir: Path,
     artifact: str,
     content_type: str,
 ) -> None:
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        lambda: fake_export_dir,
-    )
+    del fake_export_dir  # the folder and its `current` link
 
     response = app_client.get(f'/curation/projects/default/export/registry/{artifact}')
 
     assert response.status_code == 200
-    assert response.content == (fake_export_dir / artifact).read_bytes()
+    assert response.content == b''  # the front sends the object named by the header
+    assert response.headers['x-op-store-key'] == (
+        f'projects/1/derived/exports/{EXPORT_NAME}/{artifact}'
+    )
     assert response.headers['content-type'].startswith(content_type)
     assert f'filename="{artifact}"' in response.headers['content-disposition']
     assert response.headers['content-disposition'].startswith('attachment')
@@ -251,14 +325,11 @@ def test_registry_artifact_unknown_name_short_circuits_before_filesystem(
     app_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def _boom() -> Path:
-        msg = 'directory resolver must not be called for a non-whitelisted artifact'
+    def _boom(_artifact: str) -> str:
+        msg = 'the store must not be asked for a non-whitelisted artifact'
         raise AssertionError(msg)
 
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _boom,
-    )
+    monkeypatch.setattr('src.routers.curation.export.current_artifact_key', _boom)
 
     response = app_client.get('/curation/projects/default/export/registry/nonexistent.yaml')
 
@@ -278,14 +349,11 @@ def test_registry_artifact_path_traversal_rejected(
     monkeypatch: pytest.MonkeyPatch,
     artifact: str,
 ) -> None:
-    def _boom() -> Path:
-        msg = 'directory resolver must not be called for a path-traversal attempt'
+    def _boom(_artifact: str) -> str:
+        msg = 'the store must not be asked for a path-traversal attempt'
         raise AssertionError(msg)
 
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _boom,
-    )
+    monkeypatch.setattr('src.routers.curation.export.current_artifact_key', _boom)
 
     response = app_client.get(f'/curation/projects/default/export/registry/{artifact}')
 
@@ -293,16 +361,9 @@ def test_registry_artifact_path_traversal_rejected(
 
 
 def test_registry_artifact_no_current_export_returns_actionable_404(
-    app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
+    app_client: TestClient, export_store: Path
 ) -> None:
-    def _raise() -> Path:
-        raise FileNotFoundError
-
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _raise,
-    )
+    del export_store  # an empty store: no export was ever made
 
     response = app_client.get('/curation/projects/default/export/registry/manifest.json')
 
@@ -313,23 +374,39 @@ def test_registry_artifact_no_current_export_returns_actionable_404(
 
 def test_registry_artifact_missing_file_in_valid_export_dir(
     app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    export_store: Path,
 ) -> None:
-    export_dir = tmp_path / '20260912T000000Z_v7-partial'
-    export_dir.mkdir()
+    export_dir = _exports_folder(export_store) / '20260912T000000Z_v7-partial'
+    export_dir.mkdir(parents=True)
     (export_dir / 'manifest.json').write_text('{}\n')
+    (export_dir.parent / 'current').symlink_to(export_dir.name, target_is_directory=True)
     # class_registry.json deliberately absent.
-
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        lambda: export_dir,
-    )
 
     response = app_client.get('/curation/projects/default/export/registry/class_registry.json')
 
     assert response.status_code == 404
     assert 'class_registry.json' in response.json()['detail']
+    assert 'x-op-store-key' not in response.headers
+
+
+def test_registry_artifact_names_the_current_export_of_a_bucket_to_the_front(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With a bucket the pointer object, not a symlink, says which export is current, and the route
+    sends no byte: the front reads the object."""
+    client, _scratch = use_bucket_store(monkeypatch, tmp_path)
+    prefix = 'projects/1/derived/exports'
+    client.objects[f'{prefix}/current.json'] = b'{"target": "20260912T000000Z"}'
+    client.objects[f'{prefix}/20260912T000000Z/manifest.json'] = b'{}'
+
+    response = app_client.get('/curation/projects/default/export/registry/manifest.json')
+    assert response.status_code == 200
+    assert response.content == b''
+    assert response.headers['x-op-store-key'] == f'{prefix}/20260912T000000Z/manifest.json'
+
+    missing = app_client.get('/curation/projects/default/export/registry/class_registry.json')
+    assert missing.status_code == 404
+    assert 'class_registry.json' in missing.json()['detail']
 
 
 # =============================================================================
@@ -349,7 +426,7 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
 ) -> None:
     """The target vocabulary comes from the REQUEST, not from anything
     hardcoded in the service — the whole point of G2's genericization."""
-    from src.routers.curation._common_models import ExportSingleClassRequest
+    from src.routers.curation._export_models import ExportSingleClassRequest
     from src.routers.curation.export_single_class import (
         export_single_class as export_single_class_handler,
     )
@@ -364,7 +441,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
 
     def _fake_init(
         self: SingleClassExportService,
-        opensearch: Any,
         *,
         profile: SingleClassExportProfile,
         **_kwargs: Any,
@@ -379,8 +455,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
         return SingleClassExportResult(
             export_dir='/tmp/fake-single-class',
             version_tag=kwargs.get('version_tag', ''),
-            manifest_path='/tmp/fake-single-class/manifest.json',
-            data_yaml_path='/tmp/fake-single-class/data.yaml',
             dataset_sha='abc123',
             frozen_test_sha='def456',
             split_counts=SplitCounts(train=8, val=1, test=1),
@@ -390,7 +464,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
             background_images=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:05+00:00',
-            current_symlink='/tmp/exports/plates/current',
         )
 
     monkeypatch.setattr(SingleClassExportService, '__init__', _fake_init)
@@ -416,9 +489,14 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
     assert captured['seed'] == 99
     assert captured['max_positive_images'] == 250
     assert captured['img_max_side'] == 640
+    assert captured['include_identity_text'] is False
     assert response['dataset_sha'] == 'abc123'
     assert response['frozen_test_sha'] == 'def456'
     assert response['positives_zero_warning'] is False
+    assert response['profile_name'] == 'regions'
+    assert response['export_name'] == 'fake-single-class'
+    assert not {'export_dir', 'manifest_path', 'data_yaml_path', 'current_symlink'} & set(response)
+    _assert_names_only(response, '/tmp')
 
 
 @pytest.mark.asyncio
@@ -428,7 +506,7 @@ async def test_single_class_handler_maps_bad_config_to_422_not_500(
     """An empty class_ids is a caller mistake, not a server fault."""
     from fastapi import HTTPException
 
-    from src.routers.curation._common_models import ExportSingleClassRequest
+    from src.routers.curation._export_models import ExportSingleClassRequest
     from src.routers.curation.export_single_class import (
         export_single_class as export_single_class_handler,
     )
@@ -498,6 +576,9 @@ def test_single_class_status_reports_the_manifest(
 
     assert body['status'] == 'success'
     assert body['profile_name'] == 'regions'
+    assert body['export_name'] == '20260921T000000Z'
+    assert 'export_dir' not in body
+    _assert_names_only(body, str(tmp_path))
     assert body['dataset_sha'] == 'cafe1234'
     assert body['frozen_test_sha'] == 'beef5678'
     assert body['class_names'] == ['region']
@@ -520,4 +601,67 @@ def test_single_class_status_unknown_when_manifest_unreadable(
     body = app_client.get('/curation/projects/default/export/single_class/status').json()
 
     assert body['status'] == 'unknown'
-    assert body['export_dir'] == str(export_dir)
+    assert body['export_name'] == export_dir.name
+    assert 'export_dir' not in body
+
+
+@pytest.mark.asyncio
+async def test_export_preview_handler_passes_the_export_options_and_serves_the_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def _fake_preview(self: GenericYoloExportService, **kwargs: Any) -> ExportPreview:
+        captured.update(kwargs)
+        return ExportPreview(1, 1, 38, 0, 0, 'Only 1 image would be exported.')
+
+    monkeypatch.setattr(
+        'src.services.curation.export.GenericYoloExportService.preview_dataset', _fake_preview
+    )
+
+    response = await preview_handler(
+        ExportYoloRequest(require_fully_labeled_images=True, max_images=50), MagicMock()
+    )
+
+    assert captured['require_fully_labeled_images'] is True
+    assert captured['max_images'] == 50
+    assert response.image_count == 1
+    assert response.images_dropped_not_fully_labeled == 38
+    assert response.warning == 'Only 1 image would be exported.'
+
+
+pytestmark = pytest.mark.usefixtures('export_store')
+
+
+@pytest.mark.asyncio
+async def test_single_class_handler_passes_the_identity_text_option_and_maps_its_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``include_identity_text`` reaches the service; the mode's refusal is the typed 400
+    ``identity_text_off`` (the one the text search answers), not a 500."""
+    from fastapi import HTTPException
+
+    from src.routers.curation._export_models import ExportSingleClassRequest
+    from src.routers.curation.export_single_class import (
+        export_single_class as export_single_class_handler,
+    )
+    from src.services.curation.export_single_class import SingleClassExportService
+    from src.services.curation.identity_text_mode import IdentityTextOffError
+
+    captured: dict[str, Any] = {}
+
+    async def _refuse(self: SingleClassExportService, **kwargs: Any) -> None:
+        captured.update(kwargs)
+        raise IdentityTextOffError('exported')
+
+    monkeypatch.setattr(SingleClassExportService, 'export', _refuse)
+
+    payload = ExportSingleClassRequest(box_source='region', include_identity_text=True)
+    with pytest.raises(HTTPException) as excinfo:
+        await export_single_class_handler(payload, MagicMock())
+
+    assert captured['include_identity_text'] is True
+    assert excinfo.value.status_code == 400
+    detail: dict[str, str] = excinfo.value.detail  # type: ignore[assignment]
+    assert detail['error'] == 'identity_text_off'
+    assert 'exported' in detail['message']

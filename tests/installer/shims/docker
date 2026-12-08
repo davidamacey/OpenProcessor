@@ -4,22 +4,54 @@
 #   docker_down         present -> every call fails like an unreachable daemon
 #   ps_fail             present -> `docker ps` fails
 #   containers.tsv      project|working_dir|name|ports (| keeps empty fields)
+#   containers_stopped.tsv  same columns: containers `docker ps -a` lists besides the running ones
 #   volumes.txt         `docker volume ls` output
+#   volume_device/<vol> the `device` option of a bind volume (`docker volume inspect`); no file: no options
 #   config.json         overrides the generated `compose config --format json`
 #   allow_mutations     present -> up/down/pull/run/... succeed (fake);
 #                       absent  -> they fail with SHIM REFUSED (rc 97)
 #   pull_bad_digest     present -> a pull records the wrong RepoDigest
 #   images/<ref>        a "local" image: its RepoDigests, one per line
 #   compose_version     `docker compose version --short` output
-#   services            `compose config --services` output (default: opensearch, triton-server, api)
+#   services            `compose config --services` output (default: postgres, triton-server, api)
 #   running_services    `compose ps --services --status running` output
 #   training_lock       present -> `compose exec ... lock-check` finds the GPU lock
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
 #                       prints created/present, `pause-remove` deletes it
 #   <service>_container present -> `compose ps -q <service>` prints a container id
+#   top_fail            container names (one per line) whose `docker top` fails, as for a restarting one
 #                       (vlm_container: its `docker top` pids come from own_pids;
 #                       api_container: the running API container)
-#   migrate_fail        present -> a `compose run` of the class registry migration fails
+#   device_mib          the number `compose exec ... psql` answers for a device_mib_measured query
+#   postgres_stopped_container   (any <service>_stopped_container) present -> `compose ps -a -q <service>`
+#                       prints a container id although `compose ps -q <service>` (running only) prints none
+#                       (`up postgres` then makes it run, `stop postgres` stops it again)
+#   postgres_volume     present -> `docker volume ls --filter label=com.docker.compose.volume=openprocessor-pg`
+#                       lists the data volume (a `compose down` removed the container, the data stayed);
+#                       `up postgres` then starts a container, `rm -s -f postgres` removes it
+#   gpus_after_stop.csv replaces gpus.csv when `compose stop` runs (the project's containers freed the card)
+#   pg_up_fail          present -> `compose up ... postgres` fails
+#   pg_dump_fail        present -> `compose exec ... pg_dump` prints nothing and fails
+#   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
+#                       pg_restore and psql read stdin and need allow_mutations (they change data)
+#   pg_restore_fail     present -> `compose exec ... pg_restore` fails (after reading its stdin)
+#   compose_ps          the answer to `compose ps --format ...` (one line per service)
+#   volume_data/<vol>   the files a named volume holds, one per line: `docker run --entrypoint ls`
+#                       on it prints them (read-only; an absent file is an empty volume)
+#   restore_script_fail present -> `compose run ... scripts.backup.restore` exits 1 (or the number in the file:
+#                       2 is the script's "refused before any change")
+#   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
+#   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
+#                       (otherwise it lists the default place `local`)
+#   up_env.log          written: the image variables the caller's environment passed to each `compose up`
+#   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
+#                       and the OP_IMAGE_TAG of the --env-file it ran with (envfile_tag=)
+#   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
+#   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
+#                       (without it: `<name>: kept`)
+#   service_keys_fail   present -> `compose run ... scripts.admin.service_keys` exits 1
+#   api_mount_rw        `docker inspect` of a container answers this text (true|false): whether the
+#                       source mount of the front is writable (absent -> no such container)
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
 # Writes mutations.log: every state-changing call, whether allowed or not.
@@ -63,24 +95,36 @@ record_image() {
     printf '%s@%s\n' "$repo" "$digest" > "$(img_file "$ref")"
 }
 
-containers() { cat "${state}/containers.tsv" 2>/dev/null || true; }
+containers() { cat "${state}/containers.tsv" 2> /dev/null || true; }
 
 cmd_ps() {
-    local filter_project="" filter_name="" filter_ancestor="" fmt=""
-    while (( $# > 0 )); do
+    local filter_project="" filter_name="" filter_ancestor="" fmt="" all=0
+    while (($# > 0)); do
         case "$1" in
+            -a | --all)
+                all=1; shift
+                ;;
             --filter)
                 case "$2" in
                     label=com.docker.compose.project=*) filter_project="${2#label=com.docker.compose.project=}" ;;
-                    name=*) filter_name="${2#name=}"; filter_name="${filter_name#^/}"; filter_name="${filter_name%\$}" ;;
+                    name=*)
+                        filter_name="${2#name=}"
+                        filter_name="${filter_name#^/}"
+                        filter_name="${filter_name%\$}"
+                        ;;
                     ancestor=*) filter_ancestor="${2#ancestor=}" ;;
                 esac
-                shift 2 ;;
-            --format) fmt="$2"; shift 2 ;;
+                shift 2
+                ;;
+            --format)
+                fmt="$2"; shift 2
+                ;;
             *) shift ;;
         esac
     done
-    [[ -e "${state}/ps_fail" ]] && { echo "permission denied" >&2; exit 1; }
+    [[ -e "${state}/ps_fail" ]] && {
+        echo "permission denied" >&2; exit 1
+    }
     [[ -n "$filter_ancestor" ]] && exit 0
     local project wd name ports
     while IFS='|' read -r project wd name ports; do
@@ -96,7 +140,10 @@ cmd_ps() {
             *Ports*) echo "$ports" ;;
             *) echo "$name" ;;
         esac
-    done < <(containers)
+    done < <(
+        containers
+        ((all)) && cat "${state}/containers_stopped.tsv" 2> /dev/null || true
+    )
 }
 
 env_val() {
@@ -107,23 +154,36 @@ env_val() {
 
 cmd_compose() {
     local project="" envfile="" sub="" args=() cli_profiles=","
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
-            -p) project="$2"; shift 2 ;;
-            --env-file) envfile="$2"; shift 2 ;;
-            --profile) cli_profiles+="$2,"; shift 2 ;;
-            --project-directory|-f) shift 2 ;;
-            -*) args+=("$1"); shift ;;
-            *) if [[ -z "$sub" ]]; then sub="$1"; else args+=("$1"); fi; shift ;;
+            -p)
+                project="$2"; shift 2
+                ;;
+            --env-file)
+                envfile="$2"; shift 2
+                ;;
+            --profile)
+                cli_profiles+="$2,"; shift 2
+                ;;
+            --project-directory) shift 2 ;;
+            -f) if [[ -z "$sub" ]]; then shift 2; else
+                args+=("$1"); shift
+            fi ;;
+            -*)
+                args+=("$1"); shift
+                ;;
+            *)
+                if [[ -z "$sub" ]]; then sub="$1"; else args+=("$1"); fi; shift
+                ;;
         esac
     done
     case "$sub" in
         version)
-            cat "${state}/compose_version" 2>/dev/null || echo "2.29.7"
+            cat "${state}/compose_version" 2> /dev/null || echo "2.29.7"
             ;;
         config)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
-                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'opensearch\ntriton-server\napi\n'; fi
+                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'postgres\ntriton-server\napi\n'; fi
                 return 0
             fi
             local cpn="${COMPOSE_PROJECT_NAME:-}"
@@ -131,13 +191,15 @@ cmd_compose() {
             [[ -z "$cpn" ]] && cpn=openprocessor
             if [[ " ${args[*]:-} " == *" --images "* ]]; then
                 local k v repo tag
-                repo="$(env_val "$envfile" OP_IMAGE_REPO)"; repo="${repo:-davidamacey}"
-                tag="$(env_val "$envfile" OP_IMAGE_TAG)"; tag="${tag:-0.6.0}"
+                repo="$(env_val "$envfile" OP_IMAGE_REPO)"
+                repo="${repo:-davidamacey}"
+                tag="$(env_val "$envfile" OP_IMAGE_TAG)"
+                tag="${tag:-0.7.0}"
                 local profiles wanted
                 profiles=",$(env_val "$envfile" COMPOSE_PROFILES),"
-                wanted="OP_API_IMAGE:openprocessor OP_TRITON_IMAGE:openprocessor-triton"
+                wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_TRITON_IMAGE:openprocessor-triton OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine"
                 [[ "$cli_profiles" == *,setup,* ]] && wanted+=" OP_EXPORT_IMAGE:openprocessor-export"
-                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_EVALUATOR_IMAGE:openprocessor-evaluator"
+                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_ML_IMAGE:openprocessor-ml"
                 [[ "$profiles" == *,segmenter,* ]] && wanted+=" OP_SEGMENTER_IMAGE:openprocessor-segmenter"
                 [[ "$profiles" == *,training,* ]] && wanted+=" OP_TRAINER_IMAGE:openprocessor-trainer"
                 [[ "$profiles" == *,cropwright,* ]] && wanted+=" OP_CROPWRIGHT_IMAGE:cropwright"
@@ -146,13 +208,15 @@ cmd_compose() {
                     [[ -n "$v" ]] || v="${repo}/${k#*:}:${tag}"
                     echo "$v"
                 done
+                # the engine's local image, which `compose config --images` lists with the active profiles
+                [[ "$profiles" == *,video,* ]] && echo "$(env_val "$envfile" OP_VIDEO_ENGINE_IMAGE | grep . || echo openprocessor-video-engine:local)"
                 if [[ "$profiles" == *,vlm,* ]]; then
                     v="$(env_val "$envfile" VLM_IMAGE)"
                     echo "${v:-vllm/vllm-openai:gemma4-cu130@sha256:0d152595cd940ea1e0890fa190a37b7a86e3f7f0f5048ac3e2e4c14529fea833}"
                 fi
-                third="OPENSEARCH_IMAGE:opensearchproject/opensearch:3.6.0"
-                [[ "$profiles" == *,training,* ]] && third+=" MLFLOW_IMAGE:ghcr.io/mlflow/mlflow:v3.17.0"
-                [[ "$profiles" == *,monitoring,* ]] && third+=" PROMETHEUS_IMAGE:prom/prometheus:v3.12.0 GRAFANA_IMAGE:grafana/grafana:13.1.0 LOKI_IMAGE:grafana/loki:3.6.12 ALLOY_IMAGE:grafana/alloy:v1.17.1"
+                third=""
+                [[ "$profiles" == *,training,* ]] && third+=" MLFLOW_IMAGE:ghcr.io/mlflow/mlflow:v3.18.0"
+                [[ "$profiles" == *,monitoring,* ]] && third+=" PROMETHEUS_IMAGE:prom/prometheus:v3.16.0 GRAFANA_IMAGE:grafana/grafana:13.3.2 LOKI_IMAGE:grafana/loki:3.7.11 ALLOY_IMAGE:grafana/alloy:v1.22.0"
                 for k in $third; do
                     v="$(env_val "$envfile" "${k%%:*}")"
                     echo "${v:-${k#*:}}"
@@ -163,7 +227,8 @@ cmd_compose() {
                 cat "${state}/config.json"
                 return 0
             fi
-            local cbind cport cservice=""
+            local cbind cport cservice="" src_host
+            src_host="$(env_val "$envfile" OP_SOURCE_ROOT_HOST | grep . || echo /srv/shim-source)"
             if [[ ",$(env_val "$envfile" COMPOSE_PROFILES)," == *,cropwright,* ]]; then
                 cbind="${OP_CROPWRIGHT_BIND_ADDRESS:-$(env_val "$envfile" OP_CROPWRIGHT_BIND_ADDRESS)}"
                 cport="$(env_val "$envfile" OP_CROPWRIGHT_PORT)"
@@ -179,7 +244,7 @@ cmd_compose() {
       ]
     },"
             fi
-            cat <<JSON
+            cat << JSON
 {
   "name": "${project}",
   "networks": {
@@ -191,8 +256,8 @@ cmd_compose() {
   },
   "services": {
 ${cservice}
-    "opensearch": {
-      "container_name": "${cpn}-opensearch",
+    "postgres": {
+      "container_name": "${cpn}-postgres",
       "networks": {
         "triton_net": null
       }
@@ -200,13 +265,69 @@ ${cservice}
     "triton-server": {
       "container_name": "${cpn}-triton"
     },
+    "library-worker": {
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "openprocessor-store",
+          "target": "/data/store",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
+    "library-scan-worker": {
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
+    "video-engine-0": {
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/source",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
+    },
     "api": {
-      "container_name": "${cpn}-api"
+      "container_name": "${cpn}-api",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${src_host}",
+          "target": "/data/keys/source_root",
+          "read_only": true,
+          "bind": {
+            "create_host_path": true
+          }
+        }
+      ]
     }
   },
   "volumes": {
-    "opensearch_data": {
-      "name": "${project}_opensearch_data"
+    "openprocessor-pg": {
+      "name": "${project}_openprocessor-pg"
     }
   }
 }
@@ -214,11 +335,16 @@ JSON
             ;;
         ps)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
-                cat "${state}/running_services" 2>/dev/null || true
+                cat "${state}/running_services" 2> /dev/null || true
+            elif [[ " ${args[*]:-} " == *" --format "* ]]; then
+                cat "${state}/compose_ps" 2> /dev/null || true
             elif [[ " ${args[*]:-} " == *" -q "* ]]; then
                 # `compose ps -q <service>`: the container id, only when <service>_container exists
                 for svc in "${args[@]}"; do
-                    [[ "$svc" != -* && -e "${state}/${svc}_container" ]] && echo "${svc}cid"
+                    [[ "$svc" == -* ]] && continue
+                    if [[ -e "${state}/${svc}_container" ]]; then
+                        echo "${svc}cid"
+                    elif [[ " ${args[*]} " == *" -a "* && -e "${state}/${svc}_stopped_container" ]]; then echo "${svc}cid"; fi
                 done
             fi
             ;;
@@ -232,29 +358,89 @@ JSON
                 *" pause-create "*)
                     refuse compose exec pause-create
                     echo "docker compose EXEC pause-create" >> "${state}/mutations.log"
-                    if [[ -e "${state}/pause_sentinel" ]]; then echo present
-                    else : > "${state}/pause_sentinel"; echo created; fi
+                    if [[ -e "${state}/pause_sentinel" ]]; then
+                        echo present
+                    else
+                        : > "${state}/pause_sentinel"
+                        echo created
+                    fi
                     ;;
                 *" pause-remove "*)
                     refuse compose exec pause-remove
                     echo "docker compose EXEC pause-remove" >> "${state}/mutations.log"
                     rm -f "${state}/pause_sentinel"
                     ;;
+                *" pg_dump "*)
+                    [[ -e "${state}/pg_dump_fail" ]] && exit 1
+                    printf 'PGDMP-shim-%s\n' "$(date -u +%s%N)"
+                    ;;
+                *" psql "*"device_mib_measured"*)
+                    # the registry's measured MiB of one model: present -> that number
+                    [[ -e "${state}/device_mib" ]] && cat "${state}/device_mib"
+                    exit 0
+                    ;;
+                *" pg_restore "* | *" psql "*)
+                    refuse compose exec "${args[@]}"
+                    cat > /dev/null
+                    if [[ "$joined" == *" pg_restore "* && -e "${state}/pg_restore_fail" ]]; then exit 1; fi
+                    ;;
                 *) refuse compose exec ;;
             esac
             ;;
         up)
             refuse compose up
-            if [[ -e "${state}/up_hangs" ]]; then : > "${state}/up_started"; sleep 30; fi
+            printf 'up %s OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s\n' "${args[*]:-}" "${OP_IMAGE_TAG-<unset>}" \
+                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" >> "${state}/up_env.log"
+            if [[ " ${args[*]:-} " == *" postgres "* && -e "${state}/pg_up_fail" ]]; then exit 1; fi
+            # `up postgres` of a stopped postgres container starts it: `ps -q` lists it from now on
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then
+                : > "${state}/postgres_container"
+            fi
+            if [[ -e "${state}/up_hangs" ]]; then
+                : > "${state}/up_started"
+                sleep 30
+            fi
             ;;
         run)
             refuse compose run
-            if [[ -e "${state}/migrate_fail" && " ${args[*]:-} " == *" scripts.curation.migrate_class_registry "* ]]; then
-                echo "class registry migration failed (shim)" >&2
-                exit 1
+            printf 'run OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s envfile_tag=%s\n' "${OP_IMAGE_TAG-<unset>}" \
+                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" "$(env_val "$envfile" OP_IMAGE_TAG)" >> "${state}/run_env.log"
+            if [[ " ${args[*]:-} " == *" scripts.backup.cli target list"* ]]; then
+                if [[ -e "${state}/backup_no_place" ]]; then
+                    echo "No backup place is set up. Run ./openprocessor backup init."
+                else
+                    printf 'local\tlocal\ton\t/backup/local\n'
+                fi
+                exit 0
+            fi
+            if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then
+                rc="$(cat "${state}/restore_script_fail" 2> /dev/null)"; exit "${rc:-1}"
+            fi
+            if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *export_paddleocr_det.py* && -e "${state}/ocr_export_fail" ]]; then
+                echo "ModuleNotFoundError: No module named 'core'"; exit 1
+            fi
+            if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
+                if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi
+                what=kept
+                [[ -e "${state}/service_keys_made" ]] && what=made
+                printf 'detection-worker: %s\nvlm-worker: %s\n' "$what" "$what"
             fi
             ;;
-        images|ls|logs|port|top)
+        stop)
+            refuse compose stop
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
+            # gpus_after_stop.csv: what nvidia-smi reports once the project's containers are stopped
+            if [[ -e "${state}/allow_mutations" && -f "${state}/gpus_after_stop.csv" ]]; then
+                cp "${state}/gpus_after_stop.csv" "${state}/gpus.csv"
+            fi
+            ;;
+        rm)
+            refuse compose rm
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
+            ;;
+        images | ls | logs | port | top)
             ;;
         *)
             refuse compose "$sub"
@@ -270,18 +456,37 @@ case "${1:-}" in
             *) echo "Server Version: 99.0-shim" ;;
         esac
         ;;
-    ps) shift; cmd_ps "$@" ;;
-    top)
-        # `docker top <c> -eo pid`: the container's host pids from $SHIM_STATE/own_pids
-        echo PID
-        cat "${state}/own_pids" 2>/dev/null || true
+    ps)
+        shift
+        cmd_ps "$@"
         ;;
-    compose) shift; cmd_compose "$@" ;;
+    top)
+        # `docker top <c> -eo pid`: the container's host pids from $SHIM_STATE/own_pids;
+        # top_fail lists the containers it refuses (a crash-looping one is not running)
+        if [[ -f "${state}/top_fail" ]] && grep -qxF -- "${2:-}" "${state}/top_fail"; then
+            echo "Error response from daemon: container ${2} is not running" >&2
+            exit 1
+        fi
+        echo PID
+        cat "${state}/own_pids" 2> /dev/null || true
+        ;;
+    compose)
+        shift
+        cmd_compose "$@"
+        ;;
+    inspect)
+        [[ -f "${state}/api_mount_rw" ]] || {
+            echo "Error: No such object: ${!#}" >&2; exit 1
+        }
+        cat "${state}/api_mount_rw"
+        ;;
     image)
         [[ "${2:-}" == inspect ]] || exit 1
         ref="${!#}"
         f="$(img_file "$ref")"
-        [[ -f "$f" ]] || { echo "Error: No such image: ${ref}" >&2; exit 1; }
+        [[ -f "$f" ]] || {
+            echo "Error: No such image: ${ref}" >&2; exit 1
+        }
         case "$*" in
             *RepoDigests*) cat "$f" ;;
             *'.Id'*) echo "sha256:$(printf '%s' "$ref" | sha256sum | cut -c1-64)" ;;
@@ -293,14 +498,40 @@ case "${1:-}" in
         record_image "${2:?}"
         ;;
     run)
+        if [[ " $* " == *" --entrypoint ls "* ]]; then
+            for a in "$@"; do
+                [[ "$a" == *:/v:ro ]] && cat "${state}/volume_data/${a%%:*}" 2> /dev/null
+            done
+            exit 0
+        fi
         refuse run
         echo "GPU 0: Shim GPU (UUID: GPU-shim)"
         ;;
     rmi)
         refuse rmi
         ;;
+    build)
+        refuse build
+        ;;
     volume)
-        cat "${state}/volumes.txt" 2>/dev/null || true
+        if [[ "${2:-}" == inspect ]]; then
+            # `docker volume inspect --format '{{index .Options "device"}}' NAME`
+            f="${state}/volume_device/${!#}"
+            [[ -f "$f" ]] || {
+                echo "Error: No such volume: ${!#}" >&2; exit 1
+            }
+            cat "$f"
+            exit 0
+        fi
+        if [[ "${2:-}" == rm ]]; then
+            refuse volume rm
+            exit 0
+        fi
+        if [[ "$*" == *"compose.volume=openprocessor-pg"* ]]; then
+            [[ -e "${state}/postgres_volume" ]] && echo "${SHIM_PROJECT:-openprocessor}_openprocessor-pg"
+            exit 0
+        fi
+        cat "${state}/volumes.txt" 2> /dev/null || true
         ;;
     *)
         refuse "$@"

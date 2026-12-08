@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-Download PP-OCRv5 models for text detection and recognition.
+Download PP-OCRv6 models for text detection and recognition.
 
 Models:
-- PP-OCRv5 Detection (Mobile): Text detection ~4MB
-- PP-OCRv5 Recognition (Mobile): Text recognition ~11MB
-- Character dictionaries for Chinese/English
+- PP-OCRv6 medium detection: ~62MB
+- PP-OCRv6 medium recognition: ~77MB (and its inference.yml, which carries the character dictionary)
 
 Sources:
-- PaddlePaddle/PaddleOCR GitHub releases
-- RapidOCR model repository
+- PaddlePaddle ONNX repos on Hugging Face (PP-OCRv6_medium_det_onnx, PP-OCRv6_medium_rec_onnx), each
+  pinned to a commit and checked against the file's SHA-256 (``hub_pins.py``)
 
 Usage:
     # From api container:
@@ -26,55 +25,78 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import urlretrieve
 
+from hub_pins import ChecksumMismatchError, HubFilePin, matches_any, verify_file
+
 
 # =============================================================================
 # Model Configuration
 # =============================================================================
 
-# PP-OCRv5 Mobile Models (best speed/accuracy tradeoff)
-# Source: https://github.com/MeKo-Christian/paddleocr-onnx/releases
+# PP-OCRv6 medium tier (docs/research/copy_text_ocr_v2_results.md: +0.044 lines on 400 public photos).
+# Source: the official PaddlePaddle ONNX repos on Hugging Face (Apache-2.0), exported by
+# PaddleOCR itself; no third-party repackaging.
+# https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx
+# https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx
+REC_CONFIG_FILENAME = 'ppocrv6_rec_medium.inference.yml'
+
 MODELS: dict[str, dict[str, Any]] = {
-    # PP-OCRv5 Detection (DB++)
-    # Input: [B, 3, H, W] where H,W are multiples of 32
-    # Output: Text probability map
-    'ppocr_det_v5_mobile': {
-        'urls': [
-            # Primary: MeKo-Christian/paddleocr-onnx releases (pre-converted ONNX)
-            'https://github.com/MeKo-Christian/paddleocr-onnx/releases/download/v1.0.0/PP-OCRv5_mobile_det.onnx',
-            # Backup: Hugging Face (server version, larger)
-            'https://huggingface.co/marsena/paddleocr-onnx-models/resolve/main/PP-OCRv5_server_det_infer.onnx',
+    # Input: [B, 3, H, W], dynamic H and W. Output: text probability map.
+    'ppocrv6_det_medium': {
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_medium_det_onnx',
+                filename='inference.onnx',
+                revision='61323801669c338b7891481ec7bac61ce31b576a',
+                sha256='eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1',
+                size_bytes=62_032_837,
+            ),
         ],
-        'filename': 'ppocr_det_v5_mobile.onnx',
-        'size_mb': 5,  # Mobile is ~4.6MB
-        'description': 'PP-OCRv5 text detector (DB++ architecture)',
-        'input_shape': '[B, 3, H, W] (H,W multiples of 32, max 960)',
+        'filename': 'ppocrv6_det_medium.onnx',
+        'size_mb': 62,
+        'description': 'PP-OCRv6 medium text detector',
+        'input_shape': '[B, 3, H, W] (dynamic)',
         'output': 'probability map for text regions',
+        'preprocessing': '(x / 255 - mean) / std, ImageNet mean/std, BGR array order',
+    },
+    # Input: [B, 3, 48, W], dynamic W. Output: [B, T, 18710] (18708 dictionary + blank + space).
+    'ppocrv6_rec_medium': {
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_medium_rec_onnx',
+                filename='inference.onnx',
+                revision='50c7eacafc52fa7bcf4194e8cd08e46f8558504b',
+                sha256='9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba',
+                size_bytes=76_554_979,
+            ),
+        ],
+        'filename': 'ppocrv6_rec_medium.onnx',
+        'size_mb': 77,
+        'description': 'PP-OCRv6 medium text recognizer (CTC)',
+        'input_shape': '[B, 3, 48, W] (dynamic W)',
+        'output': 'character sequence probabilities',
         'preprocessing': '(x / 255 - 0.5) / 0.5 = x / 127.5 - 1, BGR',
     },
-    # PP-OCRv5 Recognition (SVTR-LCNet)
-    # Input: [B, 3, 48, 320] text crops
-    # Output: text sequence logits
-    'ppocr_rec_v5_mobile': {
-        'urls': [
-            # Primary: MeKo-Christian/paddleocr-onnx releases (pre-converted ONNX)
-            'https://github.com/MeKo-Christian/paddleocr-onnx/releases/download/v1.0.0/PP-OCRv5_mobile_rec.onnx',
-            # Backup: Hugging Face (server version, larger)
-            'https://huggingface.co/marsena/paddleocr-onnx-models/resolve/main/PP-OCRv5_server_rec_infer.onnx',
+    # The recogniser's own character_dict. export_paddleocr_rec.py refuses to build when it differs from
+    # the committed dictionary, so a model repo that changes its characters cannot ship unnoticed.
+    'ppocrv6_rec_medium_config': {
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_medium_rec_onnx',
+                filename='inference.yml',
+                revision='50c7eacafc52fa7bcf4194e8cd08e46f8558504b',
+                sha256='991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129',
+                size_bytes=150_580,
+            ),
         ],
-        'filename': 'ppocr_rec_v5_mobile.onnx',
-        'size_mb': 16,  # Mobile is ~16MB
-        'description': 'PP-OCRv5 text recognizer (SVTR-LCNet architecture)',
-        'input_shape': '[B, 3, 48, 320]',
-        'output': 'character sequence logits',
-        'preprocessing': '(x / 255 - 0.5) / 0.5 = x / 127.5 - 1, BGR',
+        'filename': REC_CONFIG_FILENAME,
+        'size_mb': 1,
+        'description': 'PP-OCRv6 medium recognizer inference.yml (character_dict)',
+        'is_onnx': False,
     },
 }
 
-# Character dictionary
-# NOTE: The multilingual PP-OCRv5 dictionary (ppocrv5_dict.txt, 18383 chars)
-# is committed to git in models/paddleocr_rec_trt/ppocrv5_dict.txt.
-# No download needed for the dictionary.
-DICTIONARIES: dict = {}
+# The PP-OCRv6 dictionary (ppocrv6_dict.txt, 18708 chars) is committed to git in
+# models/paddleocr_rec_trt_uint8/; only the ONNX models are downloaded.
 
 # Output directory
 OUTPUT_DIR = (
@@ -167,10 +189,7 @@ def verify_onnx_model(filepath: Path) -> bool:
         return False
 
 
-def download_model(model_id: str, config: dict, force: bool = False) -> bool:
-    """Download a single model."""
-    output_path = OUTPUT_DIR / config['filename']
-
+def _print_model_banner(model_id: str, config: dict, output_path: Path) -> None:
     print(f'\n{"=" * 60}')
     print(f'Model: {model_id}')
     print(f'{"=" * 60}')
@@ -183,61 +202,56 @@ def download_model(model_id: str, config: dict, force: bool = False) -> bool:
         print(f'Output: {config["output"]}')
     print(f'Output path: {output_path}')
 
-    # Check if already exists
-    if output_path.exists() and not force:
-        actual_size = get_file_size_mb(output_path)
 
-        if 'size_mb' in config:
-            expected_size = config['size_mb']
-            # Allow 50% tolerance for size (ONNX sizes vary)
-            if abs(actual_size - expected_size) / expected_size < 0.5 or actual_size > 0.1:
-                print(f'  Already exists: {actual_size:.2f} MB')
-                if output_path.suffix == '.onnx':
-                    if verify_onnx_model(output_path):
-                        print('  Skipping download (use --force to re-download)')
-                        return True
-                else:
-                    # For dictionaries, just check file exists
-                    print('  Skipping download (use --force to re-download)')
-                    return True
-        # Dictionary file
-        elif actual_size > 0:
-            print(f'  Already exists: {actual_size:.2f} MB')
-            print('  Skipping download (use --force to re-download)')
+def _existing_file_is_usable(output_path: Path, config: dict) -> bool:
+    """True when a previously downloaded file is the pinned file and a valid ONNX graph."""
+    if not matches_any(output_path, config['pins']):
+        print('  Existing file is not the pinned file, re-downloading...')
+        return False
+    print(f'  Already exists and is the pinned file: {get_file_size_mb(output_path):.2f} MB')
+    if not config.get('is_onnx', True) or verify_onnx_model(output_path):
+        print('  Skipping download (use --force to re-download)')
+        return True
+    return False
+
+
+def _fetch_from_source(pin: HubFilePin, output_path: Path, config: dict) -> bool:
+    """Download one pinned source and validate it; False means try the next source."""
+    if not download_with_progress(pin.url, output_path, config['filename']):
+        return False
+    print(f'  Downloaded: {get_file_size_mb(output_path):.2f} MB')
+    try:
+        verify_file(output_path, pin)
+    except ChecksumMismatchError as exc:
+        print(f'  Refused: {exc}')
+        output_path.unlink(missing_ok=True)
+        return False
+    if not config.get('is_onnx', True) or verify_onnx_model(output_path):
+        return True
+    print('  Model verification failed, trying next source...')
+    output_path.unlink(missing_ok=True)
+    return False
+
+
+def download_model(model_id: str, config: dict, force: bool = False) -> bool:
+    """Download a single model."""
+    output_path = OUTPUT_DIR / config['filename']
+    _print_model_banner(model_id, config, output_path)
+
+    if output_path.exists() and not force and _existing_file_is_usable(output_path, config):
+        return True
+
+    for i, pin in enumerate(config['pins']):
+        print(f'\n  Trying source {i + 1}/{len(config["pins"])}...')
+        if _fetch_from_source(pin, output_path, config):
             return True
-
-    # Try each URL
-    for i, url in enumerate(config['urls']):
-        print(f'\n  Trying source {i + 1}/{len(config["urls"])}...')
-
-        # Handle tar files (need extraction)
-        if url.endswith('.tar'):
-            print('  Note: .tar format not supported, trying next source...')
-            continue
-
-        if download_with_progress(url, output_path, config.get('filename', '')):
-            actual_size = get_file_size_mb(output_path)
-            print(f'  Downloaded: {actual_size:.2f} MB')
-
-            if output_path.suffix == '.onnx':
-                if verify_onnx_model(output_path):
-                    return True
-                print('  Model verification failed, trying next source...')
-                output_path.unlink(missing_ok=True)
-            # Dictionary file - just check it's not empty
-            elif actual_size > 0:
-                # Count lines for dictionary
-                with Path(output_path).open(encoding='utf-8') as f:
-                    lines = len(f.readlines())
-                print(f'  Dictionary: {lines} characters')
-                return True
 
     print(f'\n  Failed to download {model_id} from all sources')
     return False
 
 
 def download_all(force: bool = False) -> dict[str, bool]:
-    """Download all models and dictionaries."""
+    """Download all models."""
     # Create output directory
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -246,10 +260,6 @@ def download_all(force: bool = False) -> dict[str, bool]:
     # Download models
     for model_id, config in MODELS.items():
         results[model_id] = download_model(model_id, config, force)
-
-    # Download dictionaries
-    for dict_id, config in DICTIONARIES.items():
-        results[dict_id] = download_model(dict_id, config, force)
 
     return results
 
@@ -268,8 +278,7 @@ def print_summary(results: dict[str, bool]) -> int:
     for item_id, success in results.items():
         status = 'OK' if success else 'FAILED'
 
-        # Get config from either MODELS or DICTIONARIES
-        config = MODELS.get(item_id) or DICTIONARIES.get(item_id)
+        config = MODELS.get(item_id)
         if config:
             filepath = OUTPUT_DIR / config['filename']
             size = get_file_size_mb(filepath) if filepath.exists() else 0
@@ -298,31 +307,32 @@ def main() -> int:
     """Main entry point."""
     import argparse
 
-    parser = argparse.ArgumentParser(description='Download PP-OCRv5 models')
+    parser = argparse.ArgumentParser(description='Download PP-OCRv6 models')
     parser.add_argument('--force', action='store_true', help='Re-download even if exists')
     parser.add_argument('--list', action='store_true', help='List available models')
     args = parser.parse_args()
 
     if args.list:
-        print('Available PP-OCRv5 models:')
+        print('Available PP-OCRv6 models:')
         print()
         for model_id, config in MODELS.items():
             print(f'  {model_id}:')
             print(f'    {config["description"]}')
             print(f'    Size: ~{config["size_mb"]} MB')
-            print(f'    Input: {config["input_shape"]}')
+            if 'input_shape' in config:
+                print(f'    Input: {config["input_shape"]}')
             print()
-        print('Note: Multilingual dictionary (ppocrv5_dict.txt) is committed to git.')
+        print('Note: Multilingual dictionary (ppocrv6_dict.txt) is committed to git.')
         return 0
 
     print('=' * 60)
-    print('PP-OCRv5 Model Downloader')
+    print('PP-OCRv6 Model Downloader')
     print('=' * 60)
     print(f'Output directory: {OUTPUT_DIR}')
     print()
     print('Models to download:')
-    print('  - PP-OCRv5 Detection (text region detection)')
-    print('  - PP-OCRv5 Multilingual Recognition (text reading)')
+    print('  - PP-OCRv6 medium Detection (text region detection)')
+    print('  - PP-OCRv6 medium Recognition (text reading) and its inference.yml')
     print('  (Dictionary is committed to git, no download needed)')
 
     results = download_all(args.force)

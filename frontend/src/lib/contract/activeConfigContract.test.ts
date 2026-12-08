@@ -61,12 +61,14 @@ const FIELD_TYPES = [
   'int_list',
   'float_pair',
   'rgb',
+  'string_map',
 ] as const satisfies readonly ProfileFieldType[];
 const CHOICES_FROM = [
   'detectors',
   'segmenters',
-  'ocr_pipeline_models',
   'ocr_rec_models',
+  'ocr_line_reader_models',
+  'text_recognizers',
   'registry_classes',
   'text_reader_modes',
   'vlm_catalog',
@@ -289,8 +291,11 @@ describe('RegionProfileSchema', () => {
 });
 
 describe('PUT /settings for the activation-backed axes', () => {
-  it('the body is {defaults} and a null clears an axis (prompt_pack/detection_profile/vlm)', () => {
-    expect(declared('CurationSettingsUpdateRequest')).toEqual(['defaults']);
+  it('the body is {defaults, expected_revision} and a null clears an axis (prompt_pack/detection_profile/vlm)', () => {
+    expect(declared('CurationSettingsUpdateRequest')).toEqual([
+      'defaults',
+      'expected_revision',
+    ]);
     const defaults = schemas['CurationSettingsUpdateRequest']!.properties![
       'defaults'
     ] as {

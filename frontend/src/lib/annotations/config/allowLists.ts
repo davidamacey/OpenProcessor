@@ -1,7 +1,7 @@
 /**
  * Closed vocabularies the tier-2 deployment-profile parser validates
- * against (docs/annotation-slots-contract-draft.md §5, and this repo's
- * docs/design/tier2-annotation-profile-config-plan-2026-09-20.md §2.2).
+ * against (the annotation slots contract draft, §5, and the tier-2
+ * annotation profile config plan §2.2).
  *
  * `static/annotation-profiles.json` is supplied by a deployment
  * OPERATOR, not by a reviewed pull request. It is untrusted input at a
@@ -69,10 +69,9 @@ export const KEY_COMBO_VOCABULARY: ReadonlySet<string> = new Set([
 /**
  * Combos a DEPLOYMENT slot may never claim (contract §5.5).
  *
- * `n` (skip) and `z` (undo last) are registered by `/review`
- * unconditionally, INCLUDING while a slot tab is active — see
- * `src/routes/review/+page.svelte:1165-1166`, outside the
- * `if (activeSlot)` branch. Claiming one registers a second handler for
+ * `n` (skip) and `z` (undo last) are registered by the Review view
+ * unconditionally, INCLUDING while a slot queue is active (see
+ * `reviewKeyboard.svelte.ts`, outside the `activeSlot` branch). Claiming one registers a second handler for
  * the same key.
  *
  * `enter` and `arrowright` are emitted unconditionally by

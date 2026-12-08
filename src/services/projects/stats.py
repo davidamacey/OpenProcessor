@@ -1,69 +1,63 @@
-"""``GET {prefix}/stats`` (§4, scoped): per-project counts, index sizes
-and disk usage, cached 5 min per project (disk usage is the expensive
-part -- a full ``rglob`` walk -- so it is computed in a thread and
-reused for that window)."""
+"""``GET {prefix}/stats`` (§4, scoped) and the counts of the project list: per-project totals
+from the summaries (exact, deltas included), the embedded count of the primary item space, and
+disk usage, cached 5 min per project (disk usage is the expensive part -- a full ``rglob`` walk
+-- so it is computed in a thread and reused for that window)."""
 
 from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import current_project
-from src.core.logging import get_logger
-from src.domain.embedding_state import embedded_clause
+from src.clients.photo_path_keys import originals_dir
+from src.config.project_context import current_project, current_project_id
+from src.db.repos import embedding_spaces, vector_state_counts
+from src.db.repos.project_counts import project_totals
+from src.db.session import deployment_tx, project_tx
+from src.domain.embedding_spaces import Target
+from src.schemas.curation.projects import ProjectCounts
 from src.services.training.model_classes import owned_model_names
 
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.config.projects import ProjectRecord
 
 
 _DISK_CACHE_TTL_SECONDS = 300.0
 _disk_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
-async def _term_count(client: Any, index: str, field: str, value: Any) -> int | None:
-    """Items in ``index`` with ``field == value``, or ``None`` when uncountable."""
-    return await _count(client, index, {'query': {'term': {field: value}}}, field)
+async def project_counts(
+    session: AsyncSession, records: Sequence[ProjectRecord]
+) -> dict[str, ProjectCounts]:
+    """The list counts of every record that has a database identity, by slug: three statements
+    however many records there are. A project with no rows yet counts zero."""
+    by_id = {r.id: r.slug for r in records if r.id is not None}
+    if not by_id:
+        return {}
+    async with deployment_tx(session, 'project list counts'):
+        totals = await project_totals(session, list(by_id))
+    return {
+        by_id[project]: ProjectCounts(images=t.images, items=t.items, validated=t.validated)
+        for project, t in totals.items()
+    }
 
 
-# "Validated" everywhere a project's counts are served: a human-confirmed
-# class (the same filter the pipeline-health rollup counts).
-VALIDATED_ITEMS_QUERY: dict[str, Any] = {'term': {'class_validated': True}}
-
-
-async def _count(client: Any, index: str, body: dict[str, Any] | None, what: str) -> int | None:
-    # Any failure is an outage the caller must show as unknown, not as an empty project.
-    try:
-        resp = (
-            await client.count(index=index, body=body) if body else await client.count(index=index)
-        )
-        return int(resp.get('count') or 0)
-    except Exception as exc:
-        logger.warning('project_count_unavailable', what=what, index=index, error=str(exc))
+async def _items_embedded(session: AsyncSession, project_id: uuid.UUID) -> int | None:
+    """Items with a vector in the primary item space (the working set); ``None`` for a project
+    with no primary item space (unknown, never zero)."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
         return None
-
-
-async def _query_count(
-    client: Any, items_index: str, query: dict[str, Any], what: str
-) -> int | None:
-    return await _count(client, items_index, {'query': query}, what)
-
-
-async def validated_count(client: Any, items_index: str) -> int | None:
-    """Validated items in ``items_index``, or ``None`` when it could not
-    be counted -- never a made-up 0. Caller binds the owning project."""
-    return await _query_count(client, items_index, VALIDATED_ITEMS_QUERY, 'validated')
-
-
-async def embedded_count(client: Any, items_index: str) -> int | None:
-    """Items with a vector (the working set), or ``None`` when uncountable."""
-    return await _query_count(client, items_index, embedded_clause(), 'embedded')
-
-
-async def index_count(client: Any, index: str) -> int | None:
-    """Top-level documents in ``index``, or ``None`` when it could not be counted."""
-    return await _count(client, index, None, 'index')
+    counts = await vector_state_counts.count_by_state(
+        session, project_id, table=space.vector_table, space_id=space.id, where=None
+    )
+    return counts.embedded
 
 
 def _dir_bytes(path: Any) -> int:
@@ -75,46 +69,34 @@ def _dir_bytes(path: Any) -> int:
         return 0
 
 
-def _disk_usage(slug: str, resources: Any) -> dict[str, Any]:
+def _disk_usage(record: ProjectRecord) -> dict[str, Any]:
+    """Bytes of the project's exports and uploads; uploads include its kept originals."""
+    slug, resources = record.slug, record.resources
     now = time.monotonic()
     cached = _disk_cache.get(slug)
     if cached is not None and now - cached[0] < _DISK_CACHE_TTL_SECONDS:
         return cached[1]
+    originals = None if record.lock_key is None else originals_dir(record.lock_key)
     result = {
         'exports_bytes': _dir_bytes(resources.export_root),
-        'uploads_bytes': _dir_bytes(resources.upload_root),
-        'runs_bytes': _dir_bytes(resources.train_jobs_dir),
+        'uploads_bytes': _dir_bytes(resources.upload_root)
+        + (0 if originals is None else _dir_bytes(originals)),
         'computed_at': datetime.now(UTC).isoformat(),
     }
     _disk_cache[slug] = (now, result)
     return result
 
 
-async def project_stats(client: Any) -> dict[str, Any]:
+async def project_stats(session: AsyncSession) -> dict[str, Any]:
     """Must run inside a bound project (the route is scoped)."""
-    from src.config.curation_accessors import images_index, items_index
-
     bound = current_project()
-    items_idx = items_index()
-    images_idx = images_index()
-
-    images_count = await index_count(client, images_idx)
-    items_count = await index_count(client, items_idx)
-    validated = await validated_count(client, items_idx)
-    items_embedded = await embedded_count(client, items_idx)
-    from src.config.region_state import RegionStatus
-
-    pending_detection = await _term_count(
-        client, items_idx, 'region_status', RegionStatus.PENDING_DETECTION.value
-    )
-    holdout_items = await _term_count(client, items_idx, 'test_holdout', True)
+    project_id = current_project_id()
+    async with project_tx(session, project_id):
+        totals = (await project_totals(session, [project_id]))[project_id]
+        items_embedded = await _items_embedded(session, project_id)
     from src.services.curation.registry_access import project_registry
 
-    classes_count = len((await project_registry(client, bound.record)).classes)
-
-    indexes = []
-    for role, name in bound.record.resources.indexes.items():
-        indexes.append({'role': role.value, 'name': name})
+    classes_count = len((await project_registry(bound.record)).classes)
 
     from src.services.projects.lifecycle_checks import running_jobs as _running_jobs
 
@@ -122,17 +104,16 @@ async def project_stats(client: Any) -> dict[str, Any]:
 
     return {
         'counts': {
-            'images': images_count,
-            'items': items_count,
-            'validated': validated,
+            'images': totals.images,
+            'items': totals.items,
+            'validated': totals.validated,
             'items_embedded': items_embedded,
-            'pending_detection': pending_detection,
-            'holdout_items': holdout_items,
+            'pending_detection': totals.pending_detection,
+            'holdout_items': totals.holdout,
             'classes': classes_count,
-            'promoted_models': len(owned_model_names(bound.record.slug)),
+            'promoted_models': len(await owned_model_names(bound.record.slug)),
         },
-        'indexes': indexes,
-        'disk': _disk_usage(bound.record.slug, bound.record.resources),
+        'disk': _disk_usage(bound.record),
         'jobs': {'running': [j.to_wire() for j in jobs]},
         'last_ingest_at': None,
     }

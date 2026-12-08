@@ -1,57 +1,35 @@
 # v0.7.0 master plan: the waves from now to the tag (the one file a coding session follows)
 
-## Start here: the files in this folder, in the order they are used
+## Start here: what is left of this folder
 
-This folder holds every plan for the v0.7.0 backend rebuild. Read this file first; it gives the
-order. Agents execute the numbered files in wave order; `reference/` holds the decisions, reviews,
-questions and standards they consult.
+v0.7.0 shipped. The plan files of finished work were deleted at the release, as the plan lifecycle in
+[`../README.md`](../README.md) says; read any of them at `ea32187cf` with
+`git show ea32187cf:docs/design/v070_rebuild/<file>`. What stays:
 
-| Order | File | Used in |
-|---|---|---|
-| 0 | `00_master_plan.md` (this file) | every wave: the order, lanes, gates |
-| 1 | [01_package_pins.md](01_package_pins.md) | W2.0 (part A), W3 (part B) |
-| 2 | [02_control_plane_database.md](02_control_plane_database.md), [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md), [02c](02c_migration_ops_tests.md), [02d](02d_research_seam_schema.md) | W2.1-W2.4: the PostgreSQL design, jobs and locking, migration and ops, research tables |
-| 3 | [03_b2_overview.md](03_b2_overview.md) | W2.1-W2.4: the job-queue move, overview |
-| 3a | [03a_stage1_foundation.md](03a_stage1_foundation.md) | W2.1 |
-| 3b | [03b_stage2_control_data.md](03b_stage2_control_data.md) | W2.2 |
-| 3c | [03c_stage3_job_runtime.md](03c_stage3_job_runtime.md) | W2.2 |
-| 3d | [03d_stage4_job_families.md](03d_stage4_job_families.md) | W2.3a (lane 4E: W2.4) |
-| 3e | [03e_stage5_gpu_queues.md](03e_stage5_gpu_queues.md) | W2.3a |
-| 3f | [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md) | W2.3a (6A, 6B), W2.4 (ES-C, 6C, 6D) |
-| 4 | [04_b3_ultralytics_one_version.md](04_b3_ultralytics_one_version.md) | W3 (GPU window 1; lanes code after B2 PR2) |
-| 5 | [05_b4_stateless_api.md](05_b4_stateless_api.md) | W4 |
-| 6 | [06_b5_overview.md](06_b5_overview.md), [06a](06a_b5_baseline.md), [06b](06b_b5_decode_once.md), [06c](06c_b5_crops_ocr_faces.md), [06d](06d_b5_processing_plans.md) | W5a-W5d (GPU window 2) |
-| 6e | [06e_w5e_plate_text.md](06e_w5e_plate_text.md) | W5e |
-| 7 | [07_release_acceptance.md](07_release_acceptance.md) | W6: release prep, acceptance, the tag |
-| 8 | [08_research_prototype_track.md](08_research_prototype_track.md) | short prototype runs during W2-W4 (about 10 GPU hours) |
-| 9a-9h | [09a embeddings](09a_research_embeddings_search.md), [09b clustering](09b_research_clustering.md), [09c clustering protocol](09c_research_clustering_protocol.md), [09d near-duplicates](09d_research_near_duplicates.md), [09e auto-label](09e_research_auto_label_assist.md), [09f spatial](09f_research_spatial_attributes.md), [09g GPU pipeline](09g_research_gpu_pipeline.md), [09h plate text](09h_research_plate_text.md) | the research designs behind the seams and lanes above |
-| 10 | [10_v080_platform_breadth.md](10_v080_platform_breadth.md) | after the tag: v0.8.0 |
-| 11 | [11_side_track_issue_42_small_gpu.md](11_side_track_issue_42_small_gpu.md) | side track #42 (GPU 1, never blocks) |
-| ref | [reference/](reference/): [decision_register](reference/decision_register.md), [owner_questions](reference/owner_questions.md), [traceability](reference/traceability.md), [review_1](reference/review_1_control_plane.md), [review_2](reference/review_2_research.md), [environment_and_setup](reference/environment_and_setup.md), [standards_and_libraries](reference/standards_and_libraries.md), [risks_cleanup_host](reference/risks_cleanup_host.md), [github_actions](reference/github_actions.md), [prior_plans_reconciliation](reference/prior_plans_reconciliation.md), [b0_close_out_done](reference/b0_close_out_done.md) | consulted by every wave |
+| File | What it is |
+|---|---|
+| `00_master_plan.md` (this file) | the wave order, lanes, gates and decisions of the programme, as a record |
+| [01_package_pins.md](01_package_pins.md) | the package pins and what was kept back |
+| [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md), [02d](02d_research_seam_schema.md), [03c](03c_stage3_job_runtime.md) | schema, jobs, locking and events, the research seams, the job runtime |
+| [06_b5_overview.md](06_b5_overview.md), [13](13_backend_speed_plan.md), [13a](13a_ingest_on_engine_plan.md), [13b](13b_crop_vectors_plan.md) | the speed work and its overview |
+| [08](08_research_prototype_track.md), [09a](09a_research_embeddings_search.md) to [09h](09h_research_plate_text.md) | the research designs |
+| [10_v080_platform_breadth.md](10_v080_platform_breadth.md) | the older v0.8.0 feature plan; [`../v080_rust/00_plan.md`](../v080_rust/00_plan.md) (question 16) proposes moving it to v0.9.0 |
+| [14_roadmap.md](14_roadmap.md), [15](15_storage_plan.md), [15a](15a_storage_schema.md), [16](16_label_train_loop_plan.md), [17](17_native_engine_plan.md), [18](18_backend_rust_port_plan.md), [18a](18a_backend_rust_port_slices.md) | the storage, label-and-train, native engine and Rust port plans |
+| [reference/](reference/) | decisions, owner questions, traceability, reviews, standards, environment, risks |
 
-**Old wave name.** W2.3b was folded into W2.3a on 2026-11-05 (D-84): text elsewhere that says W2.3b means
-W2.3a for lanes 4F, ND-A, ES-B and ND-B, and W2.4 for lane 4E.
+The plan of record for the next release is [`../v080_rust/00_plan.md`](../v080_rust/00_plan.md). Text in the
+files below that names a deleted file refers to the commit above.
 
-**Old short names.** Older text in the other files of this folder may still call a file by its earlier number. Read
-them as: `00`/`00_index` = reference/decision_register; `00b` = reference/traceability; `00c` =
-reference/review_1; `00d` = reference/owner_questions; `00e` = reference/review_2 (or, for the
-prototype windows, `08`); `00f` = 08; `01` (B0) = reference/b0_close_out_done; `13` (pins) = 01;
-`03a` = 03a; old `03d` = 03b; old `03e` = 03c; old `03b` = 03d; old `03f` = 03e; old `03c` = 03f;
-`03g` = 06e; old `06` = 07; old `07`, `07a`-`07d` = 06, 06a-06d; old `08` = reference/environment_and_setup;
-`09` = reference/github_actions; `10` = reference/standards_and_libraries; `11` =
-reference/risks_cleanup_host; `12` = reference/prior_plans_reconciliation; the `research_*_plan`
-files = 09a-09h; `v080_platform_breadth_plan` = 10; `issue-42-plan` = 11. This file and 03 to 03f use only
-the new names; the list stays for the files still to be converted.
 
 | Field | Value |
 |---|---|
 | Status | plan, written 2026-11-04, status as of 2026-11-05: the whole plan set is on `main` (PRs #478, #481, #482, #485); restructured the same day under the no-rework rule (D-84, section 3a) and the model and effort split (D-85, section 7). Executes wave by wave on the owner's go |
 | What this file is | the **execution order**: every wave from now to the v0.7.0 tag, its lanes, file ownership, sources, issues, folded-in decided items, tests, sweep, exit gate, GPU window, and what codes in parallel. It links to the batch files for task detail and never restates it |
 | What it is not | the decision register and the legends: those are [decision_register.md](reference/decision_register.md) (section 6 is the register, section 11 the ID legend, section 2.1 the plain-words map). Where this file and a batch file disagree on order, this file wins; on task content, the batch file wins |
-| Traceability | [traceability.md](reference/traceability.md): every original task, ID and open issue mapped to its wave and lane, or retired with a reason; the fold-in record; the GitHub actions (approved 2026-11-04, D-68) |
+| Traceability | [traceability.md](reference/traceability.md): every original task, ID and open issue mapped to its wave and lane, or retired with a reason; the fold-in record; the GitHub actions (approved 2026-11-04, D-68). Every track after and beside these waves (speed, the native engine, storage, clustering, the gallery, the API port, deploy, release) is mapped to its plan, state and order in [14_roadmap.md](14_roadmap.md) |
 | Review | [review_1_control_plane.md](reference/review_1_control_plane.md): the independent review (R-1..R-38) and, in its section 5, the planner's response to each finding. Every finding is applied in the plan files; this file carries the wave and lane consequences |
 | Owner answers applied | 2026-11-04, after the review: every service requires PostgreSQL, Valkey and OpenSearch, no degraded mode (D-69, which replaced D-64 the same day); event wake-ups over Valkey pub/sub (D-65); kombu and redis-py held (D-66; reversed on 2026-11-05: the latest releases at bump time, Celery 5.7.0, kombu 5.7.0, redis-py 8.1.0); pins part A as its own PR first (D-67, wave W2.0); every open B2 recommendation accepted as a block; `postgres:18.6-trixie`; the security lane in W4 and the typed-response lanes in W5a-W5c (filler lanes since D-84); near-duplicate groups held out together; research experiments after the tag; #42 to v0.8.0 if unrun; the GitHub actions of the traceability file (D-68) |
-| Research integration | 2026-11-04 on `research/master` (from `research/integration` = `main` + the seven research plans): every research seam is folded into the lane that owns its file (tables in [02d](02d_research_seam_schema.md); the seam-to-lane map, the cross-topic resolutions X-1..X-20 and the issue map in [traceability](reference/traceability.md) section 5); new lanes 1F, ES-A, ES-B, ES-C, 4F, ND-A, ND-B, ND-C, `b4/capture-metadata`, a W2.0 gate lane; a new wave W5e for registration-plate text ([06e](06e_w5e_plate_text.md)); the research prototype track and the post-tag research waves RW-1..RW-6 ([08](08_research_prototype_track.md)); the 80 de-duplicated research owner questions ([owner_questions](reference/owner_questions.md)). Final pass the same day: the research review ([review_2_research.md](reference/review_2_research.md), every finding answered in its Planner responses) and the owner's answers (11 rows approved, among them every seam now, W2.3 split in two, GPS stored per project policy, short prototype runs capped at about 10 GPU hours); 69 questions stayed open; on 2026-11-05 the owner answered 62 as recommended and the plate-text and plate-detector questions, 7 stay open, none before W4 (section 9.3) |
+| Research integration | 2026-11-04 on `research/master` (from `research/integration` = `main` + the seven research plans): every research seam is folded into the lane that owns its file (tables in [02d](02d_research_seam_schema.md); the seam-to-lane map, the cross-topic resolutions X-1..X-20 and the issue map in [traceability](reference/traceability.md) section 5); new lanes 1F, ES-A, ES-B, ES-C, 4F, ND-A, ND-B, ND-C, `b4/capture-metadata`, a W2.0 gate lane; a new wave W5e for registration-plate text (`06e`); the research prototype track and the post-tag research waves RW-1..RW-6 ([08](08_research_prototype_track.md)); the 80 de-duplicated research owner questions ([owner_questions](reference/owner_questions.md)). Final pass the same day: the research review ([review_2_research.md](reference/review_2_research.md), every finding answered in its Planner responses) and the owner's answers (11 rows approved, among them every seam now, W2.3 split in two, GPS stored per project policy, short prototype runs capped at about 10 GPU hours); 69 questions stayed open; on 2026-11-05 the owner answered 62 as recommended and the plate-text and plate-detector questions, 7 stay open, none before W4 (section 9.3) |
 | Owner direction applied | 2026-11-04: foundation first (PostgreSQL for control data, Celery and Valkey for every long job, a stateless API that scales to N replicas); then the speed work on it; all package upgrades with the bumps that can change model output riding the B3 GPU gate; no task dropped except with a reason; decided items folded into the lane that already rewrites their code; plain names first; waves with disjoint lanes and one sweep each; CI path-scoped and sharded |
 
 Plain-words rule: every heading and row names the thing first and puts its code after it, for
@@ -60,16 +38,28 @@ Ultralytics version), B4 (stateless API), B5 (speed), R-final (release acceptanc
 
 ---
 
-## 1. Where things stand (2026-11-05)
+## 1. Where things stand (2026-11-16)
 
-| Item | State |
-|---|---|
-| B0 (close out the 0.6 audit round) and B1 (correctness under many workers) | merged on `main` (B1 is PR #467) |
-| The plan set | on `main` (PRs #478, #481, #482, #485): the PostgreSQL design (files 02-02d), B2 re-planned in six stages (03-03f), exact pins (01), the research plans, this master plan |
-| CI | path-scoped checks (PR #476) and the 4-shard offline suite (PR #477, merged 2026-11-04) are on `main`; nothing to merge before W2.0 |
-| Dependabot PRs | #474 (frontend dev group) and #449 (Triton base 26.10) are **closed**. W2.0 regenerates the frontend dev-group bump itself (`npm update` of that group plus the lock) instead of re-applying #474; #449 needs no action (its Python-base question stays D-38 in section 9.2) |
-| Decisions | the B2 set approved 2026-11-04 as a block; MQ-3, MQ-4, MQ-8, the Flower port and OI-1 / OI-2 answered 2026-11-04. Owner decisions of 2026-11-05: B2 ships as three PRs (section 2); label operations and their undo run on Celery like every other long job (no inline job path); Celery `revoke` is never used (cancel is a database write; the claim refuses a cancelled, paused or terminal row); packages move to the latest releases at bump time (D-66 reversed); 62 of the 69 open research questions answered as recommended, 7 stay open and none before W4 (section 9.3); registration-plate text is ordinary searchable label data (no privacy modes) and plate boxes come from a detector the user brings (section 9.3) |
-| Research plans | seven plans (GPU pipeline, clustering with its protocol file, embeddings and search, near-duplicates, spatial attributes, registration-plate text, the auto-label assistant), each with seams, prototypes, landing lanes and owner questions; integrated 2026-11-04; their questions: section 9.3 |
+The goal every remaining step serves is the user's job in
+[VISION_AND_GOALS.md](../../VISION_AND_GOALS.md) ("The user's job"): an existing detector finds the
+objects, the user labels them in their own classes cluster by cluster (optionally with the assist
+loop's VLM), then trains a model on those classes; a gallery sits on the same record.
+
+The single map of all remaining work, with every track's state, order and open gaps, is
+[14_roadmap.md](14_roadmap.md); where it and this file disagree on order, it wins. In short:
+
+- Done on the integration branch `int/b4-stateless`: the control plane (W2), one Ultralytics version
+  (W3), the stateless API (W4), the workflow rebuild (files 12 to 12f), ingest on the engine and its
+  reliability rerun (plan 13a; [13](13_backend_speed_plan.md) section 10), crop vectors (13b).
+- In progress on `int/native`, the Rust integration branch: the Rust image engine
+  ([17](17_native_engine_plan.md): N0 and every N1 branch merged, not yet run on a GPU) and the
+  backend in Rust ([18](18_backend_rust_port_plan.md): stage 0 lanes). `int/storage` holds storage
+  step 1 as the oracle and the storage measurements ([15](15_storage_plan.md)).
+- Order from here: the roadmap's five stages in the owner's order. The owner's rules of 2026-11-15
+  set the release: no 0.7.0 tag until the whole programme is done; no in-place upgrade from 0.6.0;
+  no authentication for now; no new Python product code.
+- Versions: `VERSION`, `pyproject.toml` and `frontend/package.json` stay 0.6.0 until release prep
+  (07 section 3). Nothing is on `main` yet.
 
 ## 2. The waves in one table
 
@@ -89,19 +79,19 @@ owner's yes before the push, merge commit.
 | Wave | Plain name | Batch and files | Integration branch | GPU | Closing check | Issues it closes |
 |---|---|---|---|---|---|---|
 | **W2.0** | Dependency pins part A as their own PR, and the local `make gate` | [01](01_package_pins.md) section 7.1, part A (D-67); the gate lane of section 4 | `deps/pins-part-a`, PR to `main` | none | one offline sweep (CPU), run with the new `make gate` | - (N20 (#480) stays open for part B) |
-| **W2.1** | Foundation: PostgreSQL, Valkey, the Celery app, the schema, the storage seam, the test database; the research-seam tables (every seam now, RD-1) | B2 stage 1 ([03a](03a_stage1_foundation.md); 1F and [02d](02d_research_seam_schema.md)) | `int/b2-control-plane` | none; **prototype window PW-1** on idle GPU (short runs, RD-2) | part check | - |
-| **W2.2** | Control data moves into PostgreSQL; the job machinery (pause, resume and time slices that never spend attempts) and the event feed; the embedding registry | B2 stages 2 and 3 ([03b](03b_stage2_control_data.md), [03c](03c_stage3_job_runtime.md)) | same | none; PW-1 continues | part check, then **PR1** to `main`: part check plus live smoke (steps 1, 8, 9, 11) | - |
-| **W2.3a** | Every long job onto the queue in its final form (D-84): training, model export, the evaluator, label operations and their undo; the assist loop's own record, pause and budgets; clustering on versioned partitions; near-duplicate runs, the exact key and its backfill, the holdout guard; the embedding re-index job; then all of stage 6A and 6B (every beat tick, the old job machinery deleted, compose, monitoring, the PgBouncer overlay) | B2 stage 4 lanes 4A-4D, 4F, ND-A, ES-B, ND-B ([03d](03d_stage4_job_families.md)), stage 5 ([03e](03e_stage5_gpu_queues.md)), stage 6 lanes 6A and 6B ([03f](03f_stage6_scheduler_scaleout.md)) | same | none (real-GPU smoke deferred to GPU window 1); **PW-2** on idle GPU | part check, then **PR2** to `main`: part check plus the job-queue live smoke (steps 3-7 and 12) | #466 (pause, events, budgets), #451, #453, #473 parts a and c |
+| **W2.1** | Foundation: PostgreSQL, Valkey, the Celery app, the schema, the storage seam, the test database; the research-seam tables (every seam now, RD-1) | B2 stage 1 (`03a`; 1F and [02d](02d_research_seam_schema.md)) | `int/b2-control-plane` | none; **prototype window PW-1** on idle GPU (short runs, RD-2) | part check | - |
+| **W2.2** | Control data moves into PostgreSQL; the job machinery (pause, resume and time slices that never spend attempts) and the event feed; the embedding registry | B2 stages 2 and 3 (`03b`, [03c](03c_stage3_job_runtime.md)) | same | none; PW-1 continues | part check, then **PR1** to `main`: part check plus live smoke (steps 1, 8, 9, 11) | - |
+| **W2.3a** | Every long job onto the queue in its final form (D-84): training, model export, the evaluator, label operations and their undo; the assist loop's own record, pause and budgets; clustering on versioned partitions; near-duplicate runs, the exact key and its backfill, the holdout guard; the embedding re-index job; then all of stage 6A and 6B (every beat tick, the old job machinery deleted, compose, monitoring, the PgBouncer overlay) | B2 stage 4 lanes 4A-4D, 4F, ND-A, ES-B, ND-B (`03d`), stage 5 (`03e`), stage 6 lanes 6A and 6B (`03f`) | same | none (real-GPU smoke deferred to GPU window 1); **PW-2** on idle GPU | part check, then **PR2** to `main`: part check plus the job-queue live smoke (steps 3-7 and 12) | #466 (pause, events, budgets), #451, #453, #473 parts a and c |
 | W2.3b | folded into W2.3a (D-84) | - | - | - | - | - |
-| **W2.4** | The remaining embedding readers, Cropwright in one lane, the private hardening items, docs; **the B2 sweep** with the five stale screenshots recaptured | B2 lanes ES-C, 6C, 6D ([03f](03f_stage6_scheduler_scaleout.md)) and 4E ([03d](03d_stage4_job_families.md)); sweep [03](03_b2_overview.md) section 9 | same, then **PR3** to `main` | none; PW-2 continues outside live run 2 | **PR3: full B2 sweep + live run 2 of 3** | #461, #462 |
-| **W3** | One Ultralytics version and the dependency bumps that can change model output | B3 ([04](04_b3_ultralytics_one_version.md)); pins part B ([01](01_package_pins.md) section 7) | `int/b3-ultralytics` | **GPU window 1** (about 1.5 days, GPU 0) | full B3 sweep + the GPU gate | #458 |
-| **W4** | Stateless API: request fan-out out, the worker count a tuning knob, project creation; the privacy and security items; capture metadata and GPS coordinates at ingest under the project's location policy; core near-duplicate grouping off the request path | B4 ([05](05_b4_stateless_api.md)); lanes `b4/privacy-hardening`, `b4/capture-metadata` | `int/b4-stateless` | none (its benchmark runs first in window 2); **PW-3** on idle GPU outside live run 3 | full B4 sweep + live run 3 of 3 | #451, #439, #473, #468, #470, #472 (and #469, #471 once OI-1 and OI-2 are answered) |
-| **W5a** | Public baseline, Triton sweeps, the `/detect` upscaling question | B5a ([06a](06a_b5_baseline.md)) | `int/b5a-baseline` | **GPU window 2 opens** | full sweep + 5a runs | #45, #268, #463 |
-| **W5b** | Decode each image once | B5b ([06b](06b_b5_decode_once.md)) | `int/b5b-decode-once` | window 2 | full sweep + 5b gate | #40, #407 |
-| **W5c** | Crops at model size; OCR on the GPU | B5c ([06c](06c_b5_crops_ocr_faces.md)) | `int/b5c-crops-ocr-faces` | window 2 | full sweep + 5c gate | #219, #220 |
-| **W5d** | Request-driven processing plans; faces on resident frames (the routers 5d rewrites are typed here) | B5d ([06d](06d_b5_processing_plans.md)) | `int/b5d-processing-plans` | window 2 | full sweep + 5d gate | #67, #464 (remaining boxes moved), #465 |
-| **W5e** | Registration-plate text: per-box readings with a real confidence, burst consensus, exact, fuzzy and fragment search, stored as ordinary readable label text (its own revision, RD-4) | [06e](06e_w5e_plate_text.md) | `int/b5e-plate-text` | **window 2 closes** (a short W5e gate) | full sweep + W5e gate | #401 |
-| **W6** | Release prep, the one acceptance run, the tag on the owner's word | R-final ([07](07_release_acceptance.md)) | `chore/release-0.7.0-prep` | **GPU window 3** | R-final (every RF row) | #411 after the tag |
+| **W2.4** | The remaining embedding readers, Cropwright in one lane, the private hardening items, docs; **the B2 sweep** with the five stale screenshots recaptured | B2 lanes ES-C, 6C, 6D (`03f`) and 4E (`03d`); sweep `03` section 9 | same, then **PR3** to `main` | none; PW-2 continues outside live run 2 | **PR3: full B2 sweep + live run 2 of 3** | #461, #462 |
+| **W3** | One Ultralytics version and the dependency bumps that can change model output | B3 (`04`); pins part B ([01](01_package_pins.md) section 7) | `int/b3-ultralytics` | **GPU window 1** (about 1.5 days, GPU 0) | full B3 sweep + the GPU gate | #458 |
+| **W4** | Stateless API: request fan-out out, the worker count a tuning knob, project creation; the privacy and security items; capture metadata and GPS coordinates at ingest under the project's location policy; core near-duplicate grouping off the request path | B4 (`05`); lanes `b4/privacy-hardening`, `b4/capture-metadata` | `int/b4-stateless` | none (its benchmark runs first in window 2); **PW-3** on idle GPU outside live run 3 | full B4 sweep + live run 3 of 3 | #451, #439, #473, #468, #470, #472 (and #469, #471 once OI-1 and OI-2 are answered) |
+| **W5a** | Public baseline, Triton sweeps, the `/detect` upscaling question | B5a (`06a`) | `int/b5a-baseline` | **GPU window 2 opens** | full sweep + 5a runs | #45, #268, #463 |
+| **W5b** | Decode each image once | B5b (`06b`) | `int/b5b-decode-once` | window 2 | full sweep + 5b gate | #40, #407 |
+| **W5c** | Crops at model size; OCR on the GPU | B5c (`06c`) | `int/b5c-crops-ocr-faces` | window 2 | full sweep + 5c gate | #219, #220 |
+| **W5d** | Request-driven processing plans; faces on resident frames (the routers 5d rewrites are typed here) | B5d (`06d`) | `int/b5d-processing-plans` | window 2 | full sweep + 5d gate | #67, #464 (remaining boxes moved), #465 |
+| **W5e** | Registration-plate text: per-box readings with a real confidence, burst consensus, exact, fuzzy and fragment search, stored as ordinary readable label text (its own revision, RD-4) | `06e` | `int/b5e-plate-text` | **window 2 closes** (a short W5e gate) | full sweep + W5e gate | #401 |
+| **W6** | Release prep, the one acceptance run, the tag on the owner's word | R-final (`07`) | `chore/release-0.7.0-prep` | **GPU window 3** | R-final (every RF row) | #411 after the tag |
 | side | 12 GB card acceptance | [06](06_b5_overview.md) section 11 | `perf/42-small-gpu-acceptance` | GPU 1 when its owner frees it | its own pass list | #42 |
 | side | Research prototypes that feed a v0.7.0 decision: short tiered runs, about 10 GPU hours in total (RD-2, RD-7) | [08](08_research_prototype_track.md) sections 2-4 | `research/<topic>-proto` per topic (scripts and notes only) | PW-1 (W2.1-W2.2), PW-2 (W2.3a-W2.4), PW-3 (W4), idle GPU only | each prototype's registered bar | - |
 | after the tag | Research waves RW-1..RW-6 (GPU serving breadth, embeddings, clustering, near-duplicate evidence, spatial, the auto-label assistant measured) | [08](08_research_prototype_track.md) section 5 | `int/rw<n>-<topic>` | research GPU windows RG-1..RG-6, not scheduled: each on the owner's OK | per wave | #403, #231, #347, #365, #435, #436, #346, #406, #416, #348, #400, #466, #398, #84 |
@@ -151,7 +141,7 @@ side (RD-2): short prototype runs on idle GPU, never inside a program window or 
    CPU slots any time:      clu:CL-0, emb:EP-0, sp:P-0..1 (sp:P-1 gates the W4 capture lane), pt:P0
 ```
 
-Hard edges: B3 needs B2 PR2 merged (P1 of [04](04_b3_ultralytics_one_version.md) section 2, as amended by D-84: the
+Hard edges: B3 needs B2 PR2 merged (P1 of `04` section 2, as amended by D-84: the
 GPU-relevant B2 work, training, model export and the evaluator on Celery, is in PR2, and B3's files depend on it and
 its pins on PR1); B3 does not need PR3, whose lanes touch no B3 file except the shared docs (`docs/ARCHITECTURE.md`,
 `INSTALLATION.md`, `docs/PERFORMANCE.md`, `CHANGELOG.md`), so the B3 PR may merge before or after PR3 and whichever
@@ -206,12 +196,12 @@ later lane rewrote, replaced or deleted in the plan as it stood before D-84, and
 Every lane: one agent in its own worktree `<repo>-wt-<lane>` on its own branch, cut from the
 integration branch at the point the wave says; it edits only the files it owns; it runs only its
 red-then-green tests and static checks on the files it touches. Lane rules and the common brief
-block: [03a](03a_stage1_foundation.md) "Lane brief" (B2), [04](04_b3_ultralytics_one_version.md)
-section 17 (B3), [05](05_b4_stateless_api.md) section 17 (B4), each 07 file's "Lane briefs" (B5).
+block: `03a` "Lane brief" (B2), `04`
+section 17 (B3), `05` section 17 (B4), each 07 file's "Lane briefs" (B5).
 
 Append-only shared files (`env.template`, `src/config/retired_env.py`, the baselines in
 `scripts/codegen/baselines/`, `src/routers/curation/__init__.py`, the register-by-import list: one import line per router) and generated `contracts/` follow the merge rules of
-[03](03_b2_overview.md) section 4 in every wave.
+`03` section 4 in every wave.
 
 ### W2.0 Dependency pins part A, as its own PR (D-67)
 
@@ -283,8 +273,8 @@ sequential, the existing `gather` included.
 
 | Order | Lane (plain name) | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 0 | Control-plane package pins, the `db` marker and its deselection in `addopts` (coordinator commit) | on `int/b2-control-plane` | `requirements.txt`, `requirements-test.txt`, `pyproject.toml` (the new packages at the latest releases at bump time: Celery 5.7.0, kombu 5.7.0, redis-py 8.1.0, D-70 which reversed D-66 on 2026-11-05; the `db` marker, the `addopts` expression), `tests/test_control_plane_pins.py` | [03a](03a_stage1_foundation.md) lane 1-0 | #451 | Opus (coordinator), medium |
-| 1 | The schema and the database layer | `b2/db-core` | [03a](03a_stage1_foundation.md) lane 1A (minus the `pyproject.toml` marker, now in lane 0) | 03a lane 1A | N19 (#479) | Sonnet, high |
+| 0 | Control-plane package pins, the `db` marker and its deselection in `addopts` (coordinator commit) | on `int/b2-control-plane` | `requirements.txt`, `requirements-test.txt`, `pyproject.toml` (the new packages at the latest releases at bump time: Celery 5.7.0, kombu 5.7.0, redis-py 8.1.0, D-70 which reversed D-66 on 2026-11-05; the `db` marker, the `addopts` expression), `tests/test_control_plane_pins.py` | `03a` lane 1-0 | #451 | Opus (coordinator), medium |
+| 1 | The schema and the database layer | `b2/db-core` | `03a` lane 1A (minus the `pyproject.toml` marker, now in lane 0) | 03a lane 1A | N19 (#479) | Sonnet, high |
 | 1 | The Celery app, queues, the producer | `b2/queue-core` | 03a lane 1B | 03a lane 1B | #451, #464 (OPS-2 box) | Sonnet, medium |
 | 1 | Services, secrets, installer, CLI | `b2/compose-installer` | 03a lane 1C | 03a lane 1C | N19 (#479) | Sonnet, medium |
 | 1 | The storage seam | `b2/storage-seam` | 03a lane 1E | 03a lane 1E | N19 (#479) | Sonnet, medium |
@@ -322,7 +312,7 @@ yet).
 
 | Order | Lane | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 1 | Projects, slugs, index ownership, pause | `b2/projects-pg` | [03b](03b_stage2_control_data.md) lane 2A | 03b 2A | N19 (#479) | Sonnet, medium |
+| 1 | Projects, slugs, index ownership, pause | `b2/projects-pg` | `03b` lane 2A | 03b 2A | N19 (#479) | Sonnet, medium |
 | 1 | The class registry | `b2/classes-pg` | 03b lane 2B | 03b 2B | N19 (#479) | Sonnet, medium |
 | 1 | Config store, VLM endpoints, settings, keymap, view state | `b2/config-pg` | 03b lane 2C | 03b 2C | N19 (#479) | Sonnet, medium |
 | 1 | Holdout freezes, label-operation records, project markers | `b2/records-pg` | 03b lane 2D | 03b 2D | N19 (#479), #473 (part c) | Sonnet, medium |
@@ -363,7 +353,7 @@ bring-up (`-p op-b2-s3check`); the Docker-free suite in 4 shards (MQ-3).
 Valkey, the Celery workers and beat, control data in PostgreSQL, the job runtime and the event feed, and the
 0.6.0 upgrade; **job execution is unchanged** (every family still runs as today). Checks, in order: the part
 check above on the merged W2.2 head; a short live smoke, `-p op-b2-smoke1`, steps 1, 8, 9 and 11 of
-[03](03_b2_overview.md) section 9 on the no-op and sleeping no-op jobs (55 minutes, announced to the
+`03` section 9 on the no-op and sleeping no-op jobs (55 minutes, announced to the
 peers); `.test_durations` refreshed; local CI parity (every job of `ci.yml`, the new `db` job included);
 the owner's yes; push; one PR to `main`; merge commit; no tag. The image scans run here (the new base
 images). The W2.3a lanes are cut from the merged W2.2 head and may start before PR1 merges.
@@ -386,13 +376,13 @@ wave).** The earlier split (W2.3a ports, W2.3b research families, review RR-13) 
 `near_dup` scorer, the IVF retrain check, the loop's cluster reader and the person-grouping result for
 W2.3b to delete or rewrite, and it split stage 6 into two lanes each editing the same files twice. The
 research lanes now run beside the ports, each owning its files once; the few calls between them are
-against signatures fixed in [03d](03d_stage4_job_families.md). The former W2.3b is folded into this
+against signatures fixed in `03d`. The former W2.3b is folded into this
 wave; section 3a lists every rework item and its resolution.
 
 | Order | Lane | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 1 | Promotion and the model registry | `b2/promote-models` | [03e](03e_stage5_gpu_queues.md) lane 5D | 03e 5D | #451 | Sonnet, medium |
-| 1 | Clustering on versioned partitions: `cluster_run`, activation, projection, the `cluster_id` split; person grouping written as a partition (moved from 4C); the loop's partition reader | `b2/clustering` | [03d](03d_stage4_job_families.md) lane 4F | 03d 4F | #346 (S-core) | Sonnet, high |
+| 1 | Promotion and the model registry | `b2/promote-models` | `03e` lane 5D | 03e 5D | #451 | Sonnet, medium |
+| 1 | Clustering on versioned partitions: `cluster_run`, activation, projection, the `cluster_id` split; person grouping written as a partition (moved from 4C); the loop's partition reader | `b2/clustering` | `03d` lane 4F | 03d 4F | #346 (S-core) | Sonnet, high |
 | 1 | Auto-label and the assist loop as queue consumers; the loop's own record, pause, budgets, slices and usage (gaps G-2, G-3); the IVF retrain check deleted with the worker, not ported | `b2/trigger-workers` | 03d lane 4D | 03d 4D | #451, #466 (pause, events, budgets) | Sonnet, medium |
 | 1 | Near-duplicates: one service, two levels, run-scoped groups, the exact key, the `source_backfill` job | `b2/near-duplicates` | 03d lane ND-A (revision `0003_near_duplicates`, the wave's one revision-writing lane) | 03d ND-A | #416, #473 (part a) | Sonnet, medium |
 | 1 | Reprocess, assist runs, scores (the `near_dup` scorer deleted, not ported), probe, selection, viz, label operations and their undo as queued jobs (D-75) | `b2/families-a` | 03d lane 4A | 03d 4A | #451 | Sonnet, medium |
@@ -404,7 +394,7 @@ wave; section 3a lists every rework item and its resolution.
 | 1 | The embedding re-index job (time-sliced, RR-20) and the space routes | `b2/embedding-reindex` | 03d lane ES-B | 03d ES-B | #365 (seams) | Sonnet, medium |
 | 2 | The near-duplicate holdout guard (replaces 2D-4) | `b2/near-dup-holdout` (cut after 4F and ND-A merged) | 03d lane ND-B | 03d ND-B | #473 (part c) | Sonnet, medium |
 | 2 | Remove the shared per-project job-directory plumbing once every caller is gone (the expand/contract "contract" step) | `b2/job-dirs-cleanup` (cut after every order-1 lane merged) | 03e lane 5E | 03e 5E | #451 | Sonnet, medium |
-| 3 | Periodic work to beat, every tick (the cluster-refresh and near-duplicate ticks included); the old job infrastructure and the cluster-refresh daemon deleted; queue and job metrics | `b2/beat-periodic` (cut after every order-1 and order-2 lane merged) | [03f](03f_stage6_scheduler_scaleout.md) lane 6A | 03f 6A | #451, #453, #464 (OPS-2 act part) | Sonnet, medium |
+| 3 | Periodic work to beat, every tick (the cluster-refresh and near-duplicate ticks included); the old job infrastructure and the cluster-refresh daemon deleted; queue and job metrics | `b2/beat-periodic` (cut after every order-1 and order-2 lane merged) | `03f` lane 6A | 03f 6A | #451, #453, #464 (OPS-2 act part) | Sonnet, medium |
 | 3 | Compose for every consumer, no `container_name`, scale, the arbiter worker, the public hardening of the services it changes, monitoring with the job dashboard and alerts, the PgBouncer overlay, the per-card Triton shape, the DCGM fields; `curation-cluster-refresh` deleted | `b2/scale-out-compose` (cut with 6A) | 03f lane 6B | 03f 6B | #451 | Sonnet, medium |
 
 Merge order: 5D, 4F, 4D, ND-A, 4A, 4B, 4C, 5A, 5B, 5C, ES-B, then ND-B, 5E, then 6A, 6B. Why: 4F
@@ -430,7 +420,7 @@ and converts the constant readers in the files it owns; ES-C converts the rest i
 merge; the Docker-free suite in 4 shards (MQ-3).
 
 **PR2 (W2.3a; D-76 as amended by D-84).** `main` stays bootable with every family in its final form.
-Checks, in order: the part check above; the done-when `rg` lines of [03](03_b2_overview.md) section 1
+Checks, in order: the part check above; the done-when `rg` lines of `03` section 1
 that hold at PR2 (the old job paths and mounts, `FileJob` and the leases, `file_locks.txt` empty, no
 `fcntl`, no `create_task` job launch, no `container_name`); a live smoke, `-p op-b2-smoke2`, of the
 job-queue steps only (owner 2026-11-05): steps 3-7 and 12 of 03 section 9 (100 minutes: 80 + 20; fake
@@ -458,21 +448,21 @@ service, monitoring and the PgBouncer overlay. Then the one B2 sweep.
 
 | Order | Lane | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 1 | Readers resolve their vector field through the embedding registry, the two constants deleted; the space-aware `_msearch` of semantic search (moved from B4 4A-5); the in-process text encoders deleted (moved from B4 4B-7) | `b2/embedding-readers` | [03f](03f_stage6_scheduler_scaleout.md) lane ES-C (the files left after W2.3a; the coordinator lists them at the cut) | 03f ES-C | #365 (seams) | Sonnet, medium |
+| 1 | Readers resolve their vector field through the embedding registry, the two constants deleted; the space-aware `_msearch` of semantic search (moved from B4 4A-5); the in-process text encoders deleted (moved from B4 4B-7) | `b2/embedding-readers` | `03f` lane ES-C (the files left after W2.3a; the coordinator lists them at the cut) | 03f ES-C | #365 (seams) | Sonnet, medium |
 | 1 | Hardening: the private items SEC-4 and SEC-5 (the public `no-new-privileges` and `cap_drop` lines were written by 1C and 6B with their services) | `b2/hardening` | 03f lane 6C | 03f 6C | #461, #462 | Sonnet, medium |
-| 2 | Cropwright follows the queued states, every new control and `embedding_states` (the former `b2/frontend-spaces` folded in) | `b2/frontend-queued` (after ES-C merged and `make contracts-check` is green) | [03d](03d_stage4_job_families.md) lane 4E | 03d 4E | #451 | Sonnet, medium |
+| 2 | Cropwright follows the queued states, every new control and `embedding_states` (the former `b2/frontend-spaces` folded in) | `b2/frontend-queued` (after ES-C merged and `make contracts-check` is green) | `03d` lane 4E | 03d 4E | #451 | Sonnet, medium |
 | 3 | Docs (last) | `b2/docs` | 03f lane 6D | 03f 6D | N19 (#479) | Sonnet, medium |
 
 Merge order: ES-C, 6C, 4E, 6D.
 
-**Sweep (PR3, the one full B2 sweep).** Exactly [03](03_b2_overview.md) section 9 (its T1 offline set, the
+**Sweep (PR3, the one full B2 sweep).** Exactly `03` section 9 (its T1 offline set, the
 **live harness run 2 of 3** with the steps and budget stated there, now including the research steps
 19-22 and step 23, the five stale Cropwright screenshots recaptured on the docs overlay and viewed
 at desktop and 430 px before commit, the image audit, Trivy and `pip check`, the browser check);
 this file does not restate the step count or the budget (R-23). The PR1 and PR2 smokes are not counted
 as live runs and every step runs again here. Then local CI parity, the owner's yes, PR3 to `main`, merge commit.
 
-**Exit gate.** The done-when of [03](03_b2_overview.md) section 1 by `rg`; PQ-1..PQ-9 of
+**Exit gate.** The done-when of `03` section 1 by `rg`; PQ-1..PQ-9 of
 [decision_register.md](reference/decision_register.md) section 4; the closing chores of section 7 step 10,
 done by the coordinator in PR3.
 
@@ -506,7 +496,7 @@ MLflow and Dependabot tail of the pin series.
 
 | Order | Lane | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 1 | Pins part B: the model-output set and the image pins (D-67) | `deps/pins-part-b` | the three manifests, `requirements-export.txt` and the `export` extra (versions only), `docker/trainer/requirements.txt`, `scripts/curation/bakeoff/requirements.txt`, `Dockerfile.triton`, `docker/hardened/triton/Dockerfile`, `docker/segmenter/Dockerfile`, new `docker/triton/requirements.txt` and `docker/segmenter/requirements.txt`, the root `Dockerfile` (the evaluator's inline `mlflow`), `docker-compose.yml` (`MLFLOW_IMAGE` only), `CONTRIBUTING.md` and `.github/workflows/ci.yml` (the CPU torch-pair commands only), `.github/dependabot.yml`, `tests/test_requirements_contract.py` | [01](01_package_pins.md) section 7, part B; [04](04_b3_ultralytics_one_version.md) track `deps` | N20 (#480), #458 | Sonnet, medium |
+| 1 | Pins part B: the model-output set and the image pins (D-67) | `deps/pins-part-b` | the three manifests, `requirements-export.txt` and the `export` extra (versions only), `docker/trainer/requirements.txt`, `scripts/curation/bakeoff/requirements.txt`, `Dockerfile.triton`, `docker/hardened/triton/Dockerfile`, `docker/segmenter/Dockerfile`, new `docker/triton/requirements.txt` and `docker/segmenter/requirements.txt`, the root `Dockerfile` (the evaluator's inline `mlflow`), `docker-compose.yml` (`MLFLOW_IMAGE` only), `CONTRIBUTING.md` and `.github/workflows/ci.yml` (the CPU torch-pair commands only), `.github/dependabot.yml`, `tests/test_requirements_contract.py` | [01](01_package_pins.md) section 7, part B; `04` track `deps` | N20 (#480), #458 | Sonnet, medium |
 | 1 | Each adapter declares its box frame (GPU-14 final; touches no B2 file, R-18) | `b3/frame` | 04 track `frame` | 04 B3-G1 | #458 | Sonnet, medium |
 | 2 | Stage A: the pin, the second environment deleted, the trainer on the pin | `b3/stagea` (from the pins part B merge) | 04 track `stagea` | 04 B3-A1..A4 (A5 only if D-38 yes) | #458 | Sonnet, medium |
 | 3 | The family registry and the full CPU matrix | `b3/families` (from `b3/stagea`) | 04 track `families` | 04 B3-F1..F3 | #458, #368 (first slice) | Sonnet, medium |
@@ -526,7 +516,7 @@ after B2 PR2 merged (section 4.0b, D-84); the B3 PR may merge after PR2 without 
 whichever of the two merges second first merges `main` into its branch (shared docs only). The GPU-15 leftover (refuse an
 undeclared region head when a profile is saved) is part of B3-D3 (MQ-8, approved 2026-11-04).
 
-**Sweep.** [04](04_b3_ultralytics_one_version.md) section 7: T1 offline, the CI `families` matrix
+**Sweep.** `04` section 7: T1 offline, the CI `families` matrix
 at the pin, the CPU part of G11 (image builds, `pip check`, imports, weight downloads: R-17), image
 audit and Trivy (the changed base images make the image scans run once here).
 
@@ -538,7 +528,7 @@ together, so G3 "EA vs E0" judges every version change at once and G3 "EB vs EA"
 change. The window has a written cap (its estimate plus one day, R-17): on an EA failure the first
 action is the named fallback pins of 01 section 8 for the failing step, then a re-run of that step
 only; a bisect over the part B commits comes second and only inside the cap; past the cap, report to
-the owner ([04](04_b3_ultralytics_one_version.md) section 6, "Contingency").
+the owner (`04` section 6, "Contingency").
 
 **Codes in parallel during the sweep and the gate.** The W4 lanes as section 4.0b says (4A from
 `main` after PR2; 4D and the privacy lane from the frozen W2.4 head; 4B and the capture lane from
@@ -552,10 +542,10 @@ workers and replicas.
 
 | Order | Lane | Branch | Owns | Brief | Issues | Model / effort (D-85) |
 |---|---|---|---|---|---|---|
-| 1 | Request fan-out becomes bulk writes; the ingest data plane as task groups (codes from `main` after B2 PR2, section 4.0b) | `b4/bulk-occ` | [05](05_b4_stateless_api.md) track 4A | 05 section 4 | #451, #464 (CC-10 box), #473 (part b) | Sonnet, medium |
+| 1 | Request fan-out becomes bulk writes; the ingest data plane as task groups (codes from `main` after B2 PR2, section 4.0b) | `b4/bulk-occ` | `05` track 4A | 05 section 4 | #451, #464 (CC-10 box), #473 (part b) | Sonnet, medium |
 | 2 | Project creation (#439) | `b4/project-create` | 05 track 4D | 05 section 6 | #439 | Sonnet, medium |
 | 3 | The worker knob and the statelessness ratchet | `b4/worker-knob` | 05 track 4B | 05 section 5 | #451 | Sonnet, medium |
-| 2 | Capture metadata and GPS coordinates at ingest under the project's `location_policy` (default `store`; RD-51 reversed), the location purge; exports keep the embedded GPS (RD-54) unless the project's policy is `drop` (CM-5) (research spatial L-C1; RD-5 approved) | `b4/capture-metadata` (after 4A, 4D and the privacy lane merged) | [05](05_b4_stateless_api.md) section 6c | 05 section 6c (CM-1..CM-4) | #348 (the one v0.7.0 slice) | Sonnet, medium |
+| 2 | Capture metadata and GPS coordinates at ingest under the project's `location_policy` (default `store`; RD-51 reversed), the location purge; exports keep the embedded GPS (RD-54) unless the project's policy is `drop` (CM-5) (research spatial L-C1; RD-5 approved) | `b4/capture-metadata` (after 4A, 4D and the privacy lane merged) | `05` section 6c | 05 section 6c (CM-1..CM-4) | #348 (the one v0.7.0 slice) | Sonnet, medium |
 | 1 | Privacy and security items (owner decision 7 of 2026-11-04) | `b4/privacy-hardening` | the files named in the maintainers' private notes; the coordinator checks they are disjoint from 4A, 4B and 4D before the cut and moves any shared file's task into the owning track | the private notes; public text stays neutral (one line per issue); plus one docs task, `SECURITY.md`: a plain statement that, when external use is enabled, external VLM endpoints and the hosted research judge may receive any region kind and contact-sheet image (OI-1, OI-2; the matching `docs/CURATION.md` sentence is in track 4D, which owns that file in W4) | #468, #470, #472 (#469 and #471 close with no code change, traceability section 4) | Sonnet, medium |
 
 Merge order: 4A, 4D, privacy lane, capture lane, 4B (its ratchet allowlist must
@@ -586,7 +576,7 @@ of routers that no active wave and no later wave rewrites: the coordinator compu
 cut from the Owns lists of every wave still to come (B4 tracks 4A and 4D and the privacy and capture
 lanes; B5b `routes`; B5d `analyze` and `curation`; W5e) and from the active wave's lanes. Task per router:
 model today's exact response shape, set `response_model=`, `make contracts` in the same commit, a
-per-router test that its operations have non-empty schemas ([05](05_b4_stateless_api.md) section 13,
+per-router test that its operations have non-empty schemas (`05` section 13,
 audit BA-6). It merges into the integration branch active at the time and rides its sweep. A router
 that a later wave rewrites is typed by that wave's lane in the same commit as the rewrite (B4 4A for
 `review_resolve` and `edit_undo`, 4D for project creation, 5d for `/analyze` and `/ingest`, W5e for its
@@ -600,8 +590,8 @@ W5a-W5e lane and track, and every typed-response filler lane. Measurement-only t
 
 ### W5a Public baseline (B5a; GPU window 2 opens)
 
-**Goal and lanes.** [06a](06a_b5_baseline.md): tracks `ref`, `ladders`, `sweeps`, `recall`; first
-the 4B-5 benchmark of [05](05_b4_stateless_api.md) (the 32-worker baseline retaken on the B3
+**Goal and lanes.** `06a`: tracks `ref`, `ladders`, `sweeps`, `recall`; first
+the 4B-5 benchmark of `05` (the 32-worker baseline retaken on the B3
 engine, then the `API_WORKERS` default). Owner answers OQ-B5-1..3 before it; D-35 is decided on
 the recall numbers at its end (#463). No optimization code merges before the 5a numbers exist.
 
@@ -610,7 +600,7 @@ filler lanes when an agent is free.
 
 ### W5b Decode once (B5b)
 
-[06b](06b_b5_decode_once.md): tracks `decode` (GPU-3b first), `profile`, `prep` (#407 staged,
+`06b`: tracks `decode` (GPU-3b first), `profile`, `prep` (#407 staged,
 GPU-12), `routes` (#40 Wave 6), `codec`. Gate in window 2. The serving head-to-head (#231) may run
 after the 5b gate in the same window, under its own rule ([06](06_b5_overview.md) section 10), or
 is recorded and closed. **Codes in parallel:** the W5c lanes; typed-response filler lanes when an agent
@@ -618,7 +608,7 @@ is free.
 
 ### W5c Crops at model size, OCR on the GPU (B5c)
 
-[06c](06c_b5_crops_ocr_faces.md): tracks `crops` (#219), `ocr` (#220, GPU-7), `ocrnorm` (GPU-19
+`06c`: tracks `crops` (#219), `ocr` (#220, GPU-7), `ocrnorm` (GPU-19
 evidence, #464 box). One GPU day in window 2 for P-vlm, P-sam, P-region, P-ocr. **Codes in
 parallel:** the W5d lanes.
 
@@ -629,13 +619,13 @@ near-duplicate candidates in 5d.
 
 ### W5d Request-driven processing plans (B5d)
 
-[06d](06d_b5_processing_plans.md): tracks `p0`, `analyze`, `curation`, `gpu` (faces on resident
+`06d`: tracks `p0`, `analyze`, `curation`, `gpu` (faces on resident
 frames), `docs`. Owner answers 07d Q1-Q9 at kick-off. **Codes in parallel:** the W5e lanes (cut from
 the frozen W5d head).
 
 ### W5e Registration-plate text (GPU window 2 closes; RD-3 answered as recommended, D-78)
 
-[06e](06e_w5e_plate_text.md): lanes `w5e/region-text-store` (revision `0004_region_text`), then
+`06e`: lanes `w5e/region-text-store` (revision `0007_region_text`), then
 `w5e/region-text-fields` and `w5e/region-text-jobs` in parallel; the
 reader lane and a frontend lane only on their conditions. Plate text is ordinary searchable label data stored as
 real readable text (exact, fuzzy and fragment search; no privacy modes, no master secret, no separate purge:
@@ -647,7 +637,7 @@ the end of window 2. **Codes in parallel:** release-prep drafting (moved here fr
 
 ### W6 Release prep, R-final, the tag (GPU window 3)
 
-[07](07_release_acceptance.md): RP-1..RP-9 (VERSION and CHANGELOG first), then the one R-final run
+`07`: RP-1..RP-9 (VERSION and CHANGELOG first), then the one R-final run
 (every RF row including the research rows RF-80..RF-86 of 06 section 4.7, the segmenter tier, the 0.6.0 upgrade with an in-flight job), the fix loop only for
 a failed row, the tag and release only on the owner's word (D-16). Nothing else merges to `main`.
 
@@ -742,7 +732,7 @@ pass, and B3 now overlaps W2.4 instead of waiting for PR3.
 | Part check (D-63) | W2.1, W2.2, W2.3a: `-m db`, contracts, the merged lanes' tests, a short CPU bring-up |
 | Short live smoke | PR1 (W2.2 close: steps 1, 8, 9, 11, 55 min) and PR2 (W2.3a close: the job-queue steps 3-7 and 12, 1 h 40 min; owner 2026-11-05); subsets of the run-2 steps, not numbered runs |
 | T1 full offline sweep | once per wave on the merged head: W2.0 (CPU only), W2.4 (PR3), W3, W4, W5a-W5d, the release-prep gate (PR1 and PR2 run the part check and the CI jobs only) |
-| Live harness | run 2 in W2.4 (PR3), 6 h 10 min = 370 minutes, the sum of steps 1-24 (step 24 the load check, D-83) ([03](03_b2_overview.md) section 9: steps 1-18 4 h 25 min, the research steps 19-23 1 h 25 min); run 3 in W4 (2 h); run 1 was B1's smoke (done) |
+| Live harness | run 2 in W2.4 (PR3), 6 h 10 min = 370 minutes, the sum of steps 1-24 (step 24 the load check, D-83) (`03` section 9: steps 1-18 4 h 25 min, the research steps 19-23 1 h 25 min); run 3 in W4 (2 h); run 1 was B1's smoke (done) |
 | GPU | section 5 |
 
 Lanes never run a full suite, `--all-files`, the live harness or a GPU.
@@ -788,7 +778,7 @@ pass/fail report is read against the log it summarizes before a merge, and Opus 
    tracks in parallel, xdist capped by the host load; heavy and live runs one at a time,
    announced, with their own `-p`. The coordinator never extends a budget; a step that overruns
    stops and is reported.
-8. **PR.** The coordinator's closing commit adds the PR's entries under `## [Unreleased]` in the root `CHANGELOG.md` (and `frontend/CHANGELOG.md` when `frontend/` changed), Keep a Changelog sections, because CI's "CHANGELOG entry for backend changes" job fails a code PR without one; this applies to W2.0, each of the three B2 PRs and every later wave PR (a Haiku agent drafts the entries from the PR's commits, D-85; the coordinator checks them). Each PR's entries, its Breaking items included, are written once in that PR and never rewritten later (D-84: lane 6D no longer owns the root `CHANGELOG.md`; the list of B2 entries in [03f](03f_stage6_scheduler_scaleout.md) 6D says which PR writes each). Local CI parity first (every job of `ci.yml`, and `frontend.yml` when `frontend/`
+8. **PR.** The coordinator's closing commit adds the PR's entries under `## [Unreleased]` in the root `CHANGELOG.md` (and `frontend/CHANGELOG.md` when `frontend/` changed), Keep a Changelog sections, because CI's "CHANGELOG entry for backend changes" job fails a code PR without one; this applies to W2.0, each of the three B2 PRs and every later wave PR (a Haiku agent drafts the entries from the PR's commits, D-85; the coordinator checks them). Each PR's entries, its Breaking items included, are written once in that PR and never rewritten later (D-84: lane 6D no longer owns the root `CHANGELOG.md`; the list of B2 entries in `03f` 6D says which PR writes each). Local CI parity first (every job of `ci.yml`, and `frontend.yml` when `frontend/`
    changed, the changelog rules included). Ask the owner before pushing. Push the integration
    branch, open one PR against `main` (`gh pr create`; B2 opens three, PR1 after W2.2, PR2 after W2.3a and PR3 after W2.4, each with its own checks from section 4, none tagged, each leaving `main` bootable), check `gh pr checks`, verify the push with
    `git ls-remote`. Merge with a merge commit on green CI and the owner's yes.
@@ -862,11 +852,11 @@ recommendation (D-77).
 
 | ID | Question in plain words | Needed before | Recommendation |
 |---|---|---|---|
-| D-27, D-28 | Ultralytics staging and the pin rule | W3 | as in [04](04_b3_ultralytics_one_version.md) section 3 |
+| D-27, D-28 | Ultralytics staging and the pin rule | W3 | as in `04` section 3 |
 | D-38 / Q-4, PR #449 | Triton 26.09 or 26.10 and a newer Python base inside B3? | W3 | only if window 1 has room (B3-A5); otherwise after the tag. PR #449 is already closed, so there is no action now |
-| D-29, D-32, D-32a, D-33, ENV-17 | B4 fan-out, project creation, the worker default, pool names | W4 | as in [05](05_b4_stateless_api.md) section 9 |
+| D-29, D-32, D-32a, D-33, ENV-17 | B4 fan-out, project creation, the worker default, pool names | W4 | as in `05` section 9 |
 | OQ-B5-1..3, D-35 | public replacement bars, the 1M run, GPU 2 rows; `/detect` upscaling after the recall numbers | W5a | as in [06](06_b5_overview.md) section 9 |
-| 07d Q1-Q9 | processing-plan behaviour | W5d | as in [06d](06d_b5_processing_plans.md) section 3 |
+| 07d Q1-Q9 | processing-plan behaviour | W5d | as in `06d` section 3 |
 | Q-1, Q-2 | a Python 3.13 CI job; image lock files | W6 | one 3.13 `pytest` job; `pip freeze` records now, lock files later ([environment_and_setup](reference/environment_and_setup.md) section 8) |
 | D-16 | the tag | after R-final | on your word after R-final passes |
 

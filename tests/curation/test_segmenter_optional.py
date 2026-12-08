@@ -25,9 +25,9 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from curation.region_cascade_helpers import _accept, _drive_worker, _FakeOpenSearch, _item
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _accept, _drive_worker, _item
 from scripts.curation.worker.client import SegmenterClient
-from src.config import get_region_fields
 
 
 if TYPE_CHECKING:
@@ -88,18 +88,17 @@ class TestCascadeWithoutSegmenter:
         the trace records the segmenter as skipped/missed rather than
         silently omitting it.
         """
-        F = get_region_fields()
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),
             visible=True,
         )
-        doc = fake_os.live['c1']
+        (write,) = record.writes
         # Cascade completed cleanly (no exception) and reached a terminal
         # write rather than hanging or crashing on the missing segmenter
         # (the reference profile's text-hint re-pass -- OCR mocked empty
@@ -107,8 +106,8 @@ class TestCascadeWithoutSegmenter:
         # the miss here, since the segmenter mock's ``enabled`` reads
         # truthy; text_hint_active() only checks that flag, not whether
         # a real segmenter answered).
-        assert doc[F.status] == 'no_region_box'
-        chain = doc.get(F.detector_chain) or []
+        assert write.status == 'no_region_box'
+        chain = write.result['detector_chain'] or []
         assert any('miss' in s for s in chain), chain
 
     async def test_secondary_shape_cascade_completes_without_segmenter(
@@ -118,16 +117,14 @@ class TestCascadeWithoutSegmenter:
         with none configured the cascade must still fall through cleanly
         (segment_multi returns no candidates) instead of raising.
         """
-        F = get_region_fields()
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),
             visible=True,
         )
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'no_region_box'
+        assert record.status('c1') == 'no_region_box'

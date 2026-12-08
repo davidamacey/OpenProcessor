@@ -10,17 +10,19 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
 
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 PRIMITIVES = {'Lock', 'Semaphore', 'BoundedSemaphore', 'Condition', 'Event'}
 
-#: module -> name, each a documented local throttle (see its comment).
-ALLOWED = {('services/curation/open_vocab_ingest.py', '_PASS_LOCK')}
+#: module -> name, each a documented local throttle (see its comment). None is left: the last one,
+#: the open-vocabulary pass lock, became the exclusive ``open_vocab_drain`` job.
+ALLOWED: set[tuple[str, str]] = set()
 
 
 def _module_level_primitives(path: Path) -> list[str]:
-    found = []
+    found: list[Any] = []
     for node in ast.parse(path.read_text(encoding='utf-8')).body:
         if not isinstance(node, ast.Assign | ast.AnnAssign):
             continue

@@ -1,318 +1,173 @@
 """Batch orchestration for the curation ingest pipeline.
 
 Split out of :mod:`src.services.curation.ingest` so that module keeps one
-concern (the per-image pipeline) and this one keeps another: how a batch
-of images is fanned out efficiently.
+concern (the per-image pipeline) and this one keeps another: how a request's
+photos are brought to the flow.
 
 ``CurationIngestService.ingest_batch`` is a thin delegate to
-:func:`run_ingest_batch` here. The batch path is *not* merely
-"``ingest_one`` N times concurrently" — that would issue N single-image
-Triton round-trips and is measurably slower for identical output. It is:
+:func:`run_ingest_batch` here:
 
-1. **Dedup once, for everyone** — a single ``msearch`` resolves every
-   image's imohash instead of N term queries. This ONLY resolves against
-   the index, i.e. images already committed before this batch started —
-   see :func:`run_ingest_batch` for the separate in-batch dedup pass (D3)
-   that also collapses byte-identical repeats *within* one request onto a
-   single representative. Copies in *concurrent* requests are kept apart
-   at write time: the images doc is created under a content-derived id, and
-   the copy that loses the create is a ``duplicate``.
-2. **Decode once** — non-duplicates are decoded up front, and the PIL
-   image is handed to ``ingest_one`` so it does not decode again. With the
-   GPU decode on, photos at or above its size gate are decoded on the GPU
-   instead (:mod:`~src.services.curation.ingest_gpu_decode`), which also
-   returns their detections, vectors, blur sums and crop JPEGs; an image it
-   declines falls back to the CPU decode here.
-3. **Batched whole-image inference** — the decoded images go through
-   :class:`~src.services.curation.ingest_detect.WholeImageDetector`'s
-   batched methods, one Triton call per ``DetectionProfile.batch_limit``
-   chunk per detector, with both detectors launched concurrently.
-4. **Bounded-concurrency finish** — per-image work (crops, embeddings,
-   quality metrics, bulk index) runs under a semaphore, consuming the
-   prefilled results via ``ingest_one``'s ``prefilled_*`` arguments.
+1. **Dedup once, for everyone**: a single query resolves every file's ``imohash`` against
+   the photos' unique key (only files on a match are compared by SHA-256; every file arrives with its
+   :class:`~src.domain.content_ref.ContentRef`, so nothing is hashed here), and one read by storage key says what a
+   source-folder file is to the photo at its key (``ingest_dedup.resolve_files``: a new photo, a duplicate, an edit in
+   place that refreshes the photo, or a refusal). This resolves against
+   what was stored before the request started; byte-identical repeats *within* one request
+   collapse onto a single representative (``batch_dup_of``). Copies in *concurrent* requests are
+   kept apart at write time: the images doc is created under a content-derived id, and the copy
+   that loses the create is a ``duplicate``.
+2. **Admission**: a photo holds nothing in the API (the engine reads and decodes the file). When
+   the request has a new photo but the engine is not ready, the request answers 503 before any
+   work.
+3. **One flow per wave**: every new photo moves on its own from the engine's answer to its write
+   (:mod:`~src.services.curation.ingest_finish`): the API never decodes it (the engine does), and
+   the database work is at most three commit groups. Photos of one ``imohash`` that cannot be
+   decided in one transaction (two files with one ``imohash`` and other bytes) finish in later
+   waves.
+4. **No refresh**: the request does not refresh the indexes (a bulk run reads nothing of its
+   writes by search); a caller that promises read-your-writes refreshes itself.
 
-Ingesting an already-labeled dataset will be ``POST /datasets/imports``
-(planned, route not yet built) — this module carries no
+Ingesting an already-labeled dataset is ``POST /datasets/imports``: this module carries no
 label-import machinery.
 
-If the batched inference raises, the prefilled detections are dropped
-entirely and every image falls back to its own single-image call — a
-half-batched hybrid would be harder to reason about than either path.
+When every new photo of the request ended ``engine_unavailable`` nothing was stored, so the
+request answers 503 with ``Retry-After`` (:class:`~src.core.exceptions.EngineUnavailableError`)
+and the caller resends.
 """
 
 from __future__ import annotations
 
-import asyncio
-import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from src.domain.photo_refresh import PathIdentity
+from src.services.curation import staged_followup
+from src.services.curation.ingest_finish import PhotoJob
+from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
+from src.services.curation.ingest_models import (
+    ERROR_KIND_ENGINE_UNAVAILABLE,
+    TRANSIENT_ERROR_KINDS,
+    BatchIngestResult,
+    IngestResult,
+    IngestSummary,
+)
 from src.services.curation.ops_metrics import record_ingest_result
-from src.utils.cpu_pool import encoded_nbytes, ingest_gate, mib, run_cpu
-from src.utils.stage_timing import observe_stage, stage_timer
 
 
 if TYPE_CHECKING:
-    from PIL import Image
+    from collections.abc import Sequence
 
-    from src.services.curation.image_decode import DecodedImage
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
-    from src.services.curation.ingest_detect import SecondaryOutput
-    from src.services.curation.ingest_gpu_decode import GpuDecodeFrame, GpuRoute
-    from src.services.curation.item_doc import DetectedItem
+    from src.services.curation.ingest_dedup import Resolved
 
 
 logger = get_logger(__name__)
 
 
-async def _prefill_gpu_decode(
-    service: CurationIngestService, images: list[bytes], indices: list[int], route: GpuRoute
-) -> tuple[dict[int, GpuDecodeFrame], dict[int, list[DetectedItem]]]:
-    """Run the GPU decode on the images ``route`` chose."""
-    from src.services.curation.ingest_gpu_decode import count_route, run_gpu_decode
+def _group_batch(
+    hashes: list[str], files: Sequence[PhotoFile], existing_ids: list[str | None]
+) -> tuple[dict[int, int], list[int]]:
+    """``(batch_dup_of, non_dup)`` for one batch.
 
-    frames: dict[int, GpuDecodeFrame] = {}
-    items: dict[int, list[DetectedItem]] = {}
-    if not route.ready:
-        return frames, items
-    chosen = set(route.chosen)
-    unreadable = set(route.unreadable)
-    for idx in indices:
-        if idx not in chosen:
-            count_route('cpu_not_image' if idx in unreadable else 'cpu_small')
-    taken = [idx for idx in indices if idx in chosen]
-    embed_crops = service.policy.embedding.mode not in ('lazy', 'none')
-
-    async def timed(idx: int) -> tuple[GpuDecodeFrame, list[DetectedItem]] | str:
-        # Wall time of the call, which includes its wait in the Triton queue.
-        with stage_timer('gpu_decode'):
-            return await run_gpu_decode(service, images[idx], embed_crops=embed_crops)
-
-    outcomes = await asyncio.gather(*(timed(idx) for idx in taken))
-    for idx, outcome in zip(taken, outcomes, strict=True):
-        if isinstance(outcome, str):
-            count_route(f'cpu_{outcome}')
-            continue
-        count_route('gpu')
-        frames[idx], items[idx] = outcome
-    return frames, items
-
-
-async def _prefill_detections(
-    service: CurationIngestService,
-    images: list[bytes],
-    image_paths: list[str],
-    indices: list[int],
-    sizes: dict[int, int | None],
-    route: GpuRoute,
-) -> tuple[
-    dict[int, DecodedImage],
-    dict[int, list[DetectedItem]],
-    dict[int, SecondaryOutput],
-    dict[int, GpuDecodeFrame],
-]:
-    """Batch-decode ``indices`` and run the whole-image detectors batched.
-
-    Returns three index-keyed maps consumed by
-    :meth:`~src.services.curation.ingest.CurationIngestService.ingest_one`'s
-    ``prefilled_*`` arguments. On a batched-inference failure both
-    detection maps come back empty so every image falls back to the
-    per-image path rather than running a half-batched hybrid.
+    D3: ``existing_ids`` only resolves content already committed *before* this batch started --
+    two byte-identical files uploaded together share a content neither has stored yet, and
+    both would otherwise land as separate 'success' items with 0 duplicates reported.
+    Same-batch repeats collapse onto one representative index per content (the first
+    occurrence) before deciding what needs detection/inference at all (``batch_dup_of``). The
+    imohash is only the candidate key: a repeat is a duplicate when its content is equal (size,
+    ``imohash`` and SHA-256), and a
+    same-imohash file with other bytes (an imohash collision) is its own image, which
+    :func:`_rounds` finishes after the earlier one is stored, so the content key sees the
+    collision instead of two writers racing it.
     """
-    from src.services.curation.ingest_helpers import _decode_image
-
-    prefilled_imgs: dict[int, DecodedImage] = {}
-    prefilled_secondary: dict[int, SecondaryOutput] = {}
-    frames, prefilled_items = await _prefill_gpu_decode(service, images, indices, route)
-    indices = [idx for idx in indices if idx not in frames]
-    if not indices:
-        return prefilled_imgs, prefilled_items, prefilled_secondary, frames
-
-    valid_imgs: list[Image.Image] = []
-    valid_indices: list[int] = []
-    decoded = await asyncio.gather(
-        *(run_cpu(_decode_image, images[idx], nbytes=sizes[idx]) for idx in indices),
-        return_exceptions=True,
-    )
-    for idx, outcome in zip(indices, decoded, strict=True):
-        if isinstance(outcome, BaseException):
-            # Broad catch: ingest_one re-decodes this byte slice and
-            # produces a structured IngestResult with the right
-            # error_kind, so just skip prefilling it here.
-            if not isinstance(outcome, Exception):
-                raise outcome
-            logger.warning('ingest_batch_decode_failed', path=image_paths[idx], error=str(outcome))
-            continue
-        prefilled_imgs[idx] = outcome
-        valid_imgs.append(outcome.pil)
-        valid_indices.append(idx)
-
-    if not valid_imgs:
-        return prefilled_imgs, prefilled_items, prefilled_secondary, frames
-
-    detector = service.detector
-    secondary_per: list[SecondaryOutput | None]
-    try:
-        if detector.secondary_profile is not None:
-            items_per, secondary_batch = await asyncio.gather(
-                detector.run_primary_batch(valid_imgs),
-                detector.run_secondary_raw_batch(valid_imgs),
-            )
-            secondary_per = [*secondary_batch]
-        else:
-            items_per = await detector.run_primary_batch(valid_imgs)
-            secondary_per = [None] * len(valid_imgs)
-    except Exception as exc:
-        logger.warning(
-            'ingest_batch_detector_failed_falling_back',
-            error=str(exc),
-            n_images=len(valid_imgs),
-        )
-        gpu_decode_items = {idx: prefilled_items[idx] for idx in frames}
-        return prefilled_imgs, gpu_decode_items, {}, frames
-
-    for idx, items, secondary in zip(valid_indices, items_per, secondary_per, strict=False):
-        prefilled_items[idx] = items
-        if secondary is not None:
-            prefilled_secondary[idx] = secondary
-    return prefilled_imgs, prefilled_items, prefilled_secondary, frames
-
-
-async def run_ingest_batch(
-    service: CurationIngestService,
-    images: list[bytes],
-    image_paths: list[str],
-    source: str = 'batch',
-    source_identifiers: list[str | None] | None = None,
-    ingest_run_id: str | None = None,
-) -> BatchIngestResult:
-    """Implementation behind :meth:`CurationIngestService.ingest_batch`.
-
-    See that method's docstring for the argument contract.
-    """
-    from src.services.curation.ingest_gpu_decode import gpu_route
-    from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY, _imohash_bytes
-
-    if len(images) != len(image_paths):
-        raise ValueError('images and image_paths must be same length')
-    if source_identifiers is not None and len(source_identifiers) != len(images):
-        raise ValueError('source_identifiers must match images length')
-
-    summary = IngestSummary()
-    hashes = [_imohash_bytes(b) for b in images]
-    hash_to_existing = await service._check_duplicates_msearch(hashes)
-
-    # D3: `hash_to_existing` only resolves hashes already committed to the
-    # index *before* this batch started — two byte-identical files
-    # uploaded together share a hash neither has seen yet, and since every
-    # image in the batch is ingested concurrently below, both would
-    # otherwise land as separate 'success' items with 0 duplicates
-    # reported. Collapse same-batch repeats onto one representative index
-    # per hash (the first occurrence) before deciding what needs
-    # detection/inference at all.
-    first_seen: dict[str, int] = {}
+    by_hash: dict[str, list[int]] = {}
     batch_dup_of: dict[int, int] = {}
     non_dup: list[int] = []
     for i, h in enumerate(hashes):
-        if hash_to_existing.get(h) is not None:
+        if existing_ids[i] is not None:
             continue
-        rep = first_seen.get(h)
-        if rep is None:
-            first_seen[h] = i
-            non_dup.append(i)
-        else:
-            batch_dup_of[i] = rep
+        peers = by_hash.setdefault(h, [])
+        same = next((p for p in peers if files[p].content == files[i].content), None)
+        if same is not None:
+            batch_dup_of[i] = same
+            continue
+        peers.append(i)
+        non_dup.append(i)
+    return batch_dup_of, non_dup
 
-    # Hold the decoded megabytes this request will bring against the process's in-flight cap,
-    # so more clients queue here instead of all decoding at once (#241).
-    # A photo the GPU decode takes is never decoded here, so it holds only its encoded bytes.
-    sizes = {i: encoded_nbytes(images[i]) for i in non_dup}
-    route = await gpu_route(service, images, non_dup)
-    held = sum(mib(len(images[i]) if i in route.chosen else sizes[i]) for i in non_dup)
-    wait_start = time.perf_counter()
-    async with ingest_gate().hold(held):
-        observe_stage('admission_wait', time.perf_counter() - wait_start)
-        # Only pay the (expensive) batched decode + inference for images that
-        # dedup did not already resolve to an existing document or an
-        # earlier-in-batch representative.
-        prefilled_imgs, prefilled_items, prefilled_secondary, frames = await _prefill_detections(
-            service, images, image_paths, non_dup, sizes, route
+
+def _rounds(indices: list[int], hashes: list[str]) -> list[list[int]]:
+    """``indices`` split so that no round holds two photos of one ``imohash``: a batch decides one
+    content key per ``imohash`` in one transaction, and the later photo of a pair is decided once
+    the earlier one is stored."""
+    seen: dict[str, int] = {}
+    rounds: list[list[int]] = []
+    for i in indices:
+        n = seen.get(hashes[i], 0)
+        seen[hashes[i]] = n + 1
+        while len(rounds) <= n:
+            rounds.append([])
+        rounds[n].append(i)
+    return rounds
+
+
+def _result_of(
+    i: int,
+    image_paths: list[str],
+    hashes: list[str],
+    source_identifiers: list[str | None] | None,
+    existing_ids: list[str | None],
+    batch_dup_of: dict[int, int],
+    stored: dict[int, IngestResult],
+) -> IngestResult:
+    """Photo ``i``'s result: its own when it was ingested; else the duplicate it is of."""
+    if i in stored:
+        return stored[i]
+    holder = existing_ids[i] if existing_ids[i] else stored[batch_dup_of[i]].image_id
+    return record_ingest_result(
+        IngestResult(
+            status='duplicate',
+            image_id=holder,
+            image_path=image_paths[i],
+            imohash=hashes[i],
+            source_identifier=source_identifiers[i] if source_identifiers else None,
         )
+    )
 
-        sem = asyncio.Semaphore(MAX_INGEST_CONCURRENCY)
 
-        # Representatives with an in-batch follower publish their finished
-        # IngestResult here so the follower can report the same image_id
-        # (the same wire field the cross-batch duplicate path uses) instead of
-        # re-ingesting byte-identical content.
-        rep_futures: dict[int, asyncio.Future[IngestResult]] = {
-            rep: asyncio.get_running_loop().create_future() for rep in set(batch_dup_of.values())
-        }
-
-        async def _one(
-            i: int, image_bytes: bytes, image_path: str, image_hash: str
-        ) -> IngestResult:
-            # Clients match results to request entries by source_identifier, so
-            # every duplicate carries its own, even though image_id is shared.
-            source_identifier = source_identifiers[i] if source_identifiers else None
-            existing_id = hash_to_existing.get(image_hash)
-            if existing_id:
-                return record_ingest_result(
-                    IngestResult(
-                        status='duplicate',
-                        image_id=existing_id,
-                        image_path=image_path,
-                        imohash=image_hash,
-                        source_identifier=source_identifier,
-                    )
+def _copies_to_retry(
+    batch_dup_of: dict[int, int],
+    stored: dict[int, IngestResult],
+    image_paths: list[str],
+    source_identifiers: list[str | None] | None,
+) -> list[int]:
+    """The copies that get their own real attempt: a copy of a representative that failed (e.g.
+    undecodable bytes) must not be answered by a guessed duplicate-of relationship. A representative
+    that failed for a reason that says nothing about the file (the engine or the database was busy)
+    is not tried again here: its copies are answered with the same failure (set into ``stored``)
+    and the client resends."""
+    retry: list[int] = []
+    for i, rep in batch_dup_of.items():
+        if stored[rep].status != 'failed':
+            continue
+        if stored[rep].error_kind in TRANSIENT_ERROR_KINDS:
+            stored[i] = record_ingest_result(
+                stored[rep].model_copy(
+                    update={
+                        'image_path': image_paths[i],
+                        'source_identifier': source_identifiers[i] if source_identifiers else None,
+                    }
                 )
-            rep = batch_dup_of.get(i)
-            if rep is not None:
-                rep_result = await rep_futures[rep]
-                # A representative that lost the images-doc create to another request
-                # is itself a duplicate; its image_id is the stored image's.
-                if rep_result.status != 'failed':
-                    return record_ingest_result(
-                        IngestResult(
-                            status='duplicate',
-                            image_id=rep_result.image_id,
-                            image_path=image_path,
-                            imohash=image_hash,
-                            source_identifier=source_identifier,
-                        )
-                    )
-                # The representative failed (e.g. undecodable bytes) — don't
-                # guess a duplicate-of relationship against a failed ingest;
-                # give this copy its own real attempt instead (falls back to
-                # ingest_one's own decode/detect since it wasn't prefilled).
-            async with sem:
-                result = await service.ingest_one(
-                    image_bytes,
-                    image_path,
-                    source=source,
-                    prefilled_image=prefilled_imgs.get(i),
-                    prefilled_items=prefilled_items.get(i),
-                    prefilled_secondary=prefilled_secondary.get(i),
-                    prefilled_frame=frames.get(i),
-                    source_identifier=source_identifier,
-                    ingest_run_id=ingest_run_id,
-                )
-            if i in rep_futures:
-                rep_futures[i].set_result(result)
-            return result
-
-        results = list(
-            await asyncio.gather(
-                *[
-                    _one(i, b, p, h)
-                    for i, (b, p, h) in enumerate(zip(images, image_paths, hashes, strict=False))
-                ]
             )
-        )
+        else:
+            retry.append(i)
+    return retry
 
-    await service.refresh_indexes()
 
+def _summarize(results: list[IngestResult]) -> IngestSummary:
+    summary = IngestSummary()
     for res in results:
         if res.status == 'duplicate':
             summary.duplicates += 1
@@ -325,11 +180,86 @@ async def run_ingest_batch(
             summary.n_filtered += res.n_filtered
         else:
             summary.failed += 1
-        # an otherwise-'successful' ingest that silently skipped a
-        # configured secondary detector call must still be visible in the
-        # batch summary, not just a per-item field a caller has to notice.
-        if res.secondary_detector_error:
-            summary.secondary_detector_failures += 1
+        if res.detector_errors:
+            summary.detector_failures += 1
+        if res.decode_route is not None:
+            summary.decode_routes[res.decode_route] = (
+                summary.decode_routes.get(res.decode_route, 0) + 1
+            )
+
+    return summary
+
+
+async def run_ingest_batch(
+    service: CurationIngestService,
+    files: list[PhotoFile],
+    image_paths: list[str],
+    source: str = 'batch',
+    source_identifiers: list[str | None] | None = None,
+    ingest_run_id: str | None = None,
+    client_metadata: list[dict[str, Any] | None] | None = None,
+) -> BatchIngestResult:
+    """Implementation behind :meth:`CurationIngestService.ingest_batch`.
+
+    See that method's docstring for the argument contract.
+    """
+    if len(files) != len(image_paths):
+        raise ValueError('files and image_paths must be the same length')
+    if source_identifiers is not None and len(source_identifiers) != len(files):
+        raise ValueError('source_identifiers must match the files')
+    if client_metadata is not None and len(client_metadata) != len(files):
+        raise ValueError('client_metadata must match the files')
+
+    hashes = [f.content.imohash for f in files]
+    resolved = await service.resolve_files(files)
+    existing_ids = [r.existing['image_id'] if r.existing is not None else None for r in resolved]
+    stored: dict[int, IngestResult] = {}
+
+    batch_dup_of, non_dup = _group_batch(hashes, files, existing_ids)
+
+    require_engine_stage(service)
+    needs_engine = [i for i in non_dup if resolved[i].identity is not PathIdentity.REFUSED]
+    if needs_engine and not await engine_ready(service):
+        msg = 'the image engine is not ready'
+        raise EngineUnavailableError(msg)
+
+    def job(i: int, looked_up: Resolved | None = None) -> PhotoJob:
+        # Clients match results to request entries by source_identifier, so
+        # every duplicate carries its own, even though image_id is shared.
+        return PhotoJob(
+            files[i],
+            image_paths[i],
+            source,
+            source_identifier=source_identifiers[i] if source_identifiers else None,
+            ingest_run_id=ingest_run_id,
+            client_metadata=client_metadata[i] if client_metadata else None,
+            resolved=looked_up,
+        )
+
+    for n, wave in enumerate(_rounds(non_dup, hashes)):
+        # The first wave's files were resolved above, before anything of this batch was
+        # stored; a later wave resolves again, now that the earlier file it waited for is.
+        looked_up = (
+            [resolved[i] for i in wave]
+            if n == 0
+            else await service.resolve_files([files[i] for i in wave])
+        )
+        jobs = [job(i, r) for i, r in zip(wave, looked_up, strict=True)]
+        stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))
+    if non_dup and all(stored[i].error_kind == ERROR_KIND_ENGINE_UNAVAILABLE for i in non_dup):
+        msg = 'the image engine took none of the new photos of this request'
+        raise EngineUnavailableError(msg)
+    retry = _copies_to_retry(batch_dup_of, stored, image_paths, source_identifiers)
+    for again in _rounds(retry, hashes):
+        jobs = [job(i) for i in again]
+        stored.update(zip(again, await service.ingest_photos(jobs), strict=True))
+
+    results = [
+        _result_of(i, image_paths, hashes, source_identifiers, existing_ids, batch_dup_of, stored)
+        for i in range(len(files))
+    ]
+
+    summary = _summarize(results)
 
     if summary.failed == 0:
         status: Literal['success', 'partial', 'error'] = 'success'
@@ -338,6 +268,7 @@ async def run_ingest_batch(
     else:
         status = 'partial'
 
+    await staged_followup.after_batch(service, results)
     return BatchIngestResult(status=status, summary=summary, results=results)
 
 

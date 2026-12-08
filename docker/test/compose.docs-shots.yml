@@ -25,15 +25,14 @@ services:
       # A stub: region profiles that name a segmenter can be activated and tested.
       - OP_SEGMENTER_URL=http://fake-segmenter:8000
     volumes:
-      - ./verify-data/source:/data/source
-      - ./verify-data/state:/var/lib/openprocessor
+      - ${VERIFY_DATA_DIR:-./verify-data}/source:/data/source
+      - ${VERIFY_DATA_DIR:-./verify-data}/state:/var/lib/openprocessor
 
   # Region profiles need a segmenter to activate; this serves fixed wheel-shaped
   # candidates so "Test on a crop" runs without a GPU. Reuses the API image for
   # python3 only; it runs no application code.
   fake-segmenter:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-fake-segmenter
     volumes:
       - ./fake_segmenter.py:/opt/fake_segmenter.py:ro
     command: ["python3", "-u", "/opt/fake_segmenter.py"]
@@ -59,7 +58,6 @@ services:
       context: ../../frontend
       dockerfile: Dockerfile
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-cropwright:latest
-    container_name: ${VERIFY_CONTAINER_PREFIX:-op-verify}-cropwright
     environment:
       - PUBLIC_API_PREFIX=/curation
       - API_UPSTREAM=http://api:8000

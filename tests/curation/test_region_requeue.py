@@ -1,672 +1,239 @@
-"""Tests for the generic terminal-status region requeue tool
-(:mod:`src.services.curation.region_requeue` and
-``scripts/curation/requeue_regions.py``).
+"""A requeue puts region results back to pending on the record (slice S8d, step 2).
 
-the corpus is ``region_boxes``-shaped (the worker's only write
-target) rather than the deleted single-scalar fields
-(``bbox_norm`` / item-level ``detector`` / ``rejection_reason`` /
-``embedding`` / ``cluster_id``) an older version of this test used --
-those are never populated by a fresh write, so a query against them
-would silently select nothing for the pipeline this branch ships.
-
-Backed by :class:`curation.query_fakes.QueryFakeOpenSearch`, which evaluates
-the selection query (incl. ``nested`` queries/aggs over ``region_boxes``),
-``search_after`` paging and the OCC bulk write for real. The requeued items
-are also checked against the detection worker's own pending query, so
-"requeued" means "the worker will pick it up".
+Offline, on seams: the repositories a requeue calls are replaced by a recording world, so each test
+reads what the requeue asked of them. The statements are ``tests/db/test_rerun_restores_state.py`` and
+``tests/db/test_rerun_plans.py``; the poll that picks the pending items up is
+``tests/db/test_region_poll.py``.
 """
 
 from __future__ import annotations
 
-import copy
-import importlib.util
-import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+import uuid
+from typing import Any
 
 import pytest
 
-from curation.query_fakes import QueryFakeOpenSearch, matches
-from src.config import CurationConfig, RegionStatus
-from src.config.region_fields import RegionFields, get_region_fields
-from src.config.region_rejection import REJECT_REASON_HUMAN
-from src.services.curation.region_requeue import (
-    NONE_BUCKET,
-    RequeueSelection,
-    apply_requeue,
-    requeue_breakdown,
-    requeue_query,
-)
+from src.config import RegionStatus
+from src.db.queries.item_filter import FilterSql
+from src.db.repos import rerun_writes
+from src.db.repos.rerun_reads import RegionCohort, StoredPhoto
+from src.services.curation import region_requeue as svc
+from src.services.curation.assist import segment
 
 
-if TYPE_CHECKING:
-    from types import ModuleType
+PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
+FAILED, PENDING = RegionStatus.DETECTION_FAILED, RegionStatus.PENDING_DETECTION
 
 
-ITEMS = 'test_items'
-CFG = CurationConfig(items_index=ITEMS)
-F = get_region_fields()
-FAILED = RegionStatus.DETECTION_FAILED
-REJECTED = RegionStatus.VERIFY_REJECTED
+class _Session:
+    async def __aenter__(self) -> object:
+        return object()
 
-
-def _box(
-    box_id: str = 'b1',
-    *,
-    state: str = 'rejected',
-    detector: str | None = 'det_a',
-    reason: str | None = 'aspect',
-    source: str = 'detector',
-    bbox: tuple[float, float, float, float] = (0.2, 0.2, 0.4, 0.3),
-    score: float = 0.4,
-) -> dict[str, Any]:
-    return {
-        'box_id': box_id,
-        'bbox_norm': list(bbox),
-        'state': state,
-        'score': score,
-        'detector': detector,
-        'detector_version': '1' if detector else None,
-        'source': source,
-        'rejection_reason': reason,
-    }
-
-
-def _item(
-    doc_id: str,
-    status: str,
-    *,
-    boxes: tuple[dict[str, Any], ...] = (),
-    detector_chain: list[str] | None = None,
-    validated: bool | None = None,
-    status_before_requeue: str | None = None,
-) -> dict[str, Any]:
-    boxes = tuple(boxes)
-    doc: dict[str, Any] = {
-        'crop_id': doc_id,
-        'image_path': f'{doc_id}.jpg',
-        'bbox_norm': [0.1, 0.1, 0.9, 0.9],
-        'class_name': 'widget',
-        F.status: status,
-        F.boxes: list(boxes),
-        F.count: sum(1 for b in boxes if b['state'] == 'accepted'),
-        F.rejected_count: sum(1 for b in boxes if b['state'] == 'rejected'),
-    }
-    if detector_chain is not None:
-        doc[F.detector_chain] = detector_chain
-    if validated is not None:
-        doc[F.validated] = validated
-    if status_before_requeue is not None:
-        doc[F.status_before_requeue] = status_before_requeue
-    return doc
-
-
-def _corpus() -> dict[str, dict[str, Any]]:
-    box = (0.2, 0.2, 0.4, 0.3)
-    docs = [
-        _item(
-            'f1', FAILED,
-            boxes=(_box('b1', detector='det_a', reason='aspect', bbox=box, score=0.4),),
-            detector_chain=['x'],
-        ),
-        _item(
-            'f2', FAILED,
-            boxes=(_box('b1', detector='det_a', reason='tiny'),),
-            detector_chain=['x'],
-        ),
-        _item(
-            'f3', FAILED,
-            boxes=(_box('b1', detector='det_b', reason='aspect'),),
-            detector_chain=['x'],
-        ),
-        _item('f4', FAILED),  # pre-provenance: no box at all
-        _item(
-            'f5', FAILED,
-            boxes=(_box('b1', detector='det_a', reason='aspect'),),
-            validated=True,
-        ),
-        # f6: a box exists but its detector was never recorded on it (older
-        # partially-provenanced data) -- distinct from f4 (no box at all),
-        # which a nested aggregation can never bucket (see the breakdown
-        # test below).
-        _item(
-            'f6', FAILED,
-            boxes=(_box('b1', detector=None, reason=None),),
-        ),
-        _item(
-            'r1', REJECTED,
-            boxes=(_box('b1', detector='det_a', reason=None, bbox=box),),
-            detector_chain=['x'],
-        ),
-        # r2: rejected, with no chain and no box recorded -- a rejection
-        # that happened before a box was ever chosen.
-        _item('r2', REJECTED),
-        _item(
-            'r3', REJECTED,
-            boxes=(_box('b1', detector='det_b', reason=None, bbox=box),),
-            status_before_requeue=RegionStatus.NO_REGION_VISIBLE.value,
-        ),
-        _item(
-            'd1', RegionStatus.DETECTED,
-            boxes=(_box('b1', state='accepted', detector='det_a', reason=None, bbox=box),),
-        ),
-        _item('v1', RegionStatus.NO_REGION_VISIBLE, validated=True),
-    ]  # fmt: skip
-    return {d['crop_id']: d for d in docs}
-
-
-def _fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch({ITEMS: _corpus()})
-
-
-def _statuses(fake: QueryFakeOpenSearch) -> dict[str, str]:
-    return {i: d[F.status] for i, d in fake.docs(ITEMS).items()}
-
-
-def _changed(fake: QueryFakeOpenSearch) -> set[str]:
-    original = _corpus()
-    return {i for i, d in fake.docs(ITEMS).items() if d != original[i]}
-
-
-def _box_ids(doc: dict[str, Any]) -> list[str]:
-    return [b['box_id'] for b in doc.get(F.boxes) or []]
-
-
-@pytest.mark.asyncio
-async def test_breakdown_groups_by_detector_then_reason():
-    report = await requeue_breakdown(_fake(), RequeueSelection(FAILED), config=CFG)
-
-    # f5 is human-validated -> never selected. The total (5: f1-f4, f6)
-    # counts ITEMS via the outer query; the nested by-detector breakdown
-    # below counts BOXES and can never bucket f4 (no box at all -- a
-    # nested agg has no element to bucket it under, not even "(none)"),
-    # so its bucket counts sum to 4, one less than `total`.
-    assert report['total'] == 5
-    by_det = {d['detector']: d for d in report['by_detector']}
-    assert by_det['det_a']['count'] == 2
-    assert {r['reason']: r['count'] for r in by_det['det_a']['reasons']} == {
-        'aspect': 1,
-        'tiny': 1,
-    }
-    assert by_det['det_b']['count'] == 1
-    assert by_det[NONE_BUCKET]['count'] == 1  # f6: a box exists, no detector on it
-    assert by_det[NONE_BUCKET]['reasons'] == [{'reason': NONE_BUCKET, 'count': 1}]
-    # f4 (no box at all) is invisible to the nested breakdown
-    # above, but IS counted here -- `total - no_box` (5 - 1 = 4) is
-    # exactly the item count with at least one box, restoring the
-    # pre-nested-query "(none)" bucket's information.
-    assert report['no_box'] == 1
-
-
-@pytest.mark.asyncio
-async def test_apply_requeues_only_the_filtered_cohort():
-    fake = _fake()
-    sel = RequeueSelection(FAILED, detectors=('det_a',), reasons=('aspect',))
-    totals = await apply_requeue(fake, sel, config=CFG)
-
-    assert totals == {'updated': 1, 'skipped': 0, 'errors': 0}
-    assert _changed(fake) == {'f1'}
-    f1 = fake.docs(ITEMS)['f1']
-    assert f1[F.status] == RegionStatus.PENDING_DETECTION
-    assert f1[F.status_before_requeue] == FAILED
-    assert f1[F.rejection_reason] is None
-    assert _box_ids(f1) == ['b1'], 'box kept without --clear-detection'
-    assert f1[F.boxes][0]['bbox_norm'] == [0.2, 0.2, 0.4, 0.3]
-    assert fake.indices.refreshed == [ITEMS]
-
-
-@pytest.mark.asyncio
-async def test_none_bucket_selects_rows_without_a_detector():
-    fake = _fake()
-    await apply_requeue(fake, RequeueSelection(FAILED, detectors=(NONE_BUCKET,)), config=CFG)
-    # f4: no box at all. f6: a box exists but carries no detector value.
-    # Both are "no value recorded" for this filter.
-    assert _changed(fake) == {'f4', 'f6'}
-
-
-@pytest.mark.asyncio
-async def test_clear_detection_drops_machine_boxes_but_keeps_a_human_ones():
-    fake = _fake()
-    fake.docs(ITEMS)['f1'][F.boxes].append(
-        _box('b2', state='rejected', detector='human', source='human', reason='human_reject')
-    )
-    fake.docs(ITEMS)['f1'][F.rejected_count] = 2
-    sel = RequeueSelection(FAILED, detectors=('det_a',), reasons=('aspect',))
-    await apply_requeue(fake, sel, clear_detection=True, config=CFG)
-
-    f1 = fake.docs(ITEMS)['f1']
-    assert _box_ids(f1) == ['b2'], 'the machine box is dropped, the human one survives'
-    assert f1[F.boxes][0]['source'] == 'human'
-    assert f1['bbox_norm'] == [0.1, 0.1, 0.9, 0.9], 'item bbox is not a region field'
-
-
-@pytest.mark.asyncio
-async def test_clear_detection_prunes_the_embedding_of_the_dropped_box():
-    from src.domain.region_boxes import read_boxes
-    from src.services.curation.region_box_embeddings import entry_for
-
-    fake = _fake()
-    doc = fake.docs(ITEMS)['f1']
-    doc[F.box_embeddings] = [entry_for(b, [1.0]) for b in read_boxes(doc, F)]
-    assert doc[F.box_embeddings]
-
-    await apply_requeue(
-        fake,
-        RequeueSelection(FAILED, detectors=('det_a',), reasons=('aspect',)),
-        clear_detection=True,
-        config=CFG,
-    )
-
-    f1 = fake.docs(ITEMS)['f1']
-    assert _box_ids(f1) == []
-    assert f1[F.box_embeddings] == []
-
-
-@pytest.mark.asyncio
-async def test_clear_detection_protects_a_human_reject_action_on_a_machine_box():
-    """`source == 'human'` alone only protects a box a human
-    CREATED. A human's per-box REJECT action on a MACHINE-created box
-    (`PATCH .../regions/{box_id}`, `POST /regions/batch_box_state`) never
-    changes `source`/`detector` -- the only trace is the rejection reason
-    those routes now also stamp. This must survive `clear_detection` too,
-    not just a human-created box."""
-    fake = _fake()
-    fake.docs(ITEMS)['f1'][F.boxes].append(
-        # source/detector still the MACHINE's -- only the reason marks
-        # this as a human verdict, exactly what patch_crop_region_box /
-        # batch_set_region_box_state now write.
-        _box(
-            'b2',
-            state='rejected',
-            detector='det_a',
-            source='detector',
-            reason=REJECT_REASON_HUMAN,
-        )
-    )
-    fake.docs(ITEMS)['f1'][F.rejected_count] = 2
-    sel = RequeueSelection(FAILED, detectors=('det_a',), reasons=('aspect',))
-    await apply_requeue(fake, sel, clear_detection=True, config=CFG)
-
-    f1 = fake.docs(ITEMS)['f1']
-    assert _box_ids(f1) == ['b2'], 'the human-rejected machine box must survive clear_detection'
-    assert f1[F.boxes][0]['rejection_reason'] == REJECT_REASON_HUMAN
-
-
-@pytest.mark.asyncio
-async def test_clear_detection_is_a_noop_when_there_is_no_box_to_drop():
-    fake = _fake()
-    await apply_requeue(fake, RequeueSelection(FAILED), clear_detection=True, config=CFG)
-    f4 = fake.docs(ITEMS)['f4']
-    assert _box_ids(f4) == []
-    assert f4[F.status] == RegionStatus.PENDING_DETECTION
-
-
-@pytest.mark.asyncio
-async def test_pending_verification_target_needs_an_existing_box():
-    fake = _fake()
-    sel = RequeueSelection(REJECTED, target=RegionStatus.PENDING_VERIFICATION)
-    await apply_requeue(fake, sel, config=CFG)
-
-    assert _changed(fake) == {'r1', 'r3'}
-    r1 = fake.docs(ITEMS)['r1']
-    assert r1[F.status] == RegionStatus.PENDING_VERIFICATION
-    # an earlier requeue's audit trail is preserved, not overwritten
-    assert fake.docs(ITEMS)['r3'][F.status_before_requeue] == RegionStatus.NO_REGION_VISIBLE
-    # The item's own box(es) were always `rejected` (a
-    # REQUEUEABLE_STATUSES item can never already carry a `proposed` box
-    # -- `derive_status` would report `pending_verification` instead).
-    # This requeue must re-propose them, or the worker's Path 1 has
-    # nothing to re-verify and silently runs a fresh detection instead.
-    box = r1[F.boxes][0]
-    assert box['state'] == 'proposed'
-    assert box['rejection_reason'] is None
-    assert box['bbox_norm'] == [0.2, 0.2, 0.4, 0.3]  # geometry untouched
-
-
-@pytest.mark.asyncio
-async def test_pending_verification_skips_item_whose_only_box_is_human_owned():
-    """A human's rejected verdict is a verdict, not a failure
-    to re-propose -- an item with nothing else to re-verify must not move
-    to `pending_verification` (that would silently fall through to a
-    fresh detection pass instead, per the review's exact finding)."""
-    fake = _fake()
-    fake.docs(ITEMS)['r1'][F.boxes] = [
-        _box('b1', detector='human', source='human', reason=REJECT_REASON_HUMAN)
-    ]
-    # Snapshot AFTER the human-owned-box mutation above -- `_changed()`'s
-    # own baseline (`_corpus()`) predates it, so comparing against that
-    # would always show r1 as "changed" regardless of what `apply_requeue`
-    # does.
-    before_r1 = copy.deepcopy(fake.docs(ITEMS)['r1'])
-    sel = RequeueSelection(REJECTED, target=RegionStatus.PENDING_VERIFICATION)
-    totals = await apply_requeue(fake, sel, config=CFG)
-
-    # r1 is excluded (nothing to re-verify); r3 (non-human) still moves.
-    assert totals['updated'] == 1
-    assert totals['skipped'] == 1, 'an item left untouched is reported, not dropped'
-    r1 = fake.docs(ITEMS)['r1']
-    assert r1 == before_r1, 'an item with nothing to re-verify must be left untouched'
-    assert r1[F.status] == REJECTED  # untouched -- verify_rejected status stays
-    assert r1[F.boxes][0]['state'] == 'rejected'
-
-
-@pytest.mark.asyncio
-async def test_pending_verification_preserves_a_human_rejected_sibling():
-    """A mixed item (one non-human rejected box, one human-rejected box):
-    only the non-human box is re-proposed; the human's verdict survives
-    untouched."""
-    fake = _fake()
-    fake.docs(ITEMS)['r1'][F.boxes].append(
-        _box('b2', detector='human', source='human', reason=REJECT_REASON_HUMAN)
-    )
-    sel = RequeueSelection(REJECTED, target=RegionStatus.PENDING_VERIFICATION)
-    await apply_requeue(fake, sel, config=CFG)
-
-    r1 = fake.docs(ITEMS)['r1']
-    boxes_by_id = {b['box_id']: b for b in r1[F.boxes]}
-    assert boxes_by_id['b1']['state'] == 'proposed'
-    assert boxes_by_id['b2']['state'] == 'rejected'
-    assert boxes_by_id['b2']['rejection_reason'] == REJECT_REASON_HUMAN
-    assert r1[F.status] == RegionStatus.PENDING_VERIFICATION
-
-
-@pytest.mark.asyncio
-async def test_missing_provenance_filter():
-    fake = _fake()
-    await apply_requeue(fake, RequeueSelection(REJECTED, missing_provenance=True), config=CFG)
-    assert _changed(fake) == {'r2', 'r3'}
-
-
-@pytest.mark.asyncio
-async def test_requeue_is_idempotent_and_never_touches_human_verdicts():
-    fake = _fake()
-    first = await apply_requeue(fake, RequeueSelection(FAILED), config=CFG)
-    second = await apply_requeue(fake, RequeueSelection(FAILED), config=CFG)
-    assert first['updated'] == 5  # f1-f4, f6
-    assert second['updated'] == 0
-    assert (await requeue_breakdown(fake, RequeueSelection(FAILED), config=CFG))['total'] == 0
-    assert _statuses(fake)['f5'] == FAILED
-    assert 'f5' not in _changed(fake)
-
-
-@pytest.mark.asyncio
-async def test_max_docs_caps_across_pages():
-    fake = _fake()
-    totals = await apply_requeue(
-        fake, RequeueSelection(FAILED), config=CFG, page_size=1, max_docs=3
-    )
-    assert totals['updated'] == 3
-    assert (await requeue_breakdown(fake, RequeueSelection(FAILED), config=CFG))['total'] == 2
-
-
-@pytest.mark.asyncio
-async def test_requeued_items_enter_the_worker_queue():
-    from scripts.curation.worker.cascade import _build_pending_query
-
-    fake = _fake()
-    worker_query = _build_pending_query()
-    assert not matches(fake.docs(ITEMS)['f2'], worker_query)
-    await apply_requeue(fake, RequeueSelection(FAILED), config=CFG)
-    queued = {i for i, d in fake.docs(ITEMS).items() if matches(d, worker_query)}
-    assert queued == {'f1', 'f2', 'f3', 'f4', 'f6'}
-
-
-@pytest.mark.asyncio
-async def test_custom_region_field_names_are_honoured():
-    custom = RegionFields(
-        status='roi_state',
-        rejection_reason='roi_why',
-        boxes='roi_boxes',
-        count='roi_count',
-        rejected_count='roi_rejected_count',
-        status_before_requeue='roi_state_prev',
-        validated='roi_ok',
-    )
-    doc = {
-        'crop_id': 'c1',
-        'roi_state': FAILED.value,
-        'roi_boxes': [_box('b1', detector='det_a', reason='x')],
-        'roi_rejected_count': 1,
-    }
-    fake = QueryFakeOpenSearch({ITEMS: {'c1': copy.deepcopy(doc)}})
-
-    report = await requeue_breakdown(fake, RequeueSelection(FAILED), config=CFG, fields=custom)
-    assert report['by_detector'][0]['detector'] == 'det_a'
-    await apply_requeue(fake, RequeueSelection(FAILED), config=CFG, fields=custom)
-    c1 = fake.docs(ITEMS)['c1']
-    assert (c1['roi_state'], c1['roi_state_prev'], c1['roi_why']) == (
-        RegionStatus.PENDING_DETECTION,
-        FAILED,
-        None,
-    )
-
-
-def test_selection_rejects_non_failure_statuses():
-    with pytest.raises(ValueError, match='not requeueable'):
-        RequeueSelection(RegionStatus.DETECTED)
-    with pytest.raises(ValueError, match='not requeueable'):
-        RequeueSelection(RegionStatus.FALSE_POSITIVE)
-    with pytest.raises(ValueError, match='not a pending status'):
-        RequeueSelection(FAILED, target=RegionStatus.DETECTED)
-
-
-@pytest.mark.asyncio
-async def test_clear_detection_refuses_pending_verification_target():
-    sel = RequeueSelection(REJECTED, target=RegionStatus.PENDING_VERIFICATION)
-    with pytest.raises(ValueError, match='pending_verification'):
-        await apply_requeue(_fake(), sel, clear_detection=True, config=CFG)
-
-
-# --------------------------------------------------------------------------- CLI
-
-
-def _load_script() -> ModuleType:
-    path = Path(__file__).resolve().parents[2] / 'scripts' / 'curation' / 'requeue_regions.py'
-    spec = importlib.util.spec_from_file_location('curation_requeue_regions_cli_test', path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-class _Closable:
-    def __init__(self, inner: QueryFakeOpenSearch) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    async def close(self) -> None:
+    async def __aexit__(self, *_exc: object) -> None:
         return None
 
 
-def _bound_items() -> str:
-    from src.config import get_curation_config
+class _Tx:
+    def __init__(self, _session: Any, _project: Any) -> None: ...
 
-    return get_curation_config().items_index
+    async def __aenter__(self) -> None:
+        return None
 
-
-def _cli_fake(corpus: dict[str, dict[str, Any]] | None = None) -> QueryFakeOpenSearch:
-    """The CLI resolves its index from the bound project, not from ``CFG``."""
-    return QueryFakeOpenSearch({_bound_items(): corpus if corpus is not None else _corpus()})
-
-
-def _cli_changed(fake: QueryFakeOpenSearch, original: dict[str, dict[str, Any]]) -> set[str]:
-    return {i for i, d in fake.docs(_bound_items()).items() if d != original[i]}
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
 
 
-def _run_cli(monkeypatch, argv: list[str], fake: QueryFakeOpenSearch) -> int:
-    mod = _load_script()
-    monkeypatch.setattr(mod, 'make_script_opensearch', lambda *_a, **_kw: _Closable(fake))
-    monkeypatch.setattr(sys, 'argv', ['requeue_regions.py', *argv])
-    return mod.main()
+class World:
+    """The record as a requeue sees it: item key to ``(status, region set locked)``."""
+
+    def __init__(self, items: dict[int, tuple[str | None, bool]]) -> None:
+        self.items = items
+        self.calls: list[tuple[str, Any]] = []
+        self.rejected: set[int] = set(items)
+        """The items that have a box a re-verify can propose again."""
+
+    async def lock_items(self, _s: Any, keys: Any) -> list[int]:
+        self.calls.append(('lock', sorted(keys)))
+        return sorted(k for k in keys if k in self.items)
+
+    async def region_state_of_items(self, _s: Any, keys: Any) -> dict[int, tuple[str | None, bool]]:
+        return {k: self.items[k] for k in keys}
+
+    async def repropose(self, _s: Any, keys: Any) -> list[int]:
+        self.calls.append(('repropose', list(keys)))
+        return [k for k in keys if k in self.rejected]
+
+    async def reset(self, _s: Any, _p: Any, keys: Any, analyser: int, *, status: Any) -> int:
+        self.calls.append(('reset', (list(keys), analyser, status)))
+        return len(keys)
+
+    async def photos(self, _s: Any, keys: Any) -> list[StoredPhoto]:
+        return [StoredPhoto(100 + k, f'{k:032x}', 'source/a.jpg') for k in keys]
+
+    async def ledger(self, _s: Any, _p: Any, entries: Any) -> int:
+        self.calls.append(('ledger', [(e.photo_key, e.kind, e.state) for e in entries]))
+        return len(entries)
+
+    async def apply(self, _s: Any, _p: Any, *, item_keys: Any, context: Any) -> None:
+        self.calls.append(('apply', list(item_keys)))
+
+    async def analyser(self, _s: Any, **kw: Any) -> int:
+        self.calls.append(('analyser', (kw['kind'], kw['params']['requeue'])))
+        return 7
+
+    async def context(self, _s: Any, _p: Any) -> object:
+        return object()
+
+    def kinds(self) -> list[str]:
+        return [name for name, _ in self.calls]
 
 
-def test_cli_defaults_to_dry_run(monkeypatch, capsys):
-    fake = _cli_fake()
-    assert _run_cli(monkeypatch, ['--status', 'detection_failed'], fake) == 0
-    out = capsys.readouterr().out
-    # "items selected" (not "regions" -- the count is items,
-    # never boxes, and the per-detector/reason lines below it are boxes;
-    # conflating the two units in one label is exactly what confused the
-    # review). The selection includes the one human-validated item f5,
-    # which the lock rule skips and the report names.
-    assert '6 items selected' in out
-    assert 'detector=det_a' in out
-    assert 'reason=aspect' in out
-    assert '(no box at all)' in out  # f4
-    assert '(locked, skipped)' in out
-    assert _cli_changed(fake, _corpus()) == set()
-
-
-def test_cli_apply_with_filters(monkeypatch):
-    fake = _cli_fake()
-    argv = ['--status', 'detection_failed', '--detector', 'det_b', '--apply']
-    assert _run_cli(monkeypatch, argv, fake) == 0
-    assert _cli_changed(fake, _corpus()) == {'f3'}
-
-
-def test_cli_pending_verification_reverifies_and_keeps_the_box(monkeypatch):
-    """Was ``--clear-detection`` refused with ``--to pending_verification``:
-    the flag is gone (a full re-detect always clears unlocked machine
-    boxes), and a re-verify never clears one -- r1's rejected box is
-    re-proposed in place."""
-    fake = _cli_fake()
-    argv = ['--status', 'verify_rejected', '--to', 'pending_verification', '--apply']
-    assert _run_cli(monkeypatch, argv, fake) == 0
-    r1 = fake.docs(_bound_items())['r1']
-    assert r1[F.status] == RegionStatus.PENDING_VERIFICATION
-    assert [(b['box_id'], b['state']) for b in r1[F.boxes]] == [('b1', 'proposed')]
-    with pytest.raises(SystemExit):
-        _run_cli(
-            monkeypatch,
-            ['--status', 'verify_rejected', '--to', 'pending_verification', '--clear-detection'],
-            _cli_fake(),
-        )
-
-
-def test_cli_status_choices_exclude_human_and_success_states(monkeypatch):
-    for status in ('detected', 'false_positive'):
-        with pytest.raises(SystemExit):
-            _run_cli(monkeypatch, ['--status', status], _fake())
-
-
-# ------------------------------------------------------------- unseeded backfill
-
-
-def _unseeded_corpus() -> dict[str, dict[str, Any]]:
-    """Items ingested before ingest seeded a region status, plus two that
-    must never be touched: one already queued, one human-validated."""
-    docs: dict[str, dict[str, Any]] = {
-        f'u{i}': {'crop_id': f'u{i}', 'image_path': f'u{i}.jpg', 'bbox_norm': [0.1, 0.1, 0.9, 0.9]}
-        for i in range(3)
-    }
-    docs['q1'] = _item('q1', RegionStatus.PENDING_DETECTION)
-    docs['h1'] = {
-        'crop_id': 'h1',
-        'image_path': 'h1.jpg',
-        'bbox_norm': [0.1, 0.1, 0.9, 0.9],
-        F.validated: True,
-    }
-    return docs
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    w = World({1: (FAILED.value, False), 2: (FAILED.value, True), 3: (None, False)})
+    monkeypatch.setattr(svc, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(svc, 'project_tx', _Tx)
+    monkeypatch.setattr(svc, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setattr(svc, 'lock_items', w.lock_items)
+    monkeypatch.setattr(svc, 'region_state_of_items', w.region_state_of_items)
+    monkeypatch.setattr(svc, 'repropose_rejected_boxes', w.repropose)
+    monkeypatch.setattr(svc, 'reset_region_results', w.reset)
+    monkeypatch.setattr(svc, 'photos_of_items', w.photos)
+    monkeypatch.setattr(svc, 'record_ledger', w.ledger)
+    monkeypatch.setattr(svc, 'apply', w.apply)
+    monkeypatch.setattr(svc, 'get_or_create_analyser', w.analyser)
+    monkeypatch.setattr(svc, 'fold_context', w.context)
+    return w
 
 
 @pytest.mark.asyncio
-async def test_unseeded_selection_breakdown_counts_items_without_status():
-    fake = QueryFakeOpenSearch({ITEMS: _unseeded_corpus()})
-    report = await requeue_breakdown(fake, RequeueSelection(None), config=CFG)
-    assert report['total'] == 3
-    assert report['status'] == NONE_BUCKET
-    assert report['no_box'] == 3  # none of u0-u2 carry a region_boxes element
+async def test_a_requeue_resets_the_open_items_to_pending_under_a_new_analyser_and_refolds(
+    world: World,
+) -> None:
+    totals = await svc.requeue_item_keys([1, 3], target=PENDING)
+
+    assert (totals.updated, totals.skipped) == (2, 0)
+    assert ('reset', ([1, 3], 7, PENDING)) in world.calls
+    assert ('analyser', ('region_stage', 'pending_detection')) in world.calls
+    assert ('apply', [1, 3]) in world.calls
+    assert world.kinds().index('reset') < world.kinds().index('apply')
 
 
 @pytest.mark.asyncio
-async def test_unseeded_backfill_seeds_pending_detection_into_worker_queue():
-    from scripts.curation.worker.cascade import _build_pending_query
+async def test_a_validated_region_set_is_skipped_and_counted_never_reset(world: World) -> None:
+    totals = await svc.requeue_item_keys([1, 2], target=PENDING)
 
-    fake = QueryFakeOpenSearch({ITEMS: _unseeded_corpus()})
-    before = copy.deepcopy(fake.docs(ITEMS))
-    totals = await apply_requeue(fake, RequeueSelection(None), config=CFG)
-
-    assert totals == {'updated': 3, 'skipped': 0, 'errors': 0}
-    after = fake.docs(ITEMS)
-    assert {i for i, d in after.items() if d != before[i]} == {'u0', 'u1', 'u2'}
-    worker_query = _build_pending_query()
-    for i in ('u0', 'u1', 'u2'):
-        assert after[i][F.status] == RegionStatus.PENDING_DETECTION
-        # No prior status existed, so there is nothing to stash or clear.
-        assert F.status_before_requeue not in after[i]
-        assert F.rejection_reason not in after[i]
-        assert matches(after[i], worker_query)
-
-    again = await apply_requeue(fake, RequeueSelection(None), config=CFG)
-    assert again['updated'] == 0
-
-
-def test_cli_missing_status_dry_run_then_apply(monkeypatch, capsys):
-    fake = _cli_fake(_unseeded_corpus())
-    assert _run_cli(monkeypatch, ['--missing-status'], fake) == 0
-    out = capsys.readouterr().out
-    # u0-u2 plus the human-validated h1, which the lock rule skips.
-    assert '4 items selected' in out
-    assert '(locked, skipped)' in out
-    assert F.status not in fake.docs(_bound_items())['u0']
-
-    assert _run_cli(monkeypatch, ['--missing-status', '--apply'], fake) == 0
-    assert fake.docs(_bound_items())['u0'][F.status] == RegionStatus.PENDING_DETECTION
-    assert F.status not in fake.docs(_bound_items())['h1']
-
-
-def test_cli_requires_exactly_one_of_status_or_missing_status(monkeypatch):
-    with pytest.raises(SystemExit):
-        _run_cli(monkeypatch, [], _fake())
-    with pytest.raises(SystemExit):
-        _run_cli(monkeypatch, ['--status', 'detection_failed', '--missing-status'], _fake())
-
-
-def test_detector_and_reason_must_hold_on_the_same_box():
-    """Box A has the detector, box B has the reason: neither box satisfies
-    both, so the item is not in a ``detector + reason`` selection."""
-    split = _item(
-        'x1',
-        FAILED,
-        boxes=(
-            _box('b1', detector='det_a', reason='tiny'),
-            _box('b2', detector='det_b', reason='aspect'),
-        ),
-    )
-    same = _item('x2', FAILED, boxes=(_box('b1', detector='det_a', reason='aspect'),))
-    query = requeue_query(RequeueSelection(FAILED, detectors=('det_a',), reasons=('aspect',)))
-    assert not matches(split, query)
-    assert matches(same, query)
-
-
-def test_none_bucket_matches_a_boxless_item_only_when_every_dimension_allows_it():
-    boxless = _item('x3', FAILED)
-    both_none = requeue_query(
-        RequeueSelection(FAILED, detectors=(NONE_BUCKET,), reasons=(NONE_BUCKET,))
-    )
-    detector_none_reason_named = requeue_query(
-        RequeueSelection(FAILED, detectors=(NONE_BUCKET,), reasons=('aspect',))
-    )
-    assert matches(boxless, both_none)
-    assert not matches(boxless, detector_none_reason_named)
+    assert (totals.updated, totals.skipped) == (1, 1)
+    assert [c for c in world.calls if c[0] == 'reset'] == [('reset', ([1], 7, PENDING))]
 
 
 @pytest.mark.asyncio
-async def test_apply_reports_every_selected_item_it_did_not_move():
-    """Three selected items, one with a box to re-verify: updated=1,
-    skipped=2 (nothing to re-verify), not skipped=0."""
-    fake = QueryFakeOpenSearch()
-    docs = fake.docs(ITEMS)
-    docs['r1'] = _item('r1', REJECTED, boxes=(_box('b1'),))
-    for doc_id in ('r2', 'r3'):
-        docs[doc_id] = _item(
-            doc_id,
-            REJECTED,
-            boxes=(_box('b1', detector='human', source='human', reason=REJECT_REASON_HUMAN),),
-        )
-    sel = RequeueSelection(REJECTED, target=RegionStatus.PENDING_VERIFICATION)
-    totals = await apply_requeue(fake, sel, config=CFG)
-    assert totals == {'updated': 1, 'skipped': 2, 'errors': 0}
+async def test_an_item_whose_status_moved_since_the_selection_keeps_the_newer_write(
+    world: World,
+) -> None:
+    world.items[1] = (RegionStatus.DETECTED.value, False)
+
+    totals = await svc.requeue_item_keys([1, 3], target=PENDING, expected=FAILED.value)
+
+    assert (totals.updated, totals.skipped) == (0, 2)
+    assert 'reset' not in world.kinds()
+
+
+@pytest.mark.asyncio
+async def test_a_requeue_writes_each_photos_ledger_entry_as_pending(world: World) -> None:
+    await svc.requeue_item_keys([1, 3], target=PENDING)
+
+    assert ('ledger', [(101, 'region_stage', 'pending'), (103, 'region_stage', 'pending')]) in (
+        world.calls
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_reverify_leaves_an_item_with_no_box_to_verify_untouched(world: World) -> None:
+    world.rejected = {1}
+
+    totals = await svc.requeue_item_keys(
+        [1, 3], target=RegionStatus.PENDING_VERIFICATION, expected=svc.ANY_STATUS
+    )
+
+    assert (totals.updated, totals.skipped) == (1, 1)
+    assert ('repropose', [1, 3]) in world.calls
+    assert ('reset', ([1], 7, RegionStatus.PENDING_VERIFICATION)) in world.calls
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_written_when_every_item_is_left_out(world: World) -> None:
+    totals = await svc.requeue_item_keys([2], target=PENDING)
+
+    assert totals.updated == 0
+    assert world.kinds() == ['lock']
+
+
+@pytest.mark.asyncio
+async def test_a_cohort_walks_its_items_by_keyset_pages(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.items[3] = (FAILED.value, False)
+    pages = {0: [1, 3], 3: []}
+    seen: list[int] = []
+
+    async def page(_s: Any, _p: Any, _where: Any, *, after: int, limit: int) -> list[int]:
+        seen.append(after)
+        return pages[after]
+
+    monkeypatch.setattr(svc, 'cohort_keys_page', page)
+    monkeypatch.setattr(svc, 'PAGE_SIZE', 2)
+    cohort = RegionCohort(status=FAILED, target=PENDING)
+
+    totals = await svc.requeue_cohort(cohort, FilterSql('', {}))
+
+    assert totals.updated == 2
+    assert seen == [0, 3]
+
+
+def test_a_cohort_must_name_a_requeueable_status_and_a_pending_target() -> None:
+    with pytest.raises(ValueError, match='not requeueable'):
+        svc.check_cohort(RegionCohort(status=RegionStatus.DETECTED, target=PENDING))
+    with pytest.raises(ValueError, match='not a pending status'):
+        svc.check_cohort(RegionCohort(status=FAILED, target=RegionStatus.DETECTED))
+    svc.check_cohort(
+        RegionCohort(status=RegionStatus.DETECTED, target=PENDING, allow_detected=True)
+    )
+
+
+def test_the_reset_never_writes_detected_at() -> None:
+    # an assist run's verify choice is spent when the item's region write is after the job's start
+    assert 'detected_at' not in str(rerun_writes._RESET)
+    assert 'ON CONFLICT (item_key)' in str(rerun_writes._RESET)
+
+
+@pytest.mark.asyncio
+async def test_the_assist_run_names_its_items_and_verify_choice_before_the_reset(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    ids = [f'{1:032x}', f'{3:032x}']
+
+    async def add(_s: Any, job: uuid.UUID, item_ids: Any, verify: str) -> None:
+        order.append(f'items:{job}:{verify}:{len(item_ids)}')
+
+    async def keys(_ids: Any) -> list[int]:
+        return [1, 3]
+
+    monkeypatch.setattr(segment, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(segment, 'project_tx', _Tx)
+    monkeypatch.setattr(segment, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setattr(segment, 'add_run_items', add)
+    monkeypatch.setattr(segment, '_item_keys', keys)
+
+    async def reset(*args: Any, **kwargs: Any) -> int:
+        order.append('reset')
+        return await world.reset(*args, **kwargs)
+
+    monkeypatch.setattr(svc, 'reset_region_results', reset)
+
+    run = uuid.uuid4()
+    queued = await segment.requeue_for_run(ids, run_id=str(run), verify='vlm')
+
+    assert queued == 2
+    assert order == [f'items:{run}:vlm:2', 'reset']

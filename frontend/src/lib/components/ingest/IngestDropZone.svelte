@@ -2,8 +2,7 @@
   /**
    * The `/ingest` drop zone: a drag-drop target plus "Choose files" /
    * "Choose folder" file pickers. Emits the collected `IngestFile[]` —
-   * owns no upload logic (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md
-   * §A.2).
+   * owns no upload logic (Ingest UI plan §A.2).
    */
   import {
     collectFromDrop,
@@ -59,30 +58,20 @@
 
 <div
   class="rounded-lg border-2 border-dashed p-8 text-center transition-colors {dragOver
-    ? 'border-blue-500 bg-blue-950/20'
-    : 'border-zinc-700'} {disabled ? 'opacity-50' : ''}"
+    ? 'border-accent bg-accent-soft'
+    : 'border-line-strong'} {disabled ? 'opacity-50' : ''}"
   ondrop={onDrop}
   ondragover={onDragOver}
   ondragleave={onDragLeave}
   role="region"
   aria-label="Drop images or a folder here"
 >
-  <p class="mb-3 text-sm text-zinc-400">Drag files or a folder here</p>
+  <p class="mb-3 text-body text-fg-2">Drag files or a folder here</p>
   <div class="flex justify-center gap-2">
-    <button
-      class="btn btn-sm"
-      type="button"
-      {disabled}
-      onclick={() => filesInput?.click()}
-    >
+    <button class="btn" type="button" {disabled} onclick={() => filesInput?.click()}>
       Choose files
     </button>
-    <button
-      class="btn btn-sm"
-      type="button"
-      {disabled}
-      onclick={() => folderInput?.click()}
-    >
+    <button class="btn" type="button" {disabled} onclick={() => folderInput?.click()}>
       Choose folder
     </button>
   </div>

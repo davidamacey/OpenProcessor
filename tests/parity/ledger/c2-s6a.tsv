@@ -1,0 +1,34 @@
+# Lane S6a (chapter 2): the cluster projection onto the search service is deleted; a partition is filled and served from the record.
+tests/clustering/test_projection_nested_limit.py::test_both_scripts_carry_the_limit_guard	gone: the projection scripts and their nested-document limit are deleted (lane S6a); nothing writes a cluster field into a search document
+tests/clustering/test_projection_nested_limit.py::test_bulk_counts_over_limit_items_apart_from_failures	gone: the projection is deleted (lane S6a)
+tests/clustering/test_projection_fenced.py::test_a_single_activation_projects_once_and_flips_serving	python: tests/db/test_partition_fill.py::test_the_pointer_flips_only_after_the_summaries_are_filled
+tests/clustering/test_projection_fenced.py::test_an_older_projection_writes_nothing_after_a_newer_activation	python: tests/db/test_partition_fill.py::test_a_second_fill_changes_nothing
+tests/clustering/test_projection_fenced.py::test_a_document_already_holding_a_newer_partition_is_left_alone	gone: no search document holds a partition any more (lane S6a)
+tests/clustering/test_projection_fenced.py::test_failed_items_keep_the_old_partition_serving	python: tests/db/test_partition_fill.py::test_the_pointer_flips_only_after_the_summaries_are_filled
+tests/clustering/test_projection_fenced.py::test_a_box_key_updates_inside_the_item	gone: no search document holds a box cluster field any more (lane S6a)
+tests/clustering/test_activation_occ.py::test_one_activation_writes_one_projection_task_and_one_event	python: tests/clustering/test_activation_occ.py::test_one_activation_writes_one_event
+tests/clustering/test_cluster_run_job.py::test_a_projection_start_is_idempotent_per_partition	python: tests/clustering/test_cluster_run_job.py::test_a_fill_start_is_idempotent_per_partition
+tests/db/test_reaper_rules.py::test_rule_i_starts_the_sync_job_of_a_projection_task_once	gone: reaper rules e and i are deleted (lane S6a, ruling 6d): no job kind is started from a projection task, so there is no rule to test
+tests/db/test_reaper_rules.py::test_rule_i_waits_while_the_group_is_busy	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_i_does_nothing_for_a_kind_nobody_registered	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_a_class_rename_or_merge_row_is_not_started_by_the_reaper	gone: reaper rules e and i are deleted (lane S6a, ruling 6d); with no rule that reads search_projection_tasks, a class_rename row cannot be started by the reaper
+tests/curation/test_region_fp.py::test_a_write_racing_a_human_edit_is_re_merged_not_dropped_or_clobbering	python: tests/domain/test_fp_machine_verdict.py::test_a_person_s_accepted_box_stays_accepted_when_the_pull_writes_false_positive
+tests/curation/test_region_fp.py::test_a_version_conflict_on_the_write_is_re_merged_against_the_new_version	gone: the pull no longer reads and writes a document version; apply locks the items and folds, so there is no conflict to re-merge (lane S6a)
+tests/curation/test_region_fp.py::test_write_box_edits_leaves_human_final_items_and_locked_boxes_alone	python: tests/db/test_region_fp_pool.py::test_a_person_s_or_an_import_s_boxes_and_held_out_items_are_not_candidates
+tests/curation/test_region_fp.py::test_rows_are_the_boxes_in_the_asked_states_with_a_vector	python: tests/db/test_box_vector_stream.py::test_only_the_asked_states_arrive
+tests/curation/test_region_fp.py::test_box_filter_selects_the_state_on_the_same_box	gone: the nested box clause helper is deleted with scroll_box_rows (lane S6a)
+tests/curation/test_region_fp.py::test_write_box_edits_applies_only_the_named_boxes	python: tests/curation/test_region_fp.py::test_a_matched_box_becomes_a_machine_false_positive_row_and_its_item_is_derived_again
+tests/curation/test_region_fp.py::test_write_box_edits_counts_boxes_and_items_separately	python: tests/curation/test_region_fp.py::test_the_pull_writes_machine_rows_through_apply_and_counts_what_it_wrote
+tests/curation/test_region_fp.py::test_a_box_edit_advances_the_revision_an_editor_holds	gone: a machine verdict does not change region_seq; a person's claim wins at the fold whatever revision it saw (lane S6a, ruling 7)
+tests/curation/test_region_fp.py::test_fp_centroids_are_sub_typed_from_fp_boxes_only	python: tests/curation/test_region_fp.py::test_fp_centroids_are_sub_typed_from_the_false_positive_boxes_only
+tests/curation/test_region_fp.py::test_auto_pull_flips_the_matching_box_and_rederives_the_item	python: tests/curation/test_region_fp.py::test_a_matched_box_becomes_a_machine_false_positive_row_and_its_item_is_derived_again
+tests/curation/test_region_fp.py::test_auto_pull_never_flips_a_box_that_is_no_longer_accepted	python: tests/curation/test_region_fp.py::test_a_box_the_fold_no_longer_holds_as_an_accepted_machine_box_is_not_written
+tests/curation/test_region_fp.py::test_auto_pull_without_centroids_is_a_noop	python: tests/curation/test_region_fp.py::test_the_pull_without_centroids_reads_and_writes_nothing
+tests/curation/test_region_fp.py::test_fp_candidate_pool_is_accepted_unlocked_boxes_with_vectors	python: tests/db/test_region_fp_pool.py::test_a_person_s_or_an_import_s_boxes_and_held_out_items_are_not_candidates
+tests/curation/test_region_fp.py::test_scroll_box_rows_come_back_sorted_by_crop_then_box_id	python: tests/db/test_box_vector_stream.py::test_the_stream_returns_every_current_box_vector_in_key_order
+tests/curation/test_regions_fp_router.py::test_suspected_fp_excludes_holdout_human_and_locked_candidates	python: tests/db/test_region_fp_pool.py::test_a_person_s_or_an_import_s_boxes_and_held_out_items_are_not_candidates
+tests/curation/test_regions_fp_router.py::test_suspected_fp_second_page_within_ttl_does_not_rescroll	python: tests/curation/test_regions_fp_router.py::test_suspected_fp_second_page_within_ttl_does_not_read_the_pool_again
+tests/curation/test_regions_fp_router.py::test_suspected_fp_scan_error_still_clears_the_scroll	gone: the route reads the record, there is no scroll to clear (lane S6a)
+tests/curation/test_regions_route.py::test_a_box_cluster_filter_is_refused_until_the_clusters_family_moves	python: tests/curation/test_regions_route.py::test_a_box_cluster_filter_reaches_the_page_as_a_box_filter
+tests/db/test_region_fp_pool.py::test_the_candidate_statement_holds_no_sort	python: tests/db/test_region_fp_pool.py::test_the_candidate_statement_walks_the_vector_key_and_never_sorts_the_vectors
+tests/curation/test_pool_snapshot_boxes.py::test_boxes_are_keyed_by_crop_and_box_id_and_sorted_with_their_vectors	python: tests/curation/test_pool_snapshot_boxes.py::test_boxes_are_keyed_by_their_box_key_and_sorted_with_their_vectors

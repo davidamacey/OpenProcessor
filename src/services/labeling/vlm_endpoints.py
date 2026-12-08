@@ -2,7 +2,7 @@
 
 A VLM is always a *registered endpoint*: the ``env`` built-in
 (``OP_VLM_URL`` / ``OP_VLM_MODEL``, read-only) or a stored endpoint in the
-global registry (``op_global_configs``). This module owns
+deployment-wide registry. This module owns
 
 - :class:`VlmEndpoint` (frozen; body + provenance ref + last probe),
 - :func:`env_endpoint`, the built-in,
@@ -22,11 +22,19 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
+from urllib.parse import urlsplit
 
-from src.config.env import env_int, env_optional_str, env_path, env_str
+from src.config.env import env_choice, env_float, env_int, env_optional_str, env_path, env_str
 from src.core.logging import get_logger
-from src.services.labeling.vlm_endpoint_body import VlmEndpointBody, VlmProbeRecord
+from src.domain.display_names import endpoint_display_name
+from src.services.labeling.vlm_endpoint_body import (
+    FIELD_RANGES,
+    JsonMode,
+    Provider,
+    VlmEndpointBody,
+    VlmProbeRecord,
+)
 from src.services.labeling.vlm_url_policy import (
     Locality,
     external_warning,
@@ -44,6 +52,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ENV_ENDPOINT_NAME = 'env'
+ENV_DESCRIPTION = 'The VLM this installation was set up with.'
 ENV_KEY_REF = 'env:OP_VLM_API_KEY'
 SECRET_REF_RE = re.compile(r'^secret:([a-z0-9_]{1,64})$')
 _SECRET_SLUG_RE = re.compile(r'^[a-z0-9_]{1,64}$')
@@ -73,7 +82,7 @@ LOCALITY_LABELS: dict[str, str] = {
     'external': 'Outside this deployment',
     'unknown': 'Unknown (treated as outside)',
 }
-SOURCE_LABELS: dict[str, str] = {'env': 'Built in (environment)', 'stored': 'Saved'}
+SOURCE_LABELS: dict[str, str] = {'env': 'Built in', 'stored': 'Saved'}
 CATALOG_STATUS_LABELS: dict[str, str] = {
     'tested': 'Tested',
     'to_verify': 'Unverified (experimental)',
@@ -126,6 +135,7 @@ class VlmEndpoint:
     description: str = ''
     created_at: str | None = None
     updated_at: str | None = None
+    updated_by: str | None = None
     cloned_from: str | None = None
 
     @property
@@ -138,10 +148,28 @@ class VlmEndpoint:
         return f'{self.name}@{self.revision}'
 
     @property
+    def display_name(self) -> str:
+        """The name a person reads; ``name`` is the id the registry and the URLs use."""
+        return endpoint_display_name(self.name, built_in=self.source == 'env')
+
+    @property
     def model_id(self) -> str:
         """The resolved model: the probe's ``root`` when known (vLLM reports
         the underlying repo even behind a served alias), else ``body.model``."""
         return (self.last_probe.root if self.last_probe else None) or self.body.model
+
+    @property
+    def model_label(self) -> str:
+        """The model by name: the catalog's name for a model it lists, else the id as set. The
+        local service answers to an alias (`local-vlm`) that names no model, so until it has been
+        tested it is named as the service."""
+        from src.services.labeling.vlm_catalog import catalog_entry_for_root, served_model_label
+
+        if self.name == env_str('OP_LOCAL_VLM_ENDPOINT'):
+            probe_root = self.last_probe.root if self.last_probe else None
+            return served_model_label(probe_root, self.body.model) or self.body.model
+        entry = catalog_entry_for_root(self.model_id)
+        return entry.display_name if entry else self.model_id
 
     @property
     def probe_marker(self) -> str | None:
@@ -258,10 +286,37 @@ def resolve_api_key(ref: str | None, *, is_env_builtin: bool = False) -> str | N
 # --- the env built-in -------------------------------------------------------------
 
 
+def _env_request_params() -> dict[str, Any]:
+    """The request parameters ``OP_VLM_JSON_MODE`` / ``OP_VLM_TEMPERATURE`` set; a parameter left
+    unset is absent, so the provider's default applies. ``OP_VLM_TEMPERATURE=none`` sends none."""
+    out: dict[str, Any] = {}
+    if env_optional_str('OP_VLM_JSON_MODE') is not None:
+        out['json_mode'] = env_choice('OP_VLM_JSON_MODE', get_args(JsonMode), 'auto')
+    raw = env_optional_str('OP_VLM_TEMPERATURE')
+    if raw is not None:
+        out['temperature'] = (
+            None
+            if raw.lower() == 'none'
+            else env_float(
+                'OP_VLM_TEMPERATURE',
+                0.0,
+                minimum=FIELD_RANGES['temperature'][0],
+                maximum=FIELD_RANGES['temperature'][1],
+            )
+        )
+    return out
+
+
+def _provider_for_host(url: str) -> Provider:
+    """The provider an unset ``OP_VLM_PROVIDER`` means: Anthropic's own host needs the
+    ``anthropic-version`` header and takes no ``json_object`` or ``temperature``."""
+    return 'anthropic' if urlsplit(url).hostname == 'api.anthropic.com' else 'vllm'
+
+
 def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
     """The read-only ``env`` endpoint, or ``None`` when ``OP_VLM_URL`` is
     empty (then no VLM exists unless a stored one is activated).
-    ``probe_doc`` is the registry's ``vlm_probe:env`` body (used only while
+    ``probe_doc`` is the registry's probe of the ``env`` built-in (used only while
     its fingerprint still matches the env values)."""
     from src.services.labeling.vlm_catalog import catalog_entry_for_root
 
@@ -283,9 +338,10 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
         open_images_per_call=env_int('OP_VLM_OPEN_IMAGES_PER_CALL', 3, minimum=1),
         timeout_s=240.0,
         requests_per_second=500.0,
-        json_mode='auto',
+        provider=env_choice('OP_VLM_PROVIDER', get_args(Provider), _provider_for_host(url)),
         allow_external=True,
         catalog_id=None,
+        **_env_request_params(),
     )
     probe = _matching_probe(base, probe_doc)
     entry = catalog_entry_for_root(probe.root if probe else None)
@@ -297,7 +353,7 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
         body=body,
         etag=f'vlm:env:{_sha12(body.model_dump())}',
         last_probe=probe,
-        description='From OP_VLM_URL / OP_VLM_MODEL',
+        description=ENV_DESCRIPTION,
     )
 
 
@@ -315,6 +371,7 @@ def stored_endpoint(item: StoredConfig, probes: Mapping[str, dict[str, Any]]) ->
         description=item.description,
         created_at=item.created_at,
         updated_at=item.updated_at,
+        updated_by=item.updated_by,
         cloned_from=item.cloned_from,
     )
 
@@ -392,7 +449,7 @@ def external_ack_state(
 def _registry() -> ConfigSnapshot:
     """The deployment-wide registry snapshot as this process last loaded it
     (usable with no project bound). Async callers ``await
-    refresh_vlm_state(client)`` first; the worker refreshes its pinned
+    refresh_vlm_state()`` first; the worker refreshes its pinned
     stores itself."""
     from src.services.config_store import get_global_config_store
 
@@ -466,18 +523,17 @@ def vlm_configured() -> bool:
         return False
 
 
-async def refresh_vlm_state(client: Any) -> None:
+async def refresh_vlm_state() -> None:
     """Bring the global registry and the bound project's activation up to
     date in THIS process (both are separate snapshots in separate
     processes, so any route or job start that resolves a VLM calls this)."""
     from src.services.config_store import get_config_store, get_global_config_store
 
-    await get_global_config_store().ensure_fresh(client)
-    await get_config_store().ensure_fresh(client)
+    await get_global_config_store().ensure_fresh()
+    await get_config_store().ensure_fresh()
 
 
 async def resolve_vlm_source(
-    client: Any,
     name: str | None = None,
     revision: int | None = None,
     draft: VlmEndpointBody | None = None,
@@ -491,21 +547,21 @@ async def resolve_vlm_source(
     if draft is not None:
         return draft_endpoint(draft)
     if name is None:
-        await refresh_vlm_state(client)
+        await refresh_vlm_state()
         return active_vlm_endpoint()
     # By name the registry alone decides: usable with no project bound.
     from src.services.config_store import get_global_config_store
     from src.services.config_store.store import ConfigStoreUnavailableError
 
     store = get_global_config_store()
-    await store.ensure_fresh(client)
+    await store.ensure_fresh()
     endpoint = get_vlm_endpoint(name)
     if endpoint is None:
         # A just-created endpoint (written through another API worker) can sit
         # inside the freshness window; one cheap, coalesced counter read before
         # answering unknown. A failed read is "unavailable", not "unknown".
         try:
-            await store.refresh_on_miss(client)
+            await store.refresh_on_miss()
         except ConfigStoreUnavailableError as exc:
             msg = 'the VLM endpoint registry is unavailable; retry'
             raise VlmRegistryUnavailableError(msg) from exc
@@ -518,9 +574,9 @@ async def resolve_vlm_source(
         return None  # the built-in has no revisions
     if revision == endpoint.revision:
         return endpoint
-    from src.services.config_store import vlm_snapshot
+    from src.services.config_store.documents import get_revision
 
-    item = await vlm_snapshot.fetch_revision(client, name, revision)
+    item = await get_revision(kind='vlm_endpoint', name=name, revision=revision)
     if item is None:
         return None
     registry = _registry()
@@ -529,6 +585,7 @@ async def resolve_vlm_source(
 
 __all__ = [
     'CATALOG_STATUS_LABELS',
+    'ENV_DESCRIPTION',
     'ENV_ENDPOINT_NAME',
     'ENV_KEY_REF',
     'LOCALITY_LABELS',

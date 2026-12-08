@@ -1,0 +1,4 @@
+# Lane D4d (chapter 1): item delete and geometry changes erase derived files through the front; the tmpfs crop cache eviction is gone.
+tests/curation/test_crop_cache_project_scope.py::test_deleting_items_drops_only_the_bound_projects_cached_crop	gone: items no longer evict a crop cache; tests/curation/test_item_delete_conflicts.py::test_deleting_items_erases_their_plain_crops_in_one_call_for_both_photos pins the erase through forget_derived
+tests/curation/test_item_geometry.py::test_crop_cache_file_is_evicted	python: tests/curation/test_item_geometry.py::test_a_move_erases_the_plain_crop_file_of_the_old_box
+tests/curation/test_item_geometry.py::test_a_crop_read_after_the_move_never_writes_the_cache_back	gone: no crop cache holds the old crop under the item id; derived crop files are named by their box, so a read of the new box never meets the old file

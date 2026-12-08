@@ -9,6 +9,7 @@ import type { S3Location } from '$lib/types_ingestSources';
 export type BulkIngestStatus =
   | 'queued'
   | 'running'
+  | 'cancelling'
   | 'completed'
   | 'completed_with_errors'
   | 'failed'
@@ -33,17 +34,14 @@ export interface BulkPreviewConfig {
   max_files: number;
   max_seconds: number;
   header_sample: number;
-  gpu_decode: boolean;
-  gpu_min_megapixels: number;
   rates: PreviewRate[];
   embeddings_per_image: PreviewMeasured;
-  opensearch_bytes_per_image: PreviewMeasured;
   /** The document the figures are measured in (named per figure by `source_section`). */
   source_document: string;
 }
 
 export interface PreviewRate {
-  route: 'cpu_small' | 'cpu_large' | 'gpu_large';
+  route: 'cpu_small' | 'gpu_large';
   images_per_s: number;
   source_section: string;
   measured_on: string;
@@ -75,8 +73,6 @@ export interface PreviewMegapixels {
   unreadable: number;
   /** Bucket label (`<1`, `1-3`, `3-8`, `8-16`, `16-24`, `24+` megapixels) to count. */
   histogram: Record<string, number>;
-  gate_megapixels: number;
-  share_at_or_above_gate?: number | null;
 }
 
 export interface PreviewEstimate {
@@ -84,7 +80,6 @@ export interface PreviewEstimate {
   duration_s_min: number;
   duration_s_max: number;
   vectors: number;
-  opensearch_bytes: number;
 }
 
 export type PreviewStopReason = 'file_cap' | 'time_cap' | 'cancelled';
@@ -108,7 +103,6 @@ export interface BulkPreview {
   missing: number;
   outside_roots: number;
   unreadable_files: number;
-  gpu_decode: boolean;
 }
 
 /** `POST /ingest/bulk`: exactly one of `folder`, `manifest`, `s3` and `source_id`. */
@@ -151,6 +145,12 @@ export interface BulkIngestProgress {
   n_not_embedded: number;
   n_embed_failed: number;
   in_flight: number;
+  /** Files waiting to be sent again after a transient failure (no attempt used). */
+  waiting: number;
+  /** Entries discovery could not read (broken links, unreadable files). */
+  unreadable: number;
+  /** A few relative paths of those entries. */
+  unreadable_samples: string[];
   images_per_s?: number | null;
   images_per_s_recent?: number | null;
   eta_s?: number | null;
@@ -166,6 +166,10 @@ export interface BulkIngestRun {
   options: BulkOptions;
   progress: BulkIngestProgress;
   stage_s?: Record<string, number>;
+  /** The stage timers could not be read, so an empty `stage_s` does not mean no time was spent. */
+  stage_s_unavailable?: boolean;
+  /** Photos per decode route (`gpu`, or `cpu_<reason>` for a photo that took the CPU path). */
+  decode_routes?: Record<string, number>;
   attempts?: number;
   /** What the run allows now (served): cancel while live, resume once stopped with work left. */
   can_cancel: boolean;

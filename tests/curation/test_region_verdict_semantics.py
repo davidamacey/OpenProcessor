@@ -14,14 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.region_cascade_helpers import (
-    _combined,
-    _drive_worker,
-    _FakeOpenSearch,
-    _item,
-    _labeler,
-)
-from src.config import get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _combined, _drive_worker, _item, _labeler
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -81,35 +75,34 @@ class TestStreamingWorker:
     ) -> None:
         # Below the no-verdict cap (test_region_no_verdict_cap.py covers it).
         monkeypatch.setenv('OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS', '100000')
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=BOX,
             segmenter=None,
             reply=_reply(None),
+            until=lambda m: m['vlm'].label_combined_batch.await_count >= 3,
         )
-        F = get_region_fields()
         assert mocks['vlm'].label_combined_batch.await_count >= 1
-        assert fake_os.writes == []
-        assert fake_os.live['c1'][F.status] == 'pending_detection'
+        assert record.writes == []
+        assert record.status('c1') == 'pending_detection'
 
     @pytest.mark.asyncio
     async def test_explicit_false_still_rejects(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=BOX,
             segmenter=None,
             reply=_reply(False),
         )
-        F = get_region_fields()
-        assert fake_os.live['c1'][F.status] == 'verify_rejected'
+        assert record.status('c1') == 'verify_rejected'
 
 
 # test_null_bbox_verdict_writes_nothing (an old unit test of the deleted

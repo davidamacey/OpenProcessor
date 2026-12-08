@@ -49,6 +49,12 @@ export const PER_CLASS_METRICS = [
 ] as const;
 export type PerClassMetric = (typeof PER_CLASS_METRICS)[number];
 
+/** The ranking metric in words a person knows, the technical name after it. */
+export function rankMetricWords(key: string): string {
+  const name = metricLabel(key);
+  return key.startsWith('map') ? `detection accuracy (${name})` : name;
+}
+
 export function metricLabel(key: string): string {
   return METRIC_LABELS[key] ?? key;
 }

@@ -2,12 +2,14 @@
 
 Complete guide for optimizing FastAPI and Triton Inference Server performance.
 
-> **Status (v0.6.0):** this guide covers the API-layer tuning, the measured results of the GPU and
+> **Status:** the measurements in this guide were taken on 0.6.0 and earlier builds, and on 0.7.0 development builds,
+> while OpenSearch was the datastore (0.7.0 uses PostgreSQL, so an OpenSearch figure below is history, kept for the
+> record). This guide covers the API-layer tuning, the measured results of the GPU and
 > Triton pipeline optimization milestone (summary table below; plan in
 > [`design/triton_pipeline_optimization_plan.md`](design/triton_pipeline_optimization_plan.md)),
 > and the benchmark protocol. The scale ladder at 10k and 100k images is in
 > [Scale ladder: 10k and 100k](#scale-ladder-10k-and-100k); the 1M step is a goal, not a result.
-> Later measurements (the 0.7.0 work, unreleased) are in sections further down and in
+> Later measurements (the 0.7.0 work) are in sections further down and in
 > [research/v070_measurement_log.md](research/v070_measurement_log.md).
 
 ---
@@ -88,6 +90,7 @@ Estimates from the first API-layer tuning pass (January 2026); they were not re-
 ### 1. High-Performance JSON Serialization (orjson)
 
 **Implementation**:
+
 - Routes with a response model return that model; FastAPI serializes it through Pydantic
   straight to JSON bytes (no `default_response_class`, which FastAPI now deprecates for orjson).
 - The curation routes that return a hand-built wire dict (`response_model=None`) use
@@ -121,13 +124,13 @@ upload is parsed (`src/core/upload_limits.py`). See [File Size Limit](#file-size
 
 ### 4. Performance Monitoring Middleware
 
-The same middleware times every request: it sets `X-Process-Time` on each response, adds the timing
+The same middleware times every request: it sets `X-Process-Time` on each response to a signed-in person or key (not on an answer to a stranger or a link visitor, whose timing would show whether a share link exists), adds the timing
 to the JSON body of the inference routes, and logs a warning for a request slower than
 `slow_request_threshold_ms` (default 100).
 
 ```bash
 curl -I http://localhost:4603/detect
-# Response includes: X-Process-Time: 23.45ms
+# With a credential, the response includes: X-Process-Time: 23.45ms
 ```
 
 ### 5. Optimized Uvicorn Configuration
@@ -143,7 +146,8 @@ Tuned worker processes and connection handling in `docker-compose.yml`:
 | `--http` | httptools | Faster HTTP parsing |
 
 **Worker Tuning Formula**:
-```
+
+```text
 Workers = (2 × CPU cores) + 1
 
 Examples:
@@ -159,12 +163,13 @@ Examples:
 ### How gRPC Connections Work
 
 Unlike HTTP/1.1 (one request per connection), gRPC uses HTTP/2 with:
+
 - **Multiple concurrent streams** on one connection
 - **Bidirectional streaming** (full duplex)
 - **Header compression** (HPACK)
 - **Flow control** per stream
 
-```
+```text
 HTTP/1.1 (Old):
 Connection 1 → Request 1 (blocking)
 Connection 2 → Request 2 (blocking)
@@ -177,7 +182,8 @@ Connection 1 → Stream 1, 2, 3, ..., 1000 (concurrent!)
 ### Single Connection Is Optimal
 
 **Current Architecture:**
-```
+
+```text
 32 FastAPI Workers
     │
     └─▶ 1 Shared gRPC Client (HTTP/2 channel)
@@ -190,11 +196,13 @@ Connection 1 → Stream 1, 2, 3, ..., 1000 (concurrent!)
 **Capacity Analysis:**
 
 **Single gRPC Connection Limits:**
+
 - Theoretical: ~2^31 concurrent streams (HTTP/2 spec)
 - Practical: 10,000-100,000 concurrent requests
 - Network bandwidth: 1-10 Gbps (local Docker network)
 
 **System Limits (Actual Bottlenecks):**
+
 - FastAPI: 32 workers × 512 concurrent = 16,384 max
 - GPU: ~400-600 inferences/sec
 - Triton: Queue depth 128 (config)
@@ -256,13 +264,14 @@ class TritonConnectionPool:
 
 ```bash
 # Monitor active connections
-watch -n 1 'docker compose exec api netstat -an | grep 8001 | grep ESTABLISHED'
+watch -n 1 'docker compose exec api-py netstat -an | grep 8001 | grep ESTABLISHED'
 
 # Monitor latency percentiles
 # If P99 >1000ms with <5000 RPS = possible connection bottleneck
 ```
 
 **Red Flags** (Connection Saturation):
+
 - P99 latency >1000ms
 - gRPC "stream limit reached" errors
 - Connection refused errors
@@ -271,16 +280,19 @@ watch -n 1 'docker compose exec api netstat -an | grep 8001 | grep ESTABLISHED'
 ### Production Scaling Roadmap
 
 **Phase 1: Current (1 GPU, <1000 RPS)**
-```
+
+```text
 ✅ Single Triton server
 ✅ Single shared gRPC connection
 ✅ Dynamic batching enabled
 ```
+
 **Capacity**: ~500-1000 RPS
 **Bottleneck**: GPU processing power
 
 **Phase 2: Multi-GPU Single Node (1-4 GPUs, <5000 RPS)**
-```
+
+```text
 Option A: Multiple Triton instances (1 per GPU)
   - Load balancer → 4 Triton servers
   - 4 shared connections (1 per server)
@@ -290,17 +302,20 @@ Option B: Single Triton with multiple models
   - 1 shared connection
   - Triton routes to available GPU
 ```
+
 **Capacity**: ~2000-5000 RPS
 **Bottleneck**: GPU memory, PCIe bandwidth
 
 **Phase 3: Multi-Node (4+ GPUs, 5000+ RPS)**
-```
+
+```text
 Kubernetes with:
   - 4+ Triton pods (1 GPU each)
   - Service load balancer
   - Connection pool per FastAPI instance
   - Autoscaling based on queue depth
 ```
+
 **Capacity**: 10,000+ RPS
 **Bottleneck**: Network, orchestration overhead
 
@@ -386,17 +401,22 @@ python scripts/bench/run_baseline.py <dir>/coco_4000.txt --api-url http://<api-h
   --opensearch-url http://<opensearch-host>:<port> --out <dir>/a_before
 ```
 
-Set B, private (4,000 photos of about 12 to 20 MP from a private archive, taken
-round-robin across its first-level folders; decodable JPEG, min side 320 px,
-at most 40 MB):
+Set B, public (500 Wikimedia Commons featured-picture photos of 12 to 24 MP, licensed CC0,
+public domain, CC BY or CC BY-SA, pinned in `scripts/datasets/manifests/commons_hires_500.json`
+with its seed and sha256). Fetch it once, then write the path list from the fetched folder:
 
 ```bash
-python scripts/bench/select_baseline_set.py local --root <archive dir> \
-  --count 4000 --seed 42 --out <private dir>/set_b.txt
-python scripts/bench/run_baseline.py <private dir>/set_b.txt --api-url http://<api-host>:<port> \
-  --slug-prefix baseline-b --policy all --path-map <host archive dir>=<same dir inside the API container> \
-  --out <private dir>/b_before
+python scripts/datasets/fetch_hires_set.py --out <dir>/hires_500 --n 500 --seed 20261010 \
+  --manifest scripts/datasets/manifests/commons_hires_500.json
+python scripts/bench/select_baseline_set.py local --root <dir>/hires_500 \
+  --count 500 --seed 42 --out <dir>/set_b.txt
+python scripts/bench/run_baseline.py <dir>/set_b.txt --api-url http://<api-host>:<port> \
+  --slug-prefix baseline-b --policy all --path-map <host dir>=<same dir inside the API container> \
+  --out <dir>/b_before
 ```
+
+The measurement rules M-1 to M-10 (public data only, host load recorded, honest reporting) are
+in `docs/design/v070_rebuild/06_b5_overview.md`.
 
 Compare two runs: `python scripts/bench/run_baseline.py --compare before.json after.json`.
 
@@ -417,7 +437,7 @@ peak memory per GPU from `nvidia-smi` (skipped if absent); the change in every
 `op_*` series of the API, optionally the worker (`--worker-metrics-url`) and
 the Triton metrics endpoint (`--triton-metrics-url`, whose `compute_input`
 counters are the host-to-device time); store bytes per image after a refresh
-and force-merge (`--opensearch-url`) and crop-cache bytes (`--crop-cache-dir`).
+and force-merge (`--opensearch-url`).
 
 The per-stage timers are the `op_pipeline_stage_seconds` histogram and the
 `op_pipeline_stage_bytes_total` counter, labelled `stage`. The stages are `decode`,
@@ -427,14 +447,15 @@ The per-stage timers are the `op_pipeline_stage_seconds` histogram and the
 (the detector letterbox and tensor), `triton_request` (building the Triton input),
 `whole_frame_preprocess` (the whole-frame vector's decode and normalize), `blur` (the
 Laplacian scores), `doc_build` (the images and items documents) and `bulk_serialize` (encoding
-request bodies for OpenSearch). All but `embed` and `opensearch_write` time a synchronous
+request bodies for OpenSearch). The finish phase of a batch adds `capture` (a photo's EXIF read,
+the wait for an ExifTool process included) and the per-batch database steps `class_create`,
+`placement`, `claim` (content claims and pending rows), `release` and `publish`, each once per
+batch. All but `embed` and `opensearch_write` time a synchronous
 block, so on the event-loop thread their seconds are API CPU seconds. The compose file sets
 `PROMETHEUS_MULTIPROC_DIR` on the API, so a scrape aggregates all workers.
 
 Where numbers go: set A numbers go into this file, in a table with the commit,
-GPU model and the Triton, TensorRT, driver and torch versions. Set B numbers
-stay in private notes, and only an aggregate ratio or pass/fail is stated in
-public text.
+GPU model and the Triton, TensorRT, driver and torch versions. Set B is public, so its numbers go into this file the same way.
 
 ### Baseline 0.4.1 (set A, public COCO, 4,000 images; commit 15f7bbb9)
 
@@ -1140,7 +1161,6 @@ Reading the numbers:
 - Rebuild of the FP16 plan: `export/trt_utils.py` bake inside the API image, then `trtexec` in the Triton
   image with the 1/8/32 x 3 x 336 x 336 profile and an 8 GB workspace; the bake log reports `fp16`.
 
-
 ### 0.6.0 Wave 0: full-pipeline throughput (one RTX A6000, FP16 PE engine)
 
 The Wave 1 section above ends with the GPU 74 percent busy and the host named as the next
@@ -1375,6 +1395,7 @@ The same endpoints on 100 photos of set B (16.1 MP mean, 8.5 MB):
   On 16 MP photos OCR is 1.2 images/s: 765 ms in `ocr_pipeline`, 2.1 s of API CPU and 1.1 s of
   Triton CPU per image, because the whole decoded frame travels to Triton as FP32 (the case the
   faces and OCR plan WP-2.5, #220, addresses).
+
 - **`/analyze`** (detector, faces, MobileCLIP, optional OCR): 55 images/s without OCR and 20 with
   it at 16 clients on COCO (52 with four OCR instances); 23 and 1.2 on photos.
 - `/embed/image` at 1 client varies between 14 and 112 images/s across repetitions (the first
@@ -1412,7 +1433,7 @@ Over 30 s: 5.94 cores in the 34 processes present throughout (10 % system), 5.94
 | `python3.13` | 2326 | 0.02 | 30 | 0.4 |
 | `uvicorn (main thread)` | 1 | 0.01 | 22 | 0.1 |
 
-2. **Single-thread cost of the primitives** (`scripts/bench/ingest_micro_profile.py`, inside the API
+1. **Single-thread cost of the primitives** (`scripts/bench/ingest_micro_profile.py`, inside the API
    container, median of 20 images, milliseconds):
 
 | Operation (ms) | set A frame | set B photo |
@@ -2363,7 +2384,6 @@ is fixed overhead, not per-vector cost. All rows real.
 | lance_ivfpq | 1.000 / 17.0 ms / 124 QPS / 10.0 KiB | 0.992 / 16.4 ms / 304 QPS / 8.8 KiB | 0.977 (0.967-0.990) / 33.9 (31.9-34.5) ms / 228 (210-246) QPS / 8.5 (8.5-8.5) KiB |
 | ref_flat | 1.000 / 0.1 ms / 6516 QPS / 4.0 KiB | 1.000 / 0.7 ms / 4670 QPS / 4.0 KiB | 1.000 / 12.9 ms / 271 QPS / 4.0 KiB |
 
-
 Single-client load at 10,000 vectors (vectors per second, one run): OpenSearch merged 634,
 OpenSearch Lucene 595, Milvus 4,154, Qdrant 712, pgvector 2,832, LanceDB 57,978 (append only). Eight
 clients: 2,124, 2,226, 5,080, 513, 6,448 and 168,286.
@@ -2508,7 +2528,7 @@ brought up):
    and Lucene returned the same scores to four digits, so `min_score` and the UI chip are unaffected).
    Costs: 50 percent slower merge, 36 percent slower load, and existing indexes need a reindex. Not
    shipped here: it changes stored mappings and needs the owner's decision and the parity gate.
-2. **`ef_construction` 128** (`OP_HNSW_EF_CONSTRUCTION`): merge 4 times faster, recall within sampling
+2. **`ef_construction` 128** (the HNSW build setting of that stack): merge 4 times faster, recall within sampling
    error; not yet tested on the Lucene engine.
 3. **Do not force-merge** project indexes: the as-built segments gave the best recall at no extra cost.
 4. **Leave `ef_search` at the default**: it was not a lever (p50 moved by under 1 ms from 16 to 512).
@@ -3032,7 +3052,6 @@ corrupted files that Pillow rejects (the plan routes those to the CPU).
 Not measured: the Triton-resident GPU decode the plan recommends, two cards and the 12 GB card with GPU
 decode, kernels that meet the plan's budget, the region stage and VLM on GPU-encoded crop JPEGs.
 
-
 ### Stage 2 tuning: detector engine and the concurrency sweep (#226, #259)
 
 Question: after the uint8 inputs, the half-split PE engine and the two-card encoder, is there a
@@ -3339,7 +3358,7 @@ Instance count (#268, one RTX A6000, 3,275 photos of about 18 MP, three runs eac
 `gpu_image_prep` instance 31.8 images/s, two 48.0 (+51 percent; GPU utilization 70-75 to 78-87
 percent, Triton CPU 610 to 865 percent), three adds 0.6 percent over two for another 6 to 7 GB. The
 single instance is one Python process: its worker threads share one GIL. `gpu_image_prep_instances`
-in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with `OP_LOAD_PROFILE=ingest`), the
+in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with the ingest preload list: `OP_TRITON_PRELOAD` of the detector and the PE models and `OP_TRITON_ON_DEMAND=true`), the
 installer writes it into `models/gpu_image_prep/config.pbtxt`, and `openprocessor gpu plan` sizes the
 GPU decode as count times 8,704 MiB. The committed config carries 1, the `full` value. Two instances fit a 48 GB card only with the ingest load profile (set the count by hand in `models/gpu_image_prep/config.pbtxt`).
 
@@ -3433,7 +3452,7 @@ stored vectors; cluster training ran on all four projects. The same-engine rows 
 project keeps its faiss fields and `ef_construction` 512 and keeps working (queries and scores are
 the same on both engines). New projects, and vector fields added to an old index by the startup
 mapping migration, get Lucene with 128. No migration or reindex tool ships: to move a project, create
-a new project on this build and re-ingest or re-import its images. `OP_HNSW_EF_CONSTRUCTION` applies
+a new project on this build and re-ingest or re-import its images. The `ef_construction` setting applies
 to indexes created after it is set.
 
 #### 4. Write ceiling at 100,000 real vectors, final mapping
@@ -3788,7 +3807,6 @@ The driver writes `<label>.jsonl` and a `<label>.md` table; `curl .../curation/p
 the run record with `stage_s`. It reads the stack only (HTTP, `nvidia-smi`, `docker stats`); it needs `docker`
 on the host for the resource samples.
 
-
 ## Search latency at 100k and 1M items
 
 `GET /curation/projects/{project}/search/text` (page size 20) measured stage by stage through its `Server-Timing` header
@@ -3925,7 +3943,6 @@ python scripts/bench/ingest_profile.py run setB setB.txt --api-url http://127.0.
 python scripts/bench/ingest_profile.py table "set B=<dir>/setB"
 ```
 
-
 ### GPU memory and the ingest load profile (0.7.0)
 
 With every default model loaded, `gpu_image_prep` shares a 48 GB card with 36.5 GB of other models, and two instances do not fit (the `full` profile therefore ships one instance): photos then
@@ -3936,13 +3953,31 @@ session age. Two ways out, both measured on one RTX A6000 with a private set of 
 |---|---|---|---|---|
 | Default load list | 2 | 35.9 img/s, GPU 72 % | 23.5 img/s (older config) | 0.6 to 23 % |
 | Default load list | 1 | 38.9 img/s, GPU 83 % | 38.6 img/s | 0 |
-| Ingest load profile (`OP_LOAD_PROFILE=ingest`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
+| Ingest load profile (`OP_TRITON_PRELOAD` of the detector and the PE models, `OP_TRITON_ON_DEMAND=true`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
 | Ingest load profile, card limited to 24 GiB | 1 | 38.1 img/s, GPU 84 % | | 0 |
 
 The profile preloads only the detector and the PE encoders and frees 27.7 GB; the other models load on their first call. Per-model memory and
 the endpoint check: [Ingest load profile and GPU memory](../docs-site/docs/operations/ingest-load-profile.mdx); raw rows:
 `docs/benchmarks/v070/spf/`. Host load was 13 to 35 during these rows. The public set A/B rows above were not re-run for this change.
 
+## API worker count (0.7.0, pending)
+
+`API_WORKERS` (uvicorn `WEB_CONCURRENCY`) is the one knob; the database, thread and Triton pools are split per
+process from deployment totals ([INSTALLATION](../INSTALLATION.md#api-worker-count)). The rows below are filled in the
+first GPU window after B4, on the B3 engine, public data only (COCO / Open Images), GPU 0, an isolated compose project,
+host load recorded. The 32-worker baseline is retaken first because the 0.6.0 numbers came from another engine. This
+validates the knob; it is not the release baseline.
+
+| API_WORKERS | Replicas | Ingest img/s (4 batches at once) | Search p50 / p99 ms (32 clients) | 503 `database_busy` | Pool wait p50 / p99 ms | API RSS GB | Host load |
+|---|---|---|---|---|---|---|---|
+| 32 (retaken baseline) | 1 | | | | | | |
+| installer default, `min(nproc, 32)` | 1 | | | | | | |
+| 16 | 1 | | | | | | |
+| 8 (compose fallback) | 1 | | | | | | |
+| 4 | 1 | | | | | | |
+| 1 | 2 | | | | | | |
+
+Pool wait is the histogram `op_db_pool_wait_seconds` (p50 and p99 from its buckets); 503s are `database_busy` log lines. Only a disputed point is repeated. Confirmed default: *pending*.
 
 ## Benchmarking
 
@@ -3972,22 +4007,17 @@ single-thread cost of the ingest primitives inside the `api` container.
 
 ## Tuning Parameters
 
-### OCR pipeline instances
+### OCR pipeline instances (retired)
 
-`ocr_pipeline` is a Python BLS model: an instance runs one request at a time, so its instance
-count is the OCR concurrency (the detection and recognition engines need under 10 ms of GPU
+`ocr_pipeline` was a Python BLS model: an instance ran one request at a time, so its instance
+count was the OCR concurrency (the detection and recognition engines needed under 10 ms of GPU
 time per image, the Python instance 42-47 ms). On one RTX A6000 with 640 x 480 frames and 16
-clients, `/ocr/predict` does 21 images/s with one instance, 42 with two and 80 with four.
+clients, `/ocr/predict` did 21 images/s with one instance, 42 with two and 80 with four. A warm
+instance held about 256 MiB of GPU memory (+255 MiB per extra instance on a 12 GB card).
 
-The installer sets the count per profile (`ocr_pipeline_instances` in
-`config_templates/profiles/*.json`: minimal 1, standard 2, full 4) and `models/ocr_pipeline`
-ships 2. A warm instance holds about 256 MiB of GPU memory (measured on a 12 GB card, 640 x 480
-frames; whole-card use with the det and rec engines loaded was 11082, 11337 and 11850 MiB for
-one, two and four instances, so +255 MiB per extra instance); the model config records 512 MiB per instance as the budget figure.
-`python_backend_budget_mib` in each profile caps the Python instances, and an offline test
-fails when a count exceeds it. Memory for very large frames was not measured. To change the
-count on an installed stack, edit `count` in `models/ocr_pipeline/config.pbtxt` and restart
-Triton.
+The model, its `ocr_pipeline_instances` profile setting and the Python-backend memory budget are
+gone: the text runs in the frame engine's `ocr` branch (see [OCR.md](OCR.md)). The figures above and
+in the tables of this page are the measurements of the retired pipeline.
 
 ### Worker Count Optimization
 
@@ -3996,31 +4026,37 @@ Current: **32 workers** (fixed in `docker-compose.yml`; the installer does not c
 **How to tune**:
 
 1. Check CPU cores:
+
 ```bash
-docker exec api nproc
+docker exec api-py nproc
 ```
 
-2. Calculate optimal workers:
-```
+1. Calculate optimal workers:
+
+```text
 Workers = (2 × CPU cores) + 1
 ```
 
-3. Update `docker-compose.yml`:
+1. Update `docker-compose.yml`:
+
 ```yaml
 - --workers=17  # For 8-core system
 ```
 
-4. Restart:
+1. Restart:
+
 ```bash
-docker compose restart api
+docker compose restart api-py
 ```
 
 **Signs you need fewer workers**:
+
 - High memory usage (workers × model size)
 - GPU contention (multiple workers fighting for GPU)
 - CPU thrashing (too many context switches)
 
 **Signs you need more workers**:
+
 - Low CPU utilization (<50% during load)
 - Request queueing (429 errors)
 - High P99 latency (workers maxed out)
@@ -4030,7 +4066,7 @@ docker compose restart api
 Current: **50MB** per uploaded file (`max_file_size_mb`; the `MAX_FILE_SIZE_MB` key in `.env`, see
 `env.template`). A larger file answers 413.
 
-**To adjust**: set `MAX_FILE_SIZE_MB=100` in `.env`, then `docker compose restart api`.
+**To adjust**: set `MAX_FILE_SIZE_MB=100` in `.env`, then `docker compose restart api-py`.
 
 ### Slow Request Threshold
 
@@ -4040,11 +4076,13 @@ Current: **100ms** (logs requests slower than this)
 
 Set it in `.env` (the setting is `slow_request_threshold_ms` in `src/config/settings.py`;
 environment names are case-insensitive):
+
 ```bash
 slow_request_threshold_ms=50  # More aggressive logging
 ```
 
 **Useful for**:
+
 - Development: Set to 50ms for detailed analysis
 - Production: Set to 200ms to reduce log noise
 
@@ -4061,9 +4099,10 @@ slow_request_threshold_ms=50  # More aggressive logging
    - Solution: Focus on model optimization (TensorRT)
 
 2. **Not using optimized libraries**
+
    ```bash
    # Verify orjson is installed
-   docker exec api python -c "import orjson; print('orjson OK')"
+   docker exec api-py python -c "import orjson; print('orjson OK')"
    ```
 
 ### Issue: Increased Memory Usage
@@ -4071,12 +4110,14 @@ slow_request_threshold_ms=50  # More aggressive logging
 **Cause**: Worker recycling not happening
 
 **Solution**: Verify in `docker-compose.yml`:
+
 ```yaml
 - --limit-max-requests=10000
 - --limit-max-requests-jitter=1000
 ```
 
 **Monitor**:
+
 ```bash
 # Check memory usage
 docker stats api
@@ -4089,13 +4130,15 @@ docker stats api
 **Debug Steps**:
 
 1. Check logs for slow request warnings:
+
 ```bash
 docker compose logs -f api | grep "Slow request"
 ```
 
-2. Profile during slow requests: see [Profiling](#profiling).
+1. Profile during slow requests: see [Profiling](#profiling).
 
-3. Check if GPU is the bottleneck:
+2. Check if GPU is the bottleneck:
+
 ```bash
 # GPU utilization should be near 100%
 nvidia-smi dmon -s u
@@ -4110,16 +4153,18 @@ nvidia-smi dmon -s u
 **Solutions**:
 
 1. Increase concurrency limit in `docker-compose.yml`:
+
 ```yaml
 - --limit-concurrency=1024  # Increased from 512
 ```
 
-2. Increase backlog:
+1. Increase backlog:
+
 ```yaml
 - --backlog=8192  # Increased from 4096
 ```
 
-3. Add more workers (if CPU/memory available)
+1. Add more workers (if CPU/memory available)
 
 ---
 
@@ -4142,9 +4187,72 @@ curl -s http://localhost:4603/health | jq .
 
 ### Integration with Prometheus/Grafana
 
-The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request metrics), and
+The Python API serves `GET /metrics` on `api-py:4613` inside the stack (multiprocess: every worker's `op_*` and request metrics; the public port answers 404), and
 `monitoring/prometheus.yml` scrapes it with Triton, the workers and the exporters. Start the stack with
 `make up-monitoring`. See [monitoring/README.md](../monitoring/README.md).
+
+---
+
+## Vector benchmark: pgvector against VectorChord
+
+One command runs both Postgres arms on the same seeded synthetic vectors (1,024 dimensions, planted
+clusters) and writes `vector_bench_<mode>.json` and `.md`. It measures index build time, peak
+container memory, size on disk, p50 and p95 single-client latency for five filters (none, project,
+project and class, review default, 0.1 % selectivity) at three search settings, and recall@10
+against exact search on sampled queries. The arms are pgvector HNSW (`halfvec_cosine_ops`, the
+product's `m` and `ef_construction`) and the maintained pgsty/vchord `vchordrq` index
+(the product's own image, `docker/postgres/Dockerfile`). The product's index on real vectors of both
+encoders, HNSW against `vchordrq` with the product's spec and probes, is
+`scripts/bench/vectordb/vchord_product.py`.
+
+```bash
+# 100,000 vectors, minutes
+.venv/bin/python scripts/bench/final/vector_bench.py --mode small \
+  --data-dir /path/on/nvme/vecdb --out-dir artifacts_local/bench/vectors
+
+# 10,000,000 vectors, unattended, ten-hour wall limit; run it in the background
+.venv/bin/python scripts/bench/final/vector_bench.py --mode full \
+  --data-dir /path/on/nvme/vecdb --out-dir artifacts_local/bench/vectors
+```
+
+Rules of the run:
+
+- Databases and the generated vectors live below `--data-dir` (bind-mounted through `docker/bench/vectordb/compose.nvme.yml`);
+  a folder on the root disk is refused. Full mode needs about 60 GB of disk per arm and 47 GB of free
+  memory for the vectors; a short disk or memory stops the run before anything is written.
+- Arms run one after the other in the `vecdb` compose project, each in a fresh container removed
+  afterwards. Use `--arms pgvector` or `--arms vchord` for one.
+- `--timeout-s` overrides the mode's wall limit. On a timeout or a failure the containers are removed
+  and the report is still written, with its status.
+- Check the host first (`uptime`); the containers are capped at 16 cores and 64 GB each.
+- Recall is on synthetic vectors, so it describes this geometry; the real-set recall claim is in
+  `docs/research/vector_index_vectorchord.md`.
+
+## Postgres measure-first rows
+
+`scripts/bench/pg_measure_first.py` times the three plain-Postgres changes of
+`docs/research/postgres_extensions_survey.md` that need no new extension, before and after, on a scratch
+copy of the 500,000-photo replica (`scripts/bench/library_build_scale_replica.py`). Statements run as the
+application role under row-level security; each row has three repetitions with the load average recorded.
+The changes are made only in the scratch database, never in the product's schema.
+
+| Row | Measures | Bar |
+|---|---|---|
+| `trigram` | place and region suggestions: no index, driven from `photo_places`, and three `gin_trgm_ops` indexes on `geo_places` (build time, size) | measurement, no bar |
+| `tile_key` | the map grid at zooms 2, 8 and 14: the product statement against a stored interleaved tile key with a covering index | p95 at most 300 ms at 500k |
+| `lz4` | `claims.payload`, `events.payload`, `media_tracks.simplified`: pglz against lz4 for write time, WAL, size and read time | measurement, no bar |
+
+```bash
+# stop the replica stack's API and workers first (CREATE DATABASE ... TEMPLATE needs an idle source);
+# the libpq variables PGHOST, PGPORT, PGUSER and PGPASSWORD (or PGPASSFILE) name the superuser
+nice -n 15 .venv/bin/python scripts/bench/pg_measure_first.py --row all \
+  --source-database openprocessor --database scratch_pgm --project bench-main \
+  --out artifacts_local/bench/pg_measure_first
+```
+
+It refuses a `--database` that does not start with `scratch_` or is the product's. Output:
+`pg_measure_first.json`, `pg_measure_first.md` and the plans in `explain/`. Adoption, if the numbers say
+so, is a card of a later chapter. Run it under the host lock and label results "replica".
 
 ---
 
@@ -4153,6 +4261,7 @@ The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request m
 ### Quick Checklist
 
 ✅ **Optimizations Applied**:
+
 - orjson for JSON (2-3x faster)
 - Request size limits (prevents DoS)
 - Performance monitoring (tracks latency)
@@ -4160,6 +4269,7 @@ The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request m
 - Enhanced health check (observability)
 
 ✅ **Testing**:
+
 - Run baseline benchmark
 - Rebuild containers
 - Run optimized benchmark
@@ -4168,10 +4278,10 @@ The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request m
 - Load test with the tools in benchmarks/README.md
 
 ✅ **Tuning**:
+
 - Adjust worker count for your CPU
 - Set appropriate file size limits
 - Configure slow request threshold
 - Monitor memory usage
 
 Remember: **GPU inference is still the bottleneck** (60-70% of total time). These optimizations maximize API efficiency!
-

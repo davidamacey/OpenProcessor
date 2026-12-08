@@ -5,7 +5,7 @@ The offline twin of this walk is ``tests/integration/test_wheel_example_e2e.py``
 same steps, same routes, fakes at the boundary. This script runs it for real,
 so it needs everything the offline test fakes:
 
-* the stack up (API, OpenSearch, Triton with the primary detector loaded,
+* the stack up (API, Triton with the primary detector loaded,
   the segmenter service, the ``curation`` compose profile's detection worker);
 * an activated VLM endpoint for the project (``POST .../vlm/endpoints/{name}/activate``),
   unless you pass ``--no-vlm`` to accept segmenter boxes unverified;
@@ -42,12 +42,18 @@ import requests
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.lib import api_auth
+
+
 EXAMPLES = REPO_ROOT / 'examples'
 TIMEOUT = 60
 
 
-def call(method: str, url: str, **kwargs: Any) -> Any:
-    response = requests.request(method, url, timeout=TIMEOUT, **kwargs)
+def call(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
+    response = session.request(method, url, timeout=TIMEOUT, **kwargs)
     if response.status_code >= 400:
         sys.exit(f'{method} {url} -> {response.status_code}: {response.text[:500]}')
     return response.json() if response.content else None
@@ -63,6 +69,7 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--project', default='wheels')
     ap.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     ap.add_argument(
@@ -71,28 +78,31 @@ def main() -> int:
     ap.add_argument('--host-dir', type=Path, default=Path('data/samples/coco_car/images'))
     ap.add_argument('--drain-timeout', type=float, default=1800.0)
     args = ap.parse_args()
+    session = requests.Session()
+    session.headers.update(api_auth.headers_for(args.api, args))
     base = f'{args.api}{args.api_prefix}'
     scoped = f'{base}/projects/{args.project}'
 
     print(f'1. create project {args.project!r}')
-    requests.post(
+    session.post(
         f'{base}/projects', json={'slug': args.project, 'display_name': 'Wheels'}, timeout=TIMEOUT
     )  # 409 when it already exists: fine, the rest is idempotent
     for name in ('car', 'wheel'):
-        requests.post(f'{scoped}/classes', json={'name': name}, timeout=TIMEOUT)  # 409 = exists
+        session.post(f'{scoped}/classes', json={'name': name}, timeout=TIMEOUT)  # 409 = exists
 
     print('2. activate the example region profile and prompt pack')
     for kind in ('region_profiles', 'prompt_packs'):
-        created = requests.post(
+        created = session.post(
             f'{scoped}/{kind}',
             json={'name': 'wheel_example', 'body': example_body(kind)},
             timeout=TIMEOUT,
         )
         if created.status_code not in (201, 409):  # 409: a previous run saved it
             sys.exit(f'POST {scoped}/{kind} -> {created.status_code}: {created.text[:500]}')
-        active = call('GET', f'{scoped}/{kind}/active')['active']
+        active = call(session, 'GET', f'{scoped}/{kind}/active')['active']
         if active['name'] != 'wheel_example':
             call(
+                session,
                 'POST',
                 f'{scoped}/{kind}/wheel_example/activate',
                 json={'expected_active': active if active['name'] else None},
@@ -107,12 +117,12 @@ def main() -> int:
             {'path': f'{args.container_dir}/{name}', 'source': 'coco_car'}
             for name in files[start : start + 16]
         ]
-        call('POST', f'{scoped}/ingest/batch', json={'items': items})
+        call(session, 'POST', f'{scoped}/ingest/batch', json={'items': items})
 
     print('4. wait for the detection worker to drain the region queue')
     deadline = time.time() + args.drain_timeout
     while time.time() < deadline:
-        drain = call('GET', f'{scoped}/ingest/region_drain')
+        drain = call(session, 'GET', f'{scoped}/ingest/region_drain')
         if drain['drained']:
             break
         time.sleep(5)
@@ -130,8 +140,8 @@ def main() -> int:
         # kept the region stage to items proposed as "car".
         'class_ids': [],
     }
-    result = call('POST', f'{scoped}/export/single_class', json=body)
-    print(json.dumps({k: result[k] for k in ('export_dir', 'positive_images', 'split_counts')}))
+    result = call(session, 'POST', f'{scoped}/export/single_class', json=body)
+    print(json.dumps({k: result[k] for k in ('export_name', 'positive_images', 'split_counts')}))
     return 0
 
 

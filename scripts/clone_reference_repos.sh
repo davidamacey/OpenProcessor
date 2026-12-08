@@ -104,7 +104,7 @@ clone_repo() {
     if [[ -d "$target/.git" ]]; then
         echo "✓ $name already cloned, updating..."
         git -C "$target" fetch --all
-        git -C "$target" pull --ff-only 2>/dev/null || echo "  (not on tracking branch, skipping pull)"
+        git -C "$target" pull --ff-only 2> /dev/null || echo "  (not on tracking branch, skipping pull)"
     else
         echo "→ Cloning $name..."
         mkdir -p "$REF_DIR"
@@ -153,7 +153,7 @@ case "$1" in
         fi
         clone_repo "$2"
         ;;
-    -h|--help)
+    -h | --help)
         print_usage
         ;;
     *)

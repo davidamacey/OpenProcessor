@@ -13,10 +13,13 @@ loudly here instead of silently splitting the UI from the endpoint again.
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
-from src.routers.curation import search as search_router, viz as viz_router
+from src.routers.curation import _search_params, viz as viz_router
 from src.services.curation.strategy_registry import get_registry
+from tests.curation.field_coverage_fakes import install
 
 
 # (capability id in GET /curation/methods, env var, router-side gate
@@ -25,7 +28,7 @@ _FLAG_CASES = [
     (
         'semantic_search',
         'OP_SEMANTIC_SEARCH_ENABLED',
-        search_router._semantic_search_enabled,
+        _search_params.semantic_search_enabled,
         {'experimental', 'stable'},
     ),
     (
@@ -53,11 +56,12 @@ def _entry_status(registry: dict, capability_id: str) -> str:
 async def test_flag_enabled_agrees_between_router_and_methods(
     monkeypatch, capability_id, env_var, router_gate, enabled_statuses
 ) -> None:
+    install(monkeypatch)
     monkeypatch.setenv(env_var, '1')
 
     assert router_gate() is True
 
-    registry = await get_registry(None)
+    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
     assert _entry_status(registry, capability_id) in enabled_statuses, (
         f'router gate for {capability_id!r} reads {env_var}=1 as enabled, but '
         f'GET /curation/methods still reports status={_entry_status(registry, capability_id)!r} '
@@ -74,11 +78,12 @@ async def test_flag_enabled_agrees_between_router_and_methods(
 async def test_flag_disabled_agrees_between_router_and_methods(
     monkeypatch, capability_id, env_var, router_gate, enabled_statuses
 ) -> None:
+    install(monkeypatch)
     monkeypatch.setenv(env_var, '0')
 
     assert router_gate() is False
 
-    registry = await get_registry(None)
+    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
     assert _entry_status(registry, capability_id) == 'disabled', (
         f'router gate for {capability_id!r} reads {env_var}=0 as disabled, but '
         f'GET /curation/methods reports status={_entry_status(registry, capability_id)!r} '

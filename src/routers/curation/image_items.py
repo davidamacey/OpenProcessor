@@ -1,0 +1,49 @@
+"""Curation router sub-module: draw a box on an image and it becomes an item."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi.responses import JSONResponse
+
+from src.routers.curation._common import router
+from src.routers.curation._item_write_models import ItemCreated
+from src.schemas.curation.config_common import ApiErrorResponse
+from src.schemas.curation.images import ItemCreateRequest
+from src.services.curation.image_item_write import create_drawn_item
+
+
+@router.post(
+    '/images/{image_id}/items',
+    response_model=None,
+    status_code=201,
+    responses={
+        200: {'model': ItemCreated, 'description': 'A repeat of the same `request_id`.'},
+        201: {'model': ItemCreated},
+        404: {'model': ApiErrorResponse},
+        409: {'model': ApiErrorResponse},
+        422: {'model': ApiErrorResponse},
+    },
+    tags=['Images'],
+)
+async def create_item(image_id: str, payload: ItemCreateRequest) -> dict[str, Any] | JSONResponse:
+    """Create an item from a box a person drew. The class is resolved by name (an unknown or
+    deprecated one is `unknown_class`); the item carries a human class and human geometry, is held
+    out when the image is, and is embedded in the request (`embedding_state: embedded`, or `deferred` with
+    `embedding_message` when the encoder could not). Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`
+    carrying the stored item."""
+    drawn = await create_drawn_item(
+        image_id=image_id,
+        bbox=payload.bbox_norm,
+        class_name=payload.class_name,
+        request_id=payload.request_id,
+    )
+    body = {
+        'item': drawn.item,
+        'created': drawn.created,
+        'image_boxes': [b.model_dump(mode='json') for b in drawn.boxes],
+        'image_counts': drawn.counts.model_dump(mode='json'),
+        'embedding_state': drawn.embed.state,
+        'embedding_message': drawn.embed.message,
+    }
+    return body if drawn.created else JSONResponse(body, status_code=200)

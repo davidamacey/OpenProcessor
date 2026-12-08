@@ -67,12 +67,12 @@ cmd_test() {
     cd "$PROJECT_DIR"
 
     case "$test_type" in
-        quick|smoke)
+        quick | smoke)
             log_step "Running quick smoke tests..."
             # Simple curl tests
             echo ""
             echo "Health check:"
-            curl -s "localhost:${API_PORT}/health" | python3 -m json.tool 2>/dev/null || curl -s "localhost:${API_PORT}/health"
+            curl -s "localhost:${API_PORT}/health" | python3 -m json.tool 2> /dev/null || curl -s "localhost:${API_PORT}/health"
             echo ""
             ;;
         full)
@@ -122,7 +122,7 @@ cmd_clean() {
             rm -rf "$PROJECT_DIR/.mypy_cache"
             rm -rf "$PROJECT_DIR/.ruff_cache"
             rm -rf "$PROJECT_DIR/.pytest_cache"
-            find "$PROJECT_DIR" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+            find "$PROJECT_DIR" -type d -name "__pycache__" -exec rm -rf {} + 2> /dev/null || true
             log_success "Caches cleaned"
             ;;
         models)

@@ -2,8 +2,7 @@
 
 Pure: no I/O. A leg's raw candidates become complete ``RegionBox`` wire
 elements (so one renderer draws candidates and stored boxes alike) and an
-item's preview is :func:`~src.services.curation.wire.serialize_item` of the
-stored source with the write the worker would make laid over it.
+item's preview is the record's wire item with the write the worker would make laid over it.
 """
 
 from __future__ import annotations
@@ -12,16 +11,23 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.domain.region_boxes import RegionBox
-from src.services.curation.wire import region_box_to_wire, serialize_item
+from src.services.curation.wire import (
+    REGION_WIRE_KEYS,
+    _api_prefix,
+    region_box_to_wire,
+    region_boxes_to_wire,
+    serialize_record,
+)
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.region_candidates import select_region_candidates
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from src.config import DetectionProfile
+    from src.db.repos.item_records import ItemRecord
     from src.services.detection.region_candidates import SelectionResult
 
 BBox = tuple[float, float, float, float]
@@ -109,7 +115,7 @@ def candidate_wires(
             detector_version=detector_version,
             source=box_source,
         )
-        wire = region_box_to_wire(source, box)
+        wire = region_box_to_wire(source, box, ordinal=index + 1)
         wire['box_id'] = None
         polygon = raw.mask_polygon
         wire.update(
@@ -124,12 +130,34 @@ def candidate_wires(
     return wires
 
 
-def preview_item(source: dict[str, Any], write_doc: dict[str, Any], crop_id: str) -> dict[str, Any]:
-    """The item wire as it would be after the write: the stored ``source``
-    with ``write_doc`` laid over it (an OpenSearch partial update: keys the
-    write does not carry keep their stored value), serialized by the one
-    item serializer."""
-    return serialize_item({**source, **write_doc}, crop_id)
+def preview_item(record: ItemRecord, write_doc: Mapping[str, Any]) -> dict[str, Any]:
+    """The item wire as it would be after the write: the record's wire item with the fields
+    ``write_doc`` carries laid over it (keys the write does not carry keep their stored value).
+
+    Region fields and the box list are read from the write by their stored names; every other key
+    the write carries and the wire item has is laid over as it is."""
+    item = serialize_record(record)
+    if not write_doc:
+        return item
+    stored = {key: write_doc[key] for key in REGION_WIRE_KEYS if key in write_doc}
+    item.update(stored)
+    if 'region_boxes' in write_doc:
+        crop_id = str(item['crop_id'])
+        item.update(
+            region_boxes_to_wire(
+                {'bbox_norm': item['bbox_norm'], **write_doc},
+                crop_id=crop_id,
+                prefix=_api_prefix(),
+            )
+        )
+    item.update(
+        {
+            k: v
+            for k, v in write_doc.items()
+            if k in item and k not in stored and k != 'region_boxes'
+        }
+    )
+    return item
 
 
 __all__ = [

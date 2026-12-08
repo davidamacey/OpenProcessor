@@ -30,7 +30,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from src.config.settings import TritonModelConfig
 
 
@@ -57,7 +56,7 @@ def pair_stats(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
 def capture(args: argparse.Namespace) -> None:
     from tritonclient import grpc  # only inside the API image
 
-    from src.utils.pe_preprocess import whole_frame_chw
+    from scripts.bench.pe_preprocess import whole_frame_chw
 
     files = sorted(
         p for p in args.images.iterdir() if p.suffix.lower() in {'.jpg', '.jpeg', '.png'}

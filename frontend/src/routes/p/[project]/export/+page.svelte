@@ -6,6 +6,7 @@
    */
   import { exportStatus, getTestHoldoutStats, listDatasets } from '$lib/api_export';
   import { getStats } from '$lib/api_stats';
+  import { humanizeId } from '$lib/humanizeId';
   import type { TestHoldoutStats } from '$lib/types_export';
   import type { StatsSummary } from '$lib/types_health';
   import {
@@ -19,7 +20,11 @@
   import ExportClassTable from '$components/export/ExportClassTable.svelte';
   import ExportControls from '$components/export/ExportControls.svelte';
   import ExportRunModal from '$components/export/ExportRunModal.svelte';
+  import TrainingSetSection from '$components/export/TrainingSetSection.svelte';
   import FreezeHoldoutModal from '$components/export/FreezeHoldoutModal.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
   $effect(() => {
@@ -31,6 +36,8 @@
   let stats = $state<StatsSummary | null>(null);
   let holdout = $state<TestHoldoutStats | null>(null);
   let loading = $state<boolean>(false);
+  // The Gap column first, the order this table opens in; the server sorts every request.
+  let classSort = $state<string>('trainable_gap');
   let error = $state<string | null>(null);
 
   const run = createExportRunController(loadAll);
@@ -48,7 +55,7 @@
     error = null;
     try {
       const [s, h, e, d] = await Promise.allSettled([
-        getStats(),
+        getStats({ sort: classSort }),
         getTestHoldoutStats(),
         exportStatus(),
         listDatasets({ kind: 'yolo' }),
@@ -68,6 +75,11 @@
     }
   }
 
+  async function resortClasses(sort: string): Promise<void> {
+    classSort = sort;
+    await loadAll();
+  }
+
   $effect(() => {
     void loadAll();
     return () => {
@@ -84,14 +96,14 @@
   const hddSources = $derived(stats?.by_source ?? []);
 </script>
 
-<div class="mx-auto flex h-full max-w-7xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-center gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">Export dataset</h1>
-    <span class="grow"></span>
-    <button class="btn" type="button" onclick={() => void loadAll()} disabled={loading}>
-      {loading ? 'Refreshing…' : 'Refresh'}
-    </button>
-  </header>
+<PageShell class="flex flex-col gap-4">
+  <PageHeader title="Export dataset">
+    {#snippet actions()}
+      <Button icon="refresh-cw" onclick={() => void loadAll()} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
+    {/snippet}
+  </PageHeader>
 
   {#if stats && stats.dataset_error == null}
     <ValidatedRatioNotice validated={stats.validated_crops} total={stats.total_crops} />
@@ -101,19 +113,17 @@
 
   <!-- HDD source distribution -->
   {#if stats?.dataset_error}
-    <section
-      class="surface border-orange-500/40 bg-orange-500/10 p-3 text-xs text-orange-200"
-    >
+    <section class="surface border-warn/40 bg-warn/10 p-3 text-meta text-warn-text">
       Dataset totals unavailable: {stats.dataset_error}
     </section>
   {:else if hddSources.length > 0}
     <section class="surface p-4">
-      <h2 class="mb-2 text-sm font-semibold text-zinc-300">Source distribution</h2>
-      <ul class="flex flex-wrap gap-2 text-xs">
+      <h2 class="mb-2 text-body font-semibold text-fg-2">Source distribution</h2>
+      <ul class="flex flex-wrap gap-2 text-meta">
         {#each hddSources as src (src.key)}
-          <li class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1">
-            <span class="font-mono text-zinc-300">{src.key}</span>
-            <span class="ml-1 text-zinc-500">{src.doc_count.toLocaleString()}</span>
+          <li class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1">
+            <span class="text-fg-2" title={src.key}>{humanizeId(src.key)}</span>
+            <span class="ml-1 text-fg-3">{src.doc_count.toLocaleString()}</span>
           </li>
         {/each}
       </ul>
@@ -125,10 +135,15 @@
     {loading}
     {error}
     blockBelow={stats?.thresholds?.block_below ?? null}
+    sortApplied={stats?.sort_applied ?? null}
+    sortOptions={stats?.sort_options ?? []}
+    onSort={(sort) => void resortClasses(sort)}
   />
 
+  <TrainingSetSection exportState={run.exportState} onchanged={loadAll} />
+
   <ExportControls {run} {hasMulticlassExport} />
-</div>
+</PageShell>
 
 <ExportRunModal {run} />
 

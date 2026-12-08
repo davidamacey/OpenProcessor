@@ -49,34 +49,16 @@ def test_sweep_table_reports_median_range_and_api_cores() -> None:
     assert two[3].startswith('| pe=2 | 32 x 16 |')
 
 
-def test_opensearch_table_renders_one_row_per_arm() -> None:
+def test_sweep_table_names_both_api_containers() -> None:
+    runs = [run(20.0, 0.2), run(22.0, 0.2), run(21.0, 0.2)]
     flat = {
-        k: [1.0, 2.0, 3.0]
-        for k in (
-            'docs_per_s',
-            'images_per_s_equivalent',
-            'searchable_s',
-            'bulk_p95_s',
-            'bytes_per_doc',
-            'node_cpu_cores_during_load',
-            'retries_429',
-        )
+        'images_per_s': [20.0, 22.0, 21.0],
+        'api_cpu_s_per_image': [0.2, 0.2, 0.2],
+        'front_cpu_s_per_image': [0.004, 0.004, 0.004],
     }
-    doc = {
-        'arms': {
-            'ef128': {
-                'config': {
-                    'bulk': 1000,
-                    'writers': 4,
-                    'refresh': 'shipped',
-                    'ef': 128,
-                    'vectors': 'real',
-                },
-                'summary': summary_of(flat),
-                'runs': [{'flat': {'node_cpu_cores_during_load': 3.0, 'docs_per_s': 1500.0}}],
-            }
-        }
-    }
-    row = r.opensearch_table(doc).splitlines()[2]
-    assert row.startswith('| ef128 | 1000 x 4 | shipped, ef 128, real |')
-    assert '| 2.00 (2.00-2.00) |' in row  # 3 cores for 1,500 docs/s = 2 CPU-s per 1k docs
+    block = {'summary': summary_of(flat), 'runs': runs}
+    doc = {'sweep': {'arms': {'shipped': {'points': {'b32_c16': {'upload': block}}}}}}
+    lines = r.sweep_table(doc, '2').splitlines()
+    assert 'Python API CPU s/image' in lines[0]
+    assert 'Front CPU s/image' in lines[0]
+    assert '| 0.200 (0.200-0.200) | 0.004 (0.004-0.004) |' in lines[2]

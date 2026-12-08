@@ -1,0 +1,23 @@
+# The written skip list of the gate (read by scripts/dev/gate_verdict.py and by the live tiers under
+# OP_E2E_GATE=1). One line per skip a gate run may show:
+#
+#   <regex><TAB><reason>
+#
+# The regex is searched in "<file>::<test> <skip reason>". A skip that matches no line is NOT MEASURED
+# (exit 4) in the verdict and a RED in a live tier under OP_E2E_GATE=1; an entry that no skipped test
+# matches is stale and fails `gate_verdict.py --stale`. The list only shrinks: a test is made to run
+# (seed its data) rather than added here. Every line needs its reason.
+test_every_app_route_mounts_with_real_ids\[/projects/combine/\[job_id\]\]	no list route: a combine job id exists only after a combine has run, so the sweep cannot name one
+test_every_app_route_mounts_with_real_ids\[/p/\[project\]/library/videos/\[imageId\]\]	the video page writes when it opens (it asks the server for a playable version), so the read-only sweep cannot open it; the writes tier covers it (frontend/e2e/live/test_live_video_page.py, run in the gate's writes step)
+test_fold_properties::test_pin_survives_machine_writes_b1\[[0-9]+\] nothing pins the box in this history$	property test over 400 random histories: a history with no pin has nothing to check (a precondition filter, like hypothesis assume); about 350 of 400 seeds run
+test_fold_properties::test_undo_of_any_subset_in_any_chunking_equals_the_fold_without_those_claims_b4\[[0-9]+\] (too short|a freeze keeps a withdrawn class claim on purpose \(M1, tested apart\))$	property test over 400 random histories: a history with no claim to undo, or one whose freeze keeps the claim by rule M1 (its own tests), is filtered out; about 345 of 400 seeds run
+test_fold_properties::test_fold_of_a_rebuilt_result_set_equals_the_incremental_one\[[0-9]+\] a frozen class is recorded in the claim, compared in the M1 tests$	property test over 120 random histories: a frozen class is compared by the M1 tests, so those histories are filtered out; about 98 of 120 seeds run
+research_scripts[./].* could not import '(leidenalg|igraph|finch|chinese_whispers|faiss\.contrib\.e_means)'	research comparison arms whose libraries are optional and not in requirements-test.txt (research scripts, never on a product path)
+test_pe_rearrange_shim[.:].* could not import 'core\.vision_encoder\.pe'	the Perception Encoder package (perception_models) is installed in the api image only (Dockerfile), not in the offline venv
+test_ingest_byte_readers::test_no_temporary_entry_is_left_at_the_end_of_the_chapter the chapter gate sets GUARD_FINAL=1$	a chapter-end check: the gate runbook runs it on its own with GUARD_FINAL=1 (ch4_gate.md, final wave)
+test_dockerfile_hygiene::test_psycopg_c_is_the_loaded_implementation_where_it_is_installed psycopg_c is not installed	the offline venv uses the psycopg binary wheel; the image probes (test_trainer_import_minimal with OP_TRAINER_IMAGE) check the C build in the image
+test_trainer_import_minimal::test_inside_the_image_.* set OP_TRAINER_IMAGE=	an image probe: the gate image step runs it with OP_TRAINER_IMAGE set to the built trainer tag (ch4_gate.md entry 1)
+test_trainer_.*real training run; set OP_TRAINER_SMOKE=1	a real GPU training run: training is outside chapter 4 (gallery); it runs in the training chapter gate
+test_render_image_licence::test_the_images_ffmpeg_is_not_a_nonfree_build set OP_LIBRARY_RENDER_IMAGE=	an image probe: the gate image step runs it with OP_LIBRARY_RENDER_IMAGE set to the built library-render tag (the FFmpeg build must not be --enable-nonfree)
+test_render_image_licence::test_the_images_ffmpeg_links_no_library_the_agpl_cannot_ship\[(render|api)\] set OP_(LIBRARY_RENDER|API)_IMAGE=	an image probe: the gate image step runs it with OP_LIBRARY_RENDER_IMAGE and OP_API_IMAGE set to the built tags (the FFmpeg build must link no libfdk-aac: its licence is incompatible with the GPL)
+test_render_image_licence::test_the_images_ffmpeg_has_the_encoders_and_filters_the_graph_uses set OP_LIBRARY_RENDER_IMAGE=	an image probe: the gate image step runs it with OP_LIBRARY_RENDER_IMAGE set to the built library-render tag (libx264, the zoompan and xfade filters the graph builder uses)

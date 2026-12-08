@@ -8,12 +8,12 @@
 import type { ClassSourceRole } from '$lib/api_classes';
 
 const TONE = {
-  human: 'bg-green-500/20 text-green-200 border-green-500/40',
-  vlm: 'bg-yellow-500/20 text-yellow-200 border-yellow-500/40',
-  cluster: 'bg-purple-500/20 text-purple-200 border-purple-500/40',
-  proposal: 'bg-zinc-700/40 text-zinc-300 border-zinc-600',
-  model: 'bg-blue-500/20 text-blue-200 border-blue-500/40',
-  openVocab: 'bg-sky-500/20 text-sky-200 border-sky-500/40',
+  human: 'bg-success/20 text-success-text border-success/40',
+  vlm: 'bg-warn/20 text-warn-text border-warn/40',
+  cluster: 'bg-holdout/20 text-holdout-text border-holdout/40',
+  proposal: 'bg-surface-3/40 text-fg-2 border-line-strong',
+  model: 'bg-accent/20 text-accent-text border-accent/40',
+  openVocab: 'bg-info/20 text-info-text border-info/40',
 } as const;
 
 /** The confirmation wording (#119): what a class label is worth as ground
@@ -35,6 +35,24 @@ export interface SourceBadge {
   unvalidated: boolean;
 }
 
+/** Roles whose badge is just the label in a fixed tone. */
+const PLAIN_ROLE_TONE: Record<string, string> = {
+  proposal: TONE.proposal,
+  low_conf: TONE.proposal,
+  model: TONE.model,
+  open_vocab: TONE.openVocab,
+};
+
+function vlmBadge(role: string, text: string, validated: boolean): SourceBadge {
+  // A VLM label that no human validated is a suggestion, never "labeled".
+  if (role === 'vlm' && !validated) {
+    return { text: CONFIRMATION.vlm, cls: TONE.vlm, unvalidated: true };
+  }
+  return validated
+    ? { text, cls: TONE.vlm, unvalidated: false }
+    : { text: `${text} ·`, cls: TONE.vlm, unvalidated: true };
+}
+
 export function sourceBadge(
   src: string | null | undefined,
   validated: boolean,
@@ -52,25 +70,15 @@ export function sourceBadge(
   const text = label || src;
   if (r === 'human')
     return { text: CONFIRMATION.human, cls: TONE.human, unvalidated: false };
-  // A VLM label that no human validated is a suggestion, never "labeled".
-  if (r === 'vlm' && !validated)
-    return { text: CONFIRMATION.vlm, cls: TONE.vlm, unvalidated: true };
-  if (r.startsWith('vlm')) {
-    return validated
-      ? { text, cls: TONE.vlm, unvalidated: false }
-      : { text: `${text} ·`, cls: TONE.vlm, unvalidated: true };
-  }
+  if (r.startsWith('vlm')) return vlmBadge(r, text, validated);
   if (r === 'cluster')
     return {
       text: validated ? CONFIRMATION.cluster : text,
       cls: TONE.cluster,
       unvalidated: false,
     };
-  if (r === 'proposal' || r === 'low_conf')
-    return { text, cls: TONE.proposal, unvalidated: false };
-  if (r === 'model') return { text, cls: TONE.model, unvalidated: false };
-  if (r === 'open_vocab') return { text, cls: TONE.openVocab, unvalidated: false };
-  return { text, cls: TONE.proposal, unvalidated: false };
+  const cls = PLAIN_ROLE_TONE[r] ?? TONE.proposal;
+  return { text, cls, unvalidated: false };
 }
 
 /** The wording for a class label's confirmation state, or null when the

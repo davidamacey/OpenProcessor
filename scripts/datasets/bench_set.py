@@ -41,6 +41,7 @@ SCHEMA = 1
 IMAGE_URL_TMPL = {
     'val2017': 'http://images.cocodataset.org/val2017/{file_name}',
     'train2017': 'http://images.cocodataset.org/train2017/{file_name}',
+    'test2017': 'http://images.cocodataset.org/test2017/{file_name}',
 }
 ROW_KEYS = (
     'image_id',
@@ -101,6 +102,17 @@ def select_uniform(
     return sorted(chosen, key=lambda r: r['image_id'])
 
 
+def select_all(*pools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every row of every pool once, ordered by pool then image id (the full-COCO set).
+
+    An image id seen in two pools stops the run: COCO ids are unique across splits.
+    """
+    rows = [r for pool in pools for r in pool]
+    if len({r['image_id'] for r in rows}) != len(rows):
+        raise FetchError('an image id occurs in more than one split')
+    return rows
+
+
 def manifest_hash(rows: list[dict[str, Any]]) -> str:
     """SHA-256 of the canonical JSON of the rows (key order and spacing fixed)."""
     body = json.dumps(
@@ -137,6 +149,16 @@ def load_pin(path: Path) -> dict[str, Any]:
     if pin.get('count') != len(rows) or pin.get('manifest_sha256') != manifest_hash(rows):
         raise FetchError(f'{path}: count or manifest_sha256 does not match the rows')
     return pin
+
+
+def manifest_rows(path: Path) -> list[dict[str, Any]]:
+    """The image rows of a pinned manifest: a ``--bench-set`` pin (``{'images': [...]}``) or the
+    plain selection list ``fetch_coco_subset.py`` pins for a class-balanced draw."""
+    doc = json.loads(path.read_text(encoding='utf-8'))
+    rows = doc['images'] if isinstance(doc, dict) else doc
+    if not isinstance(rows, list):
+        raise FetchError(f'{path}: not a manifest (expected an image list or a pin with images)')
+    return rows
 
 
 def verify_images(pin: dict[str, Any], images_dir: Path) -> list[str]:

@@ -1,139 +1,119 @@
 <script lang="ts">
-  import { focusOnMount } from '$lib/actions/focusOnMount';
-  import { formatShortcutKey } from '$lib/keyboardDisplay';
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import KeyChips from '$components/settings/keymap/KeyChips.svelte';
   import {
     contextLabel,
+    groupHelp,
     groupLabel,
     groupMembers,
-    namedGroups,
+    visibleGroups,
   } from '$components/settings/keymap/keymapModel';
   import type { KeymapCardController } from '$components/settings/keymap/keymapCardController.svelte';
 
   let { ctl }: { ctl: KeymapCardController } = $props();
 </script>
 
-{#each namedGroups() as g (g)}
+{#each visibleGroups(ctl.matches) as g (g)}
   {@const members = groupMembers(g)}
   {@const canonical = ctl.groupCanonicalKeys(g)}
-  <details class="mb-3 rounded border border-zinc-800" open data-testid={`group-${g}`}>
-    <summary class="cursor-pointer px-3 py-2 text-xs font-semibold text-zinc-300">
-      {groupLabel(g)}
-      <span class="ml-1 font-normal text-zinc-600">applies on every page</span>
-    </summary>
-    <table class="w-full text-xs">
-      <tbody>
-        <tr class="border-t border-zinc-900">
-          <td class="px-3 py-1.5 text-zinc-300">{groupLabel(g)} (every page)</td>
-          <td class="px-3 py-1.5">
-            <div class="flex flex-wrap items-center gap-1">
-              {#each canonical as k (k)}
-                <span
-                  class="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-blue-300"
-                >
-                  {formatShortcutKey(k)}
-                  <button
-                    class="text-zinc-500 hover:text-red-400"
-                    aria-label={`remove ${k}`}
-                    onclick={() => ctl.removeGroupKey(g, k)}
-                  >
-                    ×
-                  </button>
-                </span>
-              {/each}
-              {#if ctl.capturingGroupId === g}
-                <button
-                  data-capture
-                  use:focusOnMount
-                  class="rounded border border-blue-600 bg-blue-950/40 px-1.5 py-0.5 text-blue-300"
-                  onkeydown={ctl.onCaptureKeydown}
-                  onblur={ctl.cancelCapture}
-                >
-                  press a key…
-                </button>
-              {:else}
-                <button
-                  class="rounded border border-zinc-700 px-1.5 py-0.5 text-zinc-400 hover:text-white"
-                  onclick={() => ctl.startCaptureGroup(g)}
-                >
-                  Change
-                </button>
-              {/if}
-            </div>
+  {@const help = groupHelp(g)}
+  <Disclosure
+    open={ctl.filter.trim() !== ''}
+    id={`group-${g}`}
+    data-testid={`group-${g}`}
+    class="mb-3 scroll-mt-20 rounded border border-line"
+    summaryClass="px-3 py-2 text-meta font-semibold text-fg-2"
+  >
+    {#snippet summary()}{groupLabel(g)}
+      <span class="font-normal text-fg-3">
+        {members.length === 1
+          ? contextLabel(members[0]!.context)
+          : `${members.length} pages`}
+      </span>{/snippet}
+    {#if help}<p class="px-3 pb-2 text-meta text-fg-3">{help}</p>{/if}
+    <table class="w-full max-w-4xl table-fixed text-meta max-md:block">
+      <tbody class="max-md:block">
+        <tr class="border-t border-line max-md:block">
+          <td class="w-2/5 px-3 py-1.5 text-fg-2 max-md:block max-md:w-auto max-md:pb-0">
+            {members.length === 1 ? contextLabel(members[0]!.context) : 'Every page'}
+          </td>
+          <td class="px-3 py-1.5 max-md:block">
+            <KeyChips
+              {ctl}
+              keys={canonical}
+              label={groupLabel(g)}
+              capturing={ctl.capturingGroupId === g}
+              onremove={(k) => ctl.removeGroupKey(g, k)}
+              onstart={() => ctl.startCaptureGroup(g)}
+            />
           </td>
         </tr>
       </tbody>
     </table>
-    <details class="border-t border-zinc-900 px-3 py-1.5">
-      <summary class="cursor-pointer text-xs text-zinc-500">Customize per page</summary>
-      <table class="w-full text-xs">
-        <tbody>
-          {#each members as action (action.id)}
-            {@const field = `overrides.${action.id}`}
-            {@const fieldIssues = ctl.issuesForField(field)}
-            {@const detached = ctl.memberDetached(action.id)}
-            <tr class="border-t border-zinc-900" data-testid={`member-${action.id}`}>
-              <td class="px-3 py-1.5 text-zinc-300">
-                {contextLabel(action.context)}
-                {#if detached}
-                  <span class="ml-1 text-amber-400" data-testid={`detached-${action.id}`}>
-                    differs from the group
-                  </span>
-                {/if}
-                {#if fieldIssues.errors.length > 0}
-                  <div class="text-red-400">{fieldIssues.errors.join('; ')}</div>
-                {/if}
-                {#if fieldIssues.warnings.length > 0}
-                  <div class="text-amber-400">{fieldIssues.warnings.join('; ')}</div>
-                {/if}
-              </td>
-              <td class="px-3 py-1.5">
-                <div class="flex flex-wrap items-center gap-1">
-                  {#each ctl.keysOf(action.id) as k (k)}
-                    <span
-                      class="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-blue-300"
-                    >
-                      {formatShortcutKey(k)}
-                      <button
-                        class="text-zinc-500 hover:text-red-400"
-                        aria-label={`remove ${k}`}
-                        onclick={() => ctl.removeKey(action.id, k)}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  {/each}
-                  {#if ctl.capturingActionId === action.id}
-                    <button
-                      data-capture
-                      use:focusOnMount
-                      class="rounded border border-blue-600 bg-blue-950/40 px-1.5 py-0.5 text-blue-300"
-                      onkeydown={ctl.onCaptureKeydown}
-                      onblur={ctl.cancelCapture}
-                    >
-                      press a key…
-                    </button>
-                  {:else}
-                    <button
-                      class="rounded border border-zinc-700 px-1.5 py-0.5 text-zinc-400 hover:text-white"
-                      onclick={() => ctl.startCapture(action.id)}
-                    >
-                      Change
-                    </button>
-                  {/if}
+    {#if members.length > 1}
+      <Disclosure
+        class="border-t border-line"
+        summaryClass="px-3 py-1.5 text-meta text-fg-3"
+      >
+        {#snippet summary()}Customize per page{/snippet}
+        <table class="w-full max-w-4xl table-fixed text-meta max-md:block">
+          <tbody class="max-md:block">
+            {#each members as action (action.id)}
+              {@const field = `overrides.${action.id}`}
+              {@const fieldIssues = ctl.issuesForField(field)}
+              {@const detached = ctl.memberDetached(action.id)}
+              <tr
+                class="border-t border-line max-md:block"
+                data-testid={`member-${action.id}`}
+              >
+                <td
+                  class="w-2/5 px-3 py-1.5 text-fg-2 max-md:block max-md:w-auto max-md:pb-0"
+                >
+                  {contextLabel(action.context)}
                   {#if detached}
-                    <button
-                      class="text-amber-500 underline hover:text-amber-300"
-                      onclick={() => ctl.resetMemberToGroup(action.id)}
+                    <span
+                      class="ml-1 text-warn-text"
+                      data-testid={`detached-${action.id}`}
                     >
-                      reset to group
-                    </button>
+                      differs from the group
+                    </span>
                   {/if}
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </details>
-  </details>
+                  {#if !help && action.description}
+                    <div class="text-fg-3">{action.description}</div>
+                  {/if}
+                  {#if fieldIssues.errors.length > 0}
+                    <div class="text-danger-text">{fieldIssues.errors.join('; ')}</div>
+                  {/if}
+                  {#if fieldIssues.warnings.length > 0}
+                    <div class="text-warn-text">{fieldIssues.warnings.join('; ')}</div>
+                  {/if}
+                </td>
+                <td class="px-3 py-1.5 max-md:block">
+                  <KeyChips
+                    {ctl}
+                    keys={ctl.keysOf(action.id)}
+                    label={action.label}
+                    capturing={ctl.capturingActionId === action.id}
+                    onremove={(k) => ctl.removeKey(action.id, k)}
+                    onstart={() => ctl.startCapture(action.id)}
+                  >
+                    {#snippet extra()}
+                      {#if detached}
+                        <button
+                          class="text-warn-text underline hover:text-warn-text"
+                          onclick={() => ctl.resetMemberToGroup(action.id)}
+                        >
+                          reset to group
+                        </button>
+                      {/if}
+                    {/snippet}
+                  </KeyChips>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </Disclosure>
+    {/if}
+  </Disclosure>
 {/each}

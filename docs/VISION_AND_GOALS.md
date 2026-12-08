@@ -1,10 +1,31 @@
 # OpenProcessor: Vision and Goals
 
 This document is the canonical statement of what OpenProcessor is for, what
-the v0.6.0 release delivers, and the standards the codebase is held to.
+each release delivers (v0.7.0 is the current release; v0.8.0 is planned), and the
+standards the codebase is held to.
 It exists so that anyone — human or AI agent — working in this repository
 can orient quickly: `CLAUDE.md` and `README.md` both link here rather than
 restating it.
+
+## The user's job (read this first)
+
+A user loads images and runs an existing detector that finds the objects
+(cars, people, products). The detector does not know the classes the user
+cares about: make and model, species, defect type. The user labels the data
+the way they want, in their own class scheme, and the app makes that fast:
+
+1. Embeddings group similar objects into clusters, so one decision labels
+   a whole group instead of one box at a time.
+2. The user labels a cluster with a class (new classes are created by
+   name), moves or excludes the outliers, and fixes boxes; review queues
+   and the map (GPS) help find what is left.
+3. Optionally, the assist loop has a VLM label the mini-clusters, and the
+   user checks and corrects its output.
+4. The labelled dataset is exported and a new model is trained on the
+   user's classes, then promoted and served.
+
+Every screen and route is judged by whether it makes this loop faster and
+clearer. A feature that does not serve it needs a reason.
 
 ## The core mission
 
@@ -17,7 +38,7 @@ released together with its frontend, **Cropwright**, as a matched pair.
 
 The full pipeline, end to end:
 
-```
+```text
 ingest → primary detection → region stage (SAM3 + VLM, one-or-many
 boxes per item) → embedding + clustering → human/AI review and labeling
 → import existing labeled datasets → export → train (YOLO26) → bake-off
@@ -31,7 +52,10 @@ forking the code per domain.
 **Explicit owner scope decision:** the full feature set below was
 deliberately *not* trimmed to ship faster. Nothing here is a stretch goal.
 
-## What "done" means for v0.6.0
+## What "done" means
+
+The scope below was set for 0.6.0 and still holds; v0.7.0 added the photo library and moved the record
+to PostgreSQL (see "What 0.7.0 delivered").
 
 - **Multiple isolated projects.** Each project is its own dataset
   workspace — its own indexes, its own directories, its own class
@@ -104,26 +128,49 @@ release.
   touching data integrity, isolation, or security — an independent review
   before it lands, not batched into one release-day merge.
 
-## What came after v0.6.0
+## What 0.7.0 delivered
 
-v0.6.0 is the latest published release (`VERSION` is 0.6.0). Work since then is on the
-`[Unreleased]` list in `CHANGELOG.md`. The next release is cut only when the whole
-program is implemented and tested: correctness (B0, B1), jobs off the API on Celery (B2), one
-Ultralytics version (B3), a stateless API (B4) and speed on the final stack (B5), then one
-acceptance run. Platform breadth comes in the release after that. The plan, with the issue map, is in
-[`design/v070_rebuild/reference/decision_register.md`](design/v070_rebuild/reference/decision_register.md).
+v0.7.0 turns OpenProcessor into a photo library and a curation workspace on one engine.
+`CHANGELOG.md` has the full list and the upgrade notes; the release notes are
+[`releases/v0.7.0.md`](releases/v0.7.0.md).
 
-Not in v0.6.0, and still not shipped:
+- **Foundation.** PostgreSQL 18 (pgvector and VectorChord) is the record: projects, classes, items,
+  vectors, recognised text, configs, jobs and events. Every long job runs on Celery and Valkey. The
+  API is a stateless Rust front on port 4603 in front of the FastAPI app, and runs as N replicas.
+  OpenSearch is gone.
+- **One engine.** A native Rust frame engine decodes each photo once on the GPU and runs detection,
+  faces, OCR and embeddings from that frame.
+- **The photo library in Cropwright.** Timeline, albums, map, people, memories, search by meaning,
+  video, print products, sharing, accounts and backup, beside the labelling workflow: one Workspace
+  over one shared filter, served next steps, label operations with undo, the image editor,
+  near-duplicates and training cohorts.
+- **The detector's class as a machine label** at ingest, so items are named and still clustered
+  and reviewed.
 
-- **The full zero-copy GPU pipeline** (issue #40). v0.6.0 ships the measured steps
-  (decode once, uint8 inputs to Triton, an FP16 PE image encoder, GPU decode for large
-  photos, data-parallel PE encoding, coalesced ingest writes); keeping the decoded
-  frame resident on the GPU across every model is planned for the next release (B5).
+Decided by the owner for this release:
+
+- **No in-place upgrade from 0.6.x.** 0.7.0 is a new build; a 0.6.0 installation moves its work by
+  exporting and importing labelled datasets, and the installer refuses to upgrade it.
+- **Accounts and sign-in, no internet hardening.** The API asks who is calling on every route
+  but the public ones. It still stays unpublished beyond loopback, a LAN or a private network.
+- **A trained model is kept when a photo of its training set is erased later,** and so is
+  the copy of that photo the model saw; the erase dialog says how many stay and in which
+  projects.
+
+## The next release: v0.8.0
+
+v0.8.0 moves the media path to native Rust for images and video: our own GPU kernels, no Triton, no
+TensorRT, no DeepStream and no PyTorch in a serving image. v0.7.0 is the reference output every
+parity gate compares against. The plan is [`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md);
+nothing in it is built yet, and its scope may change after measurement.
+
+Not shipped in any release:
+
 - **The 1M-image scale step.** The scale ladder is a goal, not a claim.
-- Request-driven processing plans (#67), faces and OCR on resident crops (#220) and
-  slimmer images (#41). Smaller-GPU engine builds (#42) are in `[Unreleased]`.
-- A technical white paper and additional domain showcases beyond the car-to-wheel
-  example. The white paper draft is [`WHITEPAPER.md`](WHITEPAPER.md).
+- **The iPhone and Android apps.** They are in development; the server side of phone backup shipped
+  in 0.7.0.
+- A technical white paper and additional domain showcases beyond the car-to-wheel example. The white
+  paper draft is [`WHITEPAPER.md`](WHITEPAPER.md); its measurements are from the 0.6 architecture.
 
 ## Where to look for more detail
 

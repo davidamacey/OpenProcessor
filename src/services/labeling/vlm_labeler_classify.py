@@ -5,13 +5,18 @@ Split out of ``vlm_labeler.py``.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.services.labeling.vlm_attributes import parse_attributes
+from src.services.labeling.vlm_chunks import run_chunks
 from src.services.labeling.vlm_client import extract_message_content, extract_reasoning_content
-from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, VlmLabelerCore, _b64_jpeg
+from src.services.labeling.vlm_labeler_core import (
+    _RESULTS_ENVELOPE,
+    CHAT_CALL_ERRORS,
+    VlmLabelerCore,
+    _b64_jpeg,
+)
 from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction
 from src.services.labeling.vlm_prompts import proposal_denied
 from src.services.labeling.vlm_reply_parse import (
@@ -26,7 +31,6 @@ from src.services.labeling.vlm_reply_parse import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import RegionFields
     from src.services.labeling.vlm_attributes import AttributeSpec
 
 
@@ -54,18 +58,14 @@ class ClassifyOps(VlmLabelerCore):
         if not class_names:
             raise ValueError('class_names must be a non-empty list')
 
-        # Fire all chunks in parallel (asyncio.gather) so upstream
-        # concurrency isn't artificially capped by a sequential
-        # `for await`. The TokenBucket (requests_per_second) is the
+        # Chunks run in parallel under a bound (run_chunks), not one after another.
+        # The TokenBucket (requests_per_second) is the
         # actual global rate limit.
         chunks = [
             crops[i : i + self.max_images_per_call]
             for i in range(0, len(crops), self.max_images_per_call)
         ]
-        chunk_results_list = await asyncio.gather(
-            *[self._label_chunk(c, class_names) for c in chunks],
-            return_exceptions=False,
-        )
+        chunk_results_list = await run_chunks([self._label_chunk(c, class_names) for c in chunks])
         results: list[VlmClassPrediction] = []
         for cr in chunk_results_list:
             results.extend(cr)
@@ -94,7 +94,7 @@ class ClassifyOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.class_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             'max_tokens': 512,
             # Same grammar constraint as the combined call: without it a
             # server-side reasoning parser can route the whole answer to
@@ -104,7 +104,7 @@ class ClassifyOps(VlmLabelerCore):
 
         try:
             response = await self._post_chat(payload)
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.label_chunk_failed',
                 chunk_size=len(chunk),
@@ -128,7 +128,7 @@ class ClassifyOps(VlmLabelerCore):
         """
         content = _strip_markdown_fences(extract_message_content(response))
         preds = self._parse_item_response(
-            content, chunk, self._fields, denylist=self._pack.proposal_denylist, specs=specs
+            content, chunk, denylist=self._pack.proposal_denylist, specs=specs
         )
         if any(p.failure is None for p in preds):
             return preds
@@ -138,7 +138,6 @@ class ClassifyOps(VlmLabelerCore):
         from_reasoning = self._parse_item_response(
             reasoning,
             chunk,
-            self._fields,
             log_failures=False,
             denylist=self._pack.proposal_denylist,
             specs=specs,
@@ -147,7 +146,7 @@ class ClassifyOps(VlmLabelerCore):
             logger.info(
                 'vlm_labeler.class_reply_from_reasoning',
                 chunk_size=len(chunk),
-                content_preview=content[:80],
+                content_len=len(content),
             )
             return from_reasoning
         return preds
@@ -156,7 +155,6 @@ class ClassifyOps(VlmLabelerCore):
     def _parse_item_response(
         raw: str,
         chunk: list[ItemCrop],
-        fields: RegionFields,
         *,
         log_failures: bool = True,
         denylist: list[str] | tuple[str, ...] = (),
@@ -193,7 +191,7 @@ class ClassifyOps(VlmLabelerCore):
             if log_failures:
                 logger.warning(
                     'vlm_labeler.parse_failed',
-                    raw_preview=raw[:200],
+                    raw_len=len(raw),
                     chunk_size=len(chunk),
                 )
             return fallback
@@ -229,7 +227,7 @@ class ClassifyOps(VlmLabelerCore):
             # empty.
             per_crop_raw = class_name or proposed or raw_excerpt
             attributes, invalid = parse_attributes(entry.get('attributes'), specs)
-            visible_raw = entry.get(fields.visible)
+            visible_raw = entry.get('region_visible')
             visible = bool(visible_raw) if isinstance(visible_raw, bool) else None
             out.append(
                 VlmClassPrediction(
@@ -288,8 +286,8 @@ class ClassifyOps(VlmLabelerCore):
             per_call = self.open_images_per_call
         per_call = max(1, min(per_call, self.max_images_per_call))
         chunks = [crops[i : i + per_call] for i in range(0, len(crops), per_call)]
-        chunk_results_list = await asyncio.gather(
-            *[
+        chunk_results_list = await run_chunks(
+            [
                 self._label_chunk_open(
                     c,
                     class_names,
@@ -297,8 +295,7 @@ class ClassifyOps(VlmLabelerCore):
                     cluster_hint=cluster_hint,
                 )
                 for c in chunks
-            ],
-            return_exceptions=False,
+            ]
         )
         results: list[VlmClassPrediction] = []
         for cr in chunk_results_list:
@@ -363,13 +360,13 @@ class ClassifyOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.open_class_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             'max_tokens': 768,
             **self._json_mode_kwargs(),
         }
         try:
             response = await self._post_chat(payload)
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.label_chunk_open_failed',
                 chunk_size=len(chunk),

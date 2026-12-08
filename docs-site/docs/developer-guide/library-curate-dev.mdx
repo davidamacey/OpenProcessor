@@ -1,0 +1,43 @@
+---
+sidebar_position: 12
+title: Curate (developers)
+---
+
+# Curate the library, for developers
+
+Routers: `library_exclusions.py`, `library_stacks.py`, `library_culling.py`, `library_meanings.py`
+(`src/routers/curation/`). Routes are under `/curation/projects/{project}/library` (`{L}`). The full
+behavior (levels, codes, counts, jobs) is in
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), sections
+"Exclusion rules" and "Stacks and assisted culling".
+
+| Area | Routes |
+|---|---|
+| Exclusion rules | `GET`/`POST {L}/exclusions`; `GET`/`PATCH`/`DELETE {L}/exclusions/{rule_id}`; `POST {L}/exclusions/preview`; `POST {L}/exclusions/reset` |
+| Person rule search | `POST {L}/exclusions/{rule_id}/sweep`; `GET {L}/exclusions/{rule_id}/coverage`; `GET {L}/exclusions/{rule_id}/candidates`; `POST {L}/exclusions/{rule_id}/candidates/decide` |
+| Stacks | `GET`/`POST {L}/stacks`; `GET`/`DELETE {L}/stacks/{group_id}`; `POST {L}/stacks/{group_id}/top`; `POST {L}/stacks/{group_id}/keep_top` |
+| Culling | `GET {L}/culling/suggestions`; `POST {L}/culling/apply`; `GET`/`PUT {L}/culling/profile` |
+| Things (meanings) | `GET {L}/meanings`; `GET {L}/meanings/status`; `POST {L}/meanings/build`; `GET {L}/meanings/{meaning_id}`; `GET {L}/meanings/{meaning_id}/photos`; `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}`; `GET {L}/photos/{photo_id}/meanings` |
+
+## Rules a change must keep
+
+- **One exclusion view.** Every library read goes through the exclusion view; a `hide` rule also
+  removes the counts and names that would show a hidden photo exists (people, places, albums,
+  search suggestions). `block` and `show_less` are read by the creating jobs (memories, featured
+  photos, renders) and by send to project.
+- **Fail closed.** A person rule covers photos whose faces are not yet grouped; counts that run over
+  the 2 second budget are `null`, never 0.
+- **Optimistic concurrency.** A rule, the culling profile and the library settings take
+  `expected_revision`; a stale one is 409 `revision_conflict`.
+- **Operations.** Rule delete, stack edits, keep-top and culling apply are operations that the
+  library's undo takes back (`stack_edit` for stack changes).
+- **Jobs.** The person search, the stack ranking (`library_stack_rank`) and the things build are
+  queued jobs; `409 job_busy` while one of the kind runs; `409 meanings_off` while the library's image
+  model has nothing to score with.
+  The things build also starts when a photo run of a library ends and photos wait on the ledger
+  (`services/library/meanings/chain.py`, beside the stack and people chains); the exclusive group keeps it to one.
+- **Stack size.** More than 30 photos by hand is 422 `stack_too_large`.
+- **Holiday dates.** A yearly date given by holiday name is resolved when the rule is made, from
+  `GET {L}/holidays` and the library's holiday country; changing the country later does not change an
+  existing rule. The filter grammar of the library's rules is served by `GET {L}/rules/schema`.
+- A shipped set of things: `examples/meanings/default.json`.

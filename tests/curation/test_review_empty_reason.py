@@ -1,105 +1,108 @@
-"""C3: `GET /review/{tab}`'s `empty_reason` on a zero-result page, and
+"""C3: `GET /review/{queue}`'s `empty_reason` on a zero-result page, and
 `GET /review/tabs`'s `empty_state` summary.
 """
 
 from __future__ import annotations
 
+import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
+from src.domain.embedding_spaces import Target
 from src.services.curation import review_empty_reason as rer
 
 
-def _client(fake) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
+PROJECT = uuid.UUID(int=1)
 
 
-@pytest.mark.asyncio
-async def test_compute_empty_reason_no_probe_predictions() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-    reason = await rer.compute_empty_reason(
-        'uncertainty', SimpleNamespace(min_mistakenness=None), fake
-    )
-    assert reason == 'no probe predictions — run a probe'
-
-
-@pytest.mark.asyncio
-async def test_compute_empty_reason_probe_tab_with_predictions_falls_through() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 5})
-    reason = await rer.compute_empty_reason(
-        'uncertainty', SimpleNamespace(min_mistakenness=None), fake
-    )
-    assert reason == 'no items match'
-
-
-@pytest.mark.asyncio
-async def test_compute_empty_reason_model_disagreements_probe_gate() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-    reason = await rer.compute_empty_reason(
-        'model_disagreements', SimpleNamespace(min_mistakenness=None), fake
-    )
-    assert reason == 'no probe predictions — run a probe'
+def _session(*, scored: bool = False) -> Any:
+    session = AsyncMock()
+    session.execute.return_value = SimpleNamespace(scalar=lambda: scored)
+    return session
 
 
 @pytest.mark.asyncio
 async def test_compute_empty_reason_item_scores_never_computed() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-    reason = await rer.compute_empty_reason('all', SimpleNamespace(min_mistakenness=0.5), fake)
+    reason = await rer.compute_empty_reason(
+        'to_label', SimpleNamespace(min_mistakenness=0.5), _session(scored=False), PROJECT
+    )
     assert reason == 'item scores never computed'
 
 
 @pytest.mark.asyncio
 async def test_compute_empty_reason_no_unclassified_proposals() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
     reason = await rer.compute_empty_reason(
-        'new_class_proposals', SimpleNamespace(min_mistakenness=None), fake
+        'new_class_proposals', SimpleNamespace(min_mistakenness=None), _session(), PROJECT
     )
     assert reason == 'no unclassified proposals'
 
 
 @pytest.mark.asyncio
 async def test_compute_empty_reason_default_no_items_match() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-    reason = await rer.compute_empty_reason('all', SimpleNamespace(min_mistakenness=None), fake)
+    reason = await rer.compute_empty_reason(
+        'to_label', SimpleNamespace(min_mistakenness=None), _session(), PROJECT
+    )
     assert reason == 'no items match'
 
 
+def _rail_reads(
+    monkeypatch: pytest.MonkeyPatch, *, probe: bool, scored: bool, missing: int | None
+) -> None:
+    """Stand in for the reads of the rail's empty state; ``missing`` is the unembedded count of the
+    primary item space (``None``: the project has no primary item space)."""
+
+    async def has_probe(_s: Any, _p: Any) -> bool:
+        return probe
+
+    async def has_scores(_s: Any, _p: Any, kind: str) -> bool:
+        assert kind == 'mistakenness'
+        return scored
+
+    async def primary(_s: Any, _p: Any, target: Target) -> Any:
+        assert target is Target.ITEM
+        return None if missing is None else SimpleNamespace(vector_table='vec.v1_i_x')
+
+    async def count(_s: Any, _p: Any, **kw: Any) -> int:
+        assert kw['cap'] == 1, 'an existence check reads one row'
+        assert kw['table'] == 'vec.v1_i_x'
+        assert kw['target'] is Target.ITEM
+        return missing or 0
+
+    @asynccontextmanager
+    async def project_tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(rer, 'has_probe_predictions', has_probe)
+    monkeypatch.setattr(rer, 'has_item_scores', has_scores)
+    monkeypatch.setattr(rer.embedding_spaces, 'get_primary_space', primary)
+    monkeypatch.setattr(rer, 'count_unembedded', count)
+    monkeypatch.setattr(rer, 'project_tx', project_tx)
+
+
 @pytest.mark.asyncio
-async def test_review_tabs_empty_state_flags() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(side_effect=[{'count': 3}, {'count': 0}, {'count': 2}, {'count': 0}])
-    state = await rer.review_tabs_empty_state(fake)
-    assert state == {
-        'has_probe_predictions': True,
-        'has_item_scores': False,
-        'has_imported_labels': True,
+@pytest.mark.parametrize(('probe', 'scored'), [(True, False), (False, True)])
+async def test_review_tabs_empty_state_flags(
+    monkeypatch: pytest.MonkeyPatch, probe: bool, scored: bool
+) -> None:
+    _rail_reads(monkeypatch, probe=probe, scored=scored, missing=0)
+    assert await rer.review_tabs_empty_state(_session(), PROJECT) == {
+        'has_probe_predictions': probe,
+        'has_item_scores': scored,
         'has_unembedded_items': False,
         'suggested_reprocess': None,
     }
 
 
 @pytest.mark.asyncio
-async def test_review_tabs_empty_state_offers_the_embed_request_for_unembedded_items() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(side_effect=[{'count': 0}, {'count': 0}, {'count': 0}, {'count': 4}])
-    state = await rer.review_tabs_empty_state(fake)
+async def test_review_tabs_empty_state_offers_the_embed_request_for_unembedded_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _rail_reads(monkeypatch, probe=False, scored=False, missing=1)
+    state = await rer.review_tabs_empty_state(_session(), PROJECT)
     assert state['has_unembedded_items'] is True
     request = state['suggested_reprocess']
     assert request.scopes == ['embed']
@@ -107,52 +110,11 @@ async def test_review_tabs_empty_state_offers_the_embed_request_for_unembedded_i
     assert request.embed.only_missing is True
 
 
-def test_review_queue_serves_empty_reason_when_zero_results(
+@pytest.mark.asyncio
+async def test_a_project_without_a_primary_item_space_offers_no_embed_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'hits': {'total': {'value': 0}, 'hits': []}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    r = _client(fake).get('/curation/projects/default/review/uncertainty')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['total'] == 0
-    assert body['empty_reason'] == 'no probe predictions — run a probe'
-
-
-def test_review_queue_empty_reason_is_null_when_items_exist(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = AsyncMock()
-    fake.search = AsyncMock(
-        return_value={
-            'hits': {
-                'total': {'value': 1},
-                'hits': [{'_id': 'c1', '_source': {'crop_id': 'c1'}}],
-            }
-        }
-    )
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    r = _client(fake).get('/curation/projects/default/review/all')
-    assert r.status_code == 200, r.text
-    assert r.json()['empty_reason'] is None
-
-
-def test_review_tabs_serves_empty_state_summary(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(side_effect=[{'count': 0}, {'count': 7}, {'count': 0}, {'count': 0}])
-    r = _client(fake).get('/curation/projects/default/review/tabs')
-    assert r.status_code == 200, r.text
-    assert r.json()['empty_state'] == {
-        'has_probe_predictions': False,
-        'has_item_scores': True,
-        'has_imported_labels': False,
-        'has_unembedded_items': False,
-        'suggested_reprocess': None,
-    }
+    _rail_reads(monkeypatch, probe=False, scored=False, missing=None)
+    state = await rer.review_tabs_empty_state(_session(), PROJECT)
+    assert state['has_unembedded_items'] is None
+    assert state['suggested_reprocess'] is None

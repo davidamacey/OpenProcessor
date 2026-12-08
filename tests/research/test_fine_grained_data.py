@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ from scripts.research.fine_grained import fg0, preprocess, setc
 
 
 def _items() -> list[setc.Item]:
-    out = []
+    out: list[Any] = []
     for make, models in {'A': ['A1', 'A2'], 'B': ['B1'], 'C': ['C1', 'C2', 'C3']}.items():
         for model in models:
             for gen in ('g1', 'g2'):
@@ -41,7 +42,7 @@ def test_new_models_hold_out_half_of_each_multi_model_make_only() -> None:
 
 
 def test_centre_matches_the_repo_pe_preprocessing() -> None:
-    from src.utils.pe_preprocess import whole_frame_rgb_from_image
+    from scripts.bench.pe_preprocess import whole_frame_rgb_from_image
 
     rng = np.random.default_rng(0)
     img = Image.fromarray(rng.integers(0, 255, (120, 200, 3), dtype=np.uint8))

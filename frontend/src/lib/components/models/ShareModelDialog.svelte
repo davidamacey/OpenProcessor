@@ -73,49 +73,53 @@
 
 {#if model}
   <Modal label="Model sharing" {onclose} data-testid="share-model-dialog">
-    <h3 class="mb-1 text-base font-semibold">
+    <h3 class="mb-1 text-title font-semibold">
       {model.shared ? 'Stop sharing' : 'Share with other projects'}
     </h3>
-    <p class="mb-3 break-all font-mono text-xs text-zinc-500">{model.name}</p>
-    <p class="mb-3 text-sm text-zinc-300" data-testid="share-model-text">
+    <p class="mb-3 break-all text-meta text-fg-3"><code>{model.name}</code></p>
+    <p class="mb-3 text-body text-fg-2" data-testid="share-model-text">
       {model.shared ? unshareConfirmText(model.name) : shareConfirmText(model.name)}
     </p>
 
     {#if errorText}
-      <div class="mb-3 text-xs text-red-300" data-testid="share-model-error">
+      <div class="mb-3 text-meta text-danger-text" data-testid="share-model-error">
         <p>{errorText}</p>
         {#if conflict}
-          <p class="mt-1 text-zinc-400" data-testid="share-model-reloaded">
+          <p class="mt-1 text-fg-2" data-testid="share-model-reloaded">
             Reloaded the latest sharing state. Confirm again to apply it.
           </p>
         {/if}
         {#if inUse || unreadable}
           {#if inUse?.length}
-            <p class="mt-1 text-zinc-400" data-testid="share-model-in-use">
+            <p class="mt-1 text-fg-2" data-testid="share-model-in-use">
               Used by: {usedByText(inUse)}
             </p>
           {/if}
           {#if forceArmed}
-            <p class="mt-2 text-amber-300" data-testid="share-model-force-warning">
+            <p class="mt-2 text-warn-text" data-testid="share-model-force-warning">
               {inUse
                 ? forceUnshareText(inUse.map((u) => u.project))
                 : forceUnshareUnreadableText()}
             </p>
             <button
               type="button"
-              class="btn btn-sm mt-2 text-red-300"
+              class="btn btn-sm mt-2 text-danger-text"
               data-testid="share-model-force-confirm"
               disabled={busy}
-              onclick={() => void confirm(true)}>Confirm: unshare anyway</button
+              onclick={() => void confirm(true)}
             >
+              Confirm: unshare anyway
+            </button>
           {:else}
             <button
               type="button"
-              class="btn btn-sm mt-2 text-red-300"
+              class="btn btn-sm mt-2 text-danger-text"
               data-testid="share-model-force"
               disabled={busy}
-              onclick={() => (forceArmed = true)}>Unshare anyway</button
+              onclick={() => (forceArmed = true)}
             >
+              Unshare anyway
+            </button>
           {/if}
           {#if unreadable}
             <button
@@ -123,8 +127,10 @@
               class="btn btn-sm ml-2 mt-2"
               data-testid="share-model-retry"
               disabled={busy}
-              onclick={() => void confirm()}>Retry</button
+              onclick={() => void confirm()}
             >
+              Retry
+            </button>
           {/if}
         {/if}
       </div>
@@ -138,8 +144,9 @@
         data-testid="share-model-confirm"
         disabled={busy}
         onclick={() => void confirm()}
-        >{busy ? 'Saving…' : model.shared ? 'Stop sharing' : 'Share'}</button
       >
+        {busy ? 'Saving…' : model.shared ? 'Stop sharing' : 'Share'}
+      </button>
     </div>
   </Modal>
 {/if}

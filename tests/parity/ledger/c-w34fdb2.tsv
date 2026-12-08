@@ -1,0 +1,1 @@
+tests/storage/test_video_start_offset_offline.py::test_the_revision_follows_the_triton_model_residency_and_is_the_head	gone: schema 0062 is the head now; renamed test_the_revision_follows_the_triton_model_residency_and_the_relist_index_follows_it

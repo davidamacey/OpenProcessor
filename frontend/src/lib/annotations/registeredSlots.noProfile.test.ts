@@ -1,6 +1,6 @@
 /**
  * Registry composition around the served region profile
- * (docs/design/domain-neutral-audit-2026-09-24.md §5.2, §5.4): no
+ * (domain-neutral audit §5.2, §5.4): no
  * profile means no region slot, and a tier-2 slot that calls region
  * routes survives only under the served profile's own key.
  */
@@ -71,7 +71,7 @@ describe('no region profile configured', () => {
 });
 
 describe('a region profile is configured', () => {
-  it('registers the synthesized region slot, bound to the served class and labelled by display_name', () => {
+  it('registers the synthesized region slot, bound to the served class and labeled by display_name', () => {
     installServedRegionProfile(WIDGET_TAG_PROFILE);
     expect(registeredSlots).toHaveLength(1);
     const slot = slotForClassName(WIDGET_TAG_CLASS)!;

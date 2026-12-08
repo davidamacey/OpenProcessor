@@ -2,35 +2,61 @@ release-manifest.txt
 setup-openprocessor.sh	exec
 docker-compose.yml
 docker-compose.gpu-arbiter.yml	optional
-docker-compose.ingest-focus.yml	optional
 env.template
 images.lock
 openprocessor	exec
 scripts/lib/colors.sh
 scripts/lib/ports.sh
 scripts/lib/bind_dirs.sh
+scripts/lib/secrets_control_plane.sh
+scripts/lib/transcribe.sh
 scripts/lib/gpu.sh
 scripts/lib/config.sh
+scripts/lib/env_generator.sh
 scripts/lib/config_models.sh
+scripts/lib/uint8_config_heal.sh
 scripts/lib/cli_core.sh
+scripts/lib/cli_footprint.sh
+scripts/lib/cli_backup.sh
 scripts/lib/cli_dev.sh
 scripts/lib/cli_gpu.sh
+scripts/lib/cli_network.sh
+scripts/lib/cli_transcribe.sh
+scripts/lib/cli_quarantine.sh
 scripts/lib/download.sh
 scripts/lib/export.sh
 scripts/lib/export_steps.sh
 scripts/lib/model_groups.sh
 scripts/lib/model_setup.sh
 scripts/lib/model_stamps.sh
+scripts/lib/triton_load.sh
 scripts/lib/trt_settings.sh
+scripts/lib/trt_engine_batch.tsv
 scripts/lib/vlm_catalog.sh
 scripts/lib/vlm_switch.sh
 scripts/lib/image_keys.sh
-scripts/lib/opensearch_heap.sh
+scripts/lib/footprint.sh
+scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
-scripts/lib/cropwright_auth.sh
+scripts/lib/cropwright_access.sh
 scripts/lib/install_summary.sh
-scripts/lib/registry_migration.sh
+scripts/lib/api_ready.sh
+scripts/lib/setup_access.sh
+scripts/tls/make_self_signed.sh
 examples/vlm/catalog.tsv
 export/build_pe_trt.sh	exec
 monitoring/**	optional
-docker-compose.faces-off.yml	optional
+docker-compose.data-dir.yml	optional
+docker-compose.home.yml	optional
+docker-compose.home-data-dir.yml	optional
+docker-compose.quarantine.yml	optional
+docker-compose.backup-nas.yml	optional
+docker-compose.home-backup-nas.yml	optional
+scripts/lib/data_dir.sh
+scripts/lib/backup_nas.sh
+scripts/lib/compose_files.sh
+scripts/lib/source_roots.sh
+docker/video-engine/Dockerfile
+docker/video-engine/entrypoint.sh
+native/video_engine/**
+onnx_assets/**	optional

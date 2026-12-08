@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from _export_refs import named_export
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -114,7 +116,7 @@ def test_preflight_blocks_when_mount_not_sane(
         'src.services.training.preflight_run.training_volume_mount_sane',
         lambda _path: False,
     )
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -132,7 +134,7 @@ def test_preflight_reports_unknown_not_ok_when_disk_unreadable(
         lambda _path: True,
     )
     monkeypatch.setattr('src.services.training.preflight_run.free_gb', lambda _path: None)
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()

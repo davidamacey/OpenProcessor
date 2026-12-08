@@ -3,20 +3,22 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Any
 
-from fastapi import HTTPException, Query
+from fastapi import Query
 
-from src.routers.curation._autolabel_models import AutoLabelJobState
-from src.routers.curation._common import OpenSearchDep, router
-from src.routers.curation._item_filter_params import ItemFilterQuery  # noqa: TC001 - FastAPI
+from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
+from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
+from src.routers.curation._autolabel_models import AutoLabelJobState, AutoLabelPlan
+from src.routers.curation._common import router
+from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation.pipeline_params import (
     ACKNOWLEDGE_EXTERNAL_DESC,
-    AUTO_PROMOTE_DESC as _AUTO_PROMOTE_DESC,
     CLASS_ID_DESC as _CLASS_ID_DESC,
-    CLUSTER_ID_DESC as _CLUSTER_ID_DESC,
+    CLUSTER_UID_DESC as _CLUSTER_UID_DESC,
     PROMPT_PACK_DESC as _PROMPT_PACK_DESC,
-    REASSIGN_ONLY_DESC as _REASSIGN_ONLY_DESC,
     RUN_VLM_DESC as _RUN_VLM_DESC,
     VLM_ATTRIBUTES_DESC,
     VLM_DESC,
@@ -34,43 +36,64 @@ from src.services.curation.autolabel.run_vlm import (
     require_run_vlm,
     resolve_run_vlm,
 )
-from src.services.curation.cluster_purity import PROMOTE_MIN_MEMBERS, PROMOTE_MIN_PURITY
-from src.services.curation.vlm_policy import VlmScope  # noqa: TC001 - FastAPI
+from src.services.curation.vlm_policy import VlmScope
 from src.services.labeling.run_labeler import resolve_pack
 from src.services.rejections import rejection
 
 
 _EMBED_MISSING_DESC = (
     'Embed the in-scope items that were stored without a vector (not_selected, deferred or '
-    'failed) before the other stages, so they are clustered and labeled too. Scoped by class_id, '
-    'cluster_id and the item filter.'
+    'failed) before the other stages, so they are labeled too. Scoped by class_id, '
+    'cluster_uid and the item filter.'
 )
+
+
+@router.get('/pipeline/auto_label/plan', response_model=AutoLabelPlan)
+async def pipeline_auto_label_plan(
+    item_filter: ItemFilterQuery,
+    max_vlm_crops: Annotated[int, Query(ge=0, le=100000)] = 0,
+    classifier_confidence_skip_vlm: Annotated[float, Query(ge=0.0, le=1.0)] = 0.80,
+    class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
+    cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,
+    vlm_scope: Annotated[VlmScope | None, Query(description=_VLM_SCOPE_DESC)] = None,
+) -> AutoLabelPlan:
+    """How many items a run with these options would send to the VLM (``run_vlm=true``), counted
+    from the same selection and cap the run takes. Shown before Start; an empty answer says why."""
+    from src.services.curation.autolabel.selection import plan_vlm_stage
+
+    try:
+        refuse_pending(item_filter)
+    except FilterNotMovedError as exc:
+        raise rejection(422, 'invalid_request', str(exc)) from exc
+    plan = await plan_vlm_stage(
+        class_id=class_id,
+        cluster_uid=cluster_uid,
+        classifier_confidence_skip_vlm=classifier_confidence_skip_vlm,
+        item_filter=item_filter,
+        max_vlm_crops=max_vlm_crops,
+        scope_override=vlm_scope,
+    )
+    return AutoLabelPlan(
+        scope=plan.scope, selected=plan.selected, cap=plan.cap, empty_reason=plan.empty_reason
+    )
 
 
 @router.post(
-    '/pipeline/auto_label/start', response_model=None, responses={200: {'model': AutoLabelJobState}}
+    '/pipeline/auto_label/start',
+    status_code=202,
+    response_model=None,
+    responses={202: {'model': AutoLabelJobState}},
 )
 async def pipeline_auto_label_start(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
-    train_clusters: Annotated[bool, Query()] = True,
-    promote_min_purity: Annotated[float, Query(ge=0.5, le=1.0)] = PROMOTE_MIN_PURITY,
-    promote_min_members: Annotated[int, Query(ge=2, le=1000)] = PROMOTE_MIN_MEMBERS,
     vlm_batch_size: Annotated[int, Query(ge=4, le=64)] = 32,
     vlm_concurrency: Annotated[int, Query(ge=1, le=128)] = 16,
     max_vlm_crops: Annotated[int, Query(ge=0, le=100000)] = 0,
     classifier_confidence_skip_vlm: Annotated[float, Query(ge=0.0, le=1.0)] = 0.80,
-    clustering_method: Annotated[str | None, Query()] = None,
     run_vlm: Annotated[bool, Query(description=_RUN_VLM_DESC)] = False,
-    recluster_unvalidated: Annotated[bool, Query(description='Merge candidate clusters.')] = False,
-    run_auto_promote: Annotated[bool, Query(description=_AUTO_PROMOTE_DESC)] = False,
-    reassign_only: Annotated[bool, Query(description=_REASSIGN_ONLY_DESC)] = False,
-    # Cluster scope (primary-subject gate).
-    gate_max_rank: Annotated[int | None, Query(ge=1)] = None,
-    gate_min_blur_ratio: Annotated[float | None, Query(ge=0.0)] = None,
-    n_clusters: Annotated[int | None, Query(ge=2, le=4096)] = None,
     class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
-    cluster_id: Annotated[int | None, Query(description=_CLUSTER_ID_DESC)] = None,
+    cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,
     detection_profile: Annotated[str | None, Query(include_in_schema=False)] = None,
     prompt_pack: Annotated[str | None, Query(description=_PROMPT_PACK_DESC)] = None,
     vlm: Annotated[str | None, Query(description=VLM_DESC)] = None,
@@ -78,20 +101,21 @@ async def pipeline_auto_label_start(
     embed_missing: Annotated[bool, Query(description=_EMBED_MISSING_DESC)] = False,
     vlm_scope: Annotated[VlmScope | None, Query(description=_VLM_SCOPE_DESC)] = None,
     vlm_attributes: Annotated[bool, Query(description=VLM_ATTRIBUTES_DESC)] = False,
+    _job_key: JobStartKey = None,
 ) -> dict[str, Any]:
-    """Kick off auto_label as a background job. Returns immediately.
+    """Queue auto_label as a background job and answer 202 with its state.
 
     Poll ``GET /pipeline/auto_label/status/{job_id}`` (the returned
     ``job_id``) for this job's progress.
-    Only one job runs at a time; a second start request returns HTTP 409
-    while a job is in flight.
+    Only one job per project is queued, running or paused at a time; a second start
+    request returns 409 ``job_busy``.
     """
-    from src.services.curation.assist_loop.job import require_no_live_loop
-    from src.services.curation.auto_label_run import run_auto_label
-    from src.services.curation.autolabel import job as auto_label_job
+    from src.services.curation.autolabel import service
 
-    if train_clusters:
-        require_no_live_loop()
+    try:
+        refuse_pending(item_filter)
+    except FilterNotMovedError as exc:
+        raise rejection(422, 'invalid_request', str(exc)) from exc
     # Resolved here (422 before queueing) so the job args echo what runs.
     reject_detection_profile(detection_profile)
     # captured BEFORE
@@ -102,7 +126,7 @@ async def pipeline_auto_label_start(
     # why the job needs this as its OWN signal, distinct from the echoed
     # `prompt_pack` name.
     prompt_pack_was_omitted = not isinstance(prompt_pack, str)
-    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(opensearch, prompt_pack)
+    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(prompt_pack)
     if prompt_pack_was_omitted:
         # only the store-active
         # case has TOCTOU draft risk -- a legacy-settings-doc/env/file
@@ -125,66 +149,43 @@ async def pipeline_auto_label_start(
         if vlm_attributes:
             require_item_attributes(resolve_pack(pack_name, pack_revision))
         vlm_run = await resolve_run_vlm(
-            opensearch,
             vlm,
             pack=resolve_pack(pack_name, pack_revision),
             acknowledge_external=acknowledge_external,
         )
         if run_vlm:
             require_run_vlm(vlm_run)
-    try:
-        return await auto_label_job.start_job(
-            opensearch,
-            # R6-m1 fix: the worker must invoke the internal implementation
-            # directly, not the public route wrapper -- `pipeline_auto_label`
-            # now always forces `prompt_pack_resolved=False`, which would
-            # silently re-resolve (and potentially re-pin) every job.
-            run_auto_label,
-            {
-                'opensearch': opensearch,
-                'train_clusters': train_clusters,
-                'promote_min_purity': promote_min_purity,
-                'promote_min_members': promote_min_members,
-                'vlm_batch_size': vlm_batch_size,
-                'vlm_concurrency': vlm_concurrency,
-                'max_vlm_crops': max_vlm_crops,
-                'classifier_confidence_skip_vlm': classifier_confidence_skip_vlm,
-                'clustering_method': clustering_method,
-                'run_vlm': run_vlm,
-                'recluster_unvalidated': recluster_unvalidated,
-                'run_auto_promote': run_auto_promote,
-                'reassign_only': reassign_only,
-                'gate_max_rank': gate_max_rank,
-                'gate_min_blur_ratio': gate_min_blur_ratio,
-                'n_clusters': n_clusters,
-                'class_id': class_id,
-                'cluster_id': cluster_id,
-                'item_filter': item_filter.model_dump(mode='json', exclude_defaults=True),
-                'embed_missing': embed_missing,
-                'vlm_scope': vlm_scope,
-                'vlm_attributes': vlm_attributes,
-                'prompt_pack': prompt_pack,
-                'prompt_pack_revision': prompt_pack_revision,
-                # always set, even for the omitted-pack default
-                # case -- `/start` already ran `resolve_run_prompt_pack`
-                # above for every shape of this request, so the job must
-                # never re-run it.
-                'prompt_pack_resolved': True,
-                # Tells `run_auto_label` whether THIS request
-                # omitted `prompt_pack` -- when it did, the job must
-                # resolve the VLM labeler against `None` (always "whatever
-                # is active right now"), never the echoed `prompt_pack`
-                # name, which can go stale between `/start` and the VLM
-                # stage actually running (see `run_auto_label`).
-                'prompt_pack_omitted': prompt_pack_was_omitted,
-                'vlm_endpoint': vlm_run.name,
-                'vlm_endpoint_revision': vlm_run.revision,
-                'vlm_resolved': True,
-            },
-        )
-    except RuntimeError as exc:
-        # 409 makes it unambiguous in the UI that a run is already in flight.
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    params = {
+        'vlm_batch_size': vlm_batch_size,
+        'vlm_concurrency': vlm_concurrency,
+        'max_vlm_crops': max_vlm_crops,
+        'classifier_confidence_skip_vlm': classifier_confidence_skip_vlm,
+        'run_vlm': run_vlm,
+        'class_id': class_id,
+        'cluster_uid': None if cluster_uid is None else str(cluster_uid),
+        'item_filter': item_filter.model_dump(mode='json', exclude_defaults=True),
+        'embed_missing': embed_missing,
+        'vlm_scope': vlm_scope,
+        'vlm_attributes': vlm_attributes,
+        'prompt_pack': prompt_pack,
+        'prompt_pack_revision': prompt_pack_revision,
+        # always set, even for the omitted-pack default
+        # case -- `/start` already ran `resolve_run_prompt_pack`
+        # above for every shape of this request, so the job must
+        # never re-run it.
+        'prompt_pack_resolved': True,
+        # Tells `run_auto_label` whether THIS request
+        # omitted `prompt_pack` -- when it did, the job must
+        # resolve the VLM labeler against `None` (always "whatever
+        # is active right now"), never the echoed `prompt_pack`
+        # name, which can go stale between `/start` and the VLM
+        # stage actually running (see `run_auto_label`).
+        'prompt_pack_omitted': prompt_pack_was_omitted,
+        'vlm_endpoint': vlm_run.name,
+        'vlm_endpoint_revision': vlm_run.revision,
+        'vlm_resolved': True,
+    }
+    return await service.start(session, params)
 
 
 __all__ = ['pipeline_auto_label_start']

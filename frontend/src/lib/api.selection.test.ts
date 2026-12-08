@@ -84,17 +84,17 @@ describe('selection writes', () => {
     });
   });
 
-  it('moveSelectionToCluster: POST crops/move with cluster_id', async () => {
-    const f = stub({ updated: 2, updated_ids: ['a', 'b'], conflicts: [] });
-    const res = await moveSelectionToCluster(SEL, 9, false);
+  it('moveSelectionToCluster: POST crops/move with cluster_uid', async () => {
+    const f = stub({ op_id: 'op1', job_id: 'job1', status: 'queued' });
+    const res = await moveSelectionToCluster(SEL, 'uid-9', false);
     const [url, init] = f.mock.calls[0]!;
     expect(url).toBe(`${API_PREFIX}/crops/move`);
     expect(JSON.parse(String(init?.body))).toEqual({
       selection: SEL,
-      cluster_id: 9,
+      cluster_uid: 'uid-9',
       dry_run: false,
     });
-    expect('updated_ids' in res && res.updated_ids).toEqual(['a', 'b']);
+    expect(res).toEqual({ op_id: 'op1', job_id: 'job1', status: 'queued' });
   });
 
   it('the crop-id exclude/unexclude callers keep their bodies and now read updated_ids', async () => {
@@ -143,7 +143,29 @@ describe('class identity is by name on the list routes', () => {
       origin: ['sam3'],
       embedding_state: ['failed'],
       review_status: ['pending'],
-    } satisfies Required<Omit<ItemFilterQuery, 'open_vocab_set' | 'source_prompt'>>;
+      import_id: 'imp_1',
+      taken_from: '2024-03-05',
+      taken_to: '2024-03-06',
+      image_id: ['i1'],
+      cluster_uid: ['c1', 'c2'],
+      geo_bbox: '7,46,9,48',
+      geo_polygon: '7,46;9,46;8,48',
+      has_location: true,
+      viz_box: '0,0,1,1',
+      near_dup_group: 'g1',
+      audit_outcome: ['both_wrong'],
+    } satisfies Required<
+      Omit<
+        ItemFilterQuery,
+        | 'open_vocab_set'
+        | 'source_prompt'
+        | 'region_text_match'
+        // the export page's training-set section sends these to /crops itself
+        | 'detector_id'
+        | 'in_training_set'
+        | 'excluded_reason'
+      >
+    >;
     const f = stub({ items: [], total: 0 });
     await getClusters(every);
     const url = new URL(String(f.mock.calls[0][0]), 'http://x');

@@ -1,7 +1,7 @@
-"""Object rows for the multi-class export: index hits to rows, dense class ids.
+"""Object rows for the multi-class export: manifest rows to rows, dense class ids.
 
-Turns the validated-items cohort into :class:`_ExportRow` objects (skipping
-hits that cannot be exported and counting why), and renumbers registry
+Turns the manifest of the validated-items cohort into :class:`_ExportRow` objects (skipping
+rows that cannot be exported and counting why), and renumbers registry
 class ids to the dense ids written into the label files.
 """
 
@@ -19,48 +19,50 @@ from src.services.curation.export_support import (
 
 
 if TYPE_CHECKING:
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from collections.abc import Iterable
+
+    from src.services.classes.registry import RegistryDoc
 
 
-def hits_to_rows(hits: list[dict[str, Any]]) -> tuple[list[_ExportRow], dict[str, int]]:
-    """Object rows for every hit with an image, a usable box and a class.
+def manifest_to_rows(
+    manifest: Iterable[dict[str, Any]],
+) -> tuple[list[_ExportRow], dict[str, int], dict[str, int]]:
+    """Object rows for every manifest row with a usable box and a class.
 
-    Returns ``(rows, skipped)``; ``skipped`` counts the hits left out
-    by reason. A skipped hit that sits on an exported image is still
-    counted there as an unlabeled object.
+    Returns ``(rows, skipped, photo_items)``; ``skipped`` counts the rows left out by reason (a
+    manifest row always names its photo, so ``no_image_id`` stays 0 and keeps its place on the
+    wire), ``photo_items`` is each image's count of items an export may not ignore. A skipped row
+    that sits on an exported image is still counted there as an unlabeled object.
     """
     rows: list[_ExportRow] = []
     skipped = {'no_image_id': 0, 'no_usable_box_or_class': 0}
-    for hit in hits:
-        src = hit.get('_source') or {}
-        item_id = src.get('crop_id') or hit.get('_id')
-        box = normalized_box(src.get('bbox_norm'))
-        class_id = src.get('class_id')
-        if not item_id or box is None or class_id is None:
+    photo_items: dict[str, int] = {}
+    for row in manifest:
+        photo_items[row['image_id']] = row['photo_items']
+        box = normalized_box(row['bbox'])
+        class_id = row['class_id']
+        if box is None or class_id is None:
             skipped['no_usable_box_or_class'] += 1
-            continue
-        if not src.get('image_id'):
-            # No image key to group on or to name files by.
-            skipped['no_image_id'] += 1
             continue
         rows.append(
             _ExportRow(
-                item_id=str(item_id),
-                image_id=str(src['image_id']),
-                image_path=str(src.get('image_path') or ''),
+                item_id=row['crop_id'],
+                image_id=row['image_id'],
+                image_path=row['storage_key'],
                 bbox_norm=list(box),
                 class_id=int(class_id),
-                class_name=str(src.get('class_name') or class_id),
-                has_test_crop=bool(src.get('test_holdout')),
-                dataset_split=src.get('dataset_split') or None,
-                import_source_stem=src.get('import_source_stem') or None,
+                class_name=str(row['class_name'] or class_id),
+                has_test_crop=bool(row['holdout']),
+                dataset_split=row['dataset_split'] or None,
+                import_source_stem=row['source_stem'] or None,
+                photo_key=row['photo_key'],
             )
         )
-    return rows, skipped
+    return rows, skipped, photo_items
 
 
 def to_dense_ids(
-    rows: list[_ExportRow], registry_file: ClassRegistryFile
+    rows: list[_ExportRow], registry_file: RegistryDoc
 ) -> tuple[list[_ExportRow], dict[int, int], dict[str, int]]:
     """Renumber rows to dense export ids; refuses when no row has a registered class.
 
@@ -82,7 +84,7 @@ def to_dense_ids(
     return rows, id_map, dropped_unregistered
 
 
-def dense_class_names(registry_file: ClassRegistryFile, id_map: dict[int, int]) -> list[str]:
+def dense_class_names(registry_file: RegistryDoc, id_map: dict[int, int]) -> list[str]:
     name_by_registry_id = {c.class_id: c.class_name for c in registry_file.classes}
     names: list[str] = [''] * len(id_map)
     for registry_id, dense_id in id_map.items():

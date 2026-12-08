@@ -6,17 +6,16 @@
    * chips, every validation issue, the revisions and the active pack are
    * served; `PackEditor` holds the draft and follows the server.
    */
-  import { goto } from '$app/navigation';
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { page } from '$app/state';
-  import { resolve } from '$app/paths';
-  import ConfigActivateDialog from '$components/config/ConfigActivateDialog.svelte';
-  import ConfigCloneDialog from '$components/config/ConfigCloneDialog.svelte';
+  import ConfigDocHeader from '$components/config/ConfigDocHeader.svelte';
+  import ConfigEditorDialogs from '$components/config/ConfigEditorDialogs.svelte';
   import ConfigGate from '$components/config/ConfigGate.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
-  import ConfigRestoreDialog from '$components/config/ConfigRestoreDialog.svelte';
   import ConfigRevisions from '$components/config/ConfigRevisions.svelte';
   import ConfigSavePanel from '$components/config/ConfigSavePanel.svelte';
-  import ConfigViewingBanner from '$components/config/ConfigViewingBanner.svelte';
+  import ConfigEditorLead from '$components/config/ConfigEditorLead.svelte';
+  import ConfigDescriptionField from '$components/config/ConfigDescriptionField.svelte';
   import PackActivePanel from '$components/packs/PackActivePanel.svelte';
   import PackFieldEditor from '$components/packs/PackFieldEditor.svelte';
   import PackTestPanel from '$components/packs/PackTestPanel.svelte';
@@ -24,11 +23,12 @@
   import { createPackEditor } from '$lib/packs/packEditorController.svelte';
   import { createPackList } from '$lib/packs/packListController.svelte';
   import { packsAvailability } from '$lib/packs/packsAvailability.svelte';
+  import { createConfigEditorFlow } from '$lib/config/editorFlow.svelte';
   import { projectHref } from '$lib/projectPaths';
-  import type { ConfigDocBase } from '$lib/types_config';
   import type { PackSchemaField } from '$lib/types_packs';
+  import { panelFor } from '$lib/projects/projectPanels';
   import { keyboardStore } from '$stores/keyboard.svelte';
-  import { toastStore } from '$stores/toast.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -73,53 +73,21 @@
     return out;
   });
 
-  let activating = $state<ConfigDocBase<unknown> | null>(null);
-  let restoring = $state(false);
-  let cloning = $state(false);
-
-  function openActivate(target: ConfigDocBase<unknown>): void {
-    ed.active.clearAction();
-    activating = target;
-  }
-
-  async function doSave(): Promise<void> {
-    if (await ed.save()) toastStore.success(`Saved revision ${ed.doc?.revision}`);
-  }
-
-  async function doClone(name: string): Promise<void> {
-    const doc = await cloner.clone({ name: packName, source: null }, name, '');
-    if (!doc) return;
-    cloning = false;
-    toastStore.success(`Created ${doc.name}`);
-    await goto(
-      resolve(projectHref(`/settings/prompt-packs/${encodeURIComponent(doc.name)}`)),
-    );
-  }
+  const flow = createConfigEditorFlow({
+    ed: () => ed,
+    cloner,
+    name: () => packName,
+    editorPath: (n) => projectHref(`/settings/prompt-packs/${encodeURIComponent(n)}`),
+  });
 </script>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="font-mono text-2xl font-semibold tracking-tight">{packName}</h1>
-    {#if ed.doc}
-      {@const d = ed.doc}
-      <span class="text-sm text-zinc-400" data-testid="config-meta">
-        {d.source}{d.revision != null ? ` · revision ${d.revision}` : ''}{d.read_only
-          ? ' · read-only'
-          : ''}
-      </span>
-      {#if d.active}
-        <span
-          class="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs text-emerald-300"
-          >active{d.active_revision != null ? ` r${d.active_revision}` : ''}</span
-        >
-      {/if}
-    {/if}
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings/prompt-packs'))}>All prompt packs</a
-    >
-  </header>
+<div class="@container flex flex-col gap-4">
+  <ConfigDocHeader
+    name={packName}
+    title={ed.doc?.display_name}
+    doc={ed.doc}
+    listPath="/settings/prompt-packs"
+  />
 
   <ConfigGate
     store={packsAvailability}
@@ -128,61 +96,36 @@
     testid="packs-unavailable"
   >
     {#if ed.loadError && !ed.doc}
-      <p class="text-sm text-red-300" data-testid="pack-load-error">{ed.loadError}</p>
+      <p class="text-body text-danger-text" data-testid="pack-load-error">
+        {ed.loadError}
+      </p>
     {:else if !ed.doc || !ed.schema}
-      <p class="text-sm text-zinc-500">Loading…</p>
+      <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const d = ed.doc}
       <PackActivePanel ctl={ed.active} onrollback={() => ed.active.rollback()} />
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section class="surface flex min-w-0 flex-col gap-4 p-4" aria-label="Pack fields">
-          <ConfigViewingBanner
-            {ed}
-            onrestore={() => (restoring = true)}
-            onactivate={() => ed.viewing && openActivate(ed.viewing)}
-          />
+          <ConfigEditorLead {ed} {flow} noun="pack" />
 
-          {#if d.read_only}
-            <div class="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
-              <span>This pack is read-only. Clone it to make an editable copy.</span>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onclick={() => {
-                  cloner.clearClone();
-                  cloning = true;
-                }}>Clone to edit</button
-              >
-            </div>
-          {/if}
-
-          <label class="flex flex-col gap-1 text-xs text-zinc-400">
-            Description
-            <input
-              class="input input-sm text-sm"
-              value={ed.viewing ? (ed.viewing.description ?? '') : ed.draftDescription}
-              readonly={!ed.editable}
-              oninput={(e) =>
-                ed.setDescription((e.currentTarget as HTMLInputElement).value)}
-            />
-          </label>
+          <ConfigDescriptionField {ed} />
 
           {#if ed.schema.placeholders.length > 0}
-            <details class="text-xs">
-              <summary class="cursor-pointer text-zinc-300">Placeholders</summary>
+            <Disclosure class="text-meta" summaryClass="text-fg-2">
+              {#snippet summary()}Placeholders{/snippet}
               <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                 {#each ed.schema.placeholders as p (p.name)}
-                  <dt class="font-mono text-sky-300">{`{${p.name}}`}</dt>
-                  <dd class="text-zinc-400">
+                  <dt class="text-info-text"><code>{`{${p.name}}`}</code></dt>
+                  <dd class="text-fg-2">
                     {p.meaning}
-                    {#if p.example}<span class="block font-mono text-zinc-500"
-                        >e.g. {p.example}</span
-                      >{/if}
+                    {#if p.example}<span class="block text-fg-3">
+                        e.g. <code>{p.example}</code>
+                      </span>{/if}
                   </dd>
                 {/each}
               </dl>
-            </details>
+            </Disclosure>
           {/if}
 
           <ConfigIssueList issues={unplacedIssues(shownReport, fieldIds)} showField />
@@ -193,7 +136,7 @@
               data-testid="pack-group"
               data-group={g.id}
             >
-              <h2 class="text-sm font-semibold text-zinc-200">{g.label}</h2>
+              <h2 class="text-body font-semibold text-fg-1">{g.label}</h2>
               {#each g.fields as f (f.field)}
                 <PackFieldEditor
                   field={f}
@@ -208,63 +151,39 @@
         </section>
 
         <aside
-          class="order-first flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:order-none lg:self-start"
+          class="order-first flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:order-none @4xl:self-start"
         >
           <ConfigSavePanel
             {ed}
             report={shownReport}
             noun="pack"
-            onsave={() => void doSave()}
-            onactivate={() => openActivate(d)}
+            onsave={() => void flow.doSave()}
+            onactivate={() => flow.openActivate(d)}
           />
           <ConfigRevisions {ed} />
         </aside>
       </div>
 
-      {#key packName}
-        <PackTestPanel
-          calls={ed.schema.calls}
-          name={d.name}
-          revision={ed.viewing ? ed.viewing.revision : d.revision}
-          savedOnly={!ed.editable}
-          draft={ed.draftBody}
-        />
-      {/key}
+      {#if panelFor(projectsStore.kind, 'pack-test')}
+        {#key packName}
+          <PackTestPanel
+            calls={ed.schema.calls}
+            name={d.name}
+            revision={ed.viewing ? ed.viewing.revision : d.revision}
+            savedOnly={!ed.editable}
+            draft={ed.draftBody}
+          />
+        {/key}
+      {/if}
     {/if}
   </ConfigGate>
 </div>
 
-{#if activating}
-  <ConfigActivateDialog
-    {ed}
-    target={activating}
-    blurb="Every VLM step that doesn't pick its own pack uses the active pack."
-    onclose={() => (activating = null)}
-    onactivated={(t) =>
-      toastStore.success(
-        `Activated ${t.name}${t.revision == null ? '' : ` r${t.revision}`}`,
-      )}
-  />
-{/if}
-
-{#if restoring}
-  <ConfigRestoreDialog
-    {ed}
-    noun="pack"
-    onclose={() => (restoring = false)}
-    onrestored={(from, to) =>
-      toastStore.success(`Restored revision ${from} as revision ${to}`)}
-  />
-{/if}
-
-{#if cloning}
-  <ConfigCloneDialog
-    title="Clone {packName}"
-    nameLabel="New pack name"
-    busy={cloner.busy}
-    error={cloner.cloneError}
-    report={cloner.cloneReport}
-    onconfirm={(name) => void doClone(name)}
-    oncancel={() => (cloning = false)}
-  />
-{/if}
+<ConfigEditorDialogs
+  {flow}
+  {ed}
+  {cloner}
+  name={packName}
+  noun="pack"
+  blurb="Every VLM step that doesn't pick its own pack uses the active pack."
+/>

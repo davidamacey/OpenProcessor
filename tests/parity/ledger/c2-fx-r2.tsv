@@ -1,0 +1,2 @@
+# Lane FX-R2 (fixes of the 21 November db-tier reds): a test renamed because the sweep no longer asks a search index.
+tests/periodic/test_open_vocab_sweep_tick.py::test_a_set_that_does_not_run_on_ingest_starts_nothing_and_asks_nothing	python: tests/periodic/test_open_vocab_sweep_tick.py::test_a_set_that_does_not_run_on_ingest_starts_nothing

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.config.projects import (
     CLONEABLE_AXES,
@@ -17,7 +17,8 @@ from src.config.projects import (
     PROJECT_SLUG_RE,
     RESERVED_SLUGS,
 )
-from src.schemas.curation.config_common import JobRefWire, ProjectCapacityWire
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.views import SortOption
 
 
 _STATUS_LABELS: dict[str, str] = {
@@ -31,17 +32,33 @@ _STATUS_LABELS: dict[str, str] = {
 
 
 class ProjectCounts(BaseModel):
-    # ``null`` for images, items, validated and items_embedded when the count
-    # could not be read (an outage), never a made-up 0.
+    # Exact totals read from the project's summaries in the database the list already reads: a
+    # failed read fails the request, so there is no "could not be counted" state to serve. A
+    # project with no rows yet counts 0. Items with a vector are counted by ``GET .../stats`` only.
     images: int | None = 0
     items: int | None = 0
-    # Items with a human-validated class (the same count on every route,
-    # ``src.services.projects.stats.validated_count``); ``null`` when it
-    # could not be counted, never a made-up 0.
+    # Items with a human-validated class.
     validated: int | None = None
-    # Items that have a vector (clustering, search and the VLM work on these);
-    # the rest are stored but not embedded. ``null`` when uncountable.
-    items_embedded: int | None = None
+
+
+class EncoderMismatchSpace(BaseModel):
+    target: Literal['item', 'box']
+    space_key: str
+    registered_model: str | None = Field(
+        description="The Triton image model the space's vectors came from."
+    )
+    encoder_model: str = Field(description="The model this deployment's encoder makes them with.")
+    message: str
+
+
+class EncoderMismatch(BaseModel):
+    """Served on a project whose item or box vectors are of another model than this deployment's
+    encoders (a project made before the crop encoder): its writers refuse (ingest, import, reprocess,
+    drawn boxes) and the detection worker writes no box vectors, so its boxes are missing from
+    clusters. Nothing is migrated: the remedy in ``message`` is a new project."""
+
+    message: str
+    spaces: list[EncoderMismatchSpace]
 
 
 class ProjectSummary(BaseModel):
@@ -50,6 +67,8 @@ class ProjectSummary(BaseModel):
     description: str
     prefix: str
     status: Literal['building', 'active', 'archived', 'deleting', 'deleted', 'failed']
+    # 'library' projects serve the library routes; 'workspace' ones are labelling and training
+    kind: Literal['workspace', 'library']
     writable: bool
     selectable: bool
     is_default: bool
@@ -67,6 +86,9 @@ class ProjectSummary(BaseModel):
     # this record's own state dir so GET /projects needs no per-row
     # GET .../pause call to render a "paused" chip.
     paused: bool = False
+    # null when the project's item and box spaces are the deployment's encoders'; derived at read
+    # time from the registered spaces, never stored.
+    encoder_mismatch: EncoderMismatch | None = None
 
 
 class ProjectLimits(BaseModel):
@@ -90,22 +112,35 @@ class ProjectLabels(BaseModel):
 class ProjectsResponse(BaseModel):
     default_slug: str
     projects: list[ProjectSummary]
-    capacity: ProjectCapacityWire | None
     limits: ProjectLimits
     labels: ProjectLabels = Field(default_factory=ProjectLabels)
     include_archived: bool
+    total: int = Field(description='Projects matching the filters, before `limit` is applied.')
+    next_cursor: str | None = Field(
+        default=None, description='Pass as `cursor` for the next page; null on the last page.'
+    )
+    sort: str = Field(description='The sort id this page is in.')
+    sort_options: list[SortOption] = Field(description='The sorts `sort` accepts, labeled.')
+    default_limit: int = Field(description='Page size when `limit` is omitted.')
+    max_limit: int = Field(description='The most projects one page may hold.')
+    sort_cap: int | None = Field(
+        default=None,
+        description='Set when the sort ranks only this many most recently updated matches '
+        '(`items:desc`: item counts are not stored); null for an exact sort.',
+    )
+    status_options: list[SortOption] = Field(
+        description='The statuses `status` filters on, in display order, labeled.'
+    )
 
 
 class ProjectWarning(BaseModel):
-    """A non-blocking note on a lifecycle response (e.g.
-    ``shard_budget_high``)."""
+    """A non-blocking note on a lifecycle response (e.g. a clone axis that was skipped)."""
 
     code: str
     message: str
     detail: dict[str, Any] = Field(
         default_factory=dict,
-        description='Structured facts behind the note. For shard_budget_high: the same '
-        'capacity block GET /curation/projects serves.',
+        description='Structured facts behind the note.',
     )
 
 
@@ -129,6 +164,8 @@ class ProjectLifecycleResponse(BaseModel):
     project: ProjectSummary
     warnings: list[ProjectWarning] = Field(default_factory=list)
     keymap_clone_conflicts: list[KeymapCloneConflictWire] = Field(default_factory=list)
+    # The ``project_delete`` job of a DELETE answered 202; null for every other mutation.
+    job_id: str | None = None
 
 
 class ProjectError(BaseModel):
@@ -156,10 +193,13 @@ class CreateProjectRequest(BaseModel):
     description: str = ''
     clone_settings_from: str | None = None
     clone_axes: list[str] | None = None
+    kind: Literal['workspace', 'library'] = 'workspace'
 
 
 class PatchProjectRequest(BaseModel):
-    """``PATCH {prefix}`` (P3). The slug is immutable."""
+    """``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422."""
+
+    model_config = ConfigDict(extra='forbid')
 
     display_name: str | None = None
     description: str | None = None
@@ -188,21 +228,12 @@ class DeleteBlockingIssue(BaseModel):
     message: str
 
 
-class DryRunIndexReport(BaseModel):
-    name: str
-    # P3F m10: null when the count genuinely could not be taken, matching
-    # ProjectCounts.validated's null-not-0 rule -- never a made-up 0.
-    docs: int | None = None
-    store_bytes: int | None = None
-
-
 class DryRunDirReport(BaseModel):
     path: str
     bytes: int
 
 
 class DeleteDryRunResponse(BaseModel):
-    indexes: list[DryRunIndexReport]
     dirs: list[DryRunDirReport]
     promoted_models: list[str] = Field(default_factory=list)
     mlflow_experiment: str
@@ -215,7 +246,9 @@ class DeleteDryRunResponse(BaseModel):
 
 
 class ProjectStatsCounts(BaseModel):
-    # Every OpenSearch count is ``null`` when it could not be read.
+    # Exact totals from the project's summaries, except ``items_embedded`` (``null`` when the
+    # project has no primary item space) and ``pending_detection``, which counts every item
+    # waiting for detection in the project, not only those of the active profile's parent classes.
     images: int | None
     items: int | None
     validated: int | None
@@ -228,7 +261,6 @@ class ProjectStatsCounts(BaseModel):
 
 class ProjectStatsResponse(BaseModel):
     counts: ProjectStatsCounts
-    indexes: list[dict[str, Any]]
     disk: dict[str, Any]
     jobs: dict[str, Any]
     last_ingest_at: str | None = None

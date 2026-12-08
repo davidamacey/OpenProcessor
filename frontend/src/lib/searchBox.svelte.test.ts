@@ -5,7 +5,6 @@ import type { SearchCrop } from '$lib/types_review';
 function crop(id: string, similarity_score = 0.5): SearchCrop {
   return {
     id,
-    source_image_path: '/x.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 1, h: 1 },
     class_id: null,
     class_name: null,

@@ -15,11 +15,14 @@ import { testProject, testProjectsResponse } from '$lib/test/fixtures/projects';
 const DEFAULT = testProject({ slug: 'default', prefix: API_PREFIX, is_default: true });
 const ALPHA = testProject({ slug: 'alpha', prefix: '/curation/projects/alpha-served' });
 
+const PAST_PAGE = testProject({ slug: 'p-52', prefix: '/curation/projects/p-52' });
+
 let urls: string[];
 let alphaPaused: boolean;
 
-function json(body: unknown): Response {
+function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
+    status,
     headers: { 'content-type': 'application/json' },
   });
 }
@@ -32,6 +35,9 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string) => {
       urls.push(String(url));
+      if (String(url).endsWith('/projects/ghost')) return json({ detail: 'no' }, 404);
+      if (String(url).endsWith('/projects/p-52'))
+        return json({ ...PAST_PAGE, resources: {} });
       if (String(url).endsWith('/pause')) {
         return json({
           project: 'alpha',
@@ -81,9 +87,18 @@ describe('handleProjectEvent', () => {
     expect(urls).toEqual([`${API_PREFIX}/projects`]);
   });
 
-  it('a pause event for a slug the list does not carry reads no pause state', async () => {
+  it('a pause event for a slug the server does not know reads no pause state', async () => {
     await handleProjectEvent(event('project.paused', 'ghost'));
-    expect(urls).toEqual([`${API_PREFIX}/projects`]);
+    expect(urls).toEqual([`${API_PREFIX}/projects`, `${API_PREFIX}/projects/ghost`]);
+  });
+
+  it('a pause event for a project past the served first page reads it by slug, then its pause', async () => {
+    await handleProjectEvent(event('project.paused', 'p-52'));
+    expect(urls).toEqual([
+      `${API_PREFIX}/projects`,
+      `${API_PREFIX}/projects/p-52`,
+      '/curation/projects/p-52/pause',
+    ]);
   });
 });
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The three subscriptions share one open / backoff / reconnect loop. These
  * tests drive a fake EventSource through that loop for each of them.
@@ -11,8 +12,11 @@ import {
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
+  static CLOSED = 2;
   url: string;
   closed = false;
+  // The browser gave up on this connection (a CONNECTING one is retried by the browser itself).
+  readyState = 2;
   onopen: (() => void) | null = null;
   onerror: ((e: Event) => void) | null = null;
   listeners = new Map<string, (ev: MessageEvent) => void>();
@@ -105,7 +109,7 @@ describe.each(Object.entries(subscribers))('%s subscription', (_name, subscribe)
     expect(FakeEventSource.instances).toHaveLength(n + 2);
   });
 
-  it('stops for good on close(), cancelling a pending reconnect', () => {
+  it('stops for good on close(), canceling a pending reconnect', () => {
     const sub = subscribe();
     last().onerror?.(new Event('error'));
     sub.close();

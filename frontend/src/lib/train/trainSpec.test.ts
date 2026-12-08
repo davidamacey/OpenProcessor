@@ -8,7 +8,7 @@ import {
 
 function form(over: Partial<TrainFormValues> = {}): TrainFormValues {
   return {
-    datasetExportDir: '/exports/yolo/current',
+    datasetExport: { profile_name: null, export_name: 'v1' },
     modelSize: 'm',
     profileName: 'medium',
     cudaDevices: '0',
@@ -54,5 +54,19 @@ describe('trainSpec', () => {
 
   it('omits an empty GPU claim so the backend picks from its allowlist', () => {
     expect(buildSpec(form({ cudaDevices: '' })).cuda_visible_devices).toBeUndefined();
+  });
+
+  it('sends the export by name, unchanged, for a run and a campaign', () => {
+    const ref = { profile_name: 'widgets', export_name: '20260924T211523Z' };
+    expect(buildSpec(form({ datasetExport: ref })).dataset_export).toEqual(ref);
+    expect(buildCampaign(form({ datasetExport: ref })).dataset_export).toEqual(ref);
+  });
+
+  it('sends no path field: the body holds only keys the request model declares', () => {
+    for (const body of [buildSpec(form()), buildCampaign(form())]) {
+      const keys = Object.keys(body);
+      expect(keys).toContain('dataset_export');
+      expect(keys.filter((k) => /dir|path|root/.test(k))).toEqual([]);
+    }
   });
 });

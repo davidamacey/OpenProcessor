@@ -1,49 +1,80 @@
-"""The thumbnail and source-image handlers decode with PIL off the event loop."""
+"""The picture handlers look a file up in the store off the event loop."""
 
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import pytest
-from PIL import Image
 
+from curation.derived_fakes import BOX, IMAGE_ID, put_derived
+from src.domain import derived_keys
 from src.routers.curation import images as images_router
-from src.services.curation.image_serving import ThumbnailCache
+from src.services.curation import derived_files
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
-# Loop-lag budget while a large decode runs; the in-place PIL call stalls the loop for
-# several hundred ms on this image, the offloaded one for a few ms.
+# Loop-lag budget while a lookup in the store blocks for SLOW_S: done on the loop it stalls it for
+# the whole time, in a thread for a few ms.
+SESSION: Any = None
 MAX_LAG_S = 0.1
+SLOW_S = 0.3
 
 
-@pytest.fixture(scope='module')
-def big_image(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp('big') / 'big.jpg'
-    rng = np.random.default_rng(0)
-    Image.fromarray(rng.integers(0, 255, (6000, 6000, 3), dtype=np.uint8)).save(path, quality=60)
-    return path
+class _SlowStore:
+    """The real store, whose lookups block like a slow disk."""
+
+    def __init__(self, real: Any) -> None:
+        self._real = real
+
+    def exists(self, key: str) -> bool:
+        time.sleep(SLOW_S)
+        return bool(self._real.exists(key))
+
+    def local_path(self, key: str) -> Path:
+        path: Path = self._real.local_path(key)
+        return path
 
 
 @pytest.fixture
-def handlers(monkeypatch: pytest.MonkeyPatch, big_image: Path) -> None:
-    async def fetch_crop(_crop_id: str, _opensearch: Any) -> dict[str, Any]:
-        return {'bbox_norm': [0.0, 0.0, 1.0, 1.0]}
+def handlers(
+    monkeypatch: pytest.MonkeyPatch, photo_front: Any, derived_store: Path, derived_engine: Any
+) -> None:
+    image_path = photo_front.put('big.jpg', b'\xff\xd8photo')
+    for kind, name in (
+        ('crops', derived_keys.crop_name(BOX)),
+        ('thumbs', 'grid_360.jpg'),
+        ('crops', derived_keys.crop_name((0, 0, 1, 1), 0, 0, 2000)),
+    ):
+        put_derived(derived_store, kind, name)
 
-    monkeypatch.setattr(images_router, '_fetch_crop', fetch_crop)
-    monkeypatch.setattr(images_router, '_resolve_image_for_crop', lambda _crop: big_image)
+    photo = SimpleNamespace(image_id=IMAGE_ID, image_path=image_path, width=400, height=300)
+
+    async def find_crop(*_a: Any) -> Any:
+        return SimpleNamespace(photo=photo, item_key=1, bbox=tuple(BOX))
+
+    async def find_photo(*_a: Any) -> Any:
+        return photo
+
+    async def find_region_box(*_a: Any) -> Any:
+        return tuple(BOX)
+
+    monkeypatch.setattr(images_router, 'find_crop', find_crop)
+    monkeypatch.setattr(images_router, 'find_photo', find_photo)
+    monkeypatch.setattr(images_router, 'find_region_box', find_region_box)
+    monkeypatch.setattr(images_router, 'current_project_id', lambda: None)
     monkeypatch.setattr(
         images_router,
-        'read_boxes',
-        lambda *_a, **_k: [SimpleNamespace(box_id='b1', bbox_norm=[0.0, 0.0, 1.0, 1.0])],
+        'derived_photo',
+        lambda s: derived_files.DerivedPhoto(s.image_id, s.image_path),
     )
-    monkeypatch.setattr(images_router, 'THUMBNAIL_CACHE', ThumbnailCache(maxsize=8))
+    real = derived_files.build_rooted_store
+    monkeypatch.setattr(derived_files, 'build_rooted_store', lambda roots: _SlowStore(real(roots)))
 
 
 async def _max_lag(work: Callable[[], Awaitable[Any]]) -> float:
@@ -68,7 +99,7 @@ async def _max_lag(work: Callable[[], Awaitable[Any]]) -> float:
 
 @pytest.mark.asyncio
 async def test_crop_thumbnail_does_not_block_the_loop(handlers: None) -> None:
-    lag = await _max_lag(lambda: images_router.crop_thumbnail('c1', None, size=128))
+    lag = await _max_lag(lambda: images_router.crop_thumbnail('c1', SESSION, size=128))
 
     assert lag < MAX_LAG_S
 
@@ -77,23 +108,21 @@ async def test_crop_thumbnail_does_not_block_the_loop(handlers: None) -> None:
 async def test_region_thumbnail_does_not_block_the_loop(handlers: None) -> None:
     request: Any = SimpleNamespace(headers={})
     lag = await _max_lag(
-        lambda: images_router.crop_region_thumbnail('c1', request, None, box_id='b1', size=128)
+        lambda: images_router.crop_region_thumbnail('c1', request, SESSION, box_id='b1', size=128)
     )
 
     assert lag < MAX_LAG_S
 
 
 @pytest.mark.asyncio
-async def test_full_image_does_not_block_the_loop(handlers: None) -> None:
-    lag = await _max_lag(lambda: images_router.crop_full_image('c1', None, max_dim=None))
+async def test_whole_frame_file_does_not_block_the_loop(handlers: None) -> None:
+    lag = await _max_lag(lambda: images_router.image_file(IMAGE_ID, SESSION, max_dim=2000))
 
     assert lag < MAX_LAG_S
 
 
 @pytest.mark.asyncio
-async def test_cached_thumbnail_still_served(handlers: None) -> None:
-    first = await images_router.crop_thumbnail('c1', None, size=128)
-    second = await images_router.crop_thumbnail('c1', None, size=128)
+async def test_image_thumbnail_does_not_block_the_loop(handlers: None) -> None:
+    lag = await _max_lag(lambda: images_router.image_thumbnail(IMAGE_ID, SESSION, size=128))
 
-    assert first.body == second.body
-    assert images_router.THUMBNAIL_CACHE.cache_info()['hits'] == 1
+    assert lag < MAX_LAG_S

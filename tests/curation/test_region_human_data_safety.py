@@ -1,23 +1,23 @@
 """A re-verify or a no-VLM accept never overwrites what a person stored, and
-never leaves a stored ``proposed`` box unresolved (issue #57)."""
+never leaves a stored ``proposed`` box unresolved (issue #57).
+
+A person's own box, cluster and text are claims in tables the worker never writes; the worker's rows
+are machine boxes and ``reader`` readings. The claim side is
+``tests/db/test_region_writes.py::test_a_worker_write_keeps_the_persons_box_and_grows_the_revision``
+(pending the wave run); these tests pin what the worker hands the record."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch
-from curation.test_regions_router import _FakeRegionOS
-from src.config import get_region_fields
-from src.routers.curation import _raw_opensearch_dep, router as curation_router
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
-from .test_region_pending_verification import ITEM_BBOX, PROPOSED_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import PROPOSED_BBOX, _seed_pending_verification
 from .test_region_text_worker import _drive
 
 
@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
-F = get_region_fields()
 SECOND_BBOX = [0.5, 0.2, 0.8, 0.4]
 
 
@@ -40,128 +39,95 @@ def _accept(text: str) -> VlmCombinedReply:
 
 
 @pytest.mark.asyncio
-async def test_reverify_keeps_cluster_text_and_provenance_and_files_no_human_chain_entry(
+async def test_reverify_keeps_the_box_geometry_and_files_no_human_chain_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded = _seed_via_real_put_route()
-    (b3,) = [b for b in seeded[F.boxes] if b['box_id'] == 'b3']
-    b3.update(
-        cluster_id=5,
-        cluster_subid='5a',
-        cluster_distance=0.12,
-        detector_version=None,
-        text='DNV20',
-        text_source='human',
-    )
-    fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+    record = RecordStandIn({'c1': _seed_pending_verification()})
 
     await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=None,
         segmenter=None,
         reply=_accept('WRONG'),
     )
 
-    doc = fake_os.live['c1']
-    box = next(b for b in doc[F.boxes] if b['box_id'] == 'b3')
+    (write,) = record.writes
+    box = next(b for b in write.boxes if b['box_id'] == 'b3')
     assert box['state'] == 'accepted'
-    assert (box['cluster_id'], box['cluster_subid'], box['cluster_distance']) == (5, '5a', 0.12)
-    assert box['detector_version'] is None
-    assert box['text'] == 'DNV20'
-    assert box['text_source'] == 'human'
-    chain = doc.get(F.detector_chain) or []
+    assert box['bbox'] == PROPOSED_BBOX
+    # The worker's reading is a machine reading; a person's text is a claim it never writes.
+    assert {t['reader'] for t in box['texts']} <= {'vlm', 'ocr'}
+    # A cluster placement is not the worker's.
+    assert not [k for k in box if k.startswith('cluster')]
+    assert set(write.rows) <= {'item_region_results', 'region_boxes', 'box_texts', 'class_opinions'}
+    chain = write.result['detector_chain'] or []
     assert not [e for e in chain if e.startswith('human:')], chain
 
 
 @pytest.mark.asyncio
-async def test_a_human_move_racing_a_vlm_verdict_leaves_no_verified_result(
+async def test_a_status_change_racing_a_vlm_verdict_leaves_no_verified_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded = _seed_via_real_put_route()
-    fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
-    moved = [0.31, 0.61, 0.62, 0.77]
+    record = RecordStandIn({'c1': _seed_pending_verification()})
     calls: list[int] = []
 
-    def human_moves_the_box(crops: list[Any], **_kw: Any) -> dict[str, Any]:
+    def person_takes_the_item(crops: list[Any], **_kw: Any) -> dict[str, Any]:
         if not calls:
             calls.append(1)
-            for b in fake_os.live['c1'][F.boxes]:
-                if b['box_id'] == 'b3':
-                    b['bbox_norm'] = list(moved)
-            fake_os.searchable = {k: dict(v) for k, v in fake_os.live.items()}
+            record.reset('c1', 'detected')
         return {c.crop_id: _accept('DNV20') for c in crops}
 
     await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=None,
         segmenter=None,
         reply=_accept('DNV20'),
-        combined_side_effect=human_moves_the_box,
+        combined_side_effect=person_takes_the_item,
         until_writes=1,
     )
 
-    for _doc_id, written in fake_os.writes:
-        b3 = next(b for b in written[F.boxes] if b['box_id'] == 'b3')
-        assert b3['bbox_norm'] == moved
-        if written.get(F.verified):
-            assert b3['state'] == 'accepted', 'verified without an accepted box'
+    # The result was computed against pending_verification; the item left it, so nothing is stored.
+    assert record.writes == []
+    assert record.status('c1') == 'detected'
 
 
 def _seed_two_proposed() -> dict[str, Any]:
-    store = _FakeRegionOS(
-        {
-            'c1': {
-                'crop_id': 'c1',
-                'image_path': '/nonexistent/source.jpg',
-                'bbox_norm': ITEM_BBOX,
-                F.status: 'pending_detection',
-                'class_name': 'sedan',
-                'class_source': 'classifier_model',
-                'confidence': 0.95,
-                'created_at': '2026-09-24T00:00:00+00:00',
-                F.revision: 1,
-            }
-        }
-    )
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: store
-    with TestClient(app) as client:
-        resp = client.put(
-            '/curation/projects/default/crops/c1/regions',
-            json={
-                'boxes': [
-                    {'box_id': None, 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed'},
-                    {'box_id': None, 'bbox_norm': SECOND_BBOX, 'state': 'proposed'},
-                ]
-            },
-        )
-    assert resp.status_code == 200, resp.text
-    doc = store._docs['c1']
-    assert [b['state'] for b in doc[F.boxes]] == ['proposed', 'proposed']
-    return doc
+    return {
+        'crop_id': 'c1',
+        'image_path': '/nonexistent/source.jpg',
+        'bbox_norm': [0.1, 0.1, 0.9, 0.9],
+        'region_status': 'pending_verification',
+        'class_name': 'sedan',
+        'class_source': 'classifier_model',
+        'confidence': 0.95,
+        'region_boxes': [
+            {'box_id': 'b1', 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed'},
+            {'box_id': 'b2', 'bbox_norm': SECOND_BBOX, 'state': 'proposed'},
+        ],
+        'region_box_seq': 2,
+        'region_revision': 1,
+    }
 
 
 @pytest.mark.asyncio
 async def test_no_vlm_accept_resolves_every_proposed_box(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake_os = _FakeOpenSearch({'c1': _seed_two_proposed()}, search_delay=0.0, lag_searches=0)
+    record = RecordStandIn({'c1': _seed_two_proposed()})
 
     await _drive(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=None,
         segmenter=None,
         vlm_url='',
     )
 
-    doc = fake_os.live['c1']
-    assert [b['state'] for b in doc[F.boxes]] == ['accepted', 'accepted']
-    assert doc[F.status] == 'detected'
-    assert doc[F.count] == 2
+    (write,) = record.writes
+    assert [b['state'] for b in write.boxes] == ['accepted', 'accepted']
+    assert write.status == 'detected'

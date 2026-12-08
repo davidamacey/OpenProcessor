@@ -17,7 +17,6 @@ existing file. ``pyarrow`` (parquet sets only) is imported when needed. Run with
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -32,7 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.datasets._common import sha256_file  # noqa: E402  needs the sys.path entry above
+from scripts.datasets._common import md5_file, sha256_file
 
 
 if TYPE_CHECKING:
@@ -206,14 +205,6 @@ def sop_rows(
 
 
 # archive sets -------------------------------------------------------------------------------
-
-
-def md5_file(path: Path) -> str:
-    h = hashlib.md5(usedforsecurity=False)
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _id_map(path: Path, cast: type = str) -> dict[int, Any]:

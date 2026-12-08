@@ -1,7 +1,6 @@
 /**
  * Training cohorts — a named, previewable slice of crops offered as the
- * input to a training run (docs/genericization-plan-2026-09-13.md
- * §9.2, addendum 2026-09-14). Deliberately NOT a general query
+ * input to a training run. Deliberately NOT a general query
  * language: the union below has exactly two arms, and the `predicate`
  * arm's operator set is closed at the four operators every existing
  * region training-candidate mode actually uses (§9.1's mode table).
@@ -73,6 +72,8 @@ export interface CohortSpec {
   /** Where a preview card click should land. Slot cohorts jump to the
    *  slot's queue tab; crop cohorts to `?tab=all`. */
   reviewTarget?: 'slotQueue' | 'all';
+  /** The served size for the class (`GET /training_cohorts`); absent on a hand-declared cohort. */
+  count?: number | null;
 }
 
 export interface TrainingCohortsCapability {
@@ -99,8 +100,7 @@ export interface TrainingCohortsCapability {
  * registered slot at all still has something to train on. Rides
  * entirely on `GET {API_PREFIX}/crops` (already accepts `class_id`,
  * `label_validated`, `classifier_conf_lt`, and has a real response model) plus
- * the review surface's `model_disagreements` cohort, already
- * class-filterable. **Zero backend change.**
+ * the `model_disagreements` review_tab filter value on the same route.
  */
 export const CORE_COHORTS: CohortSpec[] = [
   {
@@ -142,11 +142,11 @@ export const CORE_COHORTS: CohortSpec[] = [
   {
     id: 'model_disagreements',
     label: 'Model disagreements',
-    description: 'Validated crops where the promoted model disagrees with the human',
+    description: 'Validated objects where the promoted model disagrees with the human',
     query: {
       kind: 'endpoint',
-      path: '/review/model_disagreements',
-      params: { class_id: '{classId}' },
+      path: '/crops',
+      params: { class_id: '{classId}', review_tab: 'model_disagreements' },
     },
     rowKind: 'crop',
     reviewTarget: 'all',
@@ -182,7 +182,7 @@ export function derivedCohorts(spec: SlotSpec): CohortSpec[] {
     out.push({
       id: 'blind_spots',
       label: `${spec.label.title} blind spots`,
-      description: `Crops of this class with no ${spec.label.singular} box detected`,
+      description: `Objects of this class with no ${spec.label.singular} box detected`,
       query: {
         kind: 'predicate',
         filters: [{ field: subBox.bboxField, op: 'exists', value: false }],
@@ -280,24 +280,22 @@ function compiled(spec: CohortSpec, ctx: CohortContext): CohortSpec {
 }
 
 /**
- * The three tier-1 endpoint shapes `/train`'s `runCohortQuery` knows how
+ * The tier-1 endpoint shapes `/train`'s `runCohortQuery` knows how
  * to answer today (§9.1's mode table + §9.2.2's CORE_COHORTS), keyed by
  * a compiled query's final path segment rather than the whole path.
  *
- * Matching the last segment rather than the whole path
- * docs/design/slot-generic-crop-mapping-plan-2026-09-21.md §10) means a
+ * Matching the last segment rather than the whole path means a
  * backend base-path rename, or a second slot's endpoint cohort under
  * another base path (e.g. a tier-2 profile's
  * `/widgets/training_candidates`), still dispatches instead of silently
  * returning `{total: 0, items: []}` — the dispatch cares only what kind
  * of endpoint a path names.
  */
-export type CohortEndpointKind = 'training_candidates' | 'crops' | 'model_disagreements';
+export type CohortEndpointKind = 'training_candidates' | 'crops';
 
 export function cohortEndpointKind(path: string): CohortEndpointKind | null {
   const segment = path.split('/').filter(Boolean).pop();
   if (segment === 'training_candidates') return 'training_candidates';
-  if (segment === 'model_disagreements') return 'model_disagreements';
   if (segment === 'crops') return 'crops';
   return null;
 }

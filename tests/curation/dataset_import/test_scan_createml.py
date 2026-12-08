@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.dataset_import.annotation_fixtures import cml_ann, write_createml
+from curation.dataset_import.annotation_fixtures import cml_ann, sized, write_createml
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import createml
-from src.services.curation.dataset_import.createml import scan_createml
+from src.services.curation.dataset_import.createml import scan_createml as _scan_createml
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
 from src.services.curation.dataset_import.scan import detect_format
@@ -18,6 +18,9 @@ from src.services.curation.dataset_import.scan import detect_format
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+scan_createml = sized(_scan_createml)
 
 
 def _codes(scan) -> set[str]:

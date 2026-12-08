@@ -13,20 +13,16 @@ report for the full rationale):
 
 * Idle-project probing is a **simple per-project poll with backoff**,
   not a batched ``_msearch``. Each idle project independently tracks
-  its own next-due time, so the number of actual OpenSearch calls per
+  its own next-due time, so the number of actual record-store reads per
   cycle is bounded by "idle projects due this cycle", not "all idle
   projects" -- this keeps the O(idle) cost claim in the plan (no
   per-cycle blowup) without wiring a new ``_msearch``-shaped call
   into the existing ``_fetch_pending`` helper, which only knows how
   to search one (bound) project's index at a time.
-* Per-project pause is a file flag
-  (``<project_state_dir>/pipeline_paused.flag``), not a
-  ``pipeline.paused`` settings-doc field -- no such field exists yet
-  on this branch (re-checked; see task instructions).
+* Per-project pause is ``projects.paused_at`` on the registry snapshot.
 * The liveness doc is a small JSON file under
-  ``<project_state_dir>/runtime_detection_worker_<host>.json``, not an
-  OpenSearch ``configs`` index doc -- no ``IndexRole.CONFIGS`` /
-  ``RegionRuntime`` concept exists yet on this branch (re-checked).
+  ``<project_state_dir>/runtime_detection_worker_<host>.json``, not a
+  row in the record.
 """
 
 from __future__ import annotations
@@ -101,10 +97,11 @@ class FairnessScheduler:
         return self._poll_state.setdefault(slug, _ProjectPollState())
 
     def record_fetch_result(self, slug: str, n_fetched: int, *, now: float | None = None) -> None:
-        """Feed back one poll's result: empty polls back off, any work
-        keeps the project due every cycle."""
+        """Feed back one poll's result: an empty poll of a project with nothing in flight backs off,
+        any work (fetched, or in flight and left out of the poll) keeps the project due every cycle,
+        so an item released for a retry is polled again at once."""
         st = self._state_for(slug)
-        if n_fetched > 0:
+        if n_fetched > 0 or st.in_flight > 0:
             st.record_nonempty()
         else:
             st.record_empty(time.monotonic() if now is None else now)
@@ -175,8 +172,7 @@ def write_liveness(
 ) -> None:
     """Write this project's ``runtime:detection_worker:<host>`` liveness
     doc. See module docstring: a per-project JSON file under
-    ``project_state_dir``, not an OpenSearch ``configs`` index doc (that
-    mechanism does not exist yet on this branch)."""
+    ``project_state_dir``, not a row in the record."""
     host = host or socket.gethostname()
     path = _liveness_path(record, host)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -236,20 +232,7 @@ async def liveness_loop(
             await asyncio.wait_for(stop_event.wait(), timeout=min(poll_s, interval_s))
 
 
-def read_liveness(record: ProjectRecord, *, host: str | None = None) -> dict | None:
-    host = host or socket.gethostname()
-    path = _liveness_path(record, host)
-    if not path.exists():
-        return None
-    try:
-        result: dict | None = json.loads(path.read_text())
-        return result
-    except (OSError, ValueError):
-        return None
-
-
 async def fetch_pending_multi_project(
-    opensearch: Any,
     *,
     registry: Any,
     scheduler: FairnessScheduler,
@@ -279,9 +262,7 @@ async def fetch_pending_multi_project(
 
     async def _fetch(plan: CyclePlan, n: int) -> int:
         with bind_project(plan.record):
-            got = await _fetch_pending(
-                opensearch, batch_size=n, exclude_ids=excluded, project=plan.record
-            )
+            got = await _fetch_pending(batch_size=n, exclude_ids=excluded, project=plan.record)
         tasks.extend(got)
         excluded.extend(t.crop_id for t in got)
         taken[plan.record.slug] = taken.get(plan.record.slug, 0) + len(got)

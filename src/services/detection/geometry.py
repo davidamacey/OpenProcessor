@@ -1,26 +1,10 @@
-"""Shared crop/bbox geometry helpers for the detection subsystem.
-
-Extracted from the curation ingest service and from this repo's own
-:mod:`src.services.detection.cascade_detect`, which previously each
-carried their own near-identical copy of the letterbox/undo-letterbox
-math. Both the curation ingest service
-(:mod:`src.services.curation.ingest`) and the region-detection cascade
-import these functions so bbox math, crop ids and letterbox transforms
-stay bit-identical across the two pipelines.
+"""Shared bbox and crop-id helpers for the detection subsystem: normalised boxes, areas, IoU and
+the stable crop id.
 """
 
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import TYPE_CHECKING
-
-import numpy as np
-
-from src.utils.stage_timing import stage_timer
-
-
-if TYPE_CHECKING:
-    from PIL import Image
 
 
 def bbox_norm(
@@ -42,26 +26,6 @@ def bbox_norm(
     ]
 
 
-def crop_rect(
-    bbox_pixel: tuple[float, float, float, float], width: int, height: int
-) -> tuple[int, int, int, int]:
-    """The integer pixel rectangle ``(x1, y1, x2, y2)`` (x2/y2 exclusive) that holds the box
-    :func:`bbox_norm` stores: rounded, cut to the frame, at least one pixel wide and high.
-
-    A crop (and so its PE vector) is the pixels of the stored box. The GPU decode repeats this
-    arithmetic in ``models/gpu_image_prep/1/prep_geometry.py``; a test holds the two equal.
-    """
-    x1, y1, x2, y2 = bbox_pixel
-    x1i = min(max(0, round(x1)), max(width, 1) - 1)
-    y1i = min(max(0, round(y1)), max(height, 1) - 1)
-    return (
-        x1i,
-        y1i,
-        min(max(x1i + 1, round(x2)), max(width, 1)),
-        min(max(y1i + 1, round(y2)), max(height, 1)),
-    )
-
-
 def stored_bbox_norm(
     bbox_norm_values: tuple[float, float, float, float] | list[float], width: int, height: int
 ) -> tuple[float, float, float, float]:
@@ -77,16 +41,31 @@ def stored_bbox_norm(
     return (out[0], out[1], out[2], out[3])
 
 
-def crop_id(image_id: str, bbox_norm_values: list[float] | tuple[float, ...]) -> str:
+def crop_id(
+    image_id: str,
+    bbox_norm_values: list[float] | tuple[float, ...],
+    detector: str | None = None,
+) -> str:
     """Stable crop id = ``sha256(image_id + bbox)[:32]``.
 
     Deterministic in both the bbox values (6-decimal rounding) and their
     order, so the same ``(image_id, bbox)`` pair always yields the same
     id regardless of caller (ingest, label import, a backfill script).
+
+    ``detector`` is the served id text of a later detector
+    (:func:`~src.domain.detector_ids.detector_id`); it joins the hashed text so two detectors'
+    equal boxes are two objects. The main detector's boxes pass none and keep the plain id.
     """
     x1, y1, x2, y2 = bbox_norm_values
     payload = f'{image_id}|{x1:.6f},{y1:.6f},{x2:.6f},{y2:.6f}'
+    if detector is not None:
+        payload = f'{payload}|{detector}'
     return sha256(payload.encode('utf-8')).hexdigest()[:32]
+
+
+def box_area(box: tuple[float, float, float, float]) -> float:
+    """Area of an ``(x1, y1, x2, y2)`` box; an inverted side counts as zero."""
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -100,116 +79,16 @@ def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, floa
     iw = max(0.0, ix2 - ix1)
     ih = max(0.0, iy2 - iy1)
     inter = iw * ih
-    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+    area_a = box_area(a)
+    area_b = box_area(b)
     union = area_a + area_b - inter
     if union <= 0.0:
         return 0.0
     return inter / union
 
 
-def letterbox_params(
-    img: Image.Image,
-    target: int,
-) -> tuple[float, tuple[float, float]]:
-    """The ``(scale, (pad_w, pad_h))`` :func:`letterbox_to_square` would produce.
-
-    Pure arithmetic — no resize, no allocation. Callers that already hold
-    a detector's raw output and only need the parameters to map boxes
-    back to source coordinates use this instead of re-letterboxing the
-    image just to throw the pixels away.
-
-    Raises:
-        ValueError: If ``img`` has a zero-size dimension.
-    """
-    orig_w, orig_h = img.size
-    if orig_w == 0 or orig_h == 0:
-        msg = f'degenerate image size: ({orig_w}, {orig_h})'
-        raise ValueError(msg)
-    scale = min(target / orig_h, target / orig_w)
-    new_w = max(1, round(orig_w * scale))
-    new_h = max(1, round(orig_h * scale))
-    return float(scale), ((target - new_w) / 2.0, (target - new_h) / 2.0)
-
-
-def letterbox_to_square(
-    img: Image.Image,
-    target: int,
-    fill: tuple[int, int, int] = (114, 114, 114),
-) -> tuple[np.ndarray, float, tuple[float, float]]:
-    """Letterbox (aspect-preserving pad) a PIL image to ``target`` x ``target``.
-
-    Returns:
-        Tuple ``(chw, scale, (pad_w, pad_h))``:
-
-        * ``chw``: ``(1, 3, target, target)`` uint8 array of RGB pixels
-          (the engine scales them to ``[0, 1]`` itself), ready for
-          :func:`src.clients.triton_pool_core.images_input`.
-        * ``scale``: Uniform scale factor applied to width and height.
-        * ``(pad_w, pad_h)``: Pixel padding on the left/top edges (the
-          canvas is centered, so right/bottom padding is implied).
-
-    Raises:
-        ValueError: If ``img`` has a zero-size dimension.
-    """
-    from PIL import Image as PILImage
-
-    orig_w, orig_h = img.size
-    if orig_w == 0 or orig_h == 0:
-        msg = f'degenerate image size: ({orig_w}, {orig_h})'
-        raise ValueError(msg)
-
-    with stage_timer('letterbox'):
-        scale = min(target / orig_h, target / orig_w)
-        new_w = max(1, round(orig_w * scale))
-        new_h = max(1, round(orig_h * scale))
-        resized = img.resize((new_w, new_h), PILImage.Resampling.BILINEAR)
-
-        canvas = PILImage.new('RGB', (target, target), fill)
-        pad_w = (target - new_w) / 2.0
-        pad_h = (target - new_h) / 2.0
-        canvas.paste(resized, (int(pad_w), int(pad_h)))
-
-        chw = np.ascontiguousarray(np.asarray(canvas).transpose(2, 0, 1))[None]
-        return chw, float(scale), (float(pad_w), float(pad_h))
-
-
-def undo_letterbox(
-    bbox_pixel: tuple[float, float, float, float],
-    scale: float,
-    pad: tuple[float, float],
-) -> tuple[float, float, float, float]:
-    """Map a network-pixel-space bbox back to the pre-letterbox image's pixel coords."""
-    pad_w, pad_h = pad
-    x1, y1, x2, y2 = bbox_pixel
-    s = max(scale, 1e-6)
-    return (
-        (x1 - pad_w) / s,
-        (y1 - pad_h) / s,
-        (x2 - pad_w) / s,
-        (y2 - pad_h) / s,
-    )
-
-
-def crop_to_jpeg(crop: Image.Image, quality: int = 90) -> bytes:
-    """Encode a PIL crop to JPEG bytes.
-
-    Quality 90 balances small transfer size against preserving the
-    high-frequency detail a downstream sub-region detector relies on.
-    """
-    import io
-
-    buf = io.BytesIO()
-    crop.save(buf, format='JPEG', quality=quality)
-    return buf.getvalue()
-
-
 __all__ = [
     'bbox_norm',
     'crop_id',
-    'crop_to_jpeg',
     'iou',
-    'letterbox_params',
-    'letterbox_to_square',
-    'undo_letterbox',
 ]

@@ -1,14 +1,14 @@
 """Probe for label operations on a seeded throw-away project.
 
-Seed the project with ``cluster_list_probe.py seed`` first (synthetic items, no images or vectors).
+The project must already hold items (ingested through the API).
 
-    label_op_probe.py run  --api URL --opensearch URL --project SLUG --items 20000 --edits 50 \
+    label_op_probe.py run  --api URL --project SLUG --items 20000 --edits 50 \
         --container NAME --out run.json
     label_op_probe.py run  ... --label-only          # time the batch label on another build, then revert it
-    label_op_probe.py ops  --api URL --opensearch URL --project SLUG --count 200
+    label_op_probe.py ops  --api URL --project SLUG --count 200
 
 ``run`` picks N items with a seeded random filter selection, snapshots the project's class state
-and ``class_name`` histogram straight from OpenSearch, times the batch label, relabels K of the
+and ``class_name`` histogram through ``GET /crops`` (the served items), times the batch label, relabels K of the
 written items one by one, times the undo dry run and the undo (sampling the API process RSS every
 500 ms), and audits every item of the project against the snapshot: an item that should be
 restored and is not is a lost write, any other item that changed is an extra write. The K edited
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import threading
 import time
 from collections import Counter
@@ -28,6 +29,13 @@ from typing import Any
 
 import httpx
 from cluster_list_probe import COCO, NOISY_LOAD, PREFIX, _load1
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 STATE_FIELDS = (
@@ -41,13 +49,11 @@ STATE_FIELDS = (
     'class_labeler',
     'class_labeled_at',
     'class_validated',
-    'cluster_id',
-    'cluster_subid',
     'audit_outcome',
     'audit_human_name',
 )
 UNSET = '<unset>'
-SCAN_PAGE = 5000
+SCAN_PAGE = 500  # the most ``GET /crops`` serves in one page
 RSS_SAMPLE_S = 0.5
 EDIT_CLASS = 'probe_b'
 LABEL_CLASS = 'probe_a'
@@ -57,16 +63,6 @@ def state_of(source: dict[str, Any]) -> dict[str, Any]:
     state = {f: source.get(f) for f in STATE_FIELDS}
     state['class_validated'] = bool(state['class_validated'])
     return state
-
-
-def _only_cluster_normalised(before: dict[str, Any], after: dict[str, Any]) -> bool:
-    differing = {k for k in STATE_FIELDS if before.get(k) != after.get(k)}
-    return (
-        differing == {'cluster_id'}
-        and bool(before.get('class_validated'))
-        and before.get('class_id') is not None
-        and after.get('cluster_id') == before.get('class_id')
-    )
 
 
 def audit_state(
@@ -84,16 +80,12 @@ def audit_state(
         i for i in edited if any(after.get(i, {}).get(k) != v for k, v in edit_state.items())
     )
     differing = sorted(i for i in before if i not in edited and before[i] != after.get(i))
-    # The restore puts a validated class back into its class cluster (cluster_id == class_id), so
-    # an item the synthetic seed stored validated but in another cluster comes back normalised.
-    normalised = [i for i in differing if _only_cluster_normalised(before[i], after.get(i, {}))]
-    changed = [i for i in differing if i not in set(normalised)]
+    changed = differing
     missing = sorted(set(before) - set(after))
     return {
         'items': len(before),
         'edited': len(edited),
         'wrong_edit': len(wrong_edit),
-        'normalised_cluster_only': len(normalised),
         'changed_or_not_restored': len(changed),
         'missing': len(missing),
         'examples': (changed + wrong_edit + missing)[:5],
@@ -166,36 +158,30 @@ def container_pid(name: str | None) -> int | None:
     return int(out.stdout.strip()) or None
 
 
-def scan_state(opensearch: str, index: str) -> dict[str, dict[str, Any]]:
+def scan_state(client: httpx.Client, base: str) -> dict[str, dict[str, Any]]:
+    """Every item of the project as the API serves it, by ``crop_id`` (pages of ``SCAN_PAGE``)."""
     out: dict[str, dict[str, Any]] = {}
-    cursor: list[Any] | None = None
-    with httpx.Client(timeout=300) as client:
-        while True:
-            body: dict[str, Any] = {
-                'size': SCAN_PAGE,
-                '_source': list(STATE_FIELDS),
-                'sort': [{'crop_id': 'asc'}],
-                'query': {'match_all': {}},
-            }
-            if cursor is not None:
-                body['search_after'] = cursor
-            resp = client.post(f'{opensearch}/{index}/_search', json=body)
-            resp.raise_for_status()
-            hits = resp.json()['hits']['hits']
-            if not hits:
-                return out
-            out.update({h['_id']: state_of(h.get('_source') or {}) for h in hits})
-            cursor = hits[-1]['sort']
+    cursor: str | None = None
+    while True:
+        params: dict[str, Any] = {
+            'limit': SCAN_PAGE,
+            'include_test': True,
+            'include_excluded': True,
+        }
+        if cursor is not None:
+            params['cursor'] = cursor
+        resp = client.get(f'{base}/crops', params=params)
+        resp.raise_for_status()
+        page = resp.json()
+        out.update({c['crop_id']: state_of(c) for c in page['crops']})
+        cursor = page['next_cursor']
+        if cursor is None:
+            return out
 
 
-def histogram(opensearch: str, index: str) -> dict[str, int]:
-    body = {
-        'size': 0,
-        'aggs': {'n': {'terms': {'field': 'class_name', 'size': 500, 'missing': UNSET}}},
-    }
-    resp = httpx.post(f'{opensearch}/{index}/_search', json=body, timeout=120)
-    resp.raise_for_status()
-    return {b['key']: b['doc_count'] for b in resp.json()['aggregations']['n']['buckets']}
+def histogram(state: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """Items per ``class_name`` of a scan (``UNSET`` for an item with none)."""
+    return dict(Counter(item['class_name'] or UNSET for item in state.values()))
 
 
 def class_id(client: httpx.Client, base: str, name: str) -> int:
@@ -207,12 +193,6 @@ def class_id(client: httpx.Client, base: str, name: str) -> int:
     created = client.post(f'{base}/classes', json={'name': name})
     created.raise_for_status()
     return int(created.json()['class_id'])
-
-
-def items_index(api: str, project: str) -> str:
-    summary = httpx.get(f'{api}{PREFIX}/projects/{project}', timeout=60)
-    summary.raise_for_status()
-    return str(summary.json()['resources']['indexes']['items'])
 
 
 def _undo_page(client: httpx.Client, base: str, ids: list[str]) -> None:
@@ -229,14 +209,13 @@ def _undo_page(client: httpx.Client, base: str, ids: list[str]) -> None:
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
     base = f'{args.api}{PREFIX}/projects/{args.project}'
-    index = items_index(args.api, args.project)
     result: dict[str, Any] = {
         'project': args.project,
         'items_selected': args.items,
         'edits': args.edits,
         'seed': args.seed,
     }
-    with httpx.Client(timeout=900) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=900) as client:
         t0 = time.perf_counter()
         client.get(f'{args.api}/health').raise_for_status()
         client.get(
@@ -245,8 +224,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         result['health_ms'] = round((time.perf_counter() - t0) * 1000, 1)
         label_id = class_id(client, base, LABEL_CLASS)
         edit_id = class_id(client, base, EDIT_CLASS)
-        before = scan_state(args.opensearch, index)
-        hist_before = histogram(args.opensearch, index)
+        before = scan_state(client, base)
+        hist_before = histogram(before)
         selection = {'filter': {}, 'limit': args.items, 'sample': 'random', 'seed': args.seed}
         load_start = _load1()
 
@@ -309,28 +288,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         # Not a dict literal: the single-writer gate scans those for a validated class.
         edit_state = {'class_id': edit_id, 'class_name': EDIT_CLASS}
         edit_state['class_validated'] = True
-        after = scan_state(args.opensearch, index)
+        after = scan_state(client, base)
         result['audit'] = audit_state(
             before,
             after,
             edited=set(edited),
             edit_state=edit_state,
         )
-        hist_after = histogram(args.opensearch, index)
-        result['histogram_matches'] = hist_after == expected_histogram(
+        result['histogram_matches'] = histogram(after) == expected_histogram(
             hist_before, edited_before, EDIT_CLASS
         )
-        tagged = httpx.post(
-            f'{args.opensearch}/{index}/_count',
-            json={'query': {'exists': {'field': 'label_op_id'}}},
-            timeout=120,
-        ).json()['count']
-        result['still_tagged'] = tagged
         und = result['undo']
         result['counts_ok'] = (
             und['restored'] == args.items - args.edits
             and und['kept_changed'] == args.edits
-            and und['conflicts'] == 0
             and und['matched']
             == sum(
                 und[k]
@@ -340,7 +311,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     'kept_changed',
                     'kept_holdout',
                     'kept_stale_class',
-                    'conflicts',
                 )
             )
         )
@@ -352,7 +322,7 @@ def register_classes(args: argparse.Namespace) -> None:
     class id on an item names the same class in the registry (an item whose class the registry
     no longer names that way is, correctly, not restored), then the two classes the probe writes."""
     base = f'{args.api}{PREFIX}/projects/{args.project}'
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=300) as client:
         for name in COCO:
             class_id(client, base, name)
         class_id(client, base, LABEL_CLASS)
@@ -362,9 +332,8 @@ def register_classes(args: argparse.Namespace) -> None:
 
 def many_ops(args: argparse.Namespace) -> None:
     base = f'{args.api}{PREFIX}/projects/{args.project}'
-    index = items_index(args.api, args.project)
-    ids = list(scan_state(args.opensearch, index))[: args.count * 10]
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=300) as client:
+        ids = list(scan_state(client, base))[: args.count * 10]
         label_id = class_id(client, base, LABEL_CLASS)
         for n in range(args.count):
             chunk = ids[n * 10 : n * 10 + 10]
@@ -380,7 +349,7 @@ def main() -> None:
     for name in ('run', 'ops', 'classes'):
         p = sub.add_parser(name)
         p.add_argument('--api', required=True)
-        p.add_argument('--opensearch', required=True)
+        api_auth.add_api_key_argument(p)
         p.add_argument('--project', required=True)
     runp = sub.choices['run']
     runp.add_argument('--items', type=int, default=10_000)

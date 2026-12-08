@@ -1,8 +1,7 @@
 /**
  * The VLM-registry "not yet deployed" gate: a 404/501 on the GLOBAL `/vlm/endpoints`
  * hides every registry surface (and that one request is the only one that
- * fires); a 200 marks it available and keeps the served status labels for
- * `/models`; any other failure keeps availability unknown; unlike the
+ * fires); a 200 marks it available; any other failure keeps availability unknown; unlike the
  * project-scoped gates a project switch does NOT re-probe (the registry is
  * deployment-wide).
  */
@@ -10,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_PREFIX } from '$lib/api';
 import { resetForProjectChange } from '$lib/projectChange';
 import { listFixture } from '$lib/test/fixtures/vlm';
-import { vlmAvailability, vlmStatusLabels } from './vlmAvailability.svelte';
+import { vlmAvailability } from './vlmAvailability.svelte';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,7 +20,6 @@ function json(body: unknown, status = 200): Response {
 
 beforeEach(() => {
   vlmAvailability.reset();
-  vlmStatusLabels.status = null;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,11 +43,10 @@ describe('vlmAvailability', () => {
     expect(vlmAvailability.available).toBe(false);
   });
 
-  it('200 -> available, keeping the served status labels', async () => {
+  it('200 -> available', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(listFixture())));
     await vlmAvailability.init();
     expect(vlmAvailability.available).toBe(true);
-    expect(vlmStatusLabels.status?.unprobed).toBe('Not probed yet');
   });
 
   it('a 500 keeps it unknown with the detail', async () => {

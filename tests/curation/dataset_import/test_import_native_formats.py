@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.db
+
+
 def _items_of(h: Harness, class_name: str) -> list[dict]:
     return [d for d in h.items.values() if d.get('class_name') == class_name]
 
@@ -34,7 +37,7 @@ async def test_voc_preview_writes_nothing(tmp_path: Path, monkeypatch) -> None:
         root,
         {'a': [voc_object('dog', (1, 1, 40, 40)), voc_object('person', (50, 50, 90, 90))]},
     )
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'voc'
     assert set(prepared.scan.class_box_counts) == {'dog', 'person'}
     assert h.items == {}
@@ -85,20 +88,19 @@ async def test_voc_negative_and_split(tmp_path: Path, monkeypatch) -> None:
 async def test_voc_lock_rule(tmp_path: Path, monkeypatch) -> None:
     h = Harness(tmp_path, monkeypatch)
     h.registry.add('dog')
+    bus = h.registry.add('bus')
     root = tmp_path / 'ds'
     write_voc(root, {'a': [voc_object('dog', (1, 1, 40, 40))]})
     mapping = map_all(h.registry, 'dog')
     await h.run(h.request(root, mapping))
     cid = _items_of(h, 'dog')[0]['crop_id']
-    h.items[cid].update(
-        {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
-    )
+    await h.person_label([cid], 'bus')
     root2 = tmp_path / 'ds2'
     write_voc(root2, {'a': [voc_object('dog', (1, 1, 40, 40))], 'b': []})
     (root2 / 'JPEGImages/a.jpg').write_bytes((root / 'JPEGImages/a.jpg').read_bytes())
     store2, _ = await h.run(h.request(root2, mapping, name='v2'))
     after = h.items[cid]
-    assert (after['class_id'], after['class_name'], after['class_source']) == (99, 'bus', 'human')
+    assert (after['class_id'], after['class_name'], after['class_source']) == (bus, 'bus', 'human')
     assert store2.job.read()['report']['label_conflicts_locked'] == 1
 
 
@@ -133,7 +135,7 @@ async def test_openimages_preview_writes_nothing_and_lists_names(
     h = Harness(tmp_path, monkeypatch)
     root = tmp_path / 'ds'
     write_openimages(root, {'validation': [oi_row('0000048549557964', PERSON, 0.1, 0.4, 0.1, 0.4)]})
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'openimages'
     assert set(prepared.scan.class_box_counts) == {'Person'}
     assert h.items == {}
@@ -144,14 +146,13 @@ async def test_openimages_preview_writes_nothing_and_lists_names(
 async def test_openimages_lock_rule(tmp_path: Path, monkeypatch) -> None:
     h = Harness(tmp_path, monkeypatch)
     h.registry.add('Dog')
+    bus = h.registry.add('bus')
     root = tmp_path / 'ds'
     write_openimages(root, {'train': [oi_row('000002b66c9c498e', DOG, 0.1, 0.4, 0.1, 0.4)]})
     mapping = map_all(h.registry, 'Dog')
     await h.run(h.request(root, mapping))
     cid = _items_of(h, 'Dog')[0]['crop_id']
-    h.items[cid].update(
-        {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
-    )
+    await h.person_label([cid], 'bus')
     root2 = tmp_path / 'ds2'
     write_openimages(
         root2,
@@ -166,5 +167,5 @@ async def test_openimages_lock_rule(tmp_path: Path, monkeypatch) -> None:
     (root2 / 'images/train/000002b66c9c498e.jpg').write_bytes(same.read_bytes())
     store2, _ = await h.run(h.request(root2, mapping, name='v2'))
     after = h.items[cid]
-    assert (after['class_id'], after['class_name'], after['class_source']) == (99, 'bus', 'human')
+    assert (after['class_id'], after['class_name'], after['class_source']) == (bus, 'bus', 'human')
     assert store2.job.read()['report']['label_conflicts_locked'] == 1

@@ -17,6 +17,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.clients import photo_path_keys
+from src.clients.storage.roots import RootNotConfiguredError
+from src.db.repos.photo_reads import crops_of_photos, photo_storage_keys
+from src.db.session import async_session_factory, project_tx
+from src.domain.wire_ids import to_uuid
+from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.dataset_import.scan import LabelBox
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 
@@ -24,37 +30,54 @@ from src.services.detection.cascade_detect.sanity import crop_norm_to_source_nor
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.db.repos.photo_reads import CropOfPhoto
     from src.services.curation.dataset_import.issues import IssueCollector
     from src.services.curation.dataset_import.scan import ScanEntry
-
-_MGET_CHUNK = 500
 
 
 @dataclass(frozen=True)
 class StemResolution:
     kind: Literal['frame', 'item_crop']
     image_id: str
-    image_path: str
+    storage_key: str
+    """The stored original's key: the import reads the photo by it (a photo kept in a bucket store
+    has no local path)."""
     crop_id: str | None = None
     crop_bbox_norm: tuple[float, float, float, float] | None = None
     """``item_crop``: the item's own box in the source frame (the parent the
     crop was cut from)."""
 
 
-async def _mget_sources(
-    opensearch: Any, ids: Sequence[str], *, index: str, fields: list[str]
-) -> dict[str, dict[str, Any]]:
-    found: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(ids), _MGET_CHUNK):
-        chunk = ids[start : start + _MGET_CHUNK]
-        resp = await opensearch.mget(
-            body={'docs': [{'_id': i, '_index': index, '_source': fields} for i in chunk]},
-            index=index,
-        )
-        for doc in resp.get('docs') or []:
-            if doc.get('found') and isinstance(doc.get('_source'), dict):
-                found[str(doc['_id'])] = doc['_source']
-    return found
+def _wire_stems(stems: Sequence[str]) -> list[str]:
+    """The stems that are well-formed wire ids; any other can name no photo or item."""
+    out: list[str] = []
+    for stem in stems:
+        try:
+            to_uuid(stem)
+        except ValueError:
+            continue
+        out.append(stem)
+    return out
+
+
+async def read_stems(
+    frame_stems: Sequence[str], crop_stems: Sequence[str]
+) -> tuple[dict[str, str], dict[str, CropOfPhoto]]:
+    """The photos (storage keys) and items the stems name in the bound project: two set reads."""
+    project = await bound_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        photos = await photo_storage_keys(session, project, _wire_stems(frame_stems))
+        crops = await crops_of_photos(session, project, _wire_stems(crop_stems))
+    return photos, crops
+
+
+def _held(storage_key: str) -> bool:
+    """Whether a configured root or the store holds ``storage_key`` (``kept_location`` names it)."""
+    try:
+        photo_path_keys.kept_location(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
+        return False
+    return True
 
 
 def _bbox(value: Any) -> tuple[float, float, float, float] | None:
@@ -66,12 +89,7 @@ def _bbox(value: Any) -> tuple[float, float, float, float] | None:
 
 
 async def resolve_stems(
-    opensearch: Any,
-    entries: Sequence[ScanEntry],
-    *,
-    images_index: str,
-    items_index: str,
-    issues: IssueCollector | None = None,
+    entries: Sequence[ScanEntry], *, issues: IssueCollector | None = None
 ) -> dict[str, StemResolution]:
     """``{source_stem: StemResolution}`` for every entry whose stem names a
     doc this project already holds. Unresolved stems are simply absent (the
@@ -81,25 +99,15 @@ async def resolve_stems(
     frame_stems = sorted({e.source_stem for e in entries if e.stem_kind == 'frame'})
     crop_stems = sorted({e.source_stem for e in entries if e.stem_kind == 'item_crop'})
     resolved: dict[str, StemResolution] = {}
-
-    images = await _mget_sources(
-        opensearch, frame_stems, index=images_index, fields=['image_id', 'image_path']
-    )
-    for stem, src in images.items():
-        if src.get('image_id') == stem and src.get('image_path'):
-            resolved[stem] = StemResolution('frame', stem, str(src['image_path']))
-
-    items = await _mget_sources(
-        opensearch,
-        crop_stems,
-        index=items_index,
-        fields=['crop_id', 'image_id', 'image_path', 'bbox_norm'],
-    )
-    for stem, src in items.items():
-        bbox = _bbox(src.get('bbox_norm'))
-        if src.get('crop_id') == stem and src.get('image_id') and src.get('image_path') and bbox:
+    photos, crops = await read_stems(frame_stems, crop_stems)
+    for stem, key in photos.items():
+        if _held(key):
+            resolved[stem] = StemResolution('frame', stem, key)
+    for stem, crop in crops.items():
+        bbox = _bbox(crop.bbox)
+        if _held(crop.storage_key) and bbox:
             resolved[stem] = StemResolution(
-                'item_crop', str(src['image_id']), str(src['image_path']), stem, bbox
+                'item_crop', crop.image_id, crop.storage_key, stem, bbox
             )
 
     if issues is not None:

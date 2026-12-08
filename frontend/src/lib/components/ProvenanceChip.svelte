@@ -64,10 +64,11 @@
   const role = $derived(regionVocabularyStore.roleFor(parsed.detector));
   const palette = $derived(paletteForRole(role));
   const muted = $derived(isMutedTagFor(builtinDetectorRegistry, parsed.tag));
-  const sizeCls = $derived(size === 'sm' ? 'px-1.5 text-[10px]' : '');
+  const sizeCls = $derived(size === 'sm' ? 'px-1.5 text-caption' : '');
+  const detectorLabel = $derived(regionVocabularyStore.labelFor(parsed.detector));
 </script>
 
-<!-- DQ-p2 (docs/design/data-quality-pass-2026-09-24.md): the raw form
+<!-- DQ-p2: the raw form
      (`raw="combined_verify_reject:region_visible_elsewhere"`, from
      `region_detector_chain`) renders whatever the vocabulary doesn't
      recognize verbatim — a long snake_case actor/tag id, sized against
@@ -83,18 +84,16 @@
      container's width (max-w-full + min-w-0 inner spans), so on a narrow
      region card the two inner caps can't still add up past the card edge. -->
 <span
-  class="chip max-w-full min-w-0 overflow-hidden {palette.border} {palette.bg} {palette.text} {sizeCls} font-mono {muted
+  class="chip max-w-full min-w-0 overflow-hidden {palette.border} {palette.bg} {palette.text} {sizeCls} {muted
     ? 'opacity-60'
     : ''}"
   title={version ? `${parsed.detector ?? ''} v${version}` : (parsed.detector ?? '')}
 >
-  <span class="max-w-[140px] min-w-0 truncate"
-    >{regionVocabularyStore.labelFor(parsed.detector)}</span
-  >
+  <span class="max-w-[140px] min-w-0 truncate" title={detectorLabel}>
+    {detectorLabel}
+  </span>
   {#if parsed.tag}
-    <span
-      class="max-w-[140px] min-w-0 shrink truncate text-[9px] uppercase tracking-wide opacity-80"
-    >
+    <span class="max-w-[140px] min-w-0 shrink truncate text-caption" title={parsed.tag}>
       {parsed.tag}
     </span>
   {/if}

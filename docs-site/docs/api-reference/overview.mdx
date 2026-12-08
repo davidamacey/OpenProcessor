@@ -34,8 +34,10 @@ curl http://localhost:4603/ | jq '.api_versions'
   `/search/ocr` take `text` as a query parameter.
 - **Embeddings** from MobileCLIP and ArcFace are 512-dim and
   L2-normalized; curation's PE-Core `pe_embedding` is 1024-dim.
-- **No authentication, authorization or rate limiting** on any route.
-  Run it on a trusted network behind your own reverse proxy; see
+- **Sign-in on every route** except the probes, the docs assets and the sign-in
+  routes. Use a session cookie or an API key (`Authorization: Bearer op_...`).
+  It is not hardening for the open internet: run it on a trusted network, with a
+  reverse proxy with authentication and TLS for anything wider; see
   [Security](../deployment/security.mdx).
 
 ## The curation contract
@@ -50,6 +52,13 @@ that file.
 The item wire shape is also exported as `contracts/json/item_wire.json`
 and `contracts/ts/itemWire.ts`, and the keymap action registry as
 `contracts/json/keymap_actions.json`.
+
+Responses are typed: each curation route declares a response model, so the
+generated schema names every field it returns, and a pre-commit hook rejects a
+stale contract. Long operations answer `202` with a job id
+([Jobs](../operations/jobs.mdx)); `/curation` JSON bodies carry no
+`total_time_ms` or `request_id` (the `X-Process-Time` header, sent to a signed-in
+person or key only, and `X-Request-ID` remain), and a 500 body holds `detail` and `request_id`.
 
 The hand-written contract (`docs/design/curation_api_contract.md`) adds the
 parts a schema can't express: which names are frozen, the one-vocabulary

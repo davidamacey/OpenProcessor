@@ -1,306 +1,266 @@
 """Tests for ``src.services.curation.probe_predictions.run_probe_inference``.
 
-No real model or OpenSearch cluster — ``_build_predictor`` is monkeypatched
-to a canned predict function (the heavy ultralytics/onnxruntime imports
-never run in these tests) and OpenSearch is a small in-memory fake that
-genuinely applies the ``must_not: test_holdout`` filter from the query body
-it receives, so ``test_probe_skips_test_holdout_crops`` is a real guard on
-the query construction, not just a trusted assertion.
+No real model, no database: ``_build_predictor`` is monkeypatched to a canned predict function (the
+heavy ultralytics/onnxruntime imports never run) and the record is a small fake of the three seams the
+probe uses (the candidate page read, the analyser and ``upsert_results``), so what is asserted is what
+the probe asks the record for and what it writes.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import io
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry, use_registry
+from _class_registry_fake import InMemoryRegistry, use_registry
 from PIL import Image
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-# =============================================================================
-# Fake OpenSearch — scroll + update, with a real must_not:test_holdout filter
-# =============================================================================
+from curation.open_vocab_fixtures import install_cutting_engine
+from src.db.repos.score_reads import ProbeCandidate
 
 
-class _FakeOpenSearch:
-    def __init__(self, docs: list[dict[str, Any]]) -> None:
-        self._docs = docs
-        self.updates: list[dict[str, Any]] = []
-        self.search_bodies: list[dict[str, Any]] = []
-        self._scroll_done = False
-
-    def _matches(self, body: dict[str, Any]) -> list[dict[str, Any]]:
-        must_not = (body.get('query') or {}).get('bool', {}).get('must_not', [])
-        excludes_holdout = any(
-            clause.get('term', {}).get('test_holdout') is True for clause in must_not
-        )
-        docs = self._docs
-        if excludes_holdout:
-            docs = [d for d in docs if not d.get('test_holdout')]
-        return docs
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:  # noqa: ARG002
-        self.search_bodies.append(body)
-        docs = self._matches(body)
-        hits = [{'_id': d['crop_id'], '_source': d} for d in docs]
-        return {'_scroll_id': 'scroll-1', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:  # noqa: ARG002
-        # First page already returned everything in these small tests —
-        # the second scroll call always signals "no more hits" to end the loop.
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:  # noqa: ARG002
-        return None
-
-    async def update(self, index: str, id: str, body: dict[str, Any]) -> None:  # noqa: A002
-        self.updates.append({'index': index, 'id': id, 'doc': body['doc']})
-
-    async def bulk(self, *, body: list[dict[str, Any]], refresh: bool | str = False) -> dict:  # noqa: ARG002
-        self.bulk_calls = getattr(self, 'bulk_calls', 0) + 1
-        for action, doc in zip(body[0::2], body[1::2], strict=True):
-            meta = action['update']
-            self.updates.append({'index': meta['_index'], 'id': meta['_id'], 'doc': doc['doc']})
-        return {'errors': False, 'items': [{'update': {'status': 200}}] * (len(body) // 2)}
+PROJECT = uuid.UUID(int=3)
 
 
-# =============================================================================
-# Fixtures
-# =============================================================================
+class _Record:
+    """The probe's three seams: the paged candidate read, the analyser and the result upsert."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, candidates: list[ProbeCandidate]) -> None:
+        self.candidates = candidates
+        self.pages: list[dict[str, Any]] = []
+        self.analysers: list[dict[str, Any]] = []
+        self.rows: list[dict[str, Any]] = []
+        self.upserts: list[Any] = []
+
+        async def page(_session: Any, _project: Any, *, after: int, limit: int, skip_analyser: Any):
+            self.pages.append({'after': after, 'limit': limit, 'skip': skip_analyser})
+            return [c for c in self.candidates if c.item_key > after][:limit]
+
+        async def analyser(_session: Any, **kw: Any) -> int:
+            self.analysers.append(kw)
+            return 5
+
+        async def upsert(_session: Any, _project: Any, writes: Any) -> int:
+            self.upserts.append(writes)
+            for write in writes:
+                assert write.table == 'probe_predictions'
+                self.rows.extend(write.rows)
+            return 0
+
+        monkeypatch.setattr('src.db.repos.score_reads.probe_candidates', page)
+        monkeypatch.setattr('src.db.repos.analysers.get_or_create_analyser', analyser)
+        monkeypatch.setattr('src.db.repos.results.upsert_results', upsert)
+
+    @asynccontextmanager
+    async def session(self):
+        yield object()
+
+    def by_item(self) -> dict[int, dict[str, Any]]:
+        return {r['item_key']: r for r in self.rows}
+
+
+IMAGE_ID = 'ab' * 16
+# The key ``photo_front`` gives ``frame.jpg`` (``tiny_image``): the engine reads the photo by it.
+FRAME_KEY = 'source/source_root/frame.jpg'
 
 
 @pytest.fixture
-def tiny_image(tmp_path: Path) -> Path:
-    path = tmp_path / 'frame.jpg'
-    Image.new('RGB', (64, 64), (10, 20, 30)).save(path)
-    return path
+def tiny_image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> Path:
+    """A 64 x 64 photo under the source root; the fake engine cuts crops of it into a store."""
+    install_cutting_engine(tmp_path, monkeypatch)
+    buf = io.BytesIO()
+    Image.new('RGB', (64, 64), (10, 20, 30)).save(buf, format='JPEG')
+    return Path(photo_front.put('frame.jpg', buf.getvalue()))
+
+
+class _Canned:
+    """The probe's predict function: records the picture it was handed."""
+
+    input_size = 32
+
+    def __init__(self, prediction: tuple[str | None, float, float, float]) -> None:
+        self.prediction = prediction
+        self.crops: list[Image.Image] = []
+
+    def __call__(self, crop: Image.Image) -> tuple[str | None, float, float, float]:
+        self.crops.append(crop)
+        return self.prediction
+
+
+def _items(
+    n: int, *, image_id: str = IMAGE_ID, first_key: int = 1, **over: Any
+) -> list[ProbeCandidate]:
+    return [
+        ProbeCandidate(
+            **{
+                'item_key': first_key + i,
+                'crop_id': f'crop-{image_id[:2]}-{i}',
+                'image_id': image_id,
+                'storage_key': FRAME_KEY,
+                'bbox': (0.0, 0.0, 0.5 + i / 10, 1.0),
+                'class_name': 'suv',
+                **over,
+            }
+        )
+        for i in range(n)
+    ]
 
 
 def _install_canned_predictor(
     monkeypatch: pytest.MonkeyPatch, prediction: tuple[str | None, float, float, float]
-) -> None:
+) -> _Canned:
     """Monkeypatch ``_build_predictor`` so ``run_probe_inference`` never
     touches ultralytics/onnxruntime or a real checkpoint file."""
     from src.services.curation import probe_predictions as pp
 
-    def fake_build_predictor(model_path: Path, architecture: str):
-        return (lambda crop: prediction), 'canned-v1'  # noqa: ARG005
+    canned = _Canned(prediction)
+    monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (canned, 'canned-v1'))
+    return canned
 
-    monkeypatch.setattr(pp, '_build_predictor', fake_build_predictor)
+
+def _photo_is(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    from src.services.curation import probe_predictions as pp
+
+    monkeypatch.setattr(pp, '_resolve_image', lambda _storage_key: str(path))
 
 
-# =============================================================================
-# test_probe_writes_all_seven_fields
-# =============================================================================
+async def _run(record: _Record, **kw: Any) -> int:
+    from src.services.curation import probe_predictions as pp
+
+    return await pp.run_probe_inference(
+        Path('fake.onnx'), record.session, PROJECT, architecture='yolov5_objectness', **kw
+    )
 
 
 @pytest.mark.asyncio
-async def test_probe_writes_all_seven_fields(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_the_probe_writes_one_result_row_per_item_under_its_analyser(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    from src.services.curation import probe_predictions as pp
-
     _install_canned_predictor(monkeypatch, ('sedan', 0.81, 1.23, 0.44))
-    monkeypatch.setattr(
-        pp,
-        '_resolve_image',
-        lambda image_path, *, config: tiny_image,  # noqa: ARG005
-    )
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(1))
 
-    docs = [
+    assert await _run(record) == 1
+
+    assert record.analysers == [
         {
-            'crop_id': 'crop-1',
-            'image_path': 'whatever.jpg',
-            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            'class_name': 'suv',  # stored label differs from the canned prediction -> disagreement
+            'kind': 'probe',
+            'name': 'probe',
+            'version': 'canned-v1',
+            'params': {'architecture': 'yolov5_objectness'},
         }
     ]
-    fake_os = _FakeOpenSearch(docs)
-
-    processed = await pp.run_probe_inference(
-        tmp_path / 'fake_checkpoint.onnx',
-        fake_os,  # type: ignore[arg-type]
-        model_version=None,
-        architecture='yolov5_objectness',
-    )
-
-    assert processed == 1
-    assert len(fake_os.updates) == 1
-    doc = fake_os.updates[0]['doc']
-    assert set(doc) == {
-        'probe_pred_class',
-        'probe_pred_class_id',
-        'probe_pred_confidence',
-        'probe_pred_entropy',
-        'probe_pred_margin',
-        'probe_disagreement',
-        'probe_model_version',
-        'probe_scored_at',
-    }
-    assert doc['probe_pred_class'] == 'sedan'
-    assert doc['probe_pred_confidence'] == pytest.approx(0.81)
-    assert doc['probe_pred_entropy'] == pytest.approx(1.23)
-    assert doc['probe_pred_margin'] == pytest.approx(0.44)
-    assert doc['probe_disagreement'] is True  # 'sedan' (predicted) != 'suv' (stored)
-    assert doc['probe_model_version'] == 'canned-v1'
-    assert isinstance(doc['probe_scored_at'], str)
-    assert doc['probe_scored_at']
+    row = record.by_item()[1]
+    assert set(row) == {
+        'item_key', 'analyser_id', 'class_name', 'class_id_hint', 'confidence', 'entropy', 'margin',
+        'scored_at',
+    }  # fmt: skip
+    assert row['analyser_id'] == 5
+    assert row['class_name'] == 'sedan'
+    assert row['confidence'] == pytest.approx(0.81)
+    assert row['entropy'] == pytest.approx(1.23)
+    assert row['margin'] == pytest.approx(0.44)
 
 
 @pytest.mark.asyncio
-async def test_probe_writes_one_bulk_call_per_page_not_per_item(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_the_probe_never_writes_a_dismissal_or_a_claim(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    """Probe scoring must issue one bulk() per scroll page, not one
-    update() per crop -- these fakes' single search() call returns every
-    doc as one page, so N crops should still cost exactly 1 bulk call."""
-    from src.services.curation import probe_predictions as pp
+    """ "Keep my label" is a person's claim: a run writes result rows only, so nothing of it is
+    cleared (the tab lapses it by comparing the class)."""
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(2))
 
+    await _run(record)
+
+    assert {w.table for writes in record.upserts for w in writes} == {'probe_predictions'}
+
+
+@pytest.mark.asyncio
+async def test_a_page_is_one_upsert_call_not_one_per_item(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
     _install_canned_predictor(monkeypatch, ('sedan', 0.81, 1.23, 0.44))
-    monkeypatch.setattr(
-        pp,
-        '_resolve_image',
-        lambda image_path, *, config: tiny_image,  # noqa: ARG005
-    )
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(5))
 
-    docs = [
-        {
-            'crop_id': f'crop-{i}',
-            'image_path': 'whatever.jpg',
-            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            'class_name': 'suv',
-        }
-        for i in range(5)
-    ]
-    fake_os = _FakeOpenSearch(docs)
+    assert await _run(record) == 5
 
-    processed = await pp.run_probe_inference(
-        tmp_path / 'fake_checkpoint.onnx',
-        fake_os,  # type: ignore[arg-type]
-        model_version=None,
-        architecture='yolov5_objectness',
-    )
-
-    assert processed == 5
-    assert len(fake_os.updates) == 5
-    assert fake_os.bulk_calls == 1
-    # sort: ['_doc'] on the scroll body (hygiene, no relevance needed).
-    assert fake_os.search_bodies[0]['sort'] == ['_doc']
+    assert len(record.upserts) == 1
+    assert len(record.rows) == 5
 
 
 @pytest.mark.asyncio
-async def test_probe_agreement_is_false_when_prediction_matches_stored_label(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_the_pages_walk_the_item_keys_and_a_resume_asks_for_the_unanswered_items(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    from src.services.curation import probe_predictions as pp
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(5))
 
-    _install_canned_predictor(monkeypatch, ('suv', 0.9, 0.1, 0.7))
-    monkeypatch.setattr(
-        pp,
-        '_resolve_image',
-        lambda image_path, *, config: tiny_image,  # noqa: ARG005
-    )
-    docs = [
-        {
-            'crop_id': 'crop-1',
-            'image_path': 'whatever.jpg',
-            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            'class_name': 'suv',
-        }
-    ]
-    fake_os = _FakeOpenSearch(docs)
-    await pp.run_probe_inference(tmp_path / 'fake.onnx', fake_os, architecture='yolov5_objectness')  # type: ignore[arg-type]
-    assert fake_os.updates[0]['doc']['probe_disagreement'] is False
+    assert await _run(record, page_size=2, resume=True) == 5
 
-
-# =============================================================================
-# test_probe_skips_test_holdout_crops
-# =============================================================================
+    assert [(p['after'], p['limit'], p['skip']) for p in record.pages] == [
+        (0, 2, 5), (2, 2, 5), (4, 2, 5), (5, 2, 5),
+    ]  # fmt: skip
+    assert len(record.upserts) == 3
 
 
 @pytest.mark.asyncio
-async def test_probe_skips_test_holdout_crops(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_a_run_without_resume_rescored_every_item(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    """The scroll query must exclude ``test_holdout=true`` crops — a real
-    regression guard: the fake OpenSearch only applies the exclusion if the
-    query body actually carries the ``must_not: {term: {test_holdout:
-    true}}`` clause, so this fails if a future refactor drops it."""
-    from src.services.curation import probe_predictions as pp
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(1))
 
-    _install_canned_predictor(monkeypatch, ('sedan', 0.5, 0.5, 0.2))
-    monkeypatch.setattr(
-        pp,
-        '_resolve_image',
-        lambda image_path, *, config: tiny_image,  # noqa: ARG005
-    )
-    docs = [
-        {
-            'crop_id': 'holdout-crop',
-            'image_path': 'a.jpg',
-            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            'class_name': 'suv',
-            'test_holdout': True,
-        },
-        {
-            'crop_id': 'normal-crop',
-            'image_path': 'b.jpg',
-            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            'class_name': 'suv',
-            'test_holdout': False,
-        },
-    ]
-    fake_os = _FakeOpenSearch(docs)
+    await _run(record)
 
-    processed = await pp.run_probe_inference(
-        tmp_path / 'fake.onnx', fake_os, architecture='yolov5_objectness'
-    )  # type: ignore[arg-type]
-
-    assert processed == 1
-    updated_ids = {u['id'] for u in fake_os.updates}
-    assert updated_ids == {'normal-crop'}
-
-    # Belt-and-suspenders: the query itself must have asked OpenSearch to
-    # exclude test_holdout, not just have gotten lucky with the fake's data.
-    body = fake_os.search_bodies[0]
-    must_not = body['query']['bool']['must_not']
-    assert {'term': {'test_holdout': True}} in must_not
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+    assert record.pages[0]['skip'] is None
 
 
 @pytest.mark.asyncio
-async def test_probe_writes_the_registry_id_of_its_prediction(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_max_crops_caps_the_items_scored(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    from src.services.curation import probe_predictions as pp
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(5))
 
+    assert await _run(record, max_crops=3, page_size=2) == 3
+    assert sorted(record.by_item()) == [1, 2, 3]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_is_seen_after_the_page_that_was_written(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(5))
+
+    assert await _run(record, page_size=2, should_cancel=lambda: True) == 2
+    assert sorted(record.by_item()) == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_the_probe_reads_its_registry_id_by_name(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
     _install_canned_predictor(monkeypatch, ('sedan', 0.81, 1.23, 0.44))
-    monkeypatch.setattr(pp, '_resolve_image', lambda image_path, *, config: tiny_image)  # noqa: ARG005
-    docs = [{'crop_id': 'c', 'image_path': 'x.jpg', 'bbox_norm': [0, 0, 1, 1], 'class_name': 'suv'}]
-    fake_os = _FakeOpenSearch(docs)
-    await pp.run_probe_inference(
-        tmp_path / 'f.onnx',
-        fake_os,  # type: ignore[arg-type]
-        architecture='yolov5_objectness',
-        class_ids={'sedan': 12},
-    )
-    assert fake_os.updates[0]['doc']['probe_pred_class_id'] == 12
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(1))
 
-    fake_os = _FakeOpenSearch(docs)
-    await pp.run_probe_inference(
-        tmp_path / 'f.onnx',
-        fake_os,  # type: ignore[arg-type]
-        architecture='yolov5_objectness',
-        class_ids={},
-    )
-    assert fake_os.updates[0]['doc']['probe_pred_class_id'] is None
+    await _run(record, class_ids={'sedan': 4})
+    assert record.by_item()[1]['class_id_hint'] == 4
+
+    record.rows.clear()
+    await _run(record, class_ids={})
+    assert record.by_item()[1]['class_id_hint'] is None
 
 
 def test_raw_preds_accepts_arbitrary_attributes() -> None:
@@ -314,7 +274,7 @@ def test_raw_preds_accepts_arbitrary_attributes() -> None:
     anticipated, not just the ones this module already knows about."""
     import torch
 
-    from src.services.curation.probe_predictions import _RawPreds
+    from src.services.curation.probe_models import _RawPreds
 
     preds = _RawPreds(torch.zeros((9, 1)))
     preds.speed = {'preprocess': 0.1}
@@ -327,17 +287,11 @@ def test_raw_preds_accepts_arbitrary_attributes() -> None:
     assert preds.tensor.shape == (9, 1)
 
 
-# =============================================================================
-# The event loop stays responsive while the probe runs
-# =============================================================================
-
-
 @pytest.mark.asyncio
 async def test_probe_inference_does_not_block_the_event_loop(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    """The probe runs inside an API worker; blocking inference starves that
-    worker's other requests and its job heartbeat."""
+    """The probe runs inside a worker; blocking inference starves its job heartbeat."""
     import asyncio
     import time
 
@@ -347,18 +301,9 @@ async def test_probe_inference_does_not_block_the_event_loop(
         time.sleep(0.05)
         return ('sedan', 0.8, 1.0, 0.4)
 
-    def build_predictor(_model_path: Path, _architecture: str) -> tuple[Any, str]:
-        return slow_predict, 'v'
-
-    def resolve_image(_image_path: str, *, config: Any) -> Path:
-        return tiny_image
-
-    monkeypatch.setattr(pp, '_build_predictor', build_predictor)
-    monkeypatch.setattr(pp, '_resolve_image', resolve_image)
-    docs = [
-        {'crop_id': f'c{i}', 'image_path': 'x.jpg', 'bbox_norm': [0.0, 0.0, 1.0, 1.0]}
-        for i in range(5)
-    ]
+    monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (slow_predict, 'v'))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(5))
 
     ticks = 0
     done = asyncio.Event()
@@ -370,12 +315,7 @@ async def test_probe_inference_does_not_block_the_event_loop(
             ticks += 1
 
     tick_task = asyncio.create_task(ticker())
-    await pp.run_probe_inference(
-        tmp_path / 'ckpt.pt',
-        _FakeOpenSearch(docs),  # type: ignore[arg-type]
-        model_version=None,
-        architecture='yolo11',
-    )
+    await _run(record)
     done.set()
     await tick_task
 
@@ -384,54 +324,41 @@ async def test_probe_inference_does_not_block_the_event_loop(
 
 
 @pytest.mark.asyncio
-async def test_disagreement_is_null_for_a_class_the_probe_cannot_predict(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_a_class_the_probe_cannot_predict_gets_no_probe_class(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    """A probe trained on a class subset has no opinion on other classes, so
-    their items must not flood the disagreement queue."""
+    """A probe trained on a class subset has no opinion on other classes, so their items must not
+    flood the disagreement queue: the row keeps the entropy and margin but names no class."""
     from src.services.curation import probe_predictions as pp
 
     def predict(_crop: Any) -> tuple[str, float, float, float]:
         return ('sedan', 0.8, 0.5, 0.6)
 
     predict.class_names = ('sedan', 'suv')  # type: ignore[attr-defined]
+    monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (predict, 'v'))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(
+        monkeypatch,
+        [*_items(1, class_name='SUV'), *_items(1, first_key=2, class_name='bus'),
+         *_items(1, first_key=3, class_name=None)],
+    )  # fmt: skip
 
-    def build_predictor(_model_path: Path, _architecture: str) -> tuple[Any, str]:
-        return predict, 'v'
+    await _run(record)
 
-    def resolve_image(_image_path: str, *, config: Any) -> Path:
-        return tiny_image
-
-    monkeypatch.setattr(pp, '_build_predictor', build_predictor)
-    monkeypatch.setattr(pp, '_resolve_image', resolve_image)
-    docs = [
-        {'crop_id': 'in', 'image_path': 'x.jpg', 'bbox_norm': [0, 0, 1, 1], 'class_name': 'suv'},
-        {'crop_id': 'out', 'image_path': 'x.jpg', 'bbox_norm': [0, 0, 1, 1], 'class_name': 'bus'},
-    ]
-    fake_os = _FakeOpenSearch(docs)
-
-    await pp.run_probe_inference(
-        tmp_path / 'ckpt.pt',
-        fake_os,  # type: ignore[arg-type]
-        model_version=None,
-        architecture='yolo11',
-    )
-
-    by_id = {u['id']: u['doc'] for u in fake_os.updates}
-    assert by_id['in']['probe_disagreement'] is True
-    assert by_id['out']['probe_disagreement'] is None
+    rows = record.by_item()
+    assert rows[1]['class_name'] == 'sedan'  # in the probe's classes (spelling aside)
+    assert rows[2]['class_name'] is None  # no opinion
+    assert rows[2]['entropy'] == pytest.approx(0.5)
+    assert rows[3]['class_name'] == 'sedan'  # an item with no class gets the probe's suggestion
 
 
 @pytest.mark.asyncio
-async def test_probe_pred_class_id_is_the_registry_id_not_the_model_dense_id(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_image: Path
+async def test_the_registry_id_is_the_registry_id_not_the_model_dense_id(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:
-    """End-to-end (default ``class_ids=None`` path): for the yolo11/yolo26
-    predictor family, ``probe_pred_class_id`` must be the *registry*
-    class_id resolved by name -- never the model's own dense output index
-    -- even when the registry has gaps (deprecated classes keep their old
-    id, so ids are non-contiguous)."""
-    from src.config import get_curation_config
+    """End-to-end (default ``class_ids=None`` path): ``class_id_hint`` is the *registry* class_id
+    resolved by name, never the model's own dense output index, even when the registry has gaps
+    (deprecated classes keep their old id)."""
     from src.services.curation import probe_predictions as pp
 
     registry = InMemoryRegistry()
@@ -439,7 +366,6 @@ async def test_probe_pred_class_id_is_the_registry_id_not_the_model_dense_id(
         [
             {'class_id': 0, 'class_name': 'sedan'},
             {'class_id': 1, 'class_name': 'suv'},
-            # gap at 2 (deprecated/removed) -- registry ids are append-only and never renumbered.
             {'class_id': 3, 'class_name': 'motorcycle'},
             {'class_id': 7, 'class_name': 'truck'},
         ]
@@ -447,33 +373,137 @@ async def test_probe_pred_class_id_is_the_registry_id_not_the_model_dense_id(
     use_registry(registry)
 
     def predict(_crop: Any) -> tuple[str, float, float, float]:
-        # The model's own dense output index for 'truck' would be 3 (its
-        # 4th of 4 classes) -- nothing like its registry id of 7.
         return ('truck', 0.9, 0.2, 0.7)
 
     predict.class_names = ('sedan', 'suv', 'motorcycle', 'truck')  # type: ignore[attr-defined]
+    monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (predict, 'v'))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(1, class_name='truck'))
 
-    def build_predictor(_model_path: Path, _architecture: str) -> tuple[Any, str]:
-        return predict, 'v'
+    await pp.run_probe_inference(Path('ckpt.pt'), record.session, PROJECT, architecture='yolo11')
 
-    def resolve_image(_image_path: str, *, config: Any) -> Path:
-        return tiny_image
+    row = record.by_item()[1]
+    assert row['class_name'] == 'truck'
+    assert row['class_id_hint'] == 7  # registry id, not dense index 3
 
-    monkeypatch.setattr(pp, '_build_predictor', build_predictor)
-    monkeypatch.setattr(pp, '_resolve_image', resolve_image)
-    docs = [
-        {'crop_id': 'c1', 'image_path': 'x.jpg', 'bbox_norm': [0, 0, 1, 1], 'class_name': 'truck'}
-    ]
-    fake_os = _FakeOpenSearch(docs)
 
-    await pp.run_probe_inference(
-        tmp_path / 'ckpt.pt',
-        fake_os,  # type: ignore[arg-type]
-        config=get_curation_config(),
-        model_version=None,
-        architecture='yolo11',
+@pytest.mark.asyncio
+async def test_the_crops_of_one_photo_are_one_engine_call_cut_at_the_probe_input_size(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    from src.services.curation import derived_files
+
+    canned = _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(3))
+
+    assert await _run(record) == 3
+
+    [call] = derived_files.call_engine.calls  # type: ignore[attr-defined]
+    assert [c.max_side for c in call['derived'].cuts] == [32, 32, 32]
+    assert [c.box[2] for c in call['derived'].cuts] == [0.5, 0.6, 0.7]
+    assert call['photo'].key.startswith('source/')
+    # the predictor got the engine's cut: the long side held to its input size, never enlarged
+    assert [crop.size for crop in canned.crops] == [(16, 32), (19, 32), (22, 32)]
+
+
+@pytest.mark.asyncio
+async def test_two_photos_are_two_engine_calls(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    from src.services.curation import derived_files
+
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, [*_items(2), *_items(1, image_id='cd' * 16, first_key=3)])
+
+    assert await _run(record) == 3
+
+    calls = derived_files.call_engine.calls  # type: ignore[attr-defined]
+    assert sorted(len(c['derived'].cuts) for c in calls) == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_a_photo_that_is_gone_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    from src.services.curation import probe_predictions as pp
+
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    monkeypatch.setattr(
+        pp, '_resolve_image', lambda key: str(tiny_image) if key == FRAME_KEY else None
+    )
+    record = _Record(
+        monkeypatch,
+        [
+            *_items(1),
+            *_items(1, image_id='cd' * 16, first_key=2, storage_key='source/photos/gone.jpg'),
+        ],
     )
 
-    [update] = fake_os.updates
-    assert update['doc']['probe_pred_class'] == 'truck'
-    assert update['doc']['probe_pred_class_id'] == 7  # registry id, not dense index 3
+    assert await _run(record) == 1
+    assert sorted(record.by_item()) == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_busy_engine_stops_the_run_and_writes_nothing_for_that_page(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    from src.services.curation import derived_files
+    from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
+
+    _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
+    _photo_is(monkeypatch, tiny_image)
+    derived_files.call_engine.failure = EngineFailure(CALL_FAILED, 'busy')  # type: ignore[attr-defined]
+    record = _Record(monkeypatch, _items(2))
+
+    with pytest.raises(derived_files.DerivedBusyError):
+        await _run(record)
+
+    assert record.upserts == []
+
+
+def test_the_photo_file_is_opened_by_its_storage_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.services.curation import probe_predictions as pp
+
+    asked: list[str] = []
+    frame = tmp_path / 'frame.jpg'
+    frame.write_bytes(b'x')
+
+    def key_path(key: str) -> Path:
+        asked.append(key)
+        return frame
+
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', key_path)
+
+    assert pp._resolve_image('source/photos/frame.jpg') == str(frame)
+    assert asked == ['source/photos/frame.jpg']
+
+
+def test_a_key_no_root_serves_or_a_missing_file_is_no_photo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.clients import photo_path_keys
+    from src.services.curation import probe_predictions as pp
+
+    def unservable(key: str) -> Path:
+        raise photo_path_keys.UnservablePathError(key)
+
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', unservable)
+    assert pp._resolve_image('source/nowhere/x.jpg') is None
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', lambda _key: tmp_path / 'gone.jpg')
+    assert pp._resolve_image('source/photos/gone.jpg') is None
+
+
+def test_a_photo_kept_in_a_bucket_store_is_named_by_its_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bucket object has no file to look at: the key names it and the engine reads it by the key
+    (and reports it missing when it is gone)."""
+    from src.services.curation import probe_predictions as pp
+
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    key = f'store/projects/3/originals/ab/{"ab" * 32}'
+    assert pp._resolve_image(key) == key

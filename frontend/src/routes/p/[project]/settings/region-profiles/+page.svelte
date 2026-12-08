@@ -1,26 +1,28 @@
 <script lang="ts">
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/region-profiles` — the project's region profiles
    * Everything listed is served; `ProfileList` follows it. Absent (one line)
    * until the backend serves region profiles.
    */
-  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import { humanizeId } from '$lib/humanizeId';
   import ConfigActivePanel from '$components/config/ConfigActivePanel.svelte';
   import ConfigGate from '$components/config/ConfigGate.svelte';
-  import ConfigCloneDialog from '$components/config/ConfigCloneDialog.svelte';
+  import ConfigListDialogs from '$components/config/ConfigListDialogs.svelte';
   import ProfileImpactPanel from '$components/profiles/ProfileImpactPanel.svelte';
   import ProfileVocabularyPanel from '$components/profiles/ProfileVocabularyPanel.svelte';
-  import type { CloneSource } from '$lib/config/configList.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
+  import { createCloneDeleteFlow } from '$lib/config/cloneDeleteFlow.svelte';
   import { PROFILE_ACTIVE_COPY } from '$lib/profiles/profileCopy';
   import { createProfileList } from '$lib/profiles/profileListController.svelte';
   import { profilesAvailability } from '$lib/profiles/profilesAvailability.svelte';
   import { projectHref } from '$lib/projectPaths';
   import type { RegionProfileSummary } from '$lib/types_profiles';
   import { keyboardStore } from '$stores/keyboard.svelte';
-  import { toastStore } from '$stores/toast.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -34,49 +36,25 @@
     return () => list.stop();
   });
 
-  let cloneFrom = $state<CloneSource | null>(null);
-  let deleting = $state<RegionProfileSummary | null>(null);
+  const columns: Column<RegionProfileSummary>[] = [
+    { id: 'name', label: 'Name', value: (p) => p.profile_display_name },
+    { id: 'region', label: 'Region', value: (p) => p.display_name ?? '' },
+    { id: 'source', label: 'Source', value: (p) => p.source },
+    { id: 'revision', label: 'Revision', numeric: true, value: (p) => p.revision ?? 0 },
+    { id: 'finds', label: 'Finds regions with' },
+    { id: 'classes', label: 'Item classes' },
+    { id: 'updated', label: 'Updated', value: (p) => p.updated_at ?? '' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
-  function openClone(from: CloneSource): void {
-    list.clearClone();
-    cloneFrom = from;
-  }
-
-  async function doClone(
-    name: string,
-    description: string,
-    fromProject: string | null,
-  ): Promise<void> {
-    if (!cloneFrom) return;
-    const doc = await list.clone(cloneFrom, name, description, fromProject);
-    if (!doc) return;
-    cloneFrom = null;
-    toastStore.success(`Created ${doc.name}`);
-    await goto(
-      resolve(projectHref(`/settings/region-profiles/${encodeURIComponent(doc.name)}`)),
-    );
-  }
-
-  async function doDelete(): Promise<void> {
-    const row = deleting;
-    if (!row) return;
-    if (await list.remove(row)) {
-      deleting = null;
-      toastStore.success(`Deleted ${row.name}`);
-    }
-  }
+  const flow = createCloneDeleteFlow<RegionProfileSummary>(list, (name) =>
+    projectHref(`/settings/region-profiles/${encodeURIComponent(name)}`),
+  );
 </script>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">Region profiles</h1>
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings'))}>Back to settings</a
-    >
-  </header>
-  <p class="text-sm text-zinc-400">
+<div class="flex flex-col gap-4">
+  <PageHeader title="Region profiles" />
+  <p class="text-body text-fg-2">
     A region profile says which part of an item to find (and whether to read text on it):
     which item classes to search, the detector and segmenter that propose boxes, and how
     many to keep. Open a profile to edit it and make it the active one.
@@ -100,225 +78,200 @@
           class="btn btn-sm"
           disabled={list.impactLoading}
           data-testid="impact-open"
+          title="How many items each profile revision made, and which items a profile change never touches."
           onclick={() => void list.loadImpact()}
-          >{list.impact ? 'Refresh impact' : 'Show impact'}</button
         >
+          {list.impact ? 'Refresh impact' : 'Show impact'}
+        </button>
       {/snippet}
     </ConfigActivePanel>
 
     {#if list.impactError}
-      <p class="text-sm text-red-300" data-testid="impact-error">{list.impactError}</p>
+      <p class="text-body text-danger-text" data-testid="impact-error">
+        {list.impactError}
+      </p>
     {/if}
     {#if list.impact}
       <ProfileImpactPanel impact={list.impact} />
     {/if}
 
     {#if list.loadError && !list.list}
-      <p class="text-sm text-red-300" data-testid="profiles-load-error">
+      <p class="text-body text-danger-text" data-testid="profiles-load-error">
         {list.loadError}
       </p>
     {:else if !list.list}
-      <p class="text-sm text-zinc-500">Loading…</p>
+      <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <section class="surface overflow-x-auto p-4" aria-label="Profiles">
-        <table class="w-full text-left text-sm" data-testid="profiles-table">
-          <thead class="text-xs text-zinc-500">
-            <tr>
-              <th class="py-1 pr-3 font-normal">Name</th>
-              <th class="py-1 pr-3 font-normal">Region</th>
-              <th class="py-1 pr-3 font-normal">Source</th>
-              <th class="py-1 pr-3 font-normal">Revision</th>
-              <th class="py-1 pr-3 font-normal">Finds regions with</th>
-              <th class="py-1 pr-3 font-normal">Item classes</th>
-              <th class="py-1 pr-3 font-normal">Updated</th>
-              <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each l.profiles as p (p.name)}
-              <tr
-                class="border-t border-zinc-800 align-top"
-                data-testid="profile-row"
-                data-name={p.name}
-              >
-                <td class="py-1.5 pr-3">
-                  <a
-                    class="font-mono text-blue-300 hover:underline"
-                    href={resolve(
-                      projectHref(
-                        `/settings/region-profiles/${encodeURIComponent(p.name)}`,
-                      ),
-                    )}>{p.name}</a
+      <section
+        class="surface min-w-0 p-4"
+        aria-label="Profiles"
+        data-testid="profiles-table"
+      >
+        <h2 class="mb-2 text-title font-semibold">Profiles</h2>
+        {#if l.profiles.length === 0}
+          <div data-testid="profiles-empty">
+            <EmptyState
+              title="No profiles yet"
+              description="Clone a template below to start one."
+            />
+          </div>
+        {:else}
+          <DataTable
+            {columns}
+            rows={l.profiles}
+            rowKey={(p) => p.name}
+            rowTestId={() => 'profile-row'}
+            label="Region profiles"
+            maxHeightClass="max-h-none"
+          >
+            {#snippet cell(p, col)}
+              {#if col.id === 'name'}
+                <a
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
+                  href={resolve(
+                    projectHref(
+                      `/settings/region-profiles/${encodeURIComponent(p.name)}`,
+                    ),
+                  )}
+                >
+                  {p.profile_display_name}
+                </a>
+                {#if p.active}
+                  <span
+                    class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                    data-testid="profile-active-chip"
                   >
-                  {#if p.active}
+                    active{p.active_revision != null ? ` r${p.active_revision}` : ''}
+                  </span>
+                  {#if p.revision != null && p.active_revision != null && p.revision !== p.active_revision}
                     <span
-                      class="ml-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-[11px] text-emerald-300"
-                      data-testid="profile-active-chip"
-                      >active{p.active_revision != null
-                        ? ` r${p.active_revision}`
-                        : ''}</span
+                      class="ml-1 block text-caption text-warn-text"
+                      data-testid="profile-saved-vs-active"
                     >
-                    {#if p.revision != null && p.active_revision != null && p.revision !== p.active_revision}
-                      <span
-                        class="ml-1 block text-[11px] text-amber-300"
-                        data-testid="profile-saved-vs-active"
-                        >saved r{p.revision}, active r{p.active_revision}</span
-                      >
-                    {/if}
+                      saved r{p.revision}, active r{p.active_revision}
+                    </span>
                   {/if}
-                </td>
-                <td class="py-1.5 pr-3 text-xs">
-                  <span class="text-zinc-200">{p.display_name ?? '—'}</span>
-                  {#if p.region_class_name}
-                    <code class="ml-1 font-mono text-zinc-500">{p.region_class_name}</code
-                    >
-                  {/if}
-                  <span class="block text-zinc-500"
-                    >{p.reads_text ? 'reads text' : 'no text'}</span
-                  >
-                </td>
-                <td class="py-1.5 pr-3 text-xs text-zinc-400">
+                {/if}
+              {:else if col.id === 'region'}
+                <span class="text-meta">
+                  <span class="text-fg-1">{p.display_name ?? '—'}</span>
+                  <span class="block text-fg-3">
+                    {p.reads_text ? 'Reads text' : 'No text'}
+                  </span>
+                </span>
+              {:else if col.id === 'source'}
+                <span class="text-meta text-fg-2">
                   {p.source}{p.read_only ? ' · read-only' : ''}
-                </td>
-                <td class="py-1.5 pr-3 font-mono text-xs">{p.revision ?? '—'}</td>
-                <td class="py-1.5 pr-3 text-xs">
-                  <span class="block"
-                    >detector:
-                    <span class="font-mono">{p.detector_model || 'none'}</span></span
-                  >
-                  <span class="block"
-                    >segmenter prompt:
-                    <span class="font-mono">{p.segmenter_text_prompt || 'none'}</span
-                    ></span
-                  >
+                </span>
+              {:else if col.id === 'revision'}
+                <span class="text-meta">{p.revision ?? '—'}</span>
+              {:else if col.id === 'finds'}
+                <span class="block min-w-56 whitespace-normal text-meta">
+                  <span class="block">Detector: {p.detector_display_name || 'none'}</span>
+                  <span class="block">
+                    Segmenter prompt: {p.segmenter_text_prompt || 'none'}
+                  </span>
                   {#if p.max_regions_per_item != null}
-                    <span class="block text-zinc-500"
-                      >up to {p.max_regions_per_item} per item</span
-                    >
+                    <span class="block text-fg-3">
+                      Up to {p.max_regions_per_item} per item
+                    </span>
                   {/if}
-                </td>
-                <td class="py-1.5 pr-3 font-mono text-xs text-zinc-300">
+                </span>
+              {:else if col.id === 'classes'}
+                <span class="text-meta text-fg-2">
                   {p.parent_classes.length > 0 ? p.parent_classes.join(', ') : '—'}
-                </td>
-                <td class="py-1.5 pr-3 text-xs text-zinc-500">
-                  {p.updated_at ? formatTimestamp(p.updated_at) : '—'}
-                </td>
-                <td class="py-1.5 text-right whitespace-nowrap">
+                </span>
+              {:else if col.id === 'updated'}
+                <span class="text-meta text-fg-3">
+                  {p.updated_at ? formatInstant(p.updated_at) : '—'}
+                </span>
+              {:else if col.id === 'actions'}
+                <div class="flex flex-nowrap justify-end gap-1">
                   <button
                     type="button"
                     class="btn btn-sm"
-                    onclick={() => openClone({ name: p.name, source: null })}
-                    >Clone</button
+                    aria-label="Clone {p.profile_display_name}"
+                    onclick={() => flow.openClone({ name: p.name, source: null })}
                   >
+                    Clone
+                  </button>
                   {#if !p.read_only}
                     <button
                       type="button"
                       class="btn btn-sm"
-                      onclick={() => {
-                        list.deleteError = null;
-                        deleting = p;
-                      }}>Delete</button
+                      aria-label="Delete {p.profile_display_name}"
+                      onclick={() => flow.askDelete(p)}
                     >
+                      Delete
+                    </button>
                   {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        {#if l.profiles.length === 0}
-          <p class="mt-2 text-sm text-zinc-400" data-testid="profiles-empty">
-            No profiles yet. Clone a template below to start one.
-          </p>
+                </div>
+              {/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </section>
 
       {#if (l.templates ?? []).length > 0}
         <section class="surface flex flex-col gap-2 p-4" aria-label="Templates">
-          <h2 class="text-base font-semibold">Templates</h2>
-          <p class="text-xs text-zinc-400">
+          <h2 class="text-title font-semibold">Templates</h2>
+          <p class="text-meta text-fg-2">
             Starting points. Clone one to get a profile you can edit and activate.
           </p>
-          <ul class="space-y-1 text-sm" data-testid="profile-templates">
+          <ul class="space-y-1 text-body" data-testid="profile-templates">
             {#each l.templates ?? [] as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <span class="font-mono">{t.name}</span>
-                {#if t.display_name}<span class="text-zinc-300">{t.display_name}</span
-                  >{/if}
-                <span class="text-xs text-zinc-500"
-                  >{t.reads_text ? 'reads text' : 'no text'}</span
-                >
-                <code class="text-xs text-zinc-500">{t.path}</code>
+                <span class="font-medium text-fg-1" title={t.name}>
+                  {t.display_name ?? humanizeId(t.name)}
+                </span>
+                <span class="text-meta text-fg-3">
+                  {t.reads_text ? 'reads text' : 'no text'}
+                </span>
                 <button
                   type="button"
                   class="btn btn-sm"
-                  onclick={() => openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
+                  aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
+                  onclick={() => flow.openClone({ name: t.name, source: 'template' })}
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>
         </section>
       {/if}
 
-      <details
-        class="surface p-4"
+      <Disclosure
         data-testid="vocabulary-details"
         ontoggle={(e) => {
           if ((e.currentTarget as HTMLDetailsElement).open) void list.loadVocabulary();
         }}
+        class="surface p-4"
+        summaryClass="text-title font-semibold"
       >
-        <summary class="cursor-pointer text-base font-semibold"
-          >Models and sources</summary
-        >
-        <p class="mt-1 text-xs text-zinc-400">
+        {#snippet summary()}Models and sources{/snippet}
+        <p class="mt-1 text-meta text-fg-2">
           What this deployment serves for a profile to use. Read only; a profile picks
           from these.
         </p>
         <div class="mt-3">
           {#if list.vocabularyError}
-            <p class="text-sm text-red-300">{list.vocabularyError}</p>
+            <p class="text-body text-danger-text">{list.vocabularyError}</p>
           {:else if list.vocabulary}
             <ProfileVocabularyPanel vocab={list.vocabulary} />
           {:else}
-            <p class="text-sm text-zinc-500">Loading…</p>
+            <p class="text-body text-fg-3">Loading…</p>
           {/if}
         </div>
-      </details>
+      </Disclosure>
     {/if}
   </ConfigGate>
 </div>
 
-{#if cloneFrom}
-  <ConfigCloneDialog
-    title="Clone {cloneFrom.name}{cloneFrom.source === 'template' ? ' (template)' : ''}"
-    nameLabel="New profile name"
-    withDescription
-    busy={list.busy}
-    error={list.cloneError}
-    report={list.cloneReport}
-    offerProjects={cloneFrom.source !== 'template'}
-    onconfirm={(name, description, fromProject) =>
-      void doClone(name, description, fromProject)}
-    oncancel={() => (cloneFrom = null)}
-  />
-{/if}
-
-{#if deleting}
-  <ConfirmDialog
-    title="Delete {deleting.name}"
-    confirmLabel="Delete"
-    danger
-    busy={list.busy}
-    onconfirm={() => void doDelete()}
-    oncancel={() => (deleting = null)}
-  >
-    <p>
-      Deletes the profile at revision {deleting.revision}. Items it already produced keep
-      their results.
-    </p>
-    {#if list.deleteError}<p class="text-red-300" data-testid="delete-error">
-        {list.deleteError}
-      </p>{/if}
-  </ConfirmDialog>
-{/if}
+<ConfigListDialogs {flow} {list} nameLabel="New profile name">
+  {#snippet deleteNote(row)}
+    Deletes the profile at revision {row.revision}. Items it already produced keep their
+    results.
+  {/snippet}
+</ConfigListDialogs>

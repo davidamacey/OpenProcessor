@@ -1,0 +1,306 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "A photo from request to stored: the engine and Triton",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "inference-and-ingest.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "lanes": [
+    {
+      "id": "client",
+      "label": "Caller"
+    },
+    {
+      "id": "front",
+      "label": "Rust front"
+    },
+    {
+      "id": "api",
+      "label": "api-py (Python)"
+    },
+    {
+      "id": "engine",
+      "label": "frame-engine (Rust)"
+    },
+    {
+      "id": "triton",
+      "label": "Triton"
+    },
+    {
+      "id": "record",
+      "label": "Store and record"
+    }
+  ],
+  "mainPath": [
+    "upload",
+    "land",
+    "dedup",
+    "plan",
+    "decode",
+    "branches",
+    "commit",
+    "record"
+  ],
+  "nodes": [
+    {
+      "id": "upload",
+      "lane": "client",
+      "col": 0,
+      "type": "external",
+      "label": "Photo in",
+      "sublabel": "upload, scan or phone",
+      "sources": [
+        {
+          "path": "native/op_ingest/src/lib.rs",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "land",
+      "lane": "front",
+      "col": 1,
+      "type": "backend",
+      "label": "Land and keep",
+      "sublabel": "stream, SHA-256, store",
+      "tag": "Rust front",
+      "sources": [
+        {
+          "path": "native/op_api/src/photo_path/mod.rs",
+          "line": 1
+        },
+        {
+          "path": "native/op_storage/src/lib.rs",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "lane": "record",
+      "col": 1,
+      "type": "database",
+      "label": "Store",
+      "sublabel": "originals by key",
+      "sources": [
+        {
+          "path": "src/domain/storage_keys.py",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "dedup",
+      "lane": "api",
+      "col": 2,
+      "type": "backend",
+      "label": "Dedup and admit",
+      "sublabel": "imohash, readiness",
+      "sources": [
+        {
+          "path": "src/services/curation/ingest_batch.py",
+          "line": 193
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "lane": "api",
+      "col": 3,
+      "type": "backend",
+      "label": "Plan and call",
+      "sublabel": "branches, source key",
+      "sources": [
+        {
+          "path": "src/services/engine_inference.py",
+          "line": 1
+        },
+        {
+          "path": "src/domain/processing_plan.py",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "id": "decode",
+      "lane": "engine",
+      "col": 3,
+      "type": "backend",
+      "label": "Route, decode once",
+      "sublabel": "nvJPEG or host, sRGB",
+      "tag": "GPU",
+      "sources": [
+        {
+          "path": "native/frame_engine/src/jpeg_header.rs",
+          "line": 361
+        },
+        {
+          "path": "native/gpu_frame/src/nvjpeg.rs",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "branches",
+      "lane": "engine",
+      "col": 4,
+      "type": "backend",
+      "label": "Branches",
+      "sublabel": "detect, embed, faces, ocr",
+      "tag": "two rounds",
+      "sources": [
+        {
+          "path": "native/frame_engine/src/branches/mod.rs",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "id": "models",
+      "lane": "triton",
+      "col": 4,
+      "type": "backend",
+      "label": "TensorRT models",
+      "sublabel": "CUDA shared memory",
+      "tag": "Triton",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 118
+        },
+        {
+          "path": "native/gpu_frame/src/model_server/registration.rs",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "lane": "api",
+      "col": 5,
+      "type": "backend",
+      "label": "commit_group",
+      "sublabel": "one transaction",
+      "tag": "3 groups",
+      "sources": [
+        {
+          "path": "src/services/curation/ingest_index.py",
+          "line": 854
+        },
+        {
+          "path": "src/services/curation/ingest_finish.py",
+          "line": 255
+        }
+      ]
+    },
+    {
+      "id": "record",
+      "lane": "record",
+      "col": 5,
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "photos, items, vectors",
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4466
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "upload",
+      "to": "land",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "land",
+      "to": "store",
+      "label": "keep original",
+      "variant": "dashed"
+    },
+    {
+      "id": "e3",
+      "from": "land",
+      "to": "dedup",
+      "label": "ingest call",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e4",
+      "from": "dedup",
+      "to": "plan",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e5",
+      "from": "plan",
+      "to": "decode",
+      "label": "plan + key",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "decode",
+      "to": "branches",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e8",
+      "from": "branches",
+      "to": "models",
+      "label": "infer",
+      "variant": "default"
+    },
+    {
+      "id": "e9",
+      "from": "branches",
+      "to": "commit",
+      "label": "answer",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e10",
+      "from": "commit",
+      "to": "record",
+      "label": "one txn",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Decode once",
+      "items": [
+        "Every branch reads the resident upright sRGB frame",
+        "A failure is a value: the photo is answered with per-branch states"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Stored whole or not",
+      "items": [
+        "commit_group writes photos, items, vectors and events in one transaction",
+        "A failed group runs again photo by photo"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Core routes",
+      "items": [
+        "/detect, /faces, /embed, /ocr and /analyze use the same engine call",
+        "Query text is encoded in Triton by the API directly"
+      ]
+    }
+  ]
+}

@@ -31,24 +31,27 @@ PYTORCH_MODELS_DIR="$PROJECT_DIR/pytorch_models"
 
 # TensorRT export settings: workspace and build target come from trt_settings.sh
 # TRT_FP16 (G-21): removed. trtexec --fp16 no longer exists on TRT 11.1
-# (strongly-typed builds follow the ONNX dtypes); this var was defined but
-# never read by anything in this file. See scripts/export_paddleocr.sh for
-# the current pattern (empty placeholder, precision baked into the ONNX).
+# (strongly-typed builds follow the ONNX dtypes).
 
 # Estimated export times (minutes) for progress display
 declare -gA EXPORT_TIMES=(
     ["yolov11_small_trt_end2end"]="5"
     ["scrfd_10g_bnkps"]="3"
     ["arcface_w600k_r50"]="3"
+    ["scrfd_10g_bnkps_uint8"]="3"
+    ["arcface_w600k_r50_uint8"]="3"
     ["mobileclip2_s2_image_encoder"]="10"
     ["mobileclip2_s2_text_encoder"]="5"
-    ["paddleocr_det_trt"]="10"
-    ["paddleocr_rec_trt"]="15"
+    ["paddleocr_det_trt_uint8"]="10"
+    ["paddleocr_rec_trt_uint8"]="15"
+    ["identity_text_reader"]="3"
+    ["identity_text_detector"]="3"
     # G-07: pe_image_encoder is now in docker-compose.yml's default
-    # --load-model list (required, not curation-only -- see
+    # OP_TRITON_PRELOAD list (required, not curation-only -- see
     # docs/CURATION.md "Models you must supply"), so it must be built
     # before Triton's first start, same as every other model above.
     ["pe_image_encoder"]="12"
+    ["pe_crop_encoder"]="10"
 )
 
 # =============================================================================
@@ -66,7 +69,7 @@ check_triton_container() {
     # G-03: check by compose SERVICE state, not a hardcoded container
     # name -- container_name is now ${COMPOSE_PROJECT_NAME}-triton, which
     # differs on a second isolated stack (or any COMPOSE_PROJECT_NAME).
-    if [[ -z "$(dc ps --status running --services triton-server 2>/dev/null)" ]]; then
+    if [[ -z "$(dc ps --status running --services triton-server 2> /dev/null)" ]]; then
         log_error "triton-server container not running"
         log_info "Start with: docker compose up -d triton-server"
         return 1
@@ -86,11 +89,12 @@ unload_models_for_export() {
         "yolov11_small_trt_end2end"
         "scrfd_10g_bnkps"
         "arcface_w600k_r50"
+        "scrfd_10g_bnkps_uint8"
+        "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
-        "ocr_pipeline"
+        "paddleocr_det_trt_uint8"
+        "paddleocr_rec_trt_uint8"
     )
 
     # G-03: read the port THIS deployment's .env/shell actually set, not
@@ -104,7 +108,6 @@ unload_models_for_export() {
     sleep 3
     log_success "Models unloaded"
 }
-
 
 # =============================================================================
 # Batch Export Functions
@@ -274,7 +277,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: YOLO detection"
     step_start=$SECONDS
-    if export_yolo_detection; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_yolo_detection; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("YOLO detection")
     model_times+=("$elapsed")
@@ -283,7 +289,10 @@ export_essential_models() {
     if model_setup_faces_enabled; then
         log_step "Exporting model $((++step_no))/$total: SCRFD face detection"
         step_start=$SECONDS
-        if export_scrfd; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+        if export_scrfd; then model_status+=("OK"); else
+            failed=$((failed + 1))
+            model_status+=("FAIL")
+        fi
         elapsed=$((SECONDS - step_start))
         model_names+=("SCRFD face detection")
         model_times+=("$elapsed")
@@ -291,7 +300,10 @@ export_essential_models() {
 
         log_step "Exporting model $((++step_no))/$total: ArcFace"
         step_start=$SECONDS
-        if export_arcface; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+        if export_arcface; then model_status+=("OK"); else
+            failed=$((failed + 1))
+            model_status+=("FAIL")
+        fi
         elapsed=$((SECONDS - step_start))
         model_names+=("ArcFace embedding")
         model_times+=("$elapsed")
@@ -300,7 +312,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: MobileCLIP image"
     step_start=$SECONDS
-    if export_mobileclip_image; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_mobileclip_image; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("MobileCLIP image encoder")
     model_times+=("$elapsed")
@@ -308,7 +323,10 @@ export_essential_models() {
 
     log_step "Exporting model $((++step_no))/$total: MobileCLIP text"
     step_start=$SECONDS
-    if export_mobileclip_text; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_mobileclip_text; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("MobileCLIP text encoder")
     model_times+=("$elapsed")
@@ -317,7 +335,10 @@ export_essential_models() {
     # PE-Core backs curation ingest embeddings, search and item scores.
     log_step "Exporting model $((++step_no))/$total: PE-Core image encoder"
     step_start=$SECONDS
-    if export_pe; then model_status+=("OK"); else failed=$((failed + 1)); model_status+=("FAIL"); fi
+    if export_pe; then model_status+=("OK"); else
+        failed=$((failed + 1))
+        model_status+=("FAIL")
+    fi
     elapsed=$((SECONDS - step_start))
     model_names+=("PE-Core image encoder")
     model_times+=("$elapsed")
@@ -353,23 +374,23 @@ export_model() {
     local model_name="$1"
 
     case "$model_name" in
-        yolo|yolov11|detection)
+        yolo | yolov11 | detection)
             export_yolo_detection
             ;;
-        face|scrfd|arcface)
+        face | scrfd | arcface)
             if ! model_setup_faces_enabled; then
                 log_error "the face models are off (OP_FACES_ENABLED=false in .env)"
                 return 1
             fi
             if [[ "$model_name" == arcface ]]; then export_arcface; else export_scrfd; fi
             ;;
-        clip-image|mobileclip-image)
+        clip-image | mobileclip-image)
             export_mobileclip_image
             ;;
-        clip-text|mobileclip-text)
+        clip-text | mobileclip-text)
             export_mobileclip_text
             ;;
-        ocr|paddleocr)
+        ocr | paddleocr)
             export_paddleocr
             ;;
         all)
@@ -400,10 +421,12 @@ check_exported_models() {
         "yolov11_small_trt_end2end"
         "scrfd_10g_bnkps"
         "arcface_w600k_r50"
+        "scrfd_10g_bnkps_uint8"
+        "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
+        "paddleocr_det_trt_uint8"
+        "paddleocr_rec_trt_uint8"
     )
 
     for model in "${models[@]}"; do
@@ -427,14 +450,16 @@ all_models_exported() {
         "yolov11_small_trt_end2end"
         "scrfd_10g_bnkps"
         "arcface_w600k_r50"
+        "scrfd_10g_bnkps_uint8"
+        "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
+        "paddleocr_det_trt_uint8"
+        "paddleocr_rec_trt_uint8"
     )
 
     for model in "${required[@]}"; do
-        if [[ "$model" == scrfd_10g_bnkps || "$model" == arcface_w600k_r50 ]] \
+        if [[ "$model" == scrfd_10g_bnkps* || "$model" == arcface_w600k_r50* ]] \
             && ! model_setup_faces_enabled; then
             continue
         fi

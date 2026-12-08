@@ -14,9 +14,16 @@ from typing import Any
 from fastapi import Query
 
 from src.config import get_curation_config
+from src.core.db_session import DbSessionDep
 from src.core.wire_json import WireJSONResponse
-from src.routers.curation._api_error import active_conflict_error, api_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.domain.display_names import model_display_name, pack_display_name
+from src.routers.curation._api_error import (
+    active_conflict_error,
+    api_error,
+    revision_conflict_error,
+    unknown_revision_error,
+)
+from src.routers.curation._common import router
 from src.routers.curation._region_profile_models import (
     RegionProfileActivateRequest,
     RegionProfileActivateResponse,
@@ -56,6 +63,7 @@ from src.services.config_store.profiles import (
     list_revisions,
     rollback_profile,
     save_profile,
+    template_names,
 )
 from src.services.curation.class_registry_names import registry_class_names
 from src.services.curation.region_impact import ActivationImpact, compute_activation_impact
@@ -91,6 +99,7 @@ def _to_doc(record: ProfileRecord, *, validation: Any = None) -> RegionProfileDo
     profile = _decode_or_none(record.name, record.body)
     return RegionProfileDoc(
         name=record.name,
+        profile_display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -104,6 +113,7 @@ def _to_doc(record: ProfileRecord, *, validation: Any = None) -> RegionProfileDo
         ),
         created_at=record.created_at,
         updated_at=record.updated_at,
+        updated_by=record.updated_by,
         cloned_from=record.cloned_from,
         active=record.active,
         active_revision=record.active_revision,
@@ -115,6 +125,7 @@ def _to_summary(record: ProfileRecord) -> RegionProfileSummary:
     profile = _decode_or_none(record.name, record.body)
     return RegionProfileSummary(
         name=record.name,
+        profile_display_name=pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
@@ -125,6 +136,9 @@ def _to_summary(record: ProfileRecord) -> RegionProfileSummary:
         text_reader=profile.text_reader if profile else 'none',
         reads_text=profile.reads_text if profile else False,
         detector_model=profile.detector_model if profile else '',
+        detector_display_name=model_display_name(profile.detector_model)
+        if profile and profile.detector_model
+        else '',
         segmenter_text_prompt=profile.segmenter_text_prompt if profile else '',
         parent_classes=sorted(profile.parent_classes) if profile else [],
         max_regions_per_item=profile.max_regions_per_item if profile else 1,
@@ -132,12 +146,6 @@ def _to_summary(record: ProfileRecord) -> RegionProfileSummary:
         active_revision=record.active_revision,
         updated_at=record.updated_at,
     )
-
-
-def _template_names_only() -> list[str]:
-    from src.services.config_store.profiles import _template_names
-
-    return list(_template_names())
 
 
 # =============================================================================
@@ -157,10 +165,10 @@ async def get_region_profile_schema() -> RegionProfileSchema:
 
 @router.post('/region_profiles/validate')
 async def validate_region_profile_route(
-    body: RegionProfileValidateRequest, opensearch: OpenSearchDep, for_activation: bool = False
+    body: RegionProfileValidateRequest, for_activation: bool = False
 ) -> Any:
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     report = await validate_profile(
         body.name,
         body.body.model_dump(),
@@ -195,24 +203,24 @@ async def validate_segmenter_prompt_route(body: SegmenterPromptValidateRequest) 
 
 
 @router.get('/region_profiles/active', response_model=ActiveConfigResponse)
-async def get_active_region_profile_route(opensearch: OpenSearchDep) -> ActiveConfigResponse:
-    return await build_active_config_response(opensearch, axis='detection_profile')
+async def get_active_region_profile_route() -> ActiveConfigResponse:
+    return await build_active_config_response(axis='detection_profile')
 
 
 @router.get('/region_profiles/active/impact', response_model=ActivationImpact)
-async def get_active_region_profile_impact(opensearch: OpenSearchDep) -> ActivationImpact:
+async def get_active_region_profile_impact(session: DbSessionDep) -> ActivationImpact:
     from src.services.detection.profile_registry import get_active_region_profile
 
-    return await compute_activation_impact(opensearch, profile=get_active_region_profile())
+    return await compute_activation_impact(session, profile=get_active_region_profile())
 
 
 @router.post('/region_profiles/active/rollback', response_model=ActiveConfigResponse)
 async def rollback_active_region_profile(
-    body: RegionProfileRollbackRequest, opensearch: OpenSearchDep
+    body: RegionProfileRollbackRequest,
 ) -> ActiveConfigResponse:
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
-        await rollback_profile(opensearch, expected_active=expected)
+        await rollback_profile(expected_active=expected)
     except LookupError as exc:
         # m-b fix: `previous_deleted` is distinct
         # from `no_previous` -- the profile was deleted while it was the
@@ -228,19 +236,17 @@ async def rollback_active_region_profile(
         ) from exc
     except ActiveConflictError as exc:
         raise active_conflict_error('the active profile', exc.current) from exc
-    return await build_active_config_response(opensearch, axis='detection_profile')
+    return await build_active_config_response(axis='detection_profile')
 
 
 @router.post('/region_profiles/deactivate', response_model=ActiveConfigResponse)
-async def deactivate_region_profile(
-    body: RegionProfileDeactivateRequest, opensearch: OpenSearchDep
-) -> ActiveConfigResponse:
+async def deactivate_region_profile(body: RegionProfileDeactivateRequest) -> ActiveConfigResponse:
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
-        await activate_profile(opensearch, name=None, revision=None, expected_active=expected)
+        await activate_profile(name=None, revision=None, expected_active=expected)
     except ActiveConflictError as exc:
         raise active_conflict_error('the active profile', exc.current) from exc
-    return await build_active_config_response(opensearch, axis='detection_profile')
+    return await build_active_config_response(axis='detection_profile')
 
 
 # =============================================================================
@@ -250,19 +256,18 @@ async def deactivate_region_profile(
 
 @router.get('/region_profiles', response_model=RegionProfileList)
 async def list_region_profiles(
-    opensearch: OpenSearchDep,
     include_templates: bool = Query(
         default=False,
         description='Also return the shipped example templates in `templates`; they are omitted by default.',
     ),
 ) -> RegionProfileList:
     store = get_config_store()
-    await store.refresh(opensearch)
-    names = all_known_names() - set(_template_names_only())
+    await store.refresh()
+    names = all_known_names() - set(template_names())
     records = [build_record(name) for name in sorted(names)]
     templates: list[RegionProfileTemplateSummary] = []
     if include_templates:
-        for template_name in sorted(_template_names_only()):
+        for template_name in sorted(template_names()):
             rec = build_record(template_name)
             body = rec.body if rec else {}
             templates.append(
@@ -287,11 +292,9 @@ async def list_region_profiles(
 
 
 @router.post('/region_profiles', response_model=RegionProfileDoc, status_code=201)
-async def create_region_profile(
-    body: RegionProfileCreateRequest, opensearch: OpenSearchDep
-) -> RegionProfileDoc:
+async def create_region_profile(body: RegionProfileCreateRequest) -> RegionProfileDoc:
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     existing = all_known_names()
     report = await validate_profile(
         body.name,
@@ -314,7 +317,6 @@ async def create_region_profile(
             422, 'validation_failed', f'the profile has {len(other_errors)} error(s)', report=report
         )
     record = await save_profile(
-        opensearch,
         name=body.name,
         body=body.body.model_dump(),
         expected_revision=None,
@@ -329,9 +331,9 @@ async def create_region_profile(
 
 
 @router.get('/region_profiles/{name}', response_model=RegionProfileDoc)
-async def get_region_profile_route(name: str, opensearch: OpenSearchDep) -> Any:
+async def get_region_profile_route(name: str) -> Any:
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     record = build_record(name)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known region profile')
@@ -340,10 +342,8 @@ async def get_region_profile_route(name: str, opensearch: OpenSearchDep) -> Any:
 
 
 @router.get('/region_profiles/{name}/revisions', response_model=RegionProfileRevisionsResponse)
-async def list_region_profile_revisions(
-    name: str, opensearch: OpenSearchDep
-) -> RegionProfileRevisionsResponse:
-    revisions = await list_revisions(opensearch, name)
+async def list_region_profile_revisions(name: str) -> RegionProfileRevisionsResponse:
+    revisions = await list_revisions(name)
     if revisions is None:
         raise api_error(404, 'not_found', f'{name!r} is not a stored profile')
     return RegionProfileRevisionsResponse(
@@ -361,12 +361,10 @@ async def list_region_profile_revisions(
 
 
 @router.get('/region_profiles/{name}/revisions/{revision}', response_model=RegionProfileDoc)
-async def get_region_profile_revision(
-    name: str, revision: int, opensearch: OpenSearchDep
-) -> RegionProfileDoc:
-    record = await get_revision_record(opensearch, name, revision)
+async def get_region_profile_revision(name: str, revision: int) -> RegionProfileDoc:
+    record = await get_revision_record(name, revision)
     if record is None:
-        raise api_error(404, 'unknown_revision', f'{name!r} has no revision {revision}')
+        raise unknown_revision_error(name, revision)
     return _to_doc(record)
 
 
@@ -382,11 +380,9 @@ async def get_region_profile_revision(
 
 
 @router.put('/region_profiles/{name}', response_model=RegionProfileDoc)
-async def save_region_profile(
-    name: str, body: RegionProfileSaveRequest, opensearch: OpenSearchDep
-) -> RegionProfileDoc:
+async def save_region_profile(name: str, body: RegionProfileSaveRequest) -> RegionProfileDoc:
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     existing = build_record(name)
     if existing is not None and existing.read_only:
         raise api_error(403, 'read_only', f'{name!r} is read-only')
@@ -411,7 +407,6 @@ async def save_region_profile(
 
     try:
         record = await save_profile(
-            opensearch,
             name=name,
             body=body.body.model_dump(),
             expected_revision=body.expected_revision,
@@ -420,23 +415,16 @@ async def save_region_profile(
             else (existing.description if existing else ''),
         )
     except RevisionConflictError as exc:
-        raise api_error(
-            409,
-            'revision_conflict',
-            f'{name!r} changed since you loaded it',
-            current_revision=exc.current_revision,
-        ) from exc
+        raise revision_conflict_error(name, exc.current_revision) from exc
     return _to_doc(record, validation=report)
 
 
 @router.delete('/region_profiles/{name}', status_code=204)
-async def delete_region_profile_route(
-    name: str, expected_revision: int, opensearch: OpenSearchDep
-) -> None:
+async def delete_region_profile_route(name: str, expected_revision: int) -> None:
     from fastapi import Response
 
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     record = build_record(name)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known region profile')
@@ -446,14 +434,9 @@ async def delete_region_profile_route(
     if isinstance(ref, tuple) and ref[0] == name:
         raise api_error(409, 'in_use', f'{name!r} is the active profile')
     try:
-        await delete_profile(opensearch, name=name, expected_revision=expected_revision)
+        await delete_profile(name=name, expected_revision=expected_revision)
     except RevisionConflictError as exc:
-        raise api_error(
-            409,
-            'revision_conflict',
-            f'{name!r} changed since you loaded it',
-            current_revision=exc.current_revision,
-        ) from exc
+        raise revision_conflict_error(name, exc.current_revision) from exc
     return Response(status_code=204)  # type: ignore[return-value]
 
 
@@ -464,17 +447,17 @@ async def delete_region_profile_route(
 
 @router.post('/region_profiles/{name}/activate', response_model=RegionProfileActivateResponse)
 async def activate_region_profile_route(
-    name: str, body: RegionProfileActivateRequest, opensearch: OpenSearchDep
+    name: str, body: RegionProfileActivateRequest, session: DbSessionDep
 ) -> RegionProfileActivateResponse:
     from src.services.config_store.activation_gate import run_activation_gate
 
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     record = build_record(name, revision=body.revision)
     if record is None and body.revision is None:
         # Written through another API worker: this process may hold a stale snapshot.
         try:
-            await store.refresh_on_miss(opensearch)
+            await store.refresh_on_miss()
         except ConfigStoreUnavailableError as exc:
             raise api_error(503, 'config_store_unavailable', str(exc)) from exc
         record = build_record(name)
@@ -483,24 +466,20 @@ async def activate_region_profile_route(
 
     # the ONE shared `for_activation` gate
     # every activation writer calls -- activate, settings-bridge, rollback.
-    report = await run_activation_gate(
-        'detection_profile', name, record.revision, force=body.force, client=opensearch
-    )
+    report = await run_activation_gate('detection_profile', name, record.revision, force=body.force)
 
     expected_active = (
         body.expected_active.model_dump() if body.expected_active is not None else None
     )
     try:
-        await activate_profile(
-            opensearch, name=name, revision=record.revision, expected_active=expected_active
-        )
+        await activate_profile(name=name, revision=record.revision, expected_active=expected_active)
     except ActiveConflictError as exc:
         raise active_conflict_error('the active profile', exc.current) from exc
 
     from src.services.detection.profile_registry import get_active_region_profile
 
-    response = await build_active_config_response(opensearch, axis='detection_profile')
-    impact = await compute_activation_impact(opensearch, profile=get_active_region_profile())
+    response = await build_active_config_response(axis='detection_profile')
+    impact = await compute_activation_impact(session, profile=get_active_region_profile())
     return RegionProfileActivateResponse(**response.model_dump(), impact=impact, validation=report)
 
 

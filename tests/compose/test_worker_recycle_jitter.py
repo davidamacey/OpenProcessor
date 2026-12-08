@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import re
+from typing import cast
 
 from compose._helpers import _services
 
 
 def _args(service: dict[str, object]) -> list[str]:
     command = service.get('command') or []
-    return command.split() if isinstance(command, str) else [str(a) for a in command]
+    return (
+        command.split()
+        if isinstance(command, str)
+        else [str(a) for a in cast('list[object]', command)]
+    )
 
 
 def _flag(args: list[str], name: str) -> str | None:
@@ -20,7 +25,7 @@ def _flag(args: list[str], name: str) -> str | None:
 
 
 def test_api_recycle_sets_jitter() -> None:
-    args = _args(_services()['api'])
+    args = _args(_services()['api-py'])
     assert _flag(args, '--limit-max-requests') is not None, 'api no longer recycles workers'
     jitter = _flag(args, '--limit-max-requests-jitter')
     assert jitter is not None, 'workers recycle in lockstep: --limit-max-requests-jitter missing'

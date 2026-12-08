@@ -12,6 +12,7 @@ import type {
   IngestSourceStatus,
   LastScan,
   RetryDeadResult,
+  SourceErrorPage,
   S3Location,
   ScheduleTrigger,
   SourceCounts,
@@ -88,6 +89,7 @@ describe('ingest sources contract', () => {
         'webhook',
         'last_run',
         'errors',
+        'errors_next_cursor',
         'can_run',
         'can_retry_dead',
         'blocked_reason',
@@ -109,6 +111,7 @@ describe('ingest sources contract', () => {
       'IngestSourceList',
     );
     pin<RetryDeadResult>(['retried', 'source'], 'RetryDeadResult');
+    pin<SourceErrorPage>(['errors', 'next_cursor'], 'SourceErrorPage');
   });
 
   it('the parts of a status', () => {

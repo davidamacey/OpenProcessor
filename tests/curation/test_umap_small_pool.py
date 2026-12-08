@@ -3,16 +3,31 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 import warnings
+from contextlib import asynccontextmanager
 
 import numpy as np
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.core.dependencies import get_curation_opensearch
 from src.routers.curation import umap as curation_umap
 from src.services.curation.clustering import embedding_reduce as er, pool_size as ps
+
+
+@pytest.fixture(autouse=True)
+def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    @asynccontextmanager
+    async def tx(_session, _project):
+        yield
+
+    monkeypatch.setattr(er, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(er, 'project_tx', tx)
 
 
 def _fit(n: int) -> np.ndarray:
@@ -47,13 +62,13 @@ def test_require_min_items():
 
 
 def test_rebuild_route_returns_typed_422(monkeypatch):
-    async def _fetch(_client):
+    async def _fetch(_session, _project):
         return ['a'] * 5, np.zeros((5, 8), dtype='float32')
 
     monkeypatch.setattr(er, 'fetch_residual_embeddings', _fetch)
+    monkeypatch.setattr(curation_umap, 'current_project_id', uuid.uuid4)
     app = FastAPI()
     app.include_router(curation_umap.router)
-    app.dependency_overrides[get_curation_opensearch] = lambda: object()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
     resp = TestClient(app).post('/cluster/umap/rebuild')
     assert resp.status_code == 422
     assert resp.json()['detail']['error'] == 'too_few_items'
@@ -64,16 +79,11 @@ def test_rebuild_fits_above_floor(monkeypatch):
     n = 46
     x = np.random.RandomState(1).randn(n, 64).astype('float32')
 
-    async def _fetch(_client):
+    async def _fetch(_session, _project):
         return [str(i) for i in range(n)], x
 
     monkeypatch.setattr(er, 'fetch_residual_embeddings', _fetch)
-    monkeypatch.setattr(er, '_save_umap_state_to_disk', lambda _reducer, _path: None)
-
-    async def _no_os(_client, _reducer, *, state_id):
-        return None
-
-    monkeypatch.setattr(er, '_save_umap_state_to_opensearch', _no_os)
-    out = asyncio.run(er.umap_rebuild(object()))
+    monkeypatch.setattr(er, 'save_reducer', lambda _reducer, *, state_id: state_id)
+    out = asyncio.run(er.umap_rebuild(uuid.uuid4()))
     assert out['status'] == 'success'
     assert out['n_residuals'] == n

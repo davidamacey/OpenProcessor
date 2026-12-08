@@ -9,6 +9,7 @@ import dataclasses
 import re
 
 import pytest
+from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE
 
 from src.config import DetectionProfile
 
@@ -26,7 +27,6 @@ def test_defaults_match_reference_constants() -> None:
     assert profile.batch_limit == 16
     assert profile.segmenter_name == 'sam3'
     assert profile.segmenter_version == '1'
-    assert profile.ocr_pipeline_model == 'ocr_pipeline'
 
 
 def test_max_regions_per_item_defaults_to_1() -> None:
@@ -56,16 +56,11 @@ def test_is_frozen() -> None:
         profile.name = 'mutated'  # type: ignore[misc]
 
 
-def test_ocr_rec_model_defaults_to_the_real_triton_directory_name() -> None:
-    """This used to default to 'paddleocr_rec', but no model
-    directory of that name exists -- the real one (verified against
-    docker-compose.yml's --load-model list, scripts/setup.sh's
-    required_models, scripts/export_paddleocr.sh, and the models/ tree
-    on disk) is 'paddleocr_rec_trt'. GET /curation/models/status queries
-    Triton by this name; the old default made it permanently report a
-    missing model."""
+def test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs() -> None:
+    """The default names the model the engine's ``ocr`` branch calls; GET /curation/models/status
+    queries Triton by this name."""
     profile = DetectionProfile(name='license_plate')
-    assert profile.ocr_rec_model == 'paddleocr_rec_trt'
+    assert profile.ocr_rec_model == 'paddleocr_rec_trt_uint8'
 
 
 def test_from_env_overrides_every_field(monkeypatch) -> None:
@@ -95,7 +90,9 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'HUMAN_DETECTOR_VERSION': '4',
         'OCR_REC_MODEL': 'env_ocr_rec',
         'OCR_REC_VERSION': '6',
-        'OCR_PIPELINE_MODEL': 'env_ocr_pipeline',
+        'TEXT_RECOGNIZER': 'line_reader',
+        'TEXT_LINE_READER_MODEL': 'env_line_reader',
+        'TEXT_LINE_READER_VERSION': '7',
         'TEXT_READER': 'both',
         'TEXT_CROP_MARGIN': '0.02',
         'TEXT_CROP_MIN_HEIGHT': '72',
@@ -111,6 +108,13 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'TEXT_FORMAT': '[A-Z]{3}[0-9]{3}',
         'TEXT_PLACEHOLDERS': 'XX11, YY22',
         'TEXT_REJECT_SEQUENCES': 'true',
+        'TEXT_CONFUSABLES': '{"O": "0", "I": "1"}',
+        'IDENTITY_TEXT': 'true',
+        'TEXT_CONFIDENT_CHAR_MIN': '0.95',
+        'TEXT_VOTE_METHOD': 'aligned_vote',
+        'TEXT_VOTE_BASIS': 'near_dup',
+        'TEXT_VOTE_WINDOW_S': '8.5',
+        'TEXT_VOTE_MIN_FRAMES': '3',
         'SEGMENTER_TEXT_PROMPT': 'env prompt',
         'SECONDARY_SHAPE_GROUPS': 'group_a,group_b',
         'PARENT_CLASSES': 'car, Bus',
@@ -119,6 +123,7 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'GATE_HIT_MISS_THRESHOLD': '25',
         'GATE_HIT_SAMPLE_FLOOR': '0.2',
         'ASSIGNS_CLASS': 'true',
+        'DETECTOR_OUTPUT': 'raw',
         'LABELS_PATH': '/models/proposer/labels.txt',
         'REGION_CLASS_NAME': 'env_region_class',
         'DISPLAY_NAME': 'Env Regions',
@@ -153,6 +158,11 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_hint_enabled is False
     assert profile.text_hint_require_letters_and_digits is True
     assert profile.parent_classes == frozenset({'car', 'Bus'})
+    assert profile.text_recognizer == 'line_reader'
+    assert (profile.text_line_reader_model, profile.text_line_reader_version) == (
+        'env_line_reader',
+        '7',
+    )
     assert (profile.gate_hit_rate, profile.gate_hit_window) == (True, 30)
     assert (profile.gate_hit_miss_threshold, profile.gate_hit_sample_floor) == (25, 0.2)
     assert profile.auto_confirm_aspect == (0.25, 4.5)
@@ -164,7 +174,6 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.human_detector_version == '4'
     assert profile.ocr_rec_model == 'env_ocr_rec'
     assert profile.ocr_rec_version == '6'
-    assert profile.ocr_pipeline_model == 'env_ocr_pipeline'
     assert profile.text_reader == 'both'
     assert profile.text_crop_margin == 0.02
     assert profile.text_crop_min_height == 72
@@ -180,9 +189,17 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_format == '[A-Z]{3}[0-9]{3}'
     assert profile.text_placeholders == frozenset({'XX11', 'YY22'})
     assert profile.text_reject_sequences is True
+    assert profile.text_confusables == {'O': '0', 'I': '1'}
+    assert profile.identity_text is True
+    assert profile.text_confident_char_min == 0.95
+    assert profile.text_vote_method == 'aligned_vote'
+    assert profile.text_vote_basis == 'near_dup'
+    assert profile.text_vote_window_s == 8.5
+    assert profile.text_vote_min_frames == 3
     assert profile.segmenter_text_prompt == 'env prompt'
     assert profile.secondary_shape_groups == frozenset({'group_a', 'group_b'})
     assert profile.assigns_class is True
+    assert profile.detector_output == 'raw'
     assert profile.labels_path == '/models/proposer/labels.txt'
     assert profile.region_class_name == 'env_region_class'
     assert profile.display_name == 'Env Regions'
@@ -202,7 +219,7 @@ def test_from_env_overrides_only_set_vars_others_default(monkeypatch) -> None:
     assert profile.text_hint_aspect_min == 0.1
     # Unset vars fall back to the dataclass default.
     assert profile.name == 'region'
-    assert profile.ocr_rec_model == 'paddleocr_rec_trt'
+    assert profile.ocr_rec_model == 'paddleocr_rec_trt_uint8'
     assert profile.segmenter_name == 'sam3'
 
 
@@ -226,3 +243,8 @@ def test_two_distinct_profiles_are_independent() -> None:
     assert region_a.text_hint_aspect_min != box.text_hint_aspect_min
     assert box.secondary_shape_groups == frozenset({'small_box', 'large_box'})
     assert region_a.secondary_shape_groups == frozenset()
+
+
+def test_the_shipped_example_marks_its_regions_as_identity_text_with_no_confident_tier() -> None:
+    assert EXAMPLE_LICENSE_PLATE_PROFILE.identity_text is True
+    assert EXAMPLE_LICENSE_PLATE_PROFILE.text_confident_char_min == 0.0

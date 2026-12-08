@@ -1,0 +1,35 @@
+---
+sidebar_position: 21
+title: Videos
+---
+
+# Videos
+
+Videos live beside your photos. They are added the same way, played in the browser, and found by search.
+
+<Screenshot name="app/library-videos-1440.webp" alt="The Videos screen with two videos" caption="Videos: grouped by the month each was taken; press one to play it" width={1440} height={900} />
+
+## Add and play
+
+1. Add videos on **Ingest** (drop files), or let the [phone app](./phone-app.mdx) back them up (a video up to
+   4 GiB). A video is kept as a video and analyzed in the background.
+2. Open **Videos** in the sidebar. A video with a duration badge plays when you press it.
+3. The video page shows the player, **People in this video** and, when the video has a GPS track, its
+   route on a map beside the player. **Move to trash** removes it from every view.
+
+<Screenshot name="app/library-video-1440.webp" alt="One video with its player and a note that there is no route" caption="A video: player, people found in it, and its route when it has GPS" width={1440} height={900} />
+
+## Find a moment
+
+A video that matches a search shows the frame where the words were found, with its time and why it matched
+(what is in the picture, words shown, words in the captions). Press it and the player opens at that time. In
+the video page every matching moment is listed with its frame; press one to jump there. A video with no
+scrubbing previews yet shows its poster instead of a frame.
+
+## Limits
+
+- A route needs the video's start time to have a time zone, so its GPS points can be matched to its moments;
+  otherwise the page says there is no route to show.
+- A file above the upload limit is refused when the upload starts, with the limit in the message.
+- A video that needs a codec the browser cannot play is converted in the background first.
+- Developer view: [The photo library, for developers](../developer-guide/library-gallery-dev.mdx).

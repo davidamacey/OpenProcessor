@@ -1,99 +1,63 @@
-"""pin the actual computed
-``ActivationImpact`` numbers against a known-buckets fake search response.
+"""The numbers ``ActivationImpact`` carries, pinned against known record rows (15b row 40).
 
-Before this file, no test asserted any number `compute_activation_impact`
-returns -- the router test only checked that the response keys exist
-(`test_region_profiles_router.py::test_active_impact_route`), so the
-reviewer's mutation M5 (corrupting `validated_items` to read the pending
-agg and dropping unseeded counts) left every test green. This file is the
-regression: it stubs the OpenSearch client directly with a seeded
-aggregation response and pins every field, including `items_total` (also
-verifying `track_total_hits: True` is actually sent, per M-4's other
-finding that the default 10k cap silently truncated it).
+The reads are the database tests' (``tests/db/test_region_impact_reads.py``); these tests pin the
+arithmetic over the rows they return: every field of the impact, the unseeded items, the pending
+items outside the profile's parent classes and the stale items the suggested re-run selects.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Any
+import contextlib
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from src.config import DetectionProfile
-from src.config.curation_accessors import base_curation_config
-from src.config.project_context import bind_project
-from src.config.projects import ProjectRecord, resources_for_new
-from src.services.curation.region_impact import compute_activation_impact
+from src.config.region_state import NO_PROFILE_ANALYSER, RegionStatus
+from src.db.repos.region_impact import ResultGroup
+from src.domain.list_totals import Total
+from src.services.curation import region_impact
+from src.services.curation.region_impact import compute_activation_impact, impact_of
 
 
-def _record(slug: str) -> ProjectRecord:
-    now = datetime.now(UTC).isoformat()
-    return ProjectRecord(
-        slug=slug,
-        display_name=slug,
-        description='',
-        status='active',
-        revision=1,
-        created_at=now,
-        updated_at=now,
-        origin=None,
-        resources=resources_for_new(slug, base_curation_config()),
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Sequence
+
+DETECTED = RegionStatus.DETECTED.value
+PENDING = RegionStatus.PENDING_DETECTION.value
+FAILED = RegionStatus.DETECTION_FAILED.value
+
+
+def _impact(groups: Sequence[ResultGroup], profile: DetectionProfile | None, **over: Any) -> Any:
+    args: dict[str, Any] = {
+        'items_total': 1000,
+        'validated': 0,
+        'pending': 0,
+        'pending_in_scope': 0,
+        'revision': 2,
+    } | over
+    return impact_of(groups, profile=profile, **args)
+
+
+def test_activation_impact_arithmetic_is_pinned() -> None:
+    groups = [
+        ResultGroup('wheel', '3', DETECTED, False, 70),
+        ResultGroup('wheel', '2', DETECTED, False, 30),
+        ResultGroup(NO_PROFILE_ANALYSER, '0', DETECTED, False, 5),
+    ]
+
+    impact = _impact(
+        groups,
+        DetectionProfile(name='wheel', parent_classes=frozenset({'car'})),
+        items_total=125,
+        validated=40,
+        pending=55,
+        pending_in_scope=48,
     )
 
-
-class _StubOpenSearch:
-    """Returns fixed, hand-authored aggregation buckets -- no fake index,
-    no query-matching logic, just "here is the response OpenSearch would
-    give for these exact numbers," so the test pins the *arithmetic* in
-    `compute_activation_impact`, not a fake search engine's correctness."""
-
-    def __init__(self) -> None:
-        self.search_calls: list[dict[str, Any]] = []
-        self.count_calls: list[dict[str, Any]] = []
-
-    async def search(self, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        self.search_calls.append(body)
-        return {
-            'hits': {'total': {'value': 12345, 'relation': 'eq'}},
-            'aggregations': {
-                'by_profile': {
-                    'buckets': [
-                        {
-                            'key': 'wheel',
-                            'doc_count': 100,
-                            'by_revision': {
-                                'buckets': [
-                                    {'key': 3, 'doc_count': 70},
-                                    {'key': 2, 'doc_count': 30},
-                                ]
-                            },
-                        },
-                        {
-                            'key': '__unseeded__',
-                            'doc_count': 25,
-                            'by_revision': {'buckets': []},
-                        },
-                    ]
-                },
-                'validated': {'doc_count': 40},
-                'pending': {'doc_count': 55},
-            },
-        }
-
-    async def count(self, index: str, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG002
-        self.count_calls.append(body)
-        return {'count': 7}
-
-
-@pytest.mark.asyncio
-async def test_activation_impact_arithmetic_is_pinned() -> None:
-    with bind_project(_record('impact-test')):
-        client = _StubOpenSearch()
-        profile = DetectionProfile(name='wheel', parent_classes=frozenset({'car'}))
-        impact = await compute_activation_impact(client, profile=profile)
-
-    assert impact.items_total == 12345
-    assert impact.unseeded_items == 25
+    assert impact.items_total == 125
+    assert impact.unseeded_items == 25  # 125 items less the 100 a profile stamped
     assert impact.validated_items == 40
     assert impact.pending_items == 55
     assert impact.pending_not_matching == 7
@@ -102,58 +66,45 @@ async def test_activation_impact_arithmetic_is_pinned() -> None:
         ('wheel', 2, 30),
     }
 
-    # M-4: the 10k-cap trap this fix closes -- the search body must ask
-    # OpenSearch to actually count past 10,000, not silently truncate.
-    assert client.search_calls[0]['track_total_hits'] is True
+
+def test_the_unseeded_items_are_every_item_no_profile_stamped() -> None:
+    groups = [
+        ResultGroup('wheel', '3', DETECTED, False, 70),
+        ResultGroup(NO_PROFILE_ANALYSER, '0', DETECTED, False, 5),
+    ]
+
+    impact = _impact(groups, None, items_total=100)
+
+    assert impact.unseeded_items == 30  # 100 - 70 stamped; the five under no profile are unstamped
 
 
-@pytest.mark.asyncio
-async def test_activation_impact_skips_pending_not_matching_without_profile() -> None:
-    with bind_project(_record('impact-test-2')):
-        client = _StubOpenSearch()
-        impact = await compute_activation_impact(client, profile=None)
+def test_a_profile_without_parent_classes_has_no_pending_item_outside_it() -> None:
+    impact = _impact([], DetectionProfile(name='wheel'), pending=9, pending_in_scope=9)
 
     assert impact.pending_not_matching == 0
-    assert client.count_calls == []
 
 
-# ---------------------------------------------------------- suggested_reprocess
-
-
-def _stale_corpus() -> list[dict[str, Any]]:
-    from curation.reprocess_fixtures import F, RegionStatus, box, item
-
-    detected = RegionStatus.DETECTED.value
-    accepted = (box('b1', state='accepted'),)
+def _stale_groups() -> list[ResultGroup]:
     return [
-        item('old', detected, boxes=accepted, **{F.profile: 'wheel', F.profile_revision: 1}),
-        item('cur', detected, boxes=accepted, **{F.profile: 'wheel', F.profile_revision: 2}),
-        item('other', detected, boxes=accepted, **{F.profile: 'plate', F.profile_revision: 3}),
-        item('failed', RegionStatus.DETECTION_FAILED.value, **{F.profile: 'plate'}),
-        item('pending', RegionStatus.PENDING_DETECTION.value),
-        item('human', detected, validated=True, verifier='human', **{F.profile: 'plate'}),
-        item('unseeded'),
+        ResultGroup('wheel', '1', DETECTED, False, 1),  # old revision
+        ResultGroup('wheel', '2', DETECTED, False, 1),  # current
+        ResultGroup('plate', '3', DETECTED, False, 1),  # another profile
+        ResultGroup('plate', '0', FAILED, False, 1),  # another profile, failed
+        ResultGroup(
+            'plate', '0', PENDING, False, 1
+        ),  # pending: the new profile processes it anyway
+        ResultGroup('plate', '0', DETECTED, True, 1),  # a person validated it: never re-run
+        ResultGroup(NO_PROFILE_ANALYSER, '0', DETECTED, False, 1),  # no profile stamp at all
     ]
 
 
-@pytest.mark.asyncio
-async def test_activation_impact_suggests_the_reprocess_that_reruns_exactly_the_stale_items(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The impact carries a ``ReprocessRequest`` a client POSTs to
-    ``/reprocess`` verbatim: unlocked, machine-written items the active
-    ``wheel@2`` did not produce (not pending ones: the new profile processes
-    those anyway; not validated ones; not unseeded ones)."""
-    from curation.reprocess_fixtures import make_fake
-    from src.services.curation import region_impact
-    from src.services.curation.reprocess import plan_reprocess
+def test_activation_impact_suggests_the_reprocess_that_reruns_exactly_the_stale_items() -> None:
+    """The impact carries a ``ReprocessRequest`` a client POSTs to ``/reprocess`` verbatim:
+    unlocked, machine-written items the active ``wheel@2`` did not produce (not pending ones: the
+    new profile processes those anyway; not validated ones)."""
+    impact = _impact(_stale_groups(), DetectionProfile(name='wheel'))
 
-    monkeypatch.setattr(region_impact, '_active_revision', lambda _profile: 2)
-    fake = make_fake(_stale_corpus())
-
-    impact = await compute_activation_impact(fake, profile=DetectionProfile(name='wheel'))
-
-    assert impact.stale_items == 3  # old (rev 1), other (plate), failed (plate)
+    assert impact.stale_items == 4  # wheel@1, plate@3, failed plate, the unstamped one
     suggestion = impact.suggested_reprocess
     assert suggestion is not None
     assert suggestion.scopes == ['region']
@@ -162,24 +113,85 @@ async def test_activation_impact_suggests_the_reprocess_that_reruns_exactly_the_
     assert suggestion.targets.filter.profile_not == 'wheel'
     assert suggestion.targets.filter.profile_revision_below == 2
     # what the GUI POSTs: the dumped request, verbatim
-    posted = type(suggestion).model_validate(impact.model_dump()['suggested_reprocess'])
-    region = (await plan_reprocess(fake, posted)).results[0]
-    # the human-validated plate item matches the selector but is locked: the
-    # re-run reports it as skipped, and `stale_items` counts only what it moves
-    assert (region.selected, region.locked_skipped) == (4, 1)
-    assert region.selected - region.locked_skipped == impact.stale_items
+    assert type(suggestion).model_validate(impact.model_dump()['suggested_reprocess']) == suggestion
+
+
+def test_activation_impact_suggests_nothing_without_a_profile_or_stale_items() -> None:
+    assert _impact(_stale_groups(), None).suggested_reprocess is None
+    current = [ResultGroup('wheel', '2', DETECTED, False, 3)]
+
+    impact = _impact(current, DetectionProfile(name='wheel'))
+
+    assert (impact.stale_items, impact.suggested_reprocess) == (0, None)
+
+
+def test_a_profile_never_activated_through_the_store_is_stale_by_name_alone() -> None:
+    groups = [
+        ResultGroup('wheel', '1', DETECTED, False, 1),
+        ResultGroup('x', '1', DETECTED, False, 2),
+    ]
+
+    impact = _impact(groups, DetectionProfile(name='wheel'), revision=None)
+
+    assert impact.stale_items == 2
+    assert impact.suggested_reprocess is not None
+    assert impact.suggested_reprocess.targets.filter is not None
+    assert impact.suggested_reprocess.targets.filter.profile_revision_below is None
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
+    """The record reads ``compute_activation_impact`` makes, scripted; each call is logged."""
+    calls: list[tuple[str, Any]] = []
+
+    @contextlib.asynccontextmanager
+    async def project_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    async def result_groups(_session: Any, _project: Any) -> list[ResultGroup]:
+        calls.append(('groups', None))
+        return [ResultGroup('wheel', '2', DETECTED, False, 6)]
+
+    async def validated_region_items(_session: Any, _project: Any) -> int:
+        return 3
+
+    async def exact_total(_session: Any, *_a: Any, **_kw: Any) -> Total:
+        return Total.exact(10)
+
+    async def pending_counts(
+        _session: Any, _project: Any, statuses: Any, parents: Sequence[str]
+    ) -> dict[str, int]:
+        calls.append(('pending', list(parents)))
+        return {PENDING: 0 if parents else 6, RegionStatus.PENDING_VERIFICATION.value: 1}
+
+    monkeypatch.setattr(region_impact, 'project_tx', project_tx)
+    monkeypatch.setattr(region_impact, 'current_project_id', lambda: uuid.UUID(int=5))
+    monkeypatch.setattr(region_impact, 'result_groups', result_groups)
+    monkeypatch.setattr(region_impact, 'validated_region_items', validated_region_items)
+    monkeypatch.setattr(region_impact, 'exact_total', exact_total)
+    monkeypatch.setattr(region_impact, 'pending_counts', pending_counts)
+    monkeypatch.setattr(region_impact, '_active_revision', lambda _profile: 2)
+    return calls
 
 
 @pytest.mark.asyncio
-async def test_activation_impact_suggests_nothing_without_a_profile_or_stale_items(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_the_profiles_parent_classes_scope_the_pending_count_in_lower_case(
+    reads: list[tuple[str, Any]],
 ) -> None:
-    from curation.reprocess_fixtures import make_fake
-    from src.services.curation import region_impact
+    profile = DetectionProfile(name='wheel', parent_classes=frozenset({' Car ', 'Truck'}))
 
-    monkeypatch.setattr(region_impact, '_active_revision', lambda _profile: 2)
-    fake = make_fake(_stale_corpus())
-    assert (await compute_activation_impact(fake, profile=None)).suggested_reprocess is None
-    only_current = make_fake([d for d in _stale_corpus() if d['crop_id'] == 'cur'])
-    impact = await compute_activation_impact(only_current, profile=DetectionProfile(name='wheel'))
-    assert (impact.stale_items, impact.suggested_reprocess) == (0, None)
+    impact = await compute_activation_impact(object(), profile=profile)  # type: ignore[arg-type]
+
+    assert ('pending', ['car', 'truck']) in reads
+    assert (impact.items_total, impact.validated_items) == (10, 3)
+    assert (impact.pending_items, impact.pending_not_matching) == (7, 6)  # 7 pending, 1 in scope
+
+
+@pytest.mark.asyncio
+async def test_without_a_profile_the_pending_count_is_asked_once(
+    reads: list[tuple[str, Any]],
+) -> None:
+    impact = await compute_activation_impact(object(), profile=None)  # type: ignore[arg-type]
+
+    assert [name for name, _ in reads].count('pending') == 1
+    assert (impact.pending_items, impact.pending_not_matching) == (7, 0)

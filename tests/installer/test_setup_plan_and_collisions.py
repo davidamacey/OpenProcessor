@@ -30,7 +30,7 @@ def test_dry_run_makes_no_mutating_docker_call_and_plans_every_step(shimmed: Shi
         'up -d triton-server',
         'model-export python -m export.preflight',
         '--entrypoint python model-export /app/export/sync_model_seed.py /opt/openprocessor/model_repo_seed /app/models',
-        'export/export_models.py',
+        'export/ultralytics_export.py',
         'export_paddleocr_rec.py',
         'up -d --remove-orphans',
     ):
@@ -141,6 +141,37 @@ def test_wrong_network_name_exits_3(shimmed: Shimmed) -> None:
     assert dry(shimmed).returncode == 3
 
 
+def _config_with_networks(networks: str) -> str:
+    return (
+        '{\n  "networks": {\n' + networks + '  },\n'
+        '  "services": {\n    "api": {\n      "container_name": "opinst-test-api"\n    }\n  }\n}\n'
+    )
+
+
+OWN_NETWORK = '    "triton_net": {\n      "name": "opinst-test_triton_net"\n    }'
+
+
+def test_an_external_network_of_a_local_overlay_is_allowed(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            OWN_NETWORK + ',\n    "s3gate": {\n      "name": "other_triton_net",\n'
+            '      "external": true\n    }\n'
+        ),
+    )
+    assert dry(shimmed).returncode == 0
+
+
+def test_a_second_network_the_stack_would_create_exits_3(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            OWN_NETWORK + ',\n    "extra": {\n      "name": "opinst-test_extra"\n    }\n'
+        ),
+    )
+    assert dry(shimmed).returncode == 3
+
+
 # --- ports -----------------------------------------------------------------------
 
 
@@ -153,10 +184,10 @@ def test_port_conflict_shifts_and_prints_the_mapping(shimmed: Shimmed) -> None:
 
 
 def test_port_held_by_another_container_counts_as_used(shimmed: Shimmed) -> None:
-    shimmed.containers([('other', '/o', 'other-os', '127.0.0.1:4607->9200/tcp')])
+    shimmed.containers([('other', '/o', 'other-api', '127.0.0.1:4603->8000/tcp')])
     result = configure(shimmed)
     assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OPENSEARCH_PORT'] != '4607'
+    assert env_file(shimmed)['API_PORT'] != '4603'
 
 
 def test_this_projects_own_ports_count_as_free(shimmed: Shimmed) -> None:
@@ -169,12 +200,71 @@ def test_this_projects_own_ports_count_as_free(shimmed: Shimmed) -> None:
     assert env_file(shimmed)['API_PORT'] == '4603'
 
 
+def test_a_shifted_api_port_is_a_loopback_origin_port(shimmed: Shimmed) -> None:
+    """Sign-in from http://127.0.0.1:<port> is accepted only for the ports of OP_LOOPBACK_PORTS
+    (default 4603,5184): a shifted port has to be added or the page the install prints is refused."""
+    shimmed.flag('ports_in_use', '4603\n')
+    result = configure(shimmed)
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_LOOPBACK_PORTS'] == '4604'
+
+
+def test_the_shifted_cropwright_port_joins_the_loopback_ports(shimmed: Shimmed) -> None:
+    shimmed.flag('ports_in_use', '4603\n5184\n')
+    result = configure(shimmed, tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert env['API_PORT'] == '4604'
+    assert env['OP_CROPWRIGHT_PORT'] == '5185'
+    assert env['OP_LOOPBACK_PORTS'] == '4604,5185'
+
+
+def test_a_loopback_ports_value_the_user_set_is_kept(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(env_path.read_text() + 'OP_LOOPBACK_PORTS=4603,9000\n')
+    shimmed.flag('ports_in_use', '4603\n')
+    result = configure(shimmed)
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_LOOPBACK_PORTS'] == '4603,9000'
+
+
 def test_port_base_moves_the_whole_block(shimmed: Shimmed) -> None:
     result = configure(shimmed, '--port-base', '4970')
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
-    assert (env['TRITON_HTTP_PORT'], env['API_PORT'], env['OPENSEARCH_PORT']) == (
-        '4970',
-        '4973',
-        '4977',
+    assert (env['TRITON_HTTP_PORT'], env['API_PORT']) == ('4970', '4973')
+
+
+def test_port_base_moves_cropwright_with_the_block(shimmed: Shimmed) -> None:
+    """The default base 4600 maps Cropwright to 5184, so a base of N maps it to N + 584."""
+    result = configure(shimmed, '--port-base', '5700', tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert (env['API_PORT'], env['OP_CROPWRIGHT_PORT']) == ('5703', '6284')
+    assert env['OP_LOOPBACK_PORTS'] == '5703,6284'
+
+
+def test_a_rerun_without_a_port_base_keeps_the_cropwright_port_it_has(shimmed: Shimmed) -> None:
+    assert configure(shimmed, '--port-base', '5400', tiers='cropwright').returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(
+        env_path.read_text().replace('OP_CROPWRIGHT_PORT=5984', 'OP_CROPWRIGHT_PORT=5185')
     )
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
+    result = configure(shimmed, tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
+
+
+def test_an_upgrade_with_a_port_base_keeps_the_cropwright_port_it_has(shimmed: Shimmed) -> None:
+    """An installed Cropwright port is what people open (and what OP_PUBLIC_URL names): an upgrade
+    that passes the same --port-base again never moves it."""
+    assert configure(shimmed, '--port-base', '5400', tiers='cropwright').returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(
+        env_path.read_text().replace('OP_CROPWRIGHT_PORT=5984', 'OP_CROPWRIGHT_PORT=5185')
+    )
+    result = configure(shimmed, '--port-base', '5400', tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'

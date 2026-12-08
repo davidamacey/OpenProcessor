@@ -6,8 +6,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import pytest
+
 from src.services.curation.export_retention import EXPORT_DIR_RE
-from src.services.curation.export_support import allocate_export_dir
+from src.services.curation.export_support import allocate_export_dir, export_path, exports_key
 
 
 if TYPE_CHECKING:
@@ -17,8 +19,8 @@ if TYPE_CHECKING:
 def test_same_second_exports_get_distinct_directories(tmp_path: Path) -> None:
     now = datetime(2026, 10, 2, 1, 54, 34, tzinfo=UTC)
 
-    first = allocate_export_dir(tmp_path, now)
-    second = allocate_export_dir(tmp_path, now)
+    first = export_path(allocate_export_dir(exports_key(), now))
+    second = export_path(allocate_export_dir(exports_key(), now))
 
     assert first != second
     assert first.is_dir()
@@ -29,7 +31,10 @@ def test_same_second_exports_get_distinct_directories(tmp_path: Path) -> None:
 
 def test_a_leftover_directory_is_never_reused(tmp_path: Path) -> None:
     now = datetime(2026, 10, 2, 1, 54, 34, tzinfo=UTC)
-    (tmp_path / '20261002T015434Z').mkdir()
-    (tmp_path / '20261002T015435Z').mkdir()
+    export_path(exports_key('20261002T015434Z'), write=True).mkdir(parents=True)
+    export_path(exports_key('20261002T015435Z'), write=True).mkdir()
 
-    assert allocate_export_dir(tmp_path, now).name == '20261002T015436Z'
+    assert export_path(allocate_export_dir(exports_key(), now)).name == '20261002T015436Z'
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

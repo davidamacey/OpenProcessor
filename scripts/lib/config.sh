@@ -15,10 +15,16 @@ _CONFIG_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -z "${NC:-}" ]] && source "${_CONFIG_SH_DIR}/colors.sh"
 # shellcheck source=gpu.sh
 source "${_CONFIG_SH_DIR}/gpu.sh"
-# shellcheck source=opensearch_heap.sh
-source "${_CONFIG_SH_DIR}/opensearch_heap.sh"
+# shellcheck source=host_sizing.sh
+source "${_CONFIG_SH_DIR}/host_sizing.sh"
+# shellcheck source=env_generator.sh
+source "${_CONFIG_SH_DIR}/env_generator.sh"
 # shellcheck source=config_models.sh
 source "${_CONFIG_SH_DIR}/config_models.sh"
+# shellcheck source=trt_settings.sh
+source "${_CONFIG_SH_DIR}/trt_settings.sh"
+# shellcheck source=uint8_config_heal.sh
+source "${_CONFIG_SH_DIR}/uint8_config_heal.sh"
 
 # =============================================================================
 # Configuration
@@ -44,6 +50,14 @@ generate_model_config() {
     local config_file="$MODELS_DIR/$model_name/config.pbtxt"
     local backup_file="$MODELS_DIR/$model_name/config.pbtxt.backup"
 
+    # Before the backup below overwrites the exporter's file with the damaged one.
+    case "$model_name" in
+        scrfd_10g_bnkps_uint8 | arcface_w600k_r50_uint8 | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8)
+            heal_uint8_engine_config "$MODELS_DIR/$model_name"
+            ;;
+        *) ;;
+    esac
+
     # Backup existing config
     if [[ -f "$config_file" ]]; then
         cp "$config_file" "$backup_file"
@@ -60,36 +74,26 @@ generate_model_config() {
         arcface_w600k_r50)
             generate_arcface_config "$config_file" "$profile" "$gpu_id"
             ;;
+        scrfd_10g_bnkps_uint8 | arcface_w600k_r50_uint8)
+            generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
+            ;;
         mobileclip2_s2_image_encoder)
             generate_mobileclip_image_config "$config_file" "$profile" "$gpu_id"
             ;;
         mobileclip2_s2_text_encoder)
             generate_mobileclip_text_config "$config_file" "$profile" "$gpu_id"
             ;;
-        paddleocr_det_trt)
-            generate_paddleocr_det_config "$config_file" "$profile" "$gpu_id"
-            ;;
-        paddleocr_rec_trt)
-            generate_paddleocr_rec_config "$config_file" "$profile" "$gpu_id"
-            ;;
-        ocr_pipeline)
-            # Python BLS model: its instance count is the OCR concurrency and
-            # has its own per-profile value, bounded by the profile's
-            # python_backend_budget_mib (see tests/test_triton_instance_budget.py).
-            update_config_instance_settings "$config_file" "$profile" "$gpu_id" \
-                "$PROFILE_OCR_PIPELINE_INSTANCES"
-            ;;
-        gpu_image_prep)
-            # Python model, one CUDA context and CuPy pool per instance (GPU_MIB_PER_INSTANCE
-            # each): the profile decides how many copies the card holds (#268).
-            update_config_instance_settings "$config_file" "$profile" "$gpu_id" \
-                "$PROFILE_GPU_IMAGE_PREP_INSTANCES"
+        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | identity_text_detector | identity_text_reader)
+            generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
         *)
             log_warn "No config template for: $model_name"
             return 1
             ;;
     esac
+
+    # No profile pass may leave a batch above what the engine of the active build target was built with.
+    trt_cap_config_max_batch "$config_file" "$model_name" || return 1
 
     log_debug "Generated config for $model_name (profile=$profile)"
     return 0
@@ -98,6 +102,34 @@ generate_model_config() {
 # =============================================================================
 # Profile Settings Updater (preserves original input/output definitions)
 # =============================================================================
+
+# triton_instance_cap MODEL: the most instances MODEL ever runs, whatever the profile asks; prints nothing for
+# a model the profile sizes alone. Every instance of a TensorRT plan holds its own activation memory for the
+# profile's largest batch, and a second instance of these models measured no gain
+# (docs/design/v080_rust/02_sources.md finding F1; docs/design/v070_rebuild/09g_research_gpu_pipeline.md), so the
+# plate pair, the PaddleOCR pair and the MobileCLIP text tower run one. The profile pass is where the count is
+# set on an install, because sync_model_seed.py carries an installed count across a refreshed config.pbtxt
+# (a seed that lowers the number alone would never reach an upgrade).
+triton_instance_cap() {
+    case "$1" in
+        identity_text_detector | identity_text_reader | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | mobileclip2_s2_text_encoder)
+            echo 1
+            ;;
+        *) ;;
+    esac
+}
+
+# triton_instance_count CONFIG_FILE REQUESTED: REQUESTED, lowered to the cap of the model whose directory holds
+# CONFIG_FILE (triton_instance_cap).
+triton_instance_count() {
+    local cap
+    cap="$(triton_instance_cap "$(basename "$(dirname "$1")")")"
+    if [[ -n "$cap" ]] && (($2 > cap)); then
+        echo "$cap"
+    else
+        echo "$2"
+    fi
+}
 
 # Update profile-specific settings in existing config
 # This preserves the input/output names that match the TensorRT model
@@ -111,7 +143,8 @@ update_config_profile_settings() {
         return 1
     fi
 
-    local instance_count="$PROFILE_INSTANCE_COUNT"
+    local instance_count
+    instance_count="$(triton_instance_count "$config_file" "$PROFILE_INSTANCE_COUNT")"
     local max_batch="$PROFILE_MAX_BATCH"
     local batch_sizes
     batch_sizes=$(get_batch_sizes_string "$profile")
@@ -154,7 +187,8 @@ update_config_instance_settings() {
         return 1
     fi
 
-    local instance_count="${4:-$PROFILE_INSTANCE_COUNT}"
+    local instance_count
+    instance_count="$(triton_instance_count "$config_file" "${4:-$PROFILE_INSTANCE_COUNT}")"
 
     # Only update instance_group count and gpu_id (not max_batch_size or preferred_batch_size)
     local temp_file
@@ -183,6 +217,9 @@ get_batch_sizes_string() {
     local profile="$1"
 
     case "$profile" in
+        micro)
+            echo "4"
+            ;;
         minimal)
             echo "4, 8, 16"
             ;;
@@ -216,12 +253,14 @@ generate_all_configs() {
         "yolov11_small_trt_end2end"
         "scrfd_10g_bnkps"
         "arcface_w600k_r50"
+        "scrfd_10g_bnkps_uint8"
+        "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
-        "ocr_pipeline"
-        "gpu_image_prep"
+        "paddleocr_det_trt_uint8"
+        "paddleocr_rec_trt_uint8"
+        "identity_text_detector"
+        "identity_text_reader"
     )
 
     local failed=0
@@ -266,48 +305,38 @@ generate_env_file() {
     # Load profile
     load_profile "$profile" || return 1
 
-    # A heap the user already set survives a forced regeneration.
-    local heap=""
-    [[ -f "$env_file" ]] && heap="$(sed -n 's/^OPENSEARCH_HEAP=//p' "$env_file" | tail -n1)"
-    if [[ -n "$heap" ]]; then
-        log_info "keeping your OPENSEARCH_HEAP=${heap}"
-    else
-        heap="$(opensearch_heap_for_host)" || { log_error "could not read host memory to size the OpenSearch heap"; return 1; }
-    fi
+    # A worker count the user already set survives a forced regeneration (default min(nproc, cap of the footprint), footprint.sh).
+    local workers=""
+    [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
+    [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || {
+        log_error "could not read the CPU count to size API_WORKERS"; return 1
+    }
 
-    # An explicit GPU decode choice survives a forced regeneration too.
-    local gpu_decode="$PROFILE_INGEST_GPU_DECODE" kept_gpu_decode=""
-    [[ -f "$env_file" ]] && kept_gpu_decode="$(sed -n 's/^OP_INGEST_GPU_DECODE=//p' "$env_file" | tail -n1)"
-    [[ -n "$kept_gpu_decode" ]] && gpu_decode="$kept_gpu_decode"
+    # A footprint chosen with setup.sh --footprint is written with its table values (footprint.sh); the
+    # workers above already follow it through OP_FOOTPRINT.
+    local foot_lines=""
+    if [[ -n "${FOOTPRINT_CHOICE:-}" ]]; then
+        foot_lines="$(footprint_env_lines "$FOOTPRINT_CHOICE" "$(((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}) / 1024))")" || {
+            log_error "unknown footprint '${FOOTPRINT_CHOICE}' (tiny, small or standard)"; return 1
+        }
+    fi
 
     log_step "Generating .env file..."
 
-    cat > "$env_file" << EOF
-# =============================================================================
-# OpenProcessor Configuration
-# Generated by setup.sh on $(date)
-# =============================================================================
-
-# GPU Profile
-# Options: minimal (6-10GB), small (12-15GB), standard (16-24GB), full (40GB+)
-GPU_PROFILE=$profile
-GPU_ID=$gpu_id
-
-# GPU decode: 1 only where the profile's card has ~8.5 GB of room beyond its models
-OP_INGEST_GPU_DECODE=$gpu_decode
-
-# OpenSearch JVM heap: host RAM/2, clamped to 2g..30g (scripts/lib/opensearch_heap.sh)
-OPENSEARCH_HEAP=$heap
-
-# Ports (change if these conflict with something else on your host, or
-# to run a second isolated stack -- see env.template's "Isolation" section)
-API_PORT=4603
-TRITON_HTTP_PORT=4600
-TRITON_GRPC_PORT=4601
-TRITON_METRICS_PORT=4602
-GRAFANA_PORT=4605
-OPENSEARCH_PORT=4607
-EOF
+    # --force re-applies the profile and GPU; every other value already in the file is kept.
+    env_generate "$PROJECT_DIR/env.template" "$env_file" > /dev/null || return 1
+    env_set_key "$env_file" GPU_PROFILE "$profile" \
+        && env_set_key "$env_file" GPU_ID "$gpu_id" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_REGION_MIB "$PROFILE_FRAME_ENGINE_REGION_MIB" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_WORKERS "$PROFILE_FRAME_ENGINE_WORKERS" \
+        && env_set_key "$env_file" API_WORKERS "$workers" || return 1
+    local foot_line
+    while IFS= read -r foot_line; do
+        [[ -z "$foot_line" ]] || env_set_key "$env_file" "${foot_line%%=*}" "${foot_line#*=}" || return 1
+    done <<< "$foot_lines"
 
     log_success ".env file created: $env_file"
     return 0
@@ -317,21 +346,28 @@ EOF
 # Switching the profile of an existing .env
 # =============================================================================
 
-# apply_profile_to_env PROFILE -- set the two profile keys something reads
-# (GPU_PROFILE, OP_INGEST_GPU_DECODE) in the existing .env, leaving every other
+# apply_profile_to_env PROFILE -- set the profile keys something reads (GPU_PROFILE,
+# the frame engine's sizes) in the existing .env, leaving every other
 # line alone. generate_env_file never rewrites an existing .env.
 apply_profile_to_env() {
     local profile="${1:-standard}"
     local env_file="$PROJECT_DIR/.env"
 
     load_profile "$profile" || return 1
-    [[ -f "$env_file" ]] || { log_error "no .env at $env_file to update"; return 1; }
+    [[ -f "$env_file" ]] || {
+        log_error "no .env at $env_file to update"; return 1
+    }
 
     local key value
-    for key in GPU_PROFILE OP_INGEST_GPU_DECODE; do
+    for key in GPU_PROFILE OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB \
+        OP_FRAME_ENGINE_BUDGET_MIB OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
         case "$key" in
             GPU_PROFILE) value="$profile" ;;
-            *) value="$PROFILE_INGEST_GPU_DECODE" ;;
+            OP_FRAME_ENGINE_REGION_MIB) value="$PROFILE_FRAME_ENGINE_REGION_MIB" ;;
+            OP_FRAME_ENGINE_POOL_MIB) value="$PROFILE_FRAME_ENGINE_POOL_MIB" ;;
+            OP_FRAME_ENGINE_BUDGET_MIB) value="$PROFILE_FRAME_ENGINE_BUDGET_MIB" ;;
+            OP_FRAME_ENGINE_LANES) value="$PROFILE_FRAME_ENGINE_LANES" ;;
+            *) value="$PROFILE_FRAME_ENGINE_WORKERS" ;;
         esac
         if grep -q "^${key}=" "$env_file"; then
             sed -i "s|^${key}=.*|${key}=${value}|" "$env_file"
@@ -339,5 +375,5 @@ apply_profile_to_env() {
             printf '%s=%s\n' "$key" "$value" >> "$env_file"
         fi
     done
-    log_success ".env updated: GPU_PROFILE=$profile OP_INGEST_GPU_DECODE=$PROFILE_INGEST_GPU_DECODE"
+    log_success ".env updated: GPU_PROFILE=$profile"
 }

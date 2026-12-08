@@ -1,8 +1,8 @@
 # System Architecture
 
 How OpenProcessor is built: the services, the inference path, the curation
-data model (projects, items, region boxes, the config store) and the runtime
-topology. For the user-facing guide see [CURATION.md](CURATION.md); for the
+data model (projects, items, region boxes, the config store, embedding spaces,
+cluster partitions, near-duplicate groups) and the runtime topology. For the user-facing guide see [CURATION.md](CURATION.md); for the
 wire contract see [design/curation_api_contract.md](design/curation_api_contract.md).
 
 ---
@@ -19,48 +19,65 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 8. [Config store](#config-store)
 9. [VLM endpoints](#vlm-endpoints)
 10. [Datasets, reprocess and combine](#datasets-reprocess-and-combine)
-11. [Workers, jobs and events](#workers-jobs-and-events)
-12. [Concurrency and the lock rule](#concurrency-and-the-lock-rule)
-13. [Export, training and promotion](#export-training-and-promotion)
-14. [Contracts](#contracts)
-15. [Security boundary](#security-boundary)
-16. [Scaling notes](#scaling-notes)
+11. [Embedding spaces](#embedding-spaces)
+12. [Cluster partitions](#cluster-partitions)
+13. [Near-duplicates](#near-duplicates)
+14. [The auto-label loop record](#the-auto-label-loop-record)
+15. [Serving profile and the Triton router](#serving-profile-and-the-triton-router)
+16. [Workers, jobs and events](#workers-jobs-and-events)
+17. [Concurrency and the lock rule](#concurrency-and-the-lock-rule)
+18. [Export, training and promotion](#export-training-and-promotion)
+19. [Contracts](#contracts)
+20. [Security boundary](#security-boundary)
+21. [Per-process state](#per-process-state)
+22. [Scaling notes](#scaling-notes)
 
 ---
 
 ## Overview
 
-```
+```text
  Client / Cropwright
         |
         v  :4603
-  +-----------+  gRPC   +----------------+
-  | api  |-------->| triton-server  |  TensorRT engines (GPU)
-  | (FastAPI) |         +----------------+
-  |           |  HTTP   +----------------+
-  |           |-------->| opensearch     |  k-NN + curation datastore
-  +-----------+         +----------------+
-        ^   files (/jobs, state volume)
-        |
+  +-----------+  every route not ported to Rust,
+  |   api     |  streamed both ways
+  | Rust front|--------+
+  +-----------+        v
+              +-----------+  gRPC   +----------------+
+              |  api-py   |-------->| triton-server  |  TensorRT engines (GPU)
+              | (FastAPI) |         +----------------+
+              |           |  HTTP   +----------------+
+              |           |  SQL    +----------------+
+              |           |-------->| postgres       |  projects, classes, configs, jobs,
+              |           |  Valkey |                |  items, vectors, text, events
+              |           |-------->| valkey         |  task broker, event wake-ups
+              +-----------+         +----------------+
+        ^                      |  tasks (Celery)
+        |                      v
   +---------------------------------------------+
-  | curation workers (profile `curation`)       |
-  |  detection, VLM, auto-label, cluster refresh|
-  |  evaluator                                  |
+  | jobs-worker, interactive-worker,            |
+  | periodic-worker, jobs-beat,                 |
+  | open-vocab-worker (always); profile         |
+  | `curation`: cluster, auto-label, assist     |
+  | loop, detection and VLM stream workers;     |
+  | GPU queues: trainer, evaluator, export      |
   +---------------------------------------------+
-        |  HTTP                      |  HTTP / files
+        |  HTTP                      |  HTTP
         v                            v
   segmenter (profile `segmenter`)   vlm (profile `vlm`) or any remote
-  trainer + MLflow (profile `training`)  OpenAI-compatible endpoint
+  MLflow (profile `training`)       OpenAI-compatible endpoint
 ```
 
-Two surfaces share one process:
+Two surfaces share one process (the Python API, behind the Rust front):
 
-- The **inference API** (`/detect`, `/faces`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`), also
-  mounted under `/v1`. It writes to the global `visual_search_*` indexes.
+- The **inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`,
+  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`); all but
+  `/health` and `/jobs` are also mounted under `/v1`. The routes that keep data work on the
+  built-in `core` project of the same PostgreSQL record.
 - The **curation API** (`/curation`, no `/v1` twin). Everything project scoped
-  lives under `/curation/projects/{project}/`. Project-bound code can only see
-  that project's indexes and directories.
+  lives under `/curation/projects/{project}/`. A project's data is rows
+  in the PostgreSQL record, scoped by row-level security.
 
 The service layer (`src/services/`) has no FastAPI dependency. Routers under
 `src/routers/` and `src/routers/curation/` are thin HTTP adapters over it.
@@ -76,63 +93,83 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | Service | Profile | Port | Role |
 |---|---|---|---|
 | `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | Serves the TensorRT models. Explicit model control; loads the list in the compose command; a missing engine leaves that model unloaded instead of killing the server |
-| `api` | none | 4603 | FastAPI, uvicorn with 32 worker processes, each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter) |
-| `opensearch` | none | 4607 | k-NN indexes and every curation document |
-| `curation-detection-worker` | `curation` | | Region cascade over pending items, every active project in turn |
-| `curation-vlm-worker` | `curation` | | VLM class and verification loop |
-| `curation-auto-label-worker` | `curation` | | Drives the auto-label job protocol |
-| `curation-assist-loop-worker` | `curation` | | Runs auto-label loops (cluster-sampled VLM labeling), one per project |
-| `curation-cluster-refresh` | `curation` | | Schedules the residual-clustering retrain as an auto-label job, when ingest is quiet |
+| `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and calls the TensorRT models in `triton-server` as a client; inputs travel as slices of one CUDA shared-memory region registered with Triton. `native/frame_engine/`, `docker/frame-engine/` |
+| `api` | none | 4603 | The Rust front (`op-server api`, `native/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
+| `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
+| `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record, and the record of the photos, items, vectors and recognised text. Row-level security scopes every project query. Internal only |
+| `valkey` | none | | Valkey 9: the Celery broker and the event wake-ups. Internal only, password required |
+| `volumes-init` | none | | One-shot: makes the `projects`, `training_runs` and `landing` folders in the state and store volumes before any service mounts them; every mounter waits for it (Docker copies an image folder into an empty volume once per container, and parallel copies raced on a fresh install) |
+| `db-migrate` | none | | One-shot: Alembic upgrade; the API and every worker wait for it and refuse to start at another schema revision |
+| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker` | none | | Celery workers for the `jobs` (default concurrency 4), `interactive` (label operations, concurrency 2), `periodic` and `open_vocab` queues |
+| `library-worker`, `library-scan-worker` | none | | Celery workers for a library's jobs: `library` (memories, people, places, prints, send, erasure and the like) and `library_scan` (the whole-library scans: source scan, metadata scan, health check, path repair). The scans have their own worker so one big library's long scan never holds the slot of the short jobs of the others; each queue can be held from the queues page |
+| `jobs-beat` | none | | The beat scheduler, one replica (`src/tasks/beat_schedule.py`: reaper, ingest dispatch, open-vocabulary sweep, serving inventory, near-duplicate rescore, cluster refresh and the rest) |
+| `cluster-worker` | `curation` | | Celery worker for the `cluster` queue (clustering runs, one task per child process) |
+| `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Stream workers: the region cascade over pending items and the VLM class and verification loop. Replicas share projects through claims in PostgreSQL |
+| `curation-auto-label-worker`, `curation-assist-loop-worker` | `curation` | | Celery workers for the `autolabel` and `assist_loop` queues |
 | `model-export` | `setup` | | One-shot engine-build toolchain (TensorRT, ModelOpt, the export scripts and the model-repo seed): the `export` target of the root `Dockerfile`, which shares its runtime layers with `api`. `models install`, `export` and the `make` export targets run it |
-| `model-export-worker` | `export` | | The same image as a long-running worker for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job file, the worker builds the engine and loads it into Triton (503 from the routes while it is down) |
-| `curation-evaluator` | `evaluator` | | Runs bake-off job specs |
+| `model-export-worker` | `export` | | The same image as a long-running Celery worker (queue `gpu_export`) for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job, the worker builds the engine and loads it into Triton (503 from the routes while it is down) |
+| `curation-evaluator` | `evaluator` | | Runs bake-off jobs (queue `gpu_eval`) |
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt, `docker/segmenter/` |
-| `curation-trainer` | `training` | | Runs training jobs from `job.json` files, `docker/trainer/` |
+| `curation-trainer` | `training` | | Runs training jobs (queue `gpu_train`), `docker/trainer/` |
 | `curation-mlflow` | `training` | 4609 | Experiment tracking, optional |
 | `vlm` | `vlm` | 4612 | Local vLLM serving one catalog model |
 | `cropwright` | `cropwright` | 5184 (`OP_CROPWRIGHT_PORT`) | The Cropwright web UI (nginx serving `frontend/`); proxies the API, and with `OP_GATEWAY_SUBPATHS=true` the monitoring UIs, so that one port is the only one published beyond loopback |
-| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, OpenSearch Dashboards | `monitoring` | 4604, 4605, 4606, 4610, 4608 | Opt in only |
+| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in only |
+| `s3-local`, `s3-local-init`, `s3-local-setup` | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: a local S3 server (Silo, a maintained MinIO fork) holding the bucket `openprocessor`; the one-shot services fix the volume owner and make the bucket, a user limited to it, the `incoming/` lifecycle rule and the browser CORS rule |
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
-Named volumes: `openprocessor-state` (state dir, job files, events),
-`openprocessor-jobs` (training and auto-label jobs), `openprocessor-crop-cache`.
-Per-project class registries, exports and bake-off data live under
-`./data/projects/<slug>/`.
+Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
+file), `openprocessor-state` (training runs and other state files), `openprocessor-store` (uploaded
+originals, with the landing folder `landing/` inside it; read-write in the front and the engine,
+read-only in Python). With `OP_STORAGE_URL=s3://<bucket>` (a cloud bucket, or the `s3local` server) the same
+files live in the bucket instead, chosen once at install and never switched; see
+[Storage and sizing](../docs-site/docs/operations/storage.mdx#where-the-product-keeps-its-own-files). Per-project exports and bake-off data
+live under `./data/projects/<slug>/`. Container names are
+`<project>-<service>-<n>`; no service sets `container_name`.
 
-`docker-compose.gpu-arbiter.yml` is an opt-in overlay that mounts the Docker
-socket into `api` so the GPU arbiter can stop and restart sibling
-containers around a training run. It gives that container control of the Docker
-host; read its header before using it.
+`docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the one-process
+`gpu-arbiter-worker`, the only service that mounts the Docker socket, so the
+GPU arbiter can stop and restart sibling containers around a training run. It
+gives that container control of the Docker host and is single-host; read its
+header before using it. `docker-compose.pgbouncer.yml` is an opt-in PgBouncer
+in front of PostgreSQL.
 
 ---
 
 ## Inference path
 
-- **Triton models** (`models/`): `yolov11_small_trt_end2end` (GPU NMS),
-  `yolo26_small_trt` (NMS-free), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
+- **Triton models** (`models/`): `yolov11_small_trt_end2end` (fused `[300, 6]`),
+  `yolo26_small_trt` (fused `[300, 6]`), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
   `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder`,
-  `paddleocr_det_trt`, `paddleocr_rec_trt`, `ocr_pipeline` (a BLS pipeline;
-  see [OCR.md](OCR.md)), `gpu_image_prep` (decode-once ingest, loaded on first use) and
-  the curation encoders `pe_image_encoder` (TensorRT) and `pe_text_encoder`
-  (CPU). Dynamic batching is on; preferred sizes and instance counts are in each
-  `config.pbtxt`. The API reads a detector's output format from Triton
+  `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
+  (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (TensorRT; frames and object crops) and `pe_text_encoder`
+  (TensorRT FP16, GPU). Dynamic batching is on; preferred sizes and instance counts are in each
+  `config.pbtxt`. The two detectors run two instances; the PaddleOCR pair, the plate detector and reader and the
+  MobileCLIP text tower run one, because a second instance of a plan only costs its memory
+  (`triton_instance_cap` in `scripts/lib/config.sh` keeps them at one on every GPU profile). The batching queue
+  delays are short so a single photo does not wait for a batch: 5 ms for the detectors and ArcFace, 2 ms for the image
+  encoders (PE, the PE crop encoder and MobileCLIP), with the preferred sizes kept; a bulk ingest fills the batches
+  anyway (Triton user guide, "Dynamic Batcher"). The API reads a detector's output format from Triton
   metadata, so YOLO11 and YOLO26 are interchangeable at `/detect`.
 - **One shared gRPC client pool** (`src/clients/triton_pool_core.py`) per process.
   Opening a connection per request defeats Triton's dynamic batching, so route
   code takes the shared client, never builds its own.
 - **Preprocessing** (letterbox, normalization) runs in the API on CPU before
   the request. Keep the API layer to validation and decoding; the models own the
-  rest. The exception is photo ingest: with `OP_INGEST_GPU_DECODE` on, a photo at or
-  above `OP_INGEST_GPU_MIN_MEGAPIXELS` goes to the `gpu_image_prep` model, which
-  decodes it once on the GPU and builds the detector input, the PE vectors, the blur
-  scores and the crop JPEGs there. A file it declines falls back to the CPU path.
-  Details and numbers: [PERFORMANCE.md](PERFORMANCE.md).
+  rest. The exception is photo ingest: every photo goes
+  to the frame engine (`frame-engine`), which decodes it once (on the GPU for a baseline
+  JPEG, on the CPU inside the engine for any other image), builds the detector input,
+  the PE vectors, the blur scores and the crop JPEGs there and calls the models in
+  Triton as a client. The API never decodes the photo; while the engine is down the
+  ingest answers 503 with `Retry-After`. Each photo moves on its own from the engine's
+  answer to its write; the database work runs in at most three commit groups per request.
+  Flow, failure table and rules: [the frame engine and the ingest flow](../docs-site/docs/architecture/frame-engine-and-ingest.mdx); numbers: [Measured performance](../docs-site/docs/reference/performance.mdx).
 - **Thread safety.** Ultralytics model objects keep internal state. The code
   creates a thin client wrapper per request rather than sharing one instance
   across threads. The wrapper is only a gRPC front, not a loaded model.
-- **PE-Core text** embeddings (`OP_PE_TEXT_BACKEND`, default `auto`) prefer the
-  Triton `pe_text_encoder` so all uvicorn workers share one CPU instance, then
-  fall back to an in-process PyTorch load. See
+- **PE-Core text** embeddings come from the Triton `pe_text_encoder` only, so
+  every uvicorn worker shares one instance; there is no in-process fallback, and
+  a search answers 503 naming the Triton model when it is not ready. See
   [export/README.md](../export/README.md#pe-core-encoders-curation-embeddings).
 
 ---
@@ -143,30 +180,31 @@ A generic active-learning stack for building a labeled image dataset in any
 domain. A domain is configured with data (class registry, region profile,
 prompt pack, VLM endpoint), not by forking code. Four dataclasses carry the
 deployment-specific parts: `CurationConfig` (roots, prefixes, dimensions),
-`RegionFields` (storage names of the region fields), `DetectionProfile` (the
+`DetectionProfile` (the
 region stage as data) and `RegionStatus` (the pipeline state machine). The
 design rationale is in
 [design/curation_design_rationale.md](design/curation_design_rationale.md).
 
 | Area | Path | Responsibility |
 |---|---|---|
-| Config | `src/config/` | Curation config, region fields, detection profile, project records and context, retired-env guard |
-| Projects | `src/services/projects/` | Registry, lifecycle, the OpenSearch guard, clone, combine, capacity |
+| Config | `src/config/` | Curation config, detection profile, project records and context, retired-env guard |
+| Projects | `src/services/projects/` | Registry, lifecycle, clone, combine, capacity |
 | Config store | `src/services/config_store/` | Prompt packs, region profiles, activations, VLM endpoint registry |
-| OpenSearch client | `src/clients/curation_opensearch/` | Index bodies, class registry, item helpers |
-| OCC | `src/clients/occ.py`, `occ_locks.py` | Optimistic-concurrency writes, the lock rule |
+| Control plane | `src/db/`, `src/tasks/` | SQLAlchemy models and Alembic revisions, repositories, `project_tx`, the Celery app, task modules, the beat schedule |
 | Ingest and import | `src/services/curation/ingest*.py`, `dataset_import/` | Item creation, duplicate detection, labeled-dataset import |
 | Regions | `src/services/curation/region_*.py`, `src/services/detection/` | Box list, edits, verification, text, embeddings, detector and segmenter cascade |
-| Clustering | `src/services/curation/clustering/` | IVF k-means (FAISS) and AHC item clustering, per-box clustering (sklearn `MiniBatchKMeans`), auto-promote |
+| Clustering | `src/services/clustering/`, `src/domain/clustering_vocab.py` | Partition runs (IVF k-means with FAISS, `MiniBatchKMeans` for boxes), the assigner, calibration, the served projection onto items |
+| Embedding spaces | `src/services/embedding_spaces/`, `src/domain/embedding_spaces.py` | The registry of model versions and spaces, builds, reindex runs, promotion |
+| Near-duplicates | `src/services/near_duplicates/`, `src/domain/near_dup.py` | Edges, grouping, decisions, the holdout gate |
 | Scoring, selection, search | `src/services/curation/item_scores/`, `selection/`, `semantic_search.py` | Mistakenness and uniqueness, diverse sampling, PE-Core text-to-image search |
 | Review | `src/services/curation/review_*.py`, `holdout.py` | Queue queries, sorts, the frozen test set |
 | VLM | `src/services/labeling/` | Transport, endpoints and probes, prompts, class and region labelers |
 | Reprocess | `src/services/curation/reprocess*.py` | One selection and lock rule behind every re-run |
-| Assist runs | `src/services/curation/assist/` | Scope, seeded sampling, the VLM call and the `assist` slot of an item; one file-backed run per project |
-| Auto-label loops | `src/services/curation/assist_loop/` | Pinned partition, exact sample gate, propagate or split, budgets, audit and rollback; one file-backed loop per project, run by `curation-assist-loop-worker` |
+| Assist runs | `src/services/curation/assist/` | Scope, seeded sampling, the VLM call and the `assist` slot of an item; a run is a job |
+| Auto-label loops | `src/services/curation/assist_loop/`, `src/db/repos/assist_loop*.py` | Pinned partition, exact sample gate, propagate or split, budgets, audit and rollback; the record is in PostgreSQL, run by `curation-assist-loop-worker` |
 | Export and training | `src/services/curation/export*.py`, `src/services/training/` | YOLO export, job lifecycle, preflight, promotion |
 | Routers | `src/routers/curation/` (including `images.py`, `umap.py`, `train/`) | HTTP surface |
-| Workers | `scripts/curation/` | Detection, VLM, auto-label, auto-label loop, cluster refresh, evaluator |
+| Workers | `src/tasks/`, `scripts/curation/` | Celery task modules for each job family; stream workers for detection and VLM; evaluator |
 
 The wire uses one vocabulary (`region_*`, `vlm_*`, ...) that does not change
 with storage names; one serializer, `src/services/curation/wire.py`, maps
@@ -176,16 +214,14 @@ storage to wire.
 
 ## Projects and isolation
 
-A project is a named, isolated dataset workspace. The registry is the
-`op_projects` index (`OP_PROJECTS_INDEX`).
+A project is a named, isolated dataset workspace. The project records are rows in PostgreSQL.
 
 | Resource | Where |
 |---|---|
-| Indexes | `{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`, default prefix `op_prj_`, roles `images`, `items`, `labels_confirmed`, `classes`, `umap_state`, `configs` |
-| Settings and UMAP view state | folded into the project's `configs` index, by fixed document id |
-| Class registry, exports, bake-off eval sets | `OP_PROJECTS_DATA_ROOT/<slug>/` (default `./data/projects/<slug>/`) |
-| Uploads, bake-off jobs, pause flag | `OP_STATE_DIR/projects/<slug>/` |
-| Training and auto-label jobs | `projects/<slug>/` under the job roots |
+| Control data | PostgreSQL rows carrying the project id (classes, config documents and activations, settings, keymap, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, loop records); row-level security limits a transaction to its project (`project_tx`) |
+| Photos, items, boxes, claims, current state, vectors, summaries | PostgreSQL tables carrying the project id (see [The storage record](../docs-site/docs/developer-guide/storage-record.mdx)); a project owns no search index |
+| Exports, bake-off eval sets | `OP_PROJECTS_DATA_ROOT/<slug>/` (default `./data/projects/<slug>/`) |
+| Uploads | `OP_STATE_DIR/projects/<slug>/` |
 | MLflow experiment | `openprocessor-<slug>` |
 | Promoted Triton models | prefixed `<slug>__` (the `default` project has no prefix) |
 
@@ -197,23 +233,18 @@ starting with a letter. `combine`, `new`, `all`, `none`, `projects`, `global`,
 `settings`, `vlm` and `health` are reserved, and a deleted slug cannot be reused
 (`slug_retired`).
 
-**Lifecycle.** Statuses: `building`, `active`, `archived`, `deleting`,
-`deleted`, `failed`.
+**Lifecycle.** Statuses: `building`, `active`, `archived`, `deleting`, `failed`.
 
 | Action | Route | Notes |
 |---|---|---|
-| Create | `POST /curation/projects` | Optional `clone_settings_from` and `clone_axes` copy settings in one step |
+| Create | `POST /curation/projects` | Answers 202 with the project in status `building` and the `project_create` job in `job_id`; the directories and settings clone (optional `clone_settings_from` and `clone_axes`) run in that job, which ends the project `active` (or `failed`). A repeat with the same `Idempotency-Key` answers 200 with the first job; `GET /curation/jobs/{job_id}` reads a job by id |
 | Rename, describe | `PATCH /curation/projects/{project}` | Needs `expected_revision`; the slug is immutable |
 | Archive, unarchive | `POST /curation/projects/{project}/archive`, `POST /curation/projects/{project}/unarchive` | An archived project refuses writes (`project_archived`); workers skip it |
 | Copy settings | `POST /curation/projects/{project}/clone_settings` | Axes: `settings_defaults`, `classes`, `activations`, `keymap`, `prompt_packs`, `vlm_activation` |
-| Delete | `DELETE /curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers 202 while it drains and removes indexes and directories. `default` cannot be deleted |
+| Delete | `DELETE /curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers 202 while it drains and removes the project's rows and directories. `default` cannot be deleted |
 
-**The guard.** Every OpenSearch client is wrapped by a transport-level guard
-(`src/services/projects/guard.py`). It allows only request shapes the code
-really sends, aimed at the bound project's concrete index names. Index-less
-searches, wildcards, `_all`, aliases, `_reindex`, `_sql`, snapshots and any
-request that names another project's index raise `CrossProjectAccess`. Unbound
-code can touch only indexes no project owns (the `visual_search_*` set).
+**Isolation.** Every project query runs inside `project_tx`, which sets the row-level-security
+scope, so a query bound to one project cannot read or write another project's rows.
 Workers are not bound to one project: each cycle they list active projects,
 skip paused ones and bind one project around that project's work. Scripts bind
 with `--project`.
@@ -231,31 +262,35 @@ cancelled and resumed. Undoing a combine is deleting the target project.
 
 ## Data model
 
-| Index role | Holds | Key fields |
-|---|---|---|
-| `images` | One document per ingested source image | `image_id`, `image_path`, `imohash`, `phash`, `embedding` (512-d), `pe_embedding` (1024-d) |
-| `items` | One document per crop (item) | see below |
-| `labels_confirmed` | Mapping kept, nothing writes it in this release | `label_id`, `crop_id`, `class_id`, `class_name`, `confirmed_at` |
-| `classes` | The class registry mirror (the registry itself is one document, below) | `class_id`, `class_name`, `group`, `deprecated`, `sample_count`, `validated_count` |
-| `umap_state` | Fitted reducer cache for clustering | `state_id`, `reducer_b64` |
-| `configs` | Config store plus folded settings and projection state | `doc_type`, `kind`, `name`, `revision`, `body` |
+One store. **PostgreSQL** holds everything a curation project has: the control data (what
+exists and how it is configured) and the record of the photos, items, boxes, claims, current
+state, vectors and summaries. The built-in `core` project keeps the inference API's stored photos, faces,
+text and clusters in the same tables. The record's tables, the claim log, the fold and the vector tables are described
+in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
-**Items** carry the class (`class_id`, `class_name`, `class_source`,
-`class_validated`), the crop `bbox_norm` in the source frame, cluster placement
-(`cluster_id`, `cluster_subid`, distances), quality and score fields, VLM
-provenance (`vlm_endpoint`, `vlm_model`, `vlm_prompt_pack`), import and combine
-provenance, and the region fields described next. The exact wire keys are in
+| PostgreSQL (`src/db/models/`) | Holds |
+|---|---|
+| `projects`, `project_slugs`, `class_registries`, `project_classes`, `project_settings`, `project_keymaps`, `project_state` | Project records and retired slugs, the class registry (classes, names, hotkeys, the next class id), shared defaults, keymaps, the pause flag |
+| `config_documents`, `config_revisions`, `config_activations` | Prompt packs, region and ingest profiles, VLM endpoints, serving, cluster, near-duplicate and loop-preset documents |
+| `jobs`, `job_attempts`, `job_items`, `events`, `stream_worker_claims` | Every job, its attempts and items, the event stream, the stream workers' project claims |
+| `embedding_model_versions`, `embedding_spaces`, `embedding_reindex_runs` | The embedding registry |
+| `cluster_partitions`, `cluster_identities`, `cluster_memberships`, `cluster_activations` | Cluster partitions and their stable identities |
+| `image_contents`, `near_dup_*` | The exact-duplicate key and near-duplicate runs, groups, edges and decisions |
+| `assist_loop_*`, `vlm_usage_hourly` | The auto-label loop record and VLM usage |
+| `privacy_purges` | Counts-only record of every purge of stored faces or text |
+| `models`, `model_shares`, `training_runs`, `bakeoff_runs`, `serving_reports` | Promoted models, sharing, training and bake-off runs, which Triton server holds which model |
+| `photos`, `items`, `claims`, `detections`, `region_boxes`, `item_state`, `box_state`, `sum_deltas` and the summary tables, `project_data_sizes` (kept row sizes of the counted tables), `vec.*` | The storage record: photos and their items, the claim log, machine results, the folded current state, tallies and one vector table per embedding space |
+
+**Items** are rows in `items`; an item's class, boxes, flags and revisions are the fold of its
+machine results and its live claims (`item_state`, `box_state`). A person's decision is a claim, so
+a machine write cannot overwrite it. The exact wire keys are in
 [`contracts/json/item_wire.json`](../contracts/json/item_wire.json).
 
-**The class registry is one OpenSearch document per project** (id `class_registry` in
-the settings index), written with optimistic concurrency: every change is one versioned
-read-modify-write that re-reads and re-applies on a conflict, so two users, an import, a
-combine and the open-vocabulary pass can add classes at once without losing one or giving
-two classes one id. `ensure_class` is idempotent by name for the automated writers. A 0.6.0
-`class_registry.json` is moved by `openprocessor curation migrate-registry` (run by
-`upgrade` and `repair`); until then the class routes answer 409 `registry_not_migrated`.
-The file is now only an export snapshot, the training pin and what a rollback writes back.
-See [opensearch_schema_design.md](opensearch_schema_design.md#the-class-registry-document).
+**The class registry is a PostgreSQL table per project**, written with optimistic
+concurrency: every change re-reads and re-applies on a conflict, so two users, an
+import, a combine and the open-vocabulary pass can add classes at once without
+losing one or giving two classes one id. `ensure_class` is idempotent by name for
+the automated writers. The file is only an export snapshot and the training pin.
 
 **Class identity is the name.** The class registry assigns indexes, but every boundary maps by
 name: dataset import and export, combine, training, promotion and sharing a
@@ -264,9 +299,11 @@ registry at one moment. The ingest secondary detector, and the primary when
 `OP_INGEST_PRIMARY_ASSIGNS_CLASS` is set, resolve the registry class named like the model's
 output, never the output index.
 
-The global indexes (`visual_search_global`, `_vehicles`, `_people`, `_faces`,
-`_ocr`) belong to the inference API and are described in
-[opensearch_schema_design.md](opensearch_schema_design.md).
+**Schema revisions.** One Alembic head (`src/db/migrations/versions/`).
+`db-migrate` applies them; the API and workers refuse to start at another revision.
+
+The inference API's stored data (the `core` project) uses the same tables as a curation
+project; see [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 ---
 
@@ -275,7 +312,7 @@ The global indexes (`visual_search_global`, `_vehicles`, `_people`, `_faces`,
 A **region** is a sub-annotation of an item: a wheel on a car crop, text on a
 sign. Regions are always a list.
 
-```
+```text
 ingest -> primary detector -> items (crops)
        -> region stage (items in the profile's parent_classes)
             detector leg  +  segmenter leg   -> candidates
@@ -286,16 +323,15 @@ ingest -> primary detector -> items (crops)
        -> review: per-box accept / reject / false positive / edit
 ```
 
-**Storage.** `region_boxes` is a `nested` field on the item, so a query such as
-"a box with detector X and state accepted" means one box. N=1 is a list of one
-box; there is no second code path. Element keys are fixed: `box_id` (`b1`, `b2`,
+**Storage.** A box is a row of `region_boxes` (its result) and `box_state` (its current
+state), so a query such as "a box with detector X and state accepted" means one box. N=1 is a
+list of one box; there is no second code path. Element keys are fixed: `box_id` (`b1`, `b2`,
 never reused inside an item), `bbox_norm`, `state`, `score`, `detector`,
 `detector_version`, `source`, `rejection_reason`, `text`, `text_raw`,
 `text_source`, `text_confidence`, `cluster_id`, `cluster_subid`,
-`cluster_distance`, `detected_at` and more. Per-box vectors are in the sibling
-nested field `region_box_embeddings` (`box_id`, `bbox_norm`, `embedding`), so
-an edit that rewrites the box list cannot silently delete embeddings. A vector
-whose box moved since it was computed is stale and dropped.
+`cluster_distance`, `detected_at` and more. Per-box vectors are rows of the box-target vector
+table of the project's primary space; a vector whose box moved since it was computed is stale and
+dropped.
 
 **Item summary fields**: `region_status`, `region_count`, `region_rejected_count`,
 `region_max_score`, `region_set_complete`, `region_revision` (bumped by any
@@ -333,8 +369,8 @@ per box) with filters that all apply to the same box.
 ## Config store
 
 Prompt packs, region profiles and the VLM activation are **versioned data**,
-stored per project in the `configs` index (VLM endpoints are deployment-wide in
-`op_global_configs`).
+stored per project in PostgreSQL (`config_documents`, `config_revisions`,
+`config_activations`); VLM endpoints are deployment-wide documents of the same tables.
 
 - **Revisions.** Saving a named pack or profile writes a new revision; old
   revisions stay readable.
@@ -434,16 +470,184 @@ time. Single-target forms:
 
 ---
 
+## Embedding spaces
+
+An encoder build is a **model version** (`embedding_model_versions`: model key, version,
+modalities, native dimension, distance, precision, the Triton models that serve it, the engine
+parity against the reference, licence). One vector table of one project, written by one
+model version for one target at one dimension, is a **space** (`embedding_spaces`). The registry
+stores the table's name (`vector_table`, `vec.v<lock_key>_<target code>_<space_key>`); every reader
+takes it from a resolved space and never computes it (`src/domain/embedding_spaces.py`). A space
+has no search-index columns; `vector_field`, unique per project, is only the name the cluster
+tables record as `embedding_field`.
+
+- **Targets and roles.** A space targets `item`, `box`, `frame` or `item_text`. Per target one
+  space is `primary` (always `ready`; search and clustering read it), others are `optional` or
+  `candidate`, at most three live per target.
+- **Lifecycle.** `POST /curation/projects/{project}/embedding/spaces` registers a space
+  (202), `.../spaces/{space_key}/build` fills it with a reindex run (202; an encoder pass over the subjects, cancellable at
+  `.../embedding/reindex-runs/{run_id}/cancel`), `.../promote` flips it to primary and
+  `.../retire` removes it (202). The flip is one transaction fenced on the space `revision`,
+  and bumps the project's config epoch so every worker re-resolves its spaces. A promote starts
+  a fresh cluster run and a near-duplicate score on the new primary. The size of the new vectors is
+  estimated from the summaries before a build; a count that cannot be read refuses it
+  (`embedding_capacity_unknown`).
+- **Search and reads** take a `space` parameter; an item reports `embedding_states` per space.
+  A space that is not `ready` answers `embedding_space_not_ready`.
+- **Index.** Each space's table has one VectorChord `vchordrq` index (`halfvec_cosine_ops`, the quantized
+  codes in the index and the vectors reranked from the table), built concurrently by the space's build job
+  beside the live index and renamed into place. Its lists follow the row count (Immich's rule,
+  `src/domain/vector_index.py`). Ingest fills a primary space and never builds its index: the embedding-backfill
+  beat (every ten minutes, one catalogue read per project) starts a `relist` run for a ready space whose table has
+  no valid index once it holds more than 20,000 rows (a search reads fewer rows exactly, so a smaller table would
+  never read its index), whose index is invalid, or whose lists no longer fit its rows. It starts at most 8 such
+  runs per project and tick, the biggest tables first.
+  A search counts what its filter keeps and reads exactly (up to 20,000 rows), by the index with the
+  filter evaluated inside the scan (`vchordrq.prefilter`, up to 200,000), or by a plain index scan; the
+  probes are a share of the lists (`OP_VECTOR_PROBES_PERCENT`), set for the transaction
+  (`src/services/vector_index/paths.py`). The image is `docker/postgres` (pgvector plus pgsty/vchord).
+
+---
+
+## Cluster partitions
+
+A clustering run does not overwrite cluster ids. It writes a **partition**: one versioned,
+immutable result (`cluster_partitions`) for a target (`item`, `region_box`, `face`, `image`) and
+a level (`class`, `identity`, `scene`), made by a method (IVF k-means, mini-batch k-means,
+union-find, detector class, or a human `edit`) on a named embedding field, with its parameters,
+seed, input digest, backend (`cpu` or `gpu`), counts and stage durations. Memberships
+(`cluster_memberships`) carry a state per member: `assigned`, `review` or `unassigned`, with a
+score and a margin from the calibration (`cluster_calibrations`) of that partition.
+
+- **Stable identity.** A cluster has a `cluster_uid` (`cluster_identities`) that survives re-runs:
+  a new run matches its clusters to the parent partition's by member overlap (Hungarian
+  assignment on Jaccard) and a matched cluster keeps its uid, with a transition recorded
+  (`new`, `survived`, `split`, `merged`, `absorbed`). A cluster a person named or anchored is
+  pinned: its members stay, and a run that had to override pins is kept out of auto-activation.
+- **The assigner.** New items are placed incrementally at the serving partition's nearest
+  prototype with the calibrated bands (`cluster_assigned_by: incremental`); a periodic refresh
+  (`op.periodic.cluster_refresh`) starts a full run when enough has changed. A running
+  auto-label loop holds the refresh.
+- **Activation.** A finished partition is pending; `PUT /curation/projects/{project}/clusters/activation`
+  (202) moves it to serving in one transaction (409 `partition_conflict` if the caller did not
+  see the current serving partition) and a fenced projection writes the served assignment onto
+  items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_state`, `cluster_score`,
+  `cluster_margin`, `cluster_assigned_by`). `GET .../clusters`, `.../clusters/{cluster_uid}/facets`,
+  `.../clusters/partitions` and `.../clusters/partitions/{partition_id}` read it.
+  `POST .../clusters/runs` starts a run; profiles are `cluster_profiles` documents.
+- The 0.6.0 sub-cluster refine, per-item `cluster_id`/`cluster_subid` and label-purity fields are gone.
+
+---
+
+## Near-duplicates
+
+Exact and near duplicates are two levels of one service. **Exact**: ingest keys an image on its
+sampled `imohash` and confirms by SHA-256 only when a hash is already stored (`image_contents`),
+so the same bytes are one image. `image_id` is derived from the content at first ingest and stays the photo's id when
+a folder file is edited in place (the content is `content_sha256`): the photo at that file's key is refreshed, with its
+albums, favourite and names kept and everything derived from the pixels computed again. **Near**: a run (`near_dup_runs`, mode `full` or `incremental`,
+level `image` or `item` per project, including `core`) finds candidate edges
+between vectors by k-NN above a cosine cut, groups them (connected components over the edges,
+human decisions applied first, a group over the size guard split by complete linkage), picks the
+most central member as the representative and carries group identity from the parent run.
+Groups, members, edges and decisions are rows (`near_dup_groups`, `near_dup_members`,
+`near_dup_edges`, `near_dup_decisions`); items carry a projection (`near_dup_group_id`,
+`near_dup_leak_group_id`, `near_dup_is_representative`, `near_dup_group_size`, `near_dup_run_id`).
+
+- **Pending rows.** Every ingest, vector change, box change or delete writes a `near_dup_pending`
+  row; `op.periodic.near_dup_rescore` (30 s) drains them into incremental runs, and a weekly full
+  build re-derives everything. Core ingest writes pending rows too; the request no longer groups.
+- **First build of a library.** A level with no current run is left alone by the rescore and the
+  weekly build, so the end of a library's photo run (`bulk_ingest_run`) starts the first image-level
+  `near_dup_score` when the library has no current image run and an active profile
+  (`src/services/library/stack_chain.py`, idempotency key `near_dup_first_build:run:<run id>`); its
+  stacks appear when that job ends, not at the next week's build.
+- **Decisions.** `POST /curation/projects/{project}/near_duplicates/decisions` records `same` or
+  `different` for a pair; a decision survives re-runs.
+- **Holdout rule.** Training leakage is the reason near-duplicates exist. Before a test holdout is
+  frozen nothing is refused. The first freeze needs a current item-level run; a freeze also holds
+  out every member of a current item-level `leak` group that holds a selected item
+  (`holdout_near_dup_moves`, counted as `moved_by_near_dup`); after a freeze, a re-freeze and an export refuse with `409 near_dup_stale`
+  while the groups are stale. An export can collapse each group to its representative
+  (`collapse_near_duplicates`).
+- **Profiles** (`near_dup_profiles`) set the cuts, `k` and the group-size guard for the image and item levels.
+
+---
+
+## The auto-label loop record
+
+The cluster-sampled auto-label loop keeps its whole record in PostgreSQL (`assist_loop_runs`,
+`_iterations`, `_nodes`, `_selections`, `_proposals`, `_reviews`, `_budgets`,
+`_budget_ledger`) instead of a state file, and runs as a job on the `assist_loop` queue.
+
+- **Budgets** are reserved before every upstream call and settled from the endpoint's `usage`:
+  images (crops), requests, completion tokens as the call's exact `max_tokens`, prompt tokens as an
+  estimate. A call that reports no usage is charged what it reserved (fail closed). Wall time is
+  charged per time slice, and the job re-enqueues itself between slices, so a loop is
+  pausable between slices. `PATCH .../assist/loops/{loop_id}/budget` edits a live budget.
+- **Control** is a pure function of the job state (`src/domain/assist_loop_control.py`): the wire
+  carries `can_pause`, `can_resume`, `can_cancel`, `can_edit_budget`, `can_rollback` and the
+  blocker of a resume (`project_paused` or `vlm_unavailable`); the client renders it. Pause,
+  resume, cancel and rollback are `POST .../assist/loops/{loop_id}/pause|resume|cancel|rollback`.
+- Presets are `assist_loop_presets` documents. Hourly VLM usage per endpoint is `vlm_usage_hourly`.
+
+---
+
+## Serving profile and the Triton router
+
+Triton can run as one server or several. The deployment-wide **serving profile** (a
+revisioned config document, `/curation/serving_profiles`: list, get, put, delete,
+activate) names the servers (one per card: `name`, `grpc_url`, `metrics_url`, the card UUIDs),
+the models each keeps resident (`load_list`), the instances per model, the GPU image-prep
+settings and the interactive and bulk priorities. With no profile active the router is the single default server
+(`TRITON_URL`), exactly as before.
+
+`op.periodic.serving_inventory` (every 60 s) asks each server (the single default server,
+named `default`, when no profile is active) which models are ready and writes
+`serving_reports`, dropping the rows of servers the deployment no longer has; only `ready` rows count, so a server the inventory could not
+reach gets no call. `src/services/serving_router.py` builds the per-process
+`TritonRouter` from the profile and those reports; every Triton caller (the async pool, the
+sync inference, analyze, OCR, embed and visual-search paths, the detection worker) asks the
+router for a server that holds every model it needs (`src/services/sync_triton.py` for the
+synchronous callers). A change of the active profile is picked up on the next config poll:
+the old router refuses calls, a new one is built, the pool opens channels to the new servers
+and closes the dropped ones, and a rebuild that fails leaves the old router refusing until
+the next tick (fail closed). Health probes stay on the default server; readiness per routed
+server is `serving_reports`. Follow-up calls of one image are not pinned to one server yet.
+
+---
+
 ## Workers, jobs and events
 
-- **Job leases.** A singleton job is claimed by an OpenSearch lease document
-  (`lease:<kind>[:<scope>]` in the project's settings-role index), written create-only and
-  with `if_seq_no`/`if_primary_term`. A holder renews it every 15 s on a thread with its own
-  event loop and client (a blocked request loop cannot cost a live job its lease); the lease
-  expires 120 s after the last renew, and a holder stops writing state 90 s after its last
-  good renew. Startup reconcile is a lease takeover, so a sibling's live job is never marked
-  `interrupted`. No file lock guards cross-process state (`scripts/codegen/check_file_locks.py`
-  lists the few left). The trainer claims a job with create-only generation claim files.
+- **Jobs.** A job is a row in the `jobs` table (`src/db/repos/jobs.py`) with a kind
+  (`src/config/job_kinds/`), a status (`queued`, `running`, `paused`, `completed`,
+  `failed`, `cancelled`, `interrupted`, ...), attempts, items and progress. `start_job`
+  inserts the row and enqueues one Celery message that carries only the job id; the
+  task modules in `src/tasks/` load the row and run it. A kind may be *exclusive* per
+  project or per scope (a second start answers 409 `job_busy`), *resumable* and
+  *auto-resumed*. Each task route is in `src/config/task_routes/` (a decorator never sets
+  `queue=`), so an operator can see every queue in one place: `jobs`, `periodic`,
+  `open_vocab`, `cluster`, `autolabel`, `assist_loop`, `arbiter` and the GPU queues
+  `gpu_train`, `gpu_eval` and `gpu_export`. Routes that used to run work in the request
+  answer **202** with a job id: project create, delete and combine, batch relabel, move and
+  label-operation undo, region `undo_batch` and new-class resolve over `OP_BATCH_SYNC_MAX`
+  items, dataset upload and import, bulk ingest and source runs, promote, assist runs,
+  scores, probe and projection rebuilds, cluster runs and activation, embedding space
+  builds, near-duplicate runs and source backfill. `GET /curation/projects/{project}/jobs` lists a
+  project's jobs and `GET /curation/jobs/{job_id}` reads one by id.
+- **Claims, not locks.** The cross-process claim is the fenced claim of a job row or a
+  PostgreSQL advisory lock (`src/config/advisory_locks.py`). A worker that cannot renew
+  stops writing. No file lock guards cross-process state
+  (`scripts/codegen/check_file_locks.py` fails on any), and no asyncio or threading lock
+  stands in for one. Stream workers (detection, VLM) share projects through rows in
+  `stream_worker_claims`.
+- **The reaper** (`op.periodic.reaper`, every 30 s) recovers jobs whose worker died,
+  resumes interrupted resumable jobs, fails the jobs of a queue whose profile never
+  started, and prunes old events and finished jobs.
+- **Cancel and pause are database writes.** Nothing calls Celery `revoke`; a worker reads the
+  flag when it claims a message and again between slices of work, and refuses a message for
+  a cancelled or paused job. A project pause (`POST /curation/projects/{project}/pause`) is a
+  row every worker reads.
 - **Per-process caches.** Each API worker process keeps its own caches, so a rule must not
   depend on another process noticing a change. The class-name cache
   (`src/utils/class_names.py`) is keyed by the `(st_mtime_ns, st_size)` of the model's
@@ -458,23 +662,19 @@ time. Single-target forms:
   The region cascade (`ocr_det_input_size`) sizes crops to 320-960 per side. The two stay
   separate on purpose: the default detector engine profile is 32x32 to 960x960
   (`scripts/export_paddleocr.sh`), so `/ocr` cannot send a thin image the engine refuses.
-- **File protocols.** The API and the workers share the state volumes. Training
-  and auto-label jobs are JSON files the API writes and the long-lived worker
-  claims; status flows back as files. A heartbeat marks a live claim; a job
-  whose heartbeat is stale is reported `interrupted` and can be resumed.
 - **Detection worker** (package `scripts/curation/worker/`, started with
   `python -m scripts.curation.worker`): fetches pending items, runs the cascade, writes
-  boxes in an OCC merge, and skips any document a human changed meanwhile.
-- **Pause and resume.** `POST /curation/projects/{project}/pause` and
-  `.../resume` write and remove a flag file; workers skip a paused project and
-  keep serving the others.
+  boxes as machine results, and skips any item a human changed meanwhile.
 - **Events.** `GET /curation/events` (global) and
   `GET /curation/projects/{project}/events` are Server-Sent Events. Producers
-  append to a shared JSONL log in the state dir and every uvicorn worker tails
-  it, so a client on one worker sees events published by another
-  (`OP_EVENT_BUS=process` restores in-process fan-out for single-worker
-  setups). Events are advisory, not a durable feed. Examples: project lifecycle,
-  `combine.progress`, `config.changed`, `vlm.changed`.
+  insert a row in the PostgreSQL `events` table inside their own transaction and,
+  after it commits, send a Valkey wake-up (`op:events:<project id | global>`).
+  Each API process holds one Valkey subscription, reads new rows from its
+  `(xid, id)` cursor on a wake-up or every 2 seconds, and fans them out to its
+  clients. Every frame carries `id: <xid>-<id>`, so a reconnect with
+  `Last-Event-ID` replays what was missed; a cursor older than the 24-hour
+  retention (or from before a restore) gets a `reset` event first. Examples:
+  project lifecycle, `combine.progress`, `config.changed`, `vlm.changed`.
 - **GPU sharing during training.** The optional GPU arbiter
   (`docker-compose.gpu-arbiter.yml`, `OP_GPU_ARBITER_CONTAINERS`) stops
   configured sibling containers around a training run and restarts them after.
@@ -486,14 +686,13 @@ time. Single-target forms:
 ## Concurrency and the lock rule
 
 The item has many writers: humans, ingest, the detection worker, the VLM worker,
-auto-label, clustering, import and reprocess. All use optimistic concurrency
-(`src/clients/occ.py`): read with the sequence number, write with
-`if_seq_no` and `if_primary_term`, and on conflict re-read and re-merge. Human
-routes surface a final conflict as 409; workers skip a conflicting document and
-see the new state on the next pass, so a worker never overwrites a human.
+auto-label, clustering, import and reprocess. They never edit one document in place. A machine
+result is a row in the record; a person's decision is a claim; the folded current state
+(`item_state`, `box_state`) is computed from both, and a live claim wins over a machine result.
+So a worker never overwrites a human, and a worker that raced a person sees the person's
+decision on its next pass.
 
-**The lock rule** (`src/clients/occ_locks.py`): an automated writer never
-changes
+**The lock rule**: an automated writer never changes
 
 - a class a human set or confirmed, or a validated imported label;
 - any item frozen into the test holdout;
@@ -504,9 +703,9 @@ The item wire carries `label_locked`, and box elements carry `locked`.
 Reprocess, reconcile, import undo and the delete paths re-check the lock at
 write time.
 
-Cluster writes (partition, refine, false-positive sub-typing) merge into the
-live box list and retry a few times on conflict; a model fit that finished
-after a human moved a box cannot overwrite it.
+Cluster projection (the served partition written onto items and boxes) and the
+near-duplicate projection are written beside the folded state, never over a claim; a run that finished after a human moved a box or set a class cannot
+overwrite it. A cluster a person named or anchored keeps its members in a re-run.
 
 ---
 
@@ -524,7 +723,9 @@ after a human moved a box cannot overwrite it.
   The trainer writes checkpoints and a manifest with lineage (dataset hash, code
   versions, evaluation).
 - **Promotion.** `POST /curation/projects/{project}/train/promote/{job_id}`
-  installs the run into Triton under `<slug>__<name>`, with a `labels.txt` and,
+  builds the run's TensorRT engine on the model-export worker (the Triton image
+  serves TensorRT plans only) and installs it into Triton under `<slug>__<name>`,
+  with a `labels.txt` and,
   for a class-subset run, the class remap. A subset run with no resolvable
   remap is refused. Another project can use the model through
   `PUT /curation/projects/{project}/models/{model_name}/sharing`; classes map
@@ -547,11 +748,34 @@ or model change run `make contracts`; pre-commit rejects a stale contract.
 
 ## Security boundary
 
-There is no authentication, authorization or rate limiting. The API is meant
-for a trusted machine or network behind your own reverse proxy. Backend ports
+Every route except the public ones (probes, docs assets, sign-in) needs a signed-in
+account or an API key; `src/routers/_access.py` classes each route and
+`src/core/auth.py` enforces it. The API is meant for a trusted machine or network,
+and for anything wider behind your own reverse proxy with authentication and TLS. Backend ports
 bind to `OP_BIND_ADDRESS` (default `127.0.0.1`). Cropwright can be reachable on
-the LAN; see [SECURITY.md](../SECURITY.md). The OpenSearch guard protects
+the LAN, and people sign in there with their own accounts; see [SECURITY.md](../SECURITY.md). Row-level security protects
 project isolation against code bugs, not against a caller of the API.
+
+---
+
+## Per-process state
+
+Any request may reach any worker of any replica, so the API holds no state that another process
+would have to see. What is left is per process on purpose, and
+`scripts/codegen/check_process_state.py` (baseline `scripts/codegen/baselines/process_state.txt`,
+one reason per entry) fails on a new `asyncio` task spawned in a router, service or app module, on
+a new module-level `asyncio`/`threading` lock, semaphore or event, and on a new module-level
+mutable `dict`, `set` or `list`. Concurrency that must finish before the answer uses
+`asyncio.TaskGroup`; work that outlives the request is a job.
+
+| Kind | Examples | Why it is correct per process |
+|---|---|---|
+| Caches with a revision check | class names, class registry, config-store handles, embedding spaces, eval datasets, prompt packs | The stored revision (or file mtime) is compared on read, so a change made through another process is seen on the next request |
+| Caches with a staleness window | pipeline stats, project disk stats, field coverage, URL locality, labeler precheck | A TTL bounds the stale answer, and the value is advisory |
+| Local throttles | fetch gates, thread and CPU pools, concurrent config tests, segmenter latency average | They cap this process's own concurrency; the pools are sized per process from totals |
+| Process handles | database engines, Valkey clients, object-store clients, tokenizer | A connection or client must not cross a fork or an event loop |
+| Process loops | event listener, registry and config pollers, ops-metrics refresh | Every worker must hear every event and refresh its own caches |
+| Request-scoped tasks | disconnect watcher, page prefetcher, ingest writer drain, reprocess read-ahead | Created and awaited or cancelled inside one request or job |
 
 ---
 
@@ -560,15 +784,20 @@ project isolation against code bugs, not against a caller of the API.
 - One GPU runs Triton, the segmenter and a local VLM only when VRAM allows;
   `.env` GPU keys place each service. Instance counts per Triton model are in
   the `config.pbtxt` files; raise them for hot paths when VRAM is free.
-- The API scales by uvicorn workers (`--workers`, default 32) within one host.
-  All workers share the Triton pool settings per process and the file-backed
-  event bus.
-- OpenSearch heap is sized from RAM by the installer (half of RAM, clamped to 2-30 GB, `scripts/lib/opensearch_heap.sh`). Each
-  project adds six indexes, so watch the shard budget
-  ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)); creating a
-  project past the capacity limit answers 409 with the capacity figures.
-- Scaling past one host is not a supported topology today: the workers and the
-  API share local volumes and the file-backed job protocol.
+- The API scales by uvicorn workers within one host: `API_WORKERS` in `.env` feeds
+  `WEB_CONCURRENCY` (the installer writes `min(nproc, 32)`). The database, thread and Triton pools
+  are split from deployment totals per process (`src/config/api_pools.py`, formulas in
+  [INSTALLATION.md](../INSTALLATION.md#api-worker-count)), so the count is a tuning knob and
+  several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.
+- Job state, events and claims live in PostgreSQL and the broker is Valkey, so API
+  and worker replicas need no shared job directory. Several hosts also need a shared
+  POSIX volume for uploads and exports; the GPU-arbiter overlay is
+  single-host, and upgrades are stop-the-world (old and new processes never run
+  together). See [INSTALLATION.md](../INSTALLATION.md).
+- Workers: the Celery workers' concurrency is set per queue in `docker-compose.yml`
+  (`OP_JOBS_CONCURRENCY`, replicas through `OP_JOBS_REPLICAS`); the connection total
+  of the deployment is `API_WORKERS * OP_API_REPLICAS` API processes plus every
+  worker process, and must stay under `OP_PG_MAX_CONNECTIONS` (default 400).
 
 ---
 

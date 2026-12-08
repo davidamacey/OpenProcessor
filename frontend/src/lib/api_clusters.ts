@@ -1,150 +1,126 @@
 /**
- * Cluster cards, one cluster's crops, refine and moving crops between
- * clusters (`/clusters*`).
+ * Cluster cards, one cluster's crops and moving crops between clusters (`/clusters*`).
  */
+import { getCrops } from '$lib/api_cropRead';
+import type { CursorPage, SortOption } from '$lib/types_cursor';
 import { apiFetch, qs, scoped } from '$lib/api';
-import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import { apiErrorText } from '$lib/api_errors';
 import type {
-  BulkLabelResult,
   Cluster,
   ClusterFilter,
+  ClusterNameKind,
   Crop,
-  PaginatedResponse,
+  CropFilter,
+  HiddenCounts,
 } from '$lib/types';
-import type { ReprocessRequest } from '$lib/types_import';
+import type { LabelOpAccepted } from '$lib/types_labelOps';
 import type {
+  ClusterActivationAccepted,
+  ClusterActivationRequest,
   ClusterFacets,
   ClusterFlag,
-  ClusterSortOption,
+  ClusterPartitionList,
+  ClusterRunAccepted,
+  ClusterTarget,
   ValidationState,
 } from '$lib/types_clusterList';
 
-/** Raw cluster card from `{API_PREFIX}/clusters`. The backend is the single
- *  source of truth for every field — the frontend must never recompute
- *  dominant_class, purity, or is_unlabeled. */
+/** Raw cluster card from `{API_PREFIX}/clusters` (`ClusterCard`). The backend is the
+ *  single source of truth for every field; the frontend never recomputes the
+ *  dominant class, the agreement or is_unlabeled. */
 type RawCluster = {
-  cluster_id: number;
-  cluster_kind: 'class' | 'candidate' | 'unassigned';
+  cluster_uid: string;
+  display_no: number | null;
   size: number;
   validated_count: number;
   labelled_count: number;
-  dominant_class_id: number | null;
   dominant_class_name: string | null;
   dominant_count: number;
-  /** DQ-M2 fix (dq-queues cutover, 2026-09-24): the share of the
-   *  `purity_n` members the cluster-geometry pass measured for this
-   *  cluster whose NEAREST CLUSTER CENTROID is this cluster's own —
-   *  independent of the labels that placed them, so a class cluster is
-   *  no longer 1.0 by construction. Null when no member has been
-   *  measured. */
-  purity: number | null;
-  /** How many members `purity` was computed over (the geometry pass's
-   *  coverage for this cluster) — purity is noisy at low n. */
-  purity_n: number | null;
-  /** Always `'nearest_centroid'` today; served so the frontend never
-   *  hardcodes what `purity` means. */
-  purity_basis: string | null;
-  /** Server-banded purity (see `purity_thresholds` below) — 'pure' | 'mixed' | 'noisy'. */
-  purity_tier: 'pure' | 'mixed' | 'noisy' | null;
+  display_name: string;
+  display_name_kind: ClusterNameKind;
+  near_dup_group_count: number;
   /** The top class's share of the LABELLED members. */
   label_agreement: number | null;
   /** Share of this cluster's members that have any label at all. */
   labelled_share: number | null;
-  /** Server's auto-promote eligibility gate for this cluster. */
-  promotable: boolean;
   is_unlabeled: boolean;
-  n_subclusters: number;
-  subcluster_ids: string[];
   updated_at: string | null;
   representatives: Array<{
     crop_id: string;
-    cluster_distance: number | null;
+    cluster_score: number | null;
     class_name: string | null;
-    cluster_subid: string | null;
+    thumbnail_url: string;
   }>;
   detector_top_class?: string | null;
   detector_top_share?: number | null;
   detector_conf_mean?: number | null;
   validation_state?: ValidationState;
   review_counts?: Record<string, number>;
-  needs_review_count?: number;
+  needs_review_count: number;
   flags?: string[];
 };
+
+export type ClusterEmptyReason =
+  'no_partition' | 'pending_activation' | 'filling' | 'filtered_empty';
+
+/** The newest built partition that is not serving yet. */
+export interface PendingPartition {
+  partition_id: string;
+  clusters: number;
+  items: number;
+}
 
 type RawClustersResp = {
   items: RawCluster[];
   total: number;
-  total_class_clusters: number;
-  total_candidate_clusters: number;
-  cluster_id_offset: number;
-  /** Thresholds behind every item's `purity_tier`/`promotable` — informational,
-   *  not re-applied client-side. */
-  purity_thresholds?: {
-    pure_min: number;
-    mixed_min: number;
-    promote_min_members: number;
-    promote_min_labelled_share: number;
-  } | null;
-  /** Similarity floor behind every crop's `cluster_is_core` — copied onto
-   *  each mapped `Cluster` so `/clusters/[id]`'s cut line never hardcodes it. */
-  core_similarity_min?: number | null;
   /** D-4: the representatives window this response actually populated —
    *  echoed back so a caller windowing successive calls can advance past
    *  exactly what it got, not what it asked for. */
   representatives_offset?: number;
   representatives_limit?: number;
   sort?: string;
-  sort_options?: ClusterSortOption[];
+  sort_options?: SortOption[];
   flag_vocabulary?: ClusterFlag[];
   truncated?: boolean;
+  empty_reason?: ClusterEmptyReason | null;
+  empty_message?: string | null;
+  pending_partition?: PendingPartition | null;
+  hidden?: HiddenCounts | null;
 };
 
-function _rawClusterToCluster(
-  c: RawCluster,
-  coreSimilarityMin: number | null = null,
-): Cluster {
+function _rawClusterToCluster(c: RawCluster): Cluster {
   const label_agreement = c.label_agreement ?? null;
   return {
-    id: c.cluster_id,
-    cluster_kind: c.cluster_kind,
+    uid: c.cluster_uid,
+    display_no: c.display_no ?? null,
     size: c.size,
     validated_count: c.validated_count,
-    dominant_class_id: c.dominant_class_id,
     dominant_class_name: c.dominant_class_name,
-    // C1 (visual audit 2026-09-24): the subtitle's "dominant share" is
-    // the served label-based share (largest class among labelled
-    // members), never the nearest-centroid geometry `purity` below —
-    // mapping `purity` here rendered "class_b · 3%" for a cluster that
-    // is 616/616 class_b.
+    display_name: c.display_name,
+    display_name_kind: c.display_name_kind,
+    near_dup_group_count: c.near_dup_group_count,
+    // The subtitle's "dominant share" is the served label-based share
+    // (largest class among labelled members).
     dominant_pct: label_agreement,
     dominant_count: c.dominant_count ?? null,
     labelled_count: c.labelled_count ?? null,
-    purity: c.purity,
-    purity_n: c.purity_n,
-    purity_basis: c.purity_basis,
-    purity_tier: c.purity_tier ?? null,
     label_agreement,
     labelled_share: c.labelled_share,
-    promotable: !!c.promotable,
-    core_similarity_min: coreSimilarityMin,
     is_unlabeled: c.is_unlabeled,
     representative_crop_ids: (c.representatives ?? []).map((r) => r.crop_id),
-    has_subclusters: c.n_subclusters > 0,
-    n_subclusters: c.n_subclusters,
-    subcluster_ids: c.subcluster_ids,
+    representative_thumb_urls: (c.representatives ?? []).map((r) => r.thumbnail_url),
     updated_at: c.updated_at,
     detector_top_class: c.detector_top_class ?? null,
     detector_top_share: c.detector_top_share ?? null,
     detector_conf_mean: c.detector_conf_mean ?? null,
     validation_state: c.validation_state,
     review_counts: c.review_counts ?? {},
-    needs_review_count: c.needs_review_count ?? 0,
+    needs_review_count: c.needs_review_count,
     flags: c.flags ?? [],
   };
 }
 
-export interface ClustersResponse extends PaginatedResponse<Cluster> {
+export interface ClustersResponse extends CursorPage<Cluster> {
   /** D-4: the representatives window this response actually populated
    *  (echoed straight off the raw response) — a caller paging through
    *  windows advances by this, not by what it asked for. */
@@ -153,10 +129,65 @@ export interface ClustersResponse extends PaginatedResponse<Cluster> {
   /** The sort the server applied, the sorts it offers, the flag
    *  vocabulary, and whether the list was cut at `max_clusters`. */
   sort: string | null;
-  sort_options: ClusterSortOption[];
+  sort_options: SortOption[];
   flag_vocabulary: ClusterFlag[];
   truncated: boolean;
+  /** Why `items` is empty, with the served text; null when cards are served. */
+  empty_reason: ClusterEmptyReason | null;
+  empty_message: string | null;
+  pending_partition: PendingPartition | null;
+  /** What the filter leaves out (the frozen holdout, ignored items), counted by the server. */
+  hidden: HiddenCounts | null;
 }
+
+function _rawToClustersResponse(
+  raw: RawClustersResp,
+  filter: ClusterFilter,
+): ClustersResponse {
+  const items = (raw.items ?? []).map(_rawClusterToCluster);
+  return {
+    items,
+    total: raw.total ?? items.length,
+    next_cursor: null,
+    limit: items.length,
+    sort: raw.sort ?? null,
+    sort_options: raw.sort_options ?? [],
+    flag_vocabulary: raw.flag_vocabulary ?? [],
+    truncated: raw.truncated === true,
+    empty_reason: raw.empty_reason ?? null,
+    empty_message: raw.empty_message ?? null,
+    pending_partition: raw.pending_partition ?? null,
+    hidden: raw.hidden ?? null,
+    representatives_offset:
+      raw.representatives_offset ?? filter.representatives_offset ?? 0,
+    representatives_limit:
+      raw.representatives_limit ?? filter.representatives_limit ?? 50,
+  };
+}
+
+/** The cluster, area, location and group keys of the shared filter. */
+const areaParams = (f: ClusterFilter) => ({
+  cluster_uid: f.cluster_uid,
+  geo_bbox: f.geo_bbox,
+  geo_polygon: f.geo_polygon,
+  has_location: f.has_location,
+  viz_box: f.viz_box,
+  near_dup_group: f.near_dup_group,
+});
+
+/** Card-level and primary-subject grid filters; card stats reflect only passing crops. */
+const cardParams = (f: ClusterFilter) => ({
+  min_size: f.min_size ?? undefined,
+  max_size: f.max_size ?? undefined,
+  validation_state: f.validation_state ?? undefined,
+  flag: f.flag,
+  needs_review: f.needs_review ? true : undefined,
+  max_rank: f.max_rank ?? undefined,
+  min_blur_ratio: f.min_blur_ratio ?? undefined,
+  class_source: f.class_source ?? undefined,
+  offset: f.representatives_offset ?? undefined,
+  limit: f.representatives_limit ?? undefined,
+});
 
 export async function getClusters(
   filter: ClusterFilter = {},
@@ -179,161 +210,126 @@ export async function getClusters(
       origin: filter.origin,
       embedding_state: filter.embedding_state,
       review_status: filter.review_status,
-      cluster_id: filter.cluster_id ?? undefined,
-      // Enough buckets that the 512 IVF candidate clusters and the class
-      // clusters all come back in one call; `truncated` says when not.
+      review_tab: filter.review_tab ?? undefined,
+      audit_outcome: filter.audit_outcome,
+      import_id: filter.import_id,
+      taken_from: filter.taken_from ?? undefined,
+      taken_to: filter.taken_to ?? undefined,
+      image_id: filter.image_id,
+      ...areaParams(filter),
+      // Enough buckets to return every cluster in one call; `truncated` says when not.
       max_clusters: 2000,
       sort: filter.sort,
       dominant_class: filter.dominant_class,
       detector_class: filter.detector_class,
-      min_size: filter.min_size ?? undefined,
-      max_size: filter.max_size ?? undefined,
-      validation_state: filter.validation_state ?? undefined,
-      flag: filter.flag,
-      needs_review: filter.needs_review ? true : undefined,
-      // Primary-subject grid filters — card stats reflect only passing crops.
-      max_rank: filter.max_rank ?? undefined,
-      min_blur_ratio: filter.min_blur_ratio ?? undefined,
-      class_source: filter.class_source ?? undefined,
-      offset: filter.representatives_offset ?? undefined,
-      limit: filter.representatives_limit ?? undefined,
+      ...cardParams(filter),
     })}`,
     {},
     signal,
   );
-  const coreSimilarityMin = raw.core_similarity_min ?? null;
-  const items = (raw.items ?? []).map((c) => _rawClusterToCluster(c, coreSimilarityMin));
-  return {
-    items,
-    total: raw.total ?? items.length,
-    page: 1,
-    page_size: items.length,
-    purity_thresholds: raw.purity_thresholds ?? null,
-    sort: raw.sort ?? null,
-    sort_options: raw.sort_options ?? [],
-    flag_vocabulary: raw.flag_vocabulary ?? [],
-    truncated: raw.truncated === true,
-    representatives_offset:
-      raw.representatives_offset ?? filter.representatives_offset ?? 0,
-    representatives_limit:
-      raw.representatives_limit ?? filter.representatives_limit ?? 50,
-  };
+  return _rawToClustersResponse(raw, filter);
 }
 
-/** One cluster's facet counts (`GET {P}/clusters/{id}/facets`). */
+/** One cluster's facet counts (`GET {P}/clusters/{cluster_uid}/facets`). */
 export function getClusterFacets(
-  id: number,
+  uid: string,
   signal?: AbortSignal,
 ): Promise<ClusterFacets> {
-  return apiFetch<ClusterFacets>(`${scoped()}/clusters/${id}/facets`, {}, signal);
+  return apiFetch<ClusterFacets>(
+    `${scoped()}/clusters/${encodeURIComponent(uid)}/facets`,
+    {},
+    signal,
+  );
+}
+
+export interface GetClusterOpts {
+  classSource?: string | null;
+  maxRank?: number | null;
+  minBlurRatio?: number | null;
+  classifierConfLt?: number | null;
+  /**
+   * Forwarded verbatim to `{API_PREFIX}/crops?order=`. Only `'outliers'` is
+   * special-cased server-side today (crops.py `order` query param —
+   * see the curation strategy plan §1); an id the backend
+   * doesn't recognize is harmless (qs() still sends it, the server
+   * just falls back to its default ordering). Typed as `string` rather
+   * than a fixed union so a new `{API_PREFIX}/methods`-reported order id doesn't
+   * require touching this signature — callers should still gate which
+   * ids they actually offer against what `{API_PREFIX}/methods` reports.
+   */
+  order?: string | null;
+  /**
+   * Pool-scale overlay parameter, forwarded to `{API_PREFIX}/crops?k=` only when
+   * set (curation-strategy plan Phase 4 — `order: 'diverse'`'s "how
+   * many diverse crops" count). Meaningless for every other `order`
+   * value; the caller (`/clusters/[id]`) only sets it in diverse mode.
+   */
+  k?: number | null;
+  /** The facet filters, each sent as the served `GET /crops` parameter of
+   *  the same name: the detector's class (repeatable), a confidence band
+   *  (`detector_conf_min` inclusive, `detector_conf_max` exclusive), a
+   *  review tab id, and the validated flag. */
+  detectorClassName?: string[];
+  detectorConfMin?: number | null;
+  detectorConfMax?: number | null;
+  reviewTab?: string | null;
+  labelValidated?: boolean | null;
+  /** `GET /crops` `sort`, e.g. `detector_confidence:desc`. */
+  sort?: string | null;
+}
+
+/** Nullable option values become absent filter keys. */
+function clusterCropFilter(uid: string, limit: number, opts: GetClusterOpts): CropFilter {
+  const filter = {
+    cluster_uid: [uid],
+    limit,
+    class_source: opts.classSource,
+    max_rank: opts.maxRank,
+    min_blur_ratio: opts.minBlurRatio,
+    classifier_conf_lt: opts.classifierConfLt,
+    order: opts.order,
+    k: opts.k,
+    detector_class_name: opts.detectorClassName?.length
+      ? opts.detectorClassName
+      : undefined,
+    detector_conf_min: opts.detectorConfMin,
+    detector_conf_max: opts.detectorConfMax,
+    review_tab: opts.reviewTab,
+    label_validated: opts.labelValidated,
+    sort: opts.sort,
+  };
+  return Object.fromEntries(
+    Object.entries(filter).filter(([, v]) => v != null),
+  ) as unknown as CropFilter;
 }
 
 export async function getCluster(
-  id: number,
-  page = 1,
-  pageSize = 60,
+  uid: string,
+  cursor: string | null = null,
+  limit = 60,
   signal?: AbortSignal,
-  opts: {
-    classSource?: string | null;
-    maxRank?: number | null;
-    minBlurRatio?: number | null;
-    classifierConfLt?: number | null;
-    /** One sub-cluster of the cluster, filtered by the server (`/crops?cluster_subid=`). */
-    clusterSubid?: string | null;
-    /**
-     * Forwarded verbatim to `{API_PREFIX}/crops?order=`. Only `'outliers'` is
-     * special-cased server-side today (crops.py `order` query param —
-     * see docs/curation-strategy-plan-2026-09.md §1); an id the backend
-     * doesn't recognize is harmless (qs() still sends it, the server
-     * just falls back to its default ordering). Typed as `string` rather
-     * than a fixed union so a new `{API_PREFIX}/methods`-reported order id doesn't
-     * require touching this signature — callers should still gate which
-     * ids they actually offer against what `{API_PREFIX}/methods` reports.
-     */
-    order?: string | null;
-    /**
-     * Pool-scale overlay parameter, forwarded to `{API_PREFIX}/crops?k=` only when
-     * set (curation-strategy plan Phase 4 — `order: 'diverse'`'s "how
-     * many diverse crops" count). Meaningless for every other `order`
-     * value; the caller (`/clusters/[id]`) only sets it in diverse mode.
-     */
-    k?: number | null;
-    /** The facet filters, each sent as the served `GET /crops` parameter of
-     *  the same name: the detector's class (repeatable), a confidence band
-     *  (`detector_conf_min` inclusive, `detector_conf_max` exclusive), a
-     *  review tab id, and the validated flag. */
-    detectorClassName?: string[];
-    detectorConfMin?: number | null;
-    detectorConfMax?: number | null;
-    reviewTab?: string | null;
-    labelValidated?: boolean | null;
-    /** `GET /crops` `sort`, e.g. `detector_confidence:desc`. */
-    sort?: string | null;
-  } = {},
+  opts: GetClusterOpts = {},
 ): Promise<{
-  cluster: Cluster;
-  crops: PaginatedResponse<Crop>;
+  /** The served card (`GET /clusters/{uid}`); null when the server refused it, see `cardError`. */
+  cluster: Cluster | null;
+  crops: CursorPage<Crop>;
   /** Why the cluster card could not be read (the crops still render), or null. */
   cardError: string | null;
 }> {
-  // Two parallel calls: paginated crops + the authoritative cluster
-  // card from {API_PREFIX}/clusters (server-computed). The page no longer
+  // Two parallel calls: one page of crops + the authoritative cluster card
+  // from {API_PREFIX}/clusters/{uid} (server-computed). The page no longer
   // derives any of the cluster's identity fields client-side.
   //
   // `classSource` narrows the crop grid to one source bucket
   // (model / vlm / human / low_conf / ...) without touching
   // the cluster card stats — the header still shows the whole-cluster
   // totals so the operator sees the filter against the full size.
-  type CropPage = {
-    total: number;
-    page: number;
-    page_size: number;
-    crops: RawCrop[];
-    /** Only present for a pool-scale overlay ordering (e.g.
-     *  `order=diverse`) — see `PaginatedResponse.order_method` /
-     *  `.order_version` / `.n_pool` in types.ts. Untyped/optional and
-     *  parsed tolerantly below: the shape belongs to whichever `order`
-     *  overlay is active, not something this function should assume. */
-    method?: unknown;
-    version?: unknown;
-    n_pool?: unknown;
-    /** v0.4.0 ordered views: matching items with no vector, and the
-     *  request that would embed them (set only when the count is > 0). */
-    n_unembedded?: number | null;
-    suggested_reprocess?: ReprocessRequest | null;
-  };
-  const cropQuery: Record<string, unknown> = {
-    cluster_id: id,
-    page,
-    page_size: pageSize,
-  };
-  if (opts.classSource) cropQuery.class_source = opts.classSource;
-  if (opts.maxRank != null) cropQuery.max_rank = opts.maxRank;
-  if (opts.minBlurRatio != null) cropQuery.min_blur_ratio = opts.minBlurRatio;
-  if (opts.classifierConfLt != null) cropQuery.classifier_conf_lt = opts.classifierConfLt;
-  if (opts.clusterSubid) cropQuery.cluster_subid = opts.clusterSubid;
-  if (opts.order) cropQuery.order = opts.order;
-  if (opts.k != null) cropQuery.k = opts.k;
-  if (opts.detectorClassName?.length)
-    cropQuery.detector_class_name = opts.detectorClassName;
-  if (opts.detectorConfMin != null) cropQuery.detector_conf_min = opts.detectorConfMin;
-  if (opts.detectorConfMax != null) cropQuery.detector_conf_max = opts.detectorConfMax;
-  if (opts.reviewTab) cropQuery.review_tab = opts.reviewTab;
-  if (opts.labelValidated != null) cropQuery.label_validated = opts.labelValidated;
-  if (opts.sort) cropQuery.sort = opts.sort;
+  const filter = clusterCropFilter(uid, limit, opts);
   let cardError: string | null = null;
-  const [cropPage, clustersResp] = await Promise.all([
-    apiFetch<CropPage>(`${scoped()}/crops${qs(cropQuery)}`, {}, signal),
-    apiFetch<RawClustersResp>(
-      // cluster_id (not class_id!) is the correct filter for "fetch this
-      // one cluster's card by its own identity" — cluster_id == class_id
-      // is only an invariant for 'class' clusters, so filtering by
-      // class_id silently returned nothing for every 'candidate' cluster
-      // (id >= RESIDUAL_CLUSTER_ID_OFFSET, no matching class exists),
-      // which fell back to the null-identity stub below and showed no
-      // human-readable name in the header even though {API_PREFIX}/clusters'
-      // list view has dominant_class_name for the same cluster.
-      `${scoped()}/clusters${qs({ per_cluster: 4, max_clusters: 1, cluster_id: id })}`,
+  const [crops, card] = await Promise.all([
+    getCrops(filter, cursor, signal),
+    apiFetch<RawCluster>(
+      `${scoped()}/clusters/${encodeURIComponent(uid)}${qs({ per_cluster: 4 })}`,
       {},
       signal,
     ).catch((e: unknown) => {
@@ -342,89 +338,65 @@ export async function getCluster(
       return null;
     }),
   ]);
-  const items = cropPage.crops.map(mapRawCrop);
-  const found = clustersResp?.items?.find((c) => c.cluster_id === id) ?? null;
-  const cluster: Cluster = found
-    ? _rawClusterToCluster(found, clustersResp?.core_similarity_min ?? null)
-    : {
-        // Fallback only if the cluster card lookup failed — leaves
-        // identity fields null but lets the crop grid render.
-        id,
-        cluster_kind: 'unassigned',
-        size: cropPage.total,
-        validated_count: 0,
-        dominant_class_id: null,
-        dominant_class_name: null,
-        dominant_pct: null,
-        purity: null,
-        purity_tier: null,
-        promotable: false,
-        core_similarity_min: null,
-        is_unlabeled: true,
-        has_subclusters: false,
-        n_subclusters: 0,
-        subcluster_ids: [],
-        representative_crop_ids: items.slice(0, 4).map((c) => c.id),
-        updated_at: null,
-      };
-  return {
-    cluster,
-    cardError,
-    crops: {
-      items,
-      total: cropPage.total,
-      page: cropPage.page,
-      page_size: cropPage.page_size,
-      order_method: typeof cropPage.method === 'string' ? cropPage.method : null,
-      order_version: typeof cropPage.version === 'string' ? cropPage.version : null,
-      n_pool: typeof cropPage.n_pool === 'number' ? cropPage.n_pool : null,
-      n_unembedded: cropPage.n_unembedded ?? null,
-      suggested_reprocess: cropPage.suggested_reprocess ?? null,
-    },
-  };
-}
-
-export type RefineClusterResponse = {
-  cluster_id: number;
-  n_members: number;
-  n_subclusters: number;
-  purity: number;
-  subcluster_weighted_purity?: number;
-  n_updated?: number;
-  distance_threshold?: number;
-  linkage?: string;
-  metric?: string;
-  action: 'refined' | 'skipped_too_small' | 'skipped_too_large';
-  reason?: string;
-};
-
-export function refineCluster(
-  clusterId: number,
-  signal?: AbortSignal,
-): Promise<RefineClusterResponse> {
-  return apiFetch<RefineClusterResponse>(
-    `${scoped()}/clusters/refine/${clusterId}`,
-    { method: 'POST' },
-    signal,
-  );
+  return { cluster: card ? _rawClusterToCluster(card) : null, cardError, crops };
 }
 
 // -- DnD: move crops between clusters ------------------------------------
 
+/** Queue a recorded move into a cluster of the serving partition (202 + job id);
+ *  follow it with `runLabelOp`. 400 when the uid is not one of its clusters. */
 export function moveCropsToCluster(
   cropIds: string[],
-  targetClusterId: number,
+  targetClusterUid: string,
   signal?: AbortSignal,
-): Promise<BulkLabelResult> {
-  // Backend returns the same {updated, conflicts: [...]} shape as
-  // {API_PREFIX}/crops/batch_label. Reuse the type so both call sites share the
-  // conflict-handling code path.
-  return apiFetch<BulkLabelResult>(
+): Promise<LabelOpAccepted> {
+  return apiFetch<LabelOpAccepted>(
     `${scoped()}/crops/move`,
     {
       method: 'POST',
-      body: JSON.stringify({ crop_ids: cropIds, cluster_id: targetClusterId }),
+      body: JSON.stringify({ crop_ids: cropIds, cluster_uid: targetClusterUid }),
     },
+    signal,
+  );
+}
+
+// -- partitions: fit, list, activate ---------------------------------------
+
+/** `POST /clusters/runs`: queue a clustering run for a target (202; 409 `job_busy`
+ *  while one for that space is active). Follow `job_id` with `followJob`: its
+ *  result says `activated` (the server activates a run that is safe to). */
+export function startClusterRun(
+  target: ClusterTarget,
+  signal?: AbortSignal,
+): Promise<ClusterRunAccepted> {
+  return apiFetch<ClusterRunAccepted>(
+    `${scoped()}/clusters/runs`,
+    { method: 'POST', body: JSON.stringify({ target }) },
+    signal,
+  );
+}
+
+/** `GET /clusters/partitions`, newest first. */
+export function getClusterPartitions(
+  params: { target?: ClusterTarget; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<ClusterPartitionList> {
+  return apiFetch<ClusterPartitionList>(
+    `${scoped()}/clusters/partitions${qs({ target: params.target, limit: params.limit })}`,
+    {},
+    signal,
+  );
+}
+
+/** `PUT /clusters/activation`: serve a ready partition (202; 409
+ *  `partition_conflict` when the serving partition or revision moved). */
+export function activateClusterPartition(
+  body: ClusterActivationRequest,
+  signal?: AbortSignal,
+): Promise<ClusterActivationAccepted> {
+  return apiFetch<ClusterActivationAccepted>(
+    `${scoped()}/clusters/activation`,
+    { method: 'PUT', body: JSON.stringify(body) },
     signal,
   );
 }

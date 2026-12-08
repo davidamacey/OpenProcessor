@@ -10,7 +10,8 @@ import { registeredSlots } from '$lib/annotations/registeredSlots';
 import { datasetExportForSlot } from '$lib/annotations/datasetExport';
 import { isDatasetExportAvailable } from '$lib/strategies';
 import { strategiesStore } from '$stores/strategies.svelte';
-import type { ExportDataset, ExportStatus } from '$lib/types_export';
+import { refKey, refOfDataset } from '$lib/train/exportRef';
+import type { ExportDataset, ExportRef, ExportStatus } from '$lib/types_export';
 
 // Which frozen export the training run targets: the multi-class dataset
 // (`MULTI_CLASS`, the `yolo` export's `current`) or the registered slot's
@@ -60,7 +61,7 @@ export function createTrainDatasetController() {
   );
 
   let datasetKind = $state<string>(MULTI_CLASS);
-  let multiClassExportDir = $state<string>('');
+  let multiClassExport = $state<ExportRef | null>(null);
   // Full GET {API_PREFIX}/export/status response for the current
   // multi-class export — `class_split_counts`/`split_counts`/
   // `image_count`/`class_count` drive the dataset card's "current
@@ -69,20 +70,26 @@ export function createTrainDatasetController() {
   // current export, so a picked past version falls back to the labelled
   // global-pool numbers — see the card markup.
   let multiClassExportState = $state<ExportStatus | null>(null);
-  let singleClassExportDir = $state<string>('');
+  let singleClassExport = $state<ExportRef | null>(null);
   // All materialized dataset versions on disk (both kinds), newest first.
   let datasets = $state<ExportDataset[]>([]);
   // Explicit operator pick. Empty => fall back to the `current` symlink for the
   // selected kind, so the default behaviour (train the latest export) is
   // unchanged. Picking any past export lets us reuse the exact same data when
   // upsizing nano -> small, etc.
-  let selectedExportDir = $state<string>('');
+  // The pick is the option's `refKey` (`profile/name`), so two profiles that
+  // both hold a version with the same name stay distinct.
+  let selectedExportKey = $state<string>('');
   // /export/status describes only the latest export, so its counts apply
-  // when nothing is picked or the pick is that same directory.
+  // when nothing is picked or the pick is that same export.
   const showsCurrentExport = $derived(
-    !selectedExportDir ||
-      selectedExportDir === multiClassExportState?.export_dir ||
-      selectedExportDir === multiClassExportState?.path,
+    !selectedExportKey ||
+      selectedExportKey ===
+        refKey(
+          multiClassExportState?.export_name
+            ? { profile_name: null, export_name: multiClassExportState.export_name }
+            : null,
+        ),
   );
   // Multi-class rows are `kind: 'yolo'`; a slot's rows are `single_class`
   // rows written under its own `profile_name`.
@@ -94,18 +101,19 @@ export function createTrainDatasetController() {
         : d.kind === MULTI_CLASS,
     ),
   );
-  const datasetExportDir = $derived(
-    selectedExportDir ||
+  // The export the run targets, named for the server; `null` when none exists yet.
+  const datasetExport = $derived<ExportRef | null>(
+    datasets.map(refOfDataset).find((r) => refKey(r) === selectedExportKey) ??
       (datasetKind === datasetExportSpec?.datasetKind
-        ? singleClassExportDir
-        : multiClassExportDir),
+        ? singleClassExport
+        : multiClassExport),
   );
   let datasetMessage = $state<string | null>(null);
   let refreshing = $state<boolean>(false);
 
   function selectDatasetKind(kind: string): void {
     datasetKind = kind;
-    selectedExportDir = ''; // reset to the current export of the new kind
+    selectedExportKey = ''; // reset to the current export of the new kind
   }
 
   // `/methods` resolves after mount, so the single-class toggle can
@@ -124,13 +132,11 @@ export function createTrainDatasetController() {
     datasetMessage = null;
     try {
       const [e, ds] = await Promise.all([exportStatus(), listDatasets()]);
-      multiClassExportDir = e.export_dir ?? '';
+      multiClassExport = e.export_name
+        ? { profile_name: null, export_name: e.export_name }
+        : null;
       multiClassExportState = e;
       datasets = ds.datasets ?? [];
-      if (!multiClassExportDir) {
-        datasetMessage =
-          'No frozen export available — run /export first to produce a dataset.';
-      }
     } catch (e) {
       datasetMessage = `Export status fetch failed: ${apiErrorText(e)}`;
     } finally {
@@ -149,17 +155,17 @@ export function createTrainDatasetController() {
     get multiClassExportState() {
       return multiClassExportState;
     },
-    get singleClassExportDir() {
-      return singleClassExportDir;
+    get singleClassExport() {
+      return singleClassExport;
     },
-    set singleClassExportDir(v: string) {
-      singleClassExportDir = v;
+    set singleClassExport(v: ExportRef | null) {
+      singleClassExport = v;
     },
-    get selectedExportDir() {
-      return selectedExportDir;
+    get selectedExportKey() {
+      return selectedExportKey;
     },
-    set selectedExportDir(v: string) {
-      selectedExportDir = v;
+    set selectedExportKey(v: string) {
+      selectedExportKey = v;
     },
     get showsCurrentExport() {
       return showsCurrentExport;
@@ -167,8 +173,8 @@ export function createTrainDatasetController() {
     get kindDatasets() {
       return kindDatasets;
     },
-    get datasetExportDir() {
-      return datasetExportDir;
+    get datasetExport() {
+      return datasetExport;
     },
     get datasetMessage() {
       return datasetMessage;

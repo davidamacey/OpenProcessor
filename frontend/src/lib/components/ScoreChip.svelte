@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
    * Small badge for a per-crop curation score (curation-strategy plan
-   * §4/§5 — docs/curation-strategy-plan-2026-09.md), e.g. `mistakenness`.
+   * §4/§5 — curation strategy plan), e.g. `mistakenness`.
    *
    * Closest existing analog is `ProvenanceChip.svelte` — same rounded
-   * border/bg/text triple, same font-mono + title-tooltip convention —
+   * border/bg/text triple, same title-tooltip convention —
    * but scores get their own color family (fuchsia) so they read as a
    * distinct kind of provenance from detector chips (which colors by
    * *which model*, not *how confident/anomalous*).
@@ -35,13 +35,13 @@
     if (!method) return `${label}: ${pct}`;
     return `${label}: ${pct} · ${method}${version ? `@${version}` : ''}`;
   });
-  const sizeCls = $derived(size === 'sm' ? 'px-1.5 text-[10px]' : '');
+  const sizeCls = $derived(size === 'sm' ? 'px-1.5 text-caption' : '');
 </script>
 
 <span
-  class="chip border-fuchsia-500/50 bg-fuchsia-500/10 text-fuchsia-200 {sizeCls} font-mono"
+  class="chip border-holdout/50 bg-holdout/10 text-holdout-text {sizeCls}"
   title={tooltip}
 >
-  <span class="uppercase tracking-wide opacity-80">{label}</span>
+  <span class="font-medium opacity-80">{label}</span>
   <span>{pct}</span>
 </span>

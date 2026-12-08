@@ -15,14 +15,17 @@ import {
 
 const mocks = vi.hoisted(() => ({
   getCrop: vi.fn(),
-  getCropContext: vi.fn(),
+  getImage: vi.fn(),
   testOpenVocab: vi.fn(),
 }));
 
 vi.mock('$lib/api_cropRead', async (orig) => ({
   ...(await orig<typeof import('$lib/api_cropRead')>()),
   getCrop: mocks.getCrop,
-  getCropContext: mocks.getCropContext,
+}));
+vi.mock('$lib/api_images', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_images')>()),
+  getImage: mocks.getImage,
 }));
 vi.mock('$lib/api_openVocab', () => ({ testOpenVocab: mocks.testOpenVocab }));
 
@@ -33,9 +36,11 @@ let instance: Record<string, unknown> | undefined;
 
 beforeEach(() => {
   mocks.getCrop.mockResolvedValue({ id: 'c1', image_id: 'img-9' });
-  mocks.getCropContext.mockResolvedValue({
-    image: { width: 800, height: 600 },
+  mocks.getImage.mockResolvedValue({
+    image: { width: 800, height: 600, file_url: '/f/x/file?c=k' },
     items: [],
+    boxes: [],
+    detectors: [],
   });
   mocks.testOpenVocab.mockResolvedValue(testResponseFixture());
 });
@@ -77,9 +82,20 @@ async function runOnCrop(): Promise<void> {
 }
 
 describe('OpenVocabTestPanel', () => {
+  it('lists the targets to test by number and words, not as #0', () => {
+    render();
+    const options = [...(q('ov-test-target') as HTMLSelectElement).options].map((o) =>
+      o.textContent?.trim(),
+    );
+    expect(options[0]).toMatch(/^Target 1: /);
+    expect(options.join(' ')).not.toContain('#0');
+  });
+
   it('cannot run without a crop id', () => {
     render();
-    expect((q('ov-test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('ov-test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
   });
 
   it("sends the crop's image id, the chosen target and the draft's set values", async () => {

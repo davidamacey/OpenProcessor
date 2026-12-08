@@ -11,11 +11,9 @@ Model lifecycle routes: status, load, unload, delete and list.
 import logging
 import shutil
 from pathlib import Path
-from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
-from src.core.dependencies import get_curation_opensearch
 from src.routers.curation._api_error import api_error
 from src.schemas.model_admin import ModelStatusResponse
 from src.schemas.models import (
@@ -25,20 +23,24 @@ from src.schemas.models import (
     ModelListResponse,
     ModelLoadResponse,
 )
-from src.services.model_export import PYTORCH_MODELS_DIR, list_export_tasks
-from src.services.model_repository import (
+from src.services.engine_inference import forget_detector_size
+from src.services.models.model_export import PYTORCH_MODELS_DIR
+from src.services.models.model_export_jobs import list_export_tasks
+from src.services.models.model_repository import (
     checked_model_name,
     inside_repository,
     promoted_owner,
     resolve_load_dir,
     resolve_model_dirs,
 )
-from src.services.model_unload_guard import UnloadRefusedError, check_unload
+from src.services.models.model_unload_guard import UnloadRefusedError, check_unload
+from src.services.models.triton_control import TritonControlService
 from src.services.training.triton_repo import set_explicitly_unloaded
-from src.services.triton_control import TritonControlService
 
 
 logger = logging.getLogger(__name__)
+
+_FINISHED = (ExportStatus.COMPLETED, ExportStatus.FAILED, ExportStatus.CANCELLED)
 
 router = APIRouter()
 
@@ -65,7 +67,7 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
     Returns information about:
     - PyTorch model file presence
     - Triton TRT model status
-    - Triton TRT End2End model status
+    - Triton fused-detector (_trt_end2end) model status
     - Current export status (if exporting)
     - Model metadata (classes, file size)
     """
@@ -104,13 +106,10 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
     # Check for active export task
     export_status = None
     export_task_id = None
-    for task in list_export_tasks():
-        if task['triton_name'] == model_name and task['status'] not in [
-            ExportStatus.COMPLETED,
-            ExportStatus.FAILED,
-        ]:
-            export_status = task['status']
-            export_task_id = task['task_id']
+    for task in await list_export_tasks():
+        if task.triton_name == model_name and task.status not in _FINISHED:
+            export_status = task.status
+            export_task_id = task.task_id
             break
 
     exists = has_pytorch or triton_trt or triton_trt_end2end
@@ -142,9 +141,8 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     The model must exist in the Triton model repository (models/ directory).
     Use this to load a model that was previously unloaded or just exported.
 
-    **Note:** Model names should include the format suffix:
-    - `{name}_trt` for standard TRT
-    - `{name}_trt_end2end` for End2End TRT
+    **Note:** Model names include the engine suffix: `{name}_trt` for the NMS-free head
+    (YOLO26, YOLOv10) and `{name}_trt_end2end` for an embedded-NMS head.
     """
     _valid_name(model_name)
     model_dir = resolve_load_dir(TRITON_MODELS_DIR, model_name)
@@ -161,6 +159,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     if not success:
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(model_dir, False)
+    forget_detector_size(model_name)
 
     return ModelLoadResponse(model_name=model_name, action='load', success=True, message=message)
 
@@ -168,19 +167,18 @@ async def load_model(model_name: str) -> ModelLoadResponse:
 @router.post('/{model_name}/unload', response_model=ModelLoadResponse)
 async def unload_model(
     model_name: str,
-    opensearch: Annotated[Any, Depends(get_curation_opensearch)],
     force: bool = Query(False, description='Also unload a core pipeline model'),
 ) -> ModelLoadResponse:
     """
     Unload a model from Triton (files stay in the repository, reloadable).
 
-    Model names include the format suffix (`{name}_trt`, `{name}_trt_end2end`).
+    Model names include the engine suffix (`{name}_trt`, `{name}_trt_end2end`).
     Same guard as the delete routes: 403 for the configured detector / OCR
     (even with ``force``), 409 for core models without ``force``.
     """
     _valid_name(model_name)
     try:
-        await check_unload(model_name, force=force, client=opensearch)
+        await check_unload(model_name, force=force)
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     triton = TritonControlService()
@@ -189,6 +187,7 @@ async def unload_model(
     if not success:
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(TRITON_MODELS_DIR / model_name, True)
+    forget_detector_size(model_name)
 
     return ModelLoadResponse(model_name=model_name, action='unload', success=True, message=message)
 
@@ -201,7 +200,6 @@ async def unload_model(
 @router.delete('/{model_name}', response_model=ModelDeleteResponse)
 async def delete_model(
     model_name: str,
-    opensearch: Annotated[Any, Depends(get_curation_opensearch)],
     force: bool = Query(False, description='Also delete a core pipeline model'),
 ) -> ModelDeleteResponse:
     """
@@ -221,7 +219,7 @@ async def delete_model(
     deleted_files, unloaded = [], False
     model_dirs = resolve_model_dirs(TRITON_MODELS_DIR, model_name)
     for model_dir in model_dirs:
-        owner = promoted_owner(model_dir)
+        owner = await promoted_owner(model_dir.name)
         if owner is not None:
             raise api_error(
                 409,
@@ -233,7 +231,7 @@ async def delete_model(
             )
     try:
         for model_dir in model_dirs:
-            await check_unload(model_dir.name, force=force, client=opensearch)
+            await check_unload(model_dir.name, force=force)
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 

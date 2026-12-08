@@ -1,0 +1,85 @@
+---
+sidebar_position: 3
+title: Remote access and share links
+---
+
+# Remote access and share links
+
+A share link is only useful if the person you send it to can open it. This page shows how to
+reach Cropwright from outside your home network without opening the API to the internet.
+
+:::info
+The admin's **Remote access** page (Settings, Remote access) checks this setup and says in one
+sentence what is wrong.
+:::
+
+## What stays closed
+
+- **Never forward the API port** (4603) or any other backend port. A share link goes through
+  Cropwright's address only.
+- Keep `OP_BIND_ADDRESS` at `127.0.0.1` (the default). The remote-access page warns when it is not.
+- Publish one address, the one people open in a browser, and set it as `OP_PUBLIC_URL`. Links are
+  built from it, and a link is refused while it is unset or starts with `http` (a loopback
+  address is allowed for this computer only).
+
+## Option 1: Tailscale Serve (nothing is opened to the internet)
+
+[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) puts Cropwright on your private tailnet
+with a real HTTPS certificate on the tailnet name, so the family members who have Tailscale on
+their phones can open links, and nobody else can.
+
+1. Enable HTTPS for your tailnet in the Tailscale admin console (it needs MagicDNS). A machine
+   name goes into public certificate logs: rename the machine first if its name is private.
+2. On the server, run `tailscale serve --bg <port>` for Cropwright's port (the exact flag form is
+   in `tailscale serve --help` for your version). Serve forwards plain HTTP from the proxy
+   to `127.0.0.1`.
+3. Set `OP_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` and, so the API believes the proxy's
+   `X-Forwarded-For` and `X-Forwarded-Proto`, set `OP_TRUSTED_PROXIES` to the address the proxy
+   has inside the container (normally the Docker network's gateway; `docker network inspect`
+   shows it). Restart `cropwright` and the API.
+
+Serve is private to the tailnet. A grandparent without Tailscale cannot open the link: for them
+use Funnel (`tailscale funnel`, public, with Tailscale's bandwidth limits) or option 2.
+
+## Option 2: an outer proxy with automatic public certificates
+
+Put one proxy on the server host, in front of Cropwright's HTTPS port, with a public name that
+points at your router and ports 80 and 443 forwarded to it. [Caddy](https://caddyserver.com/docs/automatic-https)
+gets and renews the certificate by itself.
+
+```caddy
+photos.example.org {
+    reverse_proxy https://127.0.0.1:5184 {
+        transport http {
+            # the hop to Cropwright stays on this host and uses its own certificate
+            tls_insecure_skip_verify
+        }
+    }
+}
+```
+
+Caddy needs nothing else written for Cropwright:
+
+- **No body limit and no timeout.** Cropwright's nginx already carries the upload limits and
+  read timeouts; Caddy's `reverse_proxy` sets none ([documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)).
+- **No header copying.** Caddy ignores the `X-Forwarded-*` headers a visitor sends and sets its
+  own; copying them would let a visitor choose the address the sign-in limits count.
+- Set `OP_PUBLIC_URL=https://photos.example.org` and `OP_TRUSTED_PROXIES` to Caddy's address, as
+  in option 1.
+
+Use one proxy, not two. The same page says what a home-only name is for: on a name such as
+`photos.internal`, Caddy's `tls internal` signs with its own authority, and each family device
+has to be given that root certificate by hand; a link then works at home only.
+
+## What a link reveals, and how to take it back
+
+- A link shows the photos you chose, with the details you choose for it: everything, the place
+  blurred, no place, or only the picture. It never shows your other photos, your notes, your
+  favorites, the text found on objects, or boxes and names of people.
+- Anyone who holds the link can open it, forward it, and save the pictures. Give a link a
+  password and an expiry when that matters.
+- To take a link back, revoke it in the sharing settings, or rotate it to get a new
+  address. A revoked link answers "not found", the same as one that never existed.
+- Pictures you put in a link are other people's personal data once they show other people's
+  faces. Sharing within your own household is outside the GDPR (Recital 18); sharing more widely is
+  not. This is not legal advice.

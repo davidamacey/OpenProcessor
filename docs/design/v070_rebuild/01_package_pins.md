@@ -21,14 +21,14 @@ few that deliberately stay below the newest release are listed with the reason a
 
 | Held back | Pin | Newest | Why (hard constraint) |
 |---|---|---|---|
-| Ultralytics | the current pin in `requirements.txt` (`8.4.197` at the survey) | 8.4.203 | The program pins it; B3 re-picks the newest at its start ([04](04_b3_ultralytics_one_version.md)). Part A never touches it |
+| Ultralytics | the current pin in `requirements.txt` (`8.4.197` at the survey) | 8.4.203 | The program pins it; B3 re-picks the newest at its start (`04`). Part A never touches it |
 | Ultralytics (YOLO11 export venv) | `8.3.253` | 8.4.203 (8.3.253 is the last 8.3.x) | The vendored end2end patch targets the 8.3 exporter. Void once B3-A2 deletes `requirements-export-y11.txt`: every y11 row below then disappears with the file |
 | TensorRT (`tensorrt-cu13`) | `11.1.0.106` | 11.4.0.106 | Must equal the Triton image TensorRT; `Dockerfile.triton` asserts `TRT_VERSION`. Moves only with the Triton base (ENV-12) |
 | `onnx` | `1.21.0` | 1.23.2 | `nvidia-modelopt` 0.48.0 requires `onnx~=1.21.0` on Linux |
 | `onnxruntime` / `onnxruntime-gpu` | `1.30.0` | 1.31.1 | `nvidia-modelopt` 0.48.0 requires `onnxruntime-gpu<1.31,>=1.29` on Linux x86_64; runtime and export images must resolve one version |
 | `numpy` in the segmenter image only | `1.26.4` | 2.5.4 | Upstream SAM 3 declares `numpy>=1.26,<2` |
 | `opencv-python-headless` in the segmenter image only | `4.11.0.86` | 5.0.0.93 | OpenCV 4.12 and later need `numpy>=2` |
-| `torch` / `torchvision` in the segmenter image | base image: `2.14.1` | 2.15.0 / 0.29.2 | Not a pip pin: the `pytorch/pytorch:2.14.1-cuda12.6` base ships it. Moves only with a base image bump |
+| `torch` / `torchvision` in the segmenter image | base image: `2.15.0` | 2.15.0 / 0.29.2 | Not a pip pin: the `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime` base (Python 3.12, digest-pinned) ships it. Moves only with a base image bump |
 
 Findings worth knowing before reading the tables:
 
@@ -271,7 +271,7 @@ same value), plus the two new lines `pydantic==2.14.3` and `Pillow==13.0.0`. Row
 | | scikit-image | `>=0.24` | 0.26.0 | `==0.26.0` | |
 | | huggingface-hub | `>=0.24` | 2.4.0 | `==2.4.0` | resolves with SAM 3's `timm` 1.0.31; the segmenter does download weights, so run its start-up test |
 | | einops, pycocotools | floors | 0.8.2, 2.0.11 | exact | |
-| | torch | base image `2.14.1` | 2.15.0 | unchanged | base image tag, not a pip pin |
+| | torch | base image `2.15.0` | 2.15.0 | base `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime` | base image tag, not a pip pin; build + smoke in the compute window |
 
 Recommendation for the inline pins: move each into a requirements file the Dockerfile copies
 (`docker/segmenter/requirements.txt`, `docker/triton/requirements.txt`, mlflow into the bakeoff file), so
@@ -332,7 +332,8 @@ Container images (digest-pinned; refresh the digests at implementation time):
 
 | Image | Tag | Digest | Reason |
 |---|---|---|---|
-| `postgres` (Docker official image) | `18.6-trixie` | `sha256:bd5dfa494a5a259704365813dbfa5fa6b3e69be7348d43b547f540c730478583` | 18 is the newest stable major (19 is at rc1 only; checked on Docker Hub 2026-11-05, the 18.6 tag was rebuilt that day, hence the new digest). Debian trixie rather than alpine: PostgreSQL's text sort order depends on the C library, and the Debian glibc image is the best-supported one (the docs warn musl differs); the repo's Python images are already trixie, so one OS family to scan. Updated 2026-10-31. Mount the data volume at `/var/lib/postgresql` (PG 18 images changed `PGDATA` to a versioned subdirectory) |
+| `pgvector/pgvector` (the pgvector project's image: the official `postgres:18-trixie` plus pgvector, [Docker Hub](https://hub.docker.com/r/pgvector/pgvector), [Dockerfile](https://github.com/pgvector/pgvector/blob/v0.8.7/Dockerfile); PostgreSQL License) | `0.8.7-pg18-trixie` | `sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa` | replaces `postgres:18.6-trixie` (digest `sha256:bd5dfa494a5a259704365813dbfa5fa6b3e69be7348d43b547f540c730478583`, kept here for the record) so the record's `vector` extension exists without our own image; same PostgreSQL 18, same Debian trixie, same PGDATA layout (mount the data volume at `/var/lib/postgresql`); pgvector 0.8.7 is the newest release; the tag and its index digest were read from Docker Hub and the registry on 2026-11-15, the image not pulled. The PostgreSQL minor is the one `postgres:18-trixie` had when the image was built (2026-11-12) |
+| `openprocessor-postgres` (our own, `docker/postgres/Dockerfile`: the `pgvector/pgvector` row above plus VectorChord, the maintained fork [pgsty/vchord](https://github.com/pgsty/vchord) release `1.5.0` (2026-11-24, AGPL-3.0-only), `postgresql-18-vchord_1.5.0-1_amd64.deb` checked against SHA-256 `35f311f4015b82d8f375dbb93bbe6137c75618a69bb08bfcc019226c182ed99d` from the release's `.sha256`) | the release version | written to `images.lock` at release | the vector index of every space (`vchordrq`, lane c-vchord, `docs/research/vector_index_vectorchord.md`); PGSTY publishes no image and TensorChord's is unmaintained (1.1.1, an older PostgreSQL 18 minor), so the image is built the way Immich builds its own; the base digest carries PostgreSQL 18.7 |
 | `valkey/valkey` | `9.1.3-alpine3.24` | `sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b` | latest stable 9.x (9.2.0 is at rc2; 9.0.7 is the older line). Alpine is fine here because Valkey has no collation concern, and the image is small. Re-checked on Docker Hub 2026-11-05, digest unchanged |
 
 ## 5. Shared-package consistency rules
@@ -468,7 +469,7 @@ therefore cut in two lanes, keeping the order above inside each:
 | Part | Wave and lane | Commits | Why there |
 |---|---|---|---|
 | A | **W2.0, its own PR to `main` before W2.1** (owner decision 2026-11-04 after review R-16), lane `deps/pins-part-a` | 1, 2, 3, 4 without `pillow`, 5 | nothing here decodes images or computes model inputs; one CPU offline sweep closes it, so a dependency regression never blocks or muddies the B2 PR |
-| B | W3, lane `deps/pins-part-b` (B3 track `deps`, first, before `stagea`) | 6, 7 with `pillow` and `simplejpeg` added, 8, 9, 10, 11, then 12 and 13 | 6, 7, 9, 10 and 11 are the owner's list (numpy and pandas with the numeric stack, OpenCV 5, torch, the onnx set, the image pins with CuPy 14); Pillow and simplejpeg decode images, so by the same rule they join commit 7 (owner decision MQ-4, 2026-11-04: Pillow, simplejpeg, the Hugging Face stack and MLflow are members of part B); 8 (Hugging Face stack) sits inside that run and 12 (MLflow) and 13 (Dependabot, docs) after it in the bisect order; the GPU gate of [04](04_b3_ultralytics_one_version.md) section 6 (step G11) checks them |
+| B | W3, lane `deps/pins-part-b` (B3 track `deps`, first, before `stagea`) | 6, 7 with `pillow` and `simplejpeg` added, 8, 9, 10, 11, then 12 and 13 | 6, 7, 9, 10 and 11 are the owner's list (numpy and pandas with the numeric stack, OpenCV 5, torch, the onnx set, the image pins with CuPy 14); Pillow and simplejpeg decode images, so by the same rule they join commit 7 (owner decision MQ-4, 2026-11-04: Pillow, simplejpeg, the Hugging Face stack and MLflow are members of part B); 8 (Hugging Face stack) sits inside that run and 12 (MLflow) and 13 (Dependabot, docs) after it in the bisect order; the GPU gate of `04` section 6 (step G11) checks them |
 
 Adjustments the split needs (each in the commit named):
 - Commit 1 (part A) adds the "no floor, no unpinned runtime line" check with a **shrink-only allowlist**

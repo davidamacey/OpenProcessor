@@ -19,7 +19,6 @@ runs in production.
 
 from __future__ import annotations
 
-from src.config.region_fields import get_region_fields
 from src.services.labeling.region_overlay import REPLY_BBOX_CORRECT_KEY, REPLY_CONFIDENCE_KEY
 from src.services.labeling.vlm_prompts import REPLY_KEY_CONTRACT
 from src.services.labeling.vlm_reply_parse import _combined_reply_from_entry
@@ -49,15 +48,14 @@ def test_every_call_required_keys_detected_when_present_and_missing_when_absent(
 def test_combined_single_crop_flat_and_one_element_list_parse_identically() -> None:
     """A flat reply (the single-box shape, N=1 only) and a one-element
     list reply must produce the same per-box verdict."""
-    fields = get_region_fields()
     flat_entry = {
-        fields.visible: True,
+        'region_visible': True,
         'class_id': 2,
         'class_confidence': 'high',
-        fields.boxes: [{'box': 1, REPLY_BBOX_CORRECT_KEY: True, REPLY_CONFIDENCE_KEY: 'high'}],
+        'region_boxes': [{'box': 1, REPLY_BBOX_CORRECT_KEY: True, REPLY_CONFIDENCE_KEY: 'high'}],
     }
     reply = _combined_reply_from_entry(
-        flat_entry, img_id='c1', fields=fields, class_names=['a', 'b', 'car'], n_boxes=1
+        flat_entry, img_id='c1', class_names=['a', 'b', 'car'], n_boxes=1
     )
     assert reply.region_visible is True
     assert len(reply.region_boxes) == 1
@@ -69,10 +67,9 @@ def test_combined_single_crop_flat_and_one_element_list_parse_identically() -> N
 def test_combined_missing_visible_key_raises() -> None:
     """``region_visible`` is required and fail-closed: a reply that never
     answers it raises, rather than silently defaulting."""
-    fields = get_region_fields()
     entry = {'class_id': 0}
     try:
-        _combined_reply_from_entry(entry, img_id='c1', fields=fields, class_names=None, n_boxes=0)
+        _combined_reply_from_entry(entry, img_id='c1', class_names=None, n_boxes=0)
     except ValueError:
         pass
     else:  # pragma: no cover - defensive
@@ -85,10 +82,9 @@ def test_combined_multi_box_requires_the_list_key_no_flat_fallback() -> None:
     shape."""
     from src.services.labeling.region_overlay import MultiRegionKeysMissingError
 
-    fields = get_region_fields()
-    entry = {fields.visible: True, REPLY_BBOX_CORRECT_KEY: True}  # flat shape only
+    entry = {'region_visible': True, REPLY_BBOX_CORRECT_KEY: True}  # flat shape only
     try:
-        _combined_reply_from_entry(entry, img_id='c1', fields=fields, class_names=None, n_boxes=3)
+        _combined_reply_from_entry(entry, img_id='c1', class_names=None, n_boxes=3)
     except MultiRegionKeysMissingError:
         pass
     else:  # pragma: no cover - defensive

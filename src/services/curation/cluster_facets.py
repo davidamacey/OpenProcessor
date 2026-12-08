@@ -1,107 +1,64 @@
 """Facet counts of one cluster's members, for the filter chips beside the crop grid.
 
-One aggregation. Each count is built from the same predicate the matching filter of
-``GET /crops`` applies (``detector_class_name``, ``class_source``, ``label_validated``,
-``review_tab``, ``detector_conf_min`` / ``detector_conf_max``), so a chip's number is the
-size of the page it opens.
+Counted over the live members of the cluster in the serving partition (frozen holdout and ignored items
+are not shown). Each count is built from the same predicate the matching filter of ``GET /crops``
+applies (``detector_class_name``, ``class_source``, ``label_validated``, ``review_tab``,
+``detector_conf_min`` / ``detector_conf_max``), so a chip's number is the size of the page it opens. A
+review tab the record cannot count yet has no chip.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config.curation_accessors import items_index
-from src.core.exceptions import RequestRejectedError
-from src.services.curation.cluster_cards import CLUSTER_REVIEW_TABS, review_aggs
+from src.config.project_context import current_project_id
+from src.db.repos import cluster_card_reads as reads
+from src.db.session import project_tx
+from src.services.curation.review_tabs import review_tab_label
 
 
 if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.schemas.curation.clusters import ClusterFacets, ConfidenceBin, FacetCount
 
 
-MAX_DETECTOR_CLASSES = 20
-"""Detector classes listed (the most common)."""
-
-MAX_CLASS_SOURCES = 50
-"""Class sources listed; far more than exist, so this never cuts."""
-
-CONFIDENCE_BINS = 10
-"""Fixed bins of 0.1 over the detector confidence."""
+def _counts(found: list[tuple[str, int]]) -> list[FacetCount]:
+    return [{'value': value, 'count': n, 'label': None} for value, n in found]
 
 
-def _bin_edges() -> list[tuple[float, float | None]]:
-    edges = [round(i / CONFIDENCE_BINS, 1) for i in range(CONFIDENCE_BINS)]
-    return [(lo, hi) for lo, hi in zip(edges, [*edges[1:], None], strict=True)]
-
-
-def facets_body(cluster_id: int) -> dict[str, Any]:
-    ranges = [
-        {k: v for k, v in (('from', lo), ('to', hi)) if v is not None} for lo, hi in _bin_edges()
-    ]
-    return {
-        'size': 0,
-        'track_total_hits': True,
-        'query': {
-            'bool': {
-                'filter': [{'term': {'cluster_id': cluster_id}}],
-                # A reviewer's members: the frozen holdout and human-ignored items are not shown.
-                'must_not': [{'term': {'class_excluded': True}}, {'term': {'test_holdout': True}}],
-            }
-        },
-        'aggs': {
-            'detector_classes': {
-                'terms': {'field': 'detector_class_name', 'size': MAX_DETECTOR_CLASSES}
-            },
-            'class_sources': {'terms': {'field': 'class_source', 'size': MAX_CLASS_SOURCES}},
-            'validated': {'filter': {'term': {'class_validated': True}}},
-            'unvalidated': {'filter': {'term': {'class_validated': False}}},
-            'detector_confidence': {'range': {'field': 'detector_confidence', 'ranges': ranges}},
-            'detector_confidence_missing': {
-                'filter': {'bool': {'must_not': {'exists': {'field': 'detector_confidence'}}}}
-            },
-            **review_aggs(),
-        },
-    }
-
-
-def _counts(agg: dict[str, Any]) -> list[FacetCount]:
-    return [{'value': str(b['key']), 'count': int(b['doc_count'])} for b in agg.get('buckets', [])]
-
-
-def facets_from_response(cluster_id: int, resp: dict[str, Any]) -> ClusterFacets:
-    aggs = resp.get('aggregations', {})
-    review = aggs.get('review', {}).get('buckets', {})
-    found = aggs.get('detector_confidence', {}).get('buckets', [])
+def facets_from_rows(cluster_uid: str, rows: reads.FacetRows) -> ClusterFacets:
     bins: list[ConfidenceBin] = [
-        {
-            'min': lo,
-            'max': hi,
-            'count': int(found[i]['doc_count']) if i < len(found) else 0,
-        }
-        for i, (lo, hi) in enumerate(_bin_edges())
+        {'min': lo, 'max': hi, 'count': n}
+        for (lo, hi), n in zip(reads.confidence_edges(), rows.confidence_bins, strict=True)
     ]
     return {
-        'cluster_id': cluster_id,
-        'total': int(resp.get('hits', {}).get('total', {}).get('value', 0)),
-        'detector_classes': _counts(aggs.get('detector_classes', {})),
-        'class_sources': _counts(aggs.get('class_sources', {})),
-        'validation': {
-            'validated': int(aggs.get('validated', {}).get('doc_count') or 0),
-            'unvalidated': int(aggs.get('unvalidated', {}).get('doc_count') or 0),
-        },
-        'review_tabs': {
-            tab: int(review.get(tab, {}).get('doc_count') or 0) for tab in CLUSTER_REVIEW_TABS
-        },
+        'cluster_uid': cluster_uid,
+        'total': rows.total,
+        'detector_classes': _counts(rows.detector_classes),
+        'class_sources': _counts(rows.class_sources),
+        'validation': {'validated': rows.validated, 'unvalidated': rows.unvalidated},
+        'review_tabs': [
+            {'value': tab, 'count': rows.review_tabs[tab], 'label': review_tab_label(tab)}
+            for tab in reads.CLUSTER_REVIEW_TABS
+            if tab in rows.review_tabs
+        ],
         'detector_confidence': bins,
-        'detector_confidence_missing': int(
-            aggs.get('detector_confidence_missing', {}).get('doc_count') or 0
-        ),
+        'detector_confidence_missing': rows.confidence_missing,
     }
 
 
-async def cluster_facets(opensearch: Any, cluster_id: int) -> ClusterFacets:
-    try:
-        resp = await opensearch.search(index=items_index(), body=facets_body(cluster_id))
-    except Exception as exc:
-        raise RequestRejectedError(500, f'cluster facets query failed: {exc}') from exc
-    return facets_from_response(cluster_id, resp)
+async def cluster_facets(session: AsyncSession, cluster_uid: uuid.UUID) -> ClusterFacets:
+    """The facets of one cluster; zeros when the project serves no partition or the cluster has no
+    live member."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        serving = await reads.serving(session, project)
+        rows = (
+            reads.empty_facets()
+            if serving is None
+            else await reads.facet_rows(session, project, serving.partition_id, cluster_uid)
+        )
+    return facets_from_rows(str(cluster_uid), rows)

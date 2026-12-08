@@ -6,13 +6,10 @@ Provides FastAPI dependency injection, custom exceptions, and structured logging
 
 from src.core.dependencies import (
     AsyncTritonDep,
-    OpenSearchClientFactory,
-    OpenSearchDep,
     PyTorchModelsDep,
     TritonClientFactory,
     app_state,
     get_async_triton,
-    get_opensearch,
     get_pytorch_models,
 )
 from src.core.exceptions import (
@@ -30,14 +27,11 @@ __all__ = [
     'InferenceError',
     'InvalidImageError',
     'ModelNotFoundError',
-    'OpenSearchClientFactory',
-    'OpenSearchDep',
     'PyTorchModelsDep',
     'TritonClientFactory',
     'app_state',
     'configure_logging',
     'get_async_triton',
     'get_logger',
-    'get_opensearch',
     'get_pytorch_models',
 ]

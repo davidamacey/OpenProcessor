@@ -3,14 +3,11 @@ in the editor schema, and is applied by the labeler for a stored pack."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._fake_config_opensearch import FakeConfigOpenSearch
 from curation.test_proposal_denylist import _entry, _labeler
 from src.services.labeling.vlm_models import ItemCrop
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, get_prompt_pack
@@ -30,15 +27,10 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake_os = FakeConfigOpenSearch()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return TestClient(app)
 
 

@@ -30,14 +30,14 @@ def _candidate(detector: str = 'det') -> Any:
 def _task(crop_id: str, *, project: str = 'alpha', jpeg: bytes | None = b'jpeg') -> _ItemTask:
     return _ItemTask(
         crop_id=crop_id,
-        image_path=f'/{crop_id}.jpg',
+        storage_key=f'/{crop_id}.jpg',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status='pending_detection',
         class_name='',
         request_id=f'req-{crop_id}',
         crop_jpeg=jpeg,
         candidates=[_candidate()],
-        project=SimpleNamespace(slug=project),  # type: ignore[arg-type]
+        project=SimpleNamespace(slug=project),
     )
 
 
@@ -69,10 +69,8 @@ class Harness:
         self.ctx = PipelineContext(
             args=MagicMock(),
             stop_event=asyncio.Event(),
-            opensearch=MagicMock(),
-            sentinel=MagicMock(),
             started_at=0.0,
-            region_embed_pe=None,
+            region_embed_engine=None,
             project_registry=MagicMock(),
             fairness_scheduler=MagicMock(),
             runtime_holder=MagicMock(),
@@ -85,13 +83,13 @@ class Harness:
             in_flight_owner={},
             in_flight_lock=asyncio.Lock(),
             released_at={},
-            metrics=Counter(),  # type: ignore[arg-type]
+            metrics=Counter(),
             no_verdict_cap=cap,
             visible_no_verdict=NoVerdictCounter(cap),
             combined_no_verdict=NoVerdictCounter(cap),
             crop_gate=MagicMock(),
         )
-        self.ctx.rt_for = self._rt_for  # type: ignore[method-assign]
+        self.ctx.rt_for = self._rt_for  # type: ignore[assignment]
         monkeypatch.setattr(stage_b, 'bind_task_project', lambda t: self.bound.append(t.crop_id))
         monkeypatch.setattr(stage_b, 'bound_class_catalog', self._class_catalog)
         monkeypatch.setattr(stage_b, 'resolve_combined_reply', self._resolve)
@@ -107,7 +105,7 @@ class Harness:
         )
         monkeypatch.setattr(stage_b, 'OP_STAGE_B_VLM_VERIFY_DURATION_SECONDS', self.metric)
 
-    async def _class_catalog(self, _opensearch: Any) -> tuple[list[str], dict[str, int]]:
+    async def _class_catalog(self) -> tuple[list[str], dict[str, int]]:
         return ['car', 'bus'], {'car': 7}
 
     def _rt_for(self, _t: _ItemTask) -> Any:
@@ -138,7 +136,7 @@ class Harness:
         written = []
         while not self.ctx.out_q.empty():
             written.append(self.ctx.out_q.get_nowait())
-        return written
+        return written  # type: ignore[return-value]
 
 
 @pytest.fixture
@@ -188,7 +186,7 @@ async def test_resolved_chunk_is_written_with_trace_metrics_and_vlm_stamp(h: Har
     assert first['rules'] == 'rules-x'
     assert first['ocr'] == 'ocr-x'
     assert first['name_to_id'] == {'car': 7}
-    assert first['crop_jpeg'] == b'jpeg'
+    assert first['cuts'].item_bbox_norm == a.item_bbox_norm
     assert 'force_resolve' not in first
     assert 'request_id' not in structlog.contextvars.get_contextvars()
 

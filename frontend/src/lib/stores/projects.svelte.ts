@@ -1,6 +1,6 @@
 /**
  * ProjectsStore — the served project list and the active project
- * (`docs/design/any-domain-rev3-and-projects-contract-review-2026-09-26.md`
+ * (any-domain rev3 and projects contract review
  * §7). The active project lives in the URL path ONLY (`/p/<slug>/...`,
  * owner decision): nothing is persisted. `load()` reads the global
  * `GET {globalApi()}/projects` once at boot; the `/p/[project]` layout
@@ -20,8 +20,10 @@ import { setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import { getProject, getProjects } from '$lib/api_projects';
 import { resetForProjectChange } from '$lib/projectChange';
+import { rememberLastUsed } from '$lib/projects/lastUsedProject';
+import { kindOf } from '$lib/projects/projectKind';
+import type { ProjectKind } from '$lib/types';
 import type {
-  ProjectCapacity,
   ProjectLabels,
   ProjectLimits,
   ProjectSummary,
@@ -47,7 +49,6 @@ export type ProjectResolution =
 class ProjectsStore {
   list = $state<ProjectSummary[]>([]);
   defaultSlug = $state<string | null>(null);
-  capacity = $state<ProjectCapacity | null>(null);
   limits = $state<ProjectLimits | null>(null);
   labels = $state<ProjectLabels | null>(null);
   current = $state<ProjectSummary | null>(null);
@@ -74,6 +75,12 @@ class ProjectsStore {
     return sel.find((p) => p.slug === this.defaultSlug) ?? sel[0] ?? null;
   }
 
+  /** The active project's served `kind`. A summary that does not say `library` is a
+   *  workspace, so library screens never open on a project the server did not mark. */
+  get kind(): ProjectKind {
+    return kindOf(this.current);
+  }
+
   /** Served display copy for a status; the raw status when unlabelled. */
   statusLabel(status: string): string {
     return this.labels?.status?.[status] ?? status;
@@ -82,7 +89,6 @@ class ProjectsStore {
   #apply(res: ProjectsResponse): void {
     this.list = res.projects;
     this.defaultSlug = res.default_slug;
-    this.capacity = res.capacity;
     this.limits = res.limits;
     this.labels = res.labels ?? null;
     const cur = this.current;
@@ -90,6 +96,27 @@ class ProjectsStore {
       const fresh = res.projects.find((p) => p.slug === cur.slug);
       if (fresh) this.current = fresh;
     }
+  }
+
+  /** The list is one served page, so a project can fall past it: this reads it by slug and lists
+   *  it (`adopt`), so a lookup in `list` finds it afterwards. `null` when the server does not
+   *  serve that slug. A refresh drops it again if it is still past the page; ask again then. */
+  async ensure(slug: string): Promise<ProjectSummary | null> {
+    const listed = this.list.find((p) => p.slug === slug);
+    if (listed) return listed;
+    try {
+      const { resources: _resources, error: _error, ...summary } = await getProject(slug);
+      this.adopt(summary);
+      return summary;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The default project may fall past the first page: read it by slug. A page that is the whole
+   *  list (no `next_cursor`) that lacks it says the person has no access to it, so nothing is read. */
+  async #ensureDefault(res: ProjectsResponse): Promise<void> {
+    if (res.next_cursor !== null) await this.ensure(res.default_slug);
   }
 
   /** Boot entry point, called once from the root layout's `load()`.
@@ -101,7 +128,9 @@ class ProjectsStore {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       if (attempt > 0) await delay(RETRY_DELAYS_MS[attempt - 1]!);
       try {
-        this.#apply(await getProjects(AbortSignal.timeout(LOAD_TIMEOUT_MS)));
+        const res = await getProjects(AbortSignal.timeout(LOAD_TIMEOUT_MS));
+        this.#apply(res);
+        await this.#ensureDefault(res);
         this.loaded = true;
         this.error = null;
         return;
@@ -117,7 +146,9 @@ class ProjectsStore {
    *  `project.*` event). A failure keeps the last good list. */
   async refresh(): Promise<void> {
     try {
-      this.#apply(await getProjects());
+      const res = await getProjects();
+      this.#apply(res);
+      await this.#ensureDefault(res);
       this.loaded = true;
       this.error = null;
     } catch {
@@ -165,6 +196,7 @@ class ProjectsStore {
     const prev = this.current;
     this.current = project;
     setScopedPrefix(project.prefix);
+    rememberLastUsed(project);
     if (prev && prev.slug === project.slug) return false;
     this.generation += 1;
     if (prev) resetForProjectChange();
@@ -175,7 +207,6 @@ class ProjectsStore {
   reset(): void {
     this.list = [];
     this.defaultSlug = null;
-    this.capacity = null;
     this.limits = null;
     this.labels = null;
     this.current = null;

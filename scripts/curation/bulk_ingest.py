@@ -9,7 +9,7 @@ lives in the API; this script is a client, exactly like Cropwright, so the two
 cannot diverge.
 
 Like every curation script it binds ``--project`` through the project registry
-(OpenSearch), so run it inside the ``api`` container or set ``OPENSEARCH_URL``.
+(PostgreSQL), so run it inside the ``api`` container or set ``OP_DB_HOST``.
 
 The API reads the files, so ``--folder`` / ``--manifest`` are paths inside the API
 container, under a configured source root (``OP_SOURCE_ROOT``). A manifest is a
@@ -25,21 +25,21 @@ finished with failures resumes that run and skips what it already stored.
 Ctrl-C asks the server to cancel (images already stored stay stored) and waits
 for it to stop.
 
-Usage (the default ``--api-base`` is ``localhost:8000`` inside the ``api`` container, where
-the API listens, and ``localhost:4603`` on the host, where compose publishes it):
-    docker compose exec api python scripts/curation/bulk_ingest.py \\
+Usage (the default ``--api-base`` is ``api:8000`` inside the ``api-py`` container, where the API
+port is the Rust front's service name, and ``localhost:4603`` on the host, where compose publishes it):
+    docker compose exec api-py python scripts/curation/bulk_ingest.py \\
         --folder /data/source/my_dataset --project cars
 
-    docker compose exec api python scripts/curation/bulk_ingest.py \\
+    docker compose exec api-py python scripts/curation/bulk_ingest.py \\
         --manifest /data/source/list.txt --batch-size 16 --concurrency 8 \\
         --source census --project cars
 
-    docker compose exec api python scripts/curation/bulk_ingest.py \\
+    docker compose exec api-py python scripts/curation/bulk_ingest.py \\
         --s3 s3://my-bucket/incoming/ --project cars
 
-    docker compose exec api python scripts/curation/bulk_ingest.py --project cars \\
+    docker compose exec api-py python scripts/curation/bulk_ingest.py --project cars \\
         --status bulk_20261011T120000_ab12cd34
-    docker compose exec api python scripts/curation/bulk_ingest.py --project cars \\
+    docker compose exec api-py python scripts/curation/bulk_ingest.py --project cars \\
         --cancel bulk_20261011T120000_ab12cd34
 
 ``--preview`` with any source walks it read-only and prints the file count, bytes,
@@ -65,9 +65,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
+from scripts.lib import api_auth
 from src.config import get_curation_config
 from src.services.projects.script_binding import add_project_argument, bind_script_project
+from src.utils.byte_format import format_bytes
 
 
 TERMINAL = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'})
@@ -96,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     what.add_argument('--cancel', metavar='RUN_ID', help='Ask a live run to stop and exit')
     parser.add_argument(
         '--api-base',
-        default=f'http://localhost:{8000 if _in_container() else 4603}{get_curation_config().api_prefix}',
+        default=f'http://{"api:8000" if _in_container() else "localhost:4603"}{get_curation_config().api_prefix}',
         help='Curation API mount (no trailing slash); requests go to '
         '<api-base>/projects/<--project>/...',
     )
@@ -104,7 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--preview',
         action='store_true',
         help='Only report what the source holds and what ingesting it would cost (file count, '
-        'bytes, extensions, image sizes, estimated time and index size), then exit',
+        'bytes, extensions, image sizes, estimated time and vector count), then exit',
     )
     parser.add_argument('--source', default='bulk_ingest', help='source tag for ingested images')
     parser.add_argument(
@@ -125,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='N',
         help='Print up to N failed images when the run ends (default 20)',
     )
+    api_auth.add_api_key_argument(parser)
     add_project_argument(parser)
     return parser
 
@@ -177,14 +179,6 @@ def _fmt_eta(seconds: float | None) -> str:
     return f'{hours}h{minutes:02d}m' if hours else f'{minutes}m{secs:02d}s'
 
 
-def _fmt_bytes(count: float) -> str:
-    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
-        if abs(count) < 1024 or unit == 'TiB':
-            return f'{count:.0f} {unit}' if unit == 'B' else f'{count:.1f} {unit}'
-        count /= 1024
-    return f'{count:.1f} TiB'
-
-
 def _fmt_duration(low: float, high: float) -> str:
     if round(low) == round(high):
         return f'about {low:.1f} s' if low < 10 else f'about {_fmt_eta(low)}'
@@ -194,17 +188,13 @@ def _fmt_duration(low: float, high: float) -> str:
 def print_preview(preview: dict[str, Any], config: dict[str, Any]) -> None:
     """Render a ``POST .../ingest/bulk/preview`` answer; every figure is the server's."""
     print(f'{preview["kind"]} {preview["target"]}')
-    print(f'  files: {preview["files"]}, {_fmt_bytes(preview["total_bytes"])}')
+    print(f'  files: {preview["files"]}, {format_bytes(preview["total_bytes"])}')
     for ext, totals in sorted(preview['by_extension'].items()):
-        print(f'    {ext}: {totals["files"]} files, {_fmt_bytes(totals["bytes"])}')
+        print(f'    {ext}: {totals["files"]} files, {format_bytes(totals["bytes"])}')
     mp = preview['megapixels']
     if mp['sampled']:
         shares = ', '.join(f'{k} MP: {v}' for k, v in mp['histogram'].items())
-        gate = mp['share_at_or_above_gate'] * 100
-        print(
-            f'  image sizes (header sample of {mp["sampled"]}): {shares}; '
-            f'{gate:.0f}% at or above {mp["gate_megapixels"]:g} MP'
-        )
+        print(f'  image sizes (header sample of {mp["sampled"]}): {shares}')
     skipped = [
         (preview['unreadable_dirs'], 'unreadable directories'),
         (preview['symlinks_skipped'], 'symlinks (not followed)'),
@@ -222,10 +212,7 @@ def print_preview(preview: dict[str, Any], config: dict[str, Any]) -> None:
         f'  estimated ingest time: {_fmt_duration(est["duration_s_min"], est["duration_s_max"])}'
         f' ({est["basis"]})'
     )
-    print(
-        f'  estimated index size: {_fmt_bytes(est["opensearch_bytes"])}, '
-        f'about {est["vectors"]:.0f} vectors'
-    )
+    print(f'  about {est["vectors"]:.0f} vectors')
     print(f'  basis: measured figures in {config["preview"]["source_document"]}, not a promise')
     if preview['partial']:
         print(
@@ -238,9 +225,10 @@ def progress_line(run: dict[str, Any]) -> str:
     p = run['progress']
     seen = f'{p["discovered"]}' + ('' if p['discovery_complete'] else '+')
     rate = p['images_per_s_recent'] or p['images_per_s'] or 0.0
+    waiting = f' waiting {p["waiting"]}' if p['waiting'] else ''
     return (
         f'{run["status"]:<22} {p["processed"]}/{seen} '
-        f'ingested {p["ingested"]} duplicate {p["duplicates"]} failed {p["failed"]} '
+        f'ingested {p["ingested"]} duplicate {p["duplicates"]} failed {p["failed"]}{waiting} '
         f'| {rate:.1f} img/s eta {_fmt_eta(p["eta_s"])}'
     )
 
@@ -256,6 +244,11 @@ def print_summary(run: dict[str, Any], failures: list[dict[str, Any]], failed_to
         f'  crops {p["crops_indexed"]}, embedded {p["n_embedded"]}, '
         f'not embedded {p["n_not_embedded"]} ({p["n_embed_failed"]} encoder failures)'
     )
+    if p['unreadable']:
+        print(
+            f'  warning: {p["unreadable"]} entries could not be read or were not followed '
+            f'(symlinks, unreadable directories or files); first: {", ".join(p["unreadable_samples"])}'
+        )
     if p['n_not_embedded']:
         print(
             f'  warning: {p["n_not_embedded"]} stored items have no embedding (encoder failed, not '
@@ -304,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('--preview needs a source (--folder, --manifest, --s3 or --source-id)')
     bind_script_project(args.project)
     base = f'{args.api_base.rstrip("/")}/projects/{args.project}'
-    with httpx.Client() as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api_base, args)) as client:
         try:
             if args.cancel:
                 run = _call(client, 'POST', f'{base}/ingest/bulk/{args.cancel}/cancel')

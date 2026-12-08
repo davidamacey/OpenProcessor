@@ -27,7 +27,6 @@ import type {
   CreateProjectRequest,
   DeleteDryRunResponse,
   KeymapCloneConflict,
-  ProjectCapacity,
   ProjectErrorDetail,
   ProjectLabels,
   ProjectLifecycleResponse,
@@ -35,6 +34,9 @@ import type {
   ProjectSummary,
   ProjectWarning,
 } from '$lib/types_projects';
+import { getDeploymentJob } from '$lib/api_jobs';
+import { followJob } from '$lib/jobs/followJob';
+import { jobPhase } from '$lib/jobs/jobPhase';
 import { projectsStore } from '$stores/projects.svelte';
 import { toastStore } from '$stores/toast.svelte';
 
@@ -99,15 +101,28 @@ const TRANSIENT_STATUSES = ['building', 'deleting'];
 /** How often the list is re-read while any row is transient. */
 const TRANSIENT_POLL_MS = 2000;
 
+/** Rows per page; a refresh re-reads as many as are already shown, up to the served maximum. */
+export const ADMIN_PAGE = 50;
+const TYPE_DELAY_MS = 250;
+
 export function createProjectsAdmin() {
   let list = $state<ProjectSummary[]>([]);
-  let capacity = $state<ProjectCapacity | null>(null);
   let limits = $state<ProjectLimits | null>(null);
   let labels = $state<ProjectLabels | null>(null);
   let defaultSlug = $state<string | null>(null);
   let includeArchived = $state(false);
   let loading = $state(false);
   let loadError = $state<string | null>(null);
+  let query = $state('');
+  let statusFilter = $state('');
+  let sort = $state<string | undefined>(undefined);
+  let sortOptions = $state<{ id: string; label: string }[]>([]);
+  let statusOptions = $state<{ id: string; label: string }[]>([]);
+  let maxLimit = $state(ADMIN_PAGE);
+  let sortCap = $state<number | null>(null);
+  let total = $state(0);
+  let nextCursor = $state<string | null>(null);
+  let typeTimer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
   let watching = false;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -125,14 +140,31 @@ export function createProjectsAdmin() {
     pollTimer = setTimeout(() => void load(), TRANSIENT_POLL_MS);
   }
 
+  function filter(cursor?: string | null, limit = ADMIN_PAGE) {
+    return {
+      q: query.trim(),
+      status: statusFilter ? [statusFilter] : undefined,
+      sort,
+      limit,
+      cursor,
+    };
+  }
+
   async function load(): Promise<void> {
     const mine = ++seq;
     loading = true;
     try {
-      const res = await getProjects(undefined, includeArchived);
+      const shown = Math.min(maxLimit, Math.max(ADMIN_PAGE, list.length));
+      const res = await getProjects(undefined, includeArchived, filter(null, shown));
       if (mine !== seq) return;
       list = res.projects;
-      capacity = res.capacity;
+      total = res.total;
+      nextCursor = res.next_cursor ?? null;
+      sortOptions = res.sort_options ?? [];
+      statusOptions = res.status_options ?? [];
+      sortCap = res.sort_cap ?? null;
+      maxLimit = res.max_limit ?? ADMIN_PAGE;
+      sort = res.sort;
       limits = res.limits;
       labels = res.labels ?? null;
       defaultSlug = res.default_slug;
@@ -148,8 +180,26 @@ export function createProjectsAdmin() {
     }
   }
 
+  async function more(): Promise<void> {
+    if (nextCursor === null || loading) return;
+    const mine = ++seq;
+    loading = true;
+    loadError = null;
+    try {
+      const res = await getProjects(undefined, includeArchived, filter(nextCursor));
+      if (mine !== seq) return;
+      list = [...list, ...res.projects];
+      total = res.total;
+      nextCursor = res.next_cursor ?? null;
+    } catch (e) {
+      if (mine === seq) loadError = apiErrorText(e);
+    } finally {
+      if (mine === seq) loading = false;
+    }
+  }
+
   /** After any successful write: re-read this page's list and the
-   *  switcher's, so both show the served state (capacity included). */
+   *  switcher's, so both show the served state. */
   async function afterWrite(res: ProjectLifecycleResponse): Promise<ProjectSummary> {
     toastWarnings(res.warnings);
     toastKeymapConflicts(res.keymap_clone_conflicts);
@@ -169,12 +219,28 @@ export function createProjectsAdmin() {
     }
   }
 
+  /** A create answers 202 with the `building` project: follow its job, then
+   *  re-read. A failed build is shown with the job's reason; the project
+   *  stays `failed` until it is deleted. */
+  async function followCreate(jobId: string, p: ProjectSummary): Promise<void> {
+    try {
+      const job = await followJob(jobId, { read: getDeploymentJob });
+      if (jobPhase(job.status) === 'completed') {
+        toastWarnings((job.result?.warnings as ProjectWarning[] | undefined) ?? []);
+      } else {
+        toastStore.error(
+          `Creating "${p.display_name}" failed: ${job.error_message ?? job.status}. Delete it to free the slug.`,
+        );
+      }
+    } catch {
+      // The job could not be read; the list poll below still shows the served status.
+    }
+    await Promise.all([load(), projectsStore.refresh()]);
+  }
+
   return {
     get list() {
       return list;
-    },
-    get capacity() {
-      return capacity;
     },
     get limits() {
       return limits;
@@ -184,6 +250,47 @@ export function createProjectsAdmin() {
     },
     get includeArchived() {
       return includeArchived;
+    },
+    get query() {
+      return query;
+    },
+    get statusFilter() {
+      return statusFilter;
+    },
+    get sort() {
+      return sort;
+    },
+    get sortOptions() {
+      return sortOptions;
+    },
+    get statusOptions() {
+      return statusOptions;
+    },
+    get sortCap() {
+      return sortCap;
+    },
+    get total() {
+      return total;
+    },
+    get hasMore() {
+      return nextCursor !== null;
+    },
+    more,
+    /** The search box changed: re-read the first page after a short pause in typing. */
+    type(text: string): void {
+      query = text;
+      if (typeTimer) clearTimeout(typeTimer);
+      typeTimer = setTimeout(() => void load(), TYPE_DELAY_MS);
+    },
+    async setStatusFilter(v: string): Promise<void> {
+      statusFilter = v;
+      list = [];
+      await load();
+    },
+    async setSort(id: string): Promise<void> {
+      sort = id;
+      list = [];
+      await load();
     },
     get loading() {
       return loading;
@@ -204,14 +311,22 @@ export function createProjectsAdmin() {
     /** Stop polling (page unmount). */
     stop(): void {
       watching = false;
+      if (typeTimer) clearTimeout(typeTimer);
       clearPoll();
     },
     async setIncludeArchived(v: boolean): Promise<void> {
       includeArchived = v;
       await load();
     },
-    create(body: CreateProjectRequest): Promise<ActionResult> {
-      return run(() => createProject(body));
+    async create(body: CreateProjectRequest): Promise<ActionResult> {
+      try {
+        const res = await createProject(body);
+        const project = await afterWrite(res);
+        if (res.job_id) void followCreate(res.job_id, project);
+        return { ok: true, project };
+      } catch (e) {
+        return failure(e);
+      }
     },
     /** Sends only the fields that changed, with the served revision. */
     edit(

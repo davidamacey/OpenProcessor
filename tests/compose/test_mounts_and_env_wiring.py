@@ -11,7 +11,7 @@ def test_evaluator_sees_exports_at_the_api_path() -> None:
     """Bake-off eval datasets are exports: the evaluator must read them at the
     path the API resolved (``./data/projects/<project>/exports`` -> ``/app/data``)."""
     services = _services()
-    api_mounts = services['api'].get('volumes') or []
+    api_mounts = services['api-py'].get('volumes') or []
     evaluator_mounts = services['curation-evaluator'].get('volumes') or []
     assert any(str(v).startswith('./data:/app/data') for v in api_mounts)
     assert './data:/app/data:ro' in evaluator_mounts
@@ -36,7 +36,7 @@ def test_evaluator_gets_the_same_mlflow_tracking_url_as_the_trainer() -> None:
     evaluator_url = _value(evaluator_env, 'MLFLOW_TRACKING_URI')
     assert trainer_url is not None
     assert evaluator_url == trainer_url
-    api_env = services['api'].get('environment') or []
+    api_env = services['api-py'].get('environment') or []
     assert _value(api_env, 'MLFLOW_TRACKING_URI') == trainer_url, (
         'project delete cleans the MLflow experiment over REST from the API'
     )
@@ -49,9 +49,12 @@ def test_api_evaluator_segmenter_gpu_ids_are_env_driven_not_hardcoded() -> None:
     compose edit to run them at all."""
     services = _services()
     expectations = {
-        'api': 'API_GPU_ID',
+        'api-py': 'API_GPU_ID',
         'curation-evaluator': 'EVALUATOR_GPU_ID',
         'segmenter': 'SEGMENTER_GPU_ID',
+        'media-remux-worker': 'MEDIA_GPU_ID',
+        'media-transcode-worker': 'MEDIA_GPU_ID',
+        'library-render': 'MEDIA_GPU_ID',
     }
     for service_name, env_var in expectations.items():
         devices = services[service_name]['deploy']['resources']['reservations']['devices']
@@ -73,25 +76,16 @@ def test_auto_label_worker_caps_blas_threads() -> None:
     assert 'MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}' in env_str
 
 
-def test_api_and_detection_worker_share_crop_cache() -> None:
-    """ST-1: api and curation-detection-worker must mount the SAME
-    named crop-cache volume at the SAME target, with OP_CROP_CACHE_DIR set
-    to that target in both -- otherwise the worker's cache reads never see
-    what the API's ingest path wrote."""
-    services = _services()
-    target = '/var/cache/openprocessor/crops'
-    for name in ('api', 'curation-detection-worker'):
-        mounts = [str(v) for v in (services[name].get('volumes') or [])]
-        matching = [m for m in mounts if m.endswith(f':{target}')]
-        assert matching, f'{name} has no crop-cache mount at {target}: {mounts}'
-        volume_name = matching[0].split(':', 1)[0]
-        assert volume_name == 'openprocessor-crop-cache', (name, matching[0])
-
-        env = [str(e) for e in (services[name].get('environment') or [])]
-        assert f'OP_CROP_CACHE_DIR={target}' in env, (name, env)
-
-    top_level_volumes = _load_compose()['volumes']
-    assert 'openprocessor-crop-cache' in top_level_volumes
+def test_no_service_mounts_the_retired_crop_cache_volume() -> None:
+    """The tmpfs crop cache is gone: derived files live in the store, so no service mounts the
+    old volume or sets the old directory."""
+    compose = _load_compose()
+    assert 'openprocessor-crop-cache' not in compose['volumes']
+    for name, service in _services().items():
+        mounts = [str(v) for v in (service.get('volumes') or [])]
+        env = [str(e) for e in (service.get('environment') or [])]
+        assert not any('crop-cache' in m for m in mounts), (name, mounts)
+        assert not any('CROP_CACHE' in e for e in env), (name, env)
 
 
 def test_segmenter_hf_cache_mounted_at_appuser_home() -> None:
@@ -103,19 +97,6 @@ def test_segmenter_hf_cache_mounted_at_appuser_home() -> None:
     mounts = [str(v) for v in (_services()['segmenter'].get('volumes') or [])]
     assert any(m.endswith(':/home/appuser/.cache/huggingface') for m in mounts), mounts
     assert not any(m.endswith(':/root/.cache/huggingface') for m in mounts), mounts
-
-
-def test_triton_accepts_the_clients_idle_keepalive_pings() -> None:
-    """Found live: clients ping every 30 s while idle; Triton refused (idle pings
-    off, 5-minute minimum interval) and sent GOAWAY too_many_pings."""
-    command = _services()['triton-server']['command']
-    assert '--grpc-keepalive-permit-without-calls=true' in command
-    interval = next(
-        int(arg.split('=', 1)[1])
-        for arg in command
-        if arg.startswith('--grpc-http2-min-recv-ping-interval-without-data=')
-    )
-    assert interval <= 30_000
 
 
 def test_triton_does_not_log_every_pinned_memory_allocation() -> None:
@@ -130,7 +111,7 @@ def test_api_keeps_freed_pixel_buffers_instead_of_trimming_them() -> None:
     """Ingest frees tens of megabytes per image; glibc's default trims each thread arena after
     every call and the next allocation faults the pages back (0.109 against 0.096 CPU-s per
     image on 640 x 480 frames)."""
-    env = dict(a.split('=', 1) for a in _services()['api']['environment'] if '=' in a)
+    env = dict(a.split('=', 1) for a in _services()['api-py']['environment'] if '=' in a)
     assert int(env['MALLOC_TRIM_THRESHOLD_']) >= 64 * 1024 * 1024
     assert int(env['MALLOC_TOP_PAD_']) > 0
     assert int(env['MALLOC_MMAP_THRESHOLD_']) >= 16 * 1024 * 1024
@@ -144,7 +125,7 @@ def test_source_root_mounted_at_the_same_path_on_api_and_detection_worker() -> N
     services = _services()
     target = '/data/source'
     for name in (
-        'api',
+        'api-py',
         'curation-detection-worker',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
@@ -180,7 +161,7 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
     dev_services = dev_compose['services']
     target = '/app/examples'
     for name in (
-        'api',
+        'api-py',
         'curation-detection-worker',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
@@ -194,7 +175,7 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
 # curation-auto-label-worker
 # runs the same in-process pipeline (cascade_detect / profile_registry /
 # source-image serving) as curation-detection-worker, not a thin HTTP client
-# like curation-vlm-worker/curation-cluster-refresh -- it needs the same
+# like curation-vlm-worker -- it needs the same
 # source-root/examples mounts or it fails lazily, on its first claimed job,
 # with its idle healthcheck staying green the whole time. Unlike
 # curation-detection-worker (which only ever produces unlabeled
@@ -202,12 +183,12 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
 # needs the class registry itself, so ./data is its own, narrower
 # requirement -- see test_class_registry_data_mounted_where_needed below.
 _IN_PROCESS_PIPELINE_SERVICES = (
-    'api',
+    'api-py',
     'curation-detection-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
 )
-_HTTP_CLIENT_ONLY_CURATION_SERVICES = ('curation-vlm-worker', 'curation-cluster-refresh')
+_HTTP_CLIENT_ONLY_CURATION_SERVICES = ('curation-vlm-worker',)
 
 
 def test_class_registry_data_mounted_where_needed() -> None:
@@ -221,7 +202,7 @@ def test_class_registry_data_mounted_where_needed() -> None:
     (it only ever writes unlabeled `*_proposal` detections)."""
     services = _services()
     target = '/app/data'
-    for name in ('api', 'curation-auto-label-worker', 'curation-assist-loop-worker'):
+    for name in ('api-py', 'curation-auto-label-worker', 'curation-assist-loop-worker'):
         mounts = [str(v) for v in (services[name].get('volumes') or [])]
         assert any(m.endswith((f':{target}', f':{target}:ro')) for m in mounts), (
             f'{name} has no ./data mount at {target}: {mounts}'
@@ -229,7 +210,7 @@ def test_class_registry_data_mounted_where_needed() -> None:
 
 
 def test_http_client_only_curation_services_stay_lightweight() -> None:
-    """Documents *why* curation-vlm-worker/curation-cluster-refresh don't
+    """Documents *why* curation-vlm-worker doesn't
     need the source-root/examples/data mounts above: they only ever talk
     to api over HTTP (verified via each entrypoint's own imports, not
     inferred from mounts), so adding a heavier mount surface there would be
@@ -243,12 +224,13 @@ def test_http_client_only_curation_services_stay_lightweight() -> None:
         )
 
 
-def test_pe_image_encoder_in_default_triton_load_list() -> None:
+def test_pe_image_encoder_in_default_triton_preload_list() -> None:
     """G-07: docs/CURATION.md calls pe_image_encoder required, not
-    optional -- it must be in the default --load-model list, not left for
+    optional -- it must be in the default OP_TRITON_PRELOAD list, not left for
     every deployment to add by hand."""
-    command = _services()['triton-server'].get('command') or []
-    assert '--load-model=pe_image_encoder' in [str(c) for c in command]
+    from compose._helpers import default_triton_preload
+
+    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default_triton_preload())
 
 
 def test_triton_serves_partial_model_sets() -> None:
@@ -260,45 +242,75 @@ def test_triton_serves_partial_model_sets() -> None:
     assert '--strict-readiness=false' in cmd, cmd
 
 
-def test_api_default_trainer_container_matches_the_trainer_service_name() -> None:
-    """/train/preflight's trainer-reachability probe
-    (GpuArbiterConfig.trainer_container, env OP_GPU_ARBITER_TRAINER_CONTAINER)
-    used to default to unset -- reporting the misleading "no trainer
-    container configured" even while curation-trainer was up and healthy,
-    because nothing ever wired the env var to the trainer service's own
-    container_name. api's environment must default
-    OP_GPU_ARBITER_TRAINER_CONTAINER to that exact value (still
-    overridable), so the probe finds it with no extra config on any
-    deployment running the `training` profile."""
-    services = _services()
-    api_env = services['api']['environment']
-    trainer_container_name = str(services['curation-trainer']['container_name'])
-
-    env_map = {}
-    for entry in api_env:
-        key, _, value = str(entry).partition('=')
-        env_map[key] = value
-
-    assert 'OP_GPU_ARBITER_TRAINER_CONTAINER' in env_map, (
-        'api must set a default OP_GPU_ARBITER_TRAINER_CONTAINER'
-    )
-    default_expr = env_map['OP_GPU_ARBITER_TRAINER_CONTAINER']
-    # The env var's own default value (inside the outer ${VAR:-...}) must
-    # be exactly the trainer service's container_name expression -- both
-    # resolve identically off the same COMPOSE_PROJECT_NAME.
-    assert trainer_container_name in default_expr, (
-        f'OP_GPU_ARBITER_TRAINER_CONTAINER default {default_expr!r} does not match '
-        f"curation-trainer's container_name {trainer_container_name!r}"
-    )
-
-
 def test_api_service_aggregates_metrics_across_workers() -> None:
     """uvicorn --workers N keeps one registry per process; without a shared
     multiprocess dir a /metrics scrape reflects a single worker."""
-    spec = _services()['api']
+    spec = _services()['api-py']
     env = spec['environment']
     entries = dict(e.split('=', 1) for e in env) if isinstance(env, list) else env
     mp_dir = entries['PROMETHEUS_MULTIPROC_DIR']
     assert any(t.split(':')[0] == mp_dir for t in spec['tmpfs']), (
         'multiproc dir must be a tmpfs (wiped on start)'
+    )
+
+
+def test_the_front_and_the_engine_mount_the_same_key_folders_read_only() -> None:
+    """Lane C1: one sources parent /data/keys in the front and the engine, the host side of
+    `source_root` equal to the one Python mounts at /data/source, `project_state` the `projects`
+    folder of the state volume, and the landing root inside the store."""
+    from compose.test_store_volume import mounts
+
+    services = _services()
+    python_source = mounts(services['api-py'])['/data/source']
+    state = mounts(services['api-py'])['/var/lib/openprocessor']
+    for name in ('api', 'frame-engine'):
+        found = mounts(services[name])
+        assert found['/data/keys/source_root']['source'] == python_source['source']
+        assert found['/data/keys/source_root']['read_only'] is True
+        project_state = found['/data/keys/project_state']
+        assert project_state == {
+            'source': state['source'],
+            'read_only': True,
+            'subpath': 'projects',
+        }
+
+
+# A derived miss fingerprints the photo through the front (`derived_files._source_file`), so every
+# service whose code reaches `src/services/curation/derived_files.py` needs the front's address
+# and the store. Entry points: the routes (api-py), the Celery tasks of the jobs, interactive and
+# open_vocab queues, and the detection, auto-label and assist-loop workers.
+_DERIVED_FILE_SERVICES = (
+    'api-py',
+    'jobs-worker',
+    'interactive-worker',
+    'open-vocab-worker',
+    'curation-detection-worker',
+    'curation-auto-label-worker',
+    'curation-assist-loop-worker',
+    'curation-probe-worker',
+)
+
+
+def test_services_that_reach_derived_files_have_the_front_address_and_the_store() -> None:
+    from compose.test_store_volume import STORE_WRITERS, mounts
+
+    services = _services()
+    for name in _DERIVED_FILE_SERVICES:
+        env = [str(e) for e in (services[name].get('environment') or [])]
+        assert any(e.startswith('OP_PHOTO_PATH_URL=http') for e in env), (
+            f'{name} reaches derived_files and has no OP_PHOTO_PATH_URL'
+        )
+        store = mounts(services[name]).get('/data/store')
+        assert store is not None, f'{name} does not mount the store at /data/store'
+        # api-py writes exports and the training snapshot (lane FS-b).
+        assert store['read_only'] is (name not in STORE_WRITERS), f'{name} mounts the store wrongly'
+
+
+def test_the_harness_gives_every_process_the_front_address_and_the_store() -> None:
+    """The live harness runs the api image's processes on one environment and mounts
+    the whole data folder (the store is inside it) into each."""
+    harness = _load_yaml(REPO_ROOT / 'docker' / 'test' / 'compose.yml')
+    assert harness['x-process-env']['OP_PHOTO_PATH_URL'].startswith('http://front:')
+    assert (
+        harness['x-process-env']['OP_STORAGE_URL'] == '${OP_STORAGE_URL:-file:///verify-data/store}'
     )

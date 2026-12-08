@@ -1,0 +1,11 @@
+# Lane cl-tests (code cleanup L4): the pending_rust mechanism held an empty list and is deleted; restore it from history if the parked Rust server rewrite resumes.
+tests/test_pending_rust.py::test_a_listed_failing_test_is_an_expected_failure	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_a_listed_test_that_passes_fails_the_run	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_a_malformed_or_duplicate_line_is_refused	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_an_empty_list_marks_nothing	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_comments_and_blank_lines_are_skipped	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_every_committed_entry_names_a_test_that_still_exists	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_ids_are_relative_to_the_repo_root_not_the_pytest_rootdir	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_the_browser_suite_conftest_applies_the_same_list	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_the_tests_conftest_applies_the_committed_list	gone: the pending-failure list was empty and the mechanism is deleted
+tests/test_pending_rust.py::test_when_only_failing_tests_are_listed_the_run_passes_the_listed_and_fails_the_rest	gone: the pending-failure list was empty and the mechanism is deleted

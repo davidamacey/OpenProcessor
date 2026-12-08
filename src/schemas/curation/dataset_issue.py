@@ -19,6 +19,7 @@ DatasetIssueCode = Literal[
     'data_yaml_names_missing',
     'data_yaml_names_sparse',
     'split_dir_missing',
+    'no_train_split',
     'coco_json_invalid',
     'coco_category_duplicate_name',
     'label_file_missing',

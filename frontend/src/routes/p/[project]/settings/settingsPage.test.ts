@@ -1,6 +1,6 @@
 /**
  * Static source scan for the `/settings` deployment-defaults admin
- * page (docs/design/curation-settings-ui-plan-2026-09-21.md §6.4).
+ * page (curation settings UI plan §6.4).
  * This repo has no `@testing-library/svelte` harness (see
  * `StrategyBar.test.ts`/`AssistScopeBar.test.ts`'s header), so this
  * asserts the wiring a reviewer would check by eye.
@@ -12,7 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(path.resolve(here, './+page.svelte'), 'utf-8');
+const view = readFileSync(path.resolve(here, './+page.svelte'), 'utf-8');
+// The save / clear flow lives in the editor controller the page composes.
+const editorSrc = readFileSync(
+  path.resolve(here, '../../../../lib/curationSettingsEditor.svelte.ts'),
+  'utf-8',
+);
+const src = view + editorSrc;
 
 describe('/settings deployment-defaults page', () => {
   it('never calls addEventListener — pointer-only, no third global keydown listener', () => {
@@ -20,11 +26,13 @@ describe('/settings deployment-defaults page', () => {
   });
 
   it('imports settableAxes/advisoryAxes/axisOptions/effectiveDefaultId from $lib/curationSettings', () => {
-    const importBlock = src.match(
-      /import\s*\{([^}]*)\}\s*from\s*['"]\$lib\/curationSettings['"]/s,
-    );
-    expect(importBlock).not.toBeNull();
-    const names = importBlock![1];
+    const importBlocks = [
+      ...src.matchAll(
+        /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]\$lib\/curationSettings['"]/gs,
+      ),
+    ];
+    expect(importBlocks.length).toBeGreaterThan(0);
+    const names = importBlocks.map((m) => m[1]).join(',');
     expect(names).toMatch(/settableAxes/);
     expect(names).toMatch(/advisoryAxes/);
     expect(names).toMatch(/axisOptions/);
@@ -63,8 +71,8 @@ describe('/settings deployment-defaults page', () => {
   });
 
   it('the deployment-wide banner copy is present', () => {
-    expect(src).toMatch(/no per-user setting/);
-    expect(src).toMatch(/no undo/);
+    expect(src).toMatch(/apply to every project/);
+    expect(src).toMatch(/no\s+undo/);
   });
 
   it('calls strategiesStore.reset() somewhere after a save', () => {

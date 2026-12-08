@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -14,10 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'frontend' / 'scripts'))
 sys.path.insert(0, str(ROOT / 'docker' / 'test'))
 
-import fake_segmenter  # noqa: E402  # path set above
-from docs_screenshots import ctx, registry, seed  # noqa: E402  # path set above
+import fake_segmenter
+from docs_screenshots import ctx, registry, seed
 
-from scripts.curation import seed_docs_run_results as results  # noqa: E402  # path set above
+from scripts.curation import seed_docs_run_results as results
 
 
 def _listing(*slugs: str) -> dict:
@@ -107,7 +108,7 @@ def test_staging_copies_each_dataset_once(tmp_path: Path) -> None:
 
 
 def test_every_seeded_state_is_a_registered_state() -> None:
-    assert len(registry.SEEDED_STATES) == 17
+    assert len(registry.SEEDED_STATES) == 16
     assert set(registry.SEEDED_STATES) <= set(registry.STATES)
 
 
@@ -141,17 +142,20 @@ def test_the_stand_in_segmenter_honours_the_request_limits() -> None:
 def test_the_seed_scripts_take_a_project_defaulting_to_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.curation import seed_docs_embeddings as embeddings
-
     monkeypatch.setenv('OP_CURATION_PROJECT', 'from-env')
-    run = ['--jobs-dir', 'j', '--job-id', 'x', '--class', 'a=1']
-    assert embeddings.build_parser().parse_args([]).project == 'from-env'
+    run = ['--job-id', str(uuid.uuid4()), '--class', 'a=1']
     assert results.build_parser().parse_args(run).project == 'from-env'
     assert results.build_parser().parse_args([*run, '--project', 'p']).project == 'p'
 
 
-def test_the_embedding_seed_selects_items_through_the_embedding_state_helper() -> None:
-    from scripts.curation import seed_docs_embeddings as embeddings
-    from src.domain.embedding_state import not_embedded_clause
-
-    assert embeddings.pending_query()['query'] == not_embedded_clause()
+def test_the_run_results_seeder_runs_in_the_ml_container_not_the_api_container() -> None:
+    argv = seed.run_results_argv('shots-ml', 'coco-import', 'job-1', ['--class=car=3'])
+    assert argv[:4] == ['docker', 'exec', 'shots-ml', 'python']
+    assert argv[4:] == [
+        'scripts/curation/seed_docs_run_results.py',
+        '--project',
+        'coco-import',
+        '--job-id',
+        'job-1',
+        '--class=car=3',
+    ]

@@ -1,0 +1,6 @@
+# Run RQ12 (look-up). Not part of the product. Venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/ch10-rq12
+#   $SCRATCH/venvs/ch10-rq12/bin/pip install -r scripts/research/lookup/requirements.txt
+# score.py needs only the standard library; ask.py needs pillow (picture resize) and openai (the request).
+openai==3.60.0
+pillow==13.0.0

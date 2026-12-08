@@ -9,15 +9,14 @@ from typing import Any
 
 import pytest
 
-from curation.config_test_stack import profile_body
+from curation.config_test_stack import ITEM_BOX, profile_body
 from curation.conftest import ACTIVE
-from src.config import get_region_fields
+from src.domain.item_geometry import crop_revision
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-F = get_region_fields()
 URL = '/prompt_packs/test'
 MARKER = 'DRAFT-MARKER-7f3a'
 
@@ -36,7 +35,7 @@ def _boxes(*states: str) -> dict[str, Any]:
         for i, state in enumerate(states)
     ]
     return {
-        F.status: 'pending_verification',
+        'region_status': 'pending_verification',
         'region_detector_chain': ['sam3:hit'],
         **boxes_write_fields(boxes, current_src={}),
     }
@@ -98,6 +97,18 @@ def test_combined_previews_the_item_after_the_verdicts_the_worker_would_write(
     assert body['call'] == 'combined'
     assert 'model' not in body, 'the answering model is only vlm.model'
     assert body['vlm']['model'] == 'org/a-root'
+
+
+def test_every_result_serves_the_crop_thumbnail_with_the_content_cache_key(stack, wheels) -> None:
+    stack.upstream.vlm_content = _combined_reply(True, False)
+
+    body = _only(stack.post(URL, call='combined', crop_ids=['car1'], profile_name=wheels))
+
+    (result,) = body['results']
+    token = crop_revision(ITEM_BOX)
+    assert result['thumbnail_url'] == (
+        f'/curation/projects/default/crops/car1/thumbnail?v={token}&c=aaaaaaaaaaaa'
+    )
 
 
 def test_the_prompt_reported_is_the_prompt_the_endpoint_received(stack, wheels) -> None:
@@ -239,7 +250,6 @@ def test_a_test_run_writes_nothing_anywhere(stack, wheels) -> None:
 
     assert stack.upstream.vlm_requests, 'the runs really reached the endpoint'
     assert stack.snapshot() == before
-    assert stack.items.write_calls == 0
 
 
 def test_no_vlm_is_a_409_before_anything_is_sent(stack, wheels) -> None:

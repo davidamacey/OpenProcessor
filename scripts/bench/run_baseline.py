@@ -5,8 +5,7 @@ the manifest through ``POST /curation/projects/{slug}/ingest/batch``, waits for
 the requested later stages, and writes ``<out>.json`` and ``<out>.md``: images/s,
 items/s, bytes moved, per-stage timers (the ``op_pipeline_stage_*`` series plus
 any other ``op_*`` series scraped from the API, worker and Triton metrics
-endpoints), GPU utilization and memory, and storage per image after a
-refresh and force-merge. The report holds aggregate numbers only: no image
+endpoints), and GPU utilization and memory. The report holds aggregate numbers only: no image
 content and no image paths.
 
 The batch route reads files by path inside the API container, so the manifest
@@ -21,7 +20,8 @@ noisy when the 1-minute average at the start was above 16 (repeat it before it d
 
     run_baseline.py MANIFEST --api-url URL --slug-prefix NAME --policy all|selected|lazy \\
         --out PATH_NO_SUFFIX [--stages ingest,embed,region,vlm,cluster] \\
-        [--opensearch-url URL] [--worker-metrics-url URL] [--triton-metrics-url URL] \\
+        [--worker-metrics-url URL] [--triton-metrics-url URL] \\
+        [--frame-engine-metrics-url URL] \\
         [--reps N] [--drop-cache] [--gpu-interval 0.5]
     run_baseline.py --compare before.json after.json
 """
@@ -50,30 +50,31 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.bench.baseline_report import (
     SCHEMA,
     BatchOutcome,
+    add_api_metrics_argument,
     compare_reports,
-    gpu_prep_stages,
+    failed_photos,
+    frame_engine_stages,
     ingest_summary,
     median_range,
     metrics_delta,
     parse_nvidia_smi,
     parse_prometheus,
-    storage_summary,
     summarize_gpu,
     to_markdown,
 )
 from scripts.bench.select_baseline_set import read_manifest
+from scripts.lib import api_auth, api_auth_httpx
 
 
 STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
 API_METRIC_PREFIXES = ('op_', 'http_request_duration_seconds')
 NOISY_LOADAVG_1MIN = 16.0
 LOADAVG = Path('/proc/loadavg')
+FRAME_ENGINE_METRIC_PREFIXES = ('op_frame_engine_stage',)
 TRITON_METRIC_PREFIXES = (
-    'op_gpu_prep_stage',
     'nv_inference_compute_input_duration_us',
     'nv_inference_compute_infer_duration_us',
     'nv_inference_compute_output_duration_us',
@@ -214,9 +215,16 @@ def _ingest_batch(
         _scoped(slug, '/ingest/batch'),
         json={'items': [{'path': p, 'source': 'baseline'} for p in paths]},
     )
-    resp.raise_for_status()
+    if resp.is_error:
+        # a refused request ends the run: say which request and why (raise_for_status names neither)
+        raise RuntimeError(
+            f'/ingest/batch answered {resp.status_code} for {len(paths)} photos '
+            f'(first {paths[0]!r}, request id {resp.headers.get("x-request-id", "-")}): '
+            f'{resp.text[:300]}'
+        )
     elapsed = clock() - started
-    summary = resp.json()['summary']
+    body = resp.json()
+    summary = body['summary']
     return BatchOutcome(
         images=len(paths),
         ok=summary['successful'],
@@ -225,6 +233,7 @@ def _ingest_batch(
         items=summary['crops_indexed'],
         embedded=summary['n_embedded'],
         seconds=elapsed,
+        failures=failed_photos(body.get('results', [])),
     )
 
 
@@ -294,21 +303,44 @@ def _run_autolabel(
         sleep(poll)
 
 
-def _settle_store_bytes(client: httpx.Client, os_url: str, slug: str) -> int:
-    names = client.get(_scoped(slug, '')).raise_for_status().json()['resources']['indexes'].values()
-    target = ','.join(sorted(set(names)))
-    client.post(f'{os_url}/{target}/_refresh').raise_for_status()
-    client.post(
-        f'{os_url}/{target}/_forcemerge', params={'max_num_segments': '1'}
-    ).raise_for_status()
-    stats = client.get(f'{os_url}/{target}/_stats/store').raise_for_status().json()
-    return int(stats['_all']['total']['store']['size_in_bytes'])
+JOB_TERMINAL = frozenset(
+    {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
+)
+
+
+def _run_cluster(
+    client: httpx.Client,
+    slug: str,
+    *,
+    poll: float,
+    timeout: float,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+) -> float:
+    """Start one item clustering run, wait for it, return its wall seconds."""
+    started = clock()
+    job = (
+        client.post(_scoped(slug, '/clusters/runs'), json={'target': 'item'})
+        .raise_for_status()
+        .json()
+    )
+    while True:
+        state = client.get(_scoped(slug, f'/jobs/{job["job_id"]}')).raise_for_status().json()
+        if state['status'] in JOB_TERMINAL:
+            if state['status'] != 'completed':
+                raise RuntimeError(f'cluster_run job ended {state["status"]}')
+            return clock() - started
+        if clock() - started > timeout:
+            raise TimeoutError(f'cluster_run job not finished after {timeout:.0f}s')
+        sleep(poll)
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('manifest', type=Path)
     p.add_argument('--api-url', required=True)
+    add_api_metrics_argument(p)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     p.add_argument('--slug-prefix', required=True)
     p.add_argument('--policy', choices=('all', 'selected', 'lazy'), required=True)
@@ -333,11 +365,11 @@ def build_parser() -> argparse.ArgumentParser:
         '--warmup', type=int, default=100, help='leading images excluded from rates and deltas'
     )
     p.add_argument('--path-map', action='append', default=[], metavar='HOST=CONTAINER')
-    p.add_argument('--opensearch-url', help='enables the settle step and storage per image')
     p.add_argument('--worker-metrics-url')
     p.add_argument('--triton-metrics-url')
     p.add_argument(
-        '--crop-cache-dir', type=Path, help='host directory of the crop cache, sized at the end'
+        '--frame-engine-metrics-url',
+        help='the frame engine metrics endpoint (stage counters), e.g. http://127.0.0.1:4613/metrics',
     )
     p.add_argument(
         '--gpu-interval',
@@ -386,7 +418,10 @@ def run(
     wait = {'poll': args.poll_s, 'timeout': args.timeout_s, 'sleep': sleep, 'clock': clock}
 
     with httpx.Client(
-        timeout=httpx.Timeout(3600.0), transport=transport, base_url=api_base
+        auth=api_auth_httpx.api_only(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        transport=transport,
+        base_url=api_base,
     ) as client:
         client.post('/projects', json={'slug': slug, 'display_name': slug}).raise_for_status()
         _set_policy(client, slug, args.policy, args.selected_classes)
@@ -397,9 +432,10 @@ def run(
             for start in range(0, warm, args.batch_size)
         ]
         sources = {
-            'api': (f'{args.api_url}/metrics', API_METRIC_PREFIXES),
+            'api': (args.api_metrics_url, API_METRIC_PREFIXES),
             'worker': (args.worker_metrics_url, API_METRIC_PREFIXES),
             'triton': (args.triton_metrics_url, TRITON_METRIC_PREFIXES),
+            'frame_engine': (args.frame_engine_metrics_url, FRAME_ENGINE_METRIC_PREFIXES),
         }
         before = {name: _scrape(client, url) for name, (url, _) in sources.items()}
         sampler = GpuSampler(gpu_reader, args.gpu_interval)
@@ -422,26 +458,18 @@ def run(
         if 'region' in stages:
             stage_wall['region_drain'] = {'wall_s': _wait_region_drain(client, slug, **wait)}
         label_runs = {
-            'embed': {'embed_missing': 'true', 'train_clusters': 'false', 'run_vlm': 'false'},
-            'vlm': {'run_vlm': 'true', 'train_clusters': 'false'},
-            'cluster': {'train_clusters': 'true', 'run_vlm': 'false'},
+            'embed': {'embed_missing': 'true', 'run_vlm': 'false'},
+            'vlm': {'run_vlm': 'true'},
         }
         for name, params in label_runs.items():
             if name in stages and (name != 'embed' or args.policy == 'lazy'):
                 stage_wall[name] = {'wall_s': _run_autolabel(client, slug, params, **wait)}
+        if 'cluster' in stages:
+            stage_wall['cluster'] = {'wall_s': _run_cluster(client, slug, **wait)}
         sampler.stop()
         extra = watch.stop()
 
         after = {name: _scrape(client, url) for name, (url, _) in sources.items()}
-        total_ok = sum(b.ok for b in batches)
-        storage: dict[str, float] = {}
-        if args.opensearch_url:
-            cache = _dir_bytes(args.crop_cache_dir) if args.crop_cache_dir else 0
-            storage = storage_summary(
-                images=total_ok,
-                store_bytes=_settle_store_bytes(client, args.opensearch_url.rstrip('/'), slug),
-                crop_cache_bytes=cache,
-            )
 
     load_end = loadavg()
     measured_bytes = sum(sizes[warm:])
@@ -463,8 +491,8 @@ def run(
             'project': slug,
         },
         'ingest': ingest_summary(measured, wall_s=ingest_wall, input_bytes=measured_bytes),
+        'failed_photos': [f for b in (*batches, *measured) for f in b.failures],
         'stages': stage_wall,
-        'storage': storage,
         'gpu': sampler.summary(),
         'host': {
             'loadavg_start': list(load_start),
@@ -478,9 +506,9 @@ def run(
             if url
         },
     }
-    triton = report['metrics'].get('triton')
-    if triton and (prep := gpu_prep_stages(triton['counters'])):
-        report['gpu_prep_stages'] = prep
+    engine = report['metrics'].get('frame_engine')
+    if engine and (engine_stages := frame_engine_stages(engine['counters'])):
+        report['frame_engine_stages'] = engine_stages
     _write_report(out, report)
     return report
 

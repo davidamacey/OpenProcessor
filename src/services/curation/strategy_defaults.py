@@ -7,7 +7,7 @@ grandfathered onto that file — this is a genuinely separate concern:
 axis's entries, status, field coverage); this module answers one narrow
 question, "what id should axis X resolve to right now," backed by the
 single shared curation-settings document
-(``src.clients.curation_opensearch.settings_doc.get_curation_settings``).
+(``src.services.curation.settings_store.get_curation_settings``).
 
 :func:`resolve_effective_default` is re-exported from
 ``strategy_registry`` (and imported directly from here by
@@ -31,7 +31,7 @@ logger = get_logger(__name__)
 def _hardcoded_default_for_axis(axis: str) -> str | None:
     """The pre-settings-feature hardcoded default id for ``axis`` --
     :func:`resolve_effective_default`'s fallback when no shared-settings
-    override applies. Only the four axes the shared-defaults feature
+    override applies. Only the axes the shared-defaults feature
     covers have an entry; every other
     axis (``score``/``overlay``/``export``) has no single-id "default"
     concept and returns ``None`` here, same as before this feature
@@ -45,10 +45,6 @@ def _hardcoded_default_for_axis(axis: str) -> str | None:
     (see :mod:`src.services.curation.review_sorts`'s ``build_sort``),
     not a replacement for them.
     """
-    if axis == 'cluster':
-        from src.services.curation.clustering.methods import DEFAULT_METHOD
-
-        return DEFAULT_METHOD
     if axis == 'detection_profile':
         from src.services.detection import cascade_detect  # noqa: F401 - registers the profile
         from src.services.detection.profile_registry import get_active_region_profile
@@ -73,10 +69,6 @@ def _advertised_ids_for_axis(axis: str) -> frozenset[str]:
     the ``'shadow'``/``'disabled'`` entries (and the ``'default'``
     sentinel) -- an override that names a not-yet-selectable sort would
     otherwise silently break every tab's queue instead of falling back."""
-    if axis == 'cluster':
-        from src.services.curation.clustering.methods import available_methods
-
-        return frozenset(available_methods())
     if axis == 'sort':
         from src.services.curation.review_sorts import get_review_sorts
 
@@ -123,12 +115,12 @@ def _advertised_ids_for_axis(axis: str) -> frozenset[str]:
 CONFIG_STORE_AXES: frozenset[str] = frozenset({'prompt_pack', 'detection_profile', 'vlm'})
 
 SETTABLE_DEFAULT_AXES: frozenset[str] = frozenset(
-    {'cluster', 'sort', 'prompt_pack', 'detection_profile', 'vlm'}
+    {'sort', 'prompt_pack', 'detection_profile', 'vlm'}
 )
 
 
 async def resolve_effective_default(
-    axis: str, opensearch: Any | None = None, *, settings_doc: dict[str, Any] | None = None
+    axis: str, *, settings_doc: dict[str, Any] | None = None
 ) -> str | None:
     """The effective default strategy id for ``axis`` right now.
 
@@ -143,17 +135,10 @@ async def resolve_effective_default(
     longer advertised), sees byte-identical behavior to before this
     function existed.
 
-    ``opensearch=None`` skips the settings lookup entirely and returns the
-    hardcoded default straight away -- this mirrors ``get_registry``'s own
-    "opensearch is optional" contract (docs, scripts, and tests that only
-    want the config/flag-driven shape keep working with no client), and it
-    is also what keeps this module dependency-light: a caller that only
-    wants "the hardcoded default id" never has to touch OpenSearch.
-
     ``settings_doc``, if given, is used instead of fetching -- lets a
     caller resolving several axes in one request (``get_registry``) read
     the settings document exactly once and reuse it, rather than issuing
-    one OpenSearch ``get`` per axis for what is, by construction, always
+    one lookup per axis for what is, by construction, always
     the same document.
 
     This is the ONE place both ``GET /methods``'s per-axis ``default``
@@ -166,14 +151,11 @@ async def resolve_effective_default(
         # Read-only axis, or one the config store owns: a stored override
         # (e.g. from before the axis moved) must not change what is active.
         return hardcoded
-    if opensearch is None and settings_doc is None:
-        return hardcoded
-
     if settings_doc is None:
         try:
-            from src.clients.curation_opensearch.settings_doc import get_curation_settings
+            from src.services.curation.settings_store import get_curation_settings
 
-            settings_doc = await get_curation_settings(opensearch)
+            settings_doc = await get_curation_settings()
         except Exception as exc:
             logger.warning('curation_settings_resolve_default_failed', axis=axis, error=str(exc))
             return hardcoded
@@ -197,16 +179,14 @@ class UnknownStrategyError(ValueError):
         super().__init__(f'unknown {axis} {requested!r}; valid ids: {self.valid}')
 
 
-async def resolve_strategy_selection(
-    axis: str, requested: str | None, opensearch: Any | None = None
-) -> str | None:
+async def resolve_strategy_selection(axis: str, requested: str | None) -> str | None:
     """Per-call selection for ``axis``: an explicit ``requested`` id wins
     for this call only (never written to the settings doc) but must be a
     currently-advertised id -- otherwise :class:`UnknownStrategyError`,
     never a silent fallback. ``None`` resolves exactly like an omitted
     param always has: :func:`resolve_effective_default`."""
     if requested is None:
-        return await resolve_effective_default(axis, opensearch)
+        return await resolve_effective_default(axis)
     valid = _advertised_ids_for_axis(axis)
     if requested not in valid:
         raise UnknownStrategyError(axis, requested, valid)

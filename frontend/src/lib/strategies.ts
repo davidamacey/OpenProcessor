@@ -1,16 +1,16 @@
 /**
  * TypeScript types mirroring the OpenProcessor `GET {API_PREFIX}/methods` capability-
  * discovery response (curation-strategy plan, Phase 0 —
- * docs/curation-strategy-plan-2026-09.md §3, §5.3, §7).
+ * curation strategy plan §3, §5.3, §7).
  *
  * CONFIRMED AGAINST THE REAL BACKEND (2026-09-10, live end-to-end check
  * after rebuilding/restarting the backend from its curation-scores branch):
  * the actual wire shape is a single flat `{strategies: [...], flags: {...}}`
- * — every entry carries an `axis: 'cluster' | 'sort' | 'score' | 'overlay'`
+ * — every entry carries an `axis: 'sort' | 'score' | 'overlay'`
  * field (see `strategy_registry.py`'s `StrategyAxis`), NOT four separate
  * top-level arrays as this file originally assumed from the plan doc's
  * illustrative example. `parseMethodsResponse` below reshapes the flat
- * list into the seven buckets (`cluster_methods`/`review_sorts`/`overlays`/
+ * list into the six buckets (`review_sorts`/`overlays`/
  * `scores`/`dataset_exports`/`detection_profiles`/`prompt_packs`) client-side
  * by grouping on `axis`, so every downstream consumer
  * (`isDiverseOverlayAvailable`, `StrategyBar`, etc.) keeps working against
@@ -67,39 +67,27 @@ export interface MethodInfoBase {
   settable?: boolean;
 }
 
-export interface ClusterMethodInfo extends MethodInfoBase {
-  /** True on exactly the entry matching today's DEFAULT_METHOD ('ivf'). */
-  default?: boolean;
-}
-
 export interface ReviewSortInfo extends MethodInfoBase {
   default?: boolean;
-  /** OpenSearch field this sort reads; used to grey out the option when
-   *  `field_coverage` is 0 (nothing has been backfilled yet). */
+  /** Item field this sort reads; used to grey out the option when
+   *  `field_coverage` is 0 (no item carries it yet). */
   requires_field?: string | null;
   /**
-   * Real count of pool docs that have `requires_field` populated
-   * (`strategy_registry.py`'s `_compute_field_coverage`, audit-remediation
-   * plan Phase 6 — CONFIRMED against the real backend, 2026-09-11: this is
-   * a raw exists-count, e.g. `124921`, NOT a `[0,1]` fraction as an earlier
-   * draft of this comment assumed before the real contract shipped).
-   * `null`/`undefined` means "unknown" (coverage wasn't computed — e.g. a
-   * transient OpenSearch failure, or `requires_field` is itself `null`
-   * because this sort doesn't depend on a backfilled field at all) and
-   * must NOT be treated the same as `0` ("genuinely empty, never
-   * backfilled") — see `hasFieldCoverage` below, the single place that
-   * distinction is encoded.
+   * `0` when the record shows no item of the project carries `requires_field`; `null`/`undefined`
+   * otherwise ("some items carry it, or the record does not count it", or `requires_field` is
+   * itself `null` because this sort does not depend on a backfilled field at all). The server
+   * does not count per field, so this is never a positive number; `null` must NOT be treated the
+   * same as `0` — see `hasFieldCoverage` below, the single place that distinction is encoded.
    */
   field_coverage?: number | null;
-  /** Pool size the `field_coverage` count above is out of (same denominator
-   *  for every entry in a given `{API_PREFIX}/methods` response). `null` whenever
-   *  `field_coverage` itself is `null`. */
+  /** The project's item total (the same for every entry in a given `{API_PREFIX}/methods`
+   *  response). `null` for an entry with no `requires_field`. */
   field_coverage_total?: number | null;
 }
 
 export interface OverlayInfo extends MethodInfoBase {
   requires_field?: string | null;
-  /** See `ReviewSortInfo.field_coverage` — same raw-count semantics. */
+  /** See `ReviewSortInfo.field_coverage` — same semantics. */
   field_coverage?: number | null;
   /** See `ReviewSortInfo.field_coverage_total`. */
   field_coverage_total?: number | null;
@@ -122,7 +110,7 @@ export interface OverlayInfo extends MethodInfoBase {
   /** `diverse` only: the served cap on `k` of the pool selection job. */
   select_max_k?: number | null;
   /** The measured 2-d neighborhood-purity value backing `requires_banner`
-   *  (see `docs/design/curation_scores.md` in OpenProcessor for the full
+   *  (see `docs/research/curation_scores.md` in OpenProcessor for the full
    *  measurement writeup). Informational — nothing in this file
    *  re-derives a ship-tier decision from it; that's the backend's job. */
   purity?: number | null;
@@ -130,7 +118,7 @@ export interface OverlayInfo extends MethodInfoBase {
 
 export interface ScoreInfo extends MethodInfoBase {
   requires_field?: string | null;
-  /** See `ReviewSortInfo.field_coverage` — same raw-count semantics. */
+  /** See `ReviewSortInfo.field_coverage` — same semantics. */
   field_coverage?: number | null;
   /** See `ReviewSortInfo.field_coverage_total`. */
   field_coverage_total?: number | null;
@@ -159,21 +147,16 @@ export interface ScoreInfo extends MethodInfoBase {
 export interface DatasetExportInfo extends MethodInfoBase {
   /** True on the kind the backend treats as its primary export. */
   default?: boolean;
-  /** `yolo` / `single_class`: the served near-duplicate threshold default and
-   *  its bounds; absent when the kind serves none. */
-  dedup_threshold_default?: number | null;
-  dedup_threshold_min?: number | null;
-  dedup_threshold_max?: number | null;
 }
 
 /**
  * One vision-detection profile (model + config) an assisted auto-label
  * run can be pointed at (`axis: 'detection_profile'`, agreed with the
  * OpenProcessor session 2026-09-20,
- * docs/design/vlm-scoped-labeling-assist-plan-2026-09-20.md §1.3).
+ * VLM-scoped labeling assist plan §1.3).
  *
  * **Now live on OpenProcessor (corrected 2026-09-21 — see
- * docs/design/curation-settings-ui-plan-2026-09-21.md §1.3.2).** An
+ * curation settings UI plan §1.3.2).** An
  * earlier version of this comment claimed the axis was "not yet live on
  * any backend" and absent from every `/methods` response; that was true
  * when it was written but is now stale. `strategy_registry.py` registers
@@ -231,20 +214,19 @@ export interface MethodAxisCopy {
 }
 
 export interface MethodsResponse {
-  cluster_methods: ClusterMethodInfo[];
   review_sorts: ReviewSortInfo[];
   overlays: OverlayInfo[];
   scores: ScoreInfo[];
   /**
    * `axis: 'export'` entries. Named for what they are rather than by
-   * mechanically pluralizing the axis, the same way `cluster` →
-   * `cluster_methods` and `sort` → `review_sorts` already are.
+   * mechanically pluralizing the axis, the same way `sort` →
+   * `review_sorts` already is.
    */
   dataset_exports: DatasetExportInfo[];
   /**
    * `axis: 'detection_profile'` entries. Named as a descriptive plural
-   * noun phrase like every other bucket (`cluster` → `cluster_methods`,
-   * `sort` → `review_sorts`, `export` → `dataset_exports`), not a
+   * noun phrase like every other bucket (`sort` → `review_sorts`,
+   * `export` → `dataset_exports`), not a
    * mechanical pluralization of the axis string.
    */
   detection_profiles: DetectionProfileInfo[];
@@ -359,14 +341,6 @@ export function parseMethodsResponse(raw: unknown): MethodsResponse {
   const rec = isRecord(raw) ? raw : {};
   const strategies = Array.isArray(rec.strategies) ? rec.strategies : [];
   return {
-    cluster_methods: normalizeAxis<ClusterMethodInfo>(
-      strategies,
-      'cluster',
-      (base, e) => ({
-        ...base,
-        default: optBool(e.default),
-      }),
-    ),
     review_sorts: normalizeAxis<ReviewSortInfo>(strategies, 'sort', (base, e) => ({
       ...base,
       default: optBool(e.default),
@@ -397,9 +371,6 @@ export function parseMethodsResponse(raw: unknown): MethodsResponse {
       (base, e) => ({
         ...base,
         default: optBool(e.default),
-        dedup_threshold_default: optNumber(e.dedup_threshold_default),
-        dedup_threshold_min: optNumber(e.dedup_threshold_min),
-        dedup_threshold_max: optNumber(e.dedup_threshold_max),
       }),
     ),
     detection_profiles: normalizeAxis<DetectionProfileInfo>(
@@ -540,15 +511,6 @@ export function isDatasetExportAvailable(
   );
 }
 
-/** The served near-duplicate threshold default of an export kind, or `null`
- *  when the kind is absent or serves none (the option is then not offered). */
-export function exportDedupDefault(
-  datasetExports: DatasetExportInfo[],
-  kind: string | undefined,
-): number | null {
-  return datasetExports.find((e) => e.id === kind)?.dedup_threshold_default ?? null;
-}
-
 /**
  * The entries of an axis a UI may actually offer: `stable` or
  * `experimental` only. `shadow` (mid-validation) and `disabled`
@@ -645,7 +607,6 @@ export function hasFieldCoverage(entry: { field_coverage?: number | null }): boo
  * stays hidden. Never a guessed stand-in for the served list.
  */
 export const EMPTY_METHODS: MethodsResponse = {
-  cluster_methods: [],
   review_sorts: [],
   overlays: [],
   scores: [],

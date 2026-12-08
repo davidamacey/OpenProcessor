@@ -20,6 +20,8 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _export_refs import named_export
+from _train_run_fakes import install_run_fakes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -28,7 +30,7 @@ from src.services.training import augmentation_presets as catalog
 
 REPO = Path(__file__).resolve().parents[2]
 AUGMENT_PY = REPO / 'docker' / 'trainer' / 'augment.py'
-TRAINER_DOCKERFILE = REPO / 'docker' / 'trainer' / 'Dockerfile'
+TRAINER_DOCKERFILE = REPO / 'Dockerfile'  # the `trainer` target of the root Dockerfile
 CATALOG_PY = REPO / 'src' / 'services' / 'training' / 'augmentation_presets.py'
 
 BAD = {'enabled': True, 'preset': 'no_such_preset'}
@@ -36,10 +38,7 @@ BAD = {'enabled': True, 'preset': 'no_such_preset'}
 
 @pytest.fixture
 def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setenv('OP_TRAIN_JOBS_DIR', str(tmp_path))
-    from src.services.training import gpu_arbiter_policy
-
-    monkeypatch.setattr(gpu_arbiter_policy, '_state_dir', lambda: tmp_path)
+    runs = install_run_fakes(monkeypatch)  # the active-run check reads PostgreSQL otherwise
 
     class _Reg:
         async def snapshot(self, *_a: Any, **_k: Any) -> Any:
@@ -61,15 +60,16 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
     fake.count = AsyncMock(return_value={'count': 0})
 
-    from src.routers.curation._common import _raw_opensearch_dep
+    from src.core.db_session import get_db
     from src.routers.curation.train import router as train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = lambda: None  # the run fakes never touch a session
     with TestClient(app) as client:
+        client.runs = runs  # type: ignore[attr-defined]
         yield client
 
 
@@ -110,7 +110,7 @@ def test_preflight_blocks_an_unknown_preset(
 ) -> None:
     body = app_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(project_export_root / 'x'), 'augmentation': BAD},
+        json={'dataset_export': named_export(project_export_root), 'augmentation': BAD},
     ).json()
     check = _check(body, 'augmentation_preset')
     assert check['severity'] == 'block'
@@ -124,7 +124,7 @@ def test_preflight_passes_a_known_preset(app_client: TestClient, project_export_
     body = app_client.post(
         '/curation/projects/default/train/preflight',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'augmentation': {'enabled': True, 'preset': 'low_light'},
         },
     ).json()
@@ -137,56 +137,50 @@ def test_preflight_ignores_the_preset_of_a_disabled_block(
     body = app_client.post(
         '/curation/projects/default/train/preflight',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'augmentation': {**BAD, 'enabled': False},
         },
     ).json()
     assert _check(body, 'augmentation_preset')['severity'] == 'ok'
 
 
-# ------------------------------------------------ start: 422 before any claim
+# ------------------------------------------- start: 422 before the run is queued
 
 
 @pytest.mark.parametrize('force', ['false', 'true'])
-def test_start_refuses_an_unknown_preset_before_claiming_the_gpu(
+def test_start_refuses_an_unknown_preset_before_queueing_the_run(
     app_client: TestClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     force: str,
     project_export_root: Path,
 ) -> None:
-    claim = AsyncMock()
-    monkeypatch.setattr('src.services.training.gpu_arbiter.claim_gpus_for_training', claim)
     r = app_client.post(
         f'/curation/projects/default/train/start?force={force}',
-        json={'dataset_export_dir': str(project_export_root / 'x'), 'augmentation': BAD},
+        json={'dataset_export': named_export(project_export_root), 'augmentation': BAD},
     )
     assert r.status_code == 422, r.text
     assert 'no_such_preset' in r.text
-    claim.assert_not_called()
-    assert list(tmp_path.glob('*.job.json')) == []
+    assert app_client.runs.started == []  # type: ignore[attr-defined]
 
 
-def test_start_campaign_refuses_an_unknown_preset_before_claiming_the_gpu(
+def test_start_campaign_refuses_an_unknown_preset_before_queueing_the_run(
     app_client: TestClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     project_export_root: Path,
 ) -> None:
-    claim = AsyncMock()
-    monkeypatch.setattr('src.services.training.gpu_arbiter.claim_gpus_for_training', claim)
     r = app_client.post(
         '/curation/projects/default/train/start_campaign?force=true',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'runs': [{'profile': 'nano', 'model_size': 'n'}],
             'augmentation': BAD,
         },
     )
     assert r.status_code == 422, r.text
     assert 'no_such_preset' in r.text
-    claim.assert_not_called()
-    assert list(tmp_path.glob('*.job.json')) == []
+    assert app_client.runs.started == []  # type: ignore[attr-defined]
 
 
 # ------------------------------------------- one source of truth, both sides
@@ -205,10 +199,15 @@ def test_catalog_imports_only_the_standard_library() -> None:
 
 
 def test_trainer_image_ships_the_catalog_next_to_augment() -> None:
-    dockerfile = TRAINER_DOCKERFILE.read_text()
+    stage = re.search(
+        r'^FROM \S+ AS trainer$(.*?)^FROM ',
+        TRAINER_DOCKERFILE.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert stage is not None
     assert re.search(
         r'^COPY\b.*\bsrc/services/training/augmentation_presets\.py\s+\./augmentation_presets\.py',
-        dockerfile,
+        stage.group(1),
         re.MULTILINE,
     ), 'trainer Dockerfile must copy the preset catalog into /app'
 

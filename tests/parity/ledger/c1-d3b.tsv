@@ -1,0 +1,26 @@
+# Lane D3b (chapter 1): the Python model clients that decode a picture, and the helpers only they used, are gone.
+tests/test_fast_face_client.py::test_orig_shape_reports_true_original_dims	gone: the Python face client is deleted; the frame engine's face branch reports the original size
+tests/test_fast_face_client.py::test_orig_shape_uncapped_image_reports_actual_size	gone: the Python face client is deleted; the frame engine's face branch reports the original size
+tests/test_model_residency.py::test_the_face_client_loads_both_face_models	gone: the Python face client is deleted; the engine's own plan loads its models, and the core client's residency test stays
+tests/test_triton_input_size.py::test_single_and_batch_use_the_model_input_size	gone: the Python detector client is deleted; the engine's plan letterboxes to the detector's own size
+tests/test_triton_input_size.py::test_a_model_replaced_at_another_size_is_picked_up_after_the_ttl	gone: the Python detector client is deleted; the engine's plan letterboxes to the detector's own size
+tests/test_triton_input_size.py::test_the_ingest_clip_path_letterboxes_to_the_detector_size	gone: the Python detector and MobileCLIP client path is deleted; the engine runs both from one decode
+tests/test_ingest_box_embeddings.py::test_infer_yolo_clip_cpu_produces_box_embeddings	gone: infer_yolo_clip_cpu is deleted; the engine's one call returns the crop vectors
+tests/test_ingest_box_embeddings.py::test_infer_yolo_clip_cpu_stacks_many_small_boxes_on_a_coco_image	gone: infer_yolo_clip_cpu is deleted; the engine's one call returns the crop vectors
+tests/test_ingest_box_embeddings.py::test_infer_yolo_clip_cpu_handles_every_image_mode	gone: infer_yolo_clip_cpu is deleted; the engine decodes every image mode
+tests/test_ingest_box_embeddings.py::test_infer_yolo_clip_cpu_no_detections_returns_empty_arrays	gone: infer_yolo_clip_cpu is deleted; the engine's one call returns the crop vectors
+tests/test_mobileclip_preprocess_single_impl.py::test_a_300x187_image_has_no_black_padded_row	gone: Python MobileCLIP picture preprocessing is deleted; the engine's recipe is held by the guards of lane D3e
+tests/test_mobileclip_preprocess_single_impl.py::test_a_480_short_side_stays_close_to_the_old_pil_output	gone: Python MobileCLIP picture preprocessing is deleted; the engine's recipe is held by the guards of lane D3e
+tests/test_mobileclip_preprocess_single_impl.py::test_the_array_and_bytes_paths_agree	gone: Python MobileCLIP picture preprocessing is deleted; the engine's recipe is held by the guards of lane D3e
+tests/test_oriented_decode_callers.py::test_header_size_is_the_upright_size	gone: get_jpeg_dimensions_fast is deleted; the front's fingerprint answers the oriented size
+tests/test_oriented_decode_callers.py::test_embed_preprocessing_sees_the_upright_frame	gone: preprocess_for_mobileclip is deleted; the engine applies the orientation
+tests/test_model_input_dtype.py::TestSyncClient::test_uint8_model_gets_uint8	gone: the sync detector method is deleted; the async pool and the ingest detector keep their datatype tests in this file
+tests/test_model_input_dtype.py::TestSyncClient::test_fp32_model_gets_the_same_letterbox_scaled	gone: the sync detector method is deleted; the async pool and the ingest detector keep their datatype tests in this file
+tests/test_model_input_dtype.py::TestSyncClient::test_unknown_datatype_raises	gone: the sync detector method is deleted; the async pool and the ingest detector keep their datatype tests in this file
+tests/test_ocr_uint8_inputs.py::TestSyncDatatypeLookup::test_reads_and_caches_per_input	gone: get_model_input_datatype is deleted with the host detector, its last caller (lane D7b)
+tests/test_format_detections_model_scoped.py::TestTritonClientFormatDetections::test_forwards_model_name_to_the_resolver	gone: TritonClient.format_detections was a forwarder and is deleted; TestFormatDetectionsFromTriton holds the resolver
+tests/test_format_detections_model_scoped.py::TestTritonClientFormatDetections::test_default_model_name_none_is_backward_compatible	gone: TritonClient.format_detections was a forwarder and is deleted; TestFormatDetectionsFromTriton holds the resolver
+tests/integration/test_model_adapters.py::test_resolve_refuses_the_four_tensor_signature_naming_the_export_command	gone: resolve_adapter is deleted with the sync detector client; the profile checks refuse a model whose output is not the fused shape through is_fused_shape
+tests/integration/test_model_adapters.py::test_resolve_fused_signature_with_and_without_batch_axis	python: tests/integration/test_model_adapters.py::test_the_fused_shape_is_accepted_with_and_without_batch_axis
+tests/integration/test_model_adapters.py::test_resolve_rejects_unknown_signature	python: tests/integration/test_model_adapters.py::test_a_shape_that_is_not_300_by_6_is_refused
+tests/integration/test_model_adapters.py::test_resolve_refuses_a_single_tensor_that_is_not_300_by_6	python: tests/integration/test_model_adapters.py::test_a_shape_that_is_not_300_by_6_is_refused

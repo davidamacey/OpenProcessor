@@ -66,7 +66,7 @@ class PredictFullResponse(BaseModel):
         default_factory=list, description='Boxes in [0,1] range'
     )
     box_embeddings: list[list[float]] = Field(
-        default_factory=list, description='Per-box 512-dim embeddings'
+        default_factory=list, description='Per-box embeddings of the core encoder'
     )
     embedding_norm: float | None = None
 
@@ -82,7 +82,10 @@ class PredictFullResponse(BaseModel):
 class ImageEmbeddingResponse(BaseModel):
     """Response for image embedding endpoint."""
 
-    embedding: list[float] = Field(..., description='512-dim L2-normalized embedding')
+    embedding: list[float] = Field(
+        ...,
+        description='L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)',
+    )
     embedding_norm: float = Field(..., description='L2 norm (should be ~1.0)')
     indexed: bool = Field(default=False, description='Whether image was stored')
     image_id: str | None = Field(default=None, description='ID if indexed')
@@ -92,7 +95,10 @@ class ImageEmbeddingResponse(BaseModel):
 class TextEmbeddingResponse(BaseModel):
     """Response for text embedding endpoint."""
 
-    embedding: list[float] = Field(..., description='512-dim L2-normalized embedding')
+    embedding: list[float] = Field(
+        ...,
+        description='L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)',
+    )
     embedding_norm: float = Field(..., description='L2 norm (should be ~1.0)')
     text: str = Field(..., description='Input text (echoed)')
     status: str = Field(default='success')
@@ -226,7 +232,9 @@ class FaceSearchResult(BaseModel):
     person_id: str | None = None
     person_name: str | None = None
     box: list[float]
-    confidence: float
+    confidence: float | None = Field(
+        description='Original detection confidence; null for a box a person drew (no detector score)'
+    )
 
 
 class FaceSearchResponse(BaseModel):

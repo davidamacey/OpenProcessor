@@ -2,59 +2,67 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
+from _content_fake import offline_file, offline_files
+from tritonclient.utils import InferenceServerException
 
-from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
-from src.routers.curation.ingest import _batch_response
+from curation.ingest_fakes import _jpeg_bytes, _make_service
+from src.routers.curation._common_models import batch_response
+from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
 
 
-if TYPE_CHECKING:
-    import numpy as np
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
-class _FailingEncoder(FakePEEncoder):
-    async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
-        raise RuntimeError('triton down')
+@pytest.fixture
+def failing_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine answered the detection but its crop vectors cannot be read (an encoder that
+    raised): the embed step marks the items failed."""
+
+    def crop_embedding(_self: Any, _item: Any) -> Any:
+        raise InferenceServerException('triton down')
+
+    monkeypatch.setattr(GpuDecodeFrame, 'crop_embedding', crop_embedding)
 
 
 @pytest.mark.asyncio
-async def test_encoder_failure_marks_items_failed_and_counts_them() -> None:
-    svc, os_fake, _ = _make_service()
-    svc.pe_encoder = _FailingEncoder()
-    result = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+async def test_encoder_failure_marks_items_failed_and_counts_them(
+    failing_encoder: None, record_rows: Any
+) -> None:
+    svc, _ = _make_service()
+    result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.status == 'success'
     assert (result.n_crops, result.n_embedded, result.n_not_embedded) == (1, 0, 1)
     assert result.n_embed_failed == 1
-    [doc] = list(os_fake.items.values())
-    assert doc['embedding_state'] == 'failed'
-    assert 'pe_embedding' not in doc
+    [item_key] = [key for key, _photo in record_rows.items.values()]
+    assert record_rows.gaps_of('item_space') == {item_key: 'failed'}
+    assert record_rows.vectors_of('item_space') == {}
 
 
 @pytest.mark.asyncio
-async def test_success_marks_items_embedded() -> None:
-    svc, os_fake, _ = _make_service()
-    result = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+async def test_success_marks_items_embedded(record_rows: Any) -> None:
+    svc, _ = _make_service()
+    result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert (result.n_embedded, result.n_not_embedded, result.n_embed_failed) == (1, 0, 0)
-    [doc] = list(os_fake.items.values())
-    assert doc['embedding_state'] == 'embedded'
-    assert 'pe_embedding' in doc
+    [item_key] = [key for key, _photo in record_rows.items.values()]
+    assert list(record_rows.vectors_of('item_space')) == [item_key]
+    assert record_rows.gaps_of('item_space') == {}
 
 
 @pytest.mark.asyncio
-async def test_batch_summary_and_wire_sum_the_counters() -> None:
-    svc, _, _ = _make_service()
-    svc.pe_encoder = _FailingEncoder()
+async def test_batch_summary_and_wire_sum_the_counters(failing_encoder: None) -> None:
+    svc, _ = _make_service()
     batch = await svc.ingest_batch(
-        [_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)], ['/tmp/a.jpg', '/tmp/b.jpg']
+        offline_files([_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)]), ['/tmp/a.jpg', '/tmp/b.jpg']
     )
 
     assert (batch.summary.n_embedded, batch.summary.n_not_embedded) == (0, 2)
     assert batch.summary.n_embed_failed == 2
-    wire: Any = _batch_response(batch, [])
+    wire: Any = batch_response(batch, [])
     assert (wire.summary.n_embedded, wire.summary.n_not_embedded) == (0, 2)
     assert [r.n_not_embedded for r in wire.results] == [1, 1]
     assert wire.summary.n_embed_failed == 2

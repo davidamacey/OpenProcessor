@@ -2,11 +2,11 @@
  * Pool-scale diverse selection (`/select*`) and the selection writes that act
  * on every item a filter matches.
  */
-import { apiFetch, isPlainObject, scoped } from '$lib/api';
+import { apiFetch, isPlainObject, qs, scoped } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
-import type { ExcludeReason } from '$lib/api_cropWrites';
-import type { BulkLabelResult } from '$lib/types';
+import type { LabelOpAccepted } from '$lib/types_labelOps';
 import type {
+  DiverseJobResult,
   DiverseSelection,
   SelectDiverseScope,
   SelectJobStatus,
@@ -15,6 +15,7 @@ import type {
   ItemSelection,
   SelectionDryRun,
   SelectionExcludeResult,
+  SelectionSummary,
 } from '$lib/types_itemFilter';
 
 // -- pool-scale diverse selection for /review (P2-10) --------------------
@@ -98,6 +99,18 @@ export async function selectDiverse(
   }
 }
 
+function parseDiverseJobResult(raw: unknown): DiverseJobResult | null {
+  if (!isPlainObject(raw)) return null;
+  const { n_pool, n_selected } = raw;
+  if (typeof n_pool !== 'number' || typeof n_selected !== 'number') return null;
+  return {
+    method: typeof raw.method === 'string' ? raw.method : 'diverse',
+    version: typeof raw.version === 'string' ? raw.version : '',
+    n_pool,
+    n_selected,
+  };
+}
+
 function parseSelectJobStatus(raw: unknown): SelectJobStatus {
   if (!isPlainObject(raw)) return { status: 'unknown' };
   return {
@@ -106,17 +119,34 @@ function parseSelectJobStatus(raw: unknown): SelectJobStatus {
     // `result` is only populated once status === 'completed' (job.py's
     // _JobState) — null/absent every other status, including 'failed'/
     // 'cancelled', where there's nothing to hydrate.
-    result: parseDiverseSelection(raw.result),
+    result: parseDiverseJobResult(raw.result),
     error: typeof raw.error === 'string' ? raw.error : null,
   };
 }
 
-/** Poll the singleton diverse-selection job. Caller decides polling
- *  cadence/cleanup (see `/review`'s `+page.svelte` — mirrors the
- *  `bakeoff` page's setInterval/clearInterval pattern). */
+/** Poll the singleton diverse-selection job. The caller decides the polling cadence and
+ *  cleanup (see `createDiverseSample` in `$lib/workspace/diverseSample.svelte`). */
 export async function getSelectStatus(signal?: AbortSignal): Promise<SelectJobStatus> {
   const raw = await apiFetch<unknown>(`${scoped()}/select/status`, {}, signal);
   return parseSelectJobStatus(raw);
+}
+
+/** One page of the items a finished selection job picked, in pick order
+ *  (`GET /select/diverse/{job_id}/items`, the shared cursor). */
+export async function getDiverseItems(
+  jobId: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<{ ids: string[]; next_cursor: string | null }> {
+  const raw = await apiFetch<{
+    crops: { crop_id: string }[];
+    next_cursor: string | null;
+  }>(
+    `${scoped()}/select/diverse/${encodeURIComponent(jobId)}/items${qs({ limit: 500, cursor: cursor ?? undefined })}`,
+    {},
+    signal,
+  );
+  return { ids: raw.crops.map((c) => c.crop_id), next_cursor: raw.next_cursor };
 }
 
 /** Cancel the singleton diverse-selection job, if any is running. Real
@@ -132,7 +162,8 @@ export async function cancelSelect(signal?: AbortSignal): Promise<void> {
 // The four writes below take `selection` (an `ItemSelection`: a filter,
 // optionally limited / sampled) in place of `crop_ids`, plus `dry_run`.
 // A dry run answers `{dry_run: true, selected}` and writes nothing; the
-// real call returns the same body the crop-id form does.
+// real label and move calls answer 202 `LabelOpAccepted` (follow it with
+// `runLabelOp`), exclude and unexclude answer their counts at once.
 
 export type SelectionWrite<T> = T | SelectionDryRun;
 
@@ -141,7 +172,7 @@ export function bulkLabelSelection(
   classId: number,
   dryRun: boolean,
   signal?: AbortSignal,
-): Promise<SelectionWrite<BulkLabelResult>> {
+): Promise<SelectionWrite<LabelOpAccepted>> {
   return apiFetch(
     `${scoped()}/crops/batch_label`,
     {
@@ -159,7 +190,7 @@ export function bulkLabelSelection(
 
 export function batchExcludeSelection(
   selection: ItemSelection,
-  reason: ExcludeReason,
+  reason: string,
   dryRun: boolean,
   signal?: AbortSignal,
 ): Promise<SelectionWrite<SelectionExcludeResult & { excluded: number }>> {
@@ -192,16 +223,28 @@ export function batchUnexcludeSelection(
 
 export function moveSelectionToCluster(
   selection: ItemSelection,
-  clusterId: number,
+  clusterUid: string,
   dryRun: boolean,
   signal?: AbortSignal,
-): Promise<SelectionWrite<BulkLabelResult>> {
+): Promise<SelectionWrite<LabelOpAccepted>> {
   return apiFetch(
     `${scoped()}/crops/move`,
     {
       method: 'POST',
-      body: JSON.stringify({ selection, cluster_id: clusterId, dry_run: dryRun }),
+      body: JSON.stringify({ selection, cluster_uid: clusterUid, dry_run: dryRun }),
     },
+    signal,
+  );
+}
+
+/** What a bulk action over `selection` would touch, counted by the server. */
+export function getSelectionSummary(
+  selection: ItemSelection,
+  signal?: AbortSignal,
+): Promise<SelectionSummary> {
+  return apiFetch<SelectionSummary>(
+    `${scoped()}/selection/summary`,
+    { method: 'POST', body: JSON.stringify(selection) },
     signal,
   );
 }

@@ -1,0 +1,10 @@
+# Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery#how-to-use); run by
+# scripts/test.sh on the Mac build host. Tests are left out of the scan: a declaration only a test calls is
+# dead in the app. The generated UniFFI bindings (Generated/) are not ours to prune.
+project: Cropwright.xcodeproj
+schemes:
+  - Cropwright
+exclude_tests: true
+report_exclude:
+  - Generated/**
+strict: true

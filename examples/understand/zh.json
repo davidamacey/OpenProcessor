@@ -1,0 +1,37 @@
+{
+  "language": "zh",
+  "dateparser_language": "zh",
+  "english_name": "Chinese",
+  "little_words": ["在", "的", "和", "了", "我", "张", "年", "月", "日", "与", "从", "到", "里", "拍", "照", "片"],
+  "any_words": ["或"],
+  "none_words": ["不", "无", "没"],
+  "months": {},
+  "month_needs_cue": [],
+  "month_cue_words": [],
+  "seasons": {},
+  "dates": {
+    "yesterday": [],
+    "last": ["上", "去"],
+    "this": ["本", "这", "今"],
+    "ago": ["前"],
+    "last_after": false,
+    "units": {
+      "天": "day", "日": "day", "周": "week", "週": "week", "月": "month", "年": "year"
+    },
+    "numbers": {
+      "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+      "十": 10
+    },
+    "relative_cues": ["昨天", "前天", "今天", "去年", "前年", "今年", "上周", "上个月", "上星期", "上月"],
+    "time_of_day": ["早上", "早晨", "中午", "下午", "晚上", "半夜", "午夜", "傍晚"],
+    "time_suffixes": ["点", "时", "時"]
+  },
+  "camera_make_forms": {
+    "fuji": "fujifilm"
+  },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [["用"], ["我", "的"]],
+  "camera_make_cue_after": [],
+  "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
+  "plural_suffixes": []
+}

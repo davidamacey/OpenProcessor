@@ -2,7 +2,8 @@
  * The raw item wire (`RawCrop`, `RAW_CROP_KEYS`) and its mapping onto the
  * labeler's `Crop`. A leaf: imports no other `api*` module.
  */
-import type { EmbeddingState } from '$lib/types_itemFilter';
+import type { ClusterRef } from '$contracts/ts/itemWire';
+import type { ItemProvenanceFields } from '$lib/types_itemProvenance';
 import type { Crop, ItemTextLine } from '$lib/types';
 import { mapCropSlots } from '$lib/annotations/cropSlots';
 import type { XYXY } from '$lib/annotations/types';
@@ -20,10 +21,9 @@ function xyxyToBBoxNorm(bb: number[]): import('$lib/types').BBoxNorm {
 }
 
 /** Raw crop shape from the {API_PREFIX}/crops API. */
-export type RawCrop = {
+export type RawCrop = ItemProvenanceFields & {
   crop_id: string;
   image_id?: string;
-  image_path: string;
   bbox_norm: number[];
   class_id?: number | null;
   class_name?: string | null;
@@ -42,21 +42,8 @@ export type RawCrop = {
   vlm_class_attempted_at?: string | null;
   /** `no_answer | no_match | invalid_index | unparseable | null`. */
   vlm_class_empty_reason?: string | null;
-  cluster_id?: number | null;
-  cluster_distance?: number | null;
-  /** Nearest cluster centroid id when it differs from `cluster_id` (the
-   *  item has left its cluster) — null together with cluster_distance/
-   *  cluster_similarity/cluster_is_core in that case. */
-  cluster_nearest_id?: number | null;
-  /** Server-computed cosine similarity to this crop's cluster centroid
-   *  (0..1) — the served replacement for the old client `1 -
-   *  cluster_distance` estimate. Null when the backend hasn't computed
-   *  it for this crop. */
-  cluster_similarity?: number | null;
-  /** Server-computed: `cluster_similarity >= core_similarity_min`. Drives
-   *  the cluster-detail cut line — see `Crop.cluster_is_core`. */
-  cluster_is_core?: boolean | null;
-  cluster_subid?: string | null;
+  /** The item's cluster in the serving partition (`ClusterRef`); null when it has none. */
+  cluster?: ClusterRef | null;
   label_validated?: boolean;
   /** G2: the class-label-specific validation flag. `label_validated` is
    *  `class_validated OR region_validated` server-side and over-reports
@@ -73,6 +60,8 @@ export type RawCrop = {
   crop_rank_in_image?: number | null;
   crop_area_norm?: number | null;
   blur_lap_ratio?: number | null;
+  clarity_label?: 'soft' | 'clear' | 'sharp' | null;
+  rank_label?: string | null;
   classifier_raw_confidence?: number | null;
   proposal_name?: string | null;
   detector_class_name?: string | null;
@@ -92,7 +81,9 @@ export type RawCrop = {
    *  item (item 11, 2026-09-24), not just review-queue rows. */
   proposed_class_id?: number | null;
   proposed_class_name?: string | null;
-  // Curation scores (Phase 3, docs/curation-strategy-plan-2026-09.md §4).
+  display_name?: string;
+  display_name_kind?: 'class' | 'proposed' | 'detector' | 'none';
+  // Curation scores (Phase 3, curation strategy plan §4).
   // Optional/forward-tolerant: an un-backfilled pool just omits these.
   mistakenness_score?: number | null;
   mistakenness_method?: string | null;
@@ -106,34 +97,18 @@ export type RawCrop = {
   // in scope + disagreement + the server's own confidence threshold.
   probe_actionable?: boolean | null;
   thumbnail_url?: string;
+  preview_url?: string;
   updated_at?: string;
   class_excluded?: boolean;
   excluded_reason?: string | null;
   excluded_at?: string | null;
   item_text_lines?: unknown;
-  // VLM / import / combine item provenance (`ItemDoc`); each is
-  // served on every item, a missing key maps to null / false / [].
+  // VLM item provenance (`ItemDoc`); served on every item, a missing key maps to null.
   vlm_endpoint?: string | null;
   vlm_model?: string | null;
   vlm_prompt_pack?: string | null;
-  label_locked?: boolean;
-  import_ids?: string[];
-  dataset_split?: string | null;
-  imported_at?: string | null;
-  proposed_by_import?: string | null;
-  on_negative_frame?: boolean;
-  import_standalone_region?: boolean;
-  proposal_chain?: string[];
-  origin_project?: string | null;
-  origin_item_id?: string | null;
-  origin_image_id?: string | null;
-  origin_split?: string | null;
-  combine_conflict?: boolean;
-  combine_conflict_origins?: string[];
-  combine_merged_origins?: string[];
-  // v0.4.0 embedding state and open-vocabulary provenance (contract
-  // fce17771 `ItemDoc`); a missing key maps to null.
-  embedding_state?: EmbeddingState | null;
+  // Near-duplicate group of the item (untyped in the contract: a lineage id when grouped).
+  near_dup_group_id?: unknown;
   source_prompt?: string | null;
   open_vocab_set?: string | null;
   open_vocab_revision?: number | null;
@@ -141,6 +116,10 @@ export type RawCrop = {
   region_gate_skip?: string | null;
   /** The newest assist run's suggestions (attributes, the VLM's class answer). */
   assist?: ItemAssist | null;
+  geometry_revision?: number;
+  geometry_source?: 'detector' | 'human' | 'import';
+  geometry_locked?: boolean;
+  lock_label?: string | null;
 };
 
 /**
@@ -153,7 +132,6 @@ export type RawCrop = {
 export const RAW_CROP_KEYS = [
   'crop_id',
   'image_id',
-  'image_path',
   'bbox_norm',
   'class_id',
   'class_name',
@@ -164,12 +142,7 @@ export const RAW_CROP_KEYS = [
   'vlm_raw_class',
   'vlm_class_attempted_at',
   'vlm_class_empty_reason',
-  'cluster_id',
-  'cluster_distance',
-  'cluster_nearest_id',
-  'cluster_similarity',
-  'cluster_is_core',
-  'cluster_subid',
+  'cluster',
   'label_validated',
   'class_validated',
   'label_source',
@@ -182,6 +155,8 @@ export const RAW_CROP_KEYS = [
   'crop_rank_in_image',
   'crop_area_norm',
   'blur_lap_ratio',
+  'clarity_label',
+  'rank_label',
   'classifier_raw_confidence',
   'proposal_name',
   'detector_class_name',
@@ -197,6 +172,8 @@ export const RAW_CROP_KEYS = [
   'vlm_proposed_class_name',
   'proposed_class_id',
   'proposed_class_name',
+  'display_name',
+  'display_name_kind',
   'mistakenness_score',
   'mistakenness_method',
   'mistakenness_version',
@@ -206,6 +183,7 @@ export const RAW_CROP_KEYS = [
   'probe_model_version',
   'probe_actionable',
   'thumbnail_url',
+  'preview_url',
   'updated_at',
   'class_excluded',
   'excluded_reason',
@@ -229,13 +207,20 @@ export const RAW_CROP_KEYS = [
   'combine_conflict',
   'combine_conflict_origins',
   'combine_merged_origins',
-  'embedding_state',
+  'embedding_states',
+  'near_dup_group_id',
+  'near_dup_group_size',
+  'near_dup_is_representative',
   'source_prompt',
   'open_vocab_set',
   'open_vocab_revision',
   'mask_polygon',
   'region_gate_skip',
   'assist',
+  'geometry_revision',
+  'geometry_source',
+  'geometry_locked',
+  'lock_label',
 ] as const satisfies readonly (keyof RawCrop)[];
 // Compile error if RAW_CROP_KEYS drops (or never gains) a RawCrop key.
 type _RawCropKeysExhaustive =
@@ -271,56 +256,20 @@ function asStringArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 }
 
-export function mapRawCrop(c: RawCrop): Crop {
-  const bb = c.bbox_norm ?? [0, 0, 0, 0];
-  const out: Crop = {
-    id: c.crop_id,
-    source_image_path: c.image_path,
-    image_id: c.image_id || undefined,
-    bbox_norm: xyxyToBBoxNorm(bb),
-    class_id: c.class_id ?? null,
-    class_name: c.class_name ?? null,
-    detector_class_name: c.detector_class_name ?? null,
+/** The audit-sample fields of a served crop. */
+function mapCropAudit(c: RawCrop) {
+  return {
     audit_sample: c.audit_sample ?? null,
     audit_label_name: c.audit_label_name ?? null,
     audit_label_source: c.audit_label_source ?? null,
     audit_outcome: c.audit_outcome ?? null,
     audit_human_name: c.audit_human_name ?? null,
-    detector_class_id: c.detector_class_id ?? null,
-    detector_confidence: c.detector_confidence ?? null,
-    class_source: c.class_source ?? null,
-    label_source: c.label_source || 'unknown',
-    label_validated: !!c.label_validated,
-    class_validated: !!c.class_validated,
-    label_confidence: c.confidence ?? null,
-    class_confidence: c.class_confidence ?? null,
-    class_confidence_source: c.class_confidence_source ?? null,
-    vlm_raw_class: c.vlm_raw_class ?? null,
-    vlm_class_attempted_at: c.vlm_class_attempted_at ?? null,
-    vlm_class_empty_reason: c.vlm_class_empty_reason ?? null,
-    cluster_id: c.cluster_id ?? null,
-    cluster_distance: c.cluster_distance ?? null,
-    cluster_nearest_id: c.cluster_nearest_id ?? null,
-    // Served directly — no client 1-cosine-distance estimate.
-    similarity_to_centroid: c.cluster_similarity ?? null,
-    cluster_is_core: c.cluster_is_core ?? null,
-    cluster_subid: c.cluster_subid ?? null,
-    class_detector: c.class_detector ?? null,
-    class_detector_version: c.class_detector_version ?? null,
-    class_labeled_at: c.class_labeled_at ?? null,
-    class_labeler: c.class_labeler ?? null,
-    source: c.source ?? null,
-    proposed_class_id: c.proposed_class_id ?? null,
-    proposed_class_name: c.proposed_class_name ?? null,
-    test_holdout: !!c.test_holdout,
-    crop_rank_in_image: c.crop_rank_in_image ?? null,
-    crop_area_norm: c.crop_area_norm ?? null,
-    blur_lap_ratio: c.blur_lap_ratio ?? null,
-    classifier_raw_confidence: c.classifier_raw_confidence ?? null,
-    proposal_name: c.proposal_name ?? null,
-    vlm_confidence: c.vlm_confidence ?? null,
-    vlm_suggested_class_id: c.vlm_proposed_class_id ?? null,
-    vlm_suggested_class_name: c.vlm_proposed_class_name ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The mistakenness and probe fields of a served crop. */
+function mapCropScores(c: RawCrop) {
+  return {
     mistakenness_score: c.mistakenness_score ?? null,
     mistakenness_method: c.mistakenness_method ?? null,
     mistakenness_version: c.mistakenness_version ?? null,
@@ -329,13 +278,102 @@ export function mapRawCrop(c: RawCrop): Crop {
     probe_in_scope: c.probe_in_scope ?? null,
     probe_model_version: c.probe_model_version ?? null,
     probe_actionable: c.probe_actionable ?? null,
-    class_excluded: !!c.class_excluded,
-    excluded_reason: c.excluded_reason ?? null,
-    excluded_at: c.excluded_at ?? null,
-    item_text_lines: asItemTextLines(c.item_text_lines),
+  } satisfies Partial<Crop>;
+}
+
+/** The served words for a crop's size rank and sharpness. */
+function mapCropLabels(c: RawCrop) {
+  return {
+    clarity_label: c.clarity_label ?? null,
+    rank_label: c.rank_label ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The box-edit revision and lock of a served crop. */
+function mapCropGeometry(c: RawCrop) {
+  return {
+    geometry_revision: c.geometry_revision ?? 0,
+    geometry_source: c.geometry_source ?? 'detector',
+    geometry_locked: !!c.geometry_locked,
+    lock_label: c.lock_label ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** Where a combined crop came from. */
+function mapCropOrigin(c: RawCrop) {
+  return {
+    origin_project: c.origin_project ?? null,
+    origin_item_id: c.origin_item_id ?? null,
+    origin_image_id: c.origin_image_id ?? null,
+    origin_split: c.origin_split ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The class label and who set it. */
+function mapCropClass(c: RawCrop) {
+  return {
+    class_id: c.class_id ?? null,
+    class_name: c.class_name ?? null,
+    class_source: c.class_source ?? null,
+    label_source: c.label_source || 'unknown',
+    label_validated: !!c.label_validated,
+    class_validated: !!c.class_validated,
+    label_confidence: c.confidence ?? null,
+    class_confidence: c.class_confidence ?? null,
+    class_confidence_source: c.class_confidence_source ?? null,
+    class_detector: c.class_detector ?? null,
+    class_detector_version: c.class_detector_version ?? null,
+    class_labeled_at: c.class_labeled_at ?? null,
+    class_labeler: c.class_labeler ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The detector's answer and the backend's confirmable suggestions. */
+function mapCropSuggestions(c: RawCrop) {
+  return {
+    detector_class_name: c.detector_class_name ?? null,
+    detector_class_id: c.detector_class_id ?? null,
+    detector_confidence: c.detector_confidence ?? null,
+    proposed_class_id: c.proposed_class_id ?? null,
+    proposed_class_name: c.proposed_class_name ?? null,
+    proposal_name: c.proposal_name ?? null,
+    display_name: c.display_name ?? '',
+    display_name_kind: c.display_name_kind ?? 'none',
+    classifier_raw_confidence: c.classifier_raw_confidence ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The VLM's answers and provenance. */
+function mapCropVlm(c: RawCrop) {
+  return {
+    vlm_raw_class: c.vlm_raw_class ?? null,
+    vlm_class_attempted_at: c.vlm_class_attempted_at ?? null,
+    vlm_class_empty_reason: c.vlm_class_empty_reason ?? null,
+    vlm_confidence: c.vlm_confidence ?? null,
+    vlm_suggested_class_id: c.vlm_proposed_class_id ?? null,
+    vlm_suggested_class_name: c.vlm_proposed_class_name ?? null,
     vlm_endpoint: c.vlm_endpoint ?? null,
     vlm_model: c.vlm_model ?? null,
     vlm_prompt_pack: c.vlm_prompt_pack ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** Crop size and sharpness measurements, the holdout flag and exclusion. */
+function mapCropMeasures(c: RawCrop) {
+  return {
+    test_holdout: !!c.test_holdout,
+    crop_rank_in_image: c.crop_rank_in_image ?? null,
+    crop_area_norm: c.crop_area_norm ?? null,
+    blur_lap_ratio: c.blur_lap_ratio ?? null,
+    class_excluded: !!c.class_excluded,
+    excluded_reason: c.excluded_reason ?? null,
+    excluded_at: c.excluded_at ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** The import and combine lineage of a served crop. */
+function mapCropImport(c: RawCrop) {
+  return {
     label_locked: !!c.label_locked,
     import_ids: asStringArray(c.import_ids),
     dataset_split: c.dataset_split ?? null,
@@ -344,28 +382,55 @@ export function mapRawCrop(c: RawCrop): Crop {
     on_negative_frame: !!c.on_negative_frame,
     import_standalone_region: !!c.import_standalone_region,
     proposal_chain: asStringArray(c.proposal_chain),
-    origin_project: c.origin_project ?? null,
-    origin_item_id: c.origin_item_id ?? null,
-    origin_image_id: c.origin_image_id ?? null,
-    origin_split: c.origin_split ?? null,
     combine_conflict: !!c.combine_conflict,
     combine_conflict_origins: asStringArray(c.combine_conflict_origins),
     combine_merged_origins: asStringArray(c.combine_merged_origins),
-    embedding_state: c.embedding_state ?? null,
+  } satisfies Partial<Crop>;
+}
+
+/** Near-duplicate group, open-vocabulary and region-proposal fields. */
+function mapCropGrouping(c: RawCrop) {
+  return {
+    near_dup_group_id:
+      typeof c.near_dup_group_id === 'string' ? c.near_dup_group_id : null,
+    near_dup_group_size: c.near_dup_group_size ?? null,
+    near_dup_is_representative: c.near_dup_is_representative ?? null,
     source_prompt: c.source_prompt ?? null,
     open_vocab_set: c.open_vocab_set ?? null,
     open_vocab_revision: c.open_vocab_revision ?? null,
     mask_polygon: c.mask_polygon ?? null,
     region_gate_skip: c.region_gate_skip ?? null,
+  } satisfies Partial<Crop>;
+}
+
+export function mapRawCrop(c: RawCrop): Crop {
+  const bb = c.bbox_norm ?? [0, 0, 0, 0];
+  return {
+    id: c.crop_id,
+    image_id: c.image_id || undefined,
+    bbox_norm: xyxyToBBoxNorm(bb),
+    ...mapCropClass(c),
+    ...mapCropSuggestions(c),
+    ...mapCropAudit(c),
+    ...mapCropVlm(c),
+    ...mapCropMeasures(c),
+    cluster: c.cluster ?? null,
+    source: c.source ?? null,
+    thumbnail_url: c.thumbnail_url,
+    preview_url: c.preview_url,
+    item_text_lines: asItemTextLines(c.item_text_lines),
+    embedding_states: c.embedding_states ?? {},
+    ...mapCropImport(c),
+    ...mapCropScores(c),
+    ...mapCropGeometry(c),
+    ...mapCropLabels(c),
+    ...mapCropOrigin(c),
+    ...mapCropGrouping(c),
     assist: c.assist ?? null,
     slots: mapCropSlots(c as unknown as Record<string, unknown>, bb as XYXY),
     // Preserve server-side updated_at — overriding it client-side breaks
     // ordering and lets the same crop key appear twice in keyed each blocks
     // (Svelte each_key_duplicate).
-    updated_at:
-      typeof (c as Record<string, unknown>).updated_at === 'string'
-        ? ((c as Record<string, unknown>).updated_at as string)
-        : '',
+    updated_at: typeof c.updated_at === 'string' ? c.updated_at : '',
   };
-  return out;
 }

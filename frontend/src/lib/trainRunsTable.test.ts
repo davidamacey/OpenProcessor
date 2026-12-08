@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { bestMapDisplay } from './trainRunsTable';
 
 describe('bestMapDisplay', () => {
-  it('shows the served eval.map50 labelled "test" when eval.split is "test"', () => {
+  it('shows the served eval.map50 labeled "test" when eval.split is "test"', () => {
     const r = { eval: { split: 'test' as const, map50: 0.917 } };
     expect(bestMapDisplay(r)).toEqual({ value: 0.917, source: 'test' });
   });
 
-  it('shows the served eval.map50 labelled "val" when eval.split is "val" (test pass fell back)', () => {
+  it('shows the served eval.map50 labeled "val" when eval.split is "val" (test pass fell back)', () => {
     const r = { eval: { split: 'val' as const, map50: 0.812 } };
     expect(bestMapDisplay(r)).toEqual({ value: 0.812, source: 'val' });
   });

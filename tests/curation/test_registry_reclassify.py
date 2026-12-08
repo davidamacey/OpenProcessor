@@ -1,39 +1,42 @@
-"""Tests for the registry-growth reclassification loop
-(:mod:`src.services.curation.registry_reclassify` and its operator script
-``scripts/curation/reclassify_after_registry_growth.py``).
+"""The registry-growth reclassification: which unmatched answers resolve, and its operator script.
 
-OpenSearch is :class:`tests.curation.query_fakes.QueryFakeOpenSearch`, which
-really evaluates the query, ``search_after`` paging and the OCC bulk write,
-so selection, guards, idempotency and resume are all exercised for real.
+The reads and writes of the record are the db tests' (``tests/db/test_registry_reclassify.py``); here
+the pass runs against stand-ins for its two database seams, so the resolver rules, the dry run and
+the command line are checked offline.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import importlib.util
-import json
 import sys
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import CurationConfig
-from src.services.curation.registry_reclassify import UnmatchedLabelSource, reclassify_unmatched
+from src.db.repos.reclassify_reads import UnmatchedLabel
+from src.services.curation import registry_reclassify as module
+from src.services.curation.registry_reclassify import reclassify_unmatched
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
 if TYPE_CHECKING:
     from types import ModuleType
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ITEMS = 'test_items'
-CFG = CurationConfig(items_index=ITEMS)
-VLM = UnmatchedLabelSource('vlm')
 PACK = dataclasses.replace(GENERIC_ITEM_PACK, synonyms={'thingamajig': 'gadget'})
+LABELS = [
+    UnmatchedLabel('Widget', 'high', 3),  # normalised match
+    UnmatchedLabel('thingamajig', 'high', 2),  # synonym match
+    UnmatchedLabel('no such thing', 'high', 4),
+    UnmatchedLabel('retired', 'high', 1),  # a deprecated class is never a target
+    UnmatchedLabel('Widget', 'low', 5),  # low confidence: exact match only
+    UnmatchedLabel('widget', 'low', 6),
+]
 
 
 @pytest.fixture
@@ -49,267 +52,147 @@ def registry(tmp_path: Path) -> InMemoryRegistry:
     return reg
 
 
-def _unmatched(raw: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'class_source': 'vlm_unmatched',
-        'label_source': 'vlm',
-        'vlm_raw_label': raw,
-        'vlm_confidence': 'high',
-        'cluster_id': 10004,
-        'cluster_subid': '10004a',
-        **extra,
-    }
+@pytest.fixture
+def seams(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, int]]:
+    """The label read and the chunk rewrite replaced; the list records each rewrite."""
+    written: list[tuple[str, str, int]] = []
+    left = {(lb.raw_label, lb.confidence): lb.items for lb in LABELS}
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    async def labels(_session: Any, _project: Any) -> list[UnmatchedLabel]:
+        return LABELS
+
+    async def rewrite(
+        label: UnmatchedLabel, class_name: str, class_id: int, _skip: set[int]
+    ) -> tuple[int, int]:
+        n = left.pop((label.raw_label, label.confidence), 0)
+        if n:
+            written.append((label.raw_label, class_name, class_id))
+        return n, n
+
+    monkeypatch.setattr(module, 'current_project_id', lambda: uuid.uuid4())
+    monkeypatch.setattr(module, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(module, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(module, 'unmatched_labels', labels)
+    monkeypatch.setattr(module, '_rewrite_chunk', rewrite)
+    return written
 
 
-def _corpus() -> dict[str, dict[str, Any]]:
-    docs = {
-        # normalised match; carries a prior (detector) class that must be preserved in history
-        'u1': _unmatched('Widget', class_id=1, class_name='gadget'),
-        'u2': _unmatched('thingamajig'),  # synonym match
-        'u3': _unmatched('no such thing'),
-        'u4': _unmatched('widget', class_validated=True),
-        'u5': _unmatched('widget', test_holdout=True),
-        'u6': _unmatched('retired'),  # deprecated class — never a target
-        'u7': {**_unmatched('widget'), 'class_source': 'alt_unmatched'},
-        'u8': _unmatched('Widget', vlm_confidence='low'),  # low conf: exact only
-        'u9': _unmatched('widget', vlm_confidence='low'),
-        # An excluded item must never be un-excluded by reclassification,
-        # even though its raw label would otherwise resolve cleanly.
-        'u10': _unmatched('widget', class_excluded=True),
-    }
-    return {doc_id: {'crop_id': doc_id, **doc} for doc_id, doc in docs.items()}
+@pytest.mark.asyncio
+async def test_apply_promotes_only_resolvable_labels(
+    registry: InMemoryRegistry, seams: list[tuple[str, str, int]]
+) -> None:
+    result = await reclassify_unmatched(registry=registry, pack=PACK, dry_run=False)
+
+    assert sorted(seams) == [
+        ('Widget', 'widget', 0),
+        ('thingamajig', 'gadget', 1),
+        ('widget', 'widget', 0),
+    ]
+    assert (result.matched, result.converted) == (3 + 2 + 6, 3 + 2 + 6)
+    assert result.by_class == {'widget': 9, 'gadget': 2}
 
 
-def _fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch({ITEMS: _corpus()})
+@pytest.mark.asyncio
+async def test_a_dry_run_counts_without_writing(
+    registry: InMemoryRegistry, seams: list[tuple[str, str, int]]
+) -> None:
+    result = await reclassify_unmatched(registry=registry, pack=PACK)
 
-
-async def _run(fake, registry, **kw):
-    return await reclassify_unmatched(
-        fake, source=VLM, registry=registry, pack=PACK, config=CFG, **kw
-    )
+    assert seams == []
+    assert (result.matched, result.converted, result.dry_run) == (11, 0, True)
 
 
 @pytest.mark.asyncio
 async def test_default_pack_resolves_through_the_store_not_the_env_file_default(
-    monkeypatch: pytest.MonkeyPatch, registry
+    monkeypatch: pytest.MonkeyPatch, registry: InMemoryRegistry, seams: list[tuple[str, str, int]]
 ) -> None:
-    """the docstring says a caller who passes no
-    ``pack`` gets "the active pack" -- that must mean the config-store-
-    aware :func:`active_prompt_pack`, not the env/file-only
-    :func:`resolve_prompt_pack` `reclassify_unmatched` actually called."""
+    """A caller who passes no ``pack`` gets the config-store-aware :func:`active_prompt_pack`."""
     calls: list[object] = []
 
-    def _fake_active_prompt_pack(cfg=None):
+    def active(cfg: Any = None) -> Any:
         calls.append(cfg)
         return PACK
 
-    monkeypatch.setattr(
-        'src.services.labeling.vlm_prompts.active_prompt_pack', _fake_active_prompt_pack
-    )
-    fake = _fake()
-    result = await reclassify_unmatched(fake, source=VLM, registry=registry, config=CFG)
+    monkeypatch.setattr('src.services.labeling.vlm_prompts.active_prompt_pack', active)
+
+    result = await reclassify_unmatched(registry=registry)
+
     assert calls, 'active_prompt_pack was never consulted'
-    # PACK's synonym ('thingamajig' -> 'gadget') is what lets u2 resolve;
-    # a real result (not the trivially-empty default) proves PACK was used.
-    assert result.matched > 0
+    assert result.by_class['gadget'] == 2, 'the pack synonym resolved'
 
 
 @pytest.mark.asyncio
-async def test_apply_promotes_only_resolvable_unguarded_items(registry):
-    fake = _fake()
-    result = await _run(fake, registry, dry_run=False)
+async def test_a_registry_with_no_active_class_does_nothing(
+    tmp_path: Path, seams: list[tuple[str, str, int]]
+) -> None:
+    reg = InMemoryRegistry(tmp_path)
+    reg.seed_rows([{'class_id': 2, 'class_name': 'retired', 'deprecated': True}])
 
-    items = fake.docs(ITEMS)
-    converted = {i for i, d in items.items() if d['class_source'] == 'vlm_reclassified'}
-    assert converted == {'u1', 'u2', 'u9'}
-    assert result.converted == 3
-    assert result.by_class == {'widget': 2, 'gadget': 1}
+    result = await reclassify_unmatched(registry=reg, pack=PACK, dry_run=False)
 
-    u1 = items['u1']
-    assert (u1['class_id'], u1['class_name'], u1['cluster_id']) == (0, 'widget', 0)
-    assert u1['cluster_subid'] is None
-    assert u1['label_source'] == 'vlm'
-    assert 'class_validated' not in u1 or u1['class_validated'] is not True
-    [prior] = u1['class_id_history']
-    assert (prior['class_id'], prior['writer']) == (1, 'registry_reclassify')
-    assert items['u2']['class_id'] == 1
-
-    original = _corpus()
-    for untouched in ('u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u10'):
-        assert items[untouched] == original[untouched], untouched
-    assert fake.indices.refreshed == [ITEMS]
+    assert (result.labels, result.converted, seams) == (0, 0, [])
 
 
-@pytest.mark.asyncio
-async def test_excluded_item_is_never_promoted(registry):
-    """Excluded items must be excluded from the query itself (not just
-    silently skipped by the merge guard), so they never even count as
-    'matched'."""
-    fake = _fake()
-    await _run(fake, registry, dry_run=False)
-
-    assert 'u10' not in {
-        i for i, d in fake.docs(ITEMS).items() if d['class_source'] == 'vlm_reclassified'
-    }
-    assert fake.docs(ITEMS)['u10']['class_excluded'] is True
-    assert fake.docs(ITEMS)['u10']['class_source'] == 'vlm_unmatched'
-
-
-@pytest.mark.asyncio
-async def test_dry_run_counts_without_writing(registry):
-    fake = _fake()
-    before = json.dumps(fake.docs(ITEMS), sort_keys=True)
-    result = await _run(fake, registry, dry_run=True)
-
-    assert result.matched == 3
-    assert result.converted == 0
-    assert fake.bulk_calls == 0
-    assert json.dumps(fake.docs(ITEMS), sort_keys=True) == before
-
-
-@pytest.mark.asyncio
-async def test_second_run_is_a_noop(registry):
-    fake = _fake()
-    await _run(fake, registry, dry_run=False)
-    again = await _run(fake, registry, dry_run=False)
-    assert again.matched == 0
-    assert again.converted == 0
-
-
-@pytest.mark.asyncio
-async def test_search_after_cursor_resumes_an_interrupted_run(registry):
-    fake = _fake()
-    first = await _run(fake, registry, dry_run=False, page_size=2, max_pages=1)
-    assert first.pages == 1
-    assert first.last_cursor is not None
-
-    rest = await _run(fake, registry, dry_run=False, page_size=2, search_after=first.last_cursor)
-    assert first.converted + rest.converted == 3
-    converted = {i for i, d in fake.docs(ITEMS).items() if d['class_source'] == 'vlm_reclassified'}
-    assert converted == {'u1', 'u2', 'u9'}
-
-
-@pytest.mark.asyncio
-async def test_other_prefix_is_selected_independently(registry):
-    fake = _fake()
-    await reclassify_unmatched(
-        fake,
-        source=UnmatchedLabelSource('alt'),
-        registry=registry,
-        pack=PACK,
-        config=CFG,
-        dry_run=False,
-    )
-    # alt_* uses alt_raw_label, which u7 does not carry -> nothing to do.
-    assert fake.docs(ITEMS)['u7']['class_source'] == 'alt_unmatched'
-
-    fake.docs(ITEMS)['u7']['alt_raw_label'] = 'widget'
-    await reclassify_unmatched(
-        fake,
-        source=UnmatchedLabelSource('alt'),
-        registry=registry,
-        pack=PACK,
-        config=CFG,
-        dry_run=False,
-    )
-    assert fake.docs(ITEMS)['u7']['class_source'] == 'alt_reclassified'
-    assert fake.docs(ITEMS)['u1']['class_source'] == 'vlm_unmatched'
-
-
-def test_prefix_is_validated():
-    with pytest.raises(ValueError, match='invalid label prefix'):
-        UnmatchedLabelSource('bad prefix')
-
-
-# --------------------------------------------------------------------------- CLI
-
-
-def _load_script() -> ModuleType:
+def _load_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     path = REPO_ROOT / 'scripts' / 'curation' / 'reclassify_after_registry_growth.py'
     spec = importlib.util.spec_from_file_location('curation_reclassify_cli_test', path)
     assert spec is not None
     assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    async def without_engine(awaitable: Any, _name: str, **_: Any) -> Any:
+        return await awaitable
+
+    monkeypatch.setattr(script, 'run_with_engine', without_engine)
+    monkeypatch.setattr(script, 'bind_script_project', lambda _project: None)
+    return script
 
 
-def test_cli_defaults_to_dry_run_with_vlm_prefix(monkeypatch):
-    mod = _load_script()
+def test_cli_defaults_to_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = _load_script(monkeypatch)
     captured: dict[str, Any] = {}
 
-    async def fake_async_main(args):
+    async def fake_async_main(args: Any) -> int:
         captured['args'] = args
         return 0
 
-    monkeypatch.setattr(mod, '_async_main', fake_async_main)
+    monkeypatch.setattr(script, '_async_main', fake_async_main)
     monkeypatch.setattr(sys, 'argv', ['reclassify_after_registry_growth.py'])
-    assert mod.main() == 0
+    assert script.main() == 0
     assert captured['args'].dry_run is True
-    assert captured['args'].label_prefix is None
 
 
-def test_cli_apply_runs_every_prefix(monkeypatch, registry):
-    mod = _load_script()
-    fake = _fake()
-    fake.docs(ITEMS)['u7']['alt_raw_label'] = 'widget'
-    monkeypatch.setattr(mod, 'make_script_opensearch', lambda *_a, **_kw: _Closable(fake))
-    monkeypatch.setattr(mod, 'get_curation_config', lambda: CFG)
-    monkeypatch.setattr(mod, 'get_class_registry', lambda: registry)
-    monkeypatch.setattr(
-        sys,
-        'argv',
-        [
-            'x',
-            '--label-prefix',
-            'vlm',
-            '--label-prefix',
-            'alt',
-            '--apply',
-        ],
-    )
-    assert mod.main() == 0
-    sources = {d['class_source'] for d in fake.docs(ITEMS).values()}
-    assert 'vlm_reclassified' in sources
-    assert 'alt_reclassified' in sources
+def test_cli_apply_writes_and_a_registry_without_classes_is_refused(
+    monkeypatch: pytest.MonkeyPatch, registry: InMemoryRegistry, tmp_path: Path
+) -> None:
+    script = _load_script(monkeypatch)
+    calls: list[bool] = []
 
+    async def reclassify(*, registry: Any, dry_run: bool) -> Any:
+        calls.append(dry_run)
+        return module.ReclassifyResult(dry_run=dry_run)
 
-def test_cli_refuses_empty_registry(monkeypatch):
-    mod = _load_script()
-    monkeypatch.setattr(mod, 'make_script_opensearch', lambda *_a, **_kw: _Closable(_fake()))
+    monkeypatch.setattr(script, 'reclassify_unmatched', reclassify)
+    monkeypatch.setattr(script, 'get_class_registry', lambda: registry)
     monkeypatch.setattr(sys, 'argv', ['x', '--apply'])
-    assert mod.main() == 2
+    assert script.main() == 0
+    assert calls == [False]
+
+    empty = InMemoryRegistry(tmp_path / 'empty')
+    monkeypatch.setattr(script, 'get_class_registry', lambda: empty)
+    assert script.main() == 2
+    assert calls == [False]
 
 
-def test_cli_start_after_requires_single_prefix(monkeypatch):
-    mod = _load_script()
-    monkeypatch.setattr(
-        sys,
-        'argv',
-        ['x', '--label-prefix', 'a', '--label-prefix', 'b', '--start-after', 'c1'],
-    )
-    with pytest.raises(SystemExit):
-        mod.main()
-
-
-def test_review_router_points_at_the_real_script():
-    """``GET /review/unmatched_terms`` tells operators to run a
-    reclassification script — that pointer must name a file that exists."""
+def test_review_router_points_at_the_real_script() -> None:
+    """``GET /review/unmatched_terms`` tells operators to run a reclassification script: the
+    pointer must name a file that exists."""
     source = (REPO_ROOT / 'src' / 'routers' / 'curation' / 'review_terms.py').read_text()
     ref = 'scripts/curation/reclassify_after_registry_growth.py'
     assert ref in source
     assert (REPO_ROOT / ref).is_file()
-
-
-class _Closable:
-    """Wraps the fake with the ``close()`` the script calls in ``finally``."""
-
-    def __init__(self, inner: QueryFakeOpenSearch) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    async def close(self) -> None:
-        return None

@@ -1,0 +1,24 @@
+{
+ "generated_by": "scripts/codegen/frame_engine_pixel_goldens.py",
+ "numpy": "2.5.5",
+ "pattern": "noise",
+ "w": 2200,
+ "h": 1100,
+ "out_w": 1024,
+ "out_h": 512,
+ "picture_sha256": "b3693f01314a81d6cc2c4ace274e698866552b38835a98e19f65d42eb477d1f3",
+ "order": [
+  "pixels",
+  "laplacian_sum",
+  "laplacian_squares",
+  "dark",
+  "bright"
+ ],
+ "sums": [
+  524288,
+  885,
+  3600194433,
+  0,
+  0
+ ]
+}

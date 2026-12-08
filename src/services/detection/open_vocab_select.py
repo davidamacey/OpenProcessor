@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.services.detection.geometry import iou
+from src.services.detection.geometry import box_area, iou
 from src.services.detection.region_candidates import select_region_candidates
 from src.utils.class_names import normalize_class_name
 
@@ -70,11 +70,21 @@ class TargetRules:
 @dataclass(frozen=True)
 class ExistingBox:
     """A box already on the image. ``locked`` is the lock rule's verdict
-    (:func:`~src.services.curation.reprocess_locks.item_locked`)."""
+    (:data:`~src.db.queries.rerun_locks.ITEM_LOCKED`)."""
 
     bbox_norm: tuple[float, float, float, float]
     class_name: str | None
     locked: bool
+    detector_bbox_norm: tuple[float, float, float, float] | None = None
+    """The detector's original box of an item a person moved; a locked item owns it too."""
+
+
+def locked_overlap(e: ExistingBox, box: tuple[float, float, float, float]) -> bool:
+    """``box`` lands on a locked item: on its current box or on the detector box it was moved from."""
+    if not e.locked:
+        return False
+    spots = [e.bbox_norm] + ([e.detector_bbox_norm] if e.detector_bbox_norm else [])
+    return any(iou(box, spot) >= LOCKED_OVERLAP_IOU for spot in spots)
 
 
 @dataclass(frozen=True)
@@ -101,10 +111,6 @@ def hit_label(h: Hit) -> str:
     return _norm(h.class_name or h.prompt)
 
 
-def _area(box: tuple[float, float, float, float]) -> float:
-    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
-
-
 def _per_target(
     rules: TargetRules, cands: Sequence[RegionCandidate], dedup_iou: float
 ) -> tuple[list[Hit], list[tuple[Hit, DropReason]]]:
@@ -114,7 +120,7 @@ def _per_target(
     dropped: list[tuple[Hit, DropReason]] = []
     sized: list[RegionCandidate] = []
     for c in cands:
-        area = _area(c.bbox_norm)
+        area = box_area(c.bbox_norm)
         if area < rules.min_area_frac:
             dropped.append((hit(c), 'too_small'))
         elif area > rules.max_area_frac:
@@ -158,7 +164,7 @@ def select_open_vocab_hits(
     for h in survivors:
         box = h.candidate.bbox_norm
         key = hit_label(h)
-        if any(e.locked and iou(box, e.bbox_norm) >= LOCKED_OVERLAP_IOU for e in existing):
+        if any(locked_overlap(e, box) for e in existing):
             dropped.append((h, 'skipped_locked'))
         elif any(
             e.class_name and _norm(e.class_name) == key and iou(box, e.bbox_norm) >= dedup_iou
@@ -178,5 +184,6 @@ __all__ = [
     'OpenVocabSelection',
     'TargetRules',
     'hit_label',
+    'locked_overlap',
     'select_open_vocab_hits',
 ]

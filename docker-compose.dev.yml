@@ -33,7 +33,24 @@ services:
       context: .
       dockerfile: Dockerfile.triton
 
+  # PostgreSQL with VectorChord (docker/postgres). `backup-verify-db` runs the same tag, built here.
+  postgres:
+    build:
+      context: docker/postgres
+
+  # The front: built from its own Dockerfile. It embeds the retired-variable list, which the root
+  # .dockerignore keeps out of the main context, so it is passed as a named build context.
   api:
+    build:
+      context: .
+      dockerfile: docker/op-server/Dockerfile
+      additional_contexts:
+        contracts_json: ./contracts/json
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
+
+  api-py:
     # The root Dockerfile build, shared by the curation workers below.
     build: &root-build
       context: .
@@ -41,13 +58,13 @@ services:
       target: api
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
     environment:
       # Host ports the served resource_links point at (<request host>:<port>,
       # so LAN clients get their own host). A link whose profile is not
       # running reads reachable=false. OP_*_URL in .env overrides (proxy).
       - OP_GRAFANA_PORT=${GRAFANA_PORT:-4605}
       - OP_PROMETHEUS_PORT=${PROMETHEUS_PORT:-4604}
-      - OP_DASHBOARDS_PORT=${OPENSEARCH_DASHBOARDS_PORT:-4608}
       - OP_MLFLOW_PORT=${MLFLOW_PORT:-4609}
     volumes:
       - ./src:/app/src
@@ -58,12 +75,117 @@ services:
       - ./VERSION:/app/VERSION:ro
       - ./examples:/app/examples:ro
 
+  # The control-plane Python services use the same image as api-py. Celery does not hot-reload: after
+  # editing ./src or ./scripts, `docker compose -p <name> restart jobs-worker` (likewise
+  # interactive-worker, periodic-worker, backup-worker, open-vocab-worker, jobs-beat, flower; db-migrate runs again on `up`).
+  db-migrate:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  jobs-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+      - ./examples:/app/examples:ro
+
+  interactive-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  periodic-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  backup-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  open-vocab-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  cluster-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  library-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  library-scan-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  # The media workers run from the api image (ffmpeg is the image's pinned build); src is mounted for hot
+  # reload as in the other workers.
+  media-remux-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  media-transcode-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  media-analyse-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  # The render worker is the `render` target of the root Dockerfile (it pins the Beat This! checkpoint
+  # hash); src is mounted for hot reload as in the other workers.
+  library-render:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: render
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  jobs-beat:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  flower:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
   # The frontend builds from ./frontend (its Dockerfile is a multi-stage static build + nginx).
   cropwright:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: ${OP_CROPWRIGHT_IMAGE:-openprocessor-cropwright:dev}
+      # The build reads the generated contracts/ts, which sit outside ./frontend.
+      additional_contexts:
+        contracts: ./contracts
 
   curation-detection-worker:
     build: *root-build
@@ -91,12 +213,6 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
       - ./examples:/app/examples:ro
-
-  curation-cluster-refresh:
-    build: *root-build
-    volumes:
-      - ./src:/app/src:ro
-      - ./scripts:/app/scripts:ro
 
   # The engine-build toolchain image (profile `setup`); edits under ./export and ./src apply
   # without a rebuild.
@@ -128,7 +244,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: evaluator
+      target: ml
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./src:/app/src:ro
+
+  curation-probe-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ml
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     volumes:
@@ -137,13 +264,36 @@ services:
 
   segmenter:
     build:
-      context: docker/segmenter
+      context: .
       dockerfile: Dockerfile
+      target: segmenter
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+
+  frame-engine:
+    build:
+      context: .
+      dockerfile: docker/frame-engine/Dockerfile
+      additional_contexts:
+        contracts_json: ./contracts/json
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
+
+  # One image for both video engines (video-engine-1 uses the tag this build makes).
+  video-engine-0:
+    build:
+      context: docker/video-engine
+      dockerfile: Dockerfile
+      target: runtime
+      additional_contexts:
+        engine_src: ./native/video_engine
 
   curation-trainer:
     build:
       context: .
-      dockerfile: docker/trainer/Dockerfile
+      dockerfile: Dockerfile
+      target: trainer
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 

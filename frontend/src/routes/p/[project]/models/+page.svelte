@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyId from '$components/ui/CopyId.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { onMount, onDestroy } from 'svelte';
   import { getModelsStatus, unloadModel } from '$lib/api_models';
@@ -11,12 +12,14 @@
     unloadRefusal,
     unloadRefusalConfirmMessage,
   } from '$lib/modelUnload';
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import { isInstalled, modelStatusPill } from '$lib/modelStatus';
   import { resolve } from '$app/paths';
-  import { projectHref } from '$lib/projectPaths';
-  import { vlmAvailability, vlmStatusLabels } from '$lib/vlm/vlmAvailability.svelte';
-  import { vlmRowStatusPill } from '$lib/vlm/vlmStatusPill';
+  import { projectHref, type ProjectSubPath } from '$lib/projectPaths';
+  import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import type { StatusPill } from '$lib/modelStatus';
   import type { ModelInfo } from '$lib/types_models';
   import ModelSharingInfo from '$components/models/ModelSharingInfo.svelte';
@@ -45,6 +48,13 @@
     sharingName ? (models.find((m) => m.name === sharingName) ?? null) : null,
   );
 
+  // A model promoted elsewhere names its project by slug; the store's list is one page, so read
+  // the ones it lacks.
+  $effect(() => {
+    for (const slug of new Set(models.map((m) => m.project).filter(Boolean)))
+      void projectsStore.ensure(slug!);
+  });
+
   function projectName(slug: string): string {
     return projectsStore.list.find((p) => p.slug === slug)?.display_name ?? slug;
   }
@@ -65,13 +75,7 @@
     }
   }
 
-  /** A VLM row's status is the endpoint's own, named by the served
-   *  labels; every other row keeps the Triton pill. */
-  function pill(m: ModelInfo): StatusPill {
-    return m.kind === 'vlm'
-      ? vlmRowStatusPill(m, vlmStatusLabels.status)
-      : modelStatusPill(m);
-  }
+  const pill = (m: ModelInfo): StatusPill => modelStatusPill(m);
 
   onMount(() => {
     void vlmAvailability.init();
@@ -108,7 +112,7 @@
 
   /**
    * Unload + delete a model (follow-up gap 2,
-   * docs/design/audit-remediation-plan-2026-09.md Appendix D item 3,
+   * audit remediation plan Appendix D item 3,
    * 2026-09-11). `unloadButtonState` decides what's shown at all — this
    * only handles the click. Force-required models (the active production
    * model / other core pipeline models) get a second, stronger confirmation on
@@ -152,159 +156,130 @@
   }
 </script>
 
-<svelte:head>
-  <title>Models · Cropwright</title>
-</svelte:head>
-
-<div class="mx-auto max-w-6xl px-4 py-6">
-  <!-- M1 (visual audit 2026-09-24): the status/refresh group is its own
-       shrink-0 slot (wrapping below on narrow widths) so "Updated …" never
-       runs into the description. -->
-  <header class="mb-6 flex flex-wrap items-end justify-between gap-3">
-    <div class="min-w-0 flex-1 basis-80">
-      <h1 class="text-xl font-semibold tracking-tight">Models</h1>
-      <p class="mt-1 text-sm text-zinc-400">
-        Inference services that drive the labeling pipeline. Locally-hosted models run on
-        the GPU box; each registered VLM endpoint is listed as its own row, and which one
-        a project uses is chosen on Settings → Models. Models other projects shared with
-        this one are listed too, with how their classes map onto this project's classes.
-        Auto-refreshes every 15 seconds.
-      </p>
-    </div>
-    <div
-      class="flex shrink-0 items-center gap-3 text-xs text-zinc-500"
-      data-testid="models-status"
-    >
-      {#if lastUpdated}
-        <span class="whitespace-nowrap">Updated {relTime(lastUpdated)}</span>
-      {/if}
-      <button
-        type="button"
-        class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-300 hover:bg-zinc-800"
-        onclick={refresh}
-        disabled={loading}
+<PageShell>
+  <PageHeader
+    title="Models"
+    description="The models that drive labeling. Each labeling-model (VLM) endpoint has its own row; a project's choice is made on Models and VLM in Settings. Models shared by other projects are listed with how their classes map onto this project's. This page refreshes every 15 seconds."
+  >
+    {#snippet actions()}
+      <div
+        class="flex items-center gap-3 text-meta text-fg-3"
+        data-testid="models-status"
       >
-        Refresh
-      </button>
-    </div>
-  </header>
+        {#if lastUpdated}
+          <span class="whitespace-nowrap">Updated {relTime(lastUpdated)}</span>
+        {/if}
+        <Button icon="refresh-cw" onclick={refresh} disabled={loading}>Refresh</Button>
+      </div>
+    {/snippet}
+  </PageHeader>
 
   {#if error}
     <div
-      class="mb-4 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+      class="mb-4 rounded border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger-text"
     >
       Failed to load models: {error}
     </div>
   {/if}
 
   {#if loading && models.length === 0}
-    <p class="text-sm text-zinc-500">Loading…</p>
+    <p class="text-body text-fg-3">Loading…</p>
   {:else if models.length === 0}
-    <p class="text-sm text-zinc-500">No models reported.</p>
+    <p class="text-body text-fg-3">No models reported.</p>
   {:else}
     <ul class="grid grid-cols-1 gap-4 md:grid-cols-2">
       {#each models as m, i (`${i}:${m.name}`)}
-        <li class="rounded-md border border-zinc-800 bg-zinc-900 p-4">
+        <li class="rounded-md border border-line bg-surface-1 p-4">
           <div class="mb-2 flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div class="flex items-start gap-1">
                 <h2
-                  class="min-w-0 break-words text-base font-semibold text-white"
+                  class="min-w-0 break-words text-title font-semibold text-white"
                   title={m.friendly_name}
                 >
                   {m.friendly_name}
                 </h2>
-                <span
-                  class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide {pill(
-                    m,
-                  ).className}"
-                  title={pill(m).title}
-                  data-testid="model-status-pill"
-                >
-                  {pill(m).label}
-                </span>
+                <CopyId
+                  what="Model id"
+                  value="{m.name}{m.version ? ` (v${m.version})` : ''}"
+                />
               </div>
-              <p class="mt-1 truncate font-mono text-xs text-zinc-500" title={m.name}>
-                {m.name}{m.version ? ` (v${m.version})` : ''}
-              </p>
             </div>
-            <span
-              class="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] uppercase tracking-wide text-zinc-400"
-              title="Service kind"
-            >
-              {m.kind}
-            </span>
-            {#if m.kind === 'vlm' && m.active}
-              <!-- Served: this registered endpoint is the project's active one. -->
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
               <span
-                class="rounded border border-emerald-800 bg-emerald-950/50 px-2 py-0.5 text-[10px] uppercase tracking-wide text-emerald-200"
-                data-testid="model-vlm-active"
-                title={m.active_in?.length
-                  ? `Active in ${m.active_in.join(', ')}`
-                  : 'Active'}
+                class="shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-caption font-medium {pill(
+                  m,
+                ).className}"
+                title={pill(m).title}
+                data-testid="model-status-pill"
               >
-                active
+                {pill(m).label}
               </span>
-            {/if}
+              <span
+                class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
+                title="What kind of service this is"
+                data-testid="model-kind"
+              >
+                {m.kind_label}
+              </span>
+              {#if m.kind === 'vlm' && m.active}
+                <!-- Served: this registered endpoint is the project's active one. -->
+                <span
+                  class="rounded border border-success-line bg-success-soft px-2 py-0.5 text-caption text-success-text"
+                  data-testid="model-vlm-active"
+                  title={m.active_in?.length
+                    ? `Active in ${m.active_in.join(', ')}`
+                    : 'Active'}
+                >
+                  active
+                </span>
+              {/if}
+            </div>
           </div>
 
-          <p class="mb-3 text-sm text-zinc-300">{m.role}</p>
+          <p class="mb-3 text-body text-fg-2">{m.role}</p>
 
           <dl
-            class="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-zinc-800 pt-3 text-sm"
+            class="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-body"
           >
             <div>
-              <dt class="text-[11px] uppercase tracking-wide text-zinc-500">Type</dt>
-              <dd class="text-zinc-200">{m.model_type}</dd>
-            </div>
-            <div>
-              <dt class="text-[11px] uppercase tracking-wide text-zinc-500">Endpoint</dt>
-              <dd
-                class="truncate font-mono text-xs text-zinc-300"
-                title={m.endpoint ?? ''}
-              >
-                {m.endpoint ?? '—'}
+              <dt class="text-meta text-fg-3">Type</dt>
+              <dd class="flex items-center gap-1 text-fg-1">
+                {m.model_type}
+                {#if m.endpoint}<CopyId what="Endpoint address" value={m.endpoint} />{/if}
               </dd>
             </div>
             <div>
-              <dt class="text-[11px] uppercase tracking-wide text-zinc-500">
-                Inferences
-              </dt>
-              <dd class="font-mono text-zinc-200">{fmtCount(m.inference_count)}</dd>
+              <dt class="text-meta text-fg-3">Requests served</dt>
+              <dd class="text-fg-1 tabular-nums">{fmtCount(m.inference_count)}</dd>
             </div>
             <div>
-              <dt class="text-[11px] uppercase tracking-wide text-zinc-500">
-                Avg latency
-              </dt>
-              <dd class="font-mono text-zinc-200">{fmtMs(m.avg_latency_ms)}</dd>
+              <dt class="text-meta text-fg-3">Avg latency</dt>
+              <dd class="text-fg-1 tabular-nums">{fmtMs(m.avg_latency_ms)}</dd>
             </div>
             {#if m.kind === 'vlm'}
               <div class="col-span-2">
-                <dt class="text-[11px] uppercase tracking-wide text-zinc-500">Model</dt>
+                <dt class="text-meta text-fg-3">Model</dt>
                 <dd
-                  class="truncate font-mono text-xs text-zinc-300"
+                  class="truncate text-meta text-fg-2"
                   title={m.model ?? ''}
                   data-testid="model-vlm-model"
                 >
-                  {m.model ?? '—'}
+                  <code>{m.model ?? '—'}</code>
                 </dd>
               </div>
             {/if}
             {#if m.kind === 'triton'}
               <div>
-                <dt class="text-[11px] uppercase tracking-wide text-zinc-500">
-                  Batched execs
-                </dt>
-                <dd class="font-mono text-zinc-200">{fmtCount(m.exec_count)}</dd>
+                <dt class="text-meta text-fg-3">Batches run</dt>
+                <dd class="text-fg-1 tabular-nums">{fmtCount(m.exec_count)}</dd>
               </div>
               <div>
-                <dt class="text-[11px] uppercase tracking-wide text-zinc-500">
-                  Failures
-                </dt>
+                <dt class="text-meta text-fg-3">Failures</dt>
                 <dd
-                  class="font-mono {m.inference_failed && m.inference_failed > 0
-                    ? 'text-red-300'
-                    : 'text-zinc-200'}"
+                  class="{m.inference_failed && m.inference_failed > 0
+                    ? 'text-danger-text'
+                    : 'text-fg-1'} tabular-nums"
                 >
                   {fmtCount(m.inference_failed)}
                 </dd>
@@ -314,26 +289,43 @@
 
           {#if m.last_error}
             <p
-              class="mt-3 truncate rounded border border-red-500/30 bg-red-500/10 px-2 py-1 font-mono text-[11px] text-red-200"
+              class="mt-3 truncate rounded border border-danger/30 bg-danger/10 px-2 py-1 text-caption text-danger-text"
               title={m.last_error}
             >
               {m.last_error}
             </p>
           {/if}
 
+          {#if m.next_step}
+            <p class="mt-3 text-meta text-fg-2" data-testid="model-next-step">
+              {m.next_step}
+              {#if m.next_step_path}
+                <a
+                  class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
+                  href={resolve(projectHref(m.next_step_path as ProjectSubPath))}
+                  data-testid="model-next-step-link"
+                >
+                  Open Models and VLM
+                </a>
+              {/if}
+            </p>
+          {/if}
+
           {#if m.job_id}
-            <p class="mt-3 truncate font-mono text-[11px] text-zinc-500" title={m.job_id}>
-              promoted from job {m.job_id}
+            <p class="mt-3 truncate text-caption text-fg-3" title={m.job_id}>
+              promoted from job <code>{m.job_id}</code>
             </p>
           {/if}
 
           {#if m.kind === 'vlm' && vlmAvailability.available === true}
-            <p class="mt-3 text-xs">
+            <p class="mt-3 text-meta">
               <a
-                class="text-blue-300 hover:underline"
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                 href={resolve(projectHref('/settings/models'))}
-                data-testid="model-vlm-manage">Manage on Settings → Models</a
+                data-testid="model-vlm-manage"
               >
+                Manage in Models and VLM settings
+              </a>
             </p>
           {/if}
 
@@ -345,14 +337,14 @@
           />
 
           {#if unloadButtonState(m) !== 'hidden'}
-            <div class="mt-3 flex justify-end border-t border-zinc-800 pt-3">
+            <div class="mt-3 flex justify-end border-t border-line pt-3">
               <button
                 type="button"
-                class="rounded border px-2 py-1 text-xs transition {unloadButtonState(
+                class="rounded border px-2 py-1 text-meta transition touch:min-h-11 touch:min-w-11 {unloadButtonState(
                   m,
                 ) === 'force-required'
-                  ? 'border-red-700 bg-red-950/40 text-red-200 hover:bg-red-900/40'
-                  : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-red-500 hover:text-red-300'}"
+                  ? 'border-danger-line bg-danger-soft text-danger-text hover:bg-danger-soft'
+                  : 'border-line-strong bg-surface-0 text-fg-2 hover:border-danger hover:text-danger-text'}"
                 onclick={() => handleUnload(m)}
                 disabled={unloadingName === m.name}
                 title={unloadButtonState(m) === 'force-required'
@@ -372,10 +364,10 @@
                  models, not just the region detector — every one of them
                  hard-blocks DELETE server-side (403, no force flow), so no
                  button at all, just this explanatory chip. -->
-            <div class="mt-3 flex justify-end border-t border-zinc-800 pt-3">
+            <div class="mt-3 flex justify-end border-t border-line pt-3">
               <span
-                class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[10px] uppercase tracking-wide text-zinc-500"
-                title="Hard-blocked server-side — DELETE 403s unconditionally, no force flow"
+                class="rounded border border-line-strong bg-surface-0 px-2 py-1 text-caption text-fg-3"
+                title="This model is used by the pipeline and cannot be removed."
               >
                 protected: in use by the pipeline
               </span>
@@ -385,6 +377,6 @@
       {/each}
     </ul>
   {/if}
-</div>
+</PageShell>
 
 <ShareModelDialog model={sharingModel} {sharing} onclose={() => (sharingName = null)} />

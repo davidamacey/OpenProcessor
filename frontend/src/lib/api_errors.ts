@@ -47,39 +47,38 @@ export function structuredErrorCode(body: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
+/** A structured `{error, message}` detail: the served `message`, else the machine code. */
+function structuredText(d: Record<string, unknown>): unknown {
+  return typeof d.message === 'string' && d.message ? d.message : (d.error ?? null);
+}
+
+function joinValidationEntries(entries: unknown[]): string | null {
+  const msgs = entries
+    .map((entry) => formatValidationEntry(entry))
+    .filter((m): m is string => !!m);
+  return msgs.length ? msgs.join('; ') : null;
+}
+
+/** `detail`/`message` of an object body, flattened to a string-or-other. */
+function rawDetail(rec: Record<string, unknown>): unknown {
+  const raw = rec.detail ?? rec.message ?? null;
+  // Pydantic/FastAPI validation errors (`{detail: [{loc, msg, ...}, ...]}`):
+  // every entry renders "field: message" (from the server's own `loc`).
+  if (Array.isArray(raw)) return joinValidationEntries(raw);
+  // Structured FastAPI details (`{detail: {error, message, ...}}`): the
+  // served `message` is the sentence to show; `error` is the machine code
+  // and only stands in when no message was served.
+  if (raw && typeof raw === 'object')
+    return structuredText(raw as Record<string, unknown>);
+  return raw;
+}
+
 function errorDetail(body: unknown): string | null {
   let raw: unknown = null;
   if (typeof body === 'string') {
     raw = body;
   } else if (body && typeof body === 'object') {
-    const rec = body as Record<string, unknown>;
-    raw = rec.detail ?? rec.message ?? null;
-    // Pydantic/FastAPI validation errors (`{detail: [{loc, msg, ...}, ...]}`,
-    // e.g. the 422 for a class name that doesn't match `^[a-z0-9_]+$`) —
-    // join every entry's `msg` so the server's validation text reaches the
-    // toast instead of falling through to a generic "API 422" message.
-    // p1 (2026-09-24 interactive pass): the raw pydantic sentence
-    // ("String should match pattern '^[a-z0-9_]+$'") gave no field
-    // context and read as internal-error jargon. Each entry now renders
-    // "field: message" (from the server's own `loc`), and the one most
-    // common pydantic phrasing gets a lighter wording — still the
-    // server's own regex/value, never invented.
-    if (Array.isArray(raw)) {
-      const msgs = raw
-        .map((entry) => formatValidationEntry(entry))
-        .filter((m): m is string => !!m);
-      raw = msgs.length ? msgs.join('; ') : null;
-    }
-    // Structured FastAPI details (`{detail: {error, message, ...}}`): the
-    // served `message` is the sentence to show; `error` is the machine code
-    // and only stands in when no message was served.
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      const rec2 = raw as Record<string, unknown>;
-      raw =
-        typeof rec2.message === 'string' && rec2.message
-          ? rec2.message
-          : (rec2.error ?? null);
-    }
+    raw = rawDetail(body as Record<string, unknown>);
   }
   if (typeof raw !== 'string') return null;
   const text = raw.trim();
@@ -89,19 +88,37 @@ function errorDetail(body: unknown): string | null {
     : text;
 }
 
+function bodyRequestId(body: unknown): string | null {
+  const id = (body as { request_id?: unknown } | null)?.request_id;
+  return typeof id === 'string' && id ? id : null;
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
   url: string;
   /** The server's `detail`/`message` string, when it sent one. */
   detail: string | null;
-  constructor(status: number, url: string, body: unknown, message?: string) {
+  /** The API's request id (the `X-Request-ID` header, else the body's `request_id`), for
+   *  tracing a failure in the server log. */
+  requestId: string | null;
+  /** The served `Retry-After` in whole seconds (a lock or a rate limit says how long it lasts);
+   *  null when the answer carried none. Set by the HTTP core, which reads the header. */
+  retryAfterSeconds: number | null = null;
+  constructor(
+    status: number,
+    url: string,
+    body: unknown,
+    message?: string,
+    requestId?: string | null,
+  ) {
     const detail = errorDetail(body);
     super(message ?? `API ${status} ${url}${detail ? ` — ${detail}` : ''}`);
     this.status = status;
     this.body = body;
     this.url = url;
     this.detail = detail;
+    this.requestId = requestId || bodyRequestId(body);
   }
 }
 
@@ -131,13 +148,26 @@ export function structuredDetail<T extends { error: string; message: string }>(
   return d as unknown as T;
 }
 
+export const NETWORK_ERROR_TEXT =
+  'The server could not be reached. Check the connection and try again.';
+
+/** `fetch` rejects with a bare `TypeError` when no response arrived (MDN, "Using the Fetch
+ *  API"); the message differs per browser. */
+const NETWORK_FAILURE =
+  /failed to fetch|networkerror|load failed|network request failed/i;
+
+function isNetworkFailure(e: unknown): boolean {
+  return e instanceof TypeError && NETWORK_FAILURE.test(e.message);
+}
+
 /** The text to show for a failed call: the served structured `message`, else
  *  the generic `ApiError.detail` (a plain string or a joined validation
- *  list), else the error's own message. Never the machine code of a
+ *  list, else a sentence for a network failure, else the error's own message. Never the machine code of a
  *  structured detail that carries a message. */
 export function apiErrorText(e: unknown): string {
   const d = structuredDetail<{ error: string; message: string }>(e);
   if (d) return d.message;
   if (e instanceof ApiError && e.detail) return e.detail;
+  if (isNetworkFailure(e)) return NETWORK_ERROR_TEXT;
   return (e as Error)?.message ?? String(e);
 }

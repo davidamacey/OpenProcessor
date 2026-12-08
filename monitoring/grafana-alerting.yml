@@ -6,8 +6,8 @@
 #
 # Every metric a rule reads must be one the stack exports:
 # tests/test_monitoring_metric_names.py checks them against
-# monitoring/exported_metrics.txt. Per-model readiness and OpenSearch cluster status are
-# not exported by anything here, so there is no rule for them (see monitoring/README.md).
+# monitoring/exported_metrics.txt. Per-model readiness is
+# not exported by anything here, so there is no rule for it (see monitoring/README.md).
 #
 # NOTIFICATIONS ARE OFF UNTIL YOU CONFIGURE A CONTACT POINT. The two contact points
 # below are named "unconfigured-*" on purpose: they post to a localhost address nothing

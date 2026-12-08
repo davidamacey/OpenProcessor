@@ -6,12 +6,14 @@ carries. The body is refused early from its ``Content-Length`` only when it is
 larger than the biggest request any route accepts
 (:func:`request_exceeds_ceiling`); the per-file check runs once the form is
 parsed (:func:`enforce_file_cap`). Both answer ``413`` with the same body,
-naming the served cap.
+naming the served cap. A route with a cap of its own (GPX, model files) raises
+``UploadTooLargeError(cap_mb)`` and gets the same body naming that cap, never a 4xx of
+its own.
 """
 
 from __future__ import annotations
 
-from fastapi import Request  # noqa: TC002 - FastAPI resolves the dependency's annotation at runtime
+from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
 
@@ -22,17 +24,26 @@ from src.core.logging import get_request_id
 
 # Boundaries, part headers and the small form fields around the files.
 MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+# A GPX file is parsed whole in memory, so it is bounded: a day of a 1 Hz logger is about 1 MB.
+GPX_MAX_MB = 20
+GPX_MAX_BYTES = GPX_MAX_MB * 1024 * 1024
 # `/batch` routes take whole photo libraries.
 BATCH_CEILING_BYTES = 10 * 1024 * 1024 * 1024
 
 
 class UploadTooLargeError(Exception):
-    """An uploaded file is larger than ``MAX_FILE_SIZE_MB``."""
+    """An uploaded file is larger than its cap: ``MAX_FILE_SIZE_MB``, or ``cap_mb`` when the
+    route enforces a cap of its own (a GPX file, a model file)."""
+
+    def __init__(self, cap_mb: int | None = None) -> None:
+        super().__init__(cap_mb)
+        self.cap_mb = cap_mb
 
 
-def too_large_response() -> JSONResponse:
+def too_large_response(cap_mb: int | None = None) -> JSONResponse:
     """The ``413`` answer: the message and the cap the server is serving."""
-    cap_mb = get_settings().max_file_size_mb
+    if cap_mb is None:
+        cap_mb = get_settings().max_file_size_mb
     req_id = get_request_id()
     return JSONResponse(
         status_code=413,
@@ -41,12 +52,11 @@ def too_large_response() -> JSONResponse:
             'max_file_size_mb': cap_mb,
             'request_id': req_id,
         },
-        headers={'X-Request-ID': req_id},
     )
 
 
-async def upload_too_large_handler(_request: Request, _exc: UploadTooLargeError) -> JSONResponse:
-    return too_large_response()
+async def upload_too_large_handler(_request: Request, exc: UploadTooLargeError) -> JSONResponse:
+    return too_large_response(exc.cap_mb)
 
 
 def request_exceeds_ceiling(request: Request) -> bool:

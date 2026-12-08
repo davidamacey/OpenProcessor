@@ -2,44 +2,87 @@
 (:mod:`src.services.curation.region_eval` and
 ``scripts/curation/eval_regions_vs_gt.py``).
 
-Index reads go through :class:`curation.query_fakes.QueryFakeOpenSearch`, which
-evaluates the ``terms`` selections for real, so the cohort -> image_id ->
-items join is exercised, not stubbed.
+The record reads go through :class:`FakeRegionSource`, a reader that resolves a frame by
+its id or its path and serves the item records the way the database source does: the cohort ->
+image_id -> items join is exercised, the records go through :func:`region_records`.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
+import uuid
+from dataclasses import fields
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import CurationConfig, RegionStatus
-from src.config.region_fields import RegionFields, get_region_fields
+from src.config import RegionStatus
+from src.db.repos.item_records import BoxRecord, ItemRecord, ItemStateRecord
+from src.domain.wire_ids import to_wire
 from src.services.curation.region_eval import evaluate, run_eval
-from src.services.curation.region_eval_data import NO_DETECTOR, CohortImage, region_records
+from src.services.curation.region_eval_data import (
+    NO_DETECTOR,
+    CohortImage,
+    RegionRecord,
+    region_records,
+)
 from src.services.curation.region_eval_geometry import (
-    RegionFrameError,
     greedy_match,
     iou,
     parse_yolo_labels,
-    to_source_frame,
     yolo_to_xyxy,
 )
-from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-IMAGES = 'test_images'
-ITEMS = 'test_items'
-CFG = CurationConfig(images_index=IMAGES, items_index=ITEMS)
-F = get_region_fields()
 DET = RegionStatus.DETECTED.value
+
+
+def _crop(name: str) -> uuid.UUID:
+    return uuid.uuid5(uuid.NAMESPACE_OID, name)
+
+
+def _wire(name: str) -> str:
+    return to_wire(_crop(name))
+
+
+def _state(**over: Any) -> ItemStateRecord:
+    base: dict[str, Any] = {f.name: None for f in fields(ItemStateRecord)} | {
+        'crop_id': _crop('x'),
+        'bbox': [0.0, 0.0, 1.0, 1.0],
+    }
+    return ItemStateRecord(**(base | over))
+
+
+def _box(bbox: Any, state: str = 'accepted', **over: Any) -> BoxRecord:
+    base: dict[str, Any] = {f.name: None for f in fields(BoxRecord)} | {
+        'box_id': 'b1',
+        'bbox': list(bbox),
+        'state': state,
+        'ordinal': 0,
+        'texts': (),
+    }
+    return BoxRecord(**(base | over))
+
+
+def _record(crop: str, status: str | None, boxes: tuple[BoxRecord, ...] = ()) -> ItemRecord:
+    state = _state(crop_id=_crop(crop), region_status=status)
+    return ItemRecord(
+        item_key=1,
+        crop_id=_crop(crop),
+        photo_key=1,
+        image_id=_crop('frame'),
+        cache_key='aaaaaaaaaaaa',
+        photo_source=None,
+        class_name=None,
+        state=state,
+        boxes=boxes,
+    )
 
 
 # =============================================================================
@@ -79,39 +122,18 @@ def test_greedy_match_is_one_to_one_highest_iou_first() -> None:
     gt = [(0.0, 0.0, 0.4, 0.4), (0.05, 0.05, 0.45, 0.45)]
     pred = [(0.05, 0.05, 0.45, 0.45)]  # overlaps both GT boxes, exactly equals the 2nd
     matches = greedy_match(gt, pred, 0.5)
-    assert matches == [(1, 0, pytest.approx(1.0))]
+    assert matches == [(1, 0, pytest.approx(1.0))]  # type: ignore[comparison-overlap]
     assert greedy_match(gt, pred, 0.5) == greedy_match(gt, pred, 0.5)
     two = greedy_match(gt, [pred[0], gt[0]], 0.5)
     assert sorted((g, p) for g, p, _ in two) == [(0, 1), (1, 0)]
     assert greedy_match(gt, [(0.9, 0.9, 1.0, 1.0)], 0.5) == []
 
 
-def test_frames_source_crop_and_unknown() -> None:
-    """``to_source_frame``/``RegionFrameError`` stay as pure, tested geometry
-    helpers even though ``region_records`` no longer wires them in -- every
-    ``region_boxes`` entry is already source-frame by the time it's stored
-    (see the module docstring), so there is no remaining stored per-box
-    frame marker that could ever come back as ``'pixels'``."""
-    box = (0.0, 0.0, 0.5, 0.5)
-    assert to_source_frame(box, 'source', None) == box
-    assert to_source_frame(box, None, None) == box  # pre-provenance rows
-    item = (0.5, 0.5, 1.0, 1.0)
-    assert to_source_frame(box, 'crop', item) == pytest.approx((0.5, 0.5, 0.75, 0.75))
-    assert to_source_frame(box, 'item', item) == pytest.approx((0.5, 0.5, 0.75, 0.75))
-    with pytest.raises(RegionFrameError, match='no bbox_norm'):
-        to_source_frame(box, 'crop', None)
-    with pytest.raises(RegionFrameError, match='unknown region bbox frame'):
-        to_source_frame(box, 'pixels', item)
-
-
-def test_region_records_pending_item_falls_back_to_configured_status_field() -> None:
+def test_region_records_pending_item_falls_back_to_the_item_region_status() -> None:
     """A box-less item (still pending, or a terminal box-less status) has
-    no ``region_boxes`` entry to read at all -- the one case where
-    ``region_records`` still reads a customizable item-level field."""
-    fields = RegionFields(status='roi_state')
-    recs = region_records(
-        {'crop_id': 'c', 'roi_state': RegionStatus.PENDING_DETECTION.value}, fields
-    )
+    no box to read at all -- the one case where ``region_records`` reads
+    the item-level ``region_status``."""
+    recs = region_records(_record('c', RegionStatus.PENDING_DETECTION.value))
     assert len(recs) == 1
     assert (recs[0].status, recs[0].detector, recs[0].box) == (
         RegionStatus.PENDING_DETECTION.value,
@@ -134,38 +156,14 @@ def test_a_sanity_rejected_box_is_scored_as_detection_failed(
     """A box a sanity gate rejected is an item-level `detection_failed`,
     not a verifier `verify_rejected` -- the two failures are different."""
     (rec,) = region_records(
-        {
-            'crop_id': 'c',
-            'region_boxes': [
-                {
-                    'box_id': 'b1',
-                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                    'state': 'rejected',
-                    'rejection_reason': reason,
-                }
-            ],
-        },
-        get_region_fields(),
+        _record('c', None, (_box((0.1, 0.1, 0.2, 0.2), 'rejected', rejection_reason=reason),))
     )
     assert rec.status == expected
 
 
-def test_region_records_reads_configured_boxes_field_name() -> None:
-    fields = RegionFields(boxes='roi_boxes')
+def test_region_records_reads_the_boxes_detector_score_and_status() -> None:
     recs = region_records(
-        {
-            'crop_id': 'c',
-            'roi_boxes': [
-                {
-                    'box_id': 'b1',
-                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                    'state': 'accepted',
-                    'detector': 'd',
-                    'score': 0.7,
-                }
-            ],
-        },
-        fields,
+        _record('c', None, (_box((0.1, 0.1, 0.2, 0.2), detector='d', score=0.7),))
     )
     assert len(recs) == 1
     assert (recs[0].status, recs[0].detector, recs[0].score) == (
@@ -177,13 +175,13 @@ def test_region_records_reads_configured_boxes_field_name() -> None:
 
 
 def test_region_records_maps_every_box_state_to_its_status() -> None:
-    boxes = [
-        {'box_id': 'b1', 'bbox_norm': [0, 0, 0.1, 0.1], 'state': 'accepted'},
-        {'box_id': 'b2', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'rejected'},
-        {'box_id': 'b3', 'bbox_norm': [0.2, 0.2, 0.3, 0.3], 'state': 'false_positive'},
-        {'box_id': 'b4', 'bbox_norm': [0.3, 0.3, 0.4, 0.4], 'state': 'proposed'},
-    ]
-    recs = region_records({'crop_id': 'c', F.boxes: boxes}, F)
+    boxes = (
+        _box((0, 0, 0.1, 0.1), 'accepted'),
+        _box((0.1, 0.1, 0.2, 0.2), 'rejected'),
+        _box((0.2, 0.2, 0.3, 0.3), 'false_positive'),
+        _box((0.3, 0.3, 0.4, 0.4), 'proposed'),
+    )
+    recs = region_records(_record('c', None, boxes))
     assert [r.status for r in recs] == [
         RegionStatus.DETECTED.value,
         RegionStatus.VERIFY_REJECTED.value,
@@ -215,46 +213,50 @@ _STATUS_TO_BOX_STATE: dict[str, str] = {
 }
 
 
-def _item(crop_id: str, image_id: str, status: str | None, box: Any = None, **extra: Any):
-    doc: dict[str, Any] = {
-        'crop_id': crop_id,
-        'image_id': image_id,
-        'image_path': f'/srv/{image_id}.jpg',
-        'bbox_norm': extra.pop('item_box', [0.0, 0.0, 1.0, 1.0]),
-    }
-    if status is not None:
-        doc[F.status] = status
+def _item(
+    crop_id: str, image_id: str, status: str | None, box: Any = None, **extra: Any
+) -> tuple[str, ItemRecord]:
+    """One item on frame ``image_id``; the box is source-frame, as every writer stores it."""
     detector = extra.pop('detector', 'det_a')
     score = extra.pop('score', 0.9)
+    boxes: tuple[BoxRecord, ...] = ()
     if box is not None:
-        frame = extra.pop('frame', 'source')
-        # `region_boxes` entries are always source-frame (every writer
-        # projects before appending) -- a 'crop'/'item' frame test fixture
-        # projects at construction time instead of at read time.
-        stored_box = (
-            list(crop_norm_to_source_norm(tuple(box), tuple(doc['bbox_norm'])))
-            if frame in ('crop', 'item')
-            else list(box)
-        )
-        doc[F.boxes] = [
-            {
-                'box_id': 'b1',
-                'bbox_norm': stored_box,
-                'state': _STATUS_TO_BOX_STATE.get(status, 'accepted') if status else 'accepted',
-                'detector': detector,
-                'score': score,
-            }
+        state = _STATUS_TO_BOX_STATE.get(status, 'accepted') if status else 'accepted'
+        boxes = (_box(box, state, detector=detector, score=score),)
+    return image_id, _record(crop_id, status, boxes)
+
+
+class FakeRegionSource:
+    """The reader of the evaluator: frames by id or by path, their items served as the database
+    source serves them (every item of a frame, in the order they were added)."""
+
+    def __init__(self, paths: dict[str, str], items: list[tuple[str, ItemRecord]]) -> None:
+        self.paths = paths
+        self.items = items
+
+    async def regions_for(self, cohort: list[CohortImage]) -> dict[str, list[RegionRecord]]:
+        by_path = {path: name for name, path in self.paths.items()}
+        for c in cohort:
+            if not c.image_id:
+                c.image_id = by_path.get(c.server_path)
+        out: dict[str, list[RegionRecord]] = {}
+        for image, record in self.items:
+            out.setdefault(image, []).extend(region_records(record))
+        return out
+
+    def set_status(self, crop_id: str, status: str) -> None:
+        self.items = [
+            (img, dataclasses.replace(r, state=dataclasses.replace(r.state, region_status=status)))
+            if r.crop_id == _crop(crop_id)
+            else (img, r)
+            for img, r in self.items
         ]
-    doc.update(extra)
-    return crop_id, doc
 
 
-def _fake() -> QueryFakeOpenSearch:
-    images = {
-        iid: {'image_id': iid, 'image_path': f'/srv/{iid}.jpg'}
-        for iid in ('A', 'B', 'C', 'D', 'E', 'F', 'H', 'I', 'orig')
-    }
-    items = dict(
+def _fake() -> FakeRegionSource:
+    paths = {iid: f'/srv/{iid}.jpg' for iid in ('A', 'B', 'C', 'D', 'E', 'F', 'H', 'I', 'orig')}
+    return FakeRegionSource(
+        paths,
         [
             _item('a1', 'A', DET, (0.11, 0.10, 0.21, 0.20)),
             _item('a2', 'A', RegionStatus.VERIFY_REJECTED.value, GT_A2),
@@ -265,12 +267,11 @@ def _fake() -> QueryFakeOpenSearch:
             _item('d1', 'D', RegionStatus.NO_REGION_VISIBLE.value),
             _item('f1', 'F', RegionStatus.PENDING_DETECTION.value),
             _item('f2', 'F', DET, GT_F),
-            _item('h1', 'H', DET, (0.0, 0.0, 0.5, 0.5), frame='crop', item_box=[0.5, 0.5, 1, 1]),
+            _item('h1', 'H', DET, GT_H),
             _item('i1', 'I', RegionStatus.PENDING_DETECTION.value),
             _item('o1', 'orig', DET, (0.7, 0.7, 0.8, 0.8)),
-        ]
+        ],
     )
-    return QueryFakeOpenSearch({IMAGES: images, ITEMS: items})
 
 
 def _cohort() -> list[CohortImage]:
@@ -291,15 +292,15 @@ def _cohort() -> list[CohortImage]:
         c('E', [GT_E]),  # ingested, but no items on it
         c('F', [GT_F]),  # still pending
         c('G', [GT_E]),  # never ingested
-        c('H', [GT_H], split='val'),  # crop-frame region
+        c('H', [GT_H], split='val'),
         c('I', []),
         # A content duplicate ingested under another path: joined by image_id.
         c('dup', [(0.7, 0.7, 0.8, 0.8)], split='val', image_id='orig'),
     ]
 
 
-async def _run(fake: QueryFakeOpenSearch | None = None, **kw: Any):
-    return await run_eval(fake or _fake(), _cohort(), config=CFG, fields=F, **kw)
+async def _run(fake: FakeRegionSource | None = None, **kw: Any):
+    return await run_eval(fake or _fake(), _cohort(), **kw)
 
 
 @pytest.mark.asyncio
@@ -315,7 +316,7 @@ async def test_metrics_backgrounds_pending_and_frames() -> None:
     assert (t['evaluated_images'], t['evaluated_gt_boxes']) == (7, 6)
     # a1, b1, c1 (c2 merged), h1, o1
     assert (t['predictions'], t['duplicates_merged']) == (5, 1)
-    assert t['tp'] == 3  # a1, h1 (crop frame re-projected), o1 via image_id
+    assert t['tp'] == 3  # a1, h1, o1 via image_id
     assert t['recall'] == pytest.approx(0.5)
     assert t['precision'] == pytest.approx(0.6)
     assert t['f1'] == pytest.approx(round(2 * 0.5 * 0.6 / 1.1, 4))
@@ -347,8 +348,8 @@ async def test_metrics_backgrounds_pending_and_frames() -> None:
     assert '/local/F.jpg' not in {m['image'] for m in res.misses}
     low = next(m for m in res.misses if m['reason'] == 'low_iou')
     assert low['best_iou'] == pytest.approx(iou(GT_B, (0.44, 0.44, 0.54, 0.54)), abs=1e-4)
-    assert {fp['crop_id'] for fp in res.false_positives} == {'b1', 'c1'}
-    assert next(fp for fp in res.false_positives if fp['crop_id'] == 'c1')['background']
+    assert {fp['crop_id'] for fp in res.false_positives} == {_wire('b1'), _wire('c1')}
+    assert next(fp for fp in res.false_positives if fp['crop_id'] == _wire('c1'))['background']
 
 
 @pytest.mark.asyncio
@@ -376,8 +377,8 @@ async def test_wait_pending_polls_until_drained() -> None:
 
     async def _sleep(s: float) -> None:
         sleeps.append(s)
-        fake.store[ITEMS]['f1'][F.status] = RegionStatus.NO_REGION_BOX.value
-        fake.store[ITEMS]['i1'][F.status] = RegionStatus.NO_REGION_VISIBLE.value
+        fake.set_status('f1', RegionStatus.NO_REGION_BOX.value)
+        fake.set_status('i1', RegionStatus.NO_REGION_VISIBLE.value)
 
     res = await _run(fake, wait_pending_s=100, poll_interval_s=5, sleep=_sleep)
     assert sleeps == [5]
@@ -412,21 +413,31 @@ def test_evaluate_all_backgrounds_has_no_recall() -> None:
 # =============================================================================
 
 
+@pytest.fixture
+def database_default_project(pg_registry: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``default`` project row the CLI binds through the real registry (the suite-wide stub
+    holds an env-derived record with no database id, which the record reader needs). The tests
+    that use it are ``unbound``: the CLI binds the project itself."""
+    import asyncio
+
+    from src.services.projects import script_binding
+    from src.services.projects.bootstrap import bootstrap_default_project
+    from src.services.projects.registry import ProjectRegistry
+
+    asyncio.run(bootstrap_default_project())
+
+    async def load() -> ProjectRegistry:
+        registry = ProjectRegistry()
+        await registry.refresh_strict()
+        return registry
+
+    monkeypatch.setattr(script_binding, 'load_registry', load)
+
+
 def _cli():
     from scripts.curation import eval_regions_vs_gt
 
     return eval_regions_vs_gt
-
-
-class _Closable:
-    def __init__(self, inner: QueryFakeOpenSearch) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    async def close(self) -> None:
-        return None
 
 
 def _dataset(root: Path) -> Path:
@@ -447,28 +458,21 @@ def _dataset(root: Path) -> Path:
     return data
 
 
-def _cli_fake(root: Path) -> QueryFakeOpenSearch:
+def _cli_fake(root: Path) -> FakeRegionSource:
     srv = '/server/ds/images/test'
-    return QueryFakeOpenSearch(
-        {
-            IMAGES: {
-                'h': {'image_id': 'h', 'image_path': f'{srv}/hit.jpg'},
-                'b': {'image_id': 'b', 'image_path': f'{srv}/bg.jpg'},
-            },
-            ITEMS: dict(
-                [
-                    _item('x1', 'h', DET, (0.1, 0.1, 0.2, 0.2)),
-                    _item('x2', 'b', DET, (0.5, 0.5, 0.6, 0.6)),
-                ]
-            ),
-        }
+    return FakeRegionSource(
+        {'h': f'{srv}/hit.jpg', 'b': f'{srv}/bg.jpg'},
+        [
+            _item('x1', 'h', DET, (0.1, 0.1, 0.2, 0.2)),
+            _item('x2', 'b', DET, (0.5, 0.5, 0.6, 0.6)),
+        ],
     )
 
 
-def _run_cli(monkeypatch, fake: QueryFakeOpenSearch, argv: list[str]) -> int:
+def _run_cli(monkeypatch, fake: FakeRegionSource, argv: list[str]) -> int:
     mod = _cli()
-    monkeypatch.setattr(mod, 'make_script_opensearch', lambda *_a, **_kw: _Closable(fake))
-    monkeypatch.setattr(mod, 'get_curation_config', lambda: CFG)
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
+    monkeypatch.setattr(mod, 'DbRegionSource', lambda _session, _project: fake)
     return mod.main(argv)
 
 
@@ -507,6 +511,9 @@ def test_build_cohort_deduplicates_when_a_yaml_lists_the_same_dir_twice(
     assert {c.split for c in cohort} == {'train'}  # first occurrence wins
 
 
+@pytest.mark.db
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_cli_dataset_cohort_with_path_map(monkeypatch, tmp_path: Path, capsys) -> None:
     data = _dataset(tmp_path / 'ds')
     out = tmp_path / 'out'
@@ -524,13 +531,16 @@ def test_cli_dataset_cohort_with_path_map(monkeypatch, tmp_path: Path, capsys) -
     assert (t['images'], t['not_ingested'], t['tp'], t['background_fp_regions']) == (3, 1, 1, 1)
     assert t['recall'] == 1.0
     fps = [json.loads(ln) for ln in (out / 'false_positives.jsonl').read_text().splitlines()]
-    assert [fp['crop_id'] for fp in fps] == ['x2']
+    assert [fp['crop_id'] for fp in fps] == [_wire('x2')]
     assert (out / 'misses.jsonl').read_text() == ''
     printed = capsys.readouterr().out
     assert 'R@0.5' in printed
     assert 'det_a' in printed
 
 
+@pytest.mark.db
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_cli_state_dir_cohort_uses_recorded_ids(monkeypatch, tmp_path: Path) -> None:
     data = _dataset(tmp_path / 'ds')
     state = tmp_path / 'state'
@@ -546,18 +556,6 @@ def test_cli_state_dir_cohort_uses_recorded_ids(monkeypatch, tmp_path: Path) -> 
     assert (t['images'], t['tp'], t['predictions']) == (1, 1, 1)
 
     assert _run_cli(monkeypatch, _cli_fake(tmp_path), [*argv, '--splits', 'train']) == 1
-
-
-# test_cli_unknown_frame_exits_3 (and test_unknown_frame_is_refused above)
-# were removed when boxes became lists: both simulated a stored
-# `region_bbox_frame='pixels'` on an item to exercise the CLI's
-# RegionFrameError -> exit(3) path. `region_boxes` entries have no stored
-# per-box frame marker at all (every writer projects to source frame
-# before appending -- see the region_eval module docstring), so that
-# scenario is now structurally impossible to construct; RegionFrameError
-# and the CLI's exit(3) branch remain as defensive code (still directly
-# unit-tested via to_source_frame in test_frames_source_crop_and_unknown)
-# but have no live end-to-end trigger left to test.
 
 
 # =============================================================================
@@ -588,6 +586,9 @@ def _entries() -> list[dict[str, Any]]:
     ]
 
 
+@pytest.mark.db
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_import_cohort_scores_exactly_the_imported_frames(
     monkeypatch, tmp_path: Path, capsys
 ) -> None:
@@ -595,15 +596,15 @@ def test_import_cohort_scores_exactly_the_imported_frames(
     data = _dataset(tmp_path / 'ds')
     seen: dict[str, Any] = {}
 
-    def fake_fetch(api, project, import_id, splits):
-        seen.update(api=api, project=project, import_id=import_id, splits=splits)
+    def fake_fetch(api, project, import_id, splits, headers):
+        seen.update(api=api, project=project, import_id=import_id, splits=splits, headers=headers)
         return _entries()
 
     monkeypatch.setattr(mod, 'fetch_import_entries', fake_fetch)
     out = tmp_path / 'out'
     argv = [
         '--dataset', str(data), '--import-id', 'imp_1', '--splits', 'test',
-        '--api', 'http://api.test', '--out-dir', str(out),
+        '--api', 'http://api.test', '--allow-insecure-http', '--out-dir', str(out),
     ]  # fmt: skip
     assert _run_cli(monkeypatch, _cli_fake(tmp_path), argv) == 0
     assert seen == {
@@ -611,6 +612,7 @@ def test_import_cohort_scores_exactly_the_imported_frames(
         'project': 'default',
         'import_id': 'imp_1',
         'splits': ['test'],
+        'headers': {'Authorization': 'Bearer op_abcdefgh_' + 'c3' * 32},
     }
     t = json.loads((out / 'summary.json').read_text())['total']
     # 2 written frames (the failed and the image-less entries are not frames)
@@ -629,10 +631,13 @@ def test_an_import_entry_outside_the_dataset_root_is_refused(tmp_path: Path, rel
         )
 
 
+@pytest.mark.db
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_import_cohort_with_nothing_written_is_a_clear_error(monkeypatch, tmp_path: Path) -> None:
     mod = _cli()
     data = _dataset(tmp_path / 'ds')
-    monkeypatch.setattr(mod, 'fetch_import_entries', lambda *_a: [{'status': 'failed'}])
+    monkeypatch.setattr(mod, 'fetch_import_entries', lambda *_a, **_k: [{'status': 'failed'}])
     argv = ['--dataset', str(data), '--import-id', 'imp_1', '--out-dir', str(tmp_path / 'o')]
     assert _run_cli(monkeypatch, _cli_fake(tmp_path), argv) == 1
 
@@ -650,8 +655,8 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
         def json(self) -> dict[str, Any]:
             return self._body
 
-    def fake_get(url, params, timeout):
-        calls.append({'url': url, **params})
+    def fake_get(url, params, headers, timeout):
+        calls.append({'url': url, **params, 'headers': headers})
         return _Resp(
             {
                 'items': [{'rel_path': f'{params["split"]}{params["page"]}'}],
@@ -662,7 +667,10 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
     import requests
 
     monkeypatch.setattr(requests, 'get', fake_get)
-    rows = mod.fetch_import_entries('http://api.test/', 'p', 'imp_1', ['train', 'test'])
+    rows = mod.fetch_import_entries(
+        'http://api.test/', 'p', 'imp_1', ['train', 'test'], {'Authorization': 'Bearer k'}
+    )
     assert [r['rel_path'] for r in rows] == ['train1', 'train2', 'test1']
     assert calls[0]['url'] == 'http://api.test/curation/projects/p/datasets/imports/imp_1/entries'
     assert [c['page'] for c in calls] == [1, 2, 1]
+    assert {c['headers']['Authorization'] for c in calls} == {'Bearer k'}

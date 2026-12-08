@@ -55,7 +55,8 @@ def where_clause(flt: FilterSpec) -> tuple[str, list[Any]]:
 class PgvectorAdapter(Adapter):
     engine = 'pgvector'
     container = 'pgvector'
-    data_path = '/var/lib/postgresql/data'
+    data_path = '/var/lib/postgresql'
+    extension_sql = 'CREATE EXTENSION IF NOT EXISTS vector'
 
     def __init__(self, arm: dict[str, Any], endpoint: str) -> None:
         super().__init__(arm, endpoint)
@@ -63,6 +64,7 @@ class PgvectorAdapter(Adapter):
         self.port = int(port)
         self.local = threading.local()
         self.vtype = 'halfvec' if arm.get('half') else 'vector'
+        self.rows = 0  # row count when the index is built, for engines that size it
 
     def connect(self, autocommit: bool = True) -> Any:
         import psycopg
@@ -76,7 +78,7 @@ class PgvectorAdapter(Adapter):
             dbname='bench',
             autocommit=autocommit,
         )
-        conn.execute('CREATE EXTENSION IF NOT EXISTS vector')
+        conn.execute(self.extension_sql)
         register_vector(conn)
         return conn
 
@@ -84,11 +86,27 @@ class PgvectorAdapter(Adapter):
         """One connection per client thread, with the per-session search settings applied."""
         if not hasattr(self.local, 'c'):
             c = self.connect()
-            c.execute('SET hnsw.iterative_scan = relaxed_order')
-            c.execute('SET hnsw.max_scan_tuples = 200000')
+            for statement in self.session_sql():
+                c.execute(statement)
             self.local.c = c
-            self.local.ef = None
         return self.local.c
+
+    def session_sql(self) -> list[str]:
+        return ['SET hnsw.iterative_scan = relaxed_order', 'SET hnsw.max_scan_tuples = 200000']
+
+    def apply_search_params(self, c: Any, params: dict[str, Any]) -> None:
+        """Per-session query settings, sent only when the grid point changes."""
+        ef = int(params['ef_search'])
+        if getattr(self.local, 'applied', None) != ef:
+            c.execute(f'SET hnsw.ef_search = {min(ef, 1000)}')
+            self.local.applied = ef
+
+    def index_sql(self) -> str:
+        ops = 'halfvec_cosine_ops' if self.vtype == 'halfvec' else 'vector_cosine_ops'
+        return (
+            f'CREATE INDEX hnsw_idx ON {TABLE} USING hnsw (embedding {ops}) '
+            f'WITH (m = {self.arm.get("m", 16)}, ef_construction = {self.arm.get("ef_construction", 512)})'
+        )
 
     def create(self, dim: int) -> None:
         with self.connect() as c:
@@ -120,12 +138,9 @@ class PgvectorAdapter(Adapter):
                 cp.write_row(row)
 
     def finish_load(self) -> None:
-        ops = 'halfvec_cosine_ops' if self.vtype == 'halfvec' else 'vector_cosine_ops'
         with self.connect() as c:
-            c.execute(
-                f'CREATE INDEX hnsw_idx ON {TABLE} USING hnsw (embedding {ops}) '
-                f'WITH (m = {self.arm.get("m", 16)}, ef_construction = {self.arm.get("ef_construction", 512)})'
-            )
+            self.rows = self.count()
+            c.execute(self.index_sql())
             for f in COLUMNS:
                 c.execute(f'CREATE INDEX idx_{f} ON {TABLE} ({f})')
             c.execute(f'ANALYZE {TABLE}')
@@ -134,10 +149,7 @@ class PgvectorAdapter(Adapter):
         self, vector: np.ndarray, k: int, flt: FilterSpec, params: dict[str, Any]
     ) -> list[int]:
         c = self.conn()
-        ef = int(params['ef_search'])
-        if self.local.ef != ef:
-            c.execute(f'SET hnsw.ef_search = {min(ef, 1000)}')
-            self.local.ef = ef
+        self.apply_search_params(c, params)
         where, args = where_clause(flt)
         cast = 'halfvec' if self.vtype == 'halfvec' else 'vector'
         sql = f'SELECT id FROM {TABLE}{where} ORDER BY embedding <=> %s::{cast} LIMIT {int(k)}'  # nosec B608  table name is a module constant, k is cast to int, values are bound

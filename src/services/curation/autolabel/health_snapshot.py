@@ -1,90 +1,55 @@
-"""Pipeline health snapshot for the auto-label run. Exposes exactly one public helper:
+"""Pipeline health snapshot for the auto-label run.
 
-* :func:`pipeline_health_snapshot` — one OpenSearch round-trip that
-  rolls up the counts the labeler dashboard cares about (validated,
-  unvalidated, has_class, cluster_id_mismatched).
+* :func:`pipeline_health_snapshot`: the counts the labeler dashboard cares about (total, validated,
+  unvalidated, has_class, unembedded), read from the record's summaries and one grouped read of the
+  primary item space.
 
-Used by the auto-label run to render the ``baseline`` and
-``after`` blocks on the run's final result so the labeler can show a
-real before/after delta.
+Used by the auto-label run to render the ``baseline`` and ``after`` blocks of its result so the
+labeler can show a real before/after delta.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.config.curation_accessors import items_index
-from src.core.logging import get_logger
-from src.domain.embedding_state import not_embedded_clause
+from src.config.project_context import current_project_id
+from src.db.repos import embedding_spaces, vector_state_counts
+from src.db.repos.class_counts import class_count_rows
+from src.db.repos.project_counts import project_totals
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import Target
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
-logger = get_logger(__name__)
+async def _unembedded(session: AsyncSession, project: uuid.UUID, items: int) -> int:
+    """Items with no vector in the primary item space (not in the working set: the VLM, clustering
+    and search skip them); every item when the project has no primary item space yet."""
+    space = await embedding_spaces.get_primary_space(session, project, Target.ITEM)
+    if space is None:
+        return items
+    counts = await vector_state_counts.count_by_state(
+        session, project, table=space.vector_table, space_id=space.id, where=None
+    )
+    return counts.not_selected + counts.deferred + counts.failed
 
 
-async def pipeline_health_snapshot(opensearch: AsyncOpenSearch) -> dict[str, int]:
-    """Roll up the counts a curator cares about into one OS round-trip.
-
-    Returns ``{}`` on any OpenSearch error so the caller can degrade
-    gracefully (the snapshot is observability, never load-bearing).
-    """
-    try:
-        resp = await opensearch.search(
-            index=items_index(),
-            body={
-                'size': 0,
-                'track_total_hits': True,
-                'aggs': {
-                    'validated': {'filter': {'term': {'class_validated': True}}},
-                    'unvalidated': {
-                        'filter': {
-                            'bool': {
-                                'must_not': [{'term': {'class_validated': True}}],
-                            }
-                        }
-                    },
-                    'has_class': {'filter': {'exists': {'field': 'class_id'}}},
-                    # Not yet in the working set: no vector, so the VLM, clustering
-                    # and search skip them.
-                    'unembedded': {'filter': not_embedded_clause()},
-                    'mismatched_cluster': {
-                        'filter': {
-                            'bool': {
-                                'filter': [{'exists': {'field': 'class_id'}}],
-                                'must_not': [
-                                    {
-                                        'script': {
-                                            'script': {
-                                                'source': (
-                                                    "doc['cluster_id'].size() > 0 && "
-                                                    "doc['class_id'].size() > 0 && "
-                                                    "doc['cluster_id'].value == "
-                                                    "doc['class_id'].value"
-                                                ),
-                                                'lang': 'painless',
-                                            }
-                                        }
-                                    }
-                                ],
-                            }
-                        }
-                    },
-                },
-            },
-        )
-    except Exception as exc:
-        logger.warning('pipeline_snapshot_failed', error=str(exc))
-        return {}
-    aggs = resp.get('aggregations') or {}
-    total = ((resp.get('hits') or {}).get('total') or {}).get('value', 0)
+async def pipeline_health_snapshot() -> dict[str, int]:
+    """The counts of the bound project in one short session: totals and validated from the item
+    summary, ``has_class`` from the per-class summary, ``unembedded`` from the vector state."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        totals = (await project_totals(session, [project]))[project]
+        classes = await class_count_rows(session, project)
+        unembedded = await _unembedded(session, project, totals.items)
     return {
-        'total_crops': int(total),
-        'validated': int((aggs.get('validated') or {}).get('doc_count', 0)),
-        'unvalidated': int((aggs.get('unvalidated') or {}).get('doc_count', 0)),
-        'has_class': int((aggs.get('has_class') or {}).get('doc_count', 0)),
-        'unembedded': int((aggs.get('unembedded') or {}).get('doc_count', 0)),
-        'cluster_id_mismatched': int((aggs.get('mismatched_cluster') or {}).get('doc_count', 0)),
+        'total_crops': totals.items,
+        'validated': totals.validated,
+        'unvalidated': totals.items - totals.validated,
+        'has_class': sum(c.total for c in classes),
+        'unembedded': unembedded,
     }

@@ -1,19 +1,17 @@
-"""Curation router sub-module — a class's crops and the registry-to-index sync."""
+"""Curation router sub-module — a class's crops."""
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import Query
+from fastapi.responses import JSONResponse
 
-from src.routers.curation._common import (
-    CropsPageResponse,
-    OpenSearchDep,
-    get_class_registry,
-    router,
-)
+from src.core.db_session import DbSessionDep
+from src.domain.item_filter import ItemFilter
+from src.routers.curation._common import router
+from src.routers.curation._crop_params import CropBrowse
+from src.routers.curation._cursor_params import CursorQ
+from src.routers.curation._item_models import CropsPageResponse
 from src.routers.curation.crops_list import list_crops
-from src.services.curation.item_filter import ItemFilter
 
 
 @router.get(
@@ -23,22 +21,16 @@ from src.services.curation.item_filter import ItemFilter
 )
 async def class_crops(
     class_id: int,
-    opensearch: OpenSearchDep,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=500),
+    session: DbSessionDep,
+    cursor: CursorQ = None,
+    limit: int = Query(50, ge=1, le=500),
     include_test: bool = False,
-) -> dict[str, Any]:
+) -> JSONResponse:
     """Crops in a single class."""
     return await list_crops(
-        opensearch=opensearch,
-        page=page,
-        page_size=page_size,
+        session=session,
         item_filter=ItemFilter(class_id=class_id),
-        include_test=include_test,
+        browse=CropBrowse(include_test=include_test),
+        cursor=cursor,
+        limit=limit,
     )
-
-
-@router.post('/classes/sync_to_opensearch')
-async def sync_classes(opensearch: OpenSearchDep) -> dict[str, Any]:
-    """Rebuild the classes index from the registry document."""
-    return await get_class_registry().sync_to_opensearch(opensearch)

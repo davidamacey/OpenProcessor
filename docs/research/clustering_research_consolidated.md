@@ -52,7 +52,7 @@ The four kinds of clustering this note covers. Kinds 1 to 3 exist in code
    2:1 [R]. Every graph or linkage method bleeds once it has to use those cross-class edges, so
    chaining is a property of the neighbourhoods, not of the algorithm.
 4. **A preprocessing defect is a likely, testable cause.** PE crops are resized on the shorter edge
-   and then center-cropped (`src/utils/pe_preprocess.py`). An elongated crop loses its ends: the
+   and then center-cropped (`scripts/bench/pe_preprocess.py`). An elongated crop loses its ends: the
    median crop keeps 69 percent of its long side, and 21 percent of the labelled crops are more
    elongated than 2:1 [R]. Whether letterboxing or a context margin fixes the elongated-crop deficit
    needs a re-encode (experiment E2). The deficit is confounded with class: buses, trains and people

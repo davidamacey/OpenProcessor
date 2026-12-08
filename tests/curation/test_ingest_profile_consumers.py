@@ -7,17 +7,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._ingest_profile_world import Pool, WorldOpenSearch, body
-from src.config import get_curation_config
-from src.services.curation import index_bootstrap
+from curation._ingest_profile_world import Pool, body
 
 
 URL = '/curation/projects/default/ingest/policy'
 PROFILES = '/curation/projects/default/ingest_profiles'
+DUAL = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}]}
 
 
 @pytest.fixture(autouse=True)
@@ -40,10 +39,9 @@ def labels(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, labels: str) -> Any:
     del labels
-    fake = WorldOpenSearch()
+    fake = object()  # the OpenSearch client: the ingest-profile routes never read it
     registry = InMemoryRegistry()
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'env_model')
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.class_seed.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
@@ -52,13 +50,13 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, labels: str) -> Any:
     )
     pool = Pool()
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
+    monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: pool)
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as client:
         yield client, fake, pool, registry
 
@@ -79,7 +77,7 @@ def test_with_nothing_active_the_env_profile_applies(world: Any) -> None:
     client.get(f'{PROFILES}/active')
     resolved = project_ingest_profiles()
     assert resolved.source == 'env'
-    assert resolved.primary.detector_model == 'env_model'
+    assert resolved.detectors[0].detector_model == 'env_model'
     assert resolved.ref is None
 
 
@@ -92,7 +90,7 @@ def test_a_stored_profile_is_laid_over_the_env_and_never_assigns_by_id(
     monkeypatch.setenv('OP_INGEST_PRIMARY_ASSIGNS_CLASS', 'true')
     monkeypatch.setenv('OP_INGEST_PRIMARY_BATCH_LIMIT', '7')
     _activate(client, 'mine', 'birds', version='3', input_size=1280, labels_path=labels)
-    resolved = project_ingest_profiles().primary
+    resolved = project_ingest_profiles().detectors[0]
     assert (resolved.detector_model, resolved.detector_version) == ('birds', '3')
     assert (resolved.input_size, resolved.labels_path) == (1280, labels)
     assert resolved.assigns_class is False
@@ -107,7 +105,7 @@ def test_confidence_floor_and_batch_limit_come_from_the_profile(world: Any) -> N
 
     client, *_ = world
     _activate(client, 'mine', 'birds', confidence_floor=0.8, batch_limit=3)
-    primary = project_ingest_profiles().primary
+    primary = project_ingest_profiles().detectors[0]
     assert (primary.confidence_floor, primary.batch_limit) == (0.8, 3)
 
 
@@ -117,16 +115,94 @@ def test_a_stored_secondary_is_resolved_and_absent_otherwise(world: Any) -> None
     client, _, pool, _ = world
     pool.outputs['cls'] = ['output0']
     _activate(client, 'plain', 'birds')
-    assert project_ingest_profiles().secondary is None
-    created = client.post(
-        PROFILES, json={'name': 'dual', 'body': body('birds', secondary={'model': 'cls'})}
-    )
+    assert len(project_ingest_profiles().detectors) == 1
+    created = client.post(PROFILES, json={'name': 'dual', 'body': DUAL})
     assert created.status_code == 201
     active = client.get(f'{PROFILES}/active').json()['active']
     client.post(f'{PROFILES}/dual/activate', json={'expected_active': active})
-    secondary = project_ingest_profiles().secondary
-    assert secondary is not None
+    _, secondary = project_ingest_profiles().detectors
     assert (secondary.detector_model, secondary.name) == ('cls', 'secondary')
+
+
+def test_the_deployments_secondary_applies_only_while_no_profile_is_active(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project with an active profile has the profile's secondary, none when it names none:
+    the deployment's ``OP_INGEST_SECONDARY_DETECTOR_MODEL`` is not laid under it. So such a
+    project takes the engine stage (``engine_stage_applies``), and only one with no active
+    profile takes the host stage a deployment secondary needs."""
+    from src.services.curation.ingest_detector import project_ingest_profiles
+
+    client, *_ = world
+    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'env_secondary')
+    client.get(f'{PROFILES}/active')
+    env = project_ingest_profiles()
+    assert env.source == 'env'
+    assert [d.detector_model for d in env.detectors][1:] == ['env_secondary']
+    _activate(client, 'plain', 'birds')
+    assert len(project_ingest_profiles().detectors) == 1
+
+
+def test_every_later_entry_lays_over_the_secondary_settings(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.ingest_detector import project_ingest_profiles
+
+    client, _, pool, _ = world
+    monkeypatch.setenv('OP_INGEST_PRIMARY_BATCH_LIMIT', '7')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_BATCH_LIMIT', '5')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_INPUT_SIZE', '320')
+    pool.outputs['cls'] = ['output0']
+    third = {'model': 'cars', 'output': 'fused', 'input_size': 1024}
+    listed = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}, third]}
+    assert client.post(PROFILES, json={'name': 'trio', 'body': listed}).status_code == 201
+    pool.shapes['cars'] = (300, 6)
+    active = client.get(f'{PROFILES}/active').json()['active']
+    assert (
+        client.post(f'{PROFILES}/trio/activate', json={'expected_active': active}).status_code
+        == 200
+    )
+
+    resolved = project_ingest_profiles()
+    first, second, last = resolved.detectors
+    assert [d.detector_model for d in resolved.detectors] == ['birds', 'cls', 'cars']
+    assert (first.name, first.batch_limit, first.detector_output) == ('item', 7, 'fused')
+    assert (second.name, second.batch_limit, second.input_size) == ('secondary', 5, 320)
+    assert second.detector_output == 'raw'
+    assert (last.name, last.batch_limit, last.input_size) == ('secondary', 5, 1024)
+    assert last.detector_output == 'fused'
+
+
+def test_with_no_active_profile_the_deployment_list_is_the_primary_and_a_raw_secondary(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.ingest_detector import project_ingest_profiles
+
+    client, *_ = world
+    client.get(f'{PROFILES}/active')
+    alone = project_ingest_profiles()
+    assert [d.detector_model for d in alone.detectors] == ['env_model']
+    assert alone.detectors[0].detector_output == 'fused'
+    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'env_secondary')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_OUTPUT', 'fused')
+    both = project_ingest_profiles()
+    assert [d.detector_model for d in both.detectors] == ['env_model', 'env_secondary']
+    assert both.detectors[1].detector_output == 'raw'
+
+
+def test_the_cap_setting_defaults_to_four_and_stops_the_start_above_eight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.curation import CurationConfig
+    from src.config.env import EnvError
+
+    assert CurationConfig.from_env().ingest_max_detectors == 4
+    monkeypatch.setenv('OP_INGEST_MAX_DETECTORS', '8')
+    assert CurationConfig.from_env().ingest_max_detectors == 8
+    for bad in ('9', '0'):
+        monkeypatch.setenv('OP_INGEST_MAX_DETECTORS', bad)
+        with pytest.raises(EnvError, match='OP_INGEST_MAX_DETECTORS'):
+            CurationConfig.from_env()
 
 
 def test_deactivating_returns_to_the_env_profile(world: Any) -> None:
@@ -136,7 +212,7 @@ def test_deactivating_returns_to_the_env_profile(world: Any) -> None:
     _activate(client, 'mine', 'birds')
     active = client.get(f'{PROFILES}/active').json()['active']
     client.post(f'{PROFILES}/deactivate', json={'expected_active': active})
-    assert project_ingest_profiles().primary.detector_model == 'env_model'
+    assert project_ingest_profiles().detectors[0].detector_model == 'env_model'
 
 
 def test_an_activation_whose_revision_cannot_be_read_fails_closed(world: Any) -> None:
@@ -170,11 +246,11 @@ async def test_another_workers_activation_is_seen_by_a_fresh_store(world: Any) -
     from src.services.config_store.store import reset_config_stores
     from src.services.curation.ingest_detector import refreshed_ingest_profiles
 
-    client, fake, *_ = world
+    client, *_ = world
     _activate(client, 'mine', 'birds')
     reset_config_stores()
-    resolved = await refreshed_ingest_profiles(fake)
-    assert resolved.primary.detector_model == 'birds'
+    resolved = await refreshed_ingest_profiles()
+    assert resolved.detectors[0].detector_model == 'birds'
 
 
 # --- consumers ---------------------------------------------------------------
@@ -208,25 +284,24 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
     from src.services.curation.ingest_policy import DetectFilter, IngestPolicyBody
     from src.services.curation.ingest_policy_store import put_ingest_policy
 
-    client, fake, pool, registry = world
+    client, _fake, pool, registry = world
     _activate(client, 'mine', 'birds')
     active = client.get(f'{PROFILES}/active').json()['active']
     client.post(f'{PROFILES}/deactivate', json={'expected_active': active})
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
 
-    plain = await ingest_router.get_ingest_service(fake, registry)
+    plain = await ingest_router.get_ingest_service(registry)
     assert plain.profile.detector_model == 'env_model'
 
     await put_ingest_policy(
-        fake,
         IngestPolicyBody(detect=DetectFilter(class_resolution='by_name')),
         expected_revision=0,
     )
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: pool)
     assert client.post(f'{PROFILES}/mine/activate', json={}).status_code == 200
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
-    mine = await ingest_router.get_ingest_service(fake, registry)
+    mine = await ingest_router.get_ingest_service(registry)
     assert mine.profile.detector_model == 'birds'
     assert mine.detector.profile is mine.profile
     assert mine.policy.detect.class_resolution == 'by_name'
@@ -244,7 +319,7 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
     from src.routers.curation import ingest as ingest_router
     from src.services.config_store import get_config_store
 
-    client, fake, _, registry = world
+    client, _fake, _, registry = world
     _activate(client, 'mine', 'birds')
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
@@ -253,7 +328,7 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
         store.current, active_ingest_profile_body=None, loaded_at=store.current.loaded_at + 1e9
     )
     with pytest.raises(RequestRejectedError) as info:
-        await ingest_router.get_ingest_service(fake, registry)
+        await ingest_router.get_ingest_service(registry)
     assert info.value.status_code == 503
 
 
@@ -290,18 +365,6 @@ def test_the_class_source_catalog_names_the_project_model(world: Any) -> None:
     assert labels['item_proposal'] == 'Proposed by birds'
 
 
-def test_items_from_the_project_profile_get_their_ingest_class_source(world: Any) -> None:
-    from src.services.curation.empty_vlm_answer_repair import ingest_class_source
-    from src.services.curation.ingest_detector import project_ingest_profiles
-
-    client, *_ = world
-    doc = {'class_detector': 'birds', 'class_id': None}
-    client.get(f'{PROFILES}/active')  # loads the store: nothing active yet
-    assert ingest_class_source(doc, project_ingest_profiles()) is None
-    _activate(client, 'mine', 'birds')
-    assert ingest_class_source(doc, project_ingest_profiles()) == 'item_proposal'
-
-
 # --- usage -------------------------------------------------------------------
 
 
@@ -311,22 +374,18 @@ async def test_a_model_a_project_runs_as_its_ingest_detector_counts_as_in_use(
 ) -> None:
     from src.services.config_store import project_usage
 
-    client, fake, pool, _ = world
+    client, _, pool, _ = world
     pool.outputs['cls'] = ['output0']
-    client.post(PROFILES, json={'name': 'dual', 'body': body('birds', secondary={'model': 'cls'})})
+    client.post(PROFILES, json={'name': 'dual', 'body': DUAL})
     client.post(PROFILES, json={'name': 'idle', 'body': body('unused')})
 
-    async def one_project(read: Any) -> dict[str, Any]:
-        return {'alpha': await read(get_curation_config().configs_index)}
-
-    monkeypatch.setattr(project_usage, 'read_each_project', one_project)
     # saved but never activated: not in use
-    assert await project_usage.ingest_detector_users(fake, 'birds') == []
+    assert await project_usage.ingest_detector_users('birds') == []
     client.post(f'{PROFILES}/dual/activate', json={})
-    assert await project_usage.ingest_detector_users(fake, 'birds') == ['alpha']
-    assert await project_usage.ingest_detector_users(fake, 'cls') == ['alpha']
-    assert await project_usage.ingest_detector_users(fake, 'unused') == []
-    assert ('alpha', 'ingest detector') in await project_usage.active_detector_users(fake, 'birds')
+    assert await project_usage.ingest_detector_users('birds') == ['default']
+    assert await project_usage.ingest_detector_users('cls') == ['default']
+    assert await project_usage.ingest_detector_users('unused') == []
+    assert ('default', 'ingest detector') in await project_usage.active_detector_users('birds')
 
 
 def test_deleting_the_model_the_active_profile_names_is_refused(
@@ -374,25 +433,23 @@ def test_put_stores_the_clustering_switch(world: Any) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_stored_policy_detector_is_reset_with_a_logged_message(world: Any) -> None:
+async def test_a_stored_policy_detector_is_reset_with_a_logged_message(
+    world: Any, memory_settings: Any
+) -> None:
     from structlog.testing import capture_logs
 
-    from src.config import IndexRole, index_name
     from src.services.curation.ingest_policy import IngestPolicyBody
     from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
-    from src.services.curation.policy_doc_store import SETTINGS_DOC_ID
 
-    _, fake, *_ = world
-    index = index_name(get_curation_config(), IndexRole.SETTINGS)
     stored = {
         'revision': 4,
         'detect': {'min_confidence': 0.3},
         'detector': {'model': 'legacy', 'version': '1'},
     }
-    await fake.index(index=index, id=SETTINGS_DOC_ID, body={'ingest_policy': stored})
+    memory_settings.policies['ingest_policy'] = stored
 
     with capture_logs() as logs:
-        policy = await get_ingest_policy(fake)
+        policy = await get_ingest_policy()
     assert policy.revision == 4
     assert policy.detect.min_confidence == 0.3
     reset = [e for e in logs if e['event'] == 'retired_policy_field_reset']
@@ -401,8 +458,8 @@ async def test_a_stored_policy_detector_is_reset_with_a_logged_message(world: An
     assert 'ingest profile' in reset[0]['use']
 
     plain = IngestPolicyBody(**policy.model_dump(exclude={'revision'}))
-    await put_ingest_policy(fake, plain, expected_revision=4)
-    after = (await fake.get(index=index, id=SETTINGS_DOC_ID))['_source']['ingest_policy']
+    await put_ingest_policy(plain, expected_revision=4)
+    after = memory_settings.policies['ingest_policy']
     assert 'detector' not in after
 
 
@@ -430,3 +487,44 @@ def test_an_older_revision_can_be_pinned_by_activation(world: Any) -> None:
         client.get('/curation/projects/default/ingest/config').json()['detector']['model']
         == 'birds'
     )
+
+
+# --- readers of the list -----------------------------------------------------
+
+
+def _list_of(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    import dataclasses
+
+    from src.config.detection_profile import DetectionProfile
+    from src.services.curation import class_sources, region_vocabulary
+    from src.services.curation.ingest_detector import IngestProfiles
+    from src.services.training import promoted_models
+
+    first = dataclasses.replace(
+        DetectionProfile.from_env('OP_INGEST_PRIMARY', name='item'), detector_model='m0'
+    )
+    later = [
+        dataclasses.replace(
+            DetectionProfile.from_env('OP_INGEST_SECONDARY', name='secondary'),
+            detector_model=f'm{n}',
+        )
+        for n in range(1, count)
+    ]
+    profiles = IngestProfiles(detectors=(first, *later), source='env')
+    for module in (class_sources, region_vocabulary, promoted_models):
+        monkeypatch.setattr(module, 'project_ingest_profiles', lambda: profiles)
+
+
+@pytest.mark.parametrize('count', [1, 2, 3])
+def test_the_readers_see_every_detector_of_the_list(
+    count: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.region_vocabulary import _detectors
+    from src.services.training.promoted_models import _core_models
+
+    _list_of(monkeypatch, count)
+    expected = [f'm{n}' for n in range(count)]
+    proposer = [e['id'] for e in _detectors() if e['role'] in ('proposal', 'classifier')]
+    assert [m for m in proposer if m in expected] == expected
+    roster = [name for name, *_ in _core_models() if name in expected]
+    assert roster == expected

@@ -1,16 +1,11 @@
 /**
  * The audit components (#119) mounted against served report data: the
- * insufficient-sample state, the confusion matrix, the start form and the
- * queue list.
+ * insufficient-sample state, the confusion matrix and the start form.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { AuditController } from '$lib/labelConfirmation/auditController.svelte';
-import { classSourcesStore } from '$stores/classSources.svelte';
-import { makeItem } from '$lib/test/makeItem';
-import { mapRawCrop } from '$lib/api_cropMap';
 import AuditClassTable from './AuditClassTable.svelte';
-import AuditQueueList from './AuditQueueList.svelte';
 import AuditStartForm from './AuditStartForm.svelte';
 import ConfusionMatrix from './ConfusionMatrix.svelte';
 
@@ -40,6 +35,27 @@ const stat = (over = {}) => ({
   ci_high: 0.986,
   insufficient_sample: false,
   ...over,
+});
+
+describe('AuditClassTable order', () => {
+  it('lists the worst precision first and draws an interval bar per class', () => {
+    const el = render(AuditClassTable, {
+      title: 'Detector precision',
+      blurb: '',
+      stats: [
+        stat({ name: 'good', precision: 0.97 }),
+        stat({ name: 'bad', precision: 0.4, ci_low: 0.2, ci_high: 0.6 }),
+        stat({ name: 'unknown', precision: null, ci_low: null, ci_high: null, n: 0 }),
+      ],
+      minPerClass: 30,
+      testId: 'audit-detector',
+    });
+    const names = [
+      ...el.querySelectorAll('[data-testid="audit-class-row"] td:first-child'),
+    ].map((td) => td.textContent!.trim());
+    expect(names).toEqual(['bad', 'good', 'unknown']);
+    expect(el.querySelectorAll('[data-testid="audit-interval"]')).toHaveLength(3);
+  });
 });
 
 describe('AuditClassTable', () => {
@@ -142,7 +158,6 @@ describe('AuditStartForm', () => {
         confusion: {},
         outcomes: {},
       }),
-      queue: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 30 }),
       start,
     });
 
@@ -199,77 +214,5 @@ describe('AuditStartForm', () => {
         el.querySelector('[data-testid="audit-start-error"]')?.textContent,
       ).toContain('no crop is eligible');
     });
-  });
-});
-
-describe('AuditQueueList', () => {
-  const queue = (n: number, total = n) => ({
-    items: Array.from({ length: n }, (_, i) =>
-      mapRawCrop(
-        makeItem({
-          crop_id: `q${i}`,
-          class_name: 'widget_a',
-          class_source: 'vlm',
-          detector_class_name: 'widget_b',
-          detector_confidence: 0.61,
-          audit_sample: false,
-        }),
-      ),
-    ),
-    total,
-    page: 1,
-    pageSize: 30,
-  });
-
-  it('lists each drawn crop with its class, the detector class and a Review link', () => {
-    classSourcesStore.list = [
-      { id: 'vlm', label: 'VLM', role: 'vlm', short_label: 'VLM' },
-    ] as never;
-    const el = render(AuditQueueList, { queue: queue(2), ongoto: () => {} });
-    const rows = [...el.querySelectorAll('[data-testid="audit-queue-item"]')];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.textContent).toContain('widget_a');
-    expect(
-      rows[0]!.querySelector('[data-testid="audit-queue-detector"]')?.textContent,
-    ).toContain('widget_b');
-    const href = rows[0]!
-      .querySelector('[data-testid="audit-queue-open"]')!
-      .getAttribute('href')!;
-    expect(href).toContain('/review?tab=all&crop_id=q0');
-  });
-
-  it('shows the machine label the crop carried when it was drawn', () => {
-    const q = queue(1);
-    q.items[0] = {
-      ...q.items[0]!,
-      audit_sample: true,
-      audit_label_name: 'widget_c',
-      audit_label_source: 'vlm',
-      audit_outcome: null,
-    };
-    const el = render(AuditQueueList, { queue: q, ongoto: () => {} });
-    const badge = el.querySelector('[data-testid="audit-queue-drawn"]');
-    expect(badge?.textContent).toContain('widget_c');
-  });
-
-  it('shows no audit badge on a crop that was never drawn', () => {
-    const el = render(AuditQueueList, { queue: queue(1), ongoto: () => {} });
-    expect(el.querySelector('[data-testid="audit-queue-drawn"]')).toBeNull();
-  });
-
-  it('pages by the served total and page size', () => {
-    const ongoto = vi.fn();
-    const el = render(AuditQueueList, { queue: queue(30, 65), ongoto });
-    expect(el.textContent).toContain('Page 1 of 3');
-    const next = [...el.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Next',
-    )!;
-    next.click();
-    expect(ongoto).toHaveBeenCalledWith(2);
-  });
-
-  it('says nothing is waiting when the queue is empty', () => {
-    const el = render(AuditQueueList, { queue: queue(0), ongoto: () => {} });
-    expect(el.textContent).toContain('Nothing is waiting');
   });
 });

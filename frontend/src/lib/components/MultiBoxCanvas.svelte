@@ -20,6 +20,7 @@
   import { getThumbUrl } from '$lib/api_cropRead';
   import { reprocessVocabularyStore } from '$lib/stores/reprocessVocabulary.svelte';
   import type { BBoxNormLike } from '$lib/annotations/types';
+  import { boxFromPoints, moveBox, pointToNorm } from '$lib/annotations/boxGeometry';
   import { normalize as normalizeKey } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
 
@@ -34,7 +35,8 @@
   }
 
   interface Props {
-    cropId: string;
+    /** The item's served `thumbnail_url` (it carries the `c` cache key); drawn at `thumbSize`. */
+    thumbnailUrl: string | undefined;
     boxes: CanvasBox[];
     selectedIndex: number | null;
     thumbSize?: number;
@@ -56,7 +58,7 @@
   }
 
   let {
-    cropId,
+    thumbnailUrl,
     boxes,
     selectedIndex,
     thumbSize = 512,
@@ -103,30 +105,9 @@
   }
   let drag = $state<DragState | null>(null);
 
-  function clamp01(x: number): number {
-    return Math.min(1, Math.max(0, x));
-  }
-
   function clientToNorm(e: PointerEvent): { x: number; y: number } {
     if (!canvasEl) return { x: 0, y: 0 };
-    const rect = canvasEl.getBoundingClientRect();
-    return {
-      x: clamp01((e.clientX - rect.left) / (rect.width || 1)),
-      y: clamp01((e.clientY - rect.top) / (rect.height || 1)),
-    };
-  }
-
-  function normalize(b: BBoxNormLike): BBoxNormLike {
-    const x1 = clamp01(b.cx - b.w / 2);
-    const y1 = clamp01(b.cy - b.h / 2);
-    const x2 = clamp01(b.cx + b.w / 2);
-    const y2 = clamp01(b.cy + b.h / 2);
-    return {
-      cx: (x1 + x2) / 2,
-      cy: (y1 + y2) / 2,
-      w: Math.max(0, x2 - x1),
-      h: Math.max(0, y2 - y1),
-    };
+    return pointToNorm(e.clientX, e.clientY, canvasEl.getBoundingClientRect());
   }
 
   const atBoxCap = $derived(maxBoxes != null && boxes.length >= maxBoxes);
@@ -154,28 +135,14 @@
     if (!drag) return;
     const p = clientToNorm(e);
     if (drag.mode === 'create') {
-      const x1 = Math.min(drag.startX, p.x);
-      const y1 = Math.min(drag.startY, p.y);
-      const x2 = Math.max(drag.startX, p.x);
-      const y2 = Math.max(drag.startY, p.y);
-      pendingCreate = normalize({
-        cx: (x1 + x2) / 2,
-        cy: (y1 + y2) / 2,
-        w: x2 - x1,
-        h: y2 - y1,
-      });
+      pendingCreate = boxFromPoints({ x: drag.startX, y: drag.startY }, p);
       return;
     }
     if (drag.mode === 'move' && drag.initial != null && selectedIndex != null) {
-      const dx = p.x - drag.startX;
-      const dy = p.y - drag.startY;
-      const moved = normalize({
-        cx: drag.initial.cx + dx,
-        cy: drag.initial.cy + dy,
-        w: drag.initial.w,
-        h: drag.initial.h,
-      });
-      onmove?.(selectedIndex, moved);
+      onmove?.(
+        selectedIndex,
+        moveBox(drag.initial, p.x - drag.startX, p.y - drag.startY),
+      );
     }
   }
 
@@ -261,7 +228,7 @@
 </script>
 
 <div
-  class="relative flex touch-none items-center justify-center overflow-hidden rounded-md border border-zinc-800 bg-zinc-900 select-none {containerClass}"
+  class="relative flex touch-none items-center justify-center overflow-hidden rounded-md border border-line bg-surface-1 select-none {containerClass}"
 >
   <div
     bind:this={canvasEl}
@@ -276,7 +243,7 @@
     data-testid="multibox-canvas"
   >
     <img
-      src={getThumbUrl(cropId, thumbSize)}
+      src={getThumbUrl(thumbnailUrl, thumbSize)}
       alt="crop preview"
       draggable="false"
       class="pointer-events-none block h-full w-full object-fill"
@@ -300,14 +267,14 @@
         aria-label={b.label}
       >
         <span
-          class="absolute -top-2 -left-2 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900 text-[10px] text-zinc-100"
+          class="absolute -top-2 -left-2 flex h-4 w-4 items-center justify-center rounded-full bg-surface-1 text-caption text-fg-1"
           style="border:1px solid {ringColorFor(b.state)}"
         >
           {i + 1}
         </span>
         {#if b.locked}
           <span
-            class="absolute -top-2 -right-2 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900 text-zinc-100"
+            class="absolute -top-2 -right-2 flex h-4 w-4 items-center justify-center rounded-full bg-surface-1 text-fg-1"
             style="border:1px solid {ringColorFor(b.state)}"
             title={reprocessVocabularyStore.lockText()}
             data-testid="box-locked"
@@ -329,7 +296,7 @@
 
     {#if pendingCreate}
       <div
-        class="pointer-events-none absolute border-2 border-dashed border-sky-400"
+        class="pointer-events-none absolute border-2 border-dashed border-info"
         style="left:{(pendingCreate.cx - pendingCreate.w / 2) *
           100}%;top:{(pendingCreate.cy - pendingCreate.h / 2) *
           100}%;width:{pendingCreate.w * 100}%;height:{pendingCreate.h * 100}%"
@@ -338,7 +305,7 @@
 
     {#if boxes.length === 0 && !pendingCreate}
       <span
-        class="absolute top-2 left-2 rounded-sm border border-zinc-700 bg-zinc-900/80 px-1.5 py-0.5 text-[11px] text-zinc-300"
+        class="absolute top-2 left-2 rounded-sm border border-line-strong bg-surface-1/80 px-1.5 py-0.5 text-caption text-fg-2"
       >
         drag to draw a box
       </span>

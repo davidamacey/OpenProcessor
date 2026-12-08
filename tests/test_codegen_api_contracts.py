@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel, Field
 
+from src.routers.curation._item_models import ItemDoc
 from src.services.curation import wire
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES
 
@@ -52,7 +53,7 @@ def test_umbrella_check_passes_on_committed_output_despite_env_overrides() -> No
         **os.environ,
         'OP_API_PREFIX': '/elsewhere',
         'OP_API_TAG': 'Other',
-        'OP_REGION_FIELD_STATUS': 'legacy_status',
+        'OP_REGION_PROFILE': 'legacy_profile',
     }
     proc = subprocess.run(
         [sys.executable, str(CODEGEN / 'generate_contracts.py'), '--check'],
@@ -111,18 +112,9 @@ def test_check_detects_new_wire_key(
     assert mod.run(tmp_path, check_only=True, only=['item-wire']) == 1
 
 
-def test_itemdoc_serializer_divergence_is_fatal(
-    mod: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(wire, 'ITEM_WIRE_KEYS', wire.ITEM_WIRE_KEYS | {'emitted_but_undocumented'})
-    with pytest.raises(SystemExit, match='emitted_but_undocumented'):
-        mod._item_wire_facts()
-
-
 def test_committed_item_wire_matches_serializer() -> None:
     data = json.loads((CONTRACTS / 'json' / 'item_wire.json').read_text(encoding='utf-8'))
-    assert set(data['item_keys']) == set(wire.ITEM_WIRE_KEYS)
-    assert len(data['item_keys']) == len(wire.ITEM_WIRE_KEYS)
+    assert data['item_keys'] == list(ItemDoc.model_fields)
     assert data['region_keys'] == list(wire.REGION_WIRE_KEYS)
     assert all(k.startswith('region_') for k in data['region_keys'])
     assert set(data['extra_keys']['review']) == wire.REVIEW_EXTRA_KEYS
@@ -231,6 +223,42 @@ def test_ts_type(mod: ModuleType, schema: dict[str, Any], expected: str) -> None
     assert mod.ts_type(schema) == expected
 
 
+@pytest.mark.parametrize(
+    ('schema', 'expected'),
+    [
+        ({'type': 'string', 'enum': ['image', 'item']}, "'image' | 'item'"),
+        ({'type': 'string', 'const': 'photo'}, "'photo'"),
+        (
+            {'anyOf': [{'type': 'string', 'enum': ['a', 'b']}, {'type': 'null'}]},
+            "'a' | 'b' | null",
+        ),
+        ({'type': 'array', 'items': {'type': 'string', 'enum': ['a', 'b']}}, "('a' | 'b')[]"),
+        ({'type': 'integer', 'enum': [1, 2]}, '1 | 2'),
+    ],
+)
+def test_a_literal_field_is_its_union_when_asked(
+    mod: ModuleType, schema: dict[str, Any], expected: str
+) -> None:
+    assert mod.ts_type(schema, literals=True) == expected
+
+
+def test_a_literal_field_is_the_plain_type_by_default(mod: ModuleType) -> None:
+    assert mod.ts_type({'type': 'string', 'enum': ['image', 'item']}) == 'string'
+
+
+def test_ts_interfaces_carry_the_literals_to_every_field(mod: ModuleType) -> None:
+    schema = {
+        '$defs': {
+            'Run': {'properties': {'level': {'type': 'string', 'enum': ['image', 'item']}}},
+        }
+    }
+    assert mod.ts_interfaces(schema, {'Run'}, literals=True)[:2] == [
+        'export interface Run {',
+        "  level: 'image' | 'item';",
+    ]
+    assert mod.ts_interfaces(schema, {'Run'})[1] == '  level: string;'
+
+
 def test_ts_type_rejects_refs(mod: ModuleType) -> None:
     with pytest.raises(ValueError, match='unsupported'):
         mod.ts_type({'$ref': '#/$defs/Thing'})
@@ -322,3 +350,51 @@ def test_committed_item_wire_ts_declares_nested_models() -> None:
     ]
     for name in schema.get('$defs', {}):
         assert f'export interface {name} {{' in ts
+
+
+def _app_operations() -> set[tuple[str, str]]:
+    from src.main import app
+
+    methods = {'get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'}
+    return {
+        (method, path)
+        for path, item in app.openapi()['paths'].items()
+        for method in item
+        if method in methods
+    }
+
+
+def _is_curation(path: str) -> bool:
+    return path == '/curation' or path.startswith('/curation/')
+
+
+def test_core_openapi_holds_every_non_curation_operation(rendered: dict[Path, str]) -> None:
+    spec = json.loads(rendered[Path('openapi/core.json')])
+    methods = {'get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'}
+    got = {(m, p) for p, item in spec['paths'].items() for m in item if m in methods}
+    want = {(m, p) for m, p in _app_operations() if not _is_curation(p)}
+    assert got == want
+    assert got
+    assert not any(_is_curation(p) for p in spec['paths'])
+    assert any(p.startswith('/v1/') for p in spec['paths'])
+
+
+def test_core_openapi_refs_resolve_inside_the_file(rendered: dict[Path, str]) -> None:
+    spec = json.loads(rendered[Path('openapi/core.json')])
+    refs: set[str] = set()
+    _refs(spec, refs)
+    defined = {f'#/components/{s}/{n}' for s, names in spec['components'].items() for n in names}
+    assert refs == defined, 'every $ref resolves and every component is referenced'
+
+
+def test_core_openapi_is_byte_identical_across_runs(
+    mod: ModuleType, rendered: dict[Path, str]
+) -> None:
+    again = mod.render(['core-openapi'])
+    assert again[Path('openapi/core.json')] == rendered[Path('openapi/core.json')]
+
+
+def test_committed_core_openapi_is_in_sync(mod: ModuleType, rendered: dict[Path, str]) -> None:
+    assert (
+        mod.check({Path('openapi/core.json'): rendered[Path('openapi/core.json')]}, CONTRACTS) == []
+    )

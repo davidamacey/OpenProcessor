@@ -15,15 +15,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
-from curation.region_cascade_helpers import _FakeOpenSearch, _item
-from src.config import DetectionProfile, get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _item
+from curation.seen_fakes import machine_inputs, refolded_after
+from src.config import DetectionProfile
+from src.domain.results import MachineBox, MachineText
+from src.domain.text_consensus import Reader, resolve_region_text
+from src.services.curation.region_box_edits import patch_builder
 from src.services.detection.cascade_detect.candidate import RegionCandidate
-from src.services.detection.region_text import (
-    DominantTextConfig,
-    OcrLine,
-    read_dominant_text,
-    resolve_region_text,
-)
+from src.services.detection.region_text import DominantTextConfig, OcrLine, read_dominant_text
 from src.services.detection.region_text_rules import RegionTextRules, text_key
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-F = get_region_fields()
 REF = NEUTRAL_REGION_PROFILE
 REF_RULES = RegionTextRules.from_profile(REF, prompt_examples=('ABC1234', 'DNV20'))
 REF_CFG = DominantTextConfig.from_profile(REF)
@@ -143,8 +142,9 @@ def _resolve(mode: str, vlm: str | None, ocr: Any) -> dict[str, Any]:
         vlm_confidence='high',
         vlm_engine='vlm-model',
         ocr=ocr,
-        ocr_engine='det:1+rec:1',
+        ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
         normalizer=REF_CFG.normalizer,
+        confusables={},
         rules=REF_RULES,
     )
 
@@ -204,7 +204,7 @@ class TestWriters:
         monkeypatch.setattr(
             vlm_prompts_mod, 'active_prompt_pack', lambda *_a, **_k: _pack_with_example('XYZ9876')
         )
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -215,64 +215,36 @@ class TestWriters:
         await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             vlm_url='http://vlm.invalid:8000',
             reply=reply,
             text_reader='vlm_then_ocr',
         )
-        doc = fake_os.live['c1']
-        box = doc[F.boxes][0]
-        assert box['text'] == 'ABC1234'
-        assert box['text_source'] == 'ocr'
-        assert box['text_vlm'] == 'XYZ987'
-        assert box['text_vlm_invalid'] == 'placeholder'
-        assert box['text_choice'] == 'vlm_invalid'
+        (box,) = record.writes[0].boxes
+        readings = {t['reader']: t for t in box['texts']}
+        assert readings['ocr']['text'] == 'ABC1234'
+        assert readings['vlm']['text'] == 'XYZ987'
+        assert readings['vlm']['invalid'] == 'placeholder'
+        assert readings['ocr']['invalid'] is None
 
 
 @pytest.mark.usefixtures('reference_region_profile')
 def test_human_typed_text_records_the_human_choice() -> None:
     """``region_text`` moved off the item-level ``region_meta`` route onto
     the per-box ``PATCH /crops/{crop_id}/regions/{box_id}`` route: human-typed text still records ``text_source``
-    / ``text_choice`` == human, now per box."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.config import get_curation_config
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    index = get_curation_config().items_index
-    fake = QueryFakeOpenSearch(
-        {
-            index: {
-                'c1': {
-                    'crop_id': 'c1',
-                    F.boxes: [
-                        {
-                            'box_id': 'b1',
-                            'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                            'state': 'accepted',
-                            'text': 'ABC123',
-                            'text_choice': 'vlm_only',
-                        }
-                    ],
-                    F.count: 1,
-                }
-            }
-        }
+    / ``text_choice`` == human, now per box (a text claim the fold resolves over the reader's)."""
+    box = MachineBox(
+        'b1',
+        (0.1, 0.1, 0.2, 0.2),
+        'accepted',
+        region_seq=1,
+        text=MachineText('ABC123', source='vlm', choice='vlm_only'),
     )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    with TestClient(app) as client:
-        resp = client.patch(
-            '/curation/projects/default/crops/c1/regions/b1', json={'text': 'VWY7977'}
-        )
-    assert resp.status_code == 200, resp.text
-    doc = fake.docs(index)['c1']
-    box = doc[F.boxes][0]
-    assert (box['text'], box['text_source'], box['text_choice']) == ('VWY7977', 'human', 'human')
+    fold = refolded_after(
+        machine_inputs([box]),
+        patch_builder('b1', state=None, text='VWY7977', expected_revision=None, op_id='o'),
+    )
+    (folded,) = fold.boxes
+    assert (folded.text, folded.text_source, folded.text_choice) == ('VWY7977', 'human', 'human')

@@ -9,18 +9,19 @@ from unittest.mock import AsyncMock, MagicMock
 from _fake_project_registry import install_static_project_registry
 
 import scripts.curation.worker.state as worker_state
+from curation.derived_boundary import patch_derived_boundary
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
-    _FakeOpenSearch,
     _item,
     _jpeg,
     class_group_answer,
 )
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.config.project_context import current_project
 from src.domain.region_boxes import RegionBox, boxes_write_fields
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from curation.record_stand_in import RecordStandIn
     from src.services.detection.cascade_detect.candidate import RegionCandidate
 
 
@@ -51,7 +53,7 @@ def _make_task(
     return worker_state._ItemTask(
         project=current_project().record,
         crop_id=crop_id,
-        image_path='/dev/null/never-read',
+        storage_key='/dev/null/never-read',
         item_bbox_norm=item_bbox,
         region_status=status,
         class_name=class_name,
@@ -77,7 +79,7 @@ def _proposed_box_fields(bbox: tuple[float, float, float, float], score: float) 
 
 def _item_with(**over: Any) -> dict[str, Any]:
     """``_item()`` with top-level overrides (``bbox_norm``, region-field
-    overrides via ``get_region_fields()``, etc.)."""
+    overrides, etc.)."""
     doc = _item(status=over.pop('status', 'pending_detection'))
     doc.update(over)
     return doc
@@ -95,7 +97,7 @@ async def _drive_text_hint_rescue(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    fake_os: _FakeOpenSearch,
+    record: RecordStandIn,
     ocr_pick: Any,
     sub_sam_cand: RegionCandidate | Exception,
     reply: VlmCombinedReply,
@@ -115,9 +117,12 @@ async def _drive_text_hint_rescue(
     handlers = _capture_signal_handler(monkeypatch)
     monkeypatch.setenv('OP_REGION_WORKER_METRICS_PORT', '0')
 
-    pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(runner_mod, 'AsyncTritonPool', MagicMock(return_value=pool))
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=fake_os))
+    pool = MagicMock(
+        initialize=AsyncMock(), close=AsyncMock(), is_model_ready=AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
+    monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
+    record.install(monkeypatch)
     install_static_project_registry(monkeypatch)
 
     primary_det = MagicMock()
@@ -126,10 +131,13 @@ async def _drive_text_hint_rescue(
     monkeypatch.setattr(runner_mod, 'RegionDetector', MagicMock(return_value=primary_det))
 
     ocr = MagicMock()
+    # Item/region OCR is not scripted here: a read that raises means "no text read", as before.
+    ocr.read_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
+    ocr.read_region_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
     ocr.detect_regions = AsyncMock(return_value=[ocr_pick])
     ocr.pick_best_text_region = MagicMock(return_value=ocr_pick)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment_multi = AsyncMock(return_value=[])  # global attempt always misses
@@ -155,10 +163,8 @@ async def _drive_text_hint_rescue(
     project_opts_in_to_env_vlm(monkeypatch)
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
-            f'--pause-sentinel={tmp_path / "absent.sentinel"}',
             '--continuous',
             '--poll-interval=0.01',
             '--batch-size=4',
@@ -169,7 +175,7 @@ async def _drive_text_hint_rescue(
     async def _stopper() -> None:
         for _ in range(500):
             await asyncio.sleep(0.01)
-            if fake_os.writes:
+            if record.writes:
                 break
         await asyncio.sleep(0.3)
         handlers[0]()

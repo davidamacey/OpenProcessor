@@ -2,7 +2,7 @@ import type { ReprocessRequest } from '$lib/types_import';
 
 /** The served `empty_state` facts this needs (`GET /review/tabs`). */
 export interface EmptyQueueEmbedState {
-  has_unembedded_items?: boolean;
+  has_unembedded_items?: boolean | null;
   suggested_reprocess?: ReprocessRequest | null;
 }
 

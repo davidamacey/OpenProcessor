@@ -3,7 +3,7 @@
 # Shared port resolution
 # =============================================================================
 # scripts/openprocessor.sh and scripts/setup.sh used to hardcode
-# localhost:4603/4600/4607/4605 directly in curl calls. On a shared host
+# localhost:4603/4600/4605 directly in curl calls. On a shared host
 # running a second isolated OpenProcessor stack (remapped ports via .env,
 # see env.template's "Isolation" section) those hardcoded literals read
 # ANOTHER stack's health instead of the one the script was invoked for.
@@ -20,7 +20,7 @@ env_port() {
         # `|| true`: grep exits 1 on no match, which under a caller's
         # `set -e` would otherwise abort the whole script on a missing key
         # instead of falling through to the default below.
-        value="$(grep -E "^${key}=" "$env_file" 2>/dev/null | tail -n1 | cut -d= -f2- || true)"
+        value="$(grep -E "^${key}=" "$env_file" 2> /dev/null | tail -n1 | cut -d= -f2- || true)"
         if [[ -n "$value" ]]; then
             echo "$value"
             return 0

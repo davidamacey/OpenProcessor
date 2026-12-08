@@ -10,10 +10,15 @@ conventions this repo uses.
 git clone https://github.com/davidamacey/OpenProcessor.git
 cd OpenProcessor
 python3 -m venv .venv
-.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
 .venv/bin/pip install -r requirements-test.txt pre-commit
 .venv/bin/pre-commit install
 ```
+
+The install line sets up all three hook types (pre-commit, commit-msg, pre-push) from
+`default_install_hook_types`. Frontend hooks also need `npm ci` in `frontend/`. Commit-time
+gates include the duplication and frontend complexity ratchets; `svelte-check` (about 30 s)
+runs at pre-push. Both ratchets have baselines in `scripts/codegen/baselines/` that only shrink.
 
 `requirements-test.txt` is the CPU-installable set CI uses. Do not also install
 `requirements.txt` into this venv: it is the container image's list and carries
@@ -35,19 +40,90 @@ binary path.
 ## Running the offline test suite
 
 ```bash
-# Everything except the `live` marker (needs no Docker, no GPU)
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'
+# The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU)
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'
 
 # With coverage (also run in CI)
-.venv/bin/python -m pytest tests/ -q -m 'not live and not families' --cov=src --cov=scripts \
+.venv/bin/python -m pytest tests/ -q -m 'not live and not families and not db and not native and not differential' --cov=src --cov=scripts \
     --cov-report=term-missing:skip-covered
 
 # Import sanity — the loudest, cheapest check; run this first when debugging
 .venv/bin/python -c "import src.main"
 ```
 
-`pyproject.toml`'s `addopts` deselects the `live` and `families` markers by default, so
+`pyproject.toml`'s `addopts` deselects the `live`, `families`, `db` and `native` markers by default, so
 a plain `pytest tests/` never touches Docker or the network.
+
+### Test tiers
+
+| Tier | Marker | Needs | Run |
+|---|---|---|---|
+| Docker-free (the default) | none | nothing | the commands above |
+| `db` | `db` | a PostgreSQL: Docker (testcontainers) or `OP_TEST_DATABASE_URL`; no GPU | `make test-db`, or the two commands below against a server you already have |
+| `live` | `live` | the `docker/test/` harness | `-m live`, see below |
+| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `native/`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
+
+A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
+(`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
+(`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m db` with pytest-xdist
+(`-n 12 --dist loadfile`). **Every pytest process, so every xdist worker, starts its own
+PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
+removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
+and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
+is in RAM too: at 8 GB, two workers filled a 16 GB runner; the CI `db` job is 8 shards of two workers)
+(`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
+after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
+flake. Each worker migrates its own template database and each test module gets a copy of it.
+A run whose `-m` expression selects `db` tests uses `--dist loadfile` on its own
+(`tests/fixtures/db_xdist_grouping.py`; an explicit `--dist` is kept): a module seeds a library of 100,000 photos once, and the default `load`
+mode spreads a module over several workers so each one seeds it again (measured on the 40 plan
+files at `-n 8`: 490 s with `load`, 319 s with `loadfile`; one container shared by all workers was
+slower still, 348 s with `loadfile`, because one server's checkpoints and WAL stall every worker).
+The per-test timeout of `pyproject.toml` (400 s) covers a module's seeding; keep it. The whole
+tier (about 2,800 tests) takes about 15 minutes at `-n 12 --dist loadfile` on a 48-core host
+that other sessions share, and the 38 `events_server` tests another 1.5 minutes in one process
+(`-m events_server -p no:xdist`). To use a
+server you already have, set `OP_TEST_DATABASE_URL` to a URL whose user is the superuser
+`op_super` (`postgresql://op_super:<password>@host:5432/postgres`); CI does this with a service
+container, and every worker then shares it.
+The fixture raises when no database is reachable and never skips, so a green `-m db` run proves
+tests ran.
+
+The chapter 2 gate (`scripts/validation/ch2_gate.sh`) runs the plan tests over a project it seeded
+into a database of its own. It sets `OP_CH2_SEED_DATABASE` to that database's name (the seed's
+`OP_DB_NAME`, default `openprocessor`) and `OP_TEST_DATABASE_URL` to the same server; the `pg`
+fixture then yields that database as it is, with no copy and no drop, instead of a fresh copy of the
+migrated template. The role passwords are those of the stack (the `OP_DB_*_PASSWORD_FILE` files the gate
+runs with); the superuser's is the one in `OP_TEST_DATABASE_URL`.
+
+The event-cursor tests (`tests/events/`, `tests/db/test_events_*.py`) use a PostgreSQL server of
+their own, because the cursor waits for the oldest open transaction of the whole server. Every test
+that uses the `pg_events` fixture carries the `events_server` marker. Each worker starts a second
+container of its own for them; with a server you already have, set
+`OP_TEST_EVENTS_DATABASE_URL` as above and run them in one process, apart from the rest of the
+tier. Against a server you already have the db tier is therefore **two commands**:
+
+```bash
+.venv/bin/python -m pytest tests/ -q --no-cov -m "db and not events_server" -n 12 --dist loadfile
+OP_TEST_EVENTS_DATABASE_URL=postgresql://op_super:<password>@host:5432/postgres \
+  .venv/bin/python -m pytest tests/ -q --no-cov -m events_server -p no:xdist
+```
+
+A parallel run that includes the `events_server` tests against that one server stops with an
+error saying so. `make test-db` (testcontainers) needs no split.
+
+Migrations keep **one Alembic head**. When two branches each add a revision, the second to merge
+rebases its migration onto the new head (it changes its `down_revision`) instead of adding a
+merge revision; `alembic heads` must print one line. The `db` tier fails on more than one.
+
+**After the first install, schema changes are new revisions.** An install never runs a revision
+twice, so an edit to a revision it already applied (or to a `schema_00NN` helper such a revision
+imports) reaches fresh databases only and leaves the install behind with no error; wiping and
+re-ingesting is no longer an option. Add a revision after the head instead, and never insert one
+before a revision an install has applied. `src/db/migrations/released_revisions.txt` holds a checksum
+of every released revision, and `tests/storage/test_released_revisions.py` refuses an in-place edit;
+its docstring says how to mark a new revision released. `0040_installed_catchup` repaired the edits
+made before this rule (it changes nothing on a fresh database).
 
 The `families` tests run against the official Ultralytics weights and the original-YOLOv5 ONNX
 exports. Their files live in `~/.cache/op-test-weights` (`$XDG_CACHE_HOME` when set), are never
@@ -62,7 +138,7 @@ with `--dynamic`) as `yolov5n_640.onnx` and `yolov5n_dynamic.onnx` in the cache,
 are AGPL-3.0 and used for tests only.
 
 `tests/test_full_system.py` and `tests/validate_visual_results.py` hit the running stack over HTTP and read
-their ports from the environment (`API_PORT`, `TRITON_HTTP_PORT`, `OPENSEARCH_PORT`; defaults 4603/4600/4607):
+their ports from the environment (`API_PORT`, `TRITON_HTTP_PORT`; defaults 4603/4600):
 
 ```bash
 mkdir -p test_results
@@ -71,13 +147,13 @@ mkdir -p test_results
 ```
 
 **Docker-only path.** The production `api` image installs only `requirements.txt` (no `pytest`), so a bare
-`docker compose exec api pytest ...` fails. To run the suite in the container, install the test deps first
+`docker compose exec api-py pytest ...` fails. To run the suite in the container, install the test deps first
 (not persisted across a recreate):
 
 ```bash
 docker compose -p openprocessor cp requirements-test.txt api:/tmp/requirements-test.txt
-docker compose -p openprocessor exec api pip install -r /tmp/requirements-test.txt
-docker compose -p openprocessor exec api python -m pytest tests/ -q --ignore=tests/live
+docker compose -p openprocessor exec api-py pip install -r /tmp/requirements-test.txt
+docker compose -p openprocessor exec api-py python -m pytest tests/ -q --ignore=tests/live
 ```
 
 ## The local gate
@@ -95,9 +171,9 @@ shared host, steps run under `nice`/`ionice` and wait while the 1-minute load is
 ## Running the live write-path verification harness
 
 Roughly half the curation subsystem's write endpoints are only
-meaningfully exercised against a real OpenSearch instance and a real
+meaningfully exercised against a real PostgreSQL database and a real
 file-based job protocol — mocked-client tests can't catch a mis-wired
-env var or a mapping that silently rejects a real document. See
+env var or a query that silently matches nothing. See
 [`docker/test/README.md`](docker/test/README.md) for the full harness;
 short version:
 
@@ -120,6 +196,8 @@ When several agents or people work in git worktrees of one repository, each uses
 worktree on its own branch, and no two writers share a worktree. Never use `git stash` there:
 the stash is shared by every worktree of a repository, so one lane can pop another's work.
 Commit work in progress to your own branch instead and amend or rework it before the merge.
+A worktree installs nothing of its own: it links `.venv`, `frontend/node_modules` and
+`frontend/e2e/.venv` to the main checkout's (`vite.config.ts` allows the linked real path).
 
 ## Contracts
 
@@ -133,7 +211,10 @@ make contracts          # regenerate
 make contracts-check    # fail if anything is stale
 ```
 
-Pre-commit rejects a commit that leaves a contract stale. See
+Pre-commit rejects a commit that leaves a contract stale. In a parallel lane, regenerate in the
+commit that changes the route or model and never hand-edit a file under `contracts/`; when two
+lanes both changed a contract, the coordinator regenerates once on the merged branch rather than
+resolving the generated files by hand. See
 [`contracts/README.md`](contracts/README.md).
 
 ## After pulling or merging code
@@ -141,7 +222,7 @@ Pre-commit rejects a commit that leaves a contract stale. See
 The api and the workers bind-mount the source. Python modules already imported by a
 running container go stale, which shows up as transient 500 `ImportError`s. After a pull
 or merge run `make dev-restart` (restarts `api` and the detection, VLM, auto-label,
-assist-loop and cluster-refresh workers without recreating them). Restart does not re-read `.env`:
+assist-loop workers without recreating them). Restart does not re-read `.env`:
 after editing it run `make dev-up` instead (plain `docker restart` or `make dev-restart`
 keep the old values).
 
@@ -149,8 +230,26 @@ keep the old values).
 
 Two production Dockerfiles at the repo root: `Dockerfile` (the FastAPI `api`
 image, with `export` and `evaluator` targets; base `python:3.13-slim-trixie`) and
-`Dockerfile.triton` (Triton; base `nvcr.io/nvidia/tritonserver:26.06-py3`).
-`scripts/docker-build-push.sh` builds, scans and pushes them:
+`Dockerfile.triton` (Triton; base `nvcr.io/nvidia/tritonserver:26.11-py3`). The `api` image
+stays on Python 3.13 because `faiss-gpu-cu12` requires Python below 3.14; the trainer is a target of the same `Dockerfile` and runs on 3.13 too.
+`scripts/docker-build-push.sh` builds, scans and pushes these two. It does not know the other
+release images (the Rust front `openprocessor-server`, `export`, `evaluator`, the segmenter, the
+frame engine, the trainer, Cropwright): a release is cut with `scripts/release/build_and_publish.sh`,
+which builds all of them.
+
+The Cropwright entrypoint rewrites nginx's config at container start, so a config nginx refuses
+shows only as a restart loop. After the image audit, `build_and_publish.sh` runs
+`scripts/release/smoke_cropwright_nginx.sh <image>`: for seven variants (defaults, basic auth,
+gateway sub-paths, small and large size caps, a custom prefix and upstreams, everything on) it runs
+the image's own `/docker-entrypoint.d/40-runtime-config.sh` and then `nginx -t`
+([nginx switches](https://nginx.org/en/docs/switches.html)); a rejected variant fails the release
+before anything is pushed. It needs no network: every `proxy_pass` is the variable form behind a
+`resolver` ([proxy_pass](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)), so
+`nginx -t` resolves no host. Run it by hand on a built image with
+`bash scripts/release/smoke_cropwright_nginx.sh <image>`. A `proxy_buffer_size` change needs matching
+[`proxy_buffers`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffers) and
+[`proxy_busy_buffers_size`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_busy_buffers_size);
+`tests/release/test_cropwright_nginx_smoke.py` checks that rule offline on `frontend/nginx.conf`.
 
 ```bash
 ./scripts/docker-build-push.sh all      # build and push to Docker Hub (also: api, triton)
@@ -193,6 +292,40 @@ not a brace-expanded shorthand). Public data only in docs and fixtures (COCO,
 Open Images); no real hostnames, secrets or private product names
 (`scripts/codegen/check_naming_leaks.py` enforces the last one).
 
+## Formatters, linters and dead-code tools
+
+Every language in the tree has a formatter, a linter and, where a tool exists, an unused-code check. Each
+runs as a pre-commit hook scoped to the files of that language, with its version pinned in
+`.pre-commit-config.yaml`, and `.venv/bin/pre-commit run --all-files` runs them all. A finding is fixed, not
+recorded: a suppression carries a written reason at the site (`#[expect(.., reason = "..")]`,
+`# noqa: CODE  # why`, `// periphery:ignore - why`), and a rule switched off for the whole tree says why next
+to its setting. The developer page [Code quality gates](docs-site/docs/developer-guide/code-quality.md) explains
+the choices.
+
+| Language | Formatter | Linter | Unused code | Config |
+|---|---|---|---|---|
+| Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
+| TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; cargo-shear for dependencies and unlinked files | `native/rustfmt.toml`, `native/Cargo.toml` (`[workspace.lints]`), `native/clippy.toml`, `native/deny.toml` |
+| Swift | swift-format | SwiftLint | Periphery (Mac build host) | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
+| Kotlin | ktlint | Android Lint, compiler warnings as errors (detekt waits for a stable Kotlin 2.4 release) | the compiler, Android Lint | `phone/android/gradle/libs.versions.toml` |
+| C++ | clang-format | clang-tidy (image build) | none | `native/video_engine/.clang-format`, `.clang-tidy` |
+| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
+| Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook |
+| Dockerfile | none | hadolint | none | `.hadolint.yaml` |
+| YAML | none | yamllint | none | `.yamllint.yaml` |
+| GitHub workflows | none | actionlint | none | none |
+| TOML | taplo | taplo format check, TOML parser | none | `.taplo.toml` |
+| Markdown | markdownlint (`--fix`) | markdownlint-cli2 | link and route check (`check_docs_vs_code.py`) | `.markdownlint-cli2.yaml` |
+| JSON | prettier (`frontend/` only) | JSON parser with duplicate keys refused | none | none |
+| SQL | none | plan tests as the application role, the RLS guard | none | none |
+
+SQL has no formatter or linter of its own because the hand-written SQL is three files, one a `pg_dump` and
+one of PL/pgSQL function bodies that sqlfluff's PostgreSQL grammar cannot parse; queries are checked where
+they run, by plan tests. JSON outside `frontend/` is generated (drift hooks) or data other code reads
+byte for byte, so only the parser runs on it. Docusaurus pages, the generated contracts and the Gradle
+wrapper script are not reformatted.
+
 ## Guards and baselines
 
 `.venv/bin/pre-commit run --all-files` runs the guards below; each is a script in
@@ -205,19 +338,58 @@ Never add a line to hide a new finding; fix it.
 
 | Guard | Rule |
 |---|---|
-| `check_file_size.py` | 700 lines per first-party file (`CLAUDE.md` 400) is a guide, not a target. A file in the 640-700 band is split by concern when you touch it, never by collapsing lines and never to dodge the number. A file that is one cohesive concern may exceed it with a `cohesive: <reason>` entry in `scripts/codegen/baselines/file_size.txt`, reviewed at merge; existing baselines otherwise only shrink |
-| `check_layering.py` | routers import services and clients, never the reverse; clients never import services; `src/domain`, `config`, `utils` and `schemas` import neither; only routers import `fastapi`. No baseline: the one permanent exception (the guarded OpenSearch client factory) is listed with its reason in the script |
+| `check_file_size.py` | File size is a guide to separation of concerns, not a hard cap. Application code (`src`, `models`, `docker`, `export` Python, `frontend/src` `.ts .svelte .js` and `native` `.rs`): 700 to 1000 lines warns and asks for a split by concern, over 1000 fails. Test code (`tests`, `frontend/e2e`, `*.test.ts`): same warning from 700, fails over 1500. `scripts/`, shell, the root CLI and vendored files are out of scope; `CLAUDE.md` is capped at 400. Split by concern when you touch a warned file, never by collapsing lines. A file over the hard cap that is one cohesive concern needs a reviewed `cohesive: <one-line reason>` entry in `scripts/codegen/baselines/file_size.txt`; the baseline only shrinks |
+| `check_duplication.py` | jscpd clones (12 lines, 100 tokens) over `src`, `scripts`, `frontend/src`; per file pair, baseline only shrinks. Extract a shared function or component instead |
+| `check_frontend_complexity.py` | ESLint `complexity` (15) per function in `frontend/src`, staged files only; baseline only shrinks |
+| `check_layering.py` | routers import services and clients, never the reverse; clients never import services; `src/domain`, `config`, `utils` and `schemas` import neither; only routers import `fastapi`. No baseline: a permanent exception would be listed with its reason in the script (there is none today) |
 | `check_ruff_ratchet.py` | no function above complexity 15, no new `except Exception` |
-| `check_file_locks.py` | no `fcntl.flock`, `exclusive_*_lock` or `filelock` guarding cross-process state: claim it with an OpenSearch job lease (`src/clients/job_lease.py`) |
+| `check_file_locks.py` | no `fcntl.flock`, `exclusive_*_lock`, `filelock` or `portalocker` anywhere under `src`, `scripts`, `export` or `docker`, and no baseline: claim cross-process state with the fenced claim of a `jobs` row (`src/db/repos/jobs.py`) or a Postgres advisory lock (`src/config/advisory_locks.py`) |
+| `check_noqa_ratchet.py` | the number of `# noqa` lines per Python file may not grow; `baselines/noqa.txt` holds today's count per file and only shrinks |
+| `check_process_state.py` | no new `asyncio.create_task` / `loop.create_task` in `src/routers`, `src/services` or `src/app`, no new module-level `asyncio`/`threading` lock, semaphore or event, and no new module-level mutable `dict`/`set`/`list` in `src`: the API is stateless across workers. An entry in `baselines/process_state.txt` needs a reason that says why the use is correct per process (revision-checked cache, TTL, local throttle, process handle); see [Per-process state](docs/ARCHITECTURE.md#per-process-state) |
 | `check_process_ids.py` | no wave, round or work-package ids, and no history names, in comments, docstrings or file names |
 | `check_cited_paths.py` | a comment or docstring that cites a `docs/`, `scripts/` or similar file cites one that exists |
 | `check_vulture.py` | no unused code; a reviewed false positive goes in `vulture_whitelist.py` with a reason |
+| `check_mypy_tests.py` | `tests/` is type-checked by the mypy hook (`disallow_untyped_defs` on the `tests.*` override); test modules that still have errors sit in the `ignore_errors` block of `pyproject.toml` and in `baselines/mypy_tests.txt`, which only shrink. Fix a module, then delete it from both |
 | `check_naming_leaks.py` | no private product or domain names in the tracked tree |
+| `frontend-prettier`, `frontend-eslint` | staged files under `frontend/` pass the app's own prettier and eslint (through `frontend/node_modules`; run `npm ci` in `frontend/` first, a missing install fails the hook instead of passing). svelte-check and vitest stay in CI and the gate |
+| ruff on `frontend/**/*.py` | the Playwright e2e suite and the docs-screenshot scripts are linted and formatted by the same ruff hooks as `src/`, with a short `per-file-ignores` block for test idioms (`pyproject.toml`) |
+| `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; it runs `svelte-kit sync` first because the config extends the generated tsconfig) |
 | ruff `TID251` | `src/` reads the environment only through `src/config/env.py` (`env_str`, `env_int`, `env_float`, `env_bool`, `env_path`); a malformed value raises naming the variable |
-| `noqa-needs-reason` | every `# noqa: CODE` ends with `  # <why>` |
+| `noqa-needs-reason` | every `# noqa: CODE` ends with `# <why>` |
 
 The config that makes these work, each guard's baseline and proof recipe, and the pitfalls hit while
 landing them are in [docs/design/engineering_standards.md](docs/design/engineering_standards.md).
+
+## The native engine (Rust)
+
+`native/` is a Cargo workspace (`gpu_frame`, the general GPU parts, and `frame_engine`, the product
+part) pinned to the toolchain in `native/rust-toolchain.toml`
+(plan: [docs/design/v070_rebuild/17_native_engine_plan.md](docs/design/v070_rebuild/17_native_engine_plan.md)).
+Run cargo from `native/` (rustup resolves `rust-toolchain.toml` from the working directory, so a
+cargo started at the repository root would use another toolchain); the hooks do that through
+`scripts/dev/native_cargo.sh`, which also builds into `$NATIVE_CARGO_SCRATCH/<checkout name>` or, when
+that is unset, `<op.cargoScratch>/<checkout name>`. Set the folder once with
+`git config op.cargoScratch <folder>` (local config in the common dir, so every worktree sees it);
+without either, cargo builds into `native/target/` in the checkout, which `git worktree remove` deletes.
+Nothing is built inside `.git`. `scripts/dev/check_cargo_targets.py` reports a leftover `.git/native-target`
+or a build folder whose worktree is gone. Plain cargo in `native/` builds into `native/target/` or wherever
+`CARGO_TARGET_DIR` points. Install `cargo-deny` and `cargo-shear`
+once at the versions CI uses: `cargo install --locked cargo-deny@0.20.2 cargo-shear@1.14.1`. A commit that touches
+`native/` runs `cargo fmt --check` (style in `native/rustfmt.toml`), `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
+denied, `cargo test`, `cargo deny check licenses bans sources` and `cargo shear --deny-warnings` (an unused
+dependency or a source file no module reaches; the three crates it cannot see are listed with reasons under
+`[workspace.metadata.cargo-shear]`) (hooks `cargo-fmt`, `cargo-clippy`,
+`cargo-doc`, `cargo-test`, `cargo-deny`, `cargo-shear`, each scoped to `^native/`). The workspace lints deny
+the whole `clippy::pedantic` group, minus the lints `[workspace.lints.clippy]` allows with a reason each, and
+the nursery lints it names; they also deny
+undocumented public items (say what it is for; add `# Errors` and `# Panics` where they apply),
+functions above cognitive complexity 15 or 100 lines (split them by concern; there is no baseline),
+and any `#[allow]` or an `#[expect]` without a `reason`; duplicated Rust is caught by the same jscpd
+ratchet as the Python (`check-duplication`, baseline only shrinks); the RustSec advisories check (`cargo-deny-advisories`, needs the network) runs at push.
+CI runs the same gates once in the job `native`, and the `pre-commit` job skips those hooks.
+`Cargo.lock` is committed and every command passes `--locked`. A new dependency's licence must be on
+the allow-list in `native/deny.toml` (each entry is compatible with this repository's
+AGPL-3.0-or-later); a vendored or derived source is listed in `ATTRIBUTION.md`.
 
 ## Commit conventions
 
@@ -226,6 +398,7 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `build`,
 `chore`, `security`, `perf`, `ci`. The `commit-msg` hook checks the format.
 
 Examples from this repo's history:
+
 - `feat(curation): add generic YOLO label import`
 - `fix(config): unify feature-flag and crop-cache env vars across router and service layers`
 - `docs(curation): add the curation user guide`
@@ -262,5 +435,4 @@ codebase, genericize it before it lands: no internal product names,
 internal namespace prefixes, internal host paths, or licensed-corpus
 names in anything committed. See
 `docs/design/curation_design_rationale.md` for the pattern this repo
-already follows (the `RegionFields` indirection, the frozen wire
-contract) when porting domain-specific code into a generic subsystem.
+already follows (the frozen wire contract) when porting domain-specific code into a generic subsystem.

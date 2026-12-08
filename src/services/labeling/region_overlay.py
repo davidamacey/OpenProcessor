@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.core.logging import get_logger
 
 
@@ -82,9 +81,9 @@ def draw_region_overlay(jpeg_bytes: bytes, boxes: Sequence[BBoxNorm]) -> bytes |
     """
     if not boxes:
         return None
-    try:
-        from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont
 
+    try:
         with Image.open(BytesIO(jpeg_bytes)) as src:
             im = src.convert('RGB')
             w, h = im.size
@@ -103,7 +102,9 @@ def draw_region_overlay(jpeg_bytes: bytes, boxes: Sequence[BBoxNorm]) -> bytes |
             out = BytesIO()
             im.save(out, format='JPEG', quality=90)
             return out.getvalue()
-    except Exception:
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        # Pillow's decode failures: UnidentifiedImageError/truncated (OSError), a broken PNG
+        # (SyntaxError), a bad mode or size (ValueError), a decompression bomb.
         return None
 
 
@@ -250,13 +251,12 @@ REPLY_TEXT_KEY = 'region_text'
 def box_verdicts(
     entry: dict[str, Any],
     n: int,
-    fields: RegionFields | None = None,
     *,
     echoes: tuple[str, ...] = (),
 ) -> list[VlmBoxVerdict]:
     """The reply's per-box verdicts, always length ``n``.
 
-    ``entry[fields.boxes]`` must be a list (D-B: no flat-shape fallback)
+    ``entry['region_boxes']`` must be a list (D-B: no flat-shape fallback)
     -- each element's ``box`` (1-based; accepts ``1``, ``"1"``, ``"box
     1"``), :data:`REPLY_BBOX_CORRECT_KEY`, :data:`REPLY_CONFIDENCE_KEY` and
     :data:`REPLY_TEXT_KEY` are read. An out-of-range or duplicate ``box`` is
@@ -271,10 +271,9 @@ def box_verdicts(
     Raises :class:`MultiRegionKeysMissingError` when ``entry`` doesn't
     carry the list key at all.
     """
-    fields = fields or get_region_fields()
-    raw = entry.get(fields.boxes)
+    raw = entry.get('region_boxes')
     if not isinstance(raw, list):
-        msg = f'{fields.boxes!r} missing or not a list in the combined reply'
+        msg = "'region_boxes' missing or not a list in the combined reply"
         raise MultiRegionKeysMissingError(msg)
 
     by_number: dict[int, dict[str, Any]] = {}

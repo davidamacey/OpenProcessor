@@ -17,11 +17,9 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR, CANDIDATE_SEGMENTER
 from src.config.region_state import RegionStatus
 from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import class_state_token
 from src.services.curation.region_box_pass import (
     box_pass_update,
     finalize_region_write,
@@ -34,6 +32,7 @@ from src.services.curation.region_preview import (
     preview_item,
     select_leg_candidates,
 )
+from src.services.curation.vlm_rows import preview_class_fields
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.segmenter_http import (
@@ -42,13 +41,13 @@ from src.services.detection.segmenter_http import (
     segment_once,
 )
 from src.services.labeling.region_overlay import VlmBoxVerdict
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
+    from src.db.repos.item_records import ItemRecord
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeResult
 
@@ -90,9 +89,7 @@ def _ms(started: float) -> float:
     return round((time.perf_counter() - started) * 1000.0, 2)
 
 
-async def _detector_leg(
-    source: dict[str, Any], profile: DetectionProfile, jpeg: bytes, pool: Callable[[], Any]
-) -> Leg:
+async def _detector_leg(source: dict[str, Any], profile: DetectionProfile, jpeg: bytes) -> Leg:
     leg = Leg(
         leg='detector',
         status='skipped',
@@ -105,7 +102,7 @@ async def _detector_leg(
         return leg
     started = time.perf_counter()
     try:
-        found = await RegionDetector(pool(), profile).detect_multi(jpeg)
+        found = await RegionDetector(profile).detect_multi(jpeg)
     except Exception as exc:
         leg.status, leg.reason, leg.elapsed_ms = (
             'error',
@@ -216,6 +213,7 @@ def _parent_box(source: dict[str, Any]) -> tuple[float, float, float, float]:
 async def run_region_test(
     *,
     source: dict[str, Any],
+    record: ItemRecord,
     crop_id: str,
     jpeg: bytes,
     profile: DetectionProfile,
@@ -223,7 +221,6 @@ async def run_region_test(
     stamp_revision: int | None,
     segmenter_prompt: str,
     segmenter_url: str | None,
-    triton_pool: Callable[[], Any],
     verify: VerifyContext | None,
 ) -> RegionRun:
     """The legs, and the item as the worker would leave it. ``stamp_name`` /
@@ -232,7 +229,7 @@ async def run_region_test(
     from scripts.curation.worker.combined_resolve import resolve_combined_reply, should_classify
     from scripts.curation.worker.verify import item_verification_fields, verdicts_to_boxes
 
-    detector = await _detector_leg(source, profile, jpeg, triton_pool)
+    detector = await _detector_leg(source, profile, jpeg)
     detector_hit = bool(detector.selection and detector.selection.selection.selected)
     segmenter = await _segmenter_leg(
         source,
@@ -247,7 +244,6 @@ async def run_region_test(
     parent = _parent_box(source)
     selected = _task_boxes(producer, parent) if producer.selection is not None else []
 
-    F = get_region_fields()
     trace: list[str] = []
     if detector.status == 'ok':
         trace.append(f'{detector.detector}:{"hit" if detector.hit else "miss"}')
@@ -306,16 +302,26 @@ async def run_region_test(
             profile=profile,
             rules=region_text_rules(profile),
             ocr=None,
-            crop_jpeg=jpeg,
+            cuts=None,
             crop_id=crop_id,
         )
         if resolution.outcome == 'no_verdict':
             # The worker retries (up to its cap) and writes nothing yet.
             return RegionRun(
-                legs=legs, preview=preview_item(source, {}, crop_id), basis=basis, probe=probe
+                legs=legs,
+                preview=preview_item(record, {}),
+                basis=basis,
+                probe=probe,
             )
         assert resolution.status is not None
         boxes, status, extra = resolution.boxes, resolution.status, resolution.extra
+        if resolution.opinion:
+            extra = {
+                **extra,
+                **preview_class_fields(
+                    resolution.opinion, model=verify.labeler.identity.model, now=now_iso()
+                ),
+            }
         trace.extend(resolution.trace)
 
     box_pass = box_pass_update(
@@ -323,7 +329,7 @@ async def run_region_test(
         boxes,
         reverify=False,
         merge_machine_boxes=True,
-        baseline=read_boxes(source, F),
+        baseline=read_boxes(source),
         status=None,
         empty_status=status,
     )
@@ -339,13 +345,14 @@ async def run_region_test(
     write = finalize_region_write(
         update,
         source,
-        doc_id=crop_id,
-        class_token=class_state_token(source),
         trace=trace,
         stamps=stamps,
     )
     return RegionRun(
-        legs=legs, preview=preview_item(source, write, crop_id), basis=basis, probe=probe
+        legs=legs,
+        preview=preview_item(record, write),
+        basis=basis,
+        probe=probe,
     )
 
 

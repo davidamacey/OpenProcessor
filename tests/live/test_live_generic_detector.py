@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from tests.live._gate import skip_unless_seeded
+
 
 pytestmark = pytest.mark.live
 
@@ -62,12 +64,12 @@ def test_the_shared_filter_applies_to_every_list_route(api_client: Any) -> None:
     classes = api_client.get('/classes').json()['classes']
     name = classes[0]['class_name']
     params = {'class_name': name, 'embedding_state': 'embedded', 'min_area': 0.0}
-    crops = api_client.get('/crops', params={**params, 'page_size': 20})
+    crops = api_client.get('/crops', params={**params, 'limit': 20})
     crops.raise_for_status()
     assert all(c['class_name'] == name for c in crops.json()['crops'] if c.get('class_name'))
     for path in ('/stats/classes', '/stats/dataset', '/clusters', '/detections/summary'):
         assert api_client.get(path, params=params).status_code == 200, path
-    assert api_client.get('/review/all', params=params).status_code == 200
+    assert api_client.get('/review/to_label', params=params).status_code == 200
     bad = api_client.get('/crops', params={'conf_min': 0.9, 'conf_max': 0.1})
     assert bad.status_code == 400
 
@@ -115,17 +117,17 @@ def test_embed_missing_dry_run_reports_exact_counts(api_client: Any) -> None:
 
 
 def test_region_box_edit_reports_the_vector_refresh(api_client: Any) -> None:
-    regions = api_client.get('/regions', params={'page_size': 1})
+    regions = api_client.get('/regions', params={'limit': 1})
     if regions.status_code == 409:
-        pytest.skip('no region profile is active on this harness')
+        skip_unless_seeded('no region profile is active on this harness')
     regions.raise_for_status()
     rows = regions.json().get('items') or regions.json().get('rows') or []
     if not rows:
-        pytest.skip('no region rows seeded')
+        skip_unless_seeded('no region rows seeded')
     crop_id = rows[0]['crop_id']
     r = api_client.put(
         f'/crops/{crop_id}/regions', json={'boxes': [{'box_id': rows[0].get('region_box_id')}]}
     )
     if r.status_code != 200:
-        pytest.skip(f'region edit refused on this harness: {r.status_code}')
+        skip_unless_seeded(f'region edit refused on this harness: {r.status_code}')
     assert set(r.json()['vector_refresh']) == {'embedded', 'pending'}

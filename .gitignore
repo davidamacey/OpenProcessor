@@ -31,6 +31,8 @@ models/*/1/warmup/
 # PyTorch models (download via scripts)
 pytorch_models/*.pt
 pytorch_models/*.onnx
+# The video engine's exported graphs and manifest (export/video_models.py)
+pytorch_models/video/
 
 # Ultralytics cache and runs
 .ultralytics/
@@ -107,18 +109,15 @@ IMGS_TEST/
 # manifests under scripts/datasets/manifests/ ARE committed; only the
 # downloaded imagery/CSVs under data/samples/ are ignored here.
 /data/samples/
-# F-15: export_models.py's --generate-config / --save-labels run writes
+# F-15: ultralytics_export.py's run writes
 # this every invocation, reflecting whichever models/formats *that* run
 # exported (host paths, per-model results) -- a run artifact, not source,
 # and it was previously tracked, so every export run dirtied the tree
 # even when nothing about the repo's own config changed.
 /scripts/export_results.json
-# export_models.py --generate-config never replaces a differing tracked config.pbtxt;
+# ultralytics_export.py never replaces a differing tracked config.pbtxt unless --overwrite-config;
 # it writes this beside it for a diff (export/config_write.py).
 models*/*/config.pbtxt.generated
-# The standard (non-NMS) YOLO11 TensorRT export is optional and nothing in the stack serves it;
-# `make export-models` writes its config and labels, the end2end export is the tracked one.
-/models/yolov11_*_trt/
 # A project's legacy registry file, kept until `curation migrate-registry` renames it; the
 # warehouse example data/class_registry.example.json IS committed.
 /data/class_registry.json
@@ -169,10 +168,18 @@ docker-compose.*.yml
 !docker-compose.gpu-arbiter.yml
 # Opt-in GPU clustering overlay shipped with the repo (make cluster-gpu).
 !docker-compose.gpu-clustering.yml
-# Opt-in ingest load profile overlay shipped with the repo (OP_LOAD_PROFILE=ingest).
-!docker-compose.ingest-focus.yml
-# Opt-in faces-off overlay shipped with the repo (OP_FACES_ENABLED=false).
-!docker-compose.faces-off.yml
+# Opt-in PgBouncer overlay shipped with the repo (D-50).
+!docker-compose.pgbouncer.yml
+# Opt-in quarantine overlay shipped with the repo (opens a source folder for the front).
+!docker-compose.quarantine.yml
+# Opt-in data-directory overlay shipped with the repo (OP_DATA_DIR).
+!docker-compose.data-dir.yml
+# Opt-in NAS backup place overlays shipped with the repo (OP_BACKUP_NAS_DIR; the second is the home layout's).
+!docker-compose.backup-nas.yml
+!docker-compose.home-backup-nas.yml
+# Opt-in home-layout overlay shipped with the repo (OP_FOOTPRINT tiny or small), and its data-dir pair.
+!docker-compose.home.yml
+!docker-compose.home-data-dir.yml
 # Installer plan §1: build:/source-mount overlay shipped with the repo
 # (not generated) -- restores the checkout hot-reload workflow that the
 # now deploy-safe docker-compose.yml no longer carries by default.
@@ -376,6 +383,7 @@ FILES_CHANGED.txt
 
 # Backup folders (git history is sufficient)
 backups/
+db-backups/
 
 # ============================================================================
 # Security and Credentials
@@ -407,7 +415,7 @@ secrets.yml
 #
 # Files to GENERATE LOCALLY:
 # - DALI pipelines: python dali/create_dali_letterbox_pipeline.py
-# - TensorRT engines: python export/export_models.py
+# - TensorRT engines: python export/ultralytics_export.py
 # - PyTorch models: bash export/download_pytorch_models.sh
 # - Test images: Add your own to test_images/ (ignored)
 #
@@ -426,3 +434,12 @@ artifacts_local/
 
 # Release-script checksum of images.lock; a local artifact, never committed (RELEASE_CHECKLIST step 5)
 images.lock.sha256
+
+# Native engine build output (CI caches it; local builds may point CARGO_TARGET_DIR elsewhere)
+/native/target/
+
+# The phone app's generated core bindings and xcframework (phone/ios/scripts/build_core.sh)
+phone/ios/Generated/
+
+# The ONNX asset set an installed bundle carries (scripts/release/build_deploy_bundle.sh).
+/onnx_assets/

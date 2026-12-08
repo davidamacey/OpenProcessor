@@ -1,6 +1,6 @@
 /**
  * Mount-based tests for the CropMetaPanel fixes from
- * docs/design/visual-audit-2026-09-24.md:
+ * the visual audit:
  *
  *  - R6: a class-less crop read "Class (vlm_new_class_pending)" with a blank
  *    name and the raw source id; `vlm_class_empty_reason` rendered raw.
@@ -53,11 +53,16 @@ afterEach(() => {
 function crop(over: Partial<Crop> = {}): Crop {
   return {
     id: 'crop-1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.5, h: 0.5 },
     class_id: null,
     class_name: null,
-    cluster_id: 7,
+    cluster: {
+      uid: '0b9f9a38-0000-4000-8000-000000000007',
+      partition_id: 'p1',
+      state: 'assigned',
+      score: 0.8,
+      margin: null,
+    },
     label_confidence: 0.655,
     label_source: 'vlm',
     class_source: 'vlm_new_class_pending',
@@ -110,7 +115,7 @@ describe('R11: embedded Details drops rows the review panel already shows', () =
     expect(rowValue(el, 'Detector score')).toBeNull();
     expect(rowValue(el, 'Confidence')).toBeNull();
     expect(rowValue(el, 'VLM confidence')).toBeNull();
-    expect(rowValue(el, 'Cluster')).toMatch(/^#7/);
+    expect(rowValue(el, 'Cluster')).toMatch(/^0b9f9a38/);
   });
 });
 
@@ -156,5 +161,19 @@ describe('no region profile (domain-neutral audit §5.4)', () => {
     const el = render({ crop: crop({ slots } as Partial<Crop>) });
     expect(rowValue(el, 'Status')).toBeNull();
     expect(el.textContent).not.toContain('Region');
+  });
+});
+
+describe('the photo server path is not shown', () => {
+  it('shows the id and updated line but no "src:" path line', () => {
+    const el = render({
+      crop: crop({
+        updated_at: '2026-11-18T10:00:00Z',
+        ...{ [['source', 'image', 'path'].join('_')]: '/data/archive/a.jpg' },
+      }),
+    });
+    expect(el.textContent).not.toContain('src:');
+    expect(el.textContent).not.toContain('/data/archive/a.jpg');
+    expect(el.textContent).toContain('crop-1');
   });
 });

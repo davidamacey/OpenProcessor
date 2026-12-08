@@ -1,0 +1,322 @@
+import BackgroundTasks
+import Foundation
+@preconcurrency import OPPhoneCore
+import Observation
+import UIKit
+
+/// The system's background time for the backup. iOS decides when these run: an app-refresh task reads
+/// the change history and hands the uploads to the background session; a processing task (on power,
+/// with a network) makes a full scan. Neither is promised a time. The background session carries the
+/// uploads themselves.
+/// https://developer.apple.com/documentation/backgroundtasks/bgtaskscheduler
+@MainActor
+enum BackgroundScheduler {
+  static let bundle = Bundle.main.bundleIdentifier ?? "cropwright"
+  static let refresh = bundle + ".backup.refresh"
+  static let fullScan = bundle + ".backup.scan"
+  /// The on-device readings (title drafts): a processing task on external power.
+  static let reading = bundle + ".phone.read"
+  /// Back up now runs under a fresh identifier each time (registering one twice ends the app); Info.plist
+  /// permits them all with the wildcard `<prefix>*`.
+  static let nowPrefix = bundle + ".backup.now."
+  /// The earliest the next refresh may run.
+  static let refreshAfter: TimeInterval = 15 * 60
+
+  /// Registers the launch handlers; called before the app finishes launching.
+  static func register() {
+    _ = BGTaskScheduler.shared.register(forTaskWithIdentifier: refresh, using: .main) { task in
+      let system = SystemTask(task)
+      MainActor.assumeIsolated { run(system, .refresh) }
+    }
+    _ = BGTaskScheduler.shared.register(forTaskWithIdentifier: fullScan, using: .main) { task in
+      let system = SystemTask(task)
+      MainActor.assumeIsolated { run(system, .fullScan) }
+    }
+    _ = BGTaskScheduler.shared.register(forTaskWithIdentifier: reading, using: .main) { task in
+      let system = SystemTask(task)
+      MainActor.assumeIsolated { runReading(system) }
+    }
+  }
+
+  /// Asks for the next refresh and the next full scan (a request for a task already waiting replaces it).
+  static func schedule() {
+    let next = BGAppRefreshTaskRequest(identifier: refresh)
+    next.earliestBeginDate = Date(timeIntervalSinceNow: refreshAfter)
+    try? BGTaskScheduler.shared.submit(next)
+    let scan = BGProcessingTaskRequest(identifier: fullScan)
+    scan.requiresNetworkConnectivity = true
+    scan.requiresExternalPower = true
+    try? BGTaskScheduler.shared.submit(scan)
+    let read = BGProcessingTaskRequest(identifier: reading)
+    read.requiresNetworkConnectivity = true
+    read.requiresExternalPower = true
+    try? BGTaskScheduler.shared.submit(read)
+  }
+
+  private static func runReading(_ task: SystemTask) {
+    schedule()
+    guard let core = BackupCenter.shared.core, let defaults = BackupCenter.shared.defaults else {
+      return task.complete(success: true)
+    }
+    let cancel = CancelToken()
+    task.onExpiration { cancel.cancel() }
+    Task {
+      task.complete(success: await ReadingTask.run(core: core, defaults: defaults, cancel: cancel))
+    }
+  }
+
+  private static func run(_ task: SystemTask, _ trigger: BackupTrigger) {
+    schedule()
+    guard let controller = BackupCenter.shared.controller, !controller.isPaused else {
+      return task.complete(success: true)
+    }
+    let cancel = CancelToken()
+    task.onExpiration { cancel.cancel() }
+    Task {
+      await controller.run(trigger, cancel: cancel)
+      task.complete(success: controller.phase == .finished)
+    }
+  }
+}
+
+/// A system task handed to the main actor (the launch handlers run on the main queue).
+final class SystemTask: @unchecked Sendable {
+  let task: BGTask
+
+  init(_ task: BGTask) {
+    self.task = task
+  }
+
+  func onExpiration(_ handler: @escaping @Sendable () -> Void) {
+    task.expirationHandler = handler
+  }
+
+  func setProgress(_ share: Int64) {
+    if #available(iOS 26, *), let task = task as? BGContinuedProcessingTask {
+      task.progress.totalUnitCount = 100
+      task.progress.completedUnitCount = share
+    }
+  }
+
+  func complete(success: Bool) {
+    task.setTaskCompleted(success: success)
+  }
+}
+
+/// Back up now. The pass starts at once in the foreground; on iOS 26 and later a continued processing
+/// task, submitted from the button, lets it go on with the system's progress when the person leaves the
+/// app. Apple's session on this task says it is not for automatic syncing, so it serves this button
+/// only. When the system ends the task (resources, or the person cancels it) the pass is cancelled and
+/// the task completed at once; closing the app from the app switcher cancels it with no call at all.
+/// What the core recorded stays either way.
+/// https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados
+@MainActor
+final class BackUpNow {
+  private let cancel = CancelToken()
+  private var task: SystemTask?
+  private var share: Int64 = 0
+  private var finished: Bool?
+
+  static func start(_ controller: BackupController) {
+    let run = BackUpNow()
+    if #available(iOS 26, *) { run.submit() }
+    Task {
+      await controller.run(.now, cancel: run.cancel) { run.advance($0) }
+      run.finish(success: controller.phase == .finished)
+    }
+  }
+
+  @available(iOS 26, *)
+  private func submit() {
+    let identifier = BackgroundScheduler.nowPrefix + UUID().uuidString.lowercased()
+    let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+      let system = SystemTask(task)
+      MainActor.assumeIsolated { self.attach(system) }
+    }
+    guard registered else { return }
+    let request = BGContinuedProcessingTaskRequest(
+      identifier: identifier, title: String(localized: "Backing up photos"),
+      subtitle: String(localized: "Sending this iPhone's new photos to your server"))
+    request.strategy = .fail
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  private func attach(_ system: SystemTask) {
+    if let finished { return system.complete(success: finished) }
+    task = system
+    system.onExpiration { [cancel] in
+      cancel.cancel()
+      Task { @MainActor in self.finish(success: false) }
+    }
+    system.setProgress(share)
+  }
+
+  private func advance(_ share: Int64) {
+    self.share = share
+    task?.setProgress(share)
+  }
+
+  private func finish(success: Bool) {
+    guard finished == nil else { return }
+    finished = success
+    task?.complete(success: success)
+    task = nil
+  }
+}
+
+/// Holds the backup of the library the app is connected to, for the screens and for the system's calls
+/// that arrive with no screen open (the background session's events, the background tasks). In stub
+/// mode the library, the uploads and the path are stand-ins and nothing is scheduled with the system.
+@MainActor
+@Observable
+final class BackupCenter {
+  static let shared = BackupCenter()
+
+  private(set) var controller: BackupController?
+  private(set) var core: Core?
+  private(set) var defaults: UserDefaults?
+  /// Free up space and the delete-sync review, over the same core and library as the backup.
+  private(set) var space: SpaceController?
+  private(set) var sync: DeleteSyncController?
+  @ObservationIgnored private var heartbeat: Heartbeat?
+  @ObservationIgnored private var session: UploadSession?
+  @ObservationIgnored private var attached: ObjectIdentifier?
+  @ObservationIgnored private var eventsFinished: (() -> Void)?
+  @ObservationIgnored private let path = PathWatch()
+  @ObservationIgnored private var foreground: (any NSObjectProtocol)?
+
+  /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
+  /// for its uploads), opened after registering, closed at sign-out.
+  func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
+    guard let core, let library else { return detach() }
+    guard attached != ObjectIdentifier(core) else { return }
+    session?.cancelAll()
+    session = nil
+    let backup = core.backup()
+    let data = environment.paths.data(for: library)
+    let describeQueue = DescribeQueue(folder: data)
+    let reader = Self.library(environment)
+    let exporter = ResourceExporter(
+      writer: reader,
+      folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
+        .appendingPathComponent(library, isDirectory: true))
+    let uploader: any Uploader
+    let network: any NetworkWatch
+    if environment.stub != nil {
+      uploader = StubUploader(
+        ledger: CoreLedger(backup: backup), exporter: exporter, onAccepted: { describeQueue.add($0.localRef) })
+      network = FixedPath(current: PathSnapshot(satisfied: true, constrained: false, expensive: false))
+    } else {
+      let session = UploadSession(
+        ledger: CoreLedger(backup: backup), exporter: exporter, trust: environment.trust,
+        onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } },
+        onAccepted: { describeQueue.add($0.localRef) })
+      session.connect()
+      self.session = session
+      uploader = session
+      network = path
+    }
+    let backupController = BackupController(
+      parts: BackupParts(
+        backup: backup, scanner: LibraryScanner(reader: reader), history: ChangeHistory(history: reader, folder: data),
+        exporter: exporter, network: network, settings: settings, uploader: uploader, describeQueue: describeQueue,
+        scopeStore: ScopeStore(folder: data),
+        device: DeviceFacts(
+          name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion)))
+    controller = backupController
+    attachSpace(core: core, library: library, environment: environment, settings: settings, reader: reader)
+    startHeartbeat(backupController)
+    attached = ObjectIdentifier(core)
+    self.core = core
+    defaults = environment.defaults
+    watchForeground()
+    if environment.stub == nil { BackgroundScheduler.schedule() }
+  }
+
+  private static func library(
+    _ environment: AppEnvironment
+  ) -> any LibraryReader & LibraryHistory & ResourceWriter & LibraryDeleter {
+    guard let stub = environment.stub else { return PhotoKitLibrary() }
+    return StubLibrary(stub: stub, arguments: ProcessInfo.processInfo.arguments)
+  }
+
+  /// The core is gone (sign-out): everything built over it goes with it.
+  private func detach() {
+    session?.cancelAll()
+    session = nil
+    heartbeat?.stop()
+    heartbeat = nil
+    controller = nil
+    space = nil
+    sync = nil
+    core = nil
+    defaults = nil
+    attached = nil
+  }
+
+  /// The device report goes out at least hourly while the app is open (`Heartbeat`).
+  private func startHeartbeat(_ controller: BackupController) {
+    heartbeat?.stop()
+    heartbeat = Heartbeat(controller: controller)
+    if UIApplication.shared.applicationState == .active { heartbeat?.start() }
+  }
+
+  /// Free up space and the delete-sync review over the core of the backup. In stub mode `-stub-space
+  /// loading|refusing|declined` holds the check, makes the server refuse, or has the person say no to the
+  /// system's question, so each state of those screens can be looked at.
+  private func attachSpace(
+    core: Core, library: String, environment: AppEnvironment, settings: DeviceSettings,
+    reader: any LibraryReader & LibraryDeleter
+  ) {
+    let arguments = ProcessInfo.processInfo.arguments
+    let mode = environment.stub == nil ? nil : StubLaunch.value(of: "-stub-space", in: arguments)
+    var backup = core.backup()
+    if mode == "refusing",
+      let refusing = try? Core.openStub(
+        dataDir: environment.paths.data(for: library).path, cacheDir: environment.paths.cache(for: library).path,
+        deviceId: "stub-space", scenario: .refusing)
+    {
+      backup = refusing.backup()
+    }
+    let deleter: any LibraryDeleter = mode == "declined" ? DecliningDeleter() : reader
+    let hold: Double = mode == "loading" ? 60 : (environment.stub?.delay ?? 0)
+    let pause: @Sendable () async -> Void = {
+      if hold > 0 { try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000)) }
+    }
+    let parts = SpaceParts(
+      backup: backup, scanner: LibraryScanner(reader: reader), deleter: deleter, settings: settings, pause: pause)
+    space = SpaceController(parts: parts)
+    sync = DeleteSyncController(parts: parts)
+  }
+
+  /// The system relaunched or woke the app for the upload session's events; `completion` is called on
+  /// the main queue once the session delivered them.
+  func backgroundEvents(identifier: String, completion: @escaping () -> Void) {
+    guard identifier == UploadSession.identifier, let session else { return completion() }
+    eventsFinished = completion
+    session.connect()
+  }
+
+  private func finishEvents() {
+    eventsFinished?()
+    eventsFinished = nil
+  }
+
+  /// A pass each time the app comes to the foreground.
+  private func watchForeground() {
+    guard foreground == nil else { return }
+    foreground = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { _ in
+      MainActor.assumeIsolated {
+        guard let controller = BackupCenter.shared.controller else { return }
+        BackupCenter.shared.heartbeat?.start()
+        Task { await controller.run(.appOpen) }
+      }
+    }
+    let resign = UIApplication.willResignActiveNotification
+    NotificationCenter.default.addObserver(forName: resign, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated { BackupCenter.shared.heartbeat?.stop() }
+    }
+  }
+}

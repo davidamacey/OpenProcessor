@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 from installer_harness import REPO_ROOT
-from test_model_setup import LIB, ONNX_SHA, STAMP_STUBS, _installed_pe, _put_onnx, _stamp_row
+from test_model_setup import (
+    LIB,
+    ONNX_BYTES,
+    ONNX_SHA,
+    STAMP_STUBS,
+    _installed_pe,
+    _put_onnx,
+    _stamp_row,
+)
 
 
 if TYPE_CHECKING:
@@ -19,23 +27,25 @@ if TYPE_CHECKING:
 
 
 NORMALIZE = '--mean 0.5 0.5 0.5 --std 0.5 0.5 0.5'
-FLAGS_OK = 'min1/opt8/max32 336x336 target=default workspace=8G strongly-typed input=uint8'
+FLAGS_OK = 'min1/opt8/max32 336x336 target=default workspace=8G batch=32 strongly-typed input=uint8'
+# what a build writes: the same flags and the ONNX the engine was built from
+FLAGS_BUILT = f'{FLAGS_OK} onnx=pytorch_models/pe_image_encoder.onnx'
 
 
 def _build_script(tmp_path: Path, *, fp16_fails: bool, check_fails: bool = False) -> str:
     """The real `pe` group; every dc call is appended to calls.log."""
     _put_onnx(tmp_path)
-    (tmp_path / 'models' / 'pe_image_encoder').mkdir(parents=True)
-    shutil.copy(
-        REPO_ROOT / 'models/pe_image_encoder/config.pbtxt', tmp_path / 'models/pe_image_encoder'
-    )
+    (tmp_path / 'pytorch_models' / 'pe_crop_encoder.onnx').write_bytes(ONNX_BYTES)
+    for model in ('pe_image_encoder', 'pe_crop_encoder'):
+        (tmp_path / 'models' / model).mkdir(parents=True)
+        shutil.copy(REPO_ROOT / 'models' / model / 'config.pbtxt', tmp_path / 'models' / model)
     return (
         f'source {LIB}; OP_DIR="{tmp_path}"; mkdir -p "{tmp_path}/.install"; sleep() {{ :; }}; '
         f'triton_load_and_wait() {{ return 0; }}; {STAMP_STUBS} '
         'dc() { '
         '  echo "$*" >> "$OP_DIR/calls.log"; '
         '  if [[ "$*" == *"cp /app/pytorch_models/pe_image_encoder.onnx"* ]]; then touch "$OP_DIR/fp32_staged"; fi; '
-        f'  if [[ "$*" == *trtexec* && {"true" if fp16_fails else "false"} == true && ! -e "$OP_DIR/fp32_staged" ]]; then return 1; fi; '
+        f'  if [[ "$*" == *build_pe_engine* && {"true" if fp16_fails else "false"} == true && ! -e "$OP_DIR/fp32_staged" ]]; then return 1; fi; '
         f'  if [[ "$*" == *check_input_dtype* && {"true" if check_fails else "false"} == true ]]; then '
         '    echo "input datatype mismatch" >&2; return 1; fi; '
         '  return 0; }; '
@@ -44,15 +54,28 @@ def _build_script(tmp_path: Path, *, fp16_fails: bool, check_fails: bool = False
 
 
 def _calls(tmp_path: Path) -> list[str]:
-    return (tmp_path / 'calls.log').read_text().splitlines()
+    """The calls that concern the frame encoder's build (the crop encoder's are checked in
+    test_pe_crop_encoder_install.py)."""
+    return [
+        c for c in (tmp_path / 'calls.log').read_text().splitlines() if 'pe_crop_encoder' not in c
+    ]
 
 
-def _trtexec_inputs(calls: list[str]) -> list[str]:
-    return [m.group(1) for c in calls if (m := re.search(r'trtexec --onnx=/models/(\S+)', c))]
+def _frame_row(tmp_path: Path) -> list[str]:
+    rows = (tmp_path / '.install' / 'precision.tsv').read_text().splitlines()
+    return next(r for r in rows if r.startswith('pe_image_encoder\t')).split('\t')
 
 
-def _assert_prefix_before_every_trtexec(calls: list[str], expected_builds: int) -> None:
-    builds = [i for i, c in enumerate(calls) if 'trtexec' in c and '--onnx=' in c]
+def _built_inputs(calls: list[str]) -> list[str]:
+    return [
+        m.group(1)
+        for c in calls
+        if (m := re.search(r'build_pe_engine\.py --onnx /app/models/(\S+)', c))
+    ]
+
+
+def _assert_prefix_before_every_build(calls: list[str], expected_builds: int) -> None:
+    builds = [i for i, c in enumerate(calls) if 'build_pe_engine' in c]
     assert len(builds) == expected_builds
     for build in builds:
         before = calls[:build]
@@ -61,7 +84,7 @@ def _assert_prefix_before_every_trtexec(calls: list[str], expected_builds: int) 
             for c in before
         ), calls
         assert any('check_input_dtype.py' in c for c in before), calls
-    assert set(_trtexec_inputs(calls)) == {'pe_image_encoder.build.u8.onnx'}
+    assert set(_built_inputs(calls)) == {'pe_image_encoder.build.u8.onnx'}
 
 
 def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bash) -> None:
@@ -69,7 +92,7 @@ def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bas
     assert 'rc=0' in result.stdout
     calls = _calls(tmp_path)
     assert any('trt_utils.py' in c for c in calls)  # the bake runs first
-    _assert_prefix_before_every_trtexec(calls, 1)
+    _assert_prefix_before_every_build(calls, 1)
     bake = next(i for i, c in enumerate(calls) if 'trt_utils.py' in c)
     assert bake < next(i for i, c in enumerate(calls) if 'uint8_input.py' in c)
 
@@ -77,18 +100,18 @@ def test_fp16_branch_applies_the_uint8_prefix_before_trtexec(tmp_path: Path, bas
 def test_fp32_fallback_branch_applies_the_uint8_prefix_too(tmp_path: Path, bash) -> None:
     result = bash(_build_script(tmp_path, fp16_fails=True))
     assert 'rc=0' in result.stdout
-    _assert_prefix_before_every_trtexec(_calls(tmp_path), 2)
-    row = (tmp_path / '.install' / 'precision.tsv').read_text().rstrip().split('\t')
+    _assert_prefix_before_every_build(_calls(tmp_path), 2)
+    row = _frame_row(tmp_path)
     assert row[1] == 'fp32_fallback'
-    assert row[6] == FLAGS_OK
+    assert row[6] == FLAGS_BUILT
 
 
 def test_clean_build_stamp_records_the_input_datatype(tmp_path: Path, bash) -> None:
     bash(_build_script(tmp_path, fp16_fails=False))
-    row = (tmp_path / '.install' / 'precision.tsv').read_text().rstrip().split('\t')
+    row = _frame_row(tmp_path)
     assert row[1] == 'fp16'
     assert row[5] == ONNX_SHA
-    assert row[6] == FLAGS_OK
+    assert row[6] == FLAGS_BUILT
 
 
 def test_a_datatype_mismatch_fails_the_install_and_records_no_stamp(tmp_path: Path, bash) -> None:
@@ -99,7 +122,7 @@ def test_a_datatype_mismatch_fails_the_install_and_records_no_stamp(tmp_path: Pa
     assert 'input datatype mismatch' in out + logs
     assert 'would not match config.pbtxt' in out + logs
     assert not (tmp_path / '.install' / 'precision.tsv').exists()
-    assert not any('trtexec' in c and '--onnx=' in c for c in _calls(tmp_path))
+    assert not any('build_pe_engine' in c for c in _calls(tmp_path))
 
 
 def _with_config(tmp_path: Path) -> None:
@@ -203,8 +226,21 @@ def test_check_input_dtype_accepts_the_prefixed_onnx(tmp_path: Path) -> None:
 # config directory -> the sources that build its engine
 UINT8_BUILDERS = {
     'pe_image_encoder': ['export/build_pe_trt.sh', 'scripts/lib/model_setup.sh'],
+    'pe_crop_encoder': ['export/build_pe_trt.sh'],  # built with PE_ROLE=crop
     'yolov11_small_trt_end2end': ['export/yolo_trt_build.py'],
-    'yolo26_small_trt': ['export/export_yolo26.py'],
+    'yolo26_small_trt': ['export/yolo_trt_build.py'],
+    'identity_text_detector': ['export/yolo_trt_build.py'],
+    'mobileclip2_s2_image_encoder': ['export/export_mobileclip_image_encoder.py'],
+    'scrfd_10g_bnkps_uint8': ['export/scrfd_triton.py'],
+    'arcface_w600k_r50_uint8': ['export/export_face_recognition.py'],
+    'paddleocr_det_trt_uint8': ['export/export_paddleocr_det.py'],
+    'paddleocr_rec_trt_uint8': ['export/export_paddleocr_rec.py'],
+}
+
+# config directory -> the sources that build its engine from a graph whose own input is already
+# uint8 (the cast and scale are inside it), so the build declares the uint8 input, not the prefix
+NATIVE_UINT8_BUILDERS = {
+    'identity_text_reader': ['export/export_identity_text_reader.py'],
 }
 
 
@@ -227,14 +263,15 @@ def _uint8_tensorrt_configs() -> set[str]:
     found = set()
     for cfg in _shipped_model_configs():
         text = cfg.read_text()
-        block = re.search(r'^input\s*\[(.*?)^\]', text, re.DOTALL | re.MULTILINE)
+        block = re.search(r'^input\s*[\[{](.*?)^[\]}]', text, re.DOTALL | re.MULTILINE)
         if 'tensorrt_plan' in text and block and 'TYPE_UINT8' in block.group(1):
             found.add(cfg.parent.name)
     return found
 
 
 def test_every_uint8_tensorrt_config_has_a_known_builder() -> None:
-    assert _uint8_tensorrt_configs() == set(UINT8_BUILDERS)
+    assert _uint8_tensorrt_configs() == set(UINT8_BUILDERS) | set(NATIVE_UINT8_BUILDERS)
+    assert not set(UINT8_BUILDERS) & set(NATIVE_UINT8_BUILDERS)
 
 
 @pytest.mark.parametrize('model', sorted(UINT8_BUILDERS))
@@ -243,6 +280,15 @@ def test_each_uint8_engine_builder_applies_the_prefix(model: str) -> None:
         text = (REPO_ROOT / rel).read_text()
         assert re.search(r'uint8_input(\.py)?\b|add_uint8_input', text), (
             f'{rel} never adds the uint8 input'
+        )
+
+
+@pytest.mark.parametrize('model', sorted(NATIVE_UINT8_BUILDERS))
+def test_each_native_uint8_engine_builder_declares_a_uint8_input(model: str) -> None:
+    for rel in NATIVE_UINT8_BUILDERS[model]:
+        text = (REPO_ROOT / rel).read_text()
+        assert re.search(r'make_tensor_value_info\([^)]*TensorProto\.UINT8', text), (
+            f'{rel} never declares a uint8 engine input'
         )
 
 

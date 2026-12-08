@@ -1,0 +1,112 @@
+---
+sidebar_position: 3
+title: The data model
+---
+
+# The data model
+
+All relational state is **one PostgreSQL 18 database** (image `openprocessor-postgres`: the pgvector
+image plus the VectorChord fork, `docker/postgres/Dockerfile`). The schema head is Alembic revision
+**`0068_plate_line_search`**; `native/op_db/schema/head.sql` is the `pg_dump --schema-only` of a database
+migrated to head (215 tables, 440 indexes, 203 row-level-security policies, 74 functions, 74
+triggers at that revision), written by `scripts/codegen/dump_schema.py` and loaded by the Rust database
+tests. This page is the map of the tables; the column-level design is
+`docs/design/v070_rebuild/15a_storage_schema.md`, and [The storage record](./storage-record.mdx) explains
+claims, the fold, summaries and vectors in depth.
+
+<ArchitectureDiagram id="data-model" title="Data model: the main tables" height={1200} />
+
+## Schemas, roles and extensions
+
+| Item | What |
+|---|---|
+| `public` | Every application table |
+| `vec` | One table per embedding space (`vec.v<lock_key>_<target code>_<space_key>`), owned by the schema owner, written by the vector role `op_vector` |
+| `txt` | The text-search tables (`item_box_text`, `item_line_text`), owned by `op_text_owner` |
+| `stats` | `pg_stat_statements` |
+| Extensions | `pg_trgm`, `btree_gin`, `fuzzystrmatch`, `unaccent`, `pgvector` (`vector`), `vchord`, `pg_stat_statements` |
+| Roles | The schema owner (runs migrations, `BYPASSRLS` so `pg_dump` sees every row), the application role `op_app` (not the table owner, `NOBYPASSRLS`, short session limits: 30 s statements, 2 s lock wait, JIT off), `op_vector`, `op_text_owner`; created by `src/db/roles.py` |
+
+Keys: inside, **integer keys** (`photo_key`, `item_key`, `box_key`, `claim_id`, `user_key`); outside, UUIDs
+(`image_id`, `crop_id`, `project_id`, `job id`). A database key never appears in a store key or a wire
+name.
+
+## Row-level security is the isolation
+
+Every project-scoped table carries `project_id` and `FORCE ROW LEVEL SECURITY`. The policies read
+transaction-local settings (`op.scope`, `op.project_id`, `op.actor_kind`, `op.user_key`) that only the
+function `op_bind_scope` sets, after it checks the actor (a person must be active and a member; a share
+must be live; the system binds any scope). Application code reaches rows only through the helpers in
+`src/db/session.py`: `project_tx`, `deployment_tx` (an allow-list of modules, `src/db/scope_allowlist.py`),
+`share_actor` and their sync twins. A statement with no bound scope raises `scope_not_set`.
+`scripts/codegen/check_rls_leakproof.py` is a pre-commit guard on the policies.
+
+## The tables, by group
+
+| Group | Tables |
+|---|---|
+| Projects and classes | `projects`, `project_slugs`, `project_members`, `project_settings`, `project_keymaps`, `project_state`, `project_data_sizes`, `class_registries`, `project_classes`, `raw_label_clusters` |
+| Photos | `photos` (identity: `photo_key`, `image_id`, `imohash`, `content_sha256`, `storage_key`, size, `decode_route`, `media_kind`), `photo_files` (motion, edited, recipe, raw, sidecar, subtitle files), `photo_derivatives`, `photo_provenance`, `photo_capture`, `photo_exposure`, `photo_colours`, `photo_places`, `photo_signals`, `photo_search`, `photo_exclusions` |
+| Items and boxes | `items` (`item_key`, `photo_key`, `crop_id`, the box, geometry and region sequence numbers), `region_boxes`, `box_texts`, `text_lines`, `item_region_results`, `item_notes`, `item_projections`, `item_scores` |
+| Machine results | `analysers`, `analysis_ledger`, `detections`, `class_opinions`, `probe_predictions`, `assist_answers`, `faces` (with `face_state`), `region_text_runs` |
+| Decisions | `claim_kinds`, `claims` (append-only: actor, `op_id`, `kind`, subject, `payload`), `label_operations` |
+| Current state | `item_state`, `box_state`, `membership_state`, `face_state`, `photo_state`, `entity_state` (the fold's output) |
+| Summaries | `sum_deltas`, `sum_items`, `sum_photos`, `sum_box`, `sum_cluster`, `sum_cluster_card`, `sum_cluster_class`, `sum_cluster_review`, `sum_region`, `sum_review`, `sum_timeline` and the `_now` views |
+| Vectors and clustering | `embedding_spaces`, `embedding_model_versions`, `embedding_reindex_runs`, `vector_gaps`, `cluster_activations`, `cluster_partitions`, `cluster_identities`, `cluster_memberships`, `cluster_calibrations`, `partition_clusters` |
+| Near duplicates | `near_dup_runs`, `near_dup_groups`, `near_dup_members`, `near_dup_edges`, `near_dup_pending` |
+| Config store | `config_documents`, `config_revisions`, `config_activations`, `config_activation_events`, `config_runtime_reports`, `deployment_settings` |
+| Jobs and runtime | `jobs`, `job_items`, `job_attempts`, `queue_controls`, `worker_capabilities`, `stream_worker_claims`, `gpu_devices`, `gpu_reservations`, `upgrade_runs`, `deployment_counters` |
+| Training and models | `training_runs`, `bakeoff_runs`, `promotions`, `models`, `model_engines`, `model_shares`, `serving_reports`, `holdout_freezes`, `holdout_near_dup_moves` |
+| Datasets | `dataset_imports`, `dataset_import_images`, `dataset_exports`, `dataset_export_photos`, `dataset_uploads`, `combine_runs`, `combine_sources` |
+| Assist loop | `assist_loop_runs`, `assist_loop_nodes`, `assist_loop_iterations`, `assist_loop_proposals`, `assist_loop_reviews`, `assist_loop_selections`, `assist_loop_budgets`, `assist_loop_budget_ledger` |
+| Library graph | `entities`, `entity_edges`, `entity_relations`, `person_details`, `person_links`, `place_details`, `events`, `event_details`, `meaning_details`, `group_details`, `holiday_details`, `geo_places`, `geo_place_aliases`, `geo_country_shapes`, `geo_points` |
+| Library features | `smart_albums`, `calendar_*`, `memory_*`, `featured_log`, `print_documents`, `print_members`, `print_outputs`, `renders`, `music_tracks`, `motion_clips`, `library_statistics`, `library_health_findings`, `library_import_items`, `identity_text_policies` |
+| Video | `library_videos`, `video_frames`, `video_playables`, `video_captions`, `video_caption_text`, `video_face_tracks`, `video_object_tracks`, `video_highlights`, `media_tracks`, `media_track_points` |
+| Accounts and sharing | `users`, `user_sessions`, `api_keys`, `auth_flows`, `passkeys`, `user_groups`, `user_group_members`, `user_source_roots`, `audit_events`, `share_grants`, `album_shares`, `partner_shares`, `share_links`, `share_link_sessions`, `share_link_photos`, `share_activity`, `share_contributions`, `person_share_optouts`, `notification_outbox`, `notification_prefs` |
+| Backup | `backup_targets`, `backup_runs` |
+| Phone | `phone_devices`, `phone_connect_codes`, `phone_sync_checkpoints`, `phone_sync_floors`, `phone_sync_marks`, `phone_hints` |
+| Erasure and privacy | `erasure_jobs`, `erased_originals`, `orphan_files`, `privacy_purges` |
+| Ingest sources | `ingest_sources`, `ingest_source_files`, `automation_runs`, `automation_cursors` |
+
+## How the core tables relate
+
+- A **project** owns everything: every project-scoped row has a `project_id` foreign key to `projects`.
+- A **photo** (`photos`) has one row per stored file; its current metadata state is `photo_state`
+  (taken time, place, favorite, hidden, trash, title).
+- An **item** is one object of a photo (`items`: `item_key`, `crop_id`); `region_boxes` hold its boxes;
+  `faces` hold faces of the photo.
+- **Claims** point at a photo and, by `subject_*` columns, at a crop, a box, a face, a pair or an entity.
+  `withdraws_claim_id` makes undo a new claim.
+- **`item_state`** is folded from the machine results and the live claims by `fold_item`
+  (`src/domain/fold.py`): class, class source and validation, geometry, region status, exclusion,
+  holdout flag, cluster placement. Readers never recompute it.
+- **Jobs**: `jobs` is the live row (status, lease owner, fencing token, heartbeat, checkpoint,
+  progress); `job_attempts` is the history, `job_items` the item list of an item-wise job.
+  `backup_runs.job_id`, `embedding_spaces.built_by_job_id` and `photos.ingest_job_id` point back at it.
+
+## Changing the schema
+
+1. Edit the model in `src/db/models/` and add a revision `src/db/migrations/versions/00NN_<name>.py`
+   after the current head. A revision listed in `src/db/migrations/released_revisions.txt` is never
+   edited (the file carries a checksum per revision, `scripts/db/released_revisions.py`).
+2. A new table with `project_id` gets its row-level-security policy in the same revision, and the grants
+   are re-applied by `apply_grants` (`src/db/roles.py`).
+3. Every query needs an index and a query-plan test; list reads page by cursor (keyset), never `OFFSET`.
+4. The coordinator regenerates `native/op_db/schema/head.sql` with
+   `python3 scripts/codegen/dump_schema.py --compose-project <name>` against a migrated harness stack;
+   a lane does not hand-write it.
+5. Startup refuses a mismatch: every process compares the database revision with the head bundled in its
+   image (`src/db/schema_check.py`, `schema_not_current`), so a new image never runs on an old schema or the
+   reverse. `db-migrate` (`python -m scripts.db.migrate upgrade`) is the one place that migrates.
+
+## Derived data and rebuilds
+
+State and summaries can always be recomputed from claims and machine results: the `fold_rebuild` job and
+the summary `rebuild_tallies` drift check are in [The storage record](./storage-record.mdx#rebuilding-derived-data).
+Vectors are rebuilt per space by the embedding-space jobs (`src/services/embedding_spaces/`).
+
+## Reading the database in development
+
+`psql` as the superuser inside the `postgres` container of the project you mean (never the live default
+project from a worktree: pass `-p <name>`). Diagnose slow reads as `op_app`, not as the owner: the
+policies and the role's JIT setting change the plan.

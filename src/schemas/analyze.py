@@ -13,7 +13,7 @@ class DetectionResult(BaseModel):
     class_id: int = Field(..., description='COCO class ID (0-79)')
     class_name: str | None = Field(default=None, description='Human-readable class name')
     embedding: list[float] | None = Field(
-        default=None, description='512-dim MobileCLIP crop embedding (if include_embedding=True)'
+        default=None, description='Crop embedding of the core encoder (if include_embedding=True)'
     )
 
 
@@ -75,12 +75,24 @@ class AnalyzeResponse(BaseModel):
     # Face detection/recognition
     faces: list[FaceResult] = Field(default_factory=list, description='Detected faces')
     num_faces: int = Field(default=0, description='Number of faces detected')
+    faces_error: str | None = Field(
+        default=None,
+        description='Why face detection produced no result when it ran and failed; '
+        'null when it ran (even with no faces) or the deployment has faces off',
+    )
 
     # CLIP embedding
     global_embedding: list[float] | None = Field(
-        default=None, description='512-dim MobileCLIP embedding (if include_embedding=True)'
+        default=None,
+        description='Whole-frame embedding of the core encoder (if include_embedding=True)',
     )
     embedding_norm: float | None = Field(default=None, description='L2 norm of embedding')
+    encoder: str | None = Field(
+        default=None, description='Space of global_embedding (the deployment OP_CORE_ENCODER)'
+    )
+    crop_encoder: str | None = Field(
+        default=None, description='Space of the detections crop embeddings'
+    )
 
     # OCR
     ocr: OcrResult | None = Field(default=None, description='OCR results (if enable_ocr=True)')
@@ -116,6 +128,10 @@ class BatchAnalyzeResult(BaseModel):
     detections: list[DetectionResult] | None = Field(default=None)
     faces: list[FaceResult] | None = Field(default=None)
     global_embedding: list[float] | None = Field(default=None)
+    encoder: str | None = Field(default=None, description='Space of global_embedding')
+    crop_encoder: str | None = Field(
+        default=None, description='Space of the detections crop embeddings'
+    )
     ocr: OcrResult | None = Field(default=None)
     ocr_error: str | None = Field(default=None, description='Why OCR failed for this image')
 

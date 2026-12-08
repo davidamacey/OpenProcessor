@@ -9,8 +9,8 @@ instead.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _region_profile_fixture import (
@@ -20,24 +20,25 @@ from _region_profile_fixture import (
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._vlm_test_support import empty_registry_reads
 from src.config.region_source import CANDIDATE_SOURCES
-from src.services.curation.review_tabs import KNOWN_TABS
+from src.services.curation.review_tabs import QUEUES
+
+
+VEHICLE_WHEEL_PROFILE_PATH = str(
+    Path(EXAMPLE_LICENSE_PLATE_PROFILE_PATH).with_name('vehicle_wheel.json')
+)
 
 
 @pytest.fixture
-def client() -> Any:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from curation.review_rail_fakes import serve_review_rail
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    # GET /review/tabs now also serves empty_state, which issues a
-    # couple of `count` calls against opensearch.
-    fake = empty_registry_reads(AsyncMock())
-    fake.count = AsyncMock(return_value={'count': 0})
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    serve_review_rail(app, monkeypatch)
     with TestClient(app) as c:
         yield c
 
@@ -85,7 +86,7 @@ def test_regions_vocabulary_reflects_the_active_profile(
         assert by_id[REFERENCE_REGION_DETECTOR_MODEL]['filterable'] is True
         assert by_id['sam3']['role'] == 'segmenter'
         assert by_id['sam3']['filterable'] is True
-        assert 'paddleocr_det_trt' not in by_id
+        assert 'paddleocr_det_trt_uint8' not in by_id
         # The verifier is the resolved model of the registered VLM endpoint
         # (here the env built-in from vlm_env_active), never a hardcoded default.
         assert by_id['test-vlm']['role'] == 'verifier'
@@ -123,16 +124,16 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
     from src.services.detection import profile_registry
 
     monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '250')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '30')
+    curation_config_mod.base_curation_config.cache_clear()
     profile_registry._reset_registry_for_tests()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
         summary = resp.json()['region_profile']
-        assert summary['limits'] == {'max_boxes_per_write': 250}
+        assert summary['limits'] == {'max_boxes_per_write': 30}
     finally:
-        monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+        curation_config_mod.base_curation_config.cache_clear()
         profile_registry._reset_registry_for_tests()
 
 
@@ -175,12 +176,13 @@ def test_review_tabs_has_a_label_for_every_known_tab(client: TestClient) -> None
     assert resp.status_code == 200, resp.text
     body = resp.json()
     served_ids = {t['id'] for t in body['tabs']}
-    assert served_ids == set(KNOWN_TABS) - {'regions'}
+    # The audit queue is listed only while a drawn sample is pending.
+    assert served_ids == set(QUEUES) - {'regions', 'audit'}
     for tab in body['tabs']:
         assert tab['label']
         assert tab['description']
     by_id = {t['id']: t for t in body['tabs']}
-    assert by_id['classifier_blind_spots']['label'] == 'Classifier blind spots'
+    assert by_id['to_label']['label'] == 'To label'
 
 
 def test_review_tabs_omits_regions_tab_without_a_profile(client: TestClient) -> None:
@@ -195,7 +197,7 @@ def test_review_tabs_includes_regions_tab_with_a_profile(client: TestClient) -> 
     resp = client.get('/curation/projects/default/review/tabs')
     assert resp.status_code == 200, resp.text
     served_ids = {t['id'] for t in resp.json()['tabs']}
-    assert served_ids == set(KNOWN_TABS)
+    assert served_ids == set(QUEUES) - {'audit'}
 
 
 def test_review_tabs_regions_label_uses_the_active_profiles_display_name(
@@ -363,25 +365,6 @@ def test_regions_vocabulary_text_free_profile_serves_no_text_vocabulary(
     assert summary['text_hint_enabled'] is False
 
 
-def test_regions_vocabulary_text_hint_needs_an_ocr_pipeline(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.services.detection import profile_registry
-
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_OCR_PIPELINE_MODEL', '')
-    profile_registry._reset_registry_for_tests()
-    try:
-        body = client.get('/curation/projects/default/regions/vocabulary').json()
-        assert 'ocr' not in {d['role'] for d in body['detectors']}
-        assert 'segmenter_text_hint' not in {s['id'] for s in body['region_sources']}
-        # Text reading is independent of the hint.
-        assert body['region_profile']['reads_text'] is True
-        assert body['text_rules'] is not None
-    finally:
-        profile_registry._reset_registry_for_tests()
-
-
 @pytest.mark.usefixtures('reference_region_profile')
 def test_regions_vocabulary_text_reading_profile_summary(client: TestClient) -> None:
     summary = client.get('/curation/projects/default/regions/vocabulary').json()['region_profile']
@@ -394,7 +377,8 @@ def test_regions_vocabulary_segmenter_only_profile_lists_no_detector(
 ) -> None:
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
+    # The plate example now ships a detector; the wheel example is the segmenter-only one.
+    monkeypatch.setenv('OP_REGION_PROFILE_PATH', VEHICLE_WHEEL_PROFILE_PATH)
     profile_registry._reset_registry_for_tests()
     try:
         body = client.get('/curation/projects/default/regions/vocabulary').json()

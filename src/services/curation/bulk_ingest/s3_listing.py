@@ -16,20 +16,21 @@ listing that is too slow.
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.bulk_ingest.object_queue import QueueEntry
+from src.services.curation.bulk_ingest.source_queue import QueueEntry
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from src.services.curation.bulk_ingest.object_queue import ObjectQueue
     from src.services.curation.bulk_ingest.object_store import ListedObject, ObjectStore
+    from src.services.curation.bulk_ingest.source_queue import SourceQueue
 
 WATERMARK_OVERLAP_S = 120.0
 SCAN_META = 'scan'
@@ -50,6 +51,10 @@ class ScanResult:
     queued: int = 0
     duplicates: int = 0
     resumed: bool = False
+    # Entries a folder pass could not queue (symlinks not followed, unreadable directories or
+    # files); the run reports them instead of completing clean on an empty queue.
+    unreadable: int = 0
+    unreadable_samples: list[str] = field(default_factory=list)
 
 
 def wanted_extension(key: str, extensions: frozenset[str]) -> bool:
@@ -63,7 +68,7 @@ class _Pass:
     def __init__(
         self,
         store: ObjectStore,
-        queue: ObjectQueue,
+        queue: SourceQueue,
         bucket: str,
         extensions: frozenset[str],
         watermark: float | None,
@@ -148,7 +153,7 @@ class _Pass:
 
 def scan_s3(
     store: ObjectStore,
-    queue: ObjectQueue,
+    queue: SourceQueue,
     *,
     bucket: str,
     prefix: str,
@@ -182,7 +187,12 @@ def scan_s3(
     )
     children = run.list_root(prefix)
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(run.list_partition, child, child) for child in children]
+        # A pool thread starts with an empty context: each partition runs in a copy of this one, so its
+        # writes bind the actor and project of the job that started the pass.
+        futures = [
+            pool.submit(contextvars.copy_context().run, run.list_partition, child, child)
+            for child in children
+        ]
         error: BaseException | None = None
         for future in futures:
             try:

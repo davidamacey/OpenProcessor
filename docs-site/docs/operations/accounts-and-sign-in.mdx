@@ -1,0 +1,103 @@
+---
+sidebar_position: 17
+title: Accounts and sign-in
+---
+
+# Accounts and sign-in
+
+Everyone who uses OpenProcessor signs in with an account. The person who installed it is the **install
+owner**: the installer makes that account and, once the stack is healthy, prints its one-time setup link.
+
+<Screenshot name="app/login-1440.webp" alt="The sign-in page" caption="Sign in with a password, a passkey or single sign-on" width={1440} height={900} />
+
+## Sign in
+
+1. **First time:** open your one-time setup link (valid 72 hours), choose a password or a passkey, and you are in.
+   An administrator gives other people their own link.
+2. **Later:** open the server's address and sign in with your email and password, **Sign in with a passkey**,
+   or **Sign in with single sign-on** when your server has it set up.
+3. Passkeys need the server opened over HTTPS at its set address, or on localhost.
+
+## Your account
+
+Open the person icon at the top right, then **Account**.
+
+<Screenshot name="app/account-sign-in-1440.webp" alt="The Sign-in tab of the account page" caption="Account, Sign-in: change your password and add passkeys" width={1440} height={900} />
+
+- **Profile:** your name and email, role, last sign-in and the space you use.
+- **Sign-in:** change your password; add a passkey (a synced passkey also works on your other devices; add a
+  second one in case you lose the first).
+- **Sessions:** every place you are signed in, with **Sign out** for each and **Sign out everywhere else**.
+- **API keys:** keys that let a script act as you with only the permissions you choose.
+- **Locked folder:** set the PIN for the library's locked folder.
+- **Activity:** your recent sign-ins and changes.
+
+<Screenshot name="app/account-sessions-1440.webp" alt="The Sessions tab listing where you are signed in" caption="Sessions: this session and every other place you are signed in" width={1440} height={900} />
+
+<Screenshot name="app/account-430.webp" alt="The account page on a phone" caption="On a phone the account page is one column" width={430} height={932} />
+
+## Administrators
+
+An administrator sees **Administration** in the same settings menu.
+
+<Screenshot name="app/admin-users-1440.webp" alt="The Users page of the administrator" caption="Users: everyone who can sign in, their space and when they last signed in" width={1440} height={900} />
+
+- **Add a user:** give a name and an email, choose **Member** or **Administrator**, an optional space limit
+  and whether a passkey is required. The server does not send email: you give them the one-time setup link
+  that is shown once.
+- **Edit** a user to change the role, disable or restore them (a disabled user is signed out now), set the
+  space limit, grant **Source folders** (server folders they may read in place), make a **New setup link**,
+  and see or end their sessions. Deleting a user has a cancel window.
+<Screenshot name="app/admin-add-user-1440.webp" alt="The Add a user dialog" caption="Add a user: name, email, role, space limit" width={1440} height={900} />
+
+- **Audit log:** sign-ins, refusals and changes to people, newest first; filter by event, person and date.
+
+<Screenshot name="app/admin-audit-1440.webp" alt="The audit log" caption="Audit log: who did what, from which device" width={1440} height={900} />
+
+## From the server's terminal
+
+Run these from the install directory. The stack must be up (they run inside the API image).
+
+```bash
+./openprocessor user list
+./openprocessor user setup-link
+./openprocessor user reset-link ben@example.test
+./openprocessor user disable ben@example.test
+./openprocessor user enable ben@example.test
+./openprocessor user sessions-revoke ben@example.test
+```
+
+| Command | What it does |
+|---|---|
+| `user list [--state STATE]` | Everyone, newest first: email, name, role, state, last sign-in |
+| `user setup-link` | A new one-time link (72 hours) for the install owner; a newer link ends the older one |
+| `user reset-link EMAIL` | The same for any person, the owner included, who cannot sign in |
+| `user disable EMAIL` / `enable EMAIL` | Stop or restore a person's way in; disabling ends their sessions and keys |
+| `user sessions-revoke EMAIL` | End every session of a person, without disabling them |
+
+An install with no web app (no `cropwright` tier) and no `OP_PUBLIC_URL` has no page that opens a link. `user setup-link`
+and `user reset-link` still make the link and print its token with the calls that redeem it at this install's own API
+address: `GET /curation/auth/setup/{token}` shows who it is for, and `POST /curation/auth/setup/{token}/password`
+(a JSON body with `password`, and `email` for the owner) chooses the password and signs the person in. To get the
+page, add the web app (`./setup-openprocessor.sh --tiers <your tiers>,cropwright`) or set `OP_PUBLIC_URL`.
+If the API is published beyond this computer, those calls need https.
+
+An email is the whole address, in any case. An unknown email exits with status 1 and says there is no account.
+The owner cannot be disabled or have sessions ended from here, so the server cannot lock itself out. No command
+asks for or takes a password: a person chooses theirs on the page a link opens. Each act is written to the audit
+log with the server as the actor. Administrators do the same from the Cropwright admin page.
+
+## HTTPS and the address people open
+
+Set `OP_PUBLIC_URL` to the one address people open when the ports are published beyond this computer; the
+installer asks for it. Over plain `http://` on your network a password crosses it in clear text, so put a
+certificate in `secrets/tls`, or a reverse proxy with its own certificates in front. A self-signed certificate
+works but browsers warn once and passkeys do not work with it. The three ways to a trusted certificate and the
+single sign-on settings (Authelia, Authentik, Pocket ID, Keycloak) are in
+[INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#sign-in-https-and-single-sign-on).
+
+## What accounts do not protect
+
+An administrator can reset a person's credentials; anyone with shell access can read every file; the locked
+folder is an access gate, not encryption. The full list and the security level the design follows are in
+[SECURITY.md](https://github.com/davidamacey/OpenProcessor/blob/main/SECURITY.md#what-accounts-do-and-do-not-protect).

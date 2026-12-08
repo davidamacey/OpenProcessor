@@ -1,6 +1,6 @@
 /**
  * Wire types for the projects surface
- * (`docs/design/any-domain-rev3-and-projects-contract-review-2026-09-26.md`
+ * (any-domain rev3 and projects contract review
  * §7; OpenProcessor `cutover/projects-foundation` P1 +
  * `cutover/projects-lifecycle` P3). `GET {globalApi()}/projects` is the
  * switcher vocabulary and the only global read the app needs before
@@ -10,22 +10,39 @@
  * Pinned key-for-key to the vendored OpenAPI by
  * `src/lib/contract/projectsContract.test.ts`.
  */
+import type { ProjectKind } from '$lib/types';
 import type { ModelSharingUser } from '$lib/types_models';
 
 export interface ProjectCounts {
-  /** `null` when the count could not be read (an outage), never a faked 0. */
+  /** Exact totals the backend reads from the project's summaries. */
   images: number | null;
   items: number | null;
-  /** `null` when the backend hasn't computed it (served, not faked as 0). */
   validated: number | null;
-  /** v0.4.0: items with a vector; `null` when not computed. */
-  items_embedded: number | null;
 }
 
 export interface ProjectOrigin {
   kind: string;
   job_id?: string;
   sources?: string[];
+}
+
+/** One item or box space whose vectors are not of this deployment's encoder. */
+export interface EncoderMismatchSpace {
+  target: 'item' | 'box';
+  space_key: string;
+  /** The Triton image model the space's vectors came from; `null` when none is recorded. */
+  registered_model: string | null;
+  /** The model this deployment's encoder makes them with. */
+  encoder_model: string;
+  message: string;
+}
+
+/** Served on a project whose item or box vectors are of another model than this deployment's
+ *  encoders (made before the crop encoder, or at the other crop size): its writers refuse.
+ *  `message` names the remedy, a new project. */
+export interface EncoderMismatch {
+  message: string;
+  spaces: EncoderMismatchSpace[];
 }
 
 /** One entry of `GET {globalApi()}/projects`'s `projects` list. */
@@ -38,6 +55,9 @@ export interface ProjectSummary {
    *  client-side — always this served value. */
   prefix: string;
   status: string;
+  /** Served: what the project is for, labelling and training (`workspace`) or a photo
+   *  library (`library`). */
+  kind: ProjectKind;
   /** Served: whether writes are accepted (false for everything but
    *  `active`). */
   writable: boolean;
@@ -65,26 +85,8 @@ export interface ProjectSummary {
   updated_at: string;
   counts: ProjectCounts;
   origin?: ProjectOrigin | null;
-}
-
-export interface ProjectCapacity {
-  status: 'ok' | 'warn' | 'blocked';
-  active_shards: number;
-  per_project_shards: number;
-  soft_limit: number;
-  hard_limit: number;
-  heap_max_bytes: number;
-  max_shards_per_node: number;
-  data_nodes: number;
-  projects_until_soft_limit: number;
-  /** `active_shards + per_project_shards`: the total if one more project
-   *  were created. */
-  shards_after_create: number;
-  /** Which limit `soft_limit` is: the heap-derived one, or the cluster's
-   *  own hard limit when that is lower. */
-  limit_source: 'heap' | 'cluster_max_shards_per_node';
-  message: string;
-  labels: Record<string, string>;
+  /** Derived at read time; absent or `null` when the project's spaces are the encoders'. */
+  encoder_mismatch?: EncoderMismatch | null;
 }
 
 export interface ProjectLimits {
@@ -106,12 +108,24 @@ export interface ProjectLabels {
 export interface ProjectsResponse {
   default_slug: string;
   projects: ProjectSummary[];
-  /** `null` only when OpenSearch is unreachable — create stays enabled
-   *  and the server decides. */
-  capacity: ProjectCapacity | null;
   limits: ProjectLimits;
   labels?: ProjectLabels;
   include_archived: boolean;
+  /** Projects matching `q`, before `limit` cut the page. */
+  total: number;
+  /** Pass as `cursor` for the next page; `null` on the last. */
+  next_cursor: string | null;
+  /** The sort id this page is in. */
+  sort: string;
+  /** The served sorts, labelled. */
+  sort_options: { id: string; label: string }[];
+  /** Set when the sort ranks only this many recent matches (`items:desc`); `null` when exact. */
+  /** Page size when `limit` is omitted, and the most one page may hold. */
+  default_limit: number;
+  max_limit: number;
+  sort_cap: number | null;
+  /** The statuses the `status` filter takes, in display order, labelled. */
+  status_options: { id: string; label: string }[];
 }
 
 export interface ProjectWarning {
@@ -131,10 +145,12 @@ export interface KeymapCloneConflict {
   class_name: string;
 }
 
-/** Every lifecycle mutation (create 201, PATCH, archive, unarchive,
+/** Every lifecycle mutation (create 202, PATCH, archive, unarchive,
  *  clone_settings, and a real delete's 202) answers this envelope. */
 export interface ProjectLifecycleResponse {
   project: ProjectSummary;
+  /** The queued job doing the lifecycle work (create and delete are 202), when there is one. */
+  job_id?: string | null;
   warnings?: ProjectWarning[];
   keymap_clone_conflicts?: KeymapCloneConflict[];
 }
@@ -157,6 +173,8 @@ export interface CreateProjectRequest {
   description?: string;
   clone_settings_from?: string | null;
   clone_axes?: string[] | null;
+  /** Omitted means `workspace`. */
+  kind?: ProjectKind;
 }
 
 export interface PatchProjectRequest {
@@ -191,7 +209,6 @@ export interface DeleteReference {
 /** `DELETE {globalApi()}/projects/{slug}?dry_run=true` — report only,
  *  writes nothing. */
 export interface DeleteDryRunResponse {
-  indexes: { name: string; docs: number; store_bytes?: number | null }[];
   dirs: { path: string; bytes: number }[];
   promoted_models: string[];
   mlflow_experiment: string;

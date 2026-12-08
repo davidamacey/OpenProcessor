@@ -1,0 +1,32 @@
+# Size budgets of our images, in bytes (decimal, as `docker image ls` prints), read by
+# scripts/release/image_footprint.py --budgets and by the release build.
+# key = the key of scripts/lib/image_keys.sh. parent "-": the whole image must be at most max_bytes.
+# Otherwise only the bytes the image adds over the parent image's layers count (layers shared with
+# the parent are free), so the bar follows the build graph. Bars: chapters of S (slim images) B1.
+# Only the coordinator edits a value, from a measured build; a value only goes down.
+# api = 3000000000 plus the ffmpeg layers of the media image folded into it (109954048 bytes of binary and 38912 of
+# licence text, measured with image_footprint.py on op-local/openprocessor-media:w34d-19e343a06).
+# The four small images were raised on 6 Dec 2026 to the sizes measured on the w34f images (chapter S footprint run,
+# artifacts_local/reports/chS/w34f.md section 2): server 183190000 -> 187584512, frame_engine 254350000 ->
+# 258697216, cropwright 82150000 -> 83211264, postgres 495000000 -> 499979264. The growth is features, not a slimming
+# regression (no Python or CUDA layer is in any of them); the values go down from here.
+# 8 Dec 2026, from the v0.7.0 release dry run (7c09b5da8): frame_engine 258697216 -> 258735104 (+37888: crate
+# versions 0.1.0 -> 0.7.0) and cropwright 83211264 -> 83224064 (+12800: the release-day UI fixes, account menu on
+# /projects, member section select). Features again, not a slimming regression.
+# 8 Dec 2026, postgres 499979264 -> 535684608 (+35705344, measured with image_footprint.py on a local build of
+# docker/postgres): the OS security refresh layer (libc, openssl, krb5, zstd, zlib, base-files, passwd) rewrites
+# those packages' files into a new layer above the digest-pinned base, whose lower layers keep the old copies. The
+# pgdg packages (server, libpq) and the locale data packages are held, which keeps the layer to 36 MB instead of
+# 60 MB (locales unheld: 560979456 total; the unheld upgrade that also pulled the server from pgdg: 637248000). Not a slimming regression.
+# key	parent	max_bytes
+api	-	3109992960
+ml	api	6500000000
+export	ml	5200000000
+trainer	ml	800000000
+library_render	ml	1200000000
+segmenter	ml	1000000000
+triton	-	8000000000
+frame_engine	-	258735104
+server	-	187584512
+cropwright	-	83224064
+postgres	-	535684608

@@ -26,6 +26,7 @@ const NONE: ActiveConfigResponse = {
 
 const DETECTOR: IngestDetectorInfo = {
   model: 'yolo11_small_trt',
+  display_name: 'yolo11_small_trt',
   version: '1',
   input_size: 640,
   assigns_class: false,
@@ -48,14 +49,14 @@ function render(detector: IngestDetectorInfo | null): string {
 describe('ActiveIngestProfileCard with no active profile', () => {
   it('says ingest uses the deployment detector, never that it is refused', () => {
     const text = render(DETECTOR);
-    expect(text).toContain('deployment');
+    expect(text).toContain('this installation came with');
     expect(text).toContain('yolo11_small_trt');
     expect(text).not.toContain('refused');
   });
 
   it('still states the fallback when no detector is served', () => {
     const text = render(null);
-    expect(text).toContain('deployment');
+    expect(text).toContain('this installation came with');
     expect(text).not.toContain('refused');
   });
 });

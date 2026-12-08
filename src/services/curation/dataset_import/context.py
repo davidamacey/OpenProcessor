@@ -1,23 +1,21 @@
 """What one import run carries: pinned, serializable inputs plus the
-process-local handles (OpenSearch, the ingest service) a worker rebuilds."""
+process-local ingest service a worker rebuilds."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
-
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Awaitable, Callable
     from pathlib import Path
-
-    from opensearchpy import AsyncOpenSearch
 
     from src.services.curation.dataset_import.mapping import ResolvedMapping
     from src.services.curation.dataset_import.options import DatasetImportOptions
     from src.services.curation.dataset_import.prepare import PinnedProfile
+    from src.services.curation.dataset_import.rows import Ledger
     from src.services.curation.ingest import CurationIngestService
 
 
@@ -31,19 +29,23 @@ class ImportContext:
     source_sha: str
     source_format: str
     source_root: Path
-    opensearch: AsyncOpenSearch | Any
     service: CurationIngestService
-    images_index: str
-    items_index: str
-    crop_cache_dir: str | Path | None
     upload_root: Path
     export_root: Path | None
     freeze_test: bool
-    region_fields: RegionFields = field(default_factory=get_region_fields)
+    ledger: Ledger
     stem_resolutions: dict[str, Any] = field(default_factory=dict)
     """OpenProcessor-export stems resolved to existing docs (per chunk)."""
     seen_images: dict[str, dict[str, Any]] = field(default_factory=dict)
     """imohash -> the image this run already indexed (search may not see it yet)."""
+    enqueue_pending: Callable[[list[str]], Awaitable[None]] | None = None
+    """Records image wire ids as near-duplicate pending rows (reason ``added``); awaited once per
+    chunk for the photos that already existed and gained items (``index_items`` marks new photos
+    and their items itself)."""
+    operation_id: uuid.UUID | None = None
+    """The import's label operation, once opened (:func:`~.record_write.ensure_operation`)."""
+    added_to_existing: set[str] = field(default_factory=set)
+    """Wire ids of photos the project already held that this chunk added items to."""
     after_chunk: Callable[[int], Awaitable[None]] | None = None
     """Test hook: awaited after each finished chunk (crash injection)."""
 

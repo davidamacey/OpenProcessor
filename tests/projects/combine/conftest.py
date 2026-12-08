@@ -4,9 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.services.projects import lifecycle
-
-from .world import World
+from .world import RecordWorld
 
 
 if TYPE_CHECKING:
@@ -14,9 +12,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    async def _no_capacity(_client: Any) -> list[dict[str, str]]:
-        return []
-
-    monkeypatch.setattr(lifecycle, '_capacity_error_or_warning', _no_capacity)
-    return World(tmp_path, monkeypatch)
+def record_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg_registry: Any) -> RecordWorld:
+    """The projects of a db test on the migrated database, empty at the start of each test (the
+    projects and their slugs of an earlier test of the file are gone; db tests only)."""
+    return RecordWorld(tmp_path, monkeypatch, pg_registry)

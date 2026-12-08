@@ -64,14 +64,13 @@ are described there. `make scan` and `make clone-refs-*` wrap two of them.
 Shell libraries sourced by the installer and the CLI: `colors.sh`, `gpu.sh`,
 `ports.sh`, `config.sh` (with `config_models.sh`, the per-model generators),
 `download.sh`, `export.sh` (with `export_steps.sh`, the per-model exports),
-`model_setup.sh` (model groups; tables in `model_groups.sh`, the engine stamp ledger in `model_stamps.sh`), `opensearch_heap.sh` (heap sizing),
+`model_setup.sh` (model groups; tables in `model_groups.sh`, the engine stamp ledger in `model_stamps.sh`), `host_sizing.sh` (API worker count),
 `image_keys.sh` (the `images.lock` key table), `vlm_catalog.sh` (reads
 `examples/vlm/catalog.tsv`) and `vlm_switch.sh` (`openprocessor vlm
 use|apply|status|probe`). The CLI loads its command groups on demand from
 `cli_core.sh`, `cli_dev.sh` (checkout-only) and `cli_gpu.sh`. Checkout-only
 helpers: `setup_prereq.sh` and `setup_services.sh` (`setup.sh` steps) and
-`paddleocr_export.sh`, `paddleocr_config.sh`, `paddleocr_ops.sh`
-(`export_paddleocr.sh`).
+`paddleocr_export.sh`, `paddleocr_ops.sh` (`export_paddleocr.sh`).
 
 ## `scripts/release/`
 
@@ -135,7 +134,7 @@ Flags: `--api`, `--project`, `--api-prefix`, `--container-dir`, `--host-dir`,
 The curation subsystem ships behind the `curation` compose profile. See
 [`docs/CURATION.md`](../docs/CURATION.md). Scripts that act on a project take
 `--project SLUG` (default `$OP_CURATION_PROJECT`, else `default`) and bind it
-before touching OpenSearch.
+before touching the database.
 
 ### Workers (compose services)
 
@@ -145,7 +144,6 @@ before touching OpenSearch.
 | `vlm_worker.py` | `curation-vlm-worker` | Long-lived VLM labeling and verification loop |
 | `auto_label_worker.py` | `curation-auto-label-worker` | Drives the `POST /curation/projects/{project}/pipeline/auto_label` job protocol |
 | `assist_loop_worker.py` | `curation-assist-loop-worker` | Runs the cluster-sampled auto-label loop jobs (`POST /curation/projects/{project}/assist/loops`) |
-| `cluster_refresh_daemon.py` | `curation-cluster-refresh` | Triggers residual-clustering refresh as the item count grows |
 | `bakeoff/` | `curation-evaluator` | Model-comparison harness: scores models per class on an eval dataset's test split, aggregates comparisons; domain examples under `examples/bakeoff/` |
 
 ### Ingest and import
@@ -165,15 +163,10 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 | Path | What it does |
 |---|---|
 | `backfill_scores.py` | Backfill item-quality scores |
-| `backfill_region_embeddings.py` | Write `region_box_embeddings` for every embeddable box that has none (human-drawn, moved or older boxes) |
 | `run_probe.py` | Probe-inference backfill: writes the `probe_pred_*` fields behind the uncertainty and model-disagreement review tabs; `--resume` skips items already scored by the same `--model-version` |
 | `requeue_regions.py` | Re-run the region stage on items parked in a terminal failure status, through the same selection and lock rule as `POST /curation/projects/{project}/reprocess`. `--missing-status` backfills items with no region status. Never touches human- or import-owned boxes |
-| `rederive_region_text.py` | Re-choose each box's `text` from its stored VLM and OCR readings under the profile's text rules; never changes human text |
-| `reclassify_after_registry_growth.py` | After adding classes or synonyms, promote unmatched items whose raw VLM label now resolves to an active class (never validated) |
-| `cluster_raw_labels.py` | Cluster the VLM's free-text class labels into candidate sub-classes and write the fields read by `GET /curation/projects/{project}/review/raw_label_clusters` (`--dry-run --report` previews) |
-| `seed_class_registry.py` | Seed or extend the project's class registry document from a detector ONNX's embedded names or a `data.yaml`, append-only; `--check` fails on class-order drift |
-| `migrate_class_registry.py` | Move each project's class registry between `class_registry.json` and its OpenSearch document (`--project`/`--all`, `--dry-run`, `--reverse`); run by `./openprocessor curation migrate-registry` and by `upgrade` |
-| `repair_empty_vlm_answers.py`, `repair_unmatched_class.py`, `repair_stale_label_source.py`, `repair_merged_active_classes.py`, `revert_class_cluster_promotions.py` | One-off data repairs for known legacy states; read each script's header before use |
+| `reclassify_after_registry_growth.py` | After adding classes or synonyms, rewrite the unmatched VLM answers whose raw label now resolves to an active class (never validated) |
+| `cluster_raw_labels.py` | Cluster the VLM's free-text class labels into candidate sub-classes and write the `raw_label_clusters` rows (one per raw label) read by `GET /curation/projects/{project}/review/raw_label_clusters` (`--dry-run --report` previews) |
 | `prune_exports.py`, `prune_training_runs.py` | Keep-last retention for export directories, finished training runs and bake-off output |
 | `seed_live_harness.py` | Seeds the throwaway `docker/test/compose.yml` live stack. It refuses to run against an index without a `verify_` prefix. Never point it at a real deployment |
 
@@ -181,7 +174,7 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 
 ```bash
 make help           # every target
-make up             # core stack (Triton, API, OpenSearch)
+make up             # core stack (Triton, API, PostgreSQL)
 make up-monitoring  # core plus Prometheus, Grafana, Loki
 make down
 make logs-api
@@ -203,4 +196,3 @@ make sample-coco-readme
 ## Port reference
 
 All ports are listed in [Compose profiles](../docs-site/docs/getting-started/compose-profiles.mdx#ports).
-

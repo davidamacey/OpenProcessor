@@ -13,19 +13,28 @@ into it (a ``proposal_chain`` note, plus a ``class_mismatch`` record when the
 classes differ); one that overlaps an unlocked machine item refreshes it;
 an unmatched one becomes a new machine item.
 
-No I/O, no OpenSearch: the caller supplies :class:`ExistingItem` rows built
+A proposal is paired only with a stored item of the SAME detector (``box_detector`` and
+``box_detector_version``); an item or proposal with no origin pairs with any, and an unlocked item
+of a detector the run did not use is never listed as stale.
+
+No I/O, no database: the caller supplies :class:`ExistingItem` rows built
 from the image's docs (``locked`` comes from
-:func:`~src.clients.occ.is_locked_item`) and applies the returned plan.
+:func:`~src.domain.fold_locks.is_locked_item`) and applies the returned plan.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from src.services.detection.geometry import iou
 
 
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
 BBox = tuple[float, float, float, float]
+Origin = tuple[str, str | None]
 
 LABEL_IOU_MATCH = 0.5
 
@@ -51,7 +60,17 @@ class ExistingItem:
     bbox_norm: BBox
     class_name: str | None
     locked: bool
-    """The item carries any locked part (class, box, region verdict)."""
+    """The item carries any locked part (class, box, region verdict, geometry)."""
+    detector_bbox_norm: BBox | None = None
+    """The detector's original box of an item a person moved. A locked item also owns this
+    spot, or a re-detect would create the box again beside the moved item."""
+    box_detector: str | None = None
+    box_detector_version: str | None = None
+    """Which detector found the box; none for a drawn, moved or imported one."""
+
+    @property
+    def origin(self) -> Origin | None:
+        return None if self.box_detector is None else (self.box_detector, self.box_detector_version)
 
 
 @dataclass(frozen=True)
@@ -60,6 +79,12 @@ class Proposal:
     class_id: int | None
     class_name: str | None
     score: float
+    box_detector: str | None = None
+    box_detector_version: str | None = None
+
+    @property
+    def origin(self) -> Origin | None:
+        return None if self.box_detector is None else (self.box_detector, self.box_detector_version)
 
 
 @dataclass(frozen=True)
@@ -100,12 +125,52 @@ def _same_box(a: BBox, b: BBox) -> bool:
     return all(abs(x - y) <= SAME_BOX_TOLERANCE for x, y in zip(a, b, strict=True))
 
 
+def _candidate_pairs(
+    existing: list[ExistingItem], proposals: list[Proposal]
+) -> list[tuple[float, str, int, int]]:
+    """``(-iou, crop_id, proposal index, item index)`` for every overlap, best first."""
+    pairs: list[tuple[float, str, int, int]] = []
+    for ei, item in enumerate(existing):
+        for pi, prop in enumerate(proposals):
+            if item.origin is not None and prop.origin is not None and item.origin != prop.origin:
+                continue
+            value = iou(item.bbox_norm, prop.bbox_norm)
+            if item.locked and item.detector_bbox_norm is not None:
+                value = max(value, iou(item.detector_bbox_norm, prop.bbox_norm))
+            if value >= LABEL_IOU_MATCH:
+                pairs.append((-value, item.crop_id, pi, ei))
+    pairs.sort()
+    return pairs
+
+
+def _record_match(plan: MergePlan, item: ExistingItem, prop: Proposal, match_iou: float) -> None:
+    """File one matched item/proposal pair under merged, refreshed or replaced."""
+    if item.locked:
+        plan.merged_into_locked.append((item.crop_id, prop))
+        if item.class_name != prop.class_name:
+            plan.disagreements.append(
+                Disagreement(
+                    DISAGREEMENT_CLASS_MISMATCH,
+                    item.crop_id,
+                    item.bbox_norm,
+                    label_class=item.class_name,
+                    detector_class=prop.class_name,
+                    iou=match_iou,
+                )
+            )
+    elif _same_box(item.bbox_norm, prop.bbox_norm):
+        plan.refreshed.append((item.crop_id, prop))
+    else:
+        plan.replaced.append((item.crop_id, prop))
+
+
 def merge_item_proposals(
     existing: list[ExistingItem],
     proposals: list[Proposal],
     *,
     remove_stale: bool = False,
     on_negative_frame: bool = False,
+    detectors: Collection[Origin] | None = None,
 ) -> MergePlan:
     """Match ``proposals`` to ``existing`` items and return the plan.
 
@@ -115,15 +180,11 @@ def merge_item_proposals(
     (the ``detect`` reprocess scope) also lists unlocked items no proposal
     matched; a locked item is never listed, only reported as a
     ``missed_label``. ``on_negative_frame`` reports an unmatched proposal as
-    an ``unmatched_detection`` (a likely false positive).
+    an ``unmatched_detection`` (a likely false positive). ``detectors`` is the run's list of
+    ``(box_detector, box_detector_version)``: an unlocked item whose origin is not in it was not
+    looked for by this run, so it is not stale.
     """
-    pairs: list[tuple[float, str, int, int]] = []
-    for ei, item in enumerate(existing):
-        for pi, prop in enumerate(proposals):
-            value = iou(item.bbox_norm, prop.bbox_norm)
-            if value >= LABEL_IOU_MATCH:
-                pairs.append((-value, item.crop_id, pi, ei))
-    pairs.sort()
+    pairs = _candidate_pairs(existing, proposals)
 
     plan = MergePlan()
     taken_items: set[int] = set()
@@ -133,24 +194,7 @@ def merge_item_proposals(
             continue
         taken_items.add(ei)
         taken_props.add(pi)
-        item, prop = existing[ei], proposals[pi]
-        if item.locked:
-            plan.merged_into_locked.append((item.crop_id, prop))
-            if item.class_name != prop.class_name:
-                plan.disagreements.append(
-                    Disagreement(
-                        DISAGREEMENT_CLASS_MISMATCH,
-                        item.crop_id,
-                        item.bbox_norm,
-                        label_class=item.class_name,
-                        detector_class=prop.class_name,
-                        iou=-neg_iou,
-                    )
-                )
-        elif _same_box(item.bbox_norm, prop.bbox_norm):
-            plan.refreshed.append((item.crop_id, prop))
-        else:
-            plan.replaced.append((item.crop_id, prop))
+        _record_match(plan, existing[ei], proposals[pi], -neg_iou)
 
     for pi, prop in enumerate(proposals):
         if pi in taken_props:
@@ -178,7 +222,9 @@ def merge_item_proposals(
                     label_class=item.class_name,
                 )
             )
-        elif remove_stale:
+        elif remove_stale and (
+            detectors is None or item.origin is None or item.origin in detectors
+        ):
             plan.removed.append(item.crop_id)
     return plan
 

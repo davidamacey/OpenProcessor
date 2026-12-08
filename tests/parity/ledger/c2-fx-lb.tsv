@@ -1,0 +1,2 @@
+# Lane FX-LB (chapter 2 live reds): same_text_as is read into region_text on the record
+tests/curation/test_crops_cursor.py::test_a_text_match_on_another_box_has_not_moved	python: tests/curation/test_crops_cursor.py::test_same_text_as_is_read_into_an_exact_region_text

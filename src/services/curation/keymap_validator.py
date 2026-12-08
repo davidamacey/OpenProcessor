@@ -1,6 +1,6 @@
 """Keymap validator.
 
-Pure function: no OpenSearch I/O beyond the class list the caller
+Pure function: no I/O beyond the class list the caller
 already fetched (per the owner's per-project scope override, §0: class
 conflicts are checked against the *bound project's* registry only, not
 every project's).
@@ -20,6 +20,10 @@ from src.services.curation.keymap import (
     is_single_char,
     load_registry,
 )
+
+
+# Contexts that own Tab as an object-cycling key, so binding it there is not a focus-key surprise.
+_FOCUS_KEY_CONTEXTS = frozenset({'box_edit', 'editor'})
 
 
 @dataclass(frozen=True)
@@ -106,7 +110,7 @@ def _combo_issues(
                 {'combo': combo},
             )
         )
-    if combo in {'tab', 'shift+tab'} and action.context != 'box_edit':
+    if combo in {'tab', 'shift+tab'} and action.context not in _FOCUS_KEY_CONTEXTS:
         warnings.append(
             _warning(
                 'keymap_focus_key',

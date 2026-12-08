@@ -13,7 +13,7 @@ x-limits: &limits
 
 services:
   opensearch:
-    image: opensearchproject/opensearch:3.6.0
+    image: opensearchproject/opensearch:3.10.1
     <<: *limits
     profiles: [opensearch]
     environment:
@@ -28,7 +28,7 @@ services:
     volumes: ["os_data:/usr/share/opensearch/data"]
 
   milvus:
-    image: milvusdb/milvus:v2.6.25
+    image: milvusdb/milvus:v2.6.27
     <<: *limits
     profiles: [milvus]
     command: ["milvus", "run", "standalone"]
@@ -45,14 +45,18 @@ services:
       - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
 
   qdrant:
-    image: qdrant/qdrant:v1.19.2
+    image: qdrant/qdrant:v1.20.2
     <<: *limits
     profiles: [qdrant]
     ports: ["127.0.0.1:4703:6333", "127.0.0.1:4706:6334"]
     volumes: ["qdrant_data:/qdrant/storage"]
 
+  # Both PostgreSQL arms run the product's own image (docker/postgres: pgvector plus VectorChord), so
+  # they differ only by the index they build.
   pgvector:
-    image: pgvector/pgvector:0.8.7-pg17-trixie
+    build:
+      context: ../../postgres
+    image: openprocessor-bench-postgres:local
     <<: *limits
     profiles: [pgvector]
     shm_size: 8g
@@ -65,10 +69,34 @@ services:
       -c max_worker_processes=16 -c effective_cache_size=48GB -c max_wal_size=32GB
       -c checkpoint_timeout=30min -c synchronous_commit=off
     ports: ["127.0.0.1:4704:5432"]
-    volumes: ["pg_data:/var/lib/postgresql/data"]
+    volumes: ["pg_data:/var/lib/postgresql"]
+
+  # VectorChord (Postgres extension vchord, index vchordrq): the product's image, which carries the
+  # maintained fork's release (tensorchord/vchord-postgres is unmaintained and behind on PostgreSQL
+  # security fixes). The library must be preloaded.
+  # Postgres 18 keeps PGDATA below /var/lib/postgresql, so the volume is mounted there.
+  vchord:
+    build:
+      context: ../../postgres
+    image: openprocessor-bench-postgres:local
+    <<: *limits
+    profiles: [vchord]
+    shm_size: 8g
+    environment:
+      - POSTGRES_PASSWORD=bench
+      - POSTGRES_DB=bench
+    command: >
+      postgres -c shared_preload_libraries=vchord -c shared_buffers=16GB
+      -c maintenance_work_mem=8GB -c work_mem=256MB
+      -c max_parallel_maintenance_workers=15 -c max_parallel_workers=16
+      -c max_worker_processes=16 -c effective_cache_size=48GB -c max_wal_size=32GB
+      -c checkpoint_timeout=30min -c synchronous_commit=off
+    ports: ["127.0.0.1:4707:5432"]
+    volumes: ["vchord_data:/var/lib/postgresql"]
 
 volumes:
   os_data:
   milvus_data:
   qdrant_data:
   pg_data:
+  vchord_data:

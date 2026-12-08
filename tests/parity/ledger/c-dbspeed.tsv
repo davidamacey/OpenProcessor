@@ -1,0 +1,2 @@
+# Lane c-dbspeed: the equal-cost test counts the verifications instead of timing them (a wall-clock bound fails on a loaded host).
+tests/auth/test_passwords.py::test_every_failure_costs_the_same_within_a_fifth	python: tests/auth/test_passwords.py::test_every_failure_verifies_one_hash_made_with_the_same_parameters

@@ -1,12 +1,12 @@
 /**
- * The cluster page's facet chips: the counts are the served facets, and a
+ * The cluster scope's facet chips: the counts are the served facets, and a
  * selected chip goes out as the matching `GET /crops` parameter, unchanged.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 
 vi.mock('$app/state', () => ({
-  page: { params: { id: '7' }, url: new URL('http://x/p/default/clusters/7') },
+  page: { url: new URL('http://x/p/default/workspace?scope=cluster:uid-7') },
 }));
 vi.mock('$lib/api_clusters', async () => {
   const actual =
@@ -17,16 +17,20 @@ import { getCluster, getClusterFacets } from '$lib/api_clusters';
 import { createClusterDetailController } from './clusterDetailController.svelte';
 import type { ClusterFacets } from '$lib/types_clusterList';
 
+const UID = 'uid-7';
 const FACETS: ClusterFacets = {
-  cluster_id: 7,
+  cluster_uid: 'uid-7',
   total: 30,
   detector_classes: [
-    { value: 'widget_x', count: 20 },
-    { value: 'widget_y', count: 0 },
+    { value: 'widget_x', count: 20, label: null },
+    { value: 'widget_y', count: 0, label: null },
   ],
   class_sources: [],
   validation: { validated: 4, unvalidated: 26 },
-  review_tabs: { outliers: 3, detector_disagreements: 0 },
+  review_tabs: [
+    { value: 'outliers', count: 3, label: 'Outliers' },
+    { value: 'detector_disagreements', count: 0, label: 'Detector disagrees' },
+  ],
   detector_confidence: [
     { min: 0.0, max: 0.1, count: 0 },
     { min: 0.9, max: null, count: 12 },
@@ -39,7 +43,7 @@ let cleanup: (() => void) | undefined;
 function wire() {
   let view!: ReturnType<typeof createClusterDetailController>;
   cleanup = $effect.root(() => {
-    view = createClusterDetailController();
+    view = createClusterDetailController(() => UID);
   });
   flushSync();
   return view;
@@ -54,9 +58,9 @@ const lastOpts = () => vi.mocked(getCluster).mock.calls.at(-1)![4]!;
 
 beforeEach(() => {
   vi.mocked(getCluster).mockResolvedValue({
-    cluster: { id: 7 } as never,
+    cluster: { uid: 'uid-7' } as never,
     cardError: null,
-    crops: { items: [], total: 0, page: 1, page_size: 60 },
+    crops: { items: [], total: 0, next_cursor: null, limit: 60 },
   });
   vi.mocked(getClusterFacets).mockResolvedValue(FACETS);
 });
@@ -71,7 +75,7 @@ describe('cluster facets', () => {
   it('reads the served facets for the viewed cluster', async () => {
     const view = wire();
     await settle();
-    expect(getClusterFacets).toHaveBeenCalledWith(7);
+    expect(getClusterFacets).toHaveBeenCalledWith('uid-7');
     expect(view.facets).toEqual(FACETS);
   });
 

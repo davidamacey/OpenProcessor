@@ -4,6 +4,7 @@ import type { ScoreCoverageEntry } from '$lib/api_scores';
 
 function entry(overrides: Partial<ScoreCoverageEntry> = {}): ScoreCoverageEntry {
   return {
+    label: 'Uniqueness',
     field: 'uniqueness_score',
     n_scored: 100,
     total: 7961,
@@ -51,12 +52,20 @@ describe('classifyScoresPoll', () => {
     expect(classifyScoresPoll('failed')).toBe('failed');
   });
 
-  it('cancelled classifies as cancelled', () => {
+  it('canceled classifies as canceled', () => {
     expect(classifyScoresPoll('cancelled')).toBe('cancelled');
   });
 
   it('completed classifies as completed', () => {
     expect(classifyScoresPoll('completed')).toBe('completed');
+  });
+
+  it('a queued, paused or canceling job keeps polling; interrupted fails', () => {
+    for (const s of ['queued', 'paused', 'cancelling'] as const) {
+      expect(classifyScoresPoll(s)).toBe('running');
+    }
+    expect(classifyScoresPoll('interrupted')).toBe('failed');
+    expect(classifyScoresPoll('completed_with_errors')).toBe('completed');
   });
 
   it('idle (unreachable in practice) still resolves to completed, not left hanging', () => {

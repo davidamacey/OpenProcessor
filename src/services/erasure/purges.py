@@ -1,0 +1,150 @@
+"""The two purges of a whole kind of data, subjects of job ``library_erasure`` (ruling M9).
+
+``faces_all``: every face of the project, then every person entity of it. A chunk of at most
+``runner.CHUNK`` faces is one transaction in the guard of the project's row (the faces locked
+``FOR UPDATE`` at rank 7, their vectors, claims, person operations and explicit entries, then the rows;
+their crop files go after the commit), then chunks of person entities (their operations, the
+smart-album clauses that name them, the entity rows). The photos stay.
+
+``text_all``: every ``text_lines`` row of the project in chunks; each chunk rebuilds the word-search
+copy of the photos that lost text in the same transaction, so no search document keeps the text.
+
+Each subject ends in the runner's counts-only audit row (kind ``faces`` or ``ocr``) and is resumable
+from the job's row: a finished chunk is gone, so the next pass reads the next rows.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import erasure as repo, erasure_purges as purge_repo, search_copy
+from src.db.session import async_session_factory, deployment_tx
+from src.services.erasure import files, runner
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from src.db.repos.projects import ProjectRow
+
+FACE_COUNTS = ('faces', 'persons', 'operations', 'smart_albums', 'files')
+STOPPED_FACES_ON = 'faces_on'
+"""The ``stopped`` value of a library's purge that met its face switch turned back on."""
+TEXT_COUNTS = ('text_lines',)
+
+
+async def _face_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
+    """One chunk of the project's faces; the row with its new numbers, and whether to go on."""
+    async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
+        await repo.set_guard(session, row.id)
+        faces = await purge_repo.lock_first_faces(session, project.id, runner.CHUNK)
+        if not faces:
+            return row, False
+        moved, entries = await runner.take_faces(
+            session, project, faces, [], keep_faces=False, every_operation=True
+        )
+        counts = runner.added(row.counts, faces=moved['faces'], operations=moved['operations'])
+        await repo.finish_chunk(session, project.id, row.id, counts, entries)
+    pending = (*row.pending_files, *entries)
+    return repo.JobRow(row.id, row.project_id, row.state, counts, pending), True
+
+
+async def _person_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
+    """One chunk of the project's person entities, once no face names them."""
+    async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
+        await repo.set_guard(session, row.id)
+        await repo.lock_people(session, project.lock_key)
+        page = await purge_repo.person_page(session, project.id, runner.CHUNK)
+        locked = await repo.lock_entities_for_erase(session, project.id, page)
+        if not locked:
+            return row, False
+        counts = runner.added(
+            row.counts, **await runner.delete_person_rows(session, project, locked)
+        )
+        await repo.finish_chunk(session, project.id, row.id, counts, [])
+    return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), True
+
+
+async def _text_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
+    """One chunk of the project's text lines, the search copy and the text-read ledger row of the photos
+    that lost text."""
+    async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
+        await repo.set_guard(session, row.id)
+        photos = await purge_repo.delete_text_lines(session, project.id, runner.CHUNK)
+        if not photos:
+            return row, False
+        await purge_repo.clear_text_read(session, project.id, photos)
+        await search_copy.refresh(session, photos)
+        counts = runner.added(row.counts, text_lines=len(photos))
+        await repo.finish_chunk(session, project.id, row.id, counts, [])
+    return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), True
+
+
+async def _totals(job_id: uuid.UUID, names: tuple[str, ...]) -> dict[str, Any]:
+    async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
+        return dict(runner.sum_rows(await repo.job_rows(session, job_id), names))
+
+
+async def library_faces_on(project_id: uuid.UUID) -> bool:
+    """Whether face recognition is on for the library now (the deployment's switch and the library's):
+    the guard of a purge started for one library, which must never empty what recognition refills."""
+    from src.services.library.people import face_switch
+
+    return face_switch.faces_on(await face_switch.library_values(project_id))
+
+
+async def _faces_and_files(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRow, bool]:
+    row, more = await _face_chunk(project, row)
+    return await files.remove_pending(project, row), more
+
+
+async def _slices(
+    chunk: Callable[[ProjectRow, repo.JobRow], Awaitable[tuple[repo.JobRow, bool]]],
+    project: ProjectRow,
+    row: repo.JobRow,
+    stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None,
+) -> tuple[repo.JobRow, bool]:
+    """Run ``chunk`` until none is left; ``(row, stopped)``. ``stop_if`` is asked before every slice."""
+    more = True
+    while more:
+        if stop_if is not None and await stop_if(project.id):
+            return row, True
+        row, more = await chunk(project, row)
+    return row, False
+
+
+async def erase_all_faces(
+    job_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None = None,
+) -> dict[str, Any]:
+    """Erase every face and person entity of the project; the numbers of the job.
+
+    ``stop_if`` is asked before every slice (the first included): when it answers true the job ends
+    cleanly with what it has removed so far and ``stopped`` in its numbers, writes no audit row of a
+    finished purge, and leaves its rows for a later run to continue.
+    """
+    project = await runner.project_of(project_id)
+    row = await runner.open_row(job_id, project_id, runner.FACES_ALL)
+    if row.state == repo.RUNNING:
+        row = await files.remove_pending(project, row)
+        for chunk in (_faces_and_files, _person_chunk):
+            row, stopped = await _slices(chunk, project, row, stop_if)
+            if stopped:
+                return {**await _totals(job_id, FACE_COUNTS), 'stopped': STOPPED_FACES_ON}
+        await runner.finish(job_id, 'faces', FACE_COUNTS)
+    return await _totals(job_id, FACE_COUNTS)
+
+
+async def erase_all_text(job_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, Any]:
+    """Erase every text line of the project; the numbers of the job."""
+    project = await runner.project_of(project_id)
+    row = await runner.open_row(job_id, project_id, runner.TEXT_ALL)
+    if row.state == repo.RUNNING:
+        more = True
+        while more:
+            row, more = await _text_chunk(project, row)
+        await runner.finish(job_id, 'ocr', TEXT_COUNTS)
+    return await _totals(job_id, TEXT_COUNTS)

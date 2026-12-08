@@ -2,44 +2,43 @@
 /curation/viz/projection/rebuild`` + ``status``/``cancel`` lifecycle, and
 ``GET /curation/viz/projection``.
 
-Mirrors the select/scores router test conventions:
-mount the real curation router with OpenSearch stubbed, monkeypatch
-the background job runner wholesale to control the async lifecycle
-deterministically instead of racing a real ``asyncio.create_task``
-against synchronous ``TestClient`` calls.
+Mount the real curation router with the read seams faked and the job seam (``embedding_viz.start``,
+``latest_job``, ``cancel_latest``) replaced; the queue, busy and run paths are covered by
+``tests/curation/jobs_a``.
 """
 
 from __future__ import annotations
 
-import asyncio
+import uuid
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from config_store.memory_settings import current
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation import viz_read_fakes
+
 
 @pytest.fixture
-def app_client(monkeypatch: pytest.MonkeyPatch, tmp_path) -> TestClient:
-    from src.routers.curation import viz as viz_module
-    from src.routers.curation._common import _raw_opensearch_dep, router as curation_router
+def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from src.core.db_session import get_db
+    from src.routers.curation._common import router as curation_router
 
-    monkeypatch.setenv('OP_VIZ_JOBS_DIR', str(tmp_path / 'viz'))
-    # viz.py binds `ensure_indexes` into its own module namespace (`from
-    # ...index_bootstrap import ensure_indexes`), so the patch target is the viz
-    # module's own name — patching `index_bootstrap.ensure_indexes` would not
-    # affect viz.py's already-bound reference.
-    monkeypatch.setattr(viz_module, 'ensure_indexes', AsyncMock(return_value=None))
+    monkeypatch.setattr('src.routers.curation.viz.current_project_id', lambda: 'project-id')
 
-    fake_os = AsyncMock()
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    client = TestClient(app)
-    client.fake_os = fake_os  # type: ignore[attr-defined]
-    return client
+
+    async def no_database():
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
+    return TestClient(app)
 
 
 # =============================================================================
@@ -70,6 +69,7 @@ def test_status_and_cancel_are_not_gated_by_the_flag(
     endpoints work regardless of the feature flag, so an operator can
     always see current state."""
     monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
+    _job_seam(monkeypatch, None)
     r_status = app_client.get('/curation/projects/default/viz/projection/status')
     assert r_status.status_code == 200
     assert r_status.json()['status'] == 'idle'
@@ -84,7 +84,7 @@ def test_status_and_cancel_are_not_gated_by_the_flag(
 # =============================================================================
 
 
-def test_rebuild_cluster_scope_without_cluster_id_400(
+def test_rebuild_cluster_scope_without_cluster_uid_400(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
@@ -92,7 +92,7 @@ def test_rebuild_cluster_scope_without_cluster_id_400(
         '/curation/projects/default/viz/projection/rebuild', params={'scope': 'cluster'}
     )
     assert r.status_code == 400
-    assert 'cluster_id' in r.json()['detail']
+    assert 'cluster_uid' in r.json()['detail']
 
 
 def test_rebuild_unknown_scope_422(app_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,70 +103,71 @@ def test_rebuild_unknown_scope_422(app_client: TestClient, monkeypatch: pytest.M
     assert r.status_code == 422  # FastAPI Query(pattern=...) rejects before the handler runs
 
 
-def test_rebuild_then_status_running_then_double_start_409_then_cancel(
+def _queued_view(scope: str = 'residual', cluster_uid: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id='j1',
+        status='queued',
+        started_at=None,
+        finished_at=None,
+        error_message=None,
+        params={'scope': scope, 'cluster_uid': cluster_uid},
+        progress={},
+        result=None,
+    )
+
+
+def _job_seam(monkeypatch: pytest.MonkeyPatch, latest) -> AsyncMock:
+    start = AsyncMock()
+    monkeypatch.setattr('src.services.curation.embedding_viz.start', start)
+    monkeypatch.setattr(
+        'src.services.curation.latest_job.latest_job', AsyncMock(return_value=latest)
+    )
+    return start
+
+
+def test_rebuild_queues_the_job_and_answers_202_with_its_state(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.curation import embedding_viz
-
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-
-    hang_forever = asyncio.Event()
-
-    async def _fake_run_projection_job(job_id, opensearch, *, scope, cluster_id, max_n) -> None:
-        embedding_viz._job().touch_heartbeat()
-        await hang_forever.wait()
-
-    monkeypatch.setattr(embedding_viz, 'run_projection_job', _fake_run_projection_job)
-
+    start = _job_seam(monkeypatch, _queued_view())
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild', params={'scope': 'residual'}
     )
     assert r.status_code == 202
-    body = r.json()
-    assert body['status'] == 'running'
-    assert body['scope'] == 'residual'
-
-    r_status = app_client.get('/curation/projects/default/viz/projection/status')
-    assert r_status.json()['status'] == 'running'
-
-    r_double = app_client.post(
-        '/curation/projects/default/viz/projection/rebuild', params={'scope': 'residual'}
-    )
-    assert r_double.status_code == 409
-
-    r_cancel = app_client.post('/curation/projects/default/viz/projection/cancel')
-    assert r_cancel.status_code == 200
-    assert r_cancel.json()['cancelled'] is True
-    assert embedding_viz.is_cancelled()
-
-    hang_forever.set()
+    assert (r.json()['status'], r.json()['scope']) == ('queued', 'residual')
+    assert start.await_args is not None
+    assert start.await_args.kwargs['scope'] == 'residual'
 
 
-def test_rebuild_cluster_scope_passes_cluster_id_through(
+def test_rebuild_cluster_scope_passes_cluster_uid_through(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.curation import embedding_viz
-
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-
-    hang_forever = asyncio.Event()
-
-    async def _fake_run_projection_job(job_id, opensearch, *, scope, cluster_id, max_n) -> None:
-        embedding_viz._job().touch_heartbeat()
-        await hang_forever.wait()
-
-    monkeypatch.setattr(embedding_viz, 'run_projection_job', _fake_run_projection_job)
-
+    start = _job_seam(monkeypatch, _queued_view('cluster', '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'))
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild',
-        params={'scope': 'cluster', 'cluster_id': 10173},
+        params={'scope': 'cluster', 'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'},
     )
     assert r.status_code == 202
-    body = r.json()
-    assert body['scope'] == 'cluster'
-    assert body['cluster_id'] == 10173
+    assert (r.json()['scope'], r.json()['cluster_uid']) == (
+        'cluster',
+        '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11',
+    )
+    assert start.await_args is not None
+    assert start.await_args.kwargs['cluster_uid'] == uuid.UUID(
+        '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
+    )
 
-    hang_forever.set()
+
+def test_cancel_reports_whether_a_job_was_cancelled(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _job_seam(monkeypatch, _queued_view())
+    cancel = AsyncMock(return_value=True)
+    monkeypatch.setattr('src.services.curation.latest_job.cancel_latest', cancel)
+    r = app_client.post('/curation/projects/default/viz/projection/cancel')
+    assert r.status_code == 200
+    assert r.json()['cancelled'] is True
 
 
 # =============================================================================
@@ -176,21 +177,24 @@ def test_rebuild_cluster_scope_passes_cluster_id_through(
 
 def test_get_projection_not_built(app_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-    from opensearchpy.exceptions import NotFoundError
-
-    app_client.fake_os.get = AsyncMock(side_effect=NotFoundError(404, 'nf', {}))
+    current().projection = None
+    viz_read_fakes.Reads(monkeypatch)
 
     r = app_client.get('/curation/projects/default/viz/projection')
     assert r.status_code == 404
     assert r.json()['error'] == 'projection_not_built'
-    app_client.fake_os.search.assert_not_called()
 
 
 def test_get_projection_read_failure_is_503_not_not_built(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-    app_client.fake_os.get = AsyncMock(side_effect=ConnectionError('opensearch down'))
+    from src.services.curation.embedding_viz_read import ProjectionUnavailableError
+
+    async def _down(*_args: Any, **_kw: Any) -> None:
+        raise ProjectionUnavailableError('database is down')
+
+    monkeypatch.setattr('src.services.curation.embedding_viz_read.get_cached_projection', _down)
 
     r = app_client.get('/curation/projects/default/viz/projection')
     assert r.status_code == 503
@@ -201,33 +205,20 @@ def test_get_projection_serves_cached_points(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-    app_client.fake_os.get = AsyncMock(
-        return_value={
-            '_source': {
-                'projection_version': 'umap_viz_v1',
-                'fitted_at': '2026-09-11T00:00:00+00:00',
-            }
-        }
+    current().projection = {
+        'projection_version': 'umap_viz_v1',
+        'fitted_at': '2026-09-11T00:00:00+00:00',
+        'n_points': 1,
+    }
+    viz_read_fakes.Reads(
+        monkeypatch,
+        [
+            viz_read_fakes.point(
+                'crop-a', x=0.5, y=-0.5, class_name='sedan', class_source='item_model'
+            )
+        ],
+        items=1,
     )
-    app_client.fake_os.search = AsyncMock(
-        return_value={
-            'hits': {
-                'hits': [
-                    {
-                        '_id': 'crop-a',
-                        '_source': {
-                            'viz_x': 0.5,
-                            'viz_y': -0.5,
-                            'cluster_id': 42,
-                            'class_name': 'sedan',
-                            'class_source': 'item_model',
-                        },
-                    }
-                ]
-            }
-        }
-    )
-    app_client.fake_os.count = AsyncMock(return_value={'count': 0})
 
     r = app_client.get('/curation/projects/default/viz/projection')
     assert r.status_code == 200
@@ -239,27 +230,27 @@ def test_get_projection_serves_cached_points(
             'crop_id': 'crop-a',
             'x': 0.5,
             'y': -0.5,
-            'cluster_id': 42,
+            'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11',
             'class_name': 'sedan',
             'class_source': 'item_model',
+            'matched': True,
+            'colour_index': 0,
+            'thumbnail_url': '/curation/projects/default/crops/crop-a/thumbnail?v=7&c=aaaaaaaaaaaa',
         }
     ]
+    assert body['legend'] == [{'class_name': 'sedan', 'colour_index': 0, 'count': 1}]
 
 
-def test_get_projection_max_points_caps_the_search_size(
+def test_get_projection_max_points_caps_the_read(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-    app_client.fake_os.get = AsyncMock(
-        return_value={'_source': {'projection_version': 'umap_viz_v1', 'fitted_at': 't0'}}
-    )
-    app_client.fake_os.search = AsyncMock(return_value={'hits': {'hits': []}})
-    app_client.fake_os.count = AsyncMock(return_value={'count': 0})
+    current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 0}
+    reads = viz_read_fakes.Reads(monkeypatch)
 
     r = app_client.get('/curation/projects/default/viz/projection', params={'max_points': 25})
     assert r.status_code == 200
-    search_kwargs = app_client.fake_os.search.call_args.kwargs
-    assert search_kwargs['body']['size'] == 25
+    assert reads.limits == [25]
 
 
 def test_get_projection_max_points_over_ceiling_422(
@@ -270,6 +261,33 @@ def test_get_projection_max_points_over_ceiling_422(
         '/curation/projects/default/viz/projection', params={'max_points': 10_000_000}
     )
     assert r.status_code == 422
+
+
+def test_an_inverted_viz_box_is_422(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    r = app_client.get('/curation/projects/default/viz/projection', params={'viz_box': '2,0,1,1'})
+    assert r.status_code == 422
+    assert 'viz_box' in r.text
+
+
+def test_the_shared_filter_reaches_the_read_as_sql_and_the_flag_is_served(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 2}
+    reads = viz_read_fakes.Reads(
+        monkeypatch,
+        [viz_read_fakes.point('in'), viz_read_fakes.point('out', matched=False)],
+        items=2,
+    )
+
+    r = app_client.get('/curation/projects/default/viz/projection', params={'viz_box': '0,0,1,1'})
+    assert r.status_code == 200
+    assert {p['crop_id']: p['matched'] for p in r.json()['points']} == {'in': True, 'out': False}
+    (where,) = reads.wheres
+    assert 'FROM item_projections p' in where.where
 
 
 # =============================================================================
@@ -294,13 +312,10 @@ def test_get_projection_never_imports_or_calls_fit(
     monkeypatch.setattr(embedding_viz, 'fit_projection', _boom)
     monkeypatch.setattr(embedding_viz, '_build_reducer', _boom)
     monkeypatch.setattr(embedding_viz, 'run_projection_job', _boom)
-    monkeypatch.setattr(embedding_viz, 'start_job', _boom)
+    monkeypatch.setattr(embedding_viz, 'start', _boom)
 
-    app_client.fake_os.get = AsyncMock(
-        return_value={'_source': {'projection_version': 'umap_viz_v1', 'fitted_at': 't0'}}
-    )
-    app_client.fake_os.search = AsyncMock(return_value={'hits': {'hits': []}})
-    app_client.fake_os.count = AsyncMock(return_value={'count': 0})
+    current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 0}
+    viz_read_fakes.Reads(monkeypatch)
 
     r = app_client.get('/curation/projects/default/viz/projection')
     assert r.status_code == 200

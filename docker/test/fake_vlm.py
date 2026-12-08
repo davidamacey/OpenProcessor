@@ -10,7 +10,7 @@ What this proves and what it does not
 -------------------------------------
 It proves **wiring and persistence**: that the router builds a well-formed
 request, that the reply is parsed by the labeler's parsers, and that the parsed
-verdict reaches OpenSearch in the documented fields. It proves **nothing at all**
+verdict reaches the database in the documented fields. It proves **nothing at all**
 about label quality — the answers here are constants.
 
 Prompt-kind routing keys off distinctive fragments of the built-in prompt pack

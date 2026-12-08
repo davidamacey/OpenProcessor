@@ -18,10 +18,10 @@ import json
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -35,27 +35,14 @@ CLASS_NAMES = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
 HOLDOUT_PER_CLASS = 5
 
 
-class _FakeOpenSearch:
-    def __init__(self, docs: list[dict[str, Any]]) -> None:
-        self._docs = docs
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:  # noqa: ARG002
-        hits = [{'_id': d['crop_id'], '_source': d} for d in self._docs]
-        return {'_scroll_id': 'scroll-1', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:  # noqa: ARG002
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:  # noqa: ARG002
-        return None
-
-
 def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportService:
-    cfg = CurationConfig(export_root=tmp_path / 'exports')
+    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
     registry = InMemoryRegistry()
     for name in CLASS_NAMES:
         registry.add(name)
-    return GenericYoloExportService(_FakeOpenSearch(docs), config=cfg, registry=registry)
+    return GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=registry
+    )
 
 
 def _doc(
@@ -139,7 +126,7 @@ async def test_class_sized_clusters_with_a_holdout_still_yield_train_and_val(
         assert per_class[class_id]['train'] > 0, (class_id, dict(per_class[class_id]))
         assert per_class[class_id]['val'] > 0, (class_id, dict(per_class[class_id]))
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['group_key'] == 'image_id'
     assert manifest['split_counts'] == result.split_counts.to_dict()
 
@@ -149,7 +136,7 @@ async def test_manifest_records_per_class_split_counts(tmp_path: Path) -> None:
     docs = _class_sized_cluster_docs()
     result = await _service(tmp_path, docs).export_dataset(seed=42, copy_images=False)
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     rows = manifest['class_split_counts']
     assert [r['class_name'] for r in rows] == CLASS_NAMES
     assert [r['export_id'] for r in rows] == [0, 1, 2, 3, 4]
@@ -287,16 +274,13 @@ def test_zero_ratio_split_is_never_forced() -> None:
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: AsyncMock()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
+    install_exportable_count(monkeypatch, app)
     return TestClient(app)
 
 
@@ -308,21 +292,21 @@ async def test_export_status_serves_the_completed_run(
     result = await service.export_dataset(version_tag='v-test', seed=42, copy_images=False)
     monkeypatch.setattr(
         'src.routers.curation.export._resolve_current_export_dir',
-        lambda: resolve_current_export_dir(service.config),
+        lambda: resolve_current_export_dir(),
     )
 
     body = status_client.get('/curation/projects/default/export/status').json()
 
     assert body['status'] == 'success'
-    assert body['path'] == str(Path(result.export_dir).resolve())
-    assert body['export_dir'] == body['path']
+    assert body['export_name'] == Path(result.export_dir).name
+    assert not {'path', 'export_dir'} & set(body)
     assert body['version_tag'] == 'v-test'
     assert body['dataset_sha'] == result.dataset_sha
     assert body['image_count'] == result.image_count
     assert body['group_key'] == 'image_id'
     assert body['seed'] == 42
     assert body['split_counts'] == result.split_counts.to_dict()
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert body['class_split_counts'] == manifest['class_split_counts']
     assert body['last_run'] == manifest['finished_at']
     assert body['skipped_items'] == manifest['skipped_items']
@@ -357,7 +341,7 @@ def test_export_status_is_idle_without_an_export(
     monkeypatch.setattr('src.routers.curation.export._resolve_current_export_dir', _missing)
     body = status_client.get('/curation/projects/default/export/status').json()
     assert body['status'] == 'idle'
-    assert body['path'] is None
+    assert body['export_name'] is None
     assert body['split_counts'] is None
     assert body['class_split_counts'] is None
 
@@ -367,5 +351,8 @@ def test_export_status_is_in_the_openapi_contract(status_client: TestClient) -> 
     op = spec['paths']['/curation/projects/{project}/export/status']['get']
     ref = op['responses']['200']['content']['application/json']['schema']['$ref']
     schema = spec['components']['schemas'][ref.rsplit('/', 1)[-1]]
-    for key in ('path', 'version_tag', 'dataset_sha', 'split_counts', 'class_split_counts'):
+    for key in ('export_name', 'version_tag', 'dataset_sha', 'split_counts', 'class_split_counts'):
         assert key in schema['properties']
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

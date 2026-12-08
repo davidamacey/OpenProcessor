@@ -16,6 +16,7 @@ import {
   type ImageSearchQuery,
 } from '$lib/api_cropRead';
 import { bulkLabel, excludeCrops, unexcludeCrops } from '$lib/api_cropWrites';
+import { runLabelOp } from '$lib/labelOps/runLabelOp';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import type { Pager } from '$lib/pager.svelte';
 import { projectHref } from '$lib/projectPaths';
@@ -34,7 +35,6 @@ import { undoStore } from '$stores/undo.svelte';
 /** The page state the modes read and set. */
 export interface ClusterSearchModesState {
   readonly clusterPager: Pager<Cluster>;
-  showEmbeddingViz: boolean;
   /** The grid's item filter, which "More like this" is scoped by as text search is. */
   gridItemFilter(): ItemFilterQuery;
 }
@@ -59,6 +59,8 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
   const searchSel = createSelection({ plainClick: 'replace' });
   // "More like this": the source crop of the results on show, and the served refusal.
   let similarTo = $state<string | null>(null);
+  // The served thumbnail of that source crop (`GET /search/similar`).
+  let similarThumbnailUrl = $state<string | null>(null);
   let similarError = $state<string | null>(null);
   let searchUnembedded = $state<number | null>(null);
   // What the results rank: the crop vectors, or the per-box vectors (each result then names the
@@ -106,7 +108,9 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     void ensureClusterMeta([
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe consumed synchronously
       ...new Set(
-        res.items.map((it) => it.cluster_id).filter((id): id is number => id != null),
+        res.items
+          .map((it) => it.cluster?.uid)
+          .filter((uid): uid is string => uid != null),
       ),
     ]);
   }
@@ -126,8 +130,11 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     similarError = null;
     searchQuery = '';
     searchResults = [];
+    similarThumbnailUrl = null;
     try {
-      await showResults(await searchSimilarCrops(cropId, 1, 200, searchFilter()));
+      const res = await searchSimilarCrops(cropId, 1, 200, searchFilter());
+      similarThumbnailUrl = res.source_thumbnail_url ?? null;
+      await showResults(res);
     } catch (e) {
       refusal(e, 'Similar search');
     }
@@ -137,6 +144,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     searchModeActive = true;
     imageQuery = query;
     similarTo = null;
+    similarThumbnailUrl = null;
     similarError = null;
     searchQuery = '';
     searchResults = [];
@@ -173,7 +181,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
   });
 
   // ---------------- Ignored bucket (G7) ----------------
-  // Excluded crops (`class_excluded=true`, cluster_id=-2) — a mode swap
+  // Excluded crops (`class_excluded=true`; they keep their cluster) — a mode swap
   // over the card grid, same pattern as searchModeActive above. The
   // default crop browse filters class_excluded out, so `include_excluded`
   // is required to see them at all.
@@ -188,7 +196,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     ignoredLoading = true;
     try {
       const res = await getCrops({
-        cluster_id: -2,
+        review_status: ['excluded'],
         include_excluded: true,
         limit: 200,
       });
@@ -275,22 +283,22 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
   // the card grid (getClusters({}) returns every cluster, up to 2000, in
   // one call with dominant_class_name precomputed server-side — never
   // recompute dominant class client-side, per CLAUDE.md). If a search
-  // result's cluster_id isn't in that map (e.g. the grid was itself
+  // result's cluster uid isn't in that map (e.g. the grid was itself
   // filtered by class), fall back to one additional unfiltered call
   // rather than showing a blank badge.
-  const clusterMetaMap = new SvelteMap<number, Cluster>();
+  const clusterMetaMap = new SvelteMap<string, Cluster>();
   $effect(() => {
     clusterMetaMap.clear();
-    for (const c of s.clusterPager.items) clusterMetaMap.set(c.id, c);
+    for (const c of s.clusterPager.items) clusterMetaMap.set(c.uid, c);
   });
-  async function ensureClusterMeta(ids: number[]): Promise<void> {
-    const missing = ids.filter((id) => !clusterMetaMap.has(id));
+  async function ensureClusterMeta(uids: string[]): Promise<void> {
+    const missing = uids.filter((uid) => !clusterMetaMap.has(uid));
     if (missing.length === 0) return;
     try {
-      // Badge lookup only reads dominant_class_name/purity/etc, so skip the
+      // Badge lookup only reads dominant_class_name, so skip the
       // representatives (`limit` has a minimum of 1; `per_cluster` may be 0).
       const res = await getClusters({ per_cluster: 0 });
-      for (const c of res.items) clusterMetaMap.set(c.id, c);
+      for (const c of res.items) clusterMetaMap.set(c.uid, c);
     } catch (e) {
       toastStore.warn(`Could not load cluster info for badges: ${apiErrorText(e)}`);
     }
@@ -302,7 +310,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     if (q) url.searchParams.set('q', q);
     else url.searchParams.delete('q');
     url.searchParams.delete('similar_to');
-    void goto(resolve(projectHref(`/clusters${url.search}`)), {
+    void goto(resolve(projectHref(`/workspace${url.search}`)), {
       replace: true,
       reset: false,
     });
@@ -318,6 +326,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     imageQuery = null;
     searchSel.clear();
     similarTo = null;
+    similarThumbnailUrl = null;
     similarError = null;
     searchUnembedded = null;
     syncSearchUrl(null);
@@ -354,12 +363,6 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
   // aren't a single cluster, those actions don't make sense here.
   $effect(() => {
     if (!searchModeActive) return;
-    // Force the embedding plot off — same guard pattern the slot-gallery
-    // view already uses (the page's isSlotFilter effect): the plot
-    // colors by cluster_id over the card grid's own crops, which search
-    // mode replaces entirely.
-    if (s.showEmbeddingViz) s.showEmbeddingViz = false;
-
     const offDrop = dropOnClassStore.register(
       async (cls: RegistryClass, droppedIds: string[]) => {
         const ids = droppedIds.length > 0 ? droppedIds : [...searchSel.ids];
@@ -371,16 +374,9 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
         for (const id of ids) applyLocalSearchLabel(id, cls.id, cls.name);
         searchSel.clear();
         try {
-          const res = await bulkLabel(ids, cls.id);
-          undoStore.recordWrites(res.updated_ids);
-          const conflicts = res.conflicts?.length ?? 0;
-          if (conflicts > 0) {
-            toastStore.warn(
-              `Labeled ${res.updated} of ${ids.length} → ${cls.name} (${conflicts} blocked by worker).`,
-            );
-          } else {
-            toastStore.success(`Labeled ${res.updated ?? ids.length} → ${cls.name}.`);
-          }
+          const out = await runLabelOp(await bulkLabel(ids, cls.id));
+          undoStore.recordLabelOp(out.opId, ids);
+          toastStore.success(`Labeled ${out.updated} → ${cls.name}.`);
         } catch (e) {
           toastStore.error(`Label failed: ${apiErrorText(e)}`);
           for (const prior of priors) replaceSearchCrop(prior);
@@ -390,11 +386,8 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
 
     const offKeys: Array<() => void> = [];
     const reg = (actionId: string, fn: () => void | Promise<void>) =>
-      offKeys.push(keyboardStore.registerAction(actionId, () => void fn(), 'clusters'));
+      offKeys.push(keyboardStore.registerAction(actionId, () => void fn(), 'cluster'));
 
-    reg('clusters_search.select_all', () =>
-      searchSel.selectAll(searchResults.map((c) => c.id)),
-    );
     reg('clusters_search.cancel', () => searchSel.clear());
     reg('clusters_search.ignore', async () => {
       const ids = [...searchSel.ids];
@@ -464,6 +457,9 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     },
     get similarTo() {
       return similarTo;
+    },
+    get similarThumbnailUrl() {
+      return similarThumbnailUrl;
     },
     get searchTarget() {
       return searchTarget;

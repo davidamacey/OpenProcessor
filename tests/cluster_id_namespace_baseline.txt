@@ -1,0 +1,9 @@
+# file<TAB>occurrences of the retired integer cluster-id names (see tests/test_no_cluster_id_namespace.py).
+# Pins only go down; delete a line when its file reaches zero.
+#
+# What is left is reasoned, not owed:
+# * The core visual-search clusters (faces, images: src/routers/clusters.py) are a different
+#   namespace with their own FAISS integer ids, pinned until their own rebuild.
+# The VLM raw-label term clusters (vlm_label_cluster_*, src/services/curation/raw_label_clusters.py)
+# are a separate namespace too; their identifiers are spelled label_cluster_id and are not pinned.
+src/routers/clusters.py	9

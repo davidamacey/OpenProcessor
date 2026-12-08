@@ -1,18 +1,22 @@
-"""`detect.class_resolution = by_name`: a detection gets the registry class named
-like its own label, written like a classifier's label; nothing else changes."""
+"""`detect.class_resolution = by_name` (the default): a detection gets the registry class named
+like its own label, written as the detector's own machine label (not a confident one); a class the
+registry lacks is created by name; nothing else changes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _content_fake import offline_file
 
-from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
-from curation.occ_fakes import FakeIngestOpenSearch
+from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
 from src.config import CurationConfig, DetectionProfile
-from src.domain.ingest_class_sources import is_classifier_class_source
-from src.services.curation.autolabel.selection import vlm_selection_query
+from src.domain.ingest_class_sources import (
+    DETECTOR_CLASS_SOURCE,
+    confident_class_sources,
+    is_classifier_class_source,
+)
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_policy import (
     DetectFilter,
@@ -21,6 +25,15 @@ from src.services.curation.ingest_policy import (
     registry_name_index,
 )
 from src.services.curation.item_doc import DetectedItem
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from _record_fake import Record
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture(autouse=True)
@@ -57,51 +70,95 @@ def _item(name: str | None, **kw: Any) -> DetectedItem:
 
 
 def test_a_proposal_gets_the_class_named_like_it_and_keeps_its_label() -> None:
-    reg = registry_name_index(_Registry(_Entry(4, 'traffic_light'), _Entry(5, 'person')))
+    reg = registry_name_index(
+        cast('Any', _Registry(_Entry(4, 'traffic_light'), _Entry(5, 'person')))
+    )
     items = [_item('traffic light'), _item('Person'), _item('dog'), _item(None)]
-    assert assign_classes_by_name(items, reg, 'item') == 2
+    assert assign_classes_by_name(items, reg) == 2
     assert [(i.class_id, i.class_name) for i in items] == [
         (4, 'traffic_light'),
         (5, 'person'),
         (None, None),
         (None, None),
     ]
-    assert items[0].class_source == 'item_model'
+    assert items[0].class_source == DETECTOR_CLASS_SOURCE
     assert items[0].proposal_name == 'traffic light'  # lineage kept
     assert items[2].class_source == 'item_proposal'
 
 
 def test_a_deprecated_or_region_class_never_resolves() -> None:
     reg = registry_name_index(
-        _Registry(_Entry(1, 'car', deprecated=True), _Entry(2, 'wheel', group='region'))
+        cast(
+            'Any', _Registry(_Entry(1, 'car', deprecated=True), _Entry(2, 'wheel', group='region'))
+        )
     )
     items = [_item('car'), _item('wheel')]
-    assert assign_classes_by_name(items, reg, 'item') == 0
+    assert assign_classes_by_name(items, reg) == 0
+
+
+def test_a_detection_below_the_primary_floor_stays_a_low_confidence_proposal() -> None:
+    reg = registry_name_index(cast('Any', _Registry(_Entry(1, 'car'))))
+    weak = _item('car')
+    weak.class_source = 'item_low_conf'
+    assert assign_classes_by_name([weak], reg, 'item_low_conf') == 0
+    assert (weak.class_id, weak.class_source) == (None, 'item_low_conf')
 
 
 def test_an_already_classed_or_labeled_item_is_left_alone() -> None:
-    reg = registry_name_index(_Registry(_Entry(1, 'car')))
+    reg = registry_name_index(cast('Any', _Registry(_Entry(1, 'car'))))
     classed = _item('car', class_id=9, class_name='other')
-    assert assign_classes_by_name([classed], reg, 'item') == 0
+    assert assign_classes_by_name([classed], reg) == 0
     assert classed.class_id == 9
 
 
-def test_the_resolved_source_is_recognised_as_a_classifier_label_the_vlm_skips() -> None:
-    assert is_classifier_class_source('item_model')
-    query = vlm_selection_query(class_id=None, cluster_id=None, classifier_confidence_skip_vlm=0.8)
-    skipped = [
-        c
-        for c in query['bool']['must_not']
-        if 'bool' in c and 'terms' in str(c) and 'class_source' in str(c)
-    ]
-    assert skipped
-    assert 'item_model' in str(skipped)
+@pytest.mark.asyncio
+async def test_the_resolved_source_is_a_guess_the_vlm_and_clustering_still_see(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The detector's class is not a classifier label: the VLM may still label the item and it
+    stays in the clustering pool."""
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
+    assert not is_classifier_class_source(DETECTOR_CLASS_SOURCE)
+    assert DETECTOR_CLASS_SOURCE not in confident_class_sources()
+    AutolabelRecord().install(monkeypatch)
+    selection = await resolve_vlm_selection(
+        class_id=None,
+        cluster_uid=None,
+        classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=0,
+        scope_override=None,
+    )
+    assert selection.where is not None
+    sources = cast('list[str]', selection.where.params['al_classifier_sources'])
+    assert DETECTOR_CLASS_SOURCE not in sources
 
 
-def _service(policy: IngestPolicy, tmp_path: Any) -> tuple[CurationIngestService, Any]:
+class _Ensurer:
+    """Stands in for the registry write: remembers what was asked and hands out the next id."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
+
+    async def __call__(self, wanted: Sequence[tuple[str, str]]) -> dict[str, tuple[int, str]]:
+        found: dict[str, tuple[int, str]] = {}
+        for name, label in wanted:
+            self.asked.append((name, label))
+            found[name] = (100 + len(self.asked), name)
+        return found
+
+
+def _service(
+    policy: IngestPolicy,
+    tmp_path: Any,
+    *,
+    ensurer: _Ensurer | None = None,
+    registry: _Registry | None = None,
+) -> CurationIngestService:
     labels = tmp_path / 'labels.txt'
     labels.write_text('gadget\nwidget\n')
-    os_fake = FakeIngestOpenSearch()
     profile = DetectionProfile(
         name='item',
         detector_model='proposer',
@@ -110,35 +167,81 @@ def _service(policy: IngestPolicy, tmp_path: Any) -> tuple[CurationIngestService
         input_size=320,
         batch_limit=8,
     )
+    detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
+    triton = FakeTritonPool(detections)
     svc = CurationIngestService(
-        opensearch=os_fake,
-        triton_pool=FakeTritonPool([(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]),
-        registry=_Registry(_Entry(7, 'widget')),
+        triton_pool=triton,
+        registry=cast('Any', registry or _Registry(_Entry(7, 'widget'))),
         profile=profile,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
         policy=policy,
+        class_ensurer=ensurer,
     )
-    return svc, os_fake
+    _attach_engine(svc, triton, detections)
+    return svc
+
+
+def _by_label(record_rows: Record) -> dict[str, dict[str, Any]]:
+    return {d['proposal_name']: d for d in record_rows.detections}
 
 
 @pytest.mark.asyncio
-async def test_ingest_resolves_by_name_only_when_the_project_asks(tmp_path: Any) -> None:
-    by_name = IngestPolicy(detect=DetectFilter(class_resolution='by_name'))
-    svc, os_fake = _service(by_name, tmp_path)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
-    by_label = {d['proposal_name']: d for d in os_fake.items.values()}
+async def test_ingest_gives_the_detector_class_by_default(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc = _service(IngestPolicy(), tmp_path)
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+    by_label = _by_label(record_rows)
     widget, gadget = by_label['widget'], by_label['gadget']
-    assert (widget['class_id'], widget['class_name'], widget['class_source']) == (
-        7,
-        'widget',
-        'item_model',
-    )
-    assert widget['cluster_id'] == 7  # a class-labeled item sits in its class cluster
-    assert widget['class_validated'] is False  # a machine label, never a human one
-    assert 'class_id' not in gadget
-    assert gadget['class_source'] == 'item_proposal'
+    assert (widget['class_id'], widget['class_name']) == (7, 'widget')
+    # No ensurer wired and no registry class of that name: the row keeps the detector's own label
+    # (lineage) with no class id, and the item gets no class opinion: left a proposal, not guessed.
+    assert (gadget['class_id'], gadget['class_name']) == (None, 'gadget')
+    opinions = {
+        d['proposal_name']: [
+            (o['source'], o['class_name'], o['class_id_hint'])
+            for o in record_rows.opinions[d['crop_id']]
+        ]
+        for d in record_rows.detections
+    }
+    assert opinions == {'widget': [('adopted_detector', 'widget', 7)], 'gadget': []}
 
-    default_svc, default_fake = _service(IngestPolicy(), tmp_path)
-    await default_svc.ingest_one(_jpeg_bytes(seed=1), '/tmp/b.jpg')
-    assert all('class_id' not in d for d in default_fake.items.values())
+
+@pytest.mark.asyncio
+async def test_a_project_can_keep_detections_as_proposals(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    ensurer = _Ensurer()
+    keep = IngestPolicy(detect=DetectFilter(class_resolution='proposal'))
+    svc = _service(keep, tmp_path, ensurer=ensurer)
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+    assert all(d['class_id'] is None for d in record_rows.detections)
+    assert ensurer.asked == []
+
+
+@pytest.mark.asyncio
+async def test_ingest_creates_the_missing_class_by_name_once(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    ensurer = _Ensurer()
+    svc = _service(IngestPolicy(), tmp_path, ensurer=ensurer)
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/b.jpg')
+    # 'widget' is in the registry already; 'gadget' is not, and is created once per service.
+    assert ensurer.asked == [('gadget', 'gadget')]
+    gadgets = [d for d in record_rows.detections if d['proposal_name'] == 'gadget']
+    assert len(gadgets) == 2
+    assert {(d['class_id'], d['class_name']) for d in gadgets} == {(101, 'gadget')}
+
+
+@pytest.mark.asyncio
+async def test_a_deprecated_or_region_class_name_is_not_created_again(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    ensurer = _Ensurer()
+    registry = _Registry(_Entry(7, 'widget'), _Entry(3, 'gadget', deprecated=True))
+    svc = _service(IngestPolicy(), tmp_path, ensurer=ensurer, registry=registry)
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+    assert ensurer.asked == []
+    assert _by_label(record_rows)['gadget']['class_id'] is None

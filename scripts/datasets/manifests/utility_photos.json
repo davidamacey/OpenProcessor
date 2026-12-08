@@ -1,0 +1,3658 @@
+[
+  {
+    "class": "Screenshot",
+    "image_id": "007f71665b0812a7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "414d28641191941f763f59e8ab9a7a3f435c3ed4425055bb163dce6b6abca9e9",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "012dc31b561d4214",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "63271fd4d75a503c800e24f299be062588f786957dfce59a18980166b7fcf863",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "034f57948233aa89",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "33beda2212aeab56b67b53a73fef9cc10961d0f76d4f2bc0581bcaa3b8c7d9bc",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0421a6e230527185",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "10c1668af6ce340ae33e57ba9dc6111f099214bd7e9f14a8f03dff414aaf63b8",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "042c4bb4cc873c0e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b68daf84d7060325ae5e5ee83ad446afa7598d9ca19630bfab4e24848d15167f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "05ba9463111af7af",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2c1d024603c4bcf216423f80638a8504de6d0f956900420e830045710e276a40",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "06593b76585ed9a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "37045a5fc0612d7d659e3fb9e2052d79510569447edc9fb5b7e9f69da0538528",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0761477b3d184780",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1b489898c83cd87f895f089c6a5b3b2a9d5e277f8619e59b0e2245235f2e2982",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "09c5b4d6bc25788d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a73d63fc69843d0f511ee5a390311a65ad01f8c861d01f9677babf4a8a09a66e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "09ea349ee555b61d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c7e9e1e0c77fdd3b1a840b763bd37ea60ca2ea71aa83015fa6a8782ad2f28e45",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0a8657e8b5c9d7bb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1ab43bf578bbaa9bff8131a7c01798f0e57b4eabbeb2275ce6f9b4d393df4a39",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0b1c6fba69d702bc",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "91e6def3d460172d7f2661d9b74f884ef5059d322c6ecec3cbf4fa5522850072",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0c295283d2a46bd7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8be6732f74484a301af1ee8902a1f5a66463eaafb9a2acaf45fb16c199427022",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "0c51a011599b4705",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ddd18e903ff742fe0b1786f2168a1b3e863e15c4b933550ee4dfd3c5f6147950",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "0e49e5f39ccc41b9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b802689084c3ee8a33a26071a786158121e194df1f58675ebeca1b08fa504e5b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "0e49e5f39ccc41b9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b802689084c3ee8a33a26071a786158121e194df1f58675ebeca1b08fa504e5b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "0ed4f2f4079a5fd6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a4ae8276068d87a6966e90a81bd80fc66d4d8a7e3fb89aa15682d5617c8b6548",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "101cfdd504f40097",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5e3541669d129042ffe7e737e31e580ea93aa4793fd095a9ebbf26a7d7ab2eb0",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "114f877cf86b3458",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bda910c70b28dfe946c4cc5fc639f25f3bb0d33c16e677b64a9c687a9f8a895e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "12e529ac3ceecdb3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4e4c3d47f72636a21ffefc0ccce39955b0136757f77e0f6f450281024ce189ca",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "147725995856365a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "882d61f5ea4f9dff0043d4fb8aaccd190afe5afd94e0dbd8546a755642c5cad1",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "14b331e6208b4160",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8b31b189afa4d83c5d5e55cf97793f657cc223027ba3591e005e24eb3cd949cc",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "15328b6de1a77577",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6bf198c2ba6349fcb7c4a501ca8ab221a64acbfa361359a30449634a1bbd757d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "169a0c0bf014d0c1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6dfcb77a28f12180ff96f457e594d1aa16c3fe45876fc8898a9daf5a3508732a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "175b6ab0f97c28e2",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "11d29504882f95f6ede3f0e0ec1c11a7d910dcf95b0a50d64edbc4cc4dd490c0",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "17e5b7d6166014a7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "16b43da6d6e227c737f1c2764f647a49550c87cf662eff1a185291fe87ea761f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "186adccdfbc2c77f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c3a8733fcbdabf5d82c420f033f9c7b327d6e179880dc0006d3d89469743113f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "191892983f679fab",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4aea6727e7d037d15c1ccb533f68e98fa1f15e602b9e672e6b4270b35e42d535",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "1973cd54f73bed7b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eb854b533d11788c5fddc3d12443be8327cf56f7eff9926a503fc0a851594c1d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "1973cd54f73bed7b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eb854b533d11788c5fddc3d12443be8327cf56f7eff9926a503fc0a851594c1d",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "1bec0aa76d8e206c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "68ccc965648e3b019b4f9bdac1a885ed4f1e5d84aba06921cb4dc0167eb4446e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "1bf773db87da415a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "72e5c0622f1bca13aadbcbea19434f80790cd519f3ff4b9a40dab956b87a9bf6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "1c020ff8126f7203",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c77c23523303adb491a19623eaf3c5e05f3d41b48c06365a16ad581dbeafcfa5",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "1eb99df4147f898f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7be0bcb1166c4afd888d8a012ea5767ed94c58b256463ace95f7441ebdda7250",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "1f25898fa5004f23",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a9755987ab50f4a5e02a38c10fd6389dd8fce4ee507360150848744f2be272a1",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "208f0f83cb2f2ed4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "47b3720eb9f454aba11e03592a1833e10f9e16a26141c0f0eab45d7ac0c95549",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "233f8b65511903af",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "50a164b688a402688ab6a603558b0406249a7f65086421c44c75f5b148c5828c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "233f8b65511903af",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "50a164b688a402688ab6a603558b0406249a7f65086421c44c75f5b148c5828c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2446cc2eb46f510e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a3a657bd7bcfd2f4b24447669b46d9c9e3527694c2554d903f9024535eef9f35",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "2463c3988a1223d3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6d1f8c9d04c97005e208858f5b210ad8466e3f8e7c1c258fc1ae9e54b58585a3",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2490007f2a5390a6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "91844e85de568ea162a0ff157ff0165c103808d037b495f18b8a2dbea5a1fe35",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "2490007f2a5390a6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "91844e85de568ea162a0ff157ff0165c103808d037b495f18b8a2dbea5a1fe35",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "25c2cb43890b5f7d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "26d10d42b5a3a00e29556982a0477b6ed26cacbe5fa1b8b9900a555d5cdaf5ea",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "26e97e9f6d719dee",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "26263218d72f59bf94f7ff068b08079347170472fc812d52b36b2fd659452f0e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2abdbf13d03e3b87",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "90abecbf6e6625f46276c9a8c5fbc09d1504b24bd44dc185d528e0095e0d1ff9",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "2abdbf13d03e3b87",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "90abecbf6e6625f46276c9a8c5fbc09d1504b24bd44dc185d528e0095e0d1ff9",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2bee5d12e4ef7ccf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ff74fa3ffc361d38949e59fbcb525c94c3b5c0370ca86749df478f0845fc8d05",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "2bf2a32a1547ed07",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1a715eec78514988251fcca69c8f3771aabff36f4b9b90b74649f3c84a0f51ca",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2c7d34af39a69273",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a844aafea1acb3b4717b10143f4fbfeae198c30f021e383fd5ef16d35455ed42",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "2c7d34af39a69273",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a844aafea1acb3b4717b10143f4fbfeae198c30f021e383fd5ef16d35455ed42",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2ee0cd6c91412c07",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e93141c1c4811d55c56572ed23fbf962b648d2057f780c03c0d0f83792127cde",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "2f2439b918fab94f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dd5e3b4d67dcb97423178297babe0a87b894eeeb318cbce1da02c57db6a3e6e2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "3231a4c53a9f7302",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dd579314039fc45d0ba51e2a3ecd2ed1575436e01ab4e0f3c1d9244a2c56990e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "32459cda9cdd829e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0f275e60b295a9567231a01cb1034c905ba3a46071baaf0986ce9c32afe8b2b5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "32e65151dbf85823",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "544f8c7ede24b64859ef77e8eeaedaa027b8ccb2db7e6ffc5b8cce1c5e36f48c",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "3403055dd04a1987",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "db9068b79f3c8a9a57c804a89d0434ebd7a8ac7006b5ecb9b483b395d8b2381b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "36c17bace8e698ff",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9b00efdd7180cf60edc2d290a1b00d26480325b2eeccdd4fd8f427190538d202",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "389f038bd6d8f44a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "db3fa93fbd21c198d249a1e9b90d388e5b6fc3bd59a4bfaae90a08470f192de5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "38f5eccefaa4a57e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b4ed921e2c81deb88b0cbf4e5e88cdcfb816565ccffe9aa781554f66777468e0",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "38f5eccefaa4a57e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b4ed921e2c81deb88b0cbf4e5e88cdcfb816565ccffe9aa781554f66777468e0",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "39fb9901b3895bfa",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eeac859a72380060c395f21ac5e659a93d8d06d8d8ccc88ed27c350fa5a0e52d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "39fb9901b3895bfa",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eeac859a72380060c395f21ac5e659a93d8d06d8d8ccc88ed27c350fa5a0e52d",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "3ca572a42444011a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "56e9bfe31c103cf69d200a8266cce8334123f0c04d0d6eba5835d783b248c20e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "3d3eda6524133f4b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1019486e42656f9ab0fcf0d2a002da146d54d354cc6ad4f6ae31288ce5769148",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "3e333338d879a9f8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cacee6c5984f8d08b0c574ec07641ca8f1d3c1ff7305037169a6783463bfcd0c",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "40148430adc1a007",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7ef37086d5c7f811078403bb115088c6dd23c514d648f880e236c90f7d1b48f5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "42f68f764131e2a1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9d7f05494c0b4d9cdc7ca14ecc12dce5746b3cd4eff4a3c70fddfa79d7eeba81",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "44d4518d02dc1eac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "76a8f4d041f8e39cb6c5be78fde1a1c11b84702a7bb57a194900bdc9fd15e3e7",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "450dc8db3bfee2c9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ac0b2933d9e3fb4d38cc98fac41fd945c18a2daa883ae49ce0224b0bc144808a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "46b3ee69cede9f7c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "366d83099a80eccd9f3abc212ef69da4d4da5d023daa61568881513b9ed4decc",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "48b461609863bb13",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3b7b67d006fe1749e5b40e478a07c28df287f34f74eb62681d8e7590af59c6b2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "4a0ef071f32a4f26",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "61f4ef0b83d6e157f416ae581aa9ef2701c4e150be77a0d74d1d6b5146bf7755",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "4a31deb069c476b6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "beeeabf7a67eb02b59fdb27618640cc81a0a6266192bf30d331bbe5a8e8d92fa",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "4e0277825c80fed8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3f0bf4969dd4f413a6ac9fd7ae70e8e057bd50bf66175904cc0ac8bfb60274f6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "4e271dc47136a88f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3cf05cdde639c9d16f8ee4cdcb0e917bbf18f584e9b3d54e11588377eda69623",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "4e83e46e6f617df9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3a3ca38a067b6d1cf0702fbaf03e13d7af6be59ff83a8360af554fdde756d223",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "50cf0e2640533c1b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4365314a42803fdc1d4448527c5b3700e3d28b3201b751e9d1517440a444bde5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "52e3e6eb3ae6ac9b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f982cfb3e8663af0ba1d1bb4bc61a56018a85ce3df698817ce1b1204e81a0054",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "5346754d4cedb402",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dec959da39b42224c6e10b8bd42e039e442822c045b0ba25dbf88cec113c73f8",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "53f5a48157fc5ad4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2a7ea995e92e87650e31ce9f69caee92dd7bc96a85b0466fb4aab02811a00957",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "53f840bf7bea4811",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0da6778c066dd9a104e8c9c6b63e6cb357a12d2cb1ca761d037b693353c4d499",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "543a5cb895cf690b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cbe3e7415363098c8a4d7249329538efe270a4f5526577371b4635b6f4c2c520",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "55d391da105421e9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6be65fef9f083d5040e2c6a84f330feef2d33c124d0ab76444c29cb5c902f9b8",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "56e803d5e8c580e0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0f7c314af6caf0eb5ec1bc8e360a256a0230e7e4b415b94de45441793dd3c16a",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "57ac7c876ad33939",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "23f9fd8b4124af6e0323538c82f2da66744a93b35225d05951bd58c8e052f7a5",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "5805881434a63369",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "75049bde1f3d0df07b610eec080ca2e3c0ea3a8ab60114b12735d29671b80f8d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "5827d1051ee51910",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0d2b36785996654c77d86fc3cb9b50fb0c422c266a8c720f2157589ba7a796d5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "58ab31224441bf2f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "53491bf995541280796fb14bceb65da0ca3f3a7d2724eb35a456b3dbd93b3b2e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "58d71df424fcb124",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7b4c8d1df492b8329fa140d1dc34256c6af843317cb9017db9e3a4e6f01d05d7",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "59146042b35f745f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9b2992a944065888da93f3e4a79e9ae1d1591f29bdb057d5ae34fab5dffc4c53",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "5d61f77203f7851c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "aab7907aa0e751f78aeacad02338ed9af224213848e7430aae6db7a8f5413025",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "5f0a77d72e4ee1bf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c5f30ddd48c92bbc8c38bbe836c9e31792d72c98bb86eaf80a9120ee4e10664e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "60f2ded11044937b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "378a3267b9b64990eb45911d4678bddac1bee3bba5696f3c456c9ad7de32f218",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "61c32c9410e96838",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2f1d8c7d5a4335c517a5fa6f326cdd342ac4efc7484eb9e324c33dfde19bf329",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "61e60701bad8547d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2f819b21b4d596c5af6be032b946fab72ae39420715cac11f1dca5acee7908b1",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "61e60701bad8547d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2f819b21b4d596c5af6be032b946fab72ae39420715cac11f1dca5acee7908b1",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "6261fb5e6bc208be",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1e73e2b6a745326374d7affb2689913ea55e38f53db2c30e118d26dac59ec45d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "64ba443678f785ed",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "41d135be77d5a049298a8abf537245581c67ab1a7fe44dd4bbd49bec35a06468",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "66ce30dc11941998",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a4dfb29b3ee21ffce560e3fa480f3bfd9bc08d9e0f00fa11624ac478c2473d0c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "66ef4a8a4a84b9b3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "aff1744c64926ca06b8fc0da638323cbbb366fa1fb969c57a6262e5513a401ee",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "67a5e314fe28c857",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bc23f3998b90a62fffc909ece246d0ad95b696e5f71da21cb8d896a2c8f9dad4",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "67ddf6580210cd41",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "82c9056a552ef1aab8536fb33d4605fa01ed01212fcfdc5ad4e8409a3b4f209b",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "687e3e2c5124f383",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "df33b6faef2bcda1d2a1bd8bf74135e4631fa3f47b7498c554829101beb668b9",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "697d183f7256f917",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0cc833bc36d7f2929c65454413ab4ec39ff5faa8e15d106b4614de6415042a49",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "69aa91ab324b8de7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ddfe61b0097109a5522aa7004d17b46c317f3275cf9b19bc39ab919f88ddee97",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "6bdfe47622e03a48",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1dae193f942095fb46379339730f2f4b1c4910784339d28d205818dd30f0d1a4",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "6cb95fd90d7c2bac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9f424f097ebd1f71fdeac815ad6e824739bccc0d832aa06fb77c864c3d77f0ae",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "6e2ea48a2474adf1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6b5e335cbd5b8d3db4d9ff9280eeec3427fd207f0000d452a6be3457c7f2b9ee",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "70f4fa357528a5d3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "26cce8f160f073b91a41ffb1ef3c836587be51245f725d614db8c7f465cc645d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "718ca0248bc3b071",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9f1efd0a6a5edbc3592a299400dfc4a587bcc974053d787bd5bf262aedbae525",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "74dfcd29869ae9e5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "719627f83c5a6529fa008eb6d4b700efe4e3b424efe2b551dc43139f1758cd8c",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "764ce7eedf8b52a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "406e070adbd921d1c1cf21582b059d289526605cefd6a8ae4964eaf02a18c433",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "78f2c3f1b0899c09",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "66636684ee01d0ca2000ec2814f065cc267d42dd8c4f59191e3670b521eb7c83",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "7adc406b75d6d407",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dcbd5ca30f5d964dd827c807be5d149f582c36838e60340ceda6aa58868792ee",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "7ba1cc93398e29a2",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0a0d9d4a0f39740786b432dcbf7785dceb5cdece858b0ef22cb6019e8e484d17",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "7d98235648e8b8c7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "050c14f3374fd7ab48a15227f9f2ab91159089813b8cec58e4c6be77a3047243",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "7dbfeb4cef319270",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1d689f1d29ebd3d889224b4c2fe59a89c42c62e0b4878abeaf49d851543c27a0",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8193659477e9283f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9f5815b081d2dd22da007a760d5c0511bd12cf598843251194cceac3aa0d9287",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "831782b1d2e832b8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ffd71aec27ad71fc58385549aae4b504a7fcaa7cc70ddf46d92d82e83a206e3f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "83cdb655cb4a254b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "031dc083565080fe812b247c859ecddbff5e6416acff4aaf095a01599aa98481",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "8432c0aec1f9cfa5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dadcf979963494d75a272c82d41ff0630f50a982b8b4aa1506e4745e6748b935",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "84603b2dba0e4eb3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6a86ebefc969eef0f2a826163dac7879b2f799b82b167d166e8127d13b0e8907",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "8513e7eddbb6a578",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4004161e09b90885ebc5b05ad7c3c298917f0ccba529b0348d73920ee3e85ee2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "867157abaca17e0b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f90074e2b0ae755c5319a78db4d27fea18fb99566687e5d3622794450aa72052",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "86abbe46701381bb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f8adb6f727c4c7a25537b4e8a9f1b5f7e007d8e04d0dbeb909193150b75b35a5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "87b87cab8127eb25",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e91f6553cfcb5a7c07ddb7474df7c479a1e24afbdf8f5c3dc80711ece678c723",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "885f13a8dc8a5244",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e9e650550f946d2bf3eebc4e77d87c46afc27e4ff827cc39bb2f3ccead10abd7",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "88d2508b4fba0184",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5f42362bf1bb13407aaf4b027f85deccf6b8370b46e092d6fa1226c8d6b6172b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "891d827b61cfbcd4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ed53dffa4c984a50410131afbd71825fc2e8d0d0b47f38e67bfd6c3dca9bfe77",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8a0355e1081893a0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c7eee3eeae7b7683c3024c47a531eb7936fdb3991bd9815e2fe7ddee9c53077c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8a5dcd7d5ff55041",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d17937e790caf4088b822d378a77104d311b3765de001b13e70c720d7652bd34",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "8ac25a58c0ea9670",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f4f71702963d0b027f4158f5ece65fa0364f0afa814d3c0bb1b8ad4c0c8f82c2",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8b031007bf62947a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1c2377e184d40ff0839da9316eb68603429518570c26b97e03b09dce662426c5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8d35b6b65cf497cb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "219558918c3fa893201b382282792e4c2884d3c15c96176bd3e4eb370676e1a8",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8de7ad9bc9a7cbf7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d9054c838543fb6b053e88c17a4a58108c3c50c7c8d32a3b69ef24e257ae2ecb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8deb491ab16fe49b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4859305caa04bb56a49fbb5d204c207c41c77a46c25921833285d481f7028487",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "8f2e423a486c893b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bbe548e7cb14cb4b51642d4aecbebfe90cf7e190adebc204b6171a1ff0a5895a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "8f2e423a486c893b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bbe548e7cb14cb4b51642d4aecbebfe90cf7e190adebc204b6171a1ff0a5895a",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9052dbaa51a72aac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7202bce28aeb99417f3de8fbf8839e69aeb5977f4aec34d9b4c1ed6d3b68d5b5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "913fc0690b08c084",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3c3fb939ddf3d01bb2d43a2f8e9f45675c78bc7950e79276d29695975c263447",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "913fc0690b08c084",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3c3fb939ddf3d01bb2d43a2f8e9f45675c78bc7950e79276d29695975c263447",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "916807fa50c81554",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "828660305c97883c1b49a661faaa2ee213611b95b80918049d2d13eb4e68f324",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "916f0551aa82aa5a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2c5e7c455191c512027872742dfca48ae1efa228bc7683746a6eca48729f3dcb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "9179c65d79619957",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9c6a70450c70b0b31efd8a9da0a2076b414d80da9fcbae198d71fc0f027cf7ef",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "918b9668105ce3c2",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5eae49fd77afa33ccbca364df394f15de77822125a743535615687b344a52d68",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "91e576b193f2069a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "64b212d9869e0e3ec464421083b1aad6c97b3306bc28e7c6caaaf4f01816896f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "945782e585e04e0e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ede67681cc7a220abab40442d794706df8431b6a7d04cdd5c19ec3cb7ef10261",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "94addca7ec006ade",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b1e11e5741d983dd213399008d4993eac51f7d684efd4de3e07d3a6573ea754c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "95888085645ae346",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3ccc6216907635563a38ec2739006f727df662ac60478e3cc37e823bf0728aff",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "95a2301dfa7e1c94",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7e6650ff88e6ed85749ca706b37ea5c6d1b5457d50682529a940d125add6dc7b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "95dabe195ea4d650",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a7bf8d2055080084e578db41faad0918117edca98d37113225eea6f82c816de2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "95dabe195ea4d650",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a7bf8d2055080084e578db41faad0918117edca98d37113225eea6f82c816de2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9767484b72ce1971",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "59903be183c9bfe161db257b90f522f954352605a7cb86d2b7d44bac9cd8e9bc",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "97c33c574032ab32",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "43afd9f796d125c7610b46c44ab4b76f0e5e7b96eb4a8e7759b7eaae4b4c8ede",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9825e8fdf48067b3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "31e4b64a1e3a6b957afc8e8d08ddaa27702edb583d75c6a3da8cfdc701ca9350",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9a96742348ccecc8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6511238c99dbc1efe0894e7581ec8463227ad9bd20f8e9309ed49942bbfead93",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "9aa054ab1b88dc7d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "14c83f837c0518e1a7d2d079f342dc3b1bdf4714ba1cfc966bb5543647e8fdf6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9c05b436b3c1a7eb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "fb9a7bf99a275c0e0d6d68decb762e1be47875afab641422034c78c7ffa173b9",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9eded132cb34e5c9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "09ae80fd2832183fefc9e54776cc2b11affedda4c8974582468f719257e9753a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "9fe6791c8207ffbe",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "155e30076ab63a12b3910043f935f043af9ecc96424a2f86ae34e80c782853d1",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "a14f2711b14d951d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f3ce3a3159a344ab0c598a70bcc02b953ba03f2e4af7ac2dc8a23e4abf417933",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "a1b604b5548bfc1f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "322c266eb59ffa9468e30d374f0c6977a69fa672d48fbd1f5afc8e2460e477f4",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "a1b604b5548bfc1f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "322c266eb59ffa9468e30d374f0c6977a69fa672d48fbd1f5afc8e2460e477f4",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "a2fb5a1cc3e96db0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "68dfe809280eb954f7b77391bffc5d9e12265602a7fcdac8dee34512fcb44f2b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "a41f62624d4ce3b3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "03e4e1f4f08b3fd4b42a2a4efd99bf7767e445ee357ceeaff243501edaf9b97a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "a5bd92b9a4f017c9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4d4d6a9daf3232feff192eb54d24009c0dd71ecc9ed780eaa4554a9f15816f91",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "a5f7873b85000639",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ae3cc345f0410c8319cc1d215a44ceb63fd04fd35bc8eb949c6b1940054d9afb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "a6026a5a0a4e8f83",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eef263587a8d7e08e12e8cbdbd8f5a451c3e3e5b7385036cfba2c82cef9503b7",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "a671ee43240c7b33",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "62fd5612cf5db133aae43abcc2ab41c153b6bd2bd26d9b6e39e176daa38e8f31",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "a6fa7ce8c34cbfe5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bf547787143e4fdff29e6b50d3084376ad19389b326b4bae2bfc16fd901d4e26",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "aa7b64d63220fa3a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3af23e9cef655944c844a2967560998a2fa89afc0f267c455a0bbee32c09e021",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "abc86960879d2e09",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8b49904a2808e957ba95a3fad489d39ba6af1978653fc02a6e069a25f1035132",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "acf9270bc4f9d862",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b16a6d05a805a91ad3ade530994d8d413ccee425e630e50933e89cdbf2375965",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "ae610a33aa09dc00",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cdc713f7e7cb4f0397f1a7a9c359e5a7a9df5797de7017452d94425f6ecad28e",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "ae891d14edfb0dbb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6d0d71cca5c9b97a13fc2272fde77be6b839fc192835e6ab651a5e9665d19475",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "b046aff9026c1333",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b0b8947ed5f10aa9100e1b92d6c11661a8fbeafd719be6e542c37db6cef0e9d3",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b0537f82821fe7b3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8666862346e35eaefc4f99452326b7835179222ce63798158e5aea4792fee362",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b1a6a754a6776670",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "aa74df34c9e5014fdfc0c3f9150f7d30de0c35f8f8c3484015a9e01bb451a2df",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b2d42640efddf0d5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d5fd90b403e3b7ff64492bf16b7cc24599a6c426d91619b97b461338eaa78696",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b4e3257187e72e00",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d046c0ea8d921397406f293ca233eb71f59c49ff5194f9e5e02cdb659030dace",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "b6335e12df4c6553",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7a83814184445f12e3d92ba4c0c53082ffd8926d2d297254dca502b78090f40c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b6eb68d75fff7e92",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "00fd3c9ba9aac3825c557c814aa0b9d4e383488d1d598068033ff94455d630e6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "b7db52af5d784cb3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "349343ee2020689c72c24397a1fde4250c3f45a20a1b09237aaf67e5a658b3a6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "b92b5f41ae53a8bf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "41a43065952f11db085ddb38fe3c48a47844e1d9a09c6b4a8c07720b895fbe4a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "b94a41c66cad550a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9de3628f27b5e0064f80c1d450c9fdca6c8a1346bd0220aa337609449aa169b9",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "ba82c70cc6cdf449",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e236a8bd39fca769af76f105b29d986cd939c46a469d8c1abe2b4a31e7dc5366",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "bb52e1f61947725a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "62ca4f0b6a5b6cb6c124a60fc51cc60d862c0bfa91ddd347428558244f23cda9",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "bc99153355b2631a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c4c09a0a7c887662bd0a1a9d7cba460f714298caf0a6808f63a31d1ab8b2d416",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "bcce0df1b659782b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8ba973847cfcd236ca4cffada1d5af98d136d26697af9adeada2d08287ae6d88",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "bd55ece1044ab937",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "565950b93de3e51ed8a3f3ec67860b4f095b16451eca4c116e46ab6f7c6d9713",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "bda964a599c33855",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0bbbbfc82c034323906f880fa674b63e6ce12577fb6e5a089d3d1b434b4e5f2f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "be9b0c5a015cf018",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "832772d3913d8714730ef35650f23c0a588b509486f30377fc72b6b8f1753910",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "c020ef8269bb8523",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "40bcb3806e19b297f342494b93a42884304d6bdf6374db5ddddcc0fc52078a73",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "c176ce510c2d92ed",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "378e61f6ce470666a664729c7e47b10aa7a1c87a6b8db1d4bb8725e8d0bda65d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "c19657a37ddaa189",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "43a0a0e1b97e2498c8d8a23c002e809b529c685971d97bc95a625b7fd13b8fe8",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c1bfd9c6e7279456",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d294c4d070fb3026b5d5d917d320d948414517bd7bd9722a7d5b014cc3d0d0fb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "c1cae40d71a05911",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4bd59b18d60505d70df275fcd0c03bf7fc23609d36a0681e7a49fed08628eb37",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "c1e70b998bf4ba09",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "232288ec1427f670813299950cbb4d67a011381375b5170ea849dcfa02cd2387",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "c2291a13c825966f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "637d0be2d5ad9f45bae22f82db56f1687f505214fd7068789452bd23e8d9362d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "c506afe6aa8686b0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "66c1c4737ea345c65cb2e34bd3c3377c9c180dd7b90da39689b1bc1cea85ec80",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c5f085aeca67f4cb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8a2e05636e31ef522f6b80faf29b61859126a70c7db46bf58ba92d3f9550125c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "c602c9e14670aa81",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ec5c4baad8e82ed18b0799b9a92c4912d4ba9b5ad65017c616a9b942ddba8f36",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c68d67f6017f4dc8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d87646a0db4dfc7010e3daff2e42ac7e2ef6ff812b36c130b99cd2f547715fe2",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "c80e081e169fd977",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c13a3082ccfdccfaf2bdd01938ece3e66380f821fd2168e25c29804fcbe59bad",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c8b60e327d86e731",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d0d1e1807d35bdfdbb8c41b6264632e35d16bad341986e7f66057b3b8e0630ed",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "cd2e8764835b02fe",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4c8faba6f6922a680c796cc19aab82417fe37698f13e7f4fbb1dbdb11c33f188",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "cd471d4c2397faa4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ba1e2f74aff02dbc15004983b45f1d0fc1cc255abf44784d78afc70fdc1b7627",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "cf27fd5a3c5ca699",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5a0399fa200247002d481f1a390b84839e562c6984406c3ce0de26bdbea3fceb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "cf541656f111d048",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "77e19024fbbce5c4435fcbce76d2518d9b384fef05ed3a258a71a38fd30c1dbb",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d224c4e1ea5c3d49",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c27a18d07611f339eed1f31a6c096904aef147a1b93d7332eaa34493461cf4ea",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "d27a2c0062618b3d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bbe91b29a08a7955dd74c5fbf0675ea2d970a99400a05b8a03e1339d7bb0f825",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "da3d3a258136d945",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f67e0e83c00d4beafec1dc28e8929b2f2f055d5810820b7742dafc0b45562910",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "dc8d6f95dafc68e5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "71f1bbfa919de3804c5014efaacfcee82b2abfd8f920fe822cd786478247143b",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "dc9062903bdad614",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "12dd2c8b4e564dd2429ea0d367c30c14bdd4c395dd9f0ccbf3622f59207a05ce",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "dcba70ed5490b695",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1b7bfe6175b9aab4b80ec5e8b996e327a6cc255a23fc585ed4c18b62ba393b58",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "dd2c955ad7fa10fc",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0a378b3d130b389567a68ff8b9dee337499cf573a22b48544d884ef694adf13a",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "dd3c78c45fb06e5e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b79d3400043dd2d0652921a69607ca96019d157d36ce921ea1e6769623deafcd",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "dee90dcbc14aacbf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f8829a8e0dbc33e178febea7145e1601ec36e2558a47d551cc701d80dfd52f48",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "df85e966037f9ae8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "527768383ad59c7526b83602f72147cfffc51238c4f96e4ad2ec496461079e2c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "dfcc3d6172342dc6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6fd552c8f64f12f05ce703d208b8899420c642b4d0cd4e28123215e87b5a7b97",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "e02496ac77418748",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ed2cd9f7f1ac9cc36388f7141c3017ad1cd91a55c735ee89deb2aed8490ab5e5",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "e11f89de89deac48",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bf9c7c863e4e4500ef8725c17867a0a7946419ea74c08f0516d6a85b9e3782e4",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "e1b8af7b7ecbce30",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f5f6e53b57cf67ff38582c964abce6e9b2c05aade3226245ff2e216228640d7c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "e3d17dc86076d459",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a3debe154a75124c2b1bcf52903c98d7e757fea2c18dca44e5144635972c2a32",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "e3f2995cf9135eaa",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "29d9fc3ce9b79b3eef03590eb16e0c034866519f4118d5dbe4fc2a6df0408963",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "e456b97c9d61ff57",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c5f8737d43039e5d1d7b736ca76079fceffe70d409a4e59a7dbb00a233d79d3a",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "e89be1527fcd55cb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9d3c762245e3bee87b4abdcf72708a4b1fcfcc4e554c620d8ea431213be5797a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "e9114065de005073",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e33f9b0a883212c055429ad5bbc49d8f19b17e2cfeff51f2bf51281208211777",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "e9cec0aae32d9e8f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6e2e4f4f42fe8d2aeafcf9a349217d8058f6ad2eee61260b51221acbaa7fc5b2",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "e9d285dfad7d12df",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "20d04ddbd08888750ebea59a143280b94f27191d291147ebf48417f1a860c939",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "eb9aca921a65c855",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "69dc11d1f2cdcc24b2919ba788249c0f4cbd3b4d2cf266a3fc94d26ac8e711da",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "ec07654b0bc1eb85",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3b04499459259d766a6a77ad1ebefad4a2a9490aa1c411856711bc85e8d4f1f3",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "ecd7c431b32c5647",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2ae5c861f56528ac4df6d7f5ee0ac66694812b5984bff6038c87556814d6b7f5",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "ee9af5c24c98fe03",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "53142af4d65ca4eebb775ee13e86a28e4ca94ab1b33ddad5dfec84bcdaf10937",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "ef3a3169eab067e5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3449b0a845ac6164062959ce3eb7e2593be8b339447a1241958c5c06e1bdfef6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "f07dca6e2211d9c7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bf5a5f1e686daddb6ef00ad188586712f7fb490abe7f42a66fbb643ab263ae8d",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "f31f2e79e99b9a84",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b19e0308fdd79a52b17df63c5d8f70b6fdde819064e4932a68882aa973054abe",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "f320bac11c208041",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "542e5b7f7cbb13be46a46069e3e83d34185707ba4d965456d96ede5bcb27286c",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "f34a1a82411335b6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "12120c7a8a55f24b992c2d89724e92532fbe2a6bfc77adc4f73e2bd2b77eb3b7",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "f3533994ec113b07",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6374c993fe0f44b9be27bca3250b08d73d2b4390d36934c03c97432cd6ce7e7a",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "f3533994ec113b07",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6374c993fe0f44b9be27bca3250b08d73d2b4390d36934c03c97432cd6ce7e7a",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "f4cf9dc875ce67d7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "456e33baf89af858fb032d8e6a10054420c959fc1c620fe4221da64acaeda473",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "f587c94326f75cd2",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "95413f54c2aa9255633eac4fd71f02b73e722bfe97cdd0a5c5020ab32b4910f9",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "f9d75be86bde013b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5e0cda7cbe0f4e8c5791b6c62ccaa85fb2a348897ddbe6bd07a5b36a2c736a93",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "faa9a012cad77108",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f6d4be843a3cd30825396ece8d138aa233b219ae8faabd8d4c39da8305afcd55",
+    "source": "crowdsource-verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "fb60a6daca838873",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6e00ffa5a82361fd65ec18d8f46e77436a42dcfc66382007558df922289535ac",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "fca80e96f11186b8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b960af6b685dafaf3df01dd527139f39c7f5f98f629e4a32b49a8c0387e787a6",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "fccbc0dc1142ad32",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cdfe3d365de186c291bf61f50ad8e30f00a511db0912f47bdd6f3cc8a7044c01",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "fce34c8886e796fa",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d5d07c833ce87fcd4a83c3cb7414dc1e4af15367021cc2d5d07bfae40bf32049",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "fd7b8c5111f89f40",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8f3885fb4234b07e0a503fd9517aeba7c9a8bd57b6fdd2e1a2a4677be051c00d",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Document",
+    "image_id": "feafa9c154df1472",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2bc8ebeb27d527ecaac6db8350f435020c34470c8f07ecb2662b3e42ddd94f6f",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "ff9d6b864d154460",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "41c696612b638fbb501fea6f7ab59540785c87ad33a3785013b30a16e4b376b3",
+    "source": "verification",
+    "split": "validation"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "00bb93779b22e8da",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6bc4d61c05d3c2a1271eebd357efd5e090a6e6167f7d9d37daaa7ff4d3722fa7",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "00dd65a19e7c205e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1c97e0cdc56dcd0b64da2173d24ce849d90e61aa6da1dc4bdb8ce3be9459b62b",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "011076f00a99e67f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9bbd4404cce6415564977c2c58b0505a1428a7069b81fd7ed9f501f5f6aa9705",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "012161ba1f688d43",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5384557cbadb0b3aee29aea947f49610da8612c8ff5aeb7507616a62a07fd200",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0153daadf728d4ac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c97b6df813ac00fcb65fec93ffbabbf70cd298b1a8d99effa111bafcfe36e9dd",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0153daadf728d4ac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c97b6df813ac00fcb65fec93ffbabbf70cd298b1a8d99effa111bafcfe36e9dd",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "017725a8bf7d55bf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d735b26e08a2810ea6706e24fd0c2d78fcd560daee4477da388a2ff592459607",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "01f6ec6800356fbe",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dd1cd7c0e9b1f66c7830a54fc7d8e992eb9391a36765d582b2b8c5b3f996d7f0",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "022851cdbaf9677a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bab0fe84e9d9abd530ca5b470fe7123276888c8aa95f5ec5dcab2ea15eb96b47",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "02435a6cb545cc5a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d867574554d2a59086a972dfb80f3992ebd4df0653992bc91cf7e41a1aa821f6",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "02752b1cdc206b07",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "188447535d2c1f3a3b6e35f37266b11b3b56fc5665b5cd164e5c139c07d8582d",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "02ae5a05c48655cd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "96d8871a4985ea5169db5dfd19082b8c05db264160b402bc8dd367260ceb641d",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "03608a0fe9b1848e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7739ee4e33d50d7170817c379af612448ab9cd2e3736010ba5746d6f434a6b0a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "04491d48a1f220fe",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b9490c1b09188b055c1c7af936e9f2e687816bee3b7231cf5de2c5935ba5ea50",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "045e95c07ba74e4b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "145138685d1c0d5ffe6d7ac941f4ce9a2dd2acf74df806668ad33b0053624b65",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "048ef6d608e8de35",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e875ecebf9e0a2a4d14a1ffc05acf72382d68c5f982bf1946251bb1a849054a3",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "049334c450dc85d5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8162b82e44f9ca6e49b53b2966de53fc29c2848bb4bccfe7a662ad4e70102e02",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "04e62b3e2e509997",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "46ff5e2331633d7c96e3696a386d759174a59f40c139fc8ba643c44fb741bcdc",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "051a95013a8ca693",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2f86e56d1458c1d7f2d61a81fabdf70c9048a4c3247e0e0330ee00957cad48cd",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0546ffed28bbdddd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "598b2dffb4f069a0ba07a925c2f2522288e1b66377fcdbaaeeb60747969cc438",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "0546ffed28bbdddd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "598b2dffb4f069a0ba07a925c2f2522288e1b66377fcdbaaeeb60747969cc438",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "05748835f124913b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "db0309b75728ee9a95352f5280a98c594fa5b26b0c92363ac2e2c47ea74b436f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "05affeb7008f8439",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "194a556fa79c514562cf5fd2367a2633732e81bf65674ca971a9a78e385e85e8",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "05dcd9164eed1957",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "40677c2ec1bb1c9c1e37b8a2818e7e1405cc106b359331fac305b1b35785b53a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "06024547cbc6d472",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "002dbdeeedf38027b535a15eaa6a1dcac35aef718f507655df24eec26aff7864",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "069dc9e79cc1cdcc",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4ea72f2fda349dbbc336f49a7dd4ca860e3681c841d677e98ac4631f4efd501f",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "069dc9e79cc1cdcc",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4ea72f2fda349dbbc336f49a7dd4ca860e3681c841d677e98ac4631f4efd501f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "06abf4c423f8519d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cf931aa9ca826f17511b8a22847b35ee41c1274b7781257f5e06b9d84209eb8d",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "071396dd1092317d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "48a6540fd38da4f1d2ea7f74d1b3697e9338e341ad5b3f88a0b3baae15ddd43b",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0732662db082423f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b0765a9ac48b44d110b12955daee0b64c96d2569942be4abb3cd1a262a62eff4",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "07d168a7ffa7327e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7bc6e4b27c6f742bd3a104c116daeffdedb12e9cd49cb0201e6c2e4326a3256b",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "07f3ac862dfdf53e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ba575a314c2d6b9d565afbff987bd8604bcd418fced0989aaef5983c4f71e9c7",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "07f568a0c0a5724e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8d9cf28a9dfea696c84daafecaebe3f07f6be081531ee3d5a92da2135185f5d6",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "08a482b876f5193c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "389776348ae748875e0e2c2b23d8b57beef04b0a9aa2a50c91430391ae06c1e8",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "08b744e9a5d68567",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5fc335df07cc1fc44702c5d16359406fcafe3bd50deff135eea3a95f7380c188",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "09008647b1c7a3a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b06fff96c82a7290e85841564b5f20560aff8642811820b2a039959531727694",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0966db369428046e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c4fdf4bf0129128b47a73db9769407b44a7bdf3d42f14081973892195548ef40",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "09e852fa130176d7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "43fb50d6e925516d743953721d998fd6db24f8e30d89b962279252aa051e6f40",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0a0b75fa124a65c3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "13d373350110a2ebb65fa249316facd094c9bf6cad3ef6250744f5c754f7f732",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0a0c8c1fe3fe57f1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "29de4ae50b6f617be26da29866a25a7524604e1c3ae34e0c1ae1f9405a607967",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0ab13bc04af4ebeb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4fa48560416ac7806b4e7be77041f5fd4fe9d4e541d6320cd3814e5f5695f878",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0b09f246341ee9e7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a83c94e16e19066525841549c21ec7692f18877c846d40380b313fd393e8692b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0b2b099c2b3301a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3e91101f9d70625b0fbcf45a56d868d481511c903fc9359c0f7ccb97c981fd49",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0b65aab7fdabe414",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a1241c9abb185fff23a9e5aa9b805087e489d009727a8e05e2a6dd44359bf914",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0bbf1aa40633a9dd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7348e7a390fdd2b72975b33fb923898dafaeb90f8ea80e0d3b0b1849db2adf6e",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0c26330fc830b7b5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "533eabde33ca1c32943999ab21bb8ea9085611bc27e9f5ba810d563c8d4243f3",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0c67c16d762c7aac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9597f6926dc8720e6ad8ac541c33f89faab94abe0ae978f7952b404acd92970f",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0cb2e4477c9e9d62",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0c57cee633098ec6d895a484e95ae7a8254b806aa856890d355400d7b0c7712d",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0dc6994c55746159",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0e4c6e70309b820cb8df24f9b58aea64312a18ecccce9151a8fe28cc081409d4",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0dfd137f0075e92c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0a8887c63ec06183bd54868c9423933f926271b5b0ba1829994e0ae19d5311b1",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0e04a48b48afdfa1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ab3372d79c77fbb46be787baa7fb14b683bfaccd8ecf41b9fcc233053a4f7846",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0e377924129ff28b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f60e035da66e81b02fadefb3ab51e10aa6e9db910c9a33b704e3258c621497e0",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0e71457d35b69725",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "43946e403352d78e36992fbd8aba464bbdddbb92ddc3422d4bde64e77ffb0afa",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0e838ee9a4c2bc7e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4dba00f9193d124970e5135d6d87640574472e5fd969ee02eb041939a72c663a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "0eaae38fe6d1ff7b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "fd0758d3aa4e7381cc25c6e476189fef42ef6bd1c84a950d23b86bd674dd5ecc",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "0eae73dd0db1c189",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "60a3ab0a08f5b0add647ebae0fa6d4e562ec20d98ede29c87790a02f663bd8e4",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0ef8efd1b3b9fd57",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cf935c6dd936797d520346e95b9e10d1c92f1f9c71ad78241cb956729ca85ece",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "0f9b971c21b423d9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4b79a4f84981c9ea9f3d4d9bdc51682cc7844e0158f2be00d15266ee0c147220",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "0fbb5a946ee0b869",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "52033d9b8037719535503cb33fb2403adc0b1f3f0706a896fe3cecdf5ab72649",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "0fbb5a946ee0b869",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "52033d9b8037719535503cb33fb2403adc0b1f3f0706a896fe3cecdf5ab72649",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "1040f91fd958e353",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0fdbdbbef53b6f5df122b5f0d2663324bd9df6798f282ecd84414fd342edd80e",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "107711df068ba322",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d1e052185034fb3a4cc2bfdf8b34f53bdd1d612cbdcbaffa3530e5d7a709c501",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "10eb9f46843bd20c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d8a3dfea55c3fdba73202db32596aa18ff29df7202c34df95374ee30de2fa725",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "112a7e2b23abc1af",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "07ac70aa9a8886a4525db157e916737d80cd243e9c0850c633f9b581d6372bcb",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Screenshot",
+    "image_id": "11722dcff9a10ece",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "46e4a35501c2e1ffcf903cc787c78be9608b8bb144f2987bac9a836654aa6cc2",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "12470a2e34decf74",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8a2b8ec65782500bb886fd71c4eaa61fec5a5667d6721bbbfddb56529a6af9f8",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "12eecf26884d3f17",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a49b37d38ee4d9d7fc374c2eef4ead207c4997511e1e657601007147219d9b40",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "151671b1005ebe69",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ee44d49e145b7cb71ffb041bdd9aca012a9ff1a1d5c29f58f351e5ab4da0b60c",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "156c6c0bb485c89e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f37baf53bb74f9ede33df924cf52cbdd675f2b8b0bf62d4e4d9c3de6d5b67726",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "158d07346e797286",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ff624854c8db1128e6970e3d6a7c925b9d2ada43b93898da94a13e75e54130f1",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "1667a21410f788ac",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9df11a9df1850f95e051c684be2fe94d31f09f73183492c7f8bef5dec938de71",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "175d5e6fc420f6b5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "06e163f6dcf3644cd10c011d9a9c105e693878e0d8ec63d10aa1cd9e9c3c0665",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "17adf0e016a679f3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a92d6dfcf00696e19b7e01e455cdf61fddc33531f5c3a77630806ff00dce7e54",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "191fc65179697f75",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "fa3769381295e60b6680851e78d1434296c32facc17cf4c95780700329012d36",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "192a6c758bfbf180",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6ddd888ebfea7f24d53eb74cc4f6ff7f7d74ca672b73455ebfada200ecef7110",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "19374cfd100a3dec",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ac8827c69760372f2fe61fd8c3be71bacc45ee9c3061fb477c6bc0081cd45bda",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "19976952ff6c96e1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "471167fa15454ff11d874ec08bb31add8ac460e693c1397b14922a828e68eebf",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "19f53692e1eda1e4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "48f18756796f2737fb052a63976eb06eb847d83275deb4d325577f1e0070381b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "1b0e967fb712e632",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "897a7df37ad128be1d48ab25cf49358f4956a7ba5759bf9529fe4bf84a08b588",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "1b6efa388c09fe33",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "076ca8b8ab29f10ea394e1cd64ce4a33d4f4394160769503632cb7737afc7388",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "1e78824a9fdaa95f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c9215d4261060070b4e45d38a091058dd915d8ebd00665a9868b028a4718a0bc",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "1e78824a9fdaa95f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c9215d4261060070b4e45d38a091058dd915d8ebd00665a9868b028a4718a0bc",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "1faf73c85b910b41",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6f373fa8913ca0824f249160e83a97b3b742192a369dcb872a5c11b29377116a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "216f77a3366db4d1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f6666dd7d0e193ce63c7e9e6df3a91efd80365f506382ed9e8bf0dbe1562fd1c",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "21adf0f444aa18b0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9e092bb1903c468a73a83a87e1a954589e143c0d083ff6a183072420e021a357",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "226de4149b840256",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "094d73c66a31c60ba45ac09b63d0c4bc3fd508d4bc368adaad0fe9f27d6641ef",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "229229d66b7f3e6c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5eeb9a53426c3b9e66082e40212dbb15adf951d127f47408c268cefaaff22080",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "22926e7f863df9f1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e6b2e89251a1aca77d6c9b2993908b45172b1dda607c44df749e8f8b815eafb2",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "22e388889cab7256",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "69ff1fe086c1d75cd9eb01725420c853b7c993cdb26b84da6113891fa1ba7dd0",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "22e4f8426a49c9a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "16fa910a661218f3298f7b7c1f6a4e9240f3a85ee4b6d816009c8007f7803edd",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "235a6e575ba5c6b1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eb00f995436dd07132d703d081e4aec68be2d78291444d5e9fd09f6e7ecafdcb",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "235a6e575ba5c6b1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eb00f995436dd07132d703d081e4aec68be2d78291444d5e9fd09f6e7ecafdcb",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "2458c414ec6704ec",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d876a9949b5b186bbd689835125c630cd2983aa4f627050aa6469e818f6fa510",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "2497249e49636228",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1f975e08eb8f05d6119a77b1843294968d6ef14f1dd82479e2eb7783708ce761",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "24b8bbc3894ef4c8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e39f8cdc1ad59e35c67002feebbd9f8e98101a113e951ac5a49e1590079d83c5",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "24fc07682625b5ea",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4930ee0e87ff57e5edfd2a59ca80a8c983ef722fde89d0e9d896203ded3b1022",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "252c8647aeea6fa5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "85ffe40d8d0d425fadaefbebe203202a1e84169276f1118d3fc80a02e3694224",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "2611159615c3c5d9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "665acee5db052d7fcefe322787aaf9c910278c73bb1164e4014e31728545a899",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "2611159615c3c5d9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "665acee5db052d7fcefe322787aaf9c910278c73bb1164e4014e31728545a899",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "262308731d09e5a9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "71f254a45ac7bd15a5ea94ed37899d1791694c029c8eec45f1ce32dc2022f657",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "269fca6b86cffac5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "948fdc1b14e79155659c799237af210c1215f39829a67d2a5e2554b68d782334",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Document",
+    "image_id": "26d995aae6afc6c3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "27a6f7d757051091c569843a858efbb7b30b2e36c7e731b06a4f66137e751093",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "26d995aae6afc6c3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "27a6f7d757051091c569843a858efbb7b30b2e36c7e731b06a4f66137e751093",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "2b4da56efecdb372",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "412b2b0e99ce66dc41d727cfc7174ab67c3dd6b326a261567c0cb2f07382a388",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "31d67fa695f2d7a5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ae8e8d479d2bfbc7f91c8a4709f445cd1ec4e1891593bf622ecdef8a35d607d7",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "35a36d5590a46aad",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "093d5bf7a7d87875bb63e4fce765660e370173bf43524626e93f2c7fe66e16b5",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "371bb0c6799e2f00",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "fce05889331ada33c5fac3b183cbbf48ffabd8c1d9a5462fc7b136cae237d35f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "3a0dedbd9bc2f578",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "75332431a6fceb9de198fc818f60a5507183ccdb5f7133388795f2e790bd028a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "3acdd1657f292def",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d65d8b15826a5b203a07cbd71fda07479eb3eef514c5982ec18e717aa7ca4a80",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "3c336bf95a3cc855",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "fee7ff920b03820b95c04351870d66e5f66e2409ac370b37cabf00889f2974e4",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "3f0966bae7d29ac3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8093dfc076b8d5f78e4a860fedac09cd68ad432ad7e7ae49c6cefe432c329855",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "3f81dc46066404ab",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "460021956f0054f19aad7e01b946c87e381cb88c038847710892d2d921069f20",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "40d1c90c24ade399",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9f0108263b1625f6d13fb27b70c33923eb65b8ae027a6b049c0206254af5bfd1",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "4165574617cd24e9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "89bdf3a413fcdec0ce15160614208f1dd89318e3bac511df81f5d46554f91292",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "43eef45db41a3bfa",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e09fed56acbfc08ab065f75da35259a5e3204b4590754b1d8351ddc541c9f42b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "4615d9bd96679cb8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3e2f90b50c3a01d198418aff2356d84145dfa6f00ece8432f9b461daad76e758",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "489351b6d45c211e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "866c19360d87c0caa7ba30e6389271256c04bb09eea4fecb83f70b7da9d8e547",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "4a313b43b50da969",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ae9c0a3461f74567abf7bd94f2e046a72b25b7f2e2356e50ba63e8473f7505a6",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "4e3e53b157040afb",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3c8e894f39d687c3846111c273ff843bd065b8762c637b5dd46cde9d6aba7bde",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "517e3eb4efaba8f4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9bc1903bf1ca028c520eb8f2359fea0e1b692cbc78c7ac028f914b094cdd324a",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "51cc7d1edd5b5a0d",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a791b4d2be7176d4b1fd99d84afae938d416e78d8bffc6ca03fa967b9fffedf2",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "52d6ffd3e888dd11",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f4a4044ff11d9905ef15031dd295cc0c54fcd6d6777623b0840c8c651d1b7e90",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "52f0d5134834afe7",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ba3566f8572143d510bf2b61112c5c84db2df3f11ad10889b751157f744d190f",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "584252478d202d85",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "55198c60b52b6667327291957d202d84b8a8384982417ee6b4c25a4fbd597852",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "587c83802dde5135",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f02834c39cfcf6cea06062a370f80ce90312f401f788851173319065465e6832",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "5ae532a222101983",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b6e1fdd8a04b1d53b6b6633d32adddffaf172d3ac53eb73a8f2efe6ea402e221",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "5b15b513730f85b2",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "78c1218a04b56e06f5fa1a4ee939af1d82f7227cdb1ed39c012c7e014b59aa3c",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "5be8a71b86502a34",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3cda9e65c99167dc219698e5acebd724b296307136980a64aac0da6bc4e363f9",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "5eaa93a332b7cf52",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2aafeebb4bab8cae7564465fa5a7f328d7ef9de253c377fc1980faa38ae791e3",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "608371493eec02c6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f8edf5be8ffd207a75e12adb4173184de12148a950b02cea73c994ee449ce7ca",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "609d72a7423049e3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d6c3a395f18a8f7af442354348cd63daa64dfc4751fed6bba0e7671dcf6194d3",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "61b88cdb22a8cdce",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "edc6b128cb4261683b23bf052ad6f84c346613c3eb2aa080f348be3740a9c39b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "61db28e39c404431",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5a72d2d965d82cc3c66ec564e6497c0adc0830810668dcb0bfa7c8eb38582b4d",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "62bd074016e87b8f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2f7d91c06c6d585bd4116c57b0d994ad0a84928d1b535328a99bb22f01a99310",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "64deef81c03c7544",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "99883e75ff250e876da663991fbe40792aa7b9a99cd100da48149442d896c8fa",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "6599c24763bbcb1f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "49ffd77f0f48fea5519e15b4826723be8494cb35f6c1c6dd569e7500bebe6429",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "66123e296075d11a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d707809be1c115912e7c807e2721d42957222ed649323ec3b0ccdb54596a44df",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "66dd0cd1df843c3b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d52ca743dfa7f4e76f7b464981e6abd938322aa48ebb31231262c20bf86d2a40",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "68871474cc4b74d4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3aa4f3336865f3788b77dbd1562553a6a02932997a4607145dfc4eb8a14aa7ec",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "6d82bf5ee731321e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0ee649eb35a50d4f10494dc8e0b56f6ea927ddfb2d07a1c99b6b1f7964659c4e",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "6f82654a40e0ccbd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "11d675c89e9835af9a8603f80eece155d66fe66229894627b1069fca8291c194",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "71492988166c3e21",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "77e1035ee135c1ba23534a6cbf8f864383132b402bfc7b19f323bec590bee24c",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "727baa83577a92c6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "9b6a7877d7a08586d2f6de6633707e3b2460837100043dd27a3e717bf99d3334",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "73c2e4cbb7bb9d4a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "b8ce6191c2b045623fb18b4d99594876cb125fa4e3e7f5c632ed4d7074c09c5f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "77575a1e8e08ed2e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0f4f01b81ec82454c59f7ffe49814293cfe8d6c90d310e0aaccc8c40018f01d5",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "7ad6810f576ac0f1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2bb00e853950bdfd2cca790dbfba1127f30599a377cef56e71fe1395fc1d0fae",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "7ba06a888583089e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5ffa880623927386b5de0fe7bf2feae518a43153bf9efc77dd388b726faf24c7",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "7c33b7c56b2af1a4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "804e2886c957f45944049ea0ef072e8123966a4ab235b7eeb793a449e2d3a749",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "7ffa939fdb0dca22",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "becc120a1c56515f00ad76f1594224296ad99f73bc40d81dc0de15c7decf54c6",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "8647b61114fe4e59",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "23d13c857737d5b773ecbfef9bc93bf587c94967e9880de9b5e49608e2fad202",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "87f8961326cb72bd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "12d86279984511cff2b73fe20f189708828efae11848312bcd3a23dd1ca9e2a8",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "8b8e17c44e40c63e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e535c8073ff45fc53cec9117398181ef89654d325ef6dcc6ce384231559cf4b5",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "8ca5760b2c1ee806",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "06202cb14e5060e35c9a2b49d5f28438a09c141af3285b5f3b73ec4da0f088d8",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "8da2388116d0a383",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "03a41413f432325cdfd57b434689ef1795b819048169fb75a9a5a32c6071b67b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "8eef0eef8edfddcd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "d3c8e942224f1f21ddc697039651986e73e2db1ac428f075f648f137274003a8",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "8faad2abce09957a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "21c6eb447318c47cff21fd973dda48565ee48f27153b05b3316c13efbc6ee301",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "97ba0ee6bf8a78a8",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2b20fceeea2471e3eba6f127ad922af58b147713d6fac7903fbec7155f28e341",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "986caca49a3db15e",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2aef792b93c88fa62e2f71f5e63c4756b0b109568e03b179c880640916401638",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "9d2570346ea38519",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "693b2164da899d86f794ec0cdd11f0c724d5d12e89fd1ffe377156ba56116b17",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "9d774ba7e21d8446",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "16d3c77684b66b0ec8cec52c30452450651032274163daa24f63be7bd2a61361",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "9e4f5ae9772f9037",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "4ad5635a14b4389dc7508e01d7a74e1f9fd15c5d85cfbf69c9b3fb9616f8a3ba",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "a1f38be2905908b0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "aba818438290c49b5bca60f3760fef070416bcc4a9457acc08329d1642ee3992",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "a3a702d120d352dd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "439e24aedd464b6aa7d854d291dcefd085a27957a370fcb3c18ea8f6e072f22a",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "a4fec95969a17318",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e770665b05c7693768df977e996b445f8cb6318ecde5404a36bb2f7143c8e2b5",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "a7ec8a9df10035da",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6b21687e4182ab0f53a0cdd868d183f5e184116d710694bcdf716363d4857b3e",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "a8836bdcd384bb7c",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0eacf1127fcb3cfa8f1c2723815f7e243c331992b5956cdc533a25f88f475af7",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "a89f127784d884bf",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a6fd5cd52bb5dc4818cb1b3e50f6a8117ed99fa0fa31424cb089900225f9ad87",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "aab5f2158ebe0d74",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a9dc6c8ead6c558548fd415eb6a6a73e7a05a6551c317b104e1a5e67d06039b2",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ab675c22234cc679",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "21ba9823c53795a24c825f0015187c56a0bfc2e2f07e6d8b50e5b2bd39587abd",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ae8e08932c059535",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "dccecc2ce90acff51cf1637a360c504d7f6885cdd56a6914fc376cddcea1d4a7",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "b3cced994c614128",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "38a671c5a098da3cd8d4f002680ee80a8338083eebd56bc3fa0730370c01edc6",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "b3dc48078443df69",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "54fe1bd9c5507fdc0b964abb1b001b26db380602416d3aee98c79517e7bb726e",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "b6ea3f32a6d6cc55",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3b3bdfd276b99e9542a8b0ee40a5187d713e9f188d56ca4bc7adaf2a7bda192e",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "b7f4cfc85dbd75fc",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bc6debbc5598b4bf0c1c6ff29980bb4144b1e7c3b1adf2aa6afff7e31990ba39",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "ba4d046045d20885",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6776470667a01aea370e95d4954da5c4a9fba6839a1308827f7fcdc23af53586",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "bab580c8e84a97a9",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "6efd23db3e2c8ff0fe00b9b17e6e6250e3ad4b292a03fcbf60c90a7708ad8328",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "bbb3286b50c4ea1f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "760ede4b8d4aed83c66be0779e2d65a719d13d6310bebf01a0e01e35d5a0cc8b",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "bc848807e547b450",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "82d62e43de3026de169ede837a2e620bae1b798cd20a88c898618c1cc542db1c",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c069fb68c5780a2a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "cd150a13acebb3bc08cdb10fec4b66f50b88b4cedfaca16491b351867d615d18",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "c2ca29413e772f21",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bdc01370cd11ab3c785b7da0747d398f55d7314c51f358661567130c8fa69d93",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ca13dcbbe5ec535a",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "a8992a80971ddc95d034dbb746d0d0c6cda8774f8b4bd8b287065ec50d925874",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ca7c43d1c1df5287",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "686474df7f9dfc0b845eb0cd68e23fb0b2be88d187a704e7b7314601898af97e",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "cb78c19a14c00404",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ef29f6e873e5001c3a313adc5ce4e3e825b980b1d54b9d5addaa43ae4539b8b5",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "cf4078fe8de1ffa3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "bebcf83ace288b8c2cf741de8306d975fec7094e5421647412b6b5749a729b54",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d2879833fb8293c5",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "e266029879e316952f9089adede8a553553ec1dd9a03e6dc7dd595f31bfe48f6",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d41026c84a57f7c6",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ef07d29494b9020f19e5162a55a553faeb0337f377009d5b6df252d9a7294800",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d612e1112db9c1c0",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "7af9c9cf7f99aab9aa38ca0791e69821e813da71474e720299d37791879476bf",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d7f4e10e1270780f",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "1a9f87e87eb203aaa1e634022de6efab6704c2770e3fa5c82175e15d0ea53c7f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "d8b90365835d7221",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "db2a341cf60364becf1cbaf75a034cabd10f49f46158b603d0483d34e0bb98db",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "dad821797d511755",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "47fc1753b24373d245b0074e10d1de84b224728a2965a33e4a367c56372104ae",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "dae87f2f06e84022",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f36e17f1b82ee93163685308b8116c12de5a63b8936c30f33bd4b7833a29d68f",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "e032636f67f62776",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "c1bc15543e731d0217d710532aa1142aaea5a1947226189682bc6092f21abbe3",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "e451749c6f96aa5b",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ccbace1632353925b903ca15c6aa3f1641ef35ba8e6138693bf723d3370614b7",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "e5d55fd95258afbd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "eb91a5283db2f1cc17927cc9513fe23e46f7f2d78fef8cef3528251f8d65a3f7",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "e68dd9f832b0e0bd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "ba8e27b115544f1a524ab778d1ea5a71c6b3188373919837a38edcd22c5a5919",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "e89c21354dcd35d1",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "2c47b32158ac08580ac88edc009dde0d7cb0915fd9c72effc9ae0625b1da68ba",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "e8d2c608a68411b3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "8200b9bd025199bae2722281c0fe2b0d60457abda2de872738ef9aae76ee3b92",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "e9069220d71aa6e4",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "5ef3ed7f112b814610549cb8ae07df8f1299a44daadf67dca2ee5d8bdee0942e",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ea8304d584aaa1ae",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "880f5a3a8ca7185333c711a8822fb05eade3b1df7a9f6151b22d0cfb3373bb8a",
+    "source": "crowdsource-verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "f44fdd733f8d1eea",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "f0bbbc9f6d8c5db011fa908473ef32fb92fb5b7ddf29c97524560491fe438f3f",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "f84beb6bb0d5b8bd",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "0a7ac4e89022021b186a99bf0ed884013613cb050f7f7f0adb070d2848f04390",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "fc976164523798c3",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "031888ae27b54433a65b76c88afb4cb70ec5e99d348ccffbf1e8a69129b918dc",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Receipt",
+    "image_id": "fde2db65dfbde617",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "3b912a1105f22a8e2fe2db5f58fe9b35c4ace1f9a62d63c44e06e87e8e0affb4",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "fea1c0d93e92fb61",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "147e332da424da16cb5fa13e223dc9efa4c5060e2f904277288d0325d4e8de62",
+    "source": "verification",
+    "split": "test"
+  },
+  {
+    "class": "Whiteboard",
+    "image_id": "ff74e41767d85a74",
+    "licence": "https://creativecommons.org/licenses/by/2.0/",
+    "sha256": "44bdaf757a3af888608e6260002c105bbfea57090190d0d1ee665866cdcd1f04",
+    "source": "verification",
+    "split": "test"
+  }
+]

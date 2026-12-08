@@ -3,6 +3,8 @@ import {
   buildExportRows,
   gapCellTitle,
   hasCurrentMulticlassExport,
+  isServedSortField,
+  nextClassSort,
   registryArtifactsAvailable,
   splitExportClasses,
 } from './exportDatasetRows';
@@ -12,7 +14,7 @@ import type { StatsSummary } from '$lib/types_health';
 function dataset(over: Partial<ExportDataset>): ExportDataset {
   return {
     kind: 'yolo',
-    export_dir: '/exports/x',
+    export_name: 'x',
     version_tag: 'v1',
     is_current: false,
     ...over,
@@ -26,9 +28,11 @@ function perClass(
     {
       class_id: 8,
       class_name: 'widget_a',
+      display_name: 'Widget a',
       count: 8,
       validated_count: 8,
       adequacy: 'block',
+      adequacy_label: 'Too few',
       aug_target: 500,
       aug_gap: 492,
       trainable: 8,
@@ -134,11 +138,11 @@ describe('registryArtifactsAvailable (F-61)', () => {
     expect(
       registryArtifactsAvailable([dataset({ kind: 'yolo', is_current: false })], {
         status: 'success',
-        export_dir: '/exports/20260925T185030Z',
+        export_name: '20260925T185030Z',
       }),
     ).toBe(true);
     expect(
-      registryArtifactsAvailable(null, { status: 'success', export_dir: '/x' }),
+      registryArtifactsAvailable(null, { status: 'success', export_name: 'x' }),
     ).toBe(true);
   });
 
@@ -146,11 +150,11 @@ describe('registryArtifactsAvailable (F-61)', () => {
     expect(
       registryArtifactsAvailable([dataset({ kind: 'yolo', is_current: false })], {
         status: 'unknown',
-        export_dir: null,
+        export_name: null,
       }),
     ).toBe(false);
     expect(
-      registryArtifactsAvailable(null, { status: 'success', export_dir: null }),
+      registryArtifactsAvailable(null, { status: 'success', export_name: null }),
     ).toBe(false);
     expect(registryArtifactsAvailable([], null)).toBe(false);
   });
@@ -193,14 +197,34 @@ describe('E1/E2 (visual audit 2026-09-24): served trainable, classes with object
 describe('gapCellTitle', () => {
   it('names the served per-class minimum when known', () => {
     expect(gapCellTitle(8, 20)).toBe(
-      '8 more trainable crops needed to reach the per-class minimum of 20',
+      '8 more usable objects needed to reach the per-class minimum of 20',
     );
     expect(gapCellTitle(0, 20)).toBe('meets the per-class minimum of 20');
   });
 
   it('omits the number when the minimum was not served', () => {
     expect(gapCellTitle(3, null)).toBe(
-      '3 more trainable crops needed to reach the per-class minimum',
+      '3 more usable objects needed to reach the per-class minimum',
     );
+  });
+});
+
+describe('class table sort requests (the server sorts)', () => {
+  it('another column asks for the field bare; the same column flips the served direction', () => {
+    expect(nextClassSort('trainable', 'trainable_gap:desc')).toBe('trainable');
+    expect(nextClassSort('trainable_gap', 'trainable_gap:desc')).toBe(
+      'trainable_gap:asc',
+    );
+    expect(nextClassSort('trainable_gap', 'trainable_gap:asc')).toBe(
+      'trainable_gap:desc',
+    );
+    expect(nextClassSort('class_name', null)).toBe('class_name');
+  });
+
+  it('a column is sortable only when the server serves an order on it', () => {
+    const options = [{ id: 'count:asc' }, { id: 'count:desc' }];
+    expect(isServedSortField('count', options)).toBe(true);
+    expect(isServedSortField('trainable', options)).toBe(false);
+    expect(isServedSortField('count', [])).toBe(false);
   });
 });

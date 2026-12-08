@@ -8,11 +8,14 @@
    *
    * - A chevron button appears on each side that has hidden content;
    *   clicking it scrolls by most of a strip width. Solid background, not a
-   *   fade (the app's no-gradient rule).
+   *   fade (the app's no-gradient rule). On a touch screen the button is a 44px
+   *   target and its chevron is drawn larger and in the full text colour, so a
+   *   tab cut by the edge is read as "more here".
    * - Whenever `activeKey` changes (and on mount), the child marked
    *   `data-active="true"` or `aria-current="page"` is scrolled into view.
    */
   import type { Snippet } from 'svelte';
+  import Icon from '$components/ui/Icon.svelte';
 
   interface Props {
     children: Snippet;
@@ -55,7 +58,13 @@
 
   // Room left for the chevron buttons that overlay each edge, so an
   // "in view" active item is never hidden under one.
-  const EDGE_PAD = 28;
+  const edgePad = (): number =>
+    typeof matchMedia === 'function' &&
+    matchMedia('(pointer: coarse), (width < 48rem)').matches
+      ? 48
+      : 28;
+  const CHEVRON =
+    'absolute z-10 flex h-full items-center justify-center bg-surface-0 px-1 text-fg-2 hover:text-fg-1 touch:min-w-11 touch:text-fg-1';
 
   function revealActive(): void {
     const el = scroller;
@@ -66,10 +75,11 @@
     if (!active) return;
     const er = el.getBoundingClientRect();
     const ar = active.getBoundingClientRect();
-    if (ar.left < er.left + EDGE_PAD) {
-      el.scrollLeft -= er.left + EDGE_PAD - ar.left;
-    } else if (ar.right > er.right - EDGE_PAD) {
-      el.scrollLeft += ar.right - (er.right - EDGE_PAD);
+    const pad = edgePad();
+    if (ar.left < er.left + pad) {
+      el.scrollLeft -= er.left + pad - ar.left;
+    } else if (ar.right > er.right - pad) {
+      el.scrollLeft += ar.right - (er.right - pad);
     }
   }
 
@@ -109,13 +119,13 @@
     {#if canLeft}
       <button
         type="button"
-        class="absolute left-0 z-10 flex h-full items-center border-r border-zinc-800 bg-zinc-950 px-1 text-zinc-400 hover:text-white"
+        class="{CHEVRON} left-0 border-r border-line"
         aria-label="Scroll left — more items"
         title="More items to the left"
         data-testid={testId ? `${testId}-more-left` : undefined}
         onclick={() => scrollByPage(-1)}
       >
-        ‹
+        <Icon name="chevron-left" size={16} />
       </button>
     {/if}
     <div
@@ -128,13 +138,13 @@
     {#if canRight}
       <button
         type="button"
-        class="absolute right-0 z-10 flex h-full items-center border-l border-zinc-800 bg-zinc-950 px-1 text-zinc-400 hover:text-white"
+        class="{CHEVRON} right-0 border-l border-line"
         aria-label="Scroll right — more items"
         title="More items to the right"
         data-testid={testId ? `${testId}-more-right` : undefined}
         onclick={() => scrollByPage(1)}
       >
-        ›
+        <Icon name="chevron-right" size={16} />
       </button>
     {/if}
   </div>

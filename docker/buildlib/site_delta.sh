@@ -22,8 +22,8 @@ list_entries() {
     (
         cd "$root"
         find . -name __pycache__ -prune -o -type l -printf 'L\t%l\t%p\n'
-        find . -name __pycache__ -prune -o -type f -print0 | xargs -0 -r sha256sum |
-            sed -E 's/^([0-9a-f]{64})  (.*)$/F\t\1\t\2/'
+        find . -name __pycache__ -prune -o -type f -print0 | xargs -0 -r sha256sum \
+            | sed -E 's/^([0-9a-f]{64})  (.*)$/F\t\1\t\2/'
     ) | LC_ALL=C sort
 }
 

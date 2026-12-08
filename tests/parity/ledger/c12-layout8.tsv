@@ -1,0 +1,2 @@
+# Lane c12-layout8 (chapter 12): the last two contact sheets spread their full rows down the page; the blank-below rule is replaced.
+tests/domain/test_print_sheets.py::test_a_page_that_is_not_full_starts_at_the_grid_top_left_and_leaves_the_rest_blank_below	gone: the rule is replaced; the last two sheets keep the grid's cells and top and spread their rows to the grid's bottom (test_the_last_two_sheets_spread_their_rows_down_the_page_with_the_cells_unchanged)

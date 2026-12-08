@@ -119,52 +119,82 @@ if __name__ == '__main__':
     pytest.main([__file__, '-v'])
 
 
+class _Session:
+    """``open_session`` that only counts how many sessions were opened."""
+
+    def __init__(self) -> None:
+        self.opened = 0
+
+    def __call__(self):
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def one():
+            self.opened += 1
+            yield object()
+
+        return one()
+
+
 @pytest.mark.asyncio
-async def test_scorer_skips_items_outside_the_probe_classes(
+async def test_scorer_scores_from_the_probe_row_and_skips_an_item_the_probe_has_no_row_for(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An item whose stored class the probe cannot predict (null
-    ``probe_disagreement``) gets no mistakenness score, not a high one."""
-    from src.clients.curation_opensearch import crops
+    """An item the probe gave no class (outside the probe's classes), confidence or margin gets no
+    score, not a high one; one whose class the probe names is scored from the margin."""
+    import uuid
+
+    from src.db.repos import score_reads
     from src.services.curation.item_scores.mistakenness import MistakennessScorer
 
-    docs = {
-        'in': {
-            '_source': {
-                'class_name': 'suv',
-                'probe_pred_class': 'sedan',
-                'probe_pred_confidence': 0.8,
-                'probe_pred_margin': 0.6,
-                'probe_disagreement': True,
-            }
-        },
-        'out': {
-            '_source': {
-                'class_name': 'bus',
-                'probe_pred_class': 'sedan',
-                'probe_pred_confidence': 0.8,
-                'probe_pred_margin': 0.6,
-                'probe_disagreement': None,
-            }
-        },
-        'legacy': {
-            '_source': {
-                'class_name': 'suv',
-                'probe_pred_class': 'sedan',
-                'probe_pred_confidence': 0.8,
-                'probe_pred_margin': 0.6,
-            }
-        },
+    signals = {
+        'in': score_reads.ProbeSignal('sedan', 0.8, 0.6, 'suv'),
+        'agree': score_reads.ProbeSignal('suv', 0.9, 0.5, 'SUV'),
+        'unlabeled': score_reads.ProbeSignal('sedan', 0.8, 0.4, None),
     }
 
-    async def fake_mget(_opensearch: object, ids: list[str], **_kwargs: object) -> dict:
-        return {i: docs[i] for i in ids}
+    async def fake_signals(_session: object, _project: object, ids: list[str]) -> dict:
+        return {i: signals[i] for i in ids if i in signals}
 
-    monkeypatch.setattr(crops, 'mget_crops', fake_mget)
+    monkeypatch.setattr('src.db.repos.score_reads.probe_signals', fake_signals)
+    monkeypatch.setattr('src.config.project_context.current_project_id', uuid.uuid4)
+    session = _Session()
 
     result = await MistakennessScorer().score(
-        ['in', 'out', 'legacy'], np.zeros((3, 1), dtype=np.float32), opensearch=object()
+        ['in', 'agree', 'unlabeled', 'no_probe_row'],
+        np.zeros((4, 0), dtype=np.float32),
+        open_session=session,
     )
 
-    assert set(result.fields) == {'in', 'legacy'}
-    assert result.fields['in']['mistakenness_score'] == pytest.approx(0.6)
+    assert set(result.scores) == {'in', 'agree', 'unlabeled'}
+    assert result.scores['in'] == pytest.approx(0.6)
+    assert result.scores['agree'] == 0.0  # the same class, whatever its spelling
+    assert result.scores['unlabeled'] == pytest.approx(0.4)
+    assert result.extra['n_skipped_unscored_by_probe'] == 1
+    assert session.opened == 1
+
+
+@pytest.mark.asyncio
+async def test_scorer_reads_the_probe_rows_a_chunk_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uuid
+
+    from src.services.curation.item_scores import mistakenness
+
+    reads: list[int] = []
+
+    async def fake_signals(_session: object, _project: object, ids: list[str]) -> dict:
+        reads.append(len(ids))
+        return {}
+
+    monkeypatch.setattr('src.db.repos.score_reads.probe_signals', fake_signals)
+    monkeypatch.setattr('src.config.project_context.current_project_id', uuid.uuid4)
+
+    await mistakenness.MistakennessScorer().score(
+        [f'c{i}' for i in range(2_500)],
+        np.zeros((2_500, 0), dtype=np.float32),
+        open_session=_Session(),
+    )
+
+    assert reads == [1_000, 1_000, 500]

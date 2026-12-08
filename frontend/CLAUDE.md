@@ -4,7 +4,7 @@ SvelteKit + TypeScript app for labeling image crops at scale (product name
 **Cropwright**, package `cropwright`), the human-in-the-loop frontend for
 [OpenProcessor](https://github.com/davidamacey/OpenProcessor). It is a pure consumer
 of the OpenProcessor curation API: no database of its own, no authentication of its own
-(optional nginx basic auth only, see Security).
+(see Security).
 
 This file holds the conventions, layout, commands and rules an agent needs. What a
 page does is in the code and its tests; what changed and when is in `CHANGELOG.md`.
@@ -38,7 +38,7 @@ Do not add per-feature history here.
 | Path                                    | What is there                                                                                                              |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `src/routes/`                           | Pages. Every page is `p/[project]/<section>` except `/projects` and the redirects in `+page.ts` and `[...legacy]/+page.ts` |
-| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, status chip, the one global keydown listener                                         |
+| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, API notice, the one global keydown listener                                          |
 | `src/lib/api*.ts`                       | Typed API wrappers (`api.ts` plus `api_<area>.ts`); the only files that build `${API_PREFIX}` URLs                         |
 | `src/lib/stores/`                       | Rune stores (projects, health, keymap, region profile, vocabularies)                                                       |
 | `src/lib/components/`                   | Shared components (`Modal.svelte`, `StrategyBar`, `SlotCard`, ...)                                                         |
@@ -81,22 +81,26 @@ URL path only. `/` redirects to `/p/<served default_slug>/dashboard`; bare legac
 redirect to the same path under the default project. Links and `goto()` are built with
 `projectHref()` (`$lib/projectPaths`) wrapped in `resolve()`, never hand-assembled.
 
-| Route                                                                                   | Purpose                                                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/dashboard`                                                                            | Dataset stats (polled), `AutoLabelPanel` (clustering run), detections summary                                                                                                                                                                                            |
-| `/ingest`                                                                               | Browser upload (chunked, pause/resume/cancel), server-path ingest panels gated by `GET /ingest/config`, status by source, region drain                                                                                                                                   |
-| `/datasets`                                                                             | Labeled-dataset import wizard, imports list, job view; absent without `GET /datasets/formats`                                                                                                                                                                            |
-| `/clusters`, `/clusters/[id]`                                                           | Cluster grid (served sort and filters, served quality fields, URL-persisted choice), slot region gallery, strategy bar, semantic and item-text search, matching-items mode; one cluster with facet chips, drag-and-drop, bulk ops and Assist (VLM runs, label proposals) |
-| `/review`                                                                               | Review tabs (served by `GET /review/tabs`), filter bar, deep links via `/locate`, region tab with provenance                                                                                                                                                             |
-| `/classes`                                                                              | Add, rename, merge, deprecate, restore classes; hotkeys; new-class proposals                                                                                                                                                                                             |
-| `/audit`                                                                                | Label confirmation (VLM scope)                                                                                                                                                                                                                                           |
-| `/export`                                                                               | YOLO export, balance, test-holdout freeze, registry downloads                                                                                                                                                                                                            |
-| `/models`                                                                               | Model registry browser, shared models from other projects, VLM endpoint rows                                                                                                                                                                                             |
-| `/train`                                                                                | Training cockpit: preflight, launch, progress, runs, promote, reproduce, cohorts                                                                                                                                                                                         |
-| `/bakeoff`                                                                              | Model comparison on the served bake-off wire                                                                                                                                                                                                                             |
-| `/label-ops`                                                                            | Recorded bulk label and move operations, paged with Load older, detail dialog, undo with a served dry run before Confirm                                                                                                                                                 |
-| `/settings`, `/settings/{prompt-packs,region-profiles,models,open-vocab,ingest-policy}` | Deployment defaults, scores, keymap editor and the config-store editors; each sub-page absent until the backend serves it                                                                                                                                                |
-| `/projects`                                                                             | The one global page: project lifecycle, capacity, pipeline pause                                                                                                                                                                                                         |
+| Route                                                                                                                                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/dashboard`                                                                                                                         | Dataset stats (polled), `AutoLabelPanel` (clustering run), detections summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `/ingest`                                                                                                                            | Browser upload (chunked, pause/resume/cancel), server-path ingest panels gated by `GET /ingest/config`, status by source, region drain                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `/datasets`                                                                                                                          | Labeled-dataset import wizard, imports list, job view; absent without `GET /datasets/formats`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `/workspace`                                                                                                                         | Filter row, view bar, queues and classes rail, details panel and bulk bar around the Clusters and Detections views; the Clusters view is the cluster grid (served sort and filters, served quality fields, URL-persisted choice), slot region gallery, strategy bar, semantic and item-text search, matching-items mode; one cluster with facet chips, drag-and-drop, bulk ops and Assist (VLM runs, label proposals)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `/review`                                                                                                                            | Review tabs (served by `GET /review/tabs`), filter bar, deep links via `/locate`, region tab with provenance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/classes`                                                                                                                           | Add, rename, merge, deprecate, restore classes; hotkeys; new-class proposals                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/audit`                                                                                                                             | Label confirmation (VLM scope)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `/export`                                                                                                                            | YOLO export, balance, test-holdout freeze, registry downloads                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `/models`                                                                                                                            | Model registry browser, shared models from other projects, VLM endpoint rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/train`                                                                                                                             | Training cockpit: preflight, launch, progress, runs, promote, reproduce, cohorts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `/bakeoff`                                                                                                                           | Model comparison on the served bake-off wire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `/label-ops`                                                                                                                         | Recorded bulk label and move operations, paged with Load older, detail dialog, undo with a served dry run before Confirm                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `/map`                                                                                                                               | Where the photos were taken (MapLibre GL JS): served grid cells as GeoJSON, shared item filter plus capture days, a small cell lists its photos; the nav link and page are absent unless `GET /map` is `available`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `/settings`, `/settings/{prompt-packs,region-profiles,models,open-vocab,ingest-policy,embedding-spaces}`, `/settings/presets/<kind>` | Deployment defaults, scores, keymap editor and the config-store editors; the research presets (serving, cluster, assist-loop, near-duplicate; one generic list and editor) and the embedding spaces; each older sub-page absent until the backend serves it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `/library`, `/library/...`                                                                                                           | Photo library (only on a `kind: library` project): sidebar from `$lib/library/navEntries.ts`, the Photos timeline (sectioned justified grid, scrubber, selection, bulk bar from `$lib/library/bulkActions.ts`), mount points in `$lib/library/slots.ts`; a screen not built yet renders `library/[...screen]`; `/library/photo/<id>` is the photo viewer (`components/library/viewer/`: info panel, metadata dialogs on `EditDialog`, GPX; the send dialog in `components/library/send/`); Photos and every list screen (an album, a smart album, Recently added, Hidden, Archived, a keyword) are one `$components/library/LibraryPhotoList.svelte`, and the collection screens (albums, smart albums and the rule builder, keywords, Trash, Duplicates) live in `$components/library/collections/` with their calls in `$lib/api_libraryCollections.ts` |
+| `/library/places`, `/library/tracks/<id>`, `/library/search`                                                                         | Places (cover cards by country, region and town; map; track list), a GPS track (time slider, marker, photo pins), Search (suggestions, facets); stores in `$lib/library/`, calls in `$lib/api_libraryPlaces.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `/admin/users`, `/admin/audit`                                                                                                       | The administrator's pages (the account menu offers them for the served role `admin`; they, `/account` and the project's `/settings` share one layout, `components/settings/SettingsHub.svelte`: one section nav built by `$lib/settings/hubNav`, a mobile section list, and the close control that returns to the recorded origin `$lib/settings/hubOrigin`, never to `/`): users (add with a one-time setup link, edit, disable, delete with the cancel window, sessions, source folders) and the audit log; calls in `$lib/api_admin.ts`, components in `$components/admin/`. The library's Locked folder is `/library/locked` (`components/library/locked/`, calls in `$lib/api_libraryLocked.ts`): the PIN door counts down the server's seconds and removes the grid when it shuts                                                                   |
+| `/projects`                                                                                                                          | The one global page: project lifecycle, capacity, pipeline pause                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Rules
 
@@ -111,6 +115,18 @@ redirect to the same path under the default project. Links and `goto()` are buil
   (an archived project opened by link is fetched by slug), calls `setScopedPrefix(<served
 prefix>)` and runs every registered reset hook on a project change before loading the
   scoped region profile and vocabularies.
+- A section is for a project kind (`kinds` in the one table in `$lib/projectPaths`): a library
+  has Library, Ingest, Models and Settings only, because the server answers it `409
+project_is_library` on the workspace routes that read photos. The nav reads the table, and
+  the project layout's load sends a library that opens another section (`sectionRedirect`) to its
+  home; `/p/<slug>` lands on `defaultSectionFor(kind)`. A new section picks its kinds in that table.
+  What a library lacks inside Ingest and Settings (the Test panels, the import tab, the
+  clustering panels, the scores page) is the one table in `$lib/projects/projectPanels`
+  (`panelFor`, `pageFor`, `pageRedirect`); no component asks the kind itself.
+- The top bar's space switch (`components/shell/SpaceSwitch.svelte`, "Library | Workspace") checks the
+  active project's served `kind` and picks where the other kind goes in `$lib/projects/spaceSwitch`
+  (last used in this tab from `sessionStorage`, the only one, the project switcher on that kind,
+  or `/projects?create=<kind>`); the switcher groups its list by `kindOf`. No other client source of kind.
 - Combine projects and model sharing show served refusals and `class_mapping` verbatim.
   Class identity is the name, never an index.
 
@@ -131,7 +147,18 @@ prefix>)` and runs every registered reset hook on a project change before loadin
 `GET {API_PREFIX}/health` (global) carries deployment facts; the scoped
 `{prefix}/health` carries the project's region profile and `api_features`. The root layout
 reads the global one once (bounded retries); `healthStore.poll()` keeps the scoped facts
-fresh, and a successful poll seeds the region slot. The top-bar status chip polls it.
+fresh, and a successful poll seeds the region slot. The top bar shows nothing while the API is
+healthy; `healthNotice()` (`$stores/health.svelte`) says when it is down or degraded and links to
+Settings, System status (`/settings/system`), which lists the served services.
+
+### Viewer context
+
+A grid that opens a photo hands the viewer its list through `photoHref(id, ctx)`
+(`$lib/library/viewerContext`), never a bare `/library/photo/<id>`: the viewer's arrows and filmstrip
+are the served neighbours of that list. A list the library filter describes (Photos, an album, a
+person, a keyword, Hidden, a map area) is `context: 'timeline'` with its filter and its `order`;
+Search is `context: 'search'` with `q`; a track is `track:<id>`. The grid also records the photo it
+opened so Back returns to it (`GridReturn` for month grids, `SearchReturn` for the results).
 
 ### Served per-tab filters
 
@@ -169,7 +196,7 @@ value that settles after the filter specs load, wait for it to stabilise rather 
 
 ### Cluster list and facets
 
-The server sorts, filters and pages `/clusters`: the page sends `sort` and the card filters as query
+The server sorts, filters and pages the Workspace Clusters view (`GET /clusters`): the page sends `sort` and the card filters as query
 parameters and renders the served order as it comes (`clusterList.scan.test.ts` fails on a client
 sort or re-rank). Sort labels, the flag vocabulary and flag descriptions are served. Thumbnails come
 from the list call's representatives window (`offset`/`limit`), never one request per card. The
@@ -178,7 +205,7 @@ cluster page's chips come from `GET {prefix}/clusters/{id}/facets`; a chip sends
 
 ### StrategyBar
 
-`/clusters`, `/clusters/[id]` and `/review` render a collapsed `StrategyBar`: independent,
+The Workspace (an open cluster) and `/review` render a collapsed `StrategyBar`: independent,
 stackable controls (review-sort dropdown, score chips, diverse stepper) that never replace
 the production defaults. There is no cluster-method picker and no detection-profile
 control on it; the deployment-wide defaults (cluster method, sort, prompt pack, VLM) live
@@ -199,38 +226,60 @@ per-entry `settable` flag on `/methods`. An empty queue shows the served reason.
 
 ### Domain neutrality
 
-`src/lib/domainNeutral.scan.test.ts` fails on any plate noun, `LPR`/`lpr_` or vehicle-domain
-word anywhere under `src/` (code, strings, comments, tests). Fix the file; do not widen the
-allow-list. Tests use the neutral widget domain (`WIDGET_TAG_PROFILE`, `widgetTagSlot` in
-`src/lib/test/fixtures/regionSlot.ts`; `installServedRegionProfile(...)` /
-`resetDeploymentSlots()` for the live registry). `exampleProfile.test.ts` parses every
-`examples/annotation-profiles/*.json`. the e2e stub (`e2e/harness/stub.py`) serves the widget profile on `/health`.
+`src/lib/domainNeutral.scan.test.ts` fails on any plate noun, `LPR`/`lpr_` or vehicle-domain word
+under `src/`; fix the file, never widen the allow-list. Tests use the neutral widget domain
+(`WIDGET_TAG_PROFILE`, `widgetTagSlot` in `src/lib/test/fixtures/regionSlot.ts`; `installServedRegionProfile`,
+`resetDeploymentSlots`); `exampleProfile.test.ts` parses `examples/annotation-profiles/*.json`.
 
 ### Shared helpers (one home each)
 
 - Formatters: `src/lib/format/` (`duration.ts`, `bytes.ts`, `count.ts`, `date.ts`, `latency.ts`, `time.ts`).
   `format.scan.test.ts` fails on a second definition of `formatDuration|fmtBytes|formatTime|fmtEta`.
-- Dialogs: `lib/components/Modal.svelte` (role `dialog`, `aria-modal`, Escape closes, focus
-  trap and restore, backdrop click). No page hand-rolls a backdrop; `modal.scan.test.ts`
-  fails on `svelte-ignore a11y_click_events_have_key_events` outside `Modal.svelte`.
+- Dialogs: `lib/components/Modal.svelte` only; `modal.scan.test.ts` fails on a hand-rolled backdrop.
 - Server streams: `openStream()` in `src/lib/sse.ts`.
+- Long lists: only the rows near the screen are in the page; nothing is pressed to read more.
+  `InfiniteFooter` reads the next page a screen early (`$lib/actions/infiniteScroll`). A list that
+  can pass a few hundred rows draws through `$components/ui/VirtualList.svelte` (virtua; `pack`:
+  `listPack`, `gridPack`, `justifiedPack`): a WAI-ARIA feed, Page Down and Up by `global.feed_*_item`.
+  `createPager` and `CursorList` keep rows for Back in `$lib/listCache`, never `localStorage`. Idle:
+  the next screen's thumbnails warm (`warm`, bounded, off on Save-Data) and `pager.prefetch()`
+  reads the next page. Tests: `stubSentinels()`, `laidOut()`.
+- Tile size: each family of grids (`$lib/library/tileLadder`) has one `TileSizeSlider` (keys
+  `global.tile_*`); the rung is the person's served preference (`uiPreferencesStore`,
+  `/account/ui_preferences`; never `localStorage`). A screen gets pixels from `tileSizeStore.px()` in
+  a `$derived` pack (a new pack repacks in place, top item kept) or `--tile-size` on `.tile-grid`; a
+  photo `<img>` takes `pictureSet()` (`srcset`, `sizes`), never the original.
 - Counts that may be `null` (an artifact written before the field existed) render through
   `formatCount()` as an em dash, never 0.
 
 ### Styling
 
-Dark theme by default. No emoji, no gradients. Tailwind `bg-zinc-950` base with accent
-through CSS variables. Never fetch full-resolution images in grids; use
-`{prefix}/crops/{id}/thumbnail`. The API serves all images; Cropwright mounts no volumes.
+Dark theme. The design tokens are in `src/app.css` `@theme` (surfaces `surface-0..3` and
+`surface-nav`, lines `line` and `line-strong`, text `fg-1..3`, `accent`, `success`, `warn`,
+`danger`, `info`, `holdout` each with `-soft`, `-line` and `-text` variants, elevation
+`shadow-e1..e3`, radii, the type scale `text-caption` (11px, the minimum) to `text-kpi`). Use
+the token classes, never a palette colour (`bg-zinc-900`), a pixel size (`text-[10px]`), an emoji
+or a Unicode glyph as an icon: `designRules.scan.test.ts` fails on each. Icons are Lucide SVGs
+through `$components/ui/Icon.svelte` (add a name to `iconRegistry.ts`). Pages are built from the
+kit in `$components/ui/` (PageShell for width, PageHeader for the h1, Card, Section, Tabs,
+SidebarNav, Segmented, Button, Chip, Badge, Kbd, EmptyState, ErrorState, Skeleton, Drawer,
+Popover, Menu); `.btn`, `.chip`, `.input` and `.select` in `app.css` are the control tiers the
+kit renders. Page and nav labels come from the one table in `$lib/projectPaths`. The way back is
+`back={backTo('/library/albums')}` on a PageHeader, or `BackButton` where there is none;
+`backLinks.scan.test.ts` fails on a hand-made one. A default rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
+utility. Never fetch full-resolution images in grids; use
+`{prefix}/crops/{id}/thumbnail` or `pictureSet()`. The API serves all images. The one exception is library video bytes:
+the API answers those with `X-Accel-Redirect` and nginx sends the file from the read-only `/data/store` and
+`/data/source` mounts (`nginx.conf`, `nginx-accel-file.conf`); the frontend code is unaware of it.
 
 ### Security
 
 The curation API has no request authentication. Every write is reachable by anyone who can
 reach the nginx origin. Never expose Cropwright or the API it proxies to the public
 internet; run it on a trusted LAN/VPN or behind an authenticating reverse proxy.
-The container can put one shared HTTP basic-auth login in front of every route
-(`OP_CROPWRIGHT_BASIC_AUTH`, htpasswd file mounted read-only; `/nginx-health` stays open); the
-installer enables it on a LAN bind. It is not a user system. See the repository `SECURITY.md`.
+The container serves https only when a certificate and key are mounted at `/run/secrets/op_tls`
+(`frontend/nginx-tls.conf`), sends HSTS when `OP_TLS_HSTS` is on, and carries the content security
+policy (`frontend/nginx-csp.conf`, `kit.csp`). The old shared basic-auth login is gone. See the repository `SECURITY.md`.
 
 ## API contract
 
@@ -268,6 +317,11 @@ Under `src/lib/contract/`:
     and the whole group is stopped on exit; never leave one running.
   - A failed test writes a screenshot, console, request log, stub lists and DOM to
     `artifacts_local/e2e-failures/<test id>/`; read those first when a test flakes.
+  - A worktree does not install its own packages: it links `frontend/node_modules` and
+    `frontend/e2e/.venv` to the main checkout's. `vite.config.ts` allows the link's real path in
+    `server.fs.allow` (Vite otherwise answers "Denied ID" for the maplibre worker import), and `tsconfig.json` sets
+    `rootDirs` itself because SvelteKit writes its generated `node_modules/$app/tsconfig.json` with
+    paths relative to the install that is shared.
   - `test_a11y_axe.py` runs axe-core (devDependency, injected from `node_modules`) on the main
     pages and fails on any violation. A new page or page state adds a row to its `PAGES` list.
     Controls need accessible names, no interactive element nests inside another, and an
@@ -276,13 +330,26 @@ Under `src/lib/contract/`:
 - **Live read-only tier (`e2e/live/`):** drives the real deployed build against a real
   backend (`OP_CROPWRIGHT_LIVE_URL=... npm run test:live`; skipped when unset, never in CI).
   Structurally read-only: the `guarded_page` fixture aborts any non-GET/HEAD request under
-  the API prefix and its teardown fails if one was attempted. It is project-aware
+  the API prefix and its teardown fails if one was attempted; the one exception is a POST
+  the generated contract marks `x-op-read-only` (a preview or preflight, a read with a body;
+  `e2e/fixtures/read_only_posts.py`), so nothing is allowed by a hand-kept list; the view beacon (`x-op-telemetry`, a write the product sends
+  on its own as a side effect of viewing) is answered 204 locally and never reaches the backend. It is project-aware
   (`live_project` resolves the served default slug; reads go through
   `api_get(live_url, live_project, path)` and navigation through `page_path(...)`), and it
   preflights the global `/health`. Tests assert no page error, no unexpected 4xx/5xx
   (`ALLOWED_4XX_5XX` is explicit), no `NaN`/`undefined` text, visible images load, no
   horizontal overflow at 800 px, and that the UI agrees with the API. Its screenshots are
   not a substitute for a human looking at them.
+- **UI acceptance (`e2e/live/test_ui_label_train.py`, marker `ui_acceptance`):** the click-through
+  label-and-train check on a throwaway project, at a chapter gate; off by default (`e2e/pytest.ini`)
+  and not read-only, so it drives the plain `page`, not `guarded_page`. Stages by
+  `OP_UI_ACCEPTANCE_STAGE` (`prepare` or `apply`; else skips): prepare ingests the sample and writes one contact sheet per cluster to
+  `<run>/pending/`; a hosted model writes `<run>/verdicts/<sheet_id>.json`; apply labels the clusters by clicks, trains on the created classes,
+  promotes, infers, checks the served model's class names equal the trained classes by name, and
+  deletes. Needs `OP_CROPWRIGHT_LIVE_URL`, `OP_UI_ACCEPTANCE_RUN`, `OP_UI_ACCEPTANCE_DIR` and, to
+  prepare, `OP_UI_ACCEPTANCE_DATA_ROOT`. Optional: `_TRAIN_GPU` (default: what `GET /train/gpus`
+  serves), `_KEEP_ON_FAIL=1` (a failed stage keeps the project), `_LEVEL` / `_SUBJECT` (neutral
+  judge prompt words). Split-coverage-blocked classes are left out and named in the report.
 - **Mutation testing:** `npm run test:mutation` checks that the tests notice a broken line.
 - **Visual check:** a fresh-start run on public datasets only (COCO, license-checked Open
   Images); never a private dataset or deployment detail in a screenshot.
@@ -292,15 +359,16 @@ Under `src/lib/contract/`:
 
 A failed module chunk (flaky network, a deploy that replaced hashed chunks) is detected by
 `isChunkLoadError` (`src/lib/chunkRecovery.ts`) in `hooks.client.ts` (`handleError` and
-`vite:preloadError`). It does one `location.reload()` guarded by a `sessionStorage`
-timestamp (`cropwright.chunkReloadAt`, 30 s; unreadable storage fails closed so it cannot
-loop). A repeat falls through to `+error.svelte`. `kit.version.pollInterval` is 60 s, the
-root layout shows a "new version available" banner, and `nginx.conf` serves
-`/_app/version.json` with `no-cache`. Tests: `chunkRecovery.test.ts`,
+`vite:preloadError`): one `location.reload()` guarded by a `sessionStorage` timestamp
+(`cropwright.chunkReloadAt`, 30 s; unreadable storage fails closed), then `+error.svelte`.
+`kit.version.pollInterval` is 60 s, the root layout shows a "new version available" banner, and
+`nginx.conf` serves `/_app/version.json` with `no-cache`. Tests: `chunkRecovery.test.ts`,
 `e2e/stubbed/test_chunk_recovery.py`.
 
 ## Deployment
 
+The image needs the generated `contracts/ts` (outside the `frontend/` context), passed as the named build
+context `contracts` (`docker build --build-context contracts=contracts ...`, compose `additional_contexts`).
 The image is built from `frontend/Dockerfile` by the root compose `cropwright` profile
 (`docker-compose.dev.yml` builds from source) and published by the repository's
 `scripts/release/build_and_publish.sh`. nginx proxies `PUBLIC_API_PREFIX/*` to

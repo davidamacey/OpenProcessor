@@ -4,7 +4,7 @@ Production face pipeline using **SCRFD-10G** for detection with 5-point landmark
 
 ## Pipeline Overview
 
-```
+```text
 FastAPI Client (fast_face_client.py)
 ├── Step 1: Preprocess image (letterbox 640x640, normalize)
 ├── Step 2: SCRFD-10G face detection via Triton gRPC
@@ -32,6 +32,7 @@ FastAPI Client (fast_face_client.py)
 | WiderFace | 95.2% Easy / 93.9% Medium / 83.1% Hard |
 
 **Landmark Order (5 points):**
+
 1. Left eye center
 2. Right eye center
 3. Nose tip
@@ -49,6 +50,7 @@ FastAPI Client (fast_face_client.py)
 | LFW Accuracy | 99.8% |
 
 **ArcFace Reference Landmarks (112x112 aligned face):**
+
 ```python
 ARCFACE_REF_LANDMARKS = [
     [38.2946, 51.6963],   # Left eye
@@ -76,10 +78,11 @@ ARCFACE_REF_LANDMARKS = [
 
 ---
 
-## OpenSearch Faces Index
+## Where faces are stored
 
-The `visual_search_faces` index (512-d ArcFace `embedding`, HNSW `ef_construction` 1024, `m` 32, `ef_search` 512)
-is described field by field in [opensearch_schema_design.md](opensearch_schema_design.md#fields).
+A face is a row of `faces` in the record of its project (the core project for `/ingest`): the box, the five
+landmarks, the detection score and the quality, with its 512-d ArcFace embedding in the face space's vector table.
+The tables are described in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 **Persons.** `POST /persons/cluster` gives every face a person and keeps ids stable across re-runs. A person
 that was named or merged is locked: the clusterer never moves its faces. The routes are under `/persons`.
@@ -93,38 +96,48 @@ analyze skip faces. `./openprocessor faces purge` deletes stored face data.
 ## API Endpoints
 
 ### Face Detection
-```
+
+```text
 POST /faces/detect
 POST /v1/faces/detect
 ```
+
 Detect faces using SCRFD-10G. Returns face boxes, 5-point landmarks, and confidence scores.
 
 ### Face Recognition
-```
+
+```text
 POST /faces/recognize
 POST /v1/faces/recognize
 ```
+
 Detect faces + extract ArcFace 512-dim embeddings.
 
 ### Face Verification (1:1)
-```
+
+```text
 POST /faces/verify
 POST /v1/faces/verify
 ```
+
 Compare two face images and return match/no-match with similarity score.
 
 ### Face Search
-```
+
+```text
 POST /faces/search
 POST /v1/faces/search
 ```
-Find matching identities for a face in OpenSearch.
+
+Find matching identities for a face among the stored faces.
 
 ### Face Identification (1:N)
-```
+
+```text
 POST /faces/identify
 POST /v1/faces/identify
 ```
+
 Identify all people in image against the face database.
 
 ---

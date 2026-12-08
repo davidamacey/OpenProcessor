@@ -16,9 +16,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 function resetStore(): void {
-  reviewTabsVocabularyStore.list = [];
-  reviewTabsVocabularyStore.loaded = false;
-  reviewTabsVocabularyStore.emptyState = null;
+  reviewTabsVocabularyStore.resetForProjectChange();
 }
 
 beforeEach(() => {
@@ -38,6 +36,11 @@ function tab(id: string, label: string, over: Record<string, unknown> = {}) {
     filters: [],
     filter_defaults: {},
     filter_specs: [],
+    count: 0,
+    count_capped: false,
+    count_unknown: false,
+    available: true,
+    unavailable_reason: null,
     ...over,
   };
 }
@@ -45,7 +48,6 @@ function tab(id: string, label: string, over: Record<string, unknown> = {}) {
 const EMPTY_STATE = {
   has_probe_predictions: false,
   has_item_scores: true,
-  has_imported_labels: false,
 };
 
 const PAYLOAD = {
@@ -270,5 +272,103 @@ describe('reviewTabsVocabularyStore.filterSpecsFor', () => {
 
     expect(reviewTabsVocabularyStore.filterSpecsFor('all')).toEqual([]);
     expect(reviewTabsVocabularyStore.filterSpecsFor('nonexistent_tab')).toEqual([]);
+  });
+});
+
+describe('reviewTabsVocabularyStore served queue counts', () => {
+  it('serves each queue count', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(200, {
+          tabs: [tab('to_label', 'To label', { count: 502 })],
+          empty_state: EMPTY_STATE,
+        }),
+      ),
+    );
+    await reviewTabsVocabularyStore.init();
+    expect(reviewTabsVocabularyStore.countFor('to_label')).toBe(502);
+    expect(reviewTabsVocabularyStore.countFor('unknown_tab')).toBeNull();
+  });
+
+  it('counts under the filter it is loaded with, and reloads only when the filter changes', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        jsonResponse(200, {
+          tabs: [
+            tab('to_label', 'To label', {
+              count: url.includes('class_name=widget') ? 3 : 9,
+            }),
+          ],
+          empty_state: EMPTY_STATE,
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await reviewTabsVocabularyStore.load({});
+    await reviewTabsVocabularyStore.load({});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reviewTabsVocabularyStore.countFor('to_label')).toBe(9);
+
+    await reviewTabsVocabularyStore.load({ class_name: ['widget'] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('class_name=widget');
+    expect(reviewTabsVocabularyStore.countFor('to_label')).toBe(3);
+  });
+
+  it('a slower earlier answer never replaces a later one', async () => {
+    let release: (r: Response) => void = () => {};
+    const slow = new Promise<Response>((resolve) => (release = resolve));
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(slow)
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          tabs: [tab('to_label', 'To label', { count: 3 })],
+          empty_state: EMPTY_STATE,
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    const first = reviewTabsVocabularyStore.load({});
+    await reviewTabsVocabularyStore.load({ class_name: ['widget'] });
+    release(
+      jsonResponse(200, {
+        tabs: [tab('to_label', 'To label', { count: 9 })],
+        empty_state: EMPTY_STATE,
+      }),
+    );
+    await first;
+    expect(reviewTabsVocabularyStore.countFor('to_label')).toBe(3);
+  });
+});
+
+describe('reviewTabsVocabularyStore count text and availability', () => {
+  it('reads a capped count as "10,000+", an unknown one as "many", an unavailable queue as null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(200, {
+          tabs: [
+            tab('to_label', 'To label', { count: 10000, count_capped: true }),
+            tab('check_machine', 'Check', { count_unknown: true }),
+            tab('disagreements', 'Disagreements', {
+              available: false,
+              unavailable_reason: 'not moved yet',
+            }),
+          ],
+          empty_state: EMPTY_STATE,
+          default_tab: null,
+        }),
+      ),
+    );
+    await reviewTabsVocabularyStore.init();
+
+    expect(reviewTabsVocabularyStore.countTextFor('to_label')).toBe('10,000+');
+    expect(reviewTabsVocabularyStore.countTextFor('check_machine')).toBe('many');
+    expect(reviewTabsVocabularyStore.countTextFor('disagreements')).toBeNull();
+    expect(reviewTabsVocabularyStore.unavailableReasonFor('disagreements')).toBe(
+      'not moved yet',
+    );
+    expect(reviewTabsVocabularyStore.unavailableReasonFor('to_label')).toBeNull();
   });
 });

@@ -17,11 +17,21 @@ if TYPE_CHECKING:
 
 from scripts.bench.baseline_report import metrics_delta, percentile
 from scripts.bench.suite_lib import best_point, parse_perf_csv, summarize_runs, triton_stats_delta
-from scripts.bench.suite_probes import Gauges, chunks, run_cmd, scrape, triton_snapshot
+from scripts.bench.suite_probes import (
+    Gauges,
+    chunks,
+    label_batch_and_wait,
+    run_cmd,
+    scrape,
+    triton_snapshot,
+)
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth_httpx
 from src.config.settings import TritonModelConfig
 
+
+CROPS_PAGE = 500  # the most ``GET /crops`` serves in one page
 
 VLM_CLASSES = (
     'person',
@@ -49,7 +59,7 @@ ENDPOINTS = (
     ('faces_detect', '/faces/detect'),
     ('ocr_predict', '/ocr/predict'),
 )
-SDK_IMAGE = 'nvcr.io/nvidia/tritonserver:26.06-py3-sdk'
+SDK_IMAGE = 'nvcr.io/nvidia/tritonserver:26.11-py3-sdk'
 
 
 def phase_triton(args: argparse.Namespace) -> dict[str, Any]:
@@ -83,9 +93,9 @@ def phase_triton(args: argparse.Namespace) -> dict[str, Any]:
                     '-b',
                     str(batch),
                     '--concurrency-range',
-                    '1:16:5',
+                    args.perf_concurrency,
                     '--measurement-interval',
-                    '5000',
+                    str(args.perf_interval_ms),
                     '--stability-percentage',
                     '10',
                     '-f',
@@ -110,7 +120,7 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
     files = [args.images / r['file_name'] for r in pin['images']][: args.endpoint_images]
     blobs = [p.read_bytes() for p in files]
     out: dict[str, Any] = {'images': len(blobs)}
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=120.0) as client:
         for name, path in ENDPOINTS:
             for threads in (1, args.concurrency):
                 runs: list[dict[str, Any]] = []
@@ -153,45 +163,41 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
 def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]:
     slug = args.vlm_project or prior['ingest']['upload']['runs'][-1]['slug']
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
-    os_url = args.opensearch_url.rstrip('/')
-    with httpx.Client(timeout=httpx.Timeout(3600.0)) as client:
-        index = next(
-            i
-            for i in client.get(base).json()['resources']['indexes'].values()
-            if i.endswith('__items')
-        )
-        hits = client.post(
-            f'{os_url}/{index}/_search',
-            json={
-                'size': args.vlm_crops * args.vlm_reps + 8,
-                '_source': False,
-                'query': {'match_all': {}},
-            },
-        ).json()['hits']['hits']
-        ids = [h['_id'] for h in hits]
+    with httpx.Client(
+        auth=api_auth_httpx.api_only(args.api_url, args), timeout=httpx.Timeout(3600.0)
+    ) as client:
+        wanted = args.vlm_crops * args.vlm_reps + 8
+        ids: list[str] = []
+        cursor: str | None = None
+        while len(ids) < wanted:
+            params: dict[str, Any] = {'limit': min(CROPS_PAGE, wanted - len(ids))}
+            if cursor is not None:
+                params['cursor'] = cursor
+            page = client.get(f'{base}/crops', params=params).raise_for_status().json()
+            ids.extend(c['crop_id'] for c in page['crops'])
+            cursor = page['next_cursor']
+            if cursor is None:
+                break
         n = args.vlm_crops
         warm, pool_ids = ids[n * args.vlm_reps :], ids[: n * args.vlm_reps]
         for name in VLM_CLASSES:
             client.post(f'{base}/classes', json={'name': name, 'group': 'bench'})
-        client.post(
-            f'{base}/vlm/label_batch', json={'crop_ids': warm}, params=args.vlm_params
-        ).raise_for_status()
+        label_batch_and_wait(client, base, warm, args.vlm_params).raise_for_status()
         runs = []
         for rep in range(args.vlm_reps):
             ids = pool_ids[rep * n : (rep + 1) * n]  # fresh crops each rep: no cache hits
-            before = scrape(client, f'{args.api_url}/metrics')
+            before = scrape(client, args.api_metrics_url)
             with Gauges(args.project, args.vlm_gpu or args.gpu) as gauges:
                 started = time.monotonic()
                 errors = 0
 
                 def label(batch: Sequence[str]) -> None:
                     nonlocal errors
-                    r = client.post(
-                        f'{base}/vlm/label_batch',
-                        json={'crop_ids': list(batch)},
-                        params=args.vlm_params,
-                    )
-                    if r.status_code != 200:
+                    r = label_batch_and_wait(client, base, batch, args.vlm_params)
+                    if r.status_code != 200 or r.json()['status'] not in (
+                        'completed',
+                        'completed_with_errors',
+                    ):
                         errors += 1
 
                 with ThreadPoolExecutor(args.vlm_threads) as pool:
@@ -208,7 +214,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
                     },
                     **gauges.result(),
                     'metrics': metrics_delta(
-                        before, scrape(client, f'{args.api_url}/metrics'), ('op_vlm',)
+                        before, scrape(client, args.api_metrics_url), ('op_vlm',)
                     ),
                 }
             )

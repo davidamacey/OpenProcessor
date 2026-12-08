@@ -10,7 +10,38 @@ import { flushSync, mount, unmount } from 'svelte';
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a) }));
 vi.mock('$app/state', () => ({
-  page: { url: new URL('http://x/p/default/review?tab=regions&crop_id=c9') },
+  page: {
+    url: new URL('http://x/p/default/workspace?view=review&queue=regions&focus=item:c9'),
+  },
+}));
+
+const served = vi.hoisted(() => ({ all: [] as unknown[], calls: [] as unknown[] }));
+vi.mock('$lib/api_projects', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_projects')>()),
+  // A stand-in server: filters by `q`, cuts to `limit`, reports `total`, like GET /projects.
+  getProjects: vi.fn(
+    async (
+      _s: unknown,
+      _a: boolean,
+      f: { q?: string; limit?: number; selectable?: boolean } = {},
+    ) => {
+      served.calls.push(f);
+      const q = (f.q ?? '').toLowerCase();
+      const hit = (
+        served.all as { slug: string; display_name: string; selectable: boolean }[]
+      ).filter(
+        (p) =>
+          (!f.selectable || p.selectable) &&
+          (p.slug.includes(q) || p.display_name.toLowerCase().includes(q)),
+      );
+      const limit = f.limit ?? hit.length;
+      return {
+        projects: hit.slice(0, limit),
+        total: hit.length,
+        next_cursor: hit.length > limit ? 'next' : null,
+      };
+    },
+  ),
 }));
 
 import ProjectSwitcher from './ProjectSwitcher.svelte';
@@ -18,6 +49,7 @@ import { API_PREFIX } from '$lib/api';
 import { FALLBACK_KEYMAP } from '$lib/keymapFallback';
 import { keymapStore } from '$stores/keymap.svelte';
 import { projectPauseStore } from '$stores/projectPause.svelte';
+import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
 import { projectsStore } from '$stores/projects.svelte';
 import { testProject, testProjectsResponse } from '$lib/test/fixtures/projects';
 
@@ -38,10 +70,18 @@ function render(): void {
   flushSync();
 }
 
-function open(): void {
+async function open(): Promise<void> {
   target
     .querySelector<HTMLButtonElement>('[data-testid="project-switcher-trigger"]')!
     .click();
+  flushSync();
+  await vi.waitFor(() => {
+    expect(
+      target.querySelector('[data-testid="project-switcher-filter"]'),
+    ).not.toBeNull();
+  });
+  await Promise.resolve();
+  await Promise.resolve();
   flushSync();
 }
 
@@ -64,6 +104,8 @@ beforeEach(() => {
     }),
   ]);
   projectsStore.list = res.projects;
+  served.all = res.projects;
+  served.calls = [];
   projectsStore.labels = res.labels!;
   projectsStore.select(DEFAULT);
 });
@@ -79,12 +121,12 @@ afterEach(() => {
 });
 
 describe('ProjectSwitcher', () => {
-  it('shows the active project and lists only served selectable projects', () => {
+  it('shows the active project and lists only served selectable projects', async () => {
     render();
     expect(
       target.querySelector('[data-testid="project-switcher-current"]')!.textContent,
     ).toBe('Default');
-    open();
+    await open();
     const options = [...target.querySelectorAll('[role="option"]')].map((o) =>
       o.getAttribute('data-testid'),
     );
@@ -95,9 +137,9 @@ describe('ProjectSwitcher', () => {
     ]);
   });
 
-  it('badges a non-active status with the served label', () => {
+  it('badges a non-active status with the served label', async () => {
     render();
-    open();
+    await open();
     const old = target.querySelector('[data-testid="project-option-old"]')!;
     expect(old.textContent).toContain('Archived');
     const alpha = target.querySelector('[data-testid="project-option-alpha"]')!;
@@ -112,24 +154,232 @@ describe('ProjectSwitcher', () => {
     ).toBe('Archived');
   });
 
-  it('navigates to the same section under the new slug, dropping crop ids', () => {
+  it('navigates to the same section under the new slug, dropping crop ids', async () => {
     render();
-    open();
+    await open();
     target
       .querySelector<HTMLButtonElement>('[data-testid="project-option-alpha"]')!
       .click();
     flushSync();
-    expect(goto).toHaveBeenCalledWith('/p/alpha/review?tab=regions');
+    expect(goto).toHaveBeenCalledWith('/p/alpha/workspace?view=review&queue=regions');
     expect(target.querySelector('[data-testid="project-switcher-menu"]')).toBeNull();
   });
 
-  it('does not navigate when the active project is picked', () => {
+  it('does not navigate when the active project is picked', async () => {
     render();
-    open();
+    await open();
     target
       .querySelector<HTMLButtonElement>('[data-testid="project-option-default"]')!
       .click();
     expect(goto).not.toHaveBeenCalled();
+  });
+
+  it('asks the server for one bounded page and filters there as the operator types', async () => {
+    served.all = [
+      ...(served.all as object[]),
+      ...Array.from({ length: 40 }, (_, i) =>
+        testProject({ slug: `cars-${i}`, display_name: `Cars ${i}` }),
+      ),
+    ];
+    render();
+    await open();
+    expect(served.calls[0]).toEqual({ q: '', limit: 25, selectable: true });
+    const list = target.querySelector('[data-testid="project-switcher-list"]')!;
+    expect(list.className).toContain('overflow-y-auto');
+    expect(list.className).toContain('max-h-');
+    expect(list.querySelectorAll('[role="option"]').length).toBe(25);
+    expect(
+      target.querySelector('[data-testid="project-switcher-more"]')!.textContent,
+    ).toContain('of 43');
+    expect(
+      target.querySelector('[data-testid="project-switcher-more-button"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-testid="project-switcher-more-button"] button'),
+    ).toBeNull();
+    // The sentinel that reads the next page is the last child of the box that scrolls; a sentinel
+    // in the foot outside it would always be near and read every page at once.
+    expect(list.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(
+      target.querySelector(
+        '[data-testid="project-switcher-more"] [aria-hidden="true"].h-px',
+      ),
+    ).toBeNull();
+
+    const input = target.querySelector<HTMLInputElement>(
+      '[data-testid="project-switcher-filter"]',
+    )!;
+    input.value = 'alp';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(served.calls.at(-1)).toEqual({ q: 'alp', limit: 25, selectable: true }),
+    );
+    await Promise.resolve();
+    flushSync();
+    expect([...list.querySelectorAll('[role="option"]')].map((o) => o.id)).toEqual([
+      'project-option-alpha',
+    ]);
+  });
+
+  it('is a combobox over a listbox: arrows move the active option, Enter picks it', async () => {
+    render();
+    await open();
+    const input = target.querySelector<HTMLInputElement>(
+      '[data-testid="project-switcher-filter"]',
+    )!;
+    expect(input.getAttribute('role')).toBe('combobox');
+    expect(input.getAttribute('aria-controls')).toBe('project-switcher-listbox');
+    expect(input.getAttribute('aria-activedescendant')).toBe('project-option-default');
+    const key = (k: string) => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      flushSync();
+    };
+    key('ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe('project-option-alpha');
+    expect(
+      target.querySelector('#project-option-alpha')!.getAttribute('aria-selected'),
+    ).toBe('true');
+    key('End');
+    expect(input.getAttribute('aria-activedescendant')).toBe('project-option-old');
+    key('Home');
+    key('ArrowDown');
+    key('Enter');
+    expect(goto).toHaveBeenCalledWith('/p/alpha/workspace?view=review&queue=regions');
+  });
+
+  describe('with a library and workspaces', () => {
+    const PHOTOS = testProject({
+      slug: 'photos',
+      display_name: 'Holiday photos',
+      kind: 'library',
+    });
+    beforeEach(() => {
+      const res = testProjectsResponse([DEFAULT, PHOTOS]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+    });
+
+    /** The `role="group"` whose `aria-labelledby` heading reads `name`. */
+    const group = (name: string): HTMLElement =>
+      [...target.querySelectorAll<HTMLElement>('[role="group"]')].find(
+        (g) =>
+          document.getElementById(g.getAttribute('aria-labelledby') ?? '')
+            ?.textContent === name,
+      )!;
+
+    it('splits the list into two labeled groups, libraries first', async () => {
+      render();
+      await open();
+      const libs = group('Photo libraries');
+      const spaces = group('Workspaces');
+      expect(libs).toBeTruthy();
+      expect(spaces).toBeTruthy();
+      expect([...libs.querySelectorAll('[role="option"]')].map((o) => o.id)).toEqual([
+        'project-option-photos',
+      ]);
+      expect([...spaces.querySelectorAll('[role="option"]')].map((o) => o.id)).toEqual([
+        'project-option-default',
+      ]);
+      expect(libs.closest('[role="listbox"]')).not.toBeNull();
+    });
+
+    it('leaves out a group that has no project', async () => {
+      const res = testProjectsResponse([DEFAULT]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+      render();
+      await open();
+      expect(target.querySelector('[data-testid="project-group-library"]')).toBeNull();
+      expect(
+        target.querySelector('[data-testid="project-group-workspace"]'),
+      ).not.toBeNull();
+    });
+
+    it('keeps the arrow keys moving across both groups', async () => {
+      render();
+      await open();
+      const input = target.querySelector<HTMLInputElement>(
+        '[data-testid="project-switcher-filter"]',
+      )!;
+      expect(input.getAttribute('aria-activedescendant')).toBe('project-option-photos');
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+      );
+      flushSync();
+      expect(input.getAttribute('aria-activedescendant')).toBe('project-option-default');
+    });
+
+    it('goes to the library home when a library is picked from a workspace page', async () => {
+      render();
+      await open();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-option-photos"]')!
+        .click();
+      flushSync();
+      expect(goto).toHaveBeenCalledWith('/p/photos/library');
+    });
+
+    it('goes to the workspace home when a workspace is picked from a library', async () => {
+      const other = testProject({ slug: 'other' });
+      const res = testProjectsResponse([DEFAULT, PHOTOS, other]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+      projectsStore.select(PHOTOS);
+      render();
+      await open();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-option-other"]')!
+        .click();
+      flushSync();
+      expect(goto).toHaveBeenCalledWith('/p/other/dashboard');
+    });
+
+    it('names the kind of the active project in a chip on the button', () => {
+      projectsStore.select(PHOTOS);
+      render();
+      const chip = target.querySelector('[data-testid="project-switcher-kind"]')!;
+      expect(chip.textContent!.trim()).toBe('Library');
+      expect(
+        target
+          .querySelector('[data-testid="project-switcher-trigger"]')!
+          .getAttribute('aria-label'),
+      ).toMatch(/^Library /);
+      unmount(instance!);
+      instance = null;
+      target.remove();
+      projectsStore.select(DEFAULT);
+      render();
+      expect(
+        target
+          .querySelector('[data-testid="project-switcher-kind"]')!
+          .textContent!.trim(),
+      ).toBe('Workspace');
+    });
+
+    it('opens on one kind when the space switch asks, with a way back to all', async () => {
+      render();
+      projectPickerRequest.ask('library');
+      flushSync();
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('[data-testid="project-switcher-filter"]'),
+        ).not.toBeNull(),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      flushSync();
+      expect(target.querySelector('[data-testid="project-group-workspace"]')).toBeNull();
+      expect(
+        target.querySelector('[data-testid="project-group-library"]'),
+      ).not.toBeNull();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-switcher-show-all"]')!
+        .click();
+      flushSync();
+      expect(
+        target.querySelector('[data-testid="project-group-workspace"]'),
+      ).not.toBeNull();
+    });
   });
 
   it('shows "custom keys" only for a served non-default keymap', () => {
@@ -144,9 +394,9 @@ describe('ProjectSwitcher', () => {
     ).not.toBeNull();
   });
 
-  it('links to the project management page', () => {
+  it('links to the project management page', async () => {
     render();
-    open();
+    await open();
     expect(
       target
         .querySelector('[data-testid="project-switcher-manage"]')!

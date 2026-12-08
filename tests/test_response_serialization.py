@@ -26,16 +26,15 @@ from fastapi import APIRouter, FastAPI
 from fastapi.datastructures import DefaultPlaceholder
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
+from fastapi.sse import EventSourceResponse
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
 
 from src.app.factory import create_app
-from src.clients.occ import OCCFinalConflictError
 from src.core.wire_json import WireJSONResponse, WireRoute
 from src.main import app as main_app
 from src.schemas.detection import InferenceResult
 from src.schemas.embed import BoxEmbeddingsResponse
-from src.schemas.ingest import IngestResponse
 
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
@@ -82,6 +81,11 @@ def test_model_routes_use_the_default_response_class() -> None:
     for route in routes:
         cls = getattr(route.response_class, 'value', route.response_class)
         assert 'ORJSON' not in [c.__name__.upper() for c in cls.__mro__], route.path
+        # SSE routes stream through fastapi.sse.EventSourceResponse by design
+        # (https://fastapi.tiangolo.com/tutorial/server-sent-events/); there is no body to
+        # serialize direct-to-bytes. Every other route keeps the rule.
+        if issubclass(cls, EventSourceResponse):
+            continue
         if route.response_model is not None:
             assert isinstance(route.response_class, DefaultPlaceholder), route.path
 
@@ -95,10 +99,6 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
 
     application = create_app()
 
-    @application.get('/__t409')
-    async def _conflict() -> None:
-        raise OCCFinalConflictError(doc_id='crop-1', retries=2)
-
     @application.get('/__t503')
     async def _unavailable() -> None:
         raise RetryExhaustedError('down')
@@ -108,10 +108,6 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
         raise RuntimeError('boom')
 
     client = TestClient(application, raise_server_exceptions=False)
-    r409 = client.get('/__t409')
-    assert r409.status_code == 409
-    assert r409.headers['content-type'] == 'application/json'
-    assert set(r409.json()) == {'detail', 'doc_id', 'retries', 'request_id'}
     r503 = client.get('/__t503')
     assert r503.status_code == 503
     assert r503.headers['retry-after'] == '5'
@@ -123,21 +119,18 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
 
 @NO_DEPRECATION
 def test_curation_wire_route_emits_no_deprecation_warning() -> None:
-    from curation.test_crop_context import _client, _fake
+    import pytest
+    from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
 
-    r = _client(_fake()).get('/curation/projects/default/crops/a1/context')
+    from src.domain.list_totals import Total
+    from src.services.curation.crop_listing import CropPage
+
+    page = CropPage([record(1), record(2)], None, counts(Total.exact(2)))
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        r = scripted_client(monkeypatch, Scripted(page=page)).get(f'{BASE}/crops')
     assert r.status_code == 200, r.text
-    assert [i['crop_id'] for i in r.json()['items']] == ['a1', 'a2']
+    assert {i['crop_id'] for i in r.json()['crops']} == {f'{n:032x}' for n in (1, 2)}
     assert r.headers['content-type'] == 'application/json'
-
-
-def test_ingest_duplicate_branch_bytes_are_the_old_exclude_none_bytes() -> None:
-    model = IngestResponse(
-        status='duplicate', image_id='i1', imohash='h', message='dup', total_time_ms=1.5
-    )
-    new = model.model_dump_json(by_alias=True, exclude_none=True).encode()
-    assert new == orjson.dumps(model.model_dump(by_alias=True, exclude_none=True))
-    assert b'null' not in new
 
 
 # --- golden bodies: model routes ------------------------------------------------
@@ -152,19 +145,9 @@ def _boxes(n: int) -> list[dict[str, Any]]:
 
 GOLDEN: list[tuple[type[BaseModel], dict[str, Any]]] = [
     (
-        IngestResponse,
-        {
-            'status': 'success',
-            'image_id': 'ünï-1',
-            'num_faces': 2,
-            'embedding_norm': 1.0,
-            'indexed': {'global': True, 'faces': 2},
-            'ocr': {'num_texts': 1, 'full_text': 'a\nb "q"', 'indexed': True},
-            'total_time_ms': 12.5,
-        },
+        BoxEmbeddingsResponse,
+        {'boxes': _boxes(25), 'num_boxes': 25, 'encoder': 'pe_core_l14_336_v1'},
     ),
-    (IngestResponse, {'status': 'error', 'image_id': 'x', 'error': 'bad', 'errors': ['a', 'b']}),
-    (BoxEmbeddingsResponse, {'boxes': _boxes(25), 'num_boxes': 25}),
     (
         InferenceResult,
         {
@@ -210,22 +193,17 @@ class _Doc(BaseModel):
 
 
 def _wire_payloads() -> dict[str, Any]:
-    from src.services.curation.wire import serialize_item
-
     items = [
-        serialize_item(
-            {
-                'crop_id': f'c{i}',
-                'image_id': 'img',
-                'confidence': 0.9 - i * 1e-3,
-                'bbox_norm': [0.1, 0.2, 0.3, 0.4],
-                'region_boxes': [
-                    {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-                ],
-            },
-            f'c{i}',
-            api_prefix='/curation/projects/default',
-        )
+        {
+            'id': f'c{i}',
+            'crop_id': f'c{i}',
+            'image_id': 'img',
+            'confidence': 0.9 - i * 1e-3,
+            'bbox_norm': [0.1, 0.2, 0.3, 0.4],
+            'region_boxes': [
+                {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
+            ],
+        }
         for i in range(100)
     ]
     return {

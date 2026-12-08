@@ -1,0 +1,1319 @@
+{
+  "$defs": {
+    "AlbumDeleteLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "album.v1:7330221:45:0",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          },
+          "type": "album.delete.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlbumGone"
+        },
+        "type": {
+          "const": "album.delete.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "AlbumDeleteLine",
+      "type": "object"
+    },
+    "AlbumGone": {
+      "additionalProperties": false,
+      "description": "An album the phone must drop.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "album_id"
+      ],
+      "title": "AlbumGone",
+      "type": "object"
+    },
+    "AlbumLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "album.v1:7330220:44:0",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "count": 212,
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "name": "Trip to Lisbon",
+            "sort": "taken_asc",
+            "updated": "2026-11-30T09:14:02Z"
+          },
+          "type": "album.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlbumRow"
+        },
+        "type": {
+          "const": "album.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "AlbumLine",
+      "type": "object"
+    },
+    "AlbumMemberDeleteLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "album_member.v1:7330223:44:1901",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
+          },
+          "type": "album_member.delete.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlbumMemberGone"
+        },
+        "type": {
+          "const": "album_member.delete.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "AlbumMemberDeleteLine",
+      "type": "object"
+    },
+    "AlbumMemberGone": {
+      "additionalProperties": false,
+      "description": "A photo the phone must take out of an album.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "album_id",
+        "image_id"
+      ],
+      "title": "AlbumMemberGone",
+      "type": "object"
+    },
+    "AlbumMemberLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "album_member.v1:7330222:44:1882",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "position": 3.0
+          },
+          "type": "album_member.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlbumMemberRow"
+        },
+        "type": {
+          "const": "album_member.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "AlbumMemberLine",
+      "type": "object"
+    },
+    "AlbumMemberRow": {
+      "additionalProperties": false,
+      "description": "A photo's place in an album.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "position": 3.0
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        },
+        "position": {
+          "description": "The order in a manual album; the app sorts by it.",
+          "title": "Position",
+          "type": "number"
+        }
+      },
+      "required": [
+        "album_id",
+        "image_id",
+        "position"
+      ],
+      "title": "AlbumMemberRow",
+      "type": "object"
+    },
+    "AlbumRow": {
+      "additionalProperties": false,
+      "description": "One album of the phone's view.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "count": 212,
+          "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "name": "Trip to Lisbon",
+          "sort": "taken_asc",
+          "updated": "2026-11-30T09:14:02Z"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "count": {
+          "description": "Photos of the album the phone can see.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "cover_image_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cover Image Id"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "sort": {
+          "enum": [
+            "position",
+            "taken_asc",
+            "taken_desc"
+          ],
+          "title": "Sort",
+          "type": "string"
+        },
+        "updated": {
+          "description": "When the row last changed on the server (UTC).",
+          "title": "Updated",
+          "type": "string"
+        }
+      },
+      "required": [
+        "album_id",
+        "name",
+        "cover_image_id",
+        "count",
+        "sort",
+        "updated"
+      ],
+      "title": "AlbumRow",
+      "type": "object"
+    },
+    "CompleteData": {
+      "additionalProperties": false,
+      "description": "The end of a stream: the horizon every kind was read up to, and the ack of each kind at it.",
+      "examples": [
+        {
+          "acks": [
+            "photo.v2:7330300:0:0",
+            "album.v1:7330300:0:0",
+            "album_member.v1:7330300:0:0"
+          ],
+          "horizon": "7330300"
+        }
+      ],
+      "properties": {
+        "acks": {
+          "description": "One for each requested kind, in order.",
+          "items": {
+            "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+            "maxLength": 100,
+            "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Acks",
+          "type": "array"
+        },
+        "horizon": {
+          "description": "A transaction id, as text.",
+          "pattern": "^[0-9]+$",
+          "title": "Horizon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "horizon",
+        "acks"
+      ],
+      "title": "CompleteData",
+      "type": "object"
+    },
+    "CompleteLine": {
+      "additionalProperties": false,
+      "description": "The last line of a stream every kind of which reached the horizon. ``ack`` is the first requested\nkind's, as every line has one; ``data.acks`` has one for each kind.",
+      "examples": [
+        {
+          "ack": "photo.v2:7330300:0:0",
+          "data": {
+            "acks": [
+              "photo.v2:7330300:0:0",
+              "album.v1:7330300:0:0",
+              "album_member.v1:7330300:0:0"
+            ],
+            "horizon": "7330300"
+          },
+          "type": "sync.complete.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/CompleteData"
+        },
+        "type": {
+          "const": "sync.complete.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "CompleteLine",
+      "type": "object"
+    },
+    "PhotoGone": {
+      "additionalProperties": false,
+      "description": "A photo the phone must drop: erased, trashed, hidden or withheld by a rule.",
+      "examples": [
+        {
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6"
+        }
+      ],
+      "properties": {
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_id"
+      ],
+      "title": "PhotoGone",
+      "type": "object"
+    },
+    "PhotoRow": {
+      "additionalProperties": false,
+      "description": "One photo of the phone's view: the fields of a library tile that a phone shows, so the tile and the\nrow mean the same (``PhotoTile`` in ``library_organise``).",
+      "examples": [
+        {
+          "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+          "aspect": 1.5,
+          "badges": [
+            "location",
+            "raw"
+          ],
+          "content_etag": "3f9a1c04d2b7",
+          "duration_s": null,
+          "favourite": false,
+          "hdr_kind": "gain_map",
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "in_timeline": true,
+          "media": "photo",
+          "stack_id": null,
+          "stack_pick": "none",
+          "taken_local": "2019-06-14T18:22:05",
+          "taken_utc": "2019-06-14T17:22:05Z",
+          "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+          "updated": "2026-11-30T09:14:02Z"
+        }
+      ],
+      "properties": {
+        "alt": {
+          "description": "Served alt text: date and place.",
+          "title": "Alt",
+          "type": "string"
+        },
+        "aspect": {
+          "description": "Width over height after rotation.",
+          "title": "Aspect",
+          "type": "number"
+        },
+        "badges": {
+          "items": {
+            "enum": [
+              "archived",
+              "hidden",
+              "trashed",
+              "location",
+              "edited",
+              "live",
+              "raw",
+              "stack"
+            ],
+            "type": "string"
+          },
+          "title": "Badges",
+          "type": "array"
+        },
+        "content_etag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An opaque entity tag of the photo content: when it differs from the one the app holds, the pictures are new and the app downloads the files again.",
+          "title": "Content Etag"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds of a video or a motion clip; else null.",
+          "title": "Duration S"
+        },
+        "favourite": {
+          "title": "Favourite",
+          "type": "boolean"
+        },
+        "hdr_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "gain_map",
+                "pq",
+                "hlg"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`none`, or how the file carries HDR; null until the file has been read.",
+          "title": "Hdr Kind"
+        },
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        },
+        "in_timeline": {
+          "description": "False for an archived photo: it is kept but not in the timeline.",
+          "title": "In Timeline",
+          "type": "boolean"
+        },
+        "media": {
+          "description": "`live` is a photo with its motion clip.",
+          "enum": [
+            "photo",
+            "video",
+            "live"
+          ],
+          "title": "Media",
+          "type": "string"
+        },
+        "stack_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The stack the photo is in; null if none.",
+          "title": "Stack Id"
+        },
+        "stack_pick": {
+          "enum": [
+            "pick",
+            "reject",
+            "none"
+          ],
+          "title": "Stack Pick",
+          "type": "string"
+        },
+        "taken_local": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Taken Local"
+        },
+        "taken_utc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The instant in UTC when the zone is known; else null.",
+          "title": "Taken Utc"
+        },
+        "thumbhash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Base64 ThumbHash placeholder; null until made.",
+          "title": "Thumbhash"
+        },
+        "updated": {
+          "description": "When the row last changed on the server (UTC).",
+          "title": "Updated",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_id",
+        "aspect",
+        "thumbhash",
+        "taken_local",
+        "taken_utc",
+        "favourite",
+        "in_timeline",
+        "media",
+        "duration_s",
+        "stack_id",
+        "stack_pick",
+        "badges",
+        "alt",
+        "hdr_kind",
+        "content_etag",
+        "updated"
+      ],
+      "title": "PhotoRow",
+      "type": "object"
+    },
+    "PhotoV2DeleteLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "photo.v2:7330215:1901:0",
+          "data": {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6"
+          },
+          "type": "photo.delete.v2"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/PhotoGone"
+        },
+        "type": {
+          "const": "photo.delete.v2",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "PhotoV2DeleteLine",
+      "type": "object"
+    },
+    "PhotoV2Line": {
+      "additionalProperties": false,
+      "description": "``photo.v2``: a photo of the phone's view, with its ``hdr_kind``.",
+      "examples": [
+        {
+          "ack": "photo.v2:7330213:1882:0",
+          "data": {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "content_etag": "3f9a1c04d2b7",
+            "duration_s": null,
+            "favourite": false,
+            "hdr_kind": "gain_map",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "in_timeline": true,
+            "media": "photo",
+            "stack_id": null,
+            "stack_pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "taken_utc": "2019-06-14T17:22:05Z",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+            "updated": "2026-11-30T09:14:02Z"
+          },
+          "type": "photo.v2"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/PhotoRow"
+        },
+        "type": {
+          "const": "photo.v2",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "PhotoV2Line",
+      "type": "object"
+    },
+    "ResetData": {
+      "additionalProperties": false,
+      "description": "Why the app must clear its store and start again.",
+      "examples": [
+        {
+          "reason": "pruned"
+        }
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "requested",
+            "ahead",
+            "pruned",
+            "kind_changed"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "ResetData",
+      "type": "object"
+    },
+    "ResetLine": {
+      "additionalProperties": false,
+      "description": "The only line of a stream the app must not continue: it clears its store and asks again. It carries\nno ack, because there is no position to move to.",
+      "examples": [
+        {
+          "data": {
+            "reason": "pruned"
+          },
+          "type": "sync.reset.v1"
+        }
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ResetData"
+        },
+        "type": {
+          "const": "sync.reset.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "title": "ResetLine",
+      "type": "object"
+    },
+    "SharedAlbumDeleteLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "shared_album.v1:7330221:45:0",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+          },
+          "type": "shared_album.delete.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SharedAlbumGone"
+        },
+        "type": {
+          "const": "shared_album.delete.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "SharedAlbumDeleteLine",
+      "type": "object"
+    },
+    "SharedAlbumGone": {
+      "additionalProperties": false,
+      "description": "A shared album the phone must drop, with its members and cached files.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "share_id": {
+          "title": "Share Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share_id",
+        "album_id"
+      ],
+      "title": "SharedAlbumGone",
+      "type": "object"
+    },
+    "SharedAlbumLine": {
+      "additionalProperties": false,
+      "description": "An album another library shares with the person (read-only).",
+      "examples": [
+        {
+          "ack": "shared_album.v1:7330220:44:0",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "allow_download": true,
+            "count": 212,
+            "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "details": "coarse",
+            "name": "Trip to Lisbon",
+            "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
+            "shared_by": "Ana",
+            "sort": "taken_asc",
+            "updated": "2026-11-30T09:14:02Z"
+          },
+          "type": "shared_album.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SharedAlbumRow"
+        },
+        "type": {
+          "const": "shared_album.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "SharedAlbumLine",
+      "type": "object"
+    },
+    "SharedAlbumMemberDeleteLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "shared_album_member.v1:7330223:44:1901",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+          },
+          "type": "shared_album_member.delete.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SharedAlbumMemberGone"
+        },
+        "type": {
+          "const": "shared_album_member.delete.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "SharedAlbumMemberDeleteLine",
+      "type": "object"
+    },
+    "SharedAlbumMemberGone": {
+      "additionalProperties": false,
+      "description": "A photo the phone must take out of a shared album: unshared, hidden, archived, trashed or blocked.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        },
+        "share_id": {
+          "title": "Share Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share_id",
+        "album_id",
+        "image_id"
+      ],
+      "title": "SharedAlbumMemberGone",
+      "type": "object"
+    },
+    "SharedAlbumMemberLine": {
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ack": "shared_album_member.v1:7330222:44:1882",
+          "data": {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "alt": "Photo of June 14, 2019 in Lisbon",
+            "aspect": 1.5,
+            "file_name": null,
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "place": "Lisbon, Portugal",
+            "position": 3.0,
+            "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
+            "taken_local": "2019-06-14T18:22:05",
+            "taken_utc": "2019-06-14T17:22:05Z",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
+          },
+          "type": "shared_album_member.v1"
+        }
+      ],
+      "properties": {
+        "ack": {
+          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
+          "maxLength": 100,
+          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
+          "title": "Ack",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SharedAlbumMemberRow"
+        },
+        "type": {
+          "const": "shared_album_member.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data",
+        "ack"
+      ],
+      "title": "SharedAlbumMemberLine",
+      "type": "object"
+    },
+    "SharedAlbumMemberRow": {
+      "additionalProperties": false,
+      "description": "A photo of a shared album, with the fields of the share's details choice and no others.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "alt": "Photo of June 14, 2019 in Lisbon",
+          "aspect": 1.5,
+          "file_name": null,
+          "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "place": "Lisbon, Portugal",
+          "position": 3.0,
+          "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
+          "taken_local": "2019-06-14T18:22:05",
+          "taken_utc": "2019-06-14T17:22:05Z",
+          "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "alt": {
+          "description": "Served alt text of the fields the choice allows.",
+          "title": "Alt",
+          "type": "string"
+        },
+        "aspect": {
+          "description": "Width over height after rotation.",
+          "title": "Aspect",
+          "type": "number"
+        },
+        "file_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set only for `keep`.",
+          "title": "File Name"
+        },
+        "image_id": {
+          "title": "Image Id",
+          "type": "string"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Served place name: null for `drop` and `strip`, town and above for `coarse`.",
+          "title": "Place"
+        },
+        "position": {
+          "description": "The order of a manual album; the app sorts by it.",
+          "title": "Position",
+          "type": "number"
+        },
+        "share_id": {
+          "title": "Share Id",
+          "type": "string"
+        },
+        "taken_local": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null for `strip`.",
+          "title": "Taken Local"
+        },
+        "taken_utc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null for `strip`, or when the zone is not known.",
+          "title": "Taken Utc"
+        },
+        "thumbhash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thumbhash"
+        }
+      },
+      "required": [
+        "share_id",
+        "album_id",
+        "image_id",
+        "position",
+        "aspect",
+        "thumbhash",
+        "taken_local",
+        "taken_utc",
+        "place",
+        "file_name",
+        "alt"
+      ],
+      "title": "SharedAlbumMemberRow",
+      "type": "object"
+    },
+    "SharedAlbumRow": {
+      "additionalProperties": false,
+      "description": "One album of another library that the person may read now.",
+      "examples": [
+        {
+          "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+          "allow_download": true,
+          "count": 212,
+          "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+          "details": "coarse",
+          "name": "Trip to Lisbon",
+          "share_id": "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70",
+          "shared_by": "Ana",
+          "sort": "taken_asc",
+          "updated": "2026-11-30T09:14:02Z"
+        }
+      ],
+      "properties": {
+        "album_id": {
+          "title": "Album Id",
+          "type": "string"
+        },
+        "allow_download": {
+          "description": "False: the app offers no download of an original.",
+          "title": "Allow Download",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Photos of the album that are shared now.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "cover_image_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cover Image Id"
+        },
+        "details": {
+          "description": "The share's details choice; fixes which fields are set.",
+          "enum": [
+            "keep",
+            "coarse",
+            "drop",
+            "strip"
+          ],
+          "title": "Details",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "share_id": {
+          "description": "The share; the shared picture routes take it.",
+          "title": "Share Id",
+          "type": "string"
+        },
+        "shared_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sharer's name as the share shows it; else null.",
+          "title": "Shared By"
+        },
+        "sort": {
+          "enum": [
+            "position",
+            "taken_asc",
+            "taken_desc"
+          ],
+          "title": "Sort",
+          "type": "string"
+        },
+        "updated": {
+          "description": "When the row last changed on the server (UTC).",
+          "title": "Updated",
+          "type": "string"
+        }
+      },
+      "required": [
+        "share_id",
+        "album_id",
+        "name",
+        "cover_image_id",
+        "count",
+        "sort",
+        "shared_by",
+        "details",
+        "allow_download",
+        "updated"
+      ],
+      "title": "SharedAlbumRow",
+      "type": "object"
+    },
+    "SharedAlbumSet": {
+      "additionalProperties": false,
+      "description": "Every shared album the person may read now: the snapshot the app keeps its shared albums to.",
+      "examples": [
+        {
+          "share_ids": [
+            "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+          ]
+        }
+      ],
+      "properties": {
+        "share_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10000,
+          "title": "Share Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "share_ids"
+      ],
+      "title": "SharedAlbumSet",
+      "type": "object"
+    },
+    "SharedAlbumSetLine": {
+      "additionalProperties": false,
+      "description": "Sent first on every stream that asks for a shared kind: every shared album readable now. The app\ndrops any shared album, member and cached file not in it. Like a reset line it carries no ack: it is a\nsnapshot, not a position.",
+      "examples": [
+        {
+          "data": {
+            "share_ids": [
+              "0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70"
+            ]
+          },
+          "type": "shared_album.set.v1"
+        }
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/SharedAlbumSet"
+        },
+        "type": {
+          "const": "shared_album.set.v1",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "title": "SharedAlbumSetLine",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "album.delete.v1": "#/$defs/AlbumDeleteLine",
+      "album.v1": "#/$defs/AlbumLine",
+      "album_member.delete.v1": "#/$defs/AlbumMemberDeleteLine",
+      "album_member.v1": "#/$defs/AlbumMemberLine",
+      "photo.delete.v2": "#/$defs/PhotoV2DeleteLine",
+      "photo.v2": "#/$defs/PhotoV2Line",
+      "shared_album.delete.v1": "#/$defs/SharedAlbumDeleteLine",
+      "shared_album.set.v1": "#/$defs/SharedAlbumSetLine",
+      "shared_album.v1": "#/$defs/SharedAlbumLine",
+      "shared_album_member.delete.v1": "#/$defs/SharedAlbumMemberDeleteLine",
+      "shared_album_member.v1": "#/$defs/SharedAlbumMemberLine",
+      "sync.complete.v1": "#/$defs/CompleteLine",
+      "sync.reset.v1": "#/$defs/ResetLine"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/AlbumLine"
+    },
+    {
+      "$ref": "#/$defs/AlbumDeleteLine"
+    },
+    {
+      "$ref": "#/$defs/AlbumMemberLine"
+    },
+    {
+      "$ref": "#/$defs/AlbumMemberDeleteLine"
+    },
+    {
+      "$ref": "#/$defs/PhotoV2Line"
+    },
+    {
+      "$ref": "#/$defs/PhotoV2DeleteLine"
+    },
+    {
+      "$ref": "#/$defs/SharedAlbumLine"
+    },
+    {
+      "$ref": "#/$defs/SharedAlbumDeleteLine"
+    },
+    {
+      "$ref": "#/$defs/SharedAlbumMemberLine"
+    },
+    {
+      "$ref": "#/$defs/SharedAlbumMemberDeleteLine"
+    },
+    {
+      "$ref": "#/$defs/SharedAlbumSetLine"
+    },
+    {
+      "$ref": "#/$defs/ResetLine"
+    },
+    {
+      "$ref": "#/$defs/CompleteLine"
+    }
+  ]
+}

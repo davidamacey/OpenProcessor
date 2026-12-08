@@ -2,17 +2,29 @@
 
 from __future__ import annotations
 
+import io
+import logging
 from dataclasses import dataclass, field
-from typing import Any
-from unittest.mock import AsyncMock
+from typing import TYPE_CHECKING, Any
 
 import pytest
+import structlog
+from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import src.services.labeling.vlm_url_policy as policy
-from curation._fake_config_opensearch import FakeConfigOpenSearch
+from curation.region_profile_app import scripted_impact
+from src.core import logging as app_logging
+from src.core.db_session import get_db
+from src.services.accounts import service_keys
 from src.services.labeling.vlm_endpoint_body import VlmProbeRecord
+from tests.curation.field_coverage_fakes import bind_app
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
 
 
 API = '/curation'
@@ -57,7 +69,6 @@ class VlmApi:
     client: TestClient
     #: The same app, but a server error is a 500 response, not an exception.
     lenient: TestClient
-    fake_os: FakeConfigOpenSearch
     dns: dict[str, list[str]]
     probe_record: list[VlmProbeRecord] = field(default_factory=lambda: [good_probe()])
     #: The ``api_key`` each probe was given, in call order.
@@ -93,6 +104,36 @@ class VlmApi:
         return response.json()
 
 
+@pytest.fixture
+def curation_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Re-read the curation settings after a test sets an ``OP_UPLOAD_*`` limit."""
+    import src.config.curation_accessors as accessors
+
+    accessors.base_curation_config.cache_clear()
+    yield
+    accessors.base_curation_config.cache_clear()
+
+
+@pytest.fixture
+def app_logs() -> Iterator[io.StringIO]:
+    """Every line the application's own logging (``configure_logging`` at DEBUG) renders while the
+    test runs, botocore's included (the direct-upload tests check that no URL or key is in it)."""
+    root = logging.getLogger()
+    botocore = logging.getLogger('botocore')
+    handlers, level, botocore_level = list(root.handlers), root.level, botocore.level
+    structlog.reset_defaults()
+    app_logging.configure_logging(json_logs=True, log_level='DEBUG')
+    buffer = io.StringIO()
+    tap = logging.StreamHandler(buffer)
+    tap.setFormatter(root.handlers[0].formatter)
+    root.addHandler(tap)
+    yield buffer
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    botocore.setLevel(botocore_level)
+    structlog.reset_defaults()
+
+
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """No curation test dials out. A pinned VLM client connects to the vetted
@@ -111,15 +152,15 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     from _curation_app import API as _API
+    from _signed_in import sign_in
 
-    from src.routers.curation import _raw_opensearch_dep, vlm_catalog, vlm_endpoints
+    from src.routers.curation import vlm_catalog, vlm_endpoints
     from src.routers.curation._mounting import curation_scoped_routers, mount_curation
     from src.routers.curation._project_deps import install_project_exception_handlers
     from src.routers.curation.projects import global_router
 
     assert _API == API
     assert vlm_catalog  # registers /vlm/catalog and /vlm/local* on the global router
-    fake_os = FakeConfigOpenSearch()
     dns = dict(DEFAULT_DNS)
     monkeypatch.setattr(policy, '_resolve', lambda host: list(dns.get(host, [])))
     monkeypatch.setattr(policy, '_docker_gateway_addresses', frozenset)
@@ -129,15 +170,23 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     # A job started through the routes writes its state under this dir.
     import src.config.curation_accessors as curation_config_mod
 
-    monkeypatch.setenv('OP_AUTO_LABEL_STATE_DIR', str(tmp_path / 'auto_label'))
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     monkeypatch.delenv('OP_VLM_EXTERNAL_POLICY', raising=False)
+
+    # A reachable Triton with an empty repository: an unreachable one is a typed UpstreamError
+    # (an outage is not an empty repository), and the vocabulary routes now let it through.
+    async def empty_repository_index(_self: Any) -> list[dict[str, Any]]:
+        return []
+
     monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
+        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        empty_repository_index,
     )
 
-    app = FastAPI()
+    # Every request of the real app begins its transactions as an actor; this bare app signs in as the
+    # owner (before its routes are added) so a run that writes a job row has one.
+    app = sign_in(FastAPI())
     mount_curation(
         app,
         api_prefix=API,
@@ -145,11 +194,13 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
         scoped_routers=list(curation_scoped_routers()),
     )
     install_project_exception_handlers(app)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    # No database in these tests: a route that needs a session gets none and must not touch it.
+    app.dependency_overrides[get_db] = lambda: None
+    scripted_impact(app, monkeypatch)
+    bind_app(app, monkeypatch)
     api = VlmApi(
-        client=TestClient(app),
-        lenient=TestClient(app, raise_server_exceptions=False),
-        fake_os=fake_os,
+        client=revision_aware(TestClient(app)),
+        lenient=revision_aware(TestClient(app, raise_server_exceptions=False)),
         dns=dns,
     )
 
@@ -163,54 +214,6 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     return api
 
 
-class HybridOpenSearch:
-    """Config-store documents (a project's ``__configs`` index and the global
-    registry) go to :class:`FakeConfigOpenSearch`; everything else (items,
-    images, ...) to the query-evaluating item fake, so one client can serve a
-    route that reads the endpoint registry AND writes items."""
-
-    def __init__(self, cfg: FakeConfigOpenSearch, items: Any) -> None:
-        self.cfg = cfg
-        self.items = items
-        self.indices = self
-
-    def _pick(self, index: str) -> Any:
-        return (
-            self.cfg if index.endswith('__configs') or index == 'op_global_configs' else self.items
-        )
-
-    async def refresh(self, index: str, **_kw: Any) -> dict[str, Any]:
-        return await self._pick(index).indices.refresh(index=index)
-
-    async def get(self, index: str, id: str, **kw: Any) -> dict[str, Any]:  # noqa: A002
-        return await self._pick(index).get(index=index, id=id, **kw)
-
-    async def index(self, index: str, **kw: Any) -> dict[str, Any]:
-        return await self._pick(index).index(index=index, **kw)
-
-    async def update(self, index: str, **kw: Any) -> dict[str, Any]:
-        return await self._pick(index).update(index=index, **kw)
-
-    async def delete(self, index: str, **kw: Any) -> dict[str, Any]:
-        return await self._pick(index).delete(index=index, **kw)
-
-    async def search(self, index: str | None = None, **kw: Any) -> dict[str, Any]:
-        return await self._pick(index or '').search(index=index, **kw)
-
-    async def count(self, index: str, **kw: Any) -> dict[str, Any]:
-        return await self._pick(index).count(index=index, **kw)
-
-    async def mget(self, **kw: Any) -> dict[str, Any]:
-        return await self.items.mget(**kw)
-
-    async def bulk(self, **kw: Any) -> dict[str, Any]:
-        return await self.items.bulk(**kw)
-
-    async def exists(self, index: str, **_kw: Any) -> bool:
-        del index
-        return True
-
-
 @pytest.fixture
 def stack(vlm_api: VlmApi, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     """The test-on-crop stack: the app, an item store, a fake VLM and
@@ -220,22 +223,26 @@ def stack(vlm_api: VlmApi, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> An
     return build_stack(vlm_api, tmp_path, monkeypatch)
 
 
+def fake_photo_jpegs(unreadable: tuple[str, ...] = ()) -> Any:
+    """Stands in for ``vlm_batch._photo_jpegs`` (the crops of one photo): every crop reads as a
+    tiny JPEG, except for a photo whose path holds one of ``unreadable`` (its file is gone)."""
+
+    async def fake(group: Any, _max_side: int) -> dict[str, bytes]:
+        path = group[0].photo.image_path
+        if any(marker in path for marker in unreadable):
+            raise FileNotFoundError(path)
+        return {request.key: b'jpeg' for request in group}
+
+    return fake
+
+
 @pytest.fixture
 def readable_crops(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every crop image reads as a tiny JPEG, for tests whose items have no file
     behind them but must reach the VLM (a stage whose crops are all unreadable fails)."""
-    from types import SimpleNamespace
+    from src.services.curation import vlm_batch
 
-    # The images router binds THUMBNAIL_CACHE by name at import; import it first so a first
-    # import under the patch cannot keep the stand-in for every later test in the process.
-    import src.routers.curation.images  # noqa: F401 -- imported for its binding, not used
-    from src.services.curation import image_serving
-
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(
-        image_serving, 'THUMBNAIL_CACHE', SimpleNamespace(get_or_compute=lambda *_a, **_k: b'jpeg')
-    )
+    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
 
 
 @pytest.fixture
@@ -245,7 +252,7 @@ def label_ops_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     return tmp_path / 'state'
 
 
@@ -263,3 +270,111 @@ def _ingest_test_detector_labels(monkeypatch: pytest.MonkeyPatch) -> None:
         return {0: 'gadget', 1: 'widget'} if model_name == 'primary_end2end' else real(model_name)
 
     monkeypatch.setattr(ingest_profiles, 'get_class_names', names_for)
+
+
+@pytest.fixture
+def loop_env(pg: Any, tmp_path: Any, captured_events: Any) -> Any:
+    """A project in the test database for the assist loop, with blobs under ``tmp_path``."""
+    from curation.assist_loop_fakes import LoopEnv
+
+    return LoopEnv.make(pg, tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _no_gpu_claim_offline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The detection worker asks the database whether a GPU claim pauses it; the offline tier has
+    none, so nothing is claimed (a ``db`` test reads the real document)."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+
+    async def _free() -> bool:
+        return False
+
+    monkeypatch.setattr('scripts.curation.worker.state.vlm_paused', _free)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_loop_hold_offline(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The auto-label refresh hold reads the job tables; the offline tier has none (a ``db``
+    test, such as the assist-loop isolation one, runs the real check)."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+    from src.services.curation.assist_loop import service
+
+    async def _no_loop(_session: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service, 'require_no_live_loop', _no_loop)
+
+
+@pytest.fixture(autouse=True)
+def _default_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``default`` test record has no database behind it, so no ``lock_key``; the engine's
+    derived files are named by that key (``current_project_key``). A test that binds another
+    record gives it a key itself."""
+    from _default_record import DEFAULT_RECORD
+
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', 12)
+
+
+@pytest.fixture
+def derived_store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """An empty local store the derived-file readers look in (``OP_STORAGE_URL``)."""
+    root = tmp_path / 'store'
+    root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{root}')
+    return root
+
+
+@pytest.fixture
+def derived_engine(derived_store: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The engine of a render on a miss: it writes into ``derived_store`` and records its calls."""
+    from curation.derived_fakes import FakeDerivedEngine
+    from src.app.resources import AppResources
+    from src.services.curation import derived_files
+
+    fake = FakeDerivedEngine(derived_store)
+    monkeypatch.setattr(derived_files, 'call_engine', fake)
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def written_vectors(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The embed pass's vector writes, captured instead of sent to the database."""
+    from curation.reprocess_fixtures import WrittenVectors
+    from src.services.curation import reprocess_embed
+
+    captured = WrittenVectors()
+    monkeypatch.setattr(reprocess_embed, '_write_vectors', captured.write)
+    return captured
+
+
+@pytest.fixture(autouse=True)
+def _fake_embed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The embed pass makes its vectors from a ``FakePE`` instead of calling a frame engine (a
+    module that sends a real engine call through a fake server overrides this fixture with a
+    no-op). ``set_vector_source`` names the source the edit routes embed through."""
+    from curation import reprocess_fixtures as fx
+    from src.services.curation import region_box_refresh, reprocess_embed, reprocess_images
+
+    fx.set_vector_source(None)
+
+    async def route_of(service: Any) -> Any:
+        return fx.FakeEngineRoute(service.pe_encoder)
+
+    monkeypatch.setattr(reprocess_embed, 'embed_on_gpu', fx.fake_embed_on_gpu)
+    monkeypatch.setattr(reprocess_embed, 'photo_file_for_key', fx.fake_photo_file_for_key)
+    monkeypatch.setattr(reprocess_images, 'gpu_embed_route', route_of)
+    monkeypatch.setattr(region_box_refresh, 'app_embed_route', fx.source_route)
+
+
+@pytest.fixture
+def vlm_service_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The VLM worker starts only with its service key mounted: a file holding a key-shaped value
+    stands in for ``/run/secrets/op_service_key``."""
+    held = tmp_path / 'op_service_key'
+    held.write_text(f'op_abcd1234_{"c" * 64}\n')
+    monkeypatch.setattr(service_keys, 'SERVICE_KEY_FILE', held)

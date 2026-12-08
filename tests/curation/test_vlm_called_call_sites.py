@@ -26,17 +26,12 @@ falsely claim a VLM ran.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.region_cascade_helpers import (
-    _accept as _combined_accept,
-    _drive_worker,
-    _FakeOpenSearch,
-    _item,
-)
-from src.config import get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _accept as _combined_accept, _drive_worker, _item
 from src.config.region_state import RegionStatus
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 
@@ -46,6 +41,11 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
+
+
+def _pack_stamps(record: RecordStandIn) -> list[Any]:
+    """The prompt pack the region-stage analyser was created with (the record's stamp of a run)."""
+    return [p['pack'] for p in record.analyser_params.values() if p.get('pack')]
 
 
 @pytest.mark.asyncio
@@ -58,20 +58,19 @@ async def test_stage_a_visibility_batch_sets_vlm_called(
     terminates at Stage A (``no_region_visible``) without ever reaching
     Stage B's ``label_combined_batch`` -- the resulting write's
     ``vlm_prompt_pack`` stamp can only be Stage A's doing."""
-    F = get_region_fields()
-    fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+    record = RecordStandIn({'c1': _item()})
     await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=None,
         segmenter=None,
         reply=_combined_accept(),
         visible=False,
     )
-    doc = fake_os.live['c1']
-    assert doc[F.status] == RegionStatus.NO_REGION_VISIBLE
-    assert doc.get('vlm_prompt_pack')
+    (write,) = record.writes
+    assert write.status == RegionStatus.NO_REGION_VISIBLE
+    assert _pack_stamps(record)
 
 
 @pytest.mark.asyncio
@@ -81,19 +80,18 @@ async def test_stage_b_combined_batch_sets_vlm_called(
     """Runner Stage B's ``label_combined_batch`` call (runner.py:1286-1294)
     stamps every chunked task with a jpeg ``vlm_called = True`` -- the
     resulting ``detected`` write carries ``vlm_prompt_pack``."""
-    F = get_region_fields()
-    fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+    record = RecordStandIn({'c1': _item()})
     await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
         segmenter=None,
         reply=_combined_accept(),
     )
-    doc = fake_os.live['c1']
-    assert doc[F.status] == 'detected'
-    assert doc.get('vlm_prompt_pack')
+    (write,) = record.writes
+    assert write.status == 'detected'
+    assert _pack_stamps(record)
 
 
 @pytest.mark.asyncio
@@ -112,18 +110,17 @@ async def test_segmenter_auto_skip_does_not_call_the_combined_vlm(
     VLM is configured or not), so ``vlm_prompt_pack`` legitimately IS
     stamped from that call; it is not evidence the combined call ran.
     """
-    F = get_region_fields()
-    fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+    record = RecordStandIn({'c1': _item()})
     mocks = await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=None,
         segmenter=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.99, source='sam'),
         reply=_combined_accept(),
         visible=True,
     )
-    doc = fake_os.live['c1']
-    assert doc.get(F.skip_verify) is True  # confirms the fast path actually fired
-    assert doc[F.status] == 'detected'
+    (write,) = record.writes
+    assert write.result['skip_verify'] is True  # confirms the fast path actually fired
+    assert write.status == 'detected'
     mocks['vlm'].label_combined_batch.assert_not_awaited()

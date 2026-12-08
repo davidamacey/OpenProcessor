@@ -1,47 +1,80 @@
-"""The ``verify`` action: the VLM judges, box by box, whether a stored box is a real
-region, and each verdict is written onto its own box.
+"""The ``verify`` action: the VLM judges, box by box, whether a stored box is a real region, and
+each verdict is written as a machine row of the box.
 
-Moved here from the retired ``/vlm/verify_regions`` route. One region crop is sent
-per stored box still open to a machine verdict (``proposed`` or ``accepted``, never a
-human- or import-owned one); a box the VLM gave no usable answer for is left untouched
-for a retry, never written as rejected. The write is an OCC merge on the freshest
-document, so a human verdict that landed during the VLM calls wins outright.
+One region crop is sent per box still open to a machine verdict (``proposed`` or ``accepted``, never
+one a person made or an import wrote); a box the VLM gave no usable answer for is left untouched
+for a retry, never written as rejected. The write plans against the boxes as the fold holds them
+under the item locks (:func:`~src.services.curation.region_verify.plan_verify`), so a box a person
+moved or rejected during the calls is left alone. A verdict is a machine row and the fold ranks a
+person's claim above it.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
-
-from src.clients.curation_opensearch.crops import mget_crops
-from src.clients.occ import occ_skip_on_conflict_bulk
-from src.clients.occ_locks import is_locked_box
-from src.config.curation_accessors import items_index
-from src.config.region_fields import get_region_fields
+from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.domain.region_boxes import read_boxes
+from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.items import lock_items
+from src.db.repos.region_fp_rows import item_box_rows
+from src.db.session import async_session_factory, project_tx
+from src.services.curation.assist.box_rows import read_item_boxes
 from src.services.curation.assist.chunk import ChunkOutcome
-from src.services.curation.crop_bytes import load_region_jpeg
-from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
-from src.services.labeling.run_labeler import vlm_stamp
+from src.services.curation.image_serving import derived_photo
+from src.services.curation.region_verify import BoxVerdict, box_is_open, box_is_owned, plan_verify
+from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
+from src.services.curation.vlm_record_write import read_crops
 from src.services.labeling.vlm_models import RegionCrop
-from src.utils.timeutil import now_iso
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
-
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Collection, Mapping, Sequence
 
 logger = get_logger(__name__)
 
-_READ_ERRORS = (RequestRejectedError, OSError, ValueError, Image.DecompressionBombError)
+VERIFY_ANALYSER_VERSION = '1'
+
+
+async def write_verdicts(
+    verdicts: Mapping[int, Sequence[BoxVerdict]], *, model: str, pack_stamp: str
+) -> tuple[int, int]:
+    """Store ``{item_key: verdicts}`` as machine rows, planned under the item locks. Returns
+    ``(boxes written, verdicts left unwritten)``."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        locked = await lock_items(session, verdicts)
+        if not locked:
+            return 0, sum(len(v) for v in verdicts.values())
+        analyser = await get_or_create_analyser(
+            session,
+            kind='vlm',
+            name=model,
+            version=VERIFY_ANALYSER_VERSION,
+            params={'action': 'assist_verify', 'prompt_pack': pack_stamp},
+        )
+        plan = plan_verify(
+            await item_box_rows(session, locked),
+            {k: verdicts[k] for k in locked},
+            analyser,
+        )
+        if plan.writes:
+            await apply(
+                session,
+                project,
+                results=plan.writes,
+                item_keys=plan.item_keys,
+                context=await fold_context(session, project),
+            )
+    held = set(locked)
+    gone = sum(len(v) for k, v in verdicts.items() if k not in held)
+    return plan.applied, plan.locked + gone
 
 
 async def verify_chunk(
-    opensearch: AsyncOpenSearch,
     labeler: Any,
     ids: list[str],
     *,
@@ -49,33 +82,28 @@ async def verify_chunk(
     pack_stamp: str,
 ) -> ChunkOutcome:
     """Verify the boxes of ``ids`` (only ``box_ids[crop_id]`` when given)."""
-    F = get_region_fields()
     out = ChunkOutcome()
-    docs = await mget_crops(
-        opensearch,
-        ids,
-        index=items_index(),
-        source_includes=[F.boxes, F.verifier, F.label_source, 'image_path'],
-    )
-    verdicts_by_id: dict[str, list[BoxVerdict]] = {}
+    crops_by_id = await read_crops(ids)
+    boxes = await read_item_boxes([c.item_key for c in crops_by_id.values()])
+    verdicts_by_key: dict[int, list[BoxVerdict]] = {}
     for crop_id in ids:
-        src = (docs.get(crop_id) or {}).get('_source') or {}
-        image_path = src.get('image_path', '')
-        wanted: Collection[str] | None = None if box_ids is None else box_ids.get(crop_id, [])
-        out.verify_locked += sum(
-            1
-            for b in read_boxes(src, F)
-            if is_locked_box(b) and (wanted is None or b.box_id in wanted)
-        )
-        if not image_path:
+        source = crops_by_id.get(crop_id)
+        if source is None:
             continue
-        for box in verifiable_boxes(src, F, box_ids=wanted):
-            try:
-                jpeg = load_region_jpeg(image_path, tuple(box.bbox_norm))
-            except _READ_ERRORS as exc:
-                logger.warning(
-                    'assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id, error=str(exc)
-                )
+        wanted: Collection[str] | None = None if box_ids is None else box_ids.get(crop_id, [])
+        rows = [b for b in boxes.get(source.item_key, []) if wanted is None or b.box_id in wanted]
+        out.verify_locked += sum(1 for b in rows if box_is_owned(b))
+        try:
+            photo = derived_photo(source.photo)
+        except RequestRejectedError:
+            logger.warning('assist_verify_root_unreachable', crop_id=crop_id)
+            continue
+        open_boxes = [b for b in rows if box_is_open(b)]
+        jpegs = await vlm_crop_jpegs([CropRequest(b.box_id, photo, b.bbox) for b in open_boxes])
+        for box in open_boxes:
+            jpeg = jpegs.get(box.box_id)
+            if jpeg is None:
+                logger.warning('assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id)
                 out.unreadable += 1
                 continue
             verdict = await labeler.verify_region(RegionCrop(crop_id=crop_id, jpeg_bytes=jpeg))
@@ -85,36 +113,21 @@ async def verify_chunk(
             out.verify_boxes += 1
             out.verify_accepted += int(bool(verdict.is_region))
             out.verify_rejected += int(not verdict.is_region)
-            verdicts_by_id.setdefault(crop_id, []).append(
+            verdicts_by_key.setdefault(source.item_key, []).append(
                 BoxVerdict(
                     box_id=box.box_id,
-                    bbox_norm=box.bbox_norm,
+                    bbox_norm=tuple(box.bbox),  # type: ignore[arg-type]
                     is_region=bool(verdict.is_region),
                     confidence=verdict.confidence,
                     reason=verdict.reason,
                 )
             )
-    if verdicts_by_id:
-        now = now_iso()
-
-        def merge(doc_id: str, current: dict[str, Any]) -> dict[str, Any]:
-            return verify_regions_update(
-                current,
-                verdicts_by_id[doc_id],
-                now=now,
-                pack_stamp=pack_stamp,
-                vlm_stamp=vlm_stamp(labeler),
-            )
-
-        await occ_skip_on_conflict_bulk(
-            opensearch,
-            doc_ids=list(verdicts_by_id),
-            merger=merge,
-            index=items_index(),
-            refresh=False,
-            writer_id='assist_run',
+    if verdicts_by_key:
+        _written, skipped = await write_verdicts(
+            verdicts_by_key, model=labeler.identity.model, pack_stamp=pack_stamp
         )
+        out.verify_locked += skipped
     return out
 
 
-__all__ = ['verify_chunk']
+__all__ = ['VERIFY_ANALYSER_VERSION', 'verify_chunk', 'write_verdicts']

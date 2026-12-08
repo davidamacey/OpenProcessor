@@ -24,13 +24,11 @@ def test_health_fails_when_required_models_not_ok(fake, tmp_path):
     assert 'yolo MISSING' in json.dumps(by_name(data)['health']['evidence'])
 
 
-def test_health_models_absent_only_passes_for_control_plane_runs(fake, tmp_path):
+def test_health_fails_when_the_models_entry_is_absent(fake, tmp_path):
     routes = _happy_routes()
     routes[('GET', '/health')] = _health(None, triton_ok=False)
-    proc, data = run(fake(routes), tmp_path, '--only', 'health')
+    _proc, data = run(fake(routes), tmp_path, '--only', 'health')
     assert by_name(data)['health']['status'] == 'fail'
-    proc, data = run(fake(routes), tmp_path, '--only', 'health', '--control-plane-only')
-    assert by_name(data)['health']['status'] == 'pass', proc.stdout
 
 
 @pytest.mark.parametrize('path', ['/live', '/'])
@@ -43,7 +41,7 @@ def test_health_requires_live_and_root(fake, tmp_path, path):
 
 def _card(cid, size, flags=(), **extra):
     return {
-        'cluster_id': cid, 'size': size, 'flags': list(flags),
+        'cluster_uid': f'u{cid}', 'size': size, 'flags': list(flags),
         'label_agreement': 0.9, **extra,
     }  # fmt: skip
 
@@ -70,11 +68,11 @@ def _cluster_routes(cards, facets_ok=True):
 
     def facets(_p):
         return 200, {
-            'cluster_id': 1, 'total': 10,
+            'cluster_uid': 'u1', 'total': 10,
             'validation': {'validated': 4, 'unvalidated': 6 if facets_ok else 5},
-            'detector_classes': [{'value': 'car', 'count': 3}],
-            'class_sources': [{'value': 'vlm', 'count': 7}],
-            'review_tabs': {'all': 10},
+            'detector_classes': [{'value': 'car', 'count': 3, 'label': None}],
+            'class_sources': [{'value': 'vlm', 'count': 7, 'label': None}],
+            'review_tabs': [{'value': 'all', 'count': 10, 'label': 'Needs review'}],
         }  # fmt: skip
 
     def crops(_p, q):
@@ -90,7 +88,7 @@ def _cluster_routes(cards, facets_ok=True):
         return 200, {'total': total, 'crops': []}
 
     routes[('GET', f'{P}/clusters')] = (200, listing)
-    routes[('GET', f'{P}/clusters/1/facets')] = (200, facets)
+    routes[('GET', f'{P}/clusters/u1/facets')] = (200, facets)
     routes[('GET', f'{P}/crops')] = (200, crops)
     return routes, listing, crops
 
@@ -124,7 +122,7 @@ def test_cluster_fails_when_a_card_serves_label_purity(fake, tmp_path):
 
 
 def test_cluster_fails_when_a_card_lacks_label_agreement(fake, tmp_path):
-    cards = [*GOOD_CARDS, {'cluster_id': 4, 'size': 9, 'flags': []}]
+    cards = [*GOOD_CARDS, {'cluster_uid': 'u4', 'size': 9, 'flags': []}]
     (_proc, data), _f = _cluster_run(fake, tmp_path, cards)
     assert by_name(data)['cluster']['status'] == 'fail'
 
@@ -151,7 +149,9 @@ def test_cluster_fails_when_sort_is_not_applied(fake, tmp_path):
     assert 'size_asc' in json.dumps(by_name(data)['cluster']['evidence'])
 
 
-def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=False):
+def _label_ops_world(
+    *, undo_works=True, dry_run_writes=False, holdout_moves=False, undo_job='completed'
+):
     """A small stateful project: 6 unvalidated crops, one holdout, one validated."""
     items = {
         f'c{i}': {'crop_id': f'c{i}', 'class_id': 0, 'label_validated': False,
@@ -162,7 +162,7 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
                   'class_source': 'vlm', 'test_holdout': True}  # fmt: skip
     items['v'] = {'crop_id': 'v', 'class_id': 0, 'label_validated': True,
                   'class_source': 'human', 'test_holdout': False}  # fmt: skip
-    world = {'items': items, 'ops': [], 'undone': False, 'prior': {}}
+    world = {'items': items, 'ops': [], 'undone': False, 'prior': {}, 'undo_result': {}}
 
     def crops(_p, q):
         if q.get('ids'):
@@ -180,8 +180,8 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
             items[i].update(class_id=body['class_id'], label_validated=True, class_source='human')
         if holdout_moves:
             items['h']['class_id'] = 5
-        world['ops'].append('op1')
-        return 200, {'updated': len(body['crop_ids']), 'op_id': 'op1', 'conflicts': []}
+        world['ops'].append('op1')  # type: ignore[attr-defined]
+        return 202, {'op_id': 'op1', 'job_id': 'jb', 'status': 'queued'}
 
     def listing(_p):
         return 200, {'items': [{'op_id': 'op1', 'undoable': not world['undone'],
@@ -191,16 +191,29 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
     def undo(payload):
         dry = json.loads(payload).get('dry_run', True)
         if dry and not dry_run_writes:
-            return 200, {'op_id': 'op1', 'dry_run': True, 'restored': len(world['prior']),
-                         'matched': len(world['prior'])}  # fmt: skip
+            return 200, {'op_id': 'op1', 'dry_run': True, 'restored': len(world['prior']),  # type: ignore[arg-type]
+                         'matched': len(world['prior'])}  # type: ignore[arg-type]  # fmt: skip
         if world['undone']:
             return 409, {'detail': {'error': 'already_undone'}}
         world['undone'] = True
         if undo_works:
-            for i, old in world['prior'].items():
+            for i, old in world['prior'].items():  # type: ignore[attr-defined]
                 items[i].update(old)
-        return 200, {'op_id': 'op1', 'dry_run': dry, 'restored': len(world['prior']),
-                     'kept_changed': 0, 'kept_holdout': 0}  # fmt: skip
+        world['undo_result'] = {'op_id': 'op1', 'dry_run': False, 'restored': len(world['prior']),  # type: ignore[arg-type]
+                                'kept_changed': 0, 'kept_holdout': 0}  # fmt: skip
+        return 202, {'op_id': 'op1', 'job_id': 'ju', 'status': 'queued'}
+
+    def batch_job(_p):
+        return 200, {
+            'job_id': 'jb',
+            'status': 'completed',
+            'result': {'updated': len(world['prior'])},  # type: ignore[arg-type]
+        }
+
+    def undo_job_view(_p):
+        if undo_job != 'completed':
+            return 200, {'job_id': 'ju', 'status': undo_job, 'result': None}
+        return 200, {'job_id': 'ju', 'status': 'completed', 'result': world['undo_result']}
 
     routes = _happy_routes()
     routes[('GET', f'{P}/classes')] = (200, {'classes': [{'class_id': 7}]})
@@ -208,6 +221,10 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
     routes[('PUT', f'{P}/crops/batch_label')] = (200, batch)
     routes[('GET', f'{P}/label_ops')] = (200, listing)
     routes[('POST', f'{P}/label_ops/op1/undo')] = (200, undo)
+    routes[('POST', f'{P}/vlm/label_batch')] = (202, {'job_id': 'lb1', 'status': 'queued'})
+    routes[('GET', f'{P}/jobs/lb1')] = (200, {'job_id': 'lb1', 'status': 'completed', 'result': {}})
+    routes[('GET', f'{P}/jobs/jb')] = (200, batch_job)
+    routes[('GET', f'{P}/jobs/ju')] = (200, undo_job_view)
     return routes, world
 
 
@@ -229,6 +246,26 @@ def test_label_ops_batch_dry_run_undo_and_second_undo_409(fake, tmp_path):
     assert 'already_undone' in json.dumps(ph['evidence'])
 
 
+def test_label_ops_gives_the_chosen_crops_their_vlm_answer_before_the_first_read(fake, tmp_path):
+    # the background VLM worker would otherwise answer them between the reads
+    _proc, ph, f, _w = _label_ops_run(fake, tmp_path)
+    assert ph['status'] == 'pass'
+    steps = [
+        (r[0], r[1]) for r in f.raw if r[1].endswith(('/vlm/label_batch', '/crops/batch_label'))
+    ]
+    assert steps == [('POST', f'{P}/vlm/label_batch'), ('PUT', f'{P}/crops/batch_label')]
+    first_read = next(i for i, r in enumerate(f.raw) if 'ids=' in r[1])
+    assert first_read > next(i for i, r in enumerate(f.raw) if r[1].endswith('/vlm/label_batch'))
+
+
+def test_label_ops_fails_when_the_vlm_job_fails(fake, tmp_path):
+    routes, _world = _label_ops_world()
+    routes[('GET', f'{P}/jobs/lb1')] = (200, {'job_id': 'lb1', 'status': 'failed', 'result': None})
+    _proc, data = run(fake(routes), tmp_path, '--only', 'label_ops', '--label-ops-crops', '4')
+    assert by_name(data)['label_ops']['status'] == 'fail'
+    assert 'job lb1 failed' in json.dumps(by_name(data)['label_ops']['evidence'])
+
+
 def test_label_ops_fails_when_dry_run_writes(fake, tmp_path):
     _proc, ph, _f, _w = _label_ops_run(fake, tmp_path, dry_run_writes=True)
     assert ph['status'] == 'fail'
@@ -246,6 +283,12 @@ def test_label_ops_fails_when_holdout_item_changes(fake, tmp_path):
     assert 'holdout' in json.dumps(ph['evidence'])
 
 
+def test_label_ops_fails_when_the_undo_job_fails(fake, tmp_path):
+    _proc, ph, _f, _w = _label_ops_run(fake, tmp_path, undo_job='failed')
+    assert ph['status'] == 'fail'
+    assert 'job ju failed' in json.dumps(ph['evidence'])
+
+
 def test_label_ops_skips_when_route_absent(fake, tmp_path):
     routes = _happy_routes()  # GET label_ops -> 404
     _proc, data = run(fake(routes), tmp_path, '--only', 'label_ops')
@@ -254,72 +297,74 @@ def test_label_ops_skips_when_route_absent(fake, tmp_path):
 
 def test_label_ops_requires_an_op_id(fake, tmp_path):
     routes, _world = _label_ops_world()
-    routes[('PUT', f'{P}/crops/batch_label')] = (200, {'updated': 4, 'op_id': None})
+    routes[('PUT', f'{P}/crops/batch_label')] = (202, {'op_id': None, 'job_id': 'jb'})
     f = fake(routes)
     _proc, data = run(f, tmp_path, '--only', 'label_ops')
     assert by_name(data)['label_ops']['status'] == 'fail'
 
 
 def _metrics(decode: str) -> str:
-    base = (
-        'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="embed"} 0\n'
-        'op_embedding_state_items{project="acc-test",state="embedded"} 3\n'
-    )
+    base = 'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="segment"} 0\n'
     return base + decode
 
 
-def _metrics_run(fake, tmp_path, decode, triton_body=None, *extra):
+def _metrics_run(fake, tmp_path, decode, engine_body=None, *extra):
     routes = _happy_routes()
-    routes[('GET', '/metrics')] = (200, _metrics(decode))
+    # the front keeps /metrics off the public port (404); the series are on the API's own endpoint
+    routes[('GET', '/api-metrics')] = (200, _metrics(decode))
     f = fake(routes)
     args = ['--only', 'metrics']
-    if triton_body is not None:
-        f.routes[('GET', '/triton')] = (200, triton_body)
-        args += ['--triton-metrics-url', f.url + '/triton']
+    args += ['--api-metrics-url', f.url + '/api-metrics']
+    if engine_body is not None:
+        f.routes[('GET', '/engine')] = (200, engine_body)
+        args += ['--frame-engine-metrics-url', f.url + '/engine']
     _proc, data = run(f, tmp_path, *args, *extra)
     return by_name(data)['metrics']
 
 
-STAGE = 'op_gpu_prep_stage_seconds{stage="decode"} 1\nop_gpu_prep_stage_observations{stage="decode"} 9\n'
+STAGE = (
+    'op_frame_engine_stage_seconds_total{stage="decode"} 1\n'
+    'op_frame_engine_stage_observations_total{stage="decode"} 9\n'
+)
 
 
 def test_metrics_pass_when_decode_counters_absent_with_note(fake, tmp_path):
     ph = _metrics_run(fake, tmp_path, '')
     assert ph['status'] == 'pass'
-    assert 'op_ingest_decode_total absent' in json.dumps(ph['evidence'])
+    assert 'op_decode_route_total absent' in json.dumps(ph['evidence'])
 
 
 def test_metrics_gpu_route_within_fallback_bound(fake, tmp_path):
-    decode = 'op_ingest_decode_total{route="gpu"} 996\nop_ingest_decode_total{route="cpu_call_failed"} 4\nop_ingest_decode_total{route="cpu_small"} 50\n'
+    decode = 'op_decode_route_total{route="gpu",path="ingest"} 996\nop_decode_route_total{route="cpu_call_failed",path="ingest"} 4\nop_decode_route_total{route="cpu_small",path="ingest"} 50\n'
     ph = _metrics_run(fake, tmp_path, decode, STAGE)
     assert ph['status'] == 'pass', ph
     ev = json.dumps(ph['evidence'])
     assert 'gpu=996 fallbacks=4' in ev  # cpu_small is policy, not a fallback
-    assert 'Triton metrics carry' in ev
+    assert 'Frame engine metrics carry' in ev
 
 
 def test_metrics_fail_when_fallbacks_exceed_bound(fake, tmp_path):
-    decode = 'op_ingest_decode_total{route="gpu"} 90\nop_ingest_decode_total{route="cpu_call_failed"} 10\n'
+    decode = 'op_decode_route_total{route="gpu",path="ingest"} 90\nop_decode_route_total{route="cpu_call_failed",path="ingest"} 10\n'
     ph = _metrics_run(fake, tmp_path, decode, STAGE)
     assert ph['status'] == 'fail'
     assert 'exceed' in json.dumps(ph['evidence'])
 
 
 def test_metrics_fallback_bound_is_configurable(fake, tmp_path):
-    decode = 'op_ingest_decode_total{route="gpu"} 90\nop_ingest_decode_total{route="cpu_call_failed"} 10\n'
+    decode = 'op_decode_route_total{route="gpu",path="ingest"} 90\nop_decode_route_total{route="cpu_call_failed",path="ingest"} 10\n'
     ph = _metrics_run(fake, tmp_path, decode, STAGE, '--decode-fallback-max', '15')
     assert ph['status'] == 'pass', ph
 
 
 def test_metrics_fail_when_stage_counters_missing_on_active_gpu_route(fake, tmp_path):
-    decode = 'op_ingest_decode_total{route="gpu"} 100\n'
+    decode = 'op_decode_route_total{route="gpu",path="ingest"} 100\n'
     ph = _metrics_run(fake, tmp_path, decode, 'nv_inference_count 1\n')
     assert ph['status'] == 'fail'
-    assert 'op_gpu_prep_stage_seconds' in json.dumps(ph['evidence'])
+    assert 'op_frame_engine_stage_seconds_total' in json.dumps(ph['evidence'])
 
 
 def test_metrics_cpu_only_decode_skips_gpu_checks(fake, tmp_path):
-    decode = 'op_ingest_decode_total{route="cpu_small"} 100\n'
+    decode = 'op_decode_route_total{route="cpu_small",path="ingest"} 100\n'
     ph = _metrics_run(fake, tmp_path, decode, 'nothing 1\n')
     assert ph['status'] == 'pass'
     assert 'GPU decode route took no images' in json.dumps(ph['evidence'])

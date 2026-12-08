@@ -15,6 +15,7 @@ from src.config.region_state import BOX_STATE_INFO, region_status_catalog
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+_MIGRATIONS = _REPO_ROOT / 'src' / 'db' / 'migrations'
 _ENUM_MODULE = (_REPO_ROOT / 'src' / 'config' / 'region_state.py').resolve()
 
 
@@ -68,7 +69,7 @@ def _dict_key_ids(tree: ast.AST) -> set[int]:
     reads/writes, even when they happen to share a status's spelling
     (e.g. a JSON response key ``'pending_detection'`` alongside the
     legacy alias key ``'pending'`` in the same dict) — exempt them, same
-    scope carve-out ``RegionFields``' own guard uses for wire-response
+    scope carve-out the region-scalars guard uses for wire-response
     dict keys."""
     ids: set[int] = set()
     for node in ast.walk(tree):
@@ -90,6 +91,10 @@ def test_no_bare_status_literal_outside_the_enum_module() -> None:
     for base in ('src', 'scripts'):
         for path in (_REPO_ROOT / base).rglob('*.py'):
             if path.resolve() == _ENUM_MODULE:
+                continue
+            # A migration is a self-contained snapshot of a schema and imports no application
+            # enum (Alembic practice), so its status words are its own frozen vocabulary.
+            if path.is_relative_to(_MIGRATIONS):
                 continue
             try:
                 tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))

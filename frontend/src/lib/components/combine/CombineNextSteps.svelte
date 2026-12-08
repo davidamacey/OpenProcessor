@@ -25,11 +25,13 @@
     title={step.reason}
     disabled={!ready}
     data-testid="combine-next-step-{step.action}"
-    onclick={() => onpick(step)}>{combineLabel(step.action)}</button
+    onclick={() => onpick(step)}
   >
+    {combineLabel(step.action)}
+  </button>
 {/each}
 {#if steps.length > 0 && !ready}
-  <span class="text-xs text-amber-300" data-testid="combine-next-step-target-status"
-    >Target project: {combineLabel(targetStatus)}</span
-  >
+  <span class="text-meta text-warn-text" data-testid="combine-next-step-target-status">
+    Target project: {combineLabel(targetStatus)}
+  </span>
 {/if}

@@ -38,6 +38,9 @@ source "${SCRIPT_DIR}/lib/download.sh"
 source "${SCRIPT_DIR}/lib/export.sh"
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
+source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/backup_nas.sh"
+source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/setup_prereq.sh"
 source "${SCRIPT_DIR}/lib/setup_services.sh"
 
@@ -47,20 +50,17 @@ source "${SCRIPT_DIR}/lib/setup_services.sh"
 # checkout (it lives in scripts/), so it always needs that overlay --
 # detect it the same way the Makefile's COMPOSE var does, by checking for
 # src/main.py next to the compose file.
-DC_FILES=(-f "$PROJECT_DIR/docker-compose.yml")
-if [[ -f "$PROJECT_DIR/src/main.py" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.dev.yml")
-fi
+compose_file_args "$PROJECT_DIR"
+DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
 dc() { docker compose "${DC_FILES[@]}" "$@"; }
 
 # env_port() (scripts/lib/ports.sh) reads a single KEY=value
 # out of .env without sourcing the whole file. Smoke tests below hit
 # whatever ports THIS deployment's .env actually configured, not the
-# hardcoded defaults -- a remapped API_PORT/TRITON_HTTP_PORT/OPENSEARCH_PORT
+# hardcoded defaults -- a remapped API_PORT/TRITON_HTTP_PORT
 # (e.g. a second isolated stack) must still smoke-test correctly.
 API_PORT="$(env_port API_PORT 4603)"
 TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
-OPENSEARCH_PORT="$(env_port OPENSEARCH_PORT 4607)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Default options
@@ -70,6 +70,7 @@ SKIP_DOWNLOAD=false
 SKIP_START=false
 SELECTED_GPU=""
 FORCE_PROFILE=""
+FOOTPRINT_CHOICE=""
 # G-04: never clobber an existing .env on a shared host without an
 # explicit --force -- a re-run (or a second operator on the same
 # checkout) must not silently overwrite someone else's port/GPU choices.
@@ -86,7 +87,7 @@ SHOW_CURATION_NEXT_STEPS=false
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --yes|-y)
+            --yes | -y)
                 AUTO_YES=true
                 shift
                 ;;
@@ -96,6 +97,14 @@ parse_args() {
                 ;;
             --gpu=*)
                 SELECTED_GPU="${1#*=}"
+                shift
+                ;;
+            --footprint=*)
+                FOOTPRINT_CHOICE="${1#*=}"
+                footprint_valid "$FOOTPRINT_CHOICE" || {
+                    log_error "--footprint must be tiny, small or standard"; exit 2
+                }
+                OP_FOOTPRINT="$FOOTPRINT_CHOICE" # api_workers_for_host reads it
                 shift
                 ;;
             --skip-export)
@@ -118,7 +127,7 @@ parse_args() {
                 SHOW_CURATION_NEXT_STEPS=true
                 shift
                 ;;
-            --help|-h)
+            --help | -h)
                 show_help
                 exit 0
                 ;;
@@ -144,10 +153,13 @@ Options:
   --yes, -y           Skip confirmation prompts (auto-accept defaults)
   --profile=NAME      Force GPU profile (minimal, small, standard, full)
   --gpu=ID            Use specific GPU ID (default: 0)
+  --footprint=NAME    tiny, small or standard: write that footprint's values (workers, memory, Triton
+                      preload) into a new .env; exits 4 when this host is below its floors.
+                      The installer (setup-openprocessor.sh) also takes auto and picks it from the host
   --skip-export       Skip TensorRT export (use existing models)
   --skip-download     Skip model download (use existing)
   --skip-start        Don't start services after setup
-  --force             Overwrite an existing .env (default: never touch one)
+  --force             Re-apply profile and GPU to an existing .env, keeping its other values (default: never touch one)
   --curation          Print the curation/labeling subsystem next steps at the end
   --help, -h          Show this help
 
@@ -211,7 +223,7 @@ build_docker_images() {
     # Fall back to building from Dockerfiles if pull fails (e.g., first release,
     # no internet, or user wants a custom build).
     log_step "Pulling pre-built images from Docker Hub..."
-    if dc pull api triton-server 2>/dev/null; then
+    if dc pull api api-py triton-server 2> /dev/null; then
         log_success "Pre-built images pulled from Docker Hub"
         return 0
     else
@@ -221,10 +233,18 @@ build_docker_images() {
     fi
 
     # Build from Dockerfiles
-    log_step "Building api image..."
+    log_step "Building api-py image..."
+    if ! dc build api-py; then
+        log_error "Failed to build api-py image"
+        log_info "Check your internet connection and disk space (need ~5GB free)"
+        return 1
+    fi
+    log_success "api-py image ready"
+
+    log_step "Building api image (the Rust front)..."
     if ! dc build api; then
         log_error "Failed to build api image"
-        log_info "Check your internet connection and disk space (need ~5GB free)"
+        log_info "Check your internet connection and disk space (need ~2GB free)"
         return 1
     fi
     log_success "api image ready"
@@ -310,15 +330,42 @@ export_models_step() {
 generate_configs_step() {
     print_section "Generating Configuration"
 
+    if [[ -n "$FOOTPRINT_CHOICE" ]]; then
+        local why
+        why="$(footprint_fits "$FOOTPRINT_CHOICE" "$(host_memory_mb || echo 0)" "$(((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0})))")" || {
+            log_error "$why"
+            exit 4
+        }
+    fi
+
     # Generate Triton model configs
-    export GPU_PROFILE="$SELECTED_PROFILE"  # the host-side export reads it for the TensorRT build target
+    export GPU_PROFILE="$SELECTED_PROFILE" # the host-side export reads it for the TensorRT build target
     generate_all_configs "$SELECTED_PROFILE" "$GPU_ID"
 
     # Generate .env file (G-04: never overwrites an existing one unless
     # --force was passed)
     generate_env_file "$SELECTED_PROFILE" "$GPU_ID" "$FORCE_ENV"
 
+    write_triton_cards_overlay
     log_success "Configuration generated"
+}
+
+# Two or more cards in TRITON_GPU_ID: one Triton server per card, each pinned to its card's NUMA
+# node (docker-compose.triton-cards.yml, read by ./openprocessor). One card: no overlay, and a
+# stale one is removed. A topology the installer cannot read leaves the single-server layout.
+write_triton_cards_overlay() {
+    local overlay="${PROJECT_DIR}/docker-compose.triton-cards.yml" ids topo out
+    rm -f "$overlay"
+    ids="$(env_port TRITON_GPU_ID 0)"
+    [[ "$ids" == *,* ]] || return 0
+    command -v nvidia-smi &> /dev/null || return 0
+    topo="$(nvidia-smi topo -m 2> /dev/null)" || return 0
+    if out="$(gpu_triton_cards_overlay "$ids" "$topo")"; then
+        printf '%s\n' "$out" > "$overlay"
+        log_info "One Triton server per card: ${overlay##*/} (TRITON_GPU_ID=${ids})"
+    else
+        log_warn "TRITON_GPU_ID=${ids}: no per-card Triton servers (topology unreadable); one server uses all listed cards"
+    fi
 }
 
 # =============================================================================

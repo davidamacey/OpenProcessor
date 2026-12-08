@@ -1,0 +1,13 @@
+# Run RQ2 (question model). Make a venv outside the repository and install the repository's CPU test set
+# first, because `ask build` and `score` import src/ (the grammar and the validator of the product):
+#   python3.12 -m venv <dir> && <dir>/bin/pip install -r requirements-test.txt \
+#       -r scripts/research/question_model/requirements.txt
+# `ask send` and `ask hold` need only openai. Docs: https://github.com/openai/openai-python
+openai==3.60.0
+# the RQ1 parser's date library (arm A, see scripts/research/sentence_parser/requirements.txt)
+dateparser==1.5.1
+python-dateutil==4.0.0
+pytz==2026.6
+regex==2026.11.25
+tzdata==2026.6
+tzlocal==5.4.5

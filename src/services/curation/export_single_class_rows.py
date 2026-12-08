@@ -1,37 +1,37 @@
-"""Index-to-rows half of the single-class / class-subset dataset export.
+"""Manifest-to-rows half of the single-class / class-subset dataset export.
 
 Split out of :mod:`src.services.curation.export_single_class` along a
 real seam, not a line count: this module answers *"which frames, with
-which boxes, in which stratum"* by querying the items index, and knows
-nothing about splits, label files, manifests or checksums. The service
-module consumes :class:`_FrameRow` objects and never issues a query.
+which boxes, in which stratum"* from the manifest of one snapshot of the
+record, and knows nothing about splits, label files, manifests or
+checksums. The service module consumes :class:`_FrameRow` objects and
+never issues a query.
 
 That separation is what lets the exporter support two very different box
 sources — an item's own class-labeled bbox, or the region-of-interest
-sub-annotation hanging off an item — behind one materialization path. It
-is also the only half that touches deployment-specific document field
-names, all of which arrive via
-:class:`~src.config.region_fields.RegionFields` rather than literals.
+sub-annotation hanging off an item — behind one materialization path.
 """
 
 from __future__ import annotations
 
+import asyncio
+import tempfile
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.region_state import RegionStatus
-from src.domain.region_boxes import accepted, read_boxes
-from src.services.curation.export_negatives import scroll_negative_frames
-from src.services.curation.export_support import scroll_hits
+from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
+from src.services.curation.export_models import BoxReading
+from src.services.curation.export_negatives import negative_frames_from_rows
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import CurationConfig
-    from src.config.region_fields import RegionFields
     from src.services.curation.export_models import SingleClassExportProfile
+    from src.services.curation.export_source import ExportSource
 
 
 ImageMode = Literal['whole_frame', 'item_crop']
@@ -49,12 +49,9 @@ HARD_NEGATIVE_REGION_STATUSES: frozenset[str] = frozenset({RegionStatus.FALSE_PO
 # into the negatives teaches the next detector the current one's mistakes.
 EMPTY_REGION_STATUSES: frozenset[str] = frozenset({RegionStatus.NO_REGION_VISIBLE.value})
 
-# Fixed seed for the empty-frame sample's random_score. A scroll
-# with no sort effectively returns index/segment order — always the same
-# leading docs — which is a biased sample repeated on every export. A
-# fixed seed keeps repeated exports of the same pool reproducible while
-# no longer always picking the same docs first.
-EMPTY_FRAME_SAMPLE_SEED = 1337
+# The cluster part of a stratum for a box the serving partition does not place (no serving
+# partition, not a member, unassigned) and for a frame that holds no box.
+UNCLUSTERED = 'none'
 
 
 @dataclass
@@ -64,7 +61,7 @@ class _FrameRow:
     Structurally satisfies both
     :class:`~src.services.curation.export_split.SplittableRow` (via
     ``item_id`` / ``class_id`` / ``has_test_crop``) and
-    ``frame_dedup._DedupRow`` (via ``image_id`` / ``has_test_crop``), so
+    ``CollapsibleRow`` (via ``image_id`` / ``has_test_crop``), so
     the same objects flow through the shared splitter and the shared
     near-duplicate collapse without an adapter.
     """
@@ -91,18 +88,31 @@ class _FrameRow:
     # and the stem its label file had in the export it was imported from.
     dataset_split: str | None = None
     import_source_stem: str | None = None
+    # The integer key of the frame's photo: the export records the photos it holds by it.
+    photo_key: int | None = None
+    # The reading of the box on each label line, by the line's index in `boxes`; only for an export
+    # asked for them (`include_identity_text`), else empty.
+    readings: dict[int, BoxReading] = field(default_factory=dict)
+
+    def add_region_box(
+        self, box: tuple[float, float, float, float], source: dict[str, Any], *, with_reading: bool
+    ) -> None:
+        """A label line for the accepted region box ``source`` (a manifest box), and with
+        ``with_reading`` its reading."""
+        if with_reading:
+            reading = source.get('reading') or {}
+            self.readings[len(self.boxes)] = BoxReading(
+                box_id=str(source['box_id']),
+                text=reading.get('text'),
+                tier=reading.get('tier'),
+                reader=reading.get('reader'),
+                agreement=reading.get('agreement'),
+            )
+        self.boxes.append((0, *box))
 
     @property
     def is_positive(self) -> bool:
         return bool(self.boxes)
-
-
-IMPORT_SOURCE_FIELDS = (
-    'dataset_split',
-    'import_source_stem',
-    'import_stratum',
-    'import_hard_negative',
-)
 
 
 def _apply_import_fields(
@@ -114,7 +124,7 @@ def _apply_import_fields(
     hard_negative: bool,
 ) -> None:
     """Stamp a dataset import's provenance on an export row (first writer
-    wins per field, so the images doc and its items can both feed it).
+    wins per field, so a frame's items and its negative record can both feed it).
     ``import_stratum`` is what a re-export writes into ``stratum_map.json``,
     so bake-off per-stratum metrics stay comparable across a round trip."""
     row.dataset_split = row.dataset_split or dataset_split
@@ -123,49 +133,125 @@ def _apply_import_fields(
     row.is_hard_negative = row.is_hard_negative or hard_negative
 
 
-def _apply_import_fields_from(row: _FrameRow, src: dict[str, Any]) -> None:
+def _apply_import_fields_from(row: _FrameRow, item: dict[str, Any]) -> None:
     _apply_import_fields(
         row,
-        dataset_split=src.get('dataset_split') or None,
-        import_source_stem=src.get('import_source_stem') or None,
-        import_stratum=src.get('import_stratum') or None,
-        hard_negative=bool(src.get('import_hard_negative')),
+        dataset_split=item.get('dataset_split') or None,
+        import_source_stem=item.get('source_stem') or None,
+        import_stratum=item.get('stratum') or None,
+        hard_negative=bool(item.get('hard_negative')),
     )
 
 
+def _frame_row_for(per_frame: dict[str, _FrameRow], item: dict[str, Any]) -> _FrameRow | None:
+    """The row of the manifest row ``item``'s source frame (created on first sight, import
+    provenance stamped), or ``None`` for an item with no ``storage_key``."""
+    image_path = str(item.get('storage_key') or '')
+    if not image_path:
+        return None
+    frame_key = str(item.get('image_id') or image_path)
+    row = per_frame.setdefault(
+        frame_key,
+        _FrameRow(
+            item_id=frame_key,
+            image_id=frame_key,
+            image_path=image_path,
+            photo_key=item.get('photo_key'),
+        ),
+    )
+    row.has_test_crop = row.has_test_crop or bool(item.get('holdout'))
+    _apply_import_fields_from(row, item)
+    return row
+
+
+def _accepted_boxes(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The manifest boxes of the item a person or the verifier accepted (``bbox`` is
+    ``[x1, y1, x2, y2]``)."""
+    return [b for b in item.get('boxes') or () if b['state'] == 'accepted']
+
+
+def _cluster_key(item: dict[str, Any], state: str) -> str:
+    """The serving region cluster of the item's first ``state`` box (accepted for a positive,
+    false_positive for a hard negative), for stratification. The boxes come in their stored order,
+    so the key is deterministic; a box with no cluster is :data:`UNCLUSTERED`."""
+    box = next((b for b in item.get('boxes') or () if b['state'] == state), None)
+    return (box or {}).get('cluster_uid') or UNCLUSTERED
+
+
+def _item_cluster_key(item: dict[str, Any]) -> str:
+    """The item's own cluster in the serving item partition (a background frame's stratum);
+    an item with none is :data:`UNCLUSTERED`."""
+    return item.get('cluster_uid') or UNCLUSTERED
+
+
 class RowCollector:
-    """Turns items-index documents into per-output-image export rows."""
+    """Turns the manifest of one snapshot into per-output-image export rows."""
 
     def __init__(
         self,
-        opensearch: Any,
+        source: ExportSource,
         *,
         profile: SingleClassExportProfile,
-        config: CurationConfig,
-        region_fields: RegionFields,
         class_names: Sequence[str] = (),
     ) -> None:
-        self.opensearch = opensearch
+        self.source = source
         self.profile = profile
-        self.config = config
-        self.fields = region_fields
+        self.include_identity_text = False
+        """Whether the last :meth:`collect` kept the reading of each exported region box (the
+        manifest asks the database for it)."""
         # The dataset's class names: an imported negative frame is a
         # background for this export when its ``negative_for`` names one.
         self.class_names = frozenset(class_names)
+        self.excluded_detectors: tuple[str, ...] = ()
+        """The served ids of the detectors switched off for the last :meth:`collect` (its manifest
+        records them)."""
 
-    async def collect(self, *, image_mode: ImageMode, empty_bg_ratio: float) -> list[_FrameRow]:
+    async def collect(
+        self,
+        *,
+        image_mode: ImageMode,
+        empty_bg_ratio: float,
+        seed: int,
+        include_identity_text: bool = False,
+    ) -> list[_FrameRow]:
+        """The export's rows. The manifest is written in one transaction and read whole from the
+        file, so no transaction is open from here on; ``seed`` picks the empty-frame sample. The
+        training-set choice (the profile's ``excluded_detectors``, else the saved one) is resolved
+        once here and applies to both box sources. ``include_identity_text`` (region boxes only)
+        keeps each exported box's reading in its row."""
+        self.include_identity_text = include_identity_text
+        choice = await self.source.resolve_choice(self.profile.excluded_detectors)
+        self.excluded_detectors = choice.ids
+        negatives = image_mode != 'item_crop'  # a frame-sized background has no place in a crop set
+        with tempfile.TemporaryDirectory(prefix='op-export-manifest-') as tmp:
+            path = Path(tmp) / 'manifest.jsonl'
+            if self.profile.box_source == 'region':
+                await self.source.write_region_manifest(
+                    path,
+                    statuses=sorted(POSITIVE_REGION_STATUSES | HARD_NEGATIVE_REGION_STATUSES),
+                    empty_statuses=sorted(EMPTY_REGION_STATUSES),
+                    class_ids=self.profile.class_ids,
+                    excluded_detector_ids=choice.analyser_ids,
+                    empty_bg_ratio=empty_bg_ratio,
+                    sample_seed=seed,
+                    negatives=negatives,
+                    with_identity_text=self.include_identity_text,
+                )
+            else:
+                await self.source.write_manifest(
+                    path, None, excluded_detector_ids=choice.analyser_ids, negatives=negatives
+                )
+            items = await asyncio.to_thread(lambda: list(read_manifest_rows(path)))
+            frames = negative_frames_from_rows(read_negative_rows(path)) if negatives else []
         if self.profile.box_source == 'region':
-            rows = await self._collect_region_rows(
-                image_mode=image_mode, empty_bg_ratio=empty_bg_ratio
-            )
+            rows = self._region_rows(items, image_mode=image_mode)
         else:
-            rows = await self._collect_item_rows()
-        if image_mode == 'item_crop':
-            # A frame-sized background has no place in a crop dataset.
-            return rows
-        return await self._merge_imported_negatives(rows)
+            rows = self._item_rows(items)
+        return self._merge_imported_negatives(rows, frames) if negatives else rows
 
-    async def _merge_imported_negatives(self, rows: list[_FrameRow]) -> list[_FrameRow]:
+    def _merge_imported_negatives(
+        self, rows: list[_FrameRow], frames: Sequence[Any]
+    ) -> list[_FrameRow]:
         """Add (or annotate) the frames a dataset import marked as reviewed
         negatives for this export's classes.
 
@@ -173,9 +259,6 @@ class RowCollector:
         and takes the import's stem/split/stratum/hard-negative marker; one
         with no items becomes a label-free background row.
         """
-        frames = await scroll_negative_frames(
-            self.opensearch, images_index=self.config.images_index
-        )
         by_image = {r.image_id: r for r in rows}
         for frame in frames:
             if not (frame.negative_for & self.class_names):
@@ -187,6 +270,7 @@ class RowCollector:
                     image_id=frame.image_id,
                     image_path=frame.image_path,
                     stratum=frame.import_stratum or 'bg:import_negative',
+                    photo_key=frame.photo_key,
                 )
                 rows.append(row)
                 by_image[frame.image_id] = row
@@ -202,7 +286,7 @@ class RowCollector:
 
     # ------------------------------------------------------------- item mode
 
-    async def _collect_item_rows(self) -> list[_FrameRow]:
+    def _item_rows(self, items: list[dict[str, Any]]) -> list[_FrameRow]:
         """Group validated items into per-frame rows for a class subset.
 
         Frames carrying at least one target-class item are positives; every
@@ -211,189 +295,90 @@ class RowCollector:
         classes it must learn to ignore.
         """
         dense_by_registry_id = {cid: i for i, cid in enumerate(self.profile.class_ids)}
-        hits = await scroll_hits(
-            self.opensearch,
-            index=self.config.items_index,
-            query={
-                'bool': {
-                    'filter': [{'term': {'class_validated': True}}],
-                    'must_not': [{'exists': {'field': 'review_dismissed_at'}}],
-                }
-            },
-            source=[
-                'crop_id',
-                'image_id',
-                'image_path',
-                'bbox_norm',
-                'class_id',
-                'test_holdout',
-                'cluster_id',
-                *IMPORT_SOURCE_FIELDS,
-            ],
-        )
-
         per_frame: dict[str, _FrameRow] = {}
-        cluster_by_frame: dict[str, list[str]] = defaultdict(list)
-        for hit in hits:
-            src = hit.get('_source') or {}
-            image_path = str(src.get('image_path') or '')
-            if not image_path:
+        for item in items:
+            row = _frame_row_for(per_frame, item)
+            if row is None:
                 continue
-            frame_key = str(src.get('image_id') or image_path)
-            row = per_frame.setdefault(
-                frame_key,
-                _FrameRow(item_id=frame_key, image_id=frame_key, image_path=image_path),
-            )
-            row.has_test_crop = row.has_test_crop or bool(src.get('test_holdout'))
-            _apply_import_fields_from(row, src)
-            if src.get('cluster_id') is not None:
-                cluster_by_frame[frame_key].append(str(src['cluster_id']))
-
-            class_id = src.get('class_id')
+            class_id = item.get('class_id')
             dense = dense_by_registry_id.get(int(class_id)) if class_id is not None else None
             if dense is None:
                 continue
-            box = xyxy_to_yolo(src.get('bbox_norm'))
+            box = xyxy_to_yolo(item.get('bbox'))
             if box is not None:
                 row.boxes.append((dense, *box))
 
-        for key, row in per_frame.items():
-            row.stratum = row.import_stratum or self._fallback_stratum(
-                row, cluster_by_frame.get(key, [])
-            )
+        for row in per_frame.values():
+            row.stratum = row.import_stratum or self._fallback_stratum(row)
         return list(per_frame.values())
 
     # ----------------------------------------------------------- region mode
 
-    async def _collect_region_rows(
-        self, *, image_mode: ImageMode, empty_bg_ratio: float
+    def _region_rows(
+        self, items: list[dict[str, Any]], *, image_mode: ImageMode
     ) -> list[_FrameRow]:
-        """Collect region-of-interest rows: positives, hard negatives, empties.
+        """Region-of-interest rows: positives, hard negatives, then the sampled empties.
 
-        Positives and hard negatives are scrolled in full. The region-free
-        pool is usually orders of magnitude larger than the sample this
-        export wants, so it is bounded-scrolled instead — reading a few times
-        the needed frames and stopping, rather than paying for a full scroll
-        and discarding almost all of it.
+        The manifest holds the positives and hard negatives in full and a bounded, seeded sample
+        of the region-free items (see ``write_region_manifest``); an empty frame that already
+        has a row through another item is not added twice.
         """
-        f = self.fields
-        source = [
-            'crop_id',
-            'image_id',
-            'image_path',
-            'bbox_norm',
-            'class_id',
-            'test_holdout',
-            'cluster_id',
-            *IMPORT_SOURCE_FIELDS,
-            f.boxes,
-            f.status,
+        counted = POSITIVE_REGION_STATUSES | HARD_NEGATIVE_REGION_STATUSES
+        main = [i for i in items if i.get('region_status') in counted]
+        rows = self._build_region_rows(main, image_mode=image_mode)
+        seen = {r.image_id for r in rows}
+        empties = [i for i in items if i.get('region_status') not in counted]
+        return rows + [
+            r
+            for r in self._build_region_rows(empties, image_mode=image_mode)
+            if r.image_id not in seen
         ]
-        wanted = sorted(POSITIVE_REGION_STATUSES | HARD_NEGATIVE_REGION_STATUSES)
-        hits = await scroll_hits(
-            self.opensearch,
-            index=self.config.items_index,
-            query=self._region_query({'terms': {f.status: wanted}}),
-            source=source,
-        )
-        rows = self._build_region_rows(hits, image_mode=image_mode)
-
-        n_pos = sum(1 for r in rows if r.is_positive)
-        n_empty = round(n_pos * max(0.0, empty_bg_ratio))
-        if n_empty > 0:
-            seen = {r.image_id for r in rows}
-            empty_hits = await scroll_hits(
-                self.opensearch,
-                index=self.config.items_index,
-                # random_score with a fixed seed instead of the bare
-                # bool query, which a sort-less scroll returns in
-                # index/segment order — the same leading docs on every
-                # export.
-                query={
-                    'function_score': {
-                        'query': self._region_query(
-                            {'terms': {f.status: sorted(EMPTY_REGION_STATUSES)}}
-                        ),
-                        'random_score': {'seed': EMPTY_FRAME_SAMPLE_SEED, 'field': '_seq_no'},
-                        'boost_mode': 'replace',
-                    }
-                },
-                source=source,
-                # Over-read: empty frames carry several items each, and this
-                # export needs distinct FRAMES, not documents.
-                cap=max(n_empty * 6, 3000),
-            )
-            rows += [
-                r
-                for r in self._build_region_rows(empty_hits, image_mode=image_mode)
-                if r.image_id not in seen
-            ]
-        return rows
-
-    def _region_query(self, status_clause: dict[str, Any]) -> dict[str, Any]:
-        """Region-status clause, narrowed to the profile's parent classes."""
-        filt: list[dict[str, Any]] = [status_clause]
-        if self.profile.class_ids:
-            filt.append({'terms': {'class_id': list(self.profile.class_ids)}})
-        return {'bool': {'filter': filt}}
 
     def _build_region_rows(
-        self, hits: list[dict[str, Any]], *, image_mode: ImageMode
+        self, items: list[dict[str, Any]], *, image_mode: ImageMode
     ) -> list[_FrameRow]:
         if image_mode == 'item_crop':
-            return self._build_region_crop_rows(hits)
-        return self._build_region_frame_rows(hits)
+            return self._build_region_crop_rows(items)
+        return self._build_region_frame_rows(items)
 
-    def _build_region_frame_rows(self, hits: list[dict[str, Any]]) -> list[_FrameRow]:
+    def _build_region_frame_rows(self, items: list[dict[str, Any]]) -> list[_FrameRow]:
         """whole_frame: one row per source frame, boxes in frame coordinates."""
-        f = self.fields
         per_frame: dict[str, _FrameRow] = {}
         cluster_keys: dict[str, list[str]] = defaultdict(list)
-        for hit in hits:
-            src = hit.get('_source') or {}
-            image_path = str(src.get('image_path') or '')
-            if not image_path:
+        for item in items:
+            row = _frame_row_for(per_frame, item)
+            if row is None:
                 continue
-            frame_key = str(src.get('image_id') or image_path)
-            row = per_frame.setdefault(
-                frame_key,
-                _FrameRow(item_id=frame_key, image_id=frame_key, image_path=image_path),
-            )
-            row.has_test_crop = row.has_test_crop or bool(src.get('test_holdout'))
-            _apply_import_fields_from(row, src)
-            status = str(src.get(f.status) or '')
+            frame_key = row.item_id
+            status = str(item.get('region_status') or '')
             if status in POSITIVE_REGION_STATUSES:
-                # An item can carry more than one accepted box
-                # now (region_boxes, not the retired single region_bbox_norm
-                # scalar) -- every accepted box on this item becomes its own
-                # label line on the frame.
+                # An item can carry more than one accepted box: every
+                # accepted box on this item becomes its own label line on the frame.
                 any_box = False
-                for b in accepted(read_boxes(src, f)):
-                    box = xyxy_to_yolo(list(b.bbox_norm))
+                for accepted in _accepted_boxes(item):
+                    box = xyxy_to_yolo(accepted['bbox'])
                     if box is not None:
-                        row.boxes.append((0, *box))
+                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
                         any_box = True
                 if any_box:
-                    cluster_keys[frame_key].append(
-                        f'pos:{self._region_cluster_key(src, "accepted")}'
-                    )
+                    cluster_keys[frame_key].append(f'pos:{_cluster_key(item, "accepted")}')
             elif status in HARD_NEGATIVE_REGION_STATUSES:
                 row.is_hard_negative = True
                 cluster_keys[frame_key].append(
-                    f'neg:{self._region_cluster_key(src, RegionStatus.FALSE_POSITIVE.value)}'
+                    f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
                 )
             else:
-                cluster_keys[frame_key].append(f'bg:{src.get("cluster_id")}')
+                cluster_keys[frame_key].append(f'bg:{_item_cluster_key(item)}')
 
         for key, row in per_frame.items():
             row.stratum = (
                 row.import_stratum
                 or dominant(cluster_keys.get(key, []))
-                or self._fallback_stratum(row, [])
+                or self._fallback_stratum(row)
             )
         return list(per_frame.values())
 
-    def _build_region_crop_rows(self, hits: list[dict[str, Any]]) -> list[_FrameRow]:
+    def _build_region_crop_rows(self, items: list[dict[str, Any]]) -> list[_FrameRow]:
         """item_crop: one row per item, the region re-projected into crop coords.
 
         Rows still carry their source ``image_id``, so the shared splitter's
@@ -402,71 +387,49 @@ class RowCollector:
         the same underlying frame partition, which is what makes a
         whole-frame-vs-crop A/B honest.
         """
-        f = self.fields
         rows: list[_FrameRow] = []
-        for hit in hits:
-            src = hit.get('_source') or {}
-            image_path = str(src.get('image_path') or '')
-            item_id = str(src.get('crop_id') or hit.get('_id') or '')
-            parent = as_xyxy(src.get('bbox_norm'))
+        for item in items:
+            image_path = str(item.get('storage_key') or '')
+            item_id = str(item.get('crop_id') or '')
+            parent = as_xyxy(item.get('bbox'))
             if not image_path or not item_id or parent is None:
                 continue
             row = _FrameRow(
                 item_id=item_id,
-                image_id=str(src.get('image_id') or image_path),
+                image_id=str(item.get('image_id') or image_path),
                 image_path=image_path,
-                has_test_crop=bool(src.get('test_holdout')),
+                has_test_crop=bool(item.get('holdout')),
                 crop_norm=parent,
+                photo_key=item.get('photo_key'),
             )
-            _apply_import_fields_from(row, src)
-            status = str(src.get(f.status) or '')
+            _apply_import_fields_from(row, item)
+            status = str(item.get('region_status') or '')
             if status in POSITIVE_REGION_STATUSES:
                 # Every accepted box on this item that lands
                 # inside its own parent crop becomes a label line; if none
-                # do, this item is dropped entirely (unchanged behavior
-                # from the single-box case).
-                for b in accepted(read_boxes(src, f)):
-                    box = reproject_into_crop(list(b.bbox_norm), parent)
+                # do, this item is dropped entirely.
+                for accepted in _accepted_boxes(item):
+                    box = reproject_into_crop(accepted['bbox'], parent)
                     if box is not None:
-                        row.boxes.append((0, *box))
+                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
                 if not row.boxes:
                     continue  # no accepted box landed inside its own parent crop
-                row.stratum = f'pos:{self._region_cluster_key(src, "accepted")}'
+                row.stratum = f'pos:{_cluster_key(item, "accepted")}'
             elif status in HARD_NEGATIVE_REGION_STATUSES:
                 row.is_hard_negative = True
-                row.stratum = (
-                    f'neg:{self._region_cluster_key(src, RegionStatus.FALSE_POSITIVE.value)}'
-                )
+                row.stratum = f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
             else:
-                row.stratum = f'bg:{src.get("cluster_id")}'
+                row.stratum = f'bg:{_item_cluster_key(item)}'
             row.stratum = row.import_stratum or row.stratum
             rows.append(row)
         return rows
 
-    def _region_cluster_key(self, src: dict[str, Any], state: str) -> str:
-        """Finest-grained region cluster of the item's first ``state`` box
-        (accepted for a positive, false_positive for a hard negative), for
-        stratification: its sub-cluster, else its cluster id. The box order
-        is stable, so the key is deterministic."""
-        box = next((b for b in read_boxes(src, self.fields) if b.state == state), None)
-        if box is None:
-            return 'none'
-        if box.cluster_subid:
-            return str(box.cluster_subid)
-        return str(box.cluster_id) if box.cluster_id is not None else 'none'
-
     @staticmethod
-    def _fallback_stratum(row: _FrameRow, cluster_ids: list[str]) -> str:
-        """Dominant class for positives, dominant cluster for the rest.
-
-        Stratifying backgrounds by cluster keeps each *kind* of background
-        scene represented in every split, rather than letting one shoot's
-        worth of scenery land entirely in train.
-        """
+    def _fallback_stratum(row: _FrameRow) -> str:
+        """Dominant class for positives, a background key for the rest."""
         if row.is_positive:
             return f'pos:{dominant([str(b[0]) for b in row.boxes])}'
-        prefix = 'neg' if row.is_hard_negative else 'bg'
-        return f'{prefix}:{dominant(cluster_ids) or "none"}'
+        return f'{"neg" if row.is_hard_negative else "bg"}:{UNCLUSTERED}'
 
 
 # =============================================================================

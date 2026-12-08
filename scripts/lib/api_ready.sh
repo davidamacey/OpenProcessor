@@ -1,0 +1,174 @@
+#!/bin/bash
+# api_ready.sh - wait for the API to be READY (its Triton models loaded), bounded, with progress.
+#
+# The api-py container's healthcheck asks /live: is the process up and serving. `compose up` and
+# `service_healthy` dependents therefore resolve in seconds. Whether the required Triton models
+# are READY is readiness, and that is what this waits for (docker docs, HEALTHCHECK: a check says
+# the container works; Triton model management: in explicit mode the models load, in minutes on
+# TensorRT engines, after the server is up). `./openprocessor start` and the installer both use it.
+# Sourced by `openprocessor` and by setup-openprocessor.sh, which supply log_info/warn/error/success.
+# It also holds wait_http, the bounded wait for one URL, shared the same way (the installer's health
+# checks and `openprocessor network`).
+
+[[ -n "${_API_READY_SH_LOADED:-}" ]] && return 0
+_API_READY_SH_LOADED=1
+
+# One hour: a first start under heavy host load loaded the engines in about 31 minutes. OP_READY_TIMEOUT
+# (seconds) replaces it; OP_HEALTH_TIMEOUT, the installer's cap on every wait, still lowers it.
+API_READY_DEFAULT_TIMEOUT_S=3600
+_API_READY_STEP_S=5
+_API_READY_HEARTBEAT_S=60
+
+# _api_ready_fetch URL -- the HTTP code on the first line, then the body. 000 when nothing answers.
+_api_ready_fetch() {
+    local url="$1" tmp code
+    tmp="$(mktemp)" || {
+        echo 000; return 0
+    }
+    code="$(curl -sS -o "$tmp" -w '%{http_code}' --max-time 10 "$url" 2> /dev/null)" || code=000
+    printf '%s\n' "${code:-000}"
+    cat "$tmp" 2> /dev/null
+    rm -f "$tmp"
+}
+
+_api_ready_sleep() { sleep "$1"; }
+
+# _api_ready_pending BODY -- one `name|state|reason` line per required model that is not READY,
+# from `services.models.not_ready` of a 503 /ready (src/routers/health.py).
+_api_ready_pending() {
+    local body="${1//$'\n'/ }"
+    { grep -o '"name":"[^"]*","state":"[^"]*","reason":"[^"]*"' <<< "$body" || true; } \
+        | sed -E 's/^"name":"([^"]*)","state":"([^"]*)","reason":"([^"]*)"$/\1|\2|\3/'
+}
+
+# _api_ready_loadable BODY -- how many models `services.models.loadable` names: the on-demand models
+# (OP_TRITON_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
+# out of "n of m". 0 for a body that has no such list.
+_api_ready_loadable() {
+    local list
+    list="$({ grep -o '"loadable":\[[^]]*\]' <<< "${1//$'\n'/ }" || true; } | head -n1)"
+    list="${list#*:}"
+    { grep -o '"[^"]*"' <<< "$list" || true; } | wc -l
+}
+
+# _api_ready_failed STATE REASON -- 0 when the model will not load by waiting: not in the
+# repository, a size that does not match, or a load that failed (an UNAVAILABLE with a reason that
+# is not Triton's plain "unloaded").
+_api_ready_failed() {
+    case "$1" in
+        MISSING | MISCONFIGURED) return 0 ;;
+        UNAVAILABLE)
+            [[ -z "$2" ]] && return 1
+            case "$2" in *[Uu]nload*) return 1 ;; esac
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+# _api_ready_assess CODE BODY -- what one /ready answer says. Sets _API_READY_VERDICT (ready |
+# waiting | failed), _API_READY_LINE (one line: "models READY n of m: waiting for ...") and, when
+# failed, _API_READY_FAILED (one `name (STATE): reason` line per model that will not load).
+_api_ready_assess() {
+    local code="$1" body="${2//$'\n'/ }" pending required n=0 names="" all_failed=1 name state reason
+    _API_READY_VERDICT=waiting _API_READY_FAILED=""
+    if [[ "$code" == 200 ]]; then
+        _API_READY_VERDICT=ready _API_READY_LINE="ready"
+        return 0
+    fi
+    pending="$(_api_ready_pending "$body")"
+    if [[ -z "$pending" ]]; then
+        if [[ "$code" == 000 ]]; then
+            _API_READY_LINE="the API does not answer yet"
+        elif grep -q '"triton":{"ok":false' <<< "$body"; then
+            _API_READY_LINE="waiting for Triton (HTTP ${code})"
+        else
+            _API_READY_LINE="the API answered HTTP ${code}, not ready yet"
+        fi
+        return 0
+    fi
+    required="$({ grep -o '"required":[0-9]*' <<< "$body" || true; } | head -n1 | cut -d: -f2)"
+    [[ -n "$required" ]] && required=$((required - $(_api_ready_loadable "$body")))
+    while IFS='|' read -r name state reason; do
+        n=$((n + 1))
+        _api_ready_failed "$state" "$reason" || all_failed=0
+        ((n <= 4)) && names+="${names:+, }${name} (${state})"
+        _API_READY_FAILED+="${name} (${state}): ${reason:-no reason given}"$'\n'
+    done <<< "$pending"
+    ((n > 4)) && names+=", and $((n - 4)) more"
+    if [[ -n "$required" ]]; then
+        _API_READY_LINE="models READY $((required - n)) of ${required}: waiting for ${names}"
+    else
+        _API_READY_LINE="models not READY: ${names}"
+    fi
+    ((all_failed)) && _API_READY_VERDICT=failed
+    return 0
+}
+
+# api_ready_status_line BASE_URL -- for `status`: one line while the API is not ready, nothing when it is.
+api_ready_status_line() {
+    local out code
+    out="$(_api_ready_fetch "$1/ready")"
+    code="${out%%$'\n'*}"
+    _api_ready_assess "$code" "${out#*$'\n'}"
+    [[ "$_API_READY_VERDICT" == ready ]] && return 0
+    printf '  %-20s%s\n' "Models:" "${_API_READY_LINE}"
+}
+
+# api_ready_wait BASE_URL [SECONDS]
+# 0 ready | 1 a model cannot load (named, with its reason) | 2 still loading when the bound ran out.
+api_ready_wait() {
+    local base="$1" secs="${2:-$API_READY_DEFAULT_TIMEOUT_S}" waited=0 shown_at=0 last="" out code step row
+    [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && ((OP_HEALTH_TIMEOUT < secs)) && secs=$OP_HEALTH_TIMEOUT
+    log_info "Waiting for the API to be ready: the Triton models load after the services start (bound ${secs}s, OP_READY_TIMEOUT)"
+    while :; do
+        out="$(_api_ready_fetch "${base}/ready")"
+        code="${out%%$'\n'*}"
+        _api_ready_assess "$code" "${out#*$'\n'}"
+        case "$_API_READY_VERDICT" in
+            ready)
+                log_success "API is ready"
+                return 0
+                ;;
+            failed)
+                log_error "Models that will not load by waiting:"
+                while IFS= read -r row; do [[ -n "$row" ]] && echo "  ${row}"; done <<< "$_API_READY_FAILED"
+                log_error "Build or repair them with ./openprocessor models install (or models repair); logs: ./openprocessor logs triton-server"
+                return 1
+                ;;
+        esac
+        if [[ "$_API_READY_LINE" != "$last" ]] || ((waited - shown_at >= _API_READY_HEARTBEAT_S)); then
+            log_info "${_API_READY_LINE}  [${waited}s of ${secs}s]"
+            last="$_API_READY_LINE" shown_at=$waited
+        fi
+        if ((waited >= secs)); then
+            log_warn "Stopped waiting after ${secs}s; still loading: ${last}. The services keep running and keep loading; see ./openprocessor status, or wait longer with OP_READY_TIMEOUT=<seconds> ./openprocessor start"
+            return 2
+        fi
+        step=$((secs - waited < _API_READY_STEP_S ? secs - waited : _API_READY_STEP_S))
+        _api_ready_sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
+# wait_http URL SECONDS [GREP_FIXED [CURL_FLAGS]] -- until 200 (and body contains GREP); -sS accepts any status
+wait_http() {
+    local url="$1" secs="$2" want="${3:-}" waited=0 step body curlf="${4:--fsS}" cfg="${5:-}"
+    local -a extra=()
+    [[ -n "$cfg" ]] && extra=(-K "$cfg")
+    local cap="${OP_HEALTH_TIMEOUT:-}"
+    [[ -n "$cap" ]] && ((cap < secs)) && secs=$cap
+    while :; do
+        if body="$(curl "$curlf" ${extra[@]+"${extra[@]}"} --max-time 10 "$url" 2> /dev/null)"; then
+            body="${body//[[:space:]]/}"
+            if [[ -z "$want" || "$body" == *"$want"* ]]; then
+                return 0
+            fi
+        fi
+        ((waited >= secs)) && return 1
+        # The last pause stops at the deadline, so OP_HEALTH_TIMEOUT=1 waits 1 s, not 5.
+        step=$((secs - waited < 5 ? secs - waited : 5))
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}

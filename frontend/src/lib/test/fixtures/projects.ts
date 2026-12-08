@@ -5,7 +5,6 @@
  */
 import { API_PREFIX } from '$lib/api';
 import type {
-  ProjectCapacity,
   ProjectLimits,
   ProjectsResponse,
   ProjectSummary,
@@ -21,6 +20,7 @@ export function testProject(
     description: '',
     prefix: `${API_PREFIX}/projects/${slug}`,
     status: 'active',
+    kind: 'workspace',
     writable: true,
     selectable: true,
     is_default: false,
@@ -33,7 +33,7 @@ export function testProject(
     paused: false,
     created_at: '2026-09-26T12:00:00Z',
     updated_at: '2026-09-26T12:00:00Z',
-    counts: { images: 10, items: 20, validated: 5, items_embedded: 20 },
+    counts: { images: 10, items: 20, validated: 5 },
     origin: null,
     ...over,
   };
@@ -58,28 +58,6 @@ export const TEST_LIMITS: ProjectLimits = {
   cloneable_axes: ['settings_defaults', 'classes'],
 };
 
-export function testCapacity(status: ProjectCapacity['status'] = 'ok'): ProjectCapacity {
-  return {
-    status,
-    active_shards: status === 'blocked' ? 1000 : 12,
-    per_project_shards: 6,
-    soft_limit: 40,
-    hard_limit: 1000,
-    heap_max_bytes: 2147483648,
-    max_shards_per_node: 1000,
-    data_nodes: 1,
-    projects_until_soft_limit: status === 'ok' ? 4 : 0,
-    shards_after_create: status === 'blocked' ? 1006 : 18,
-    limit_source: 'heap',
-    message: `capacity is ${status}: served message`,
-    labels: {
-      ok: 'Room for more projects',
-      warn: 'Near the recommended shard budget',
-      blocked: 'No room for another project',
-    },
-  };
-}
-
 export function testProjectsResponse(
   projects: ProjectSummary[],
   over: Partial<ProjectsResponse> = {},
@@ -87,7 +65,6 @@ export function testProjectsResponse(
   return {
     default_slug: 'default',
     projects,
-    capacity: testCapacity('ok'),
     limits: TEST_LIMITS,
     labels: {
       status: {
@@ -100,6 +77,24 @@ export function testProjectsResponse(
       },
     },
     include_archived: false,
+    total: projects.length,
+    next_cursor: null,
+    default_limit: 50,
+    max_limit: 200,
+    sort_cap: null,
+    status_options: [
+      { id: 'active', label: 'Active' },
+      { id: 'archived', label: 'Archived' },
+      { id: 'building', label: 'Building' },
+      { id: 'failed', label: 'Failed' },
+      { id: 'deleting', label: 'Deleting' },
+    ],
+    sort: 'name:asc',
+    sort_options: [
+      { id: 'name:asc', label: 'Name' },
+      { id: 'updated_at:desc', label: 'Recently updated' },
+      { id: 'items:desc', label: 'Most items' },
+    ],
     ...over,
   };
 }

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 from pydantic import BaseModel
 
+from src.clients.s3_client import ObjectStoreError
 from src.core.logging import get_logger
 from src.services.training import job_manifest
+from src.services.training.jobs import run_store
 
 
 logger = get_logger(__name__)
@@ -134,12 +138,19 @@ def evaluate_promote_gate(eval_block: dict[str, Any] | None) -> list[PromoteGate
                     code='per_class_support_below_floor',
                     message=(
                         f'{name}: support {support} < {PROMOTE_GATE_PER_CLASS_SUPPORT_MIN} '
-                        'test crops (promoting on no test data)'
+                        'test objects (promoting on no test data)'
                     ),
                     class_name=name,
                 )
             )
     return failures
+
+
+def _read_snapshot(key: str) -> dict[str, Any]:
+    """The registry snapshot stored under ``key`` (what ``jobs.store_registry_snapshot`` wrote)."""
+    with run_store().open_read(key) as handle:
+        data: dict[str, Any] = json.load(handle)
+    return data
 
 
 async def resolve_full_registry_for_promote(job_id: str) -> dict[int, str]:
@@ -156,16 +167,20 @@ async def resolve_full_registry_for_promote(job_id: str) -> dict[int, str]:
     snapshot_path = (job_raw or {}).get('registry_snapshot_path')
     if snapshot_path:
         try:
-            import json
-            from pathlib import Path
-
-            data = json.loads(Path(snapshot_path).read_text(encoding='utf-8'))
+            data = await asyncio.to_thread(_read_snapshot, snapshot_path)
             pinned = {
                 int(c['class_id']): str(c['class_name'])
                 for c in data.get('classes') or []
                 if not c.get('deprecated')
             }
-        except Exception as exc:
+        except (
+            OSError,
+            ObjectStoreError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
             logger.warning(
                 'curation_promote_registry_pin_unreadable',
                 job_id=job_id,

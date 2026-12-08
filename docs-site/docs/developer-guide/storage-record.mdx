@@ -1,0 +1,87 @@
+---
+sidebar_position: 4
+title: The storage record
+---
+
+# The storage record
+
+A curation project's data is a set of PostgreSQL tables, the record. This page says what the
+tables hold and how the current state is made. The full design, with every column, is
+`docs/design/v070_rebuild/15a_storage_schema.md`; the migrations are in
+`src/db/migrations/versions/` (`0010_storage_record` creates the tables, later revisions add
+indexes and move readers over). Every table that belongs to a project carries `project_id`, and
+row-level security limits a transaction to its project (`project_tx` in `src/db/session.py`).
+
+## Tables
+
+| Group | Tables | Holds |
+|---|---|---|
+| Photos | `photos`, `photo_provenance`, `photo_capture`, `photo_files` and the other `photo_*` tables | One row per ingested photo, where it came from, the capture metadata |
+| Items | `items` | The identity of each object (`item_key`, its wire crop id, its photo) |
+| Machine results | `analysers`, `analysis_ledger`, `detections`, `class_opinions`, `item_region_results`, `region_boxes`, `box_texts`, `text_lines`, `probe_predictions`, `item_scores`, `item_projections`, `assist_answers`, `faces` | What each analyzer (detector, VLM, text reader, probe, score) said, tied to the analyzer version that said it; these can be recomputed |
+| Decisions | `claim_kinds`, `claims` | What a person, an import or a combine decided |
+| Current state | `item_state`, `box_state`, `membership_state`, `face_state`, `photo_state` | The fold's output, one row per item or box |
+| Summaries | `sum_deltas`, the base tally tables and the `_now` views over them | Counts for cluster cards, review tabs and class lists |
+| Vectors | `vec.v<lock_key>_<target code>_<space_key>` | One table per embedding space |
+
+## Claims
+
+A claim is one row of the append-only `claims` table: who (`actor_kind`, `actor`), when, the
+operation it belongs to (`op_id`), what (`kind` and a typed `payload`, models in
+`src/domain/claim_payloads.py`) and the subject (a photo, an item with the box the person saw, a
+box, a pair, a face). A trigger refuses UPDATE and DELETE, so undo is a `withdraw` claim that names
+the claim it cancels. The kinds are the rows of `claim_kinds`, kept equal to
+`src/domain/claim_kinds.py` by a test.
+
+## The fold
+
+`fold_item` in `src/domain/fold.py` is a pure function: the item's machine results and its live
+claims go in, the `item_state` row and its `box_state` rows come out. Every claim layer is read
+before every machine layer, so a machine write cannot change what a person decided; the lock rule
+(automated writers never overwrite a human- or import-validated class or box, or a frozen holdout
+item) is the shape of the data, not a check. Layers: geometry, class, flags, boxes and region status,
+cluster placement, revisions. Writers go through `src/services/record/apply.py`, which locks the
+photo and the items in one fixed order and stores the state rows that differ.
+
+## Summaries
+
+Writers insert signed rows into `sum_deltas` in the same transaction as the state change. A
+periodic compactor (`src/db/repos/sum_compact.py`) moves them into the base tallies; readers sum
+the base rows and the pending deltas through the `_now` views, so counts stay exact between
+compactions.
+
+## Vectors
+
+An embedding space (`embedding_spaces`) names its table in `vector_table`. The table has
+`subject_key`, `project_id`, `input_rev` (the geometry or region revision the vector was computed
+from) and a `halfvec` `embedding`. Row-level security applies to every vector table. A subject
+deleted by the fold deletes its vectors in the same transaction.
+
+Each vector table has one VectorChord `vchordrq` index (`rq_<table>`, `halfvec_cosine_ops`): IVF lists
+with quantized codes, the vectors reranked from the table (`rerank_in_table`), so the index is a small
+fraction of the table. The space's `vector_index` records the lists and samples it was built with; the lists
+follow the row count and a `relist` run rebuilds the index when the space outgrows them. A build makes the
+new index beside the live one (`rs_<table>`) and renames it into place, so searches always have an index.
+A search sets `vchordrq.probes` (a share of the lists, `OP_VECTOR_PROBES_PERCENT`) for its transaction.
+
+A space carries no search-index field: it has no index role, state field or nested path, because
+no project owns a search index. Its `vector_field` is only the name the cluster tables record as
+`embedding_field`. It is unique per project; the first primary item and box spaces keep their
+older names (`pe_embedding`, `region_box_embeddings.embedding`) and every other space, a frame
+space included, is named by its `vector_table`.
+
+## Rebuilding derived data
+
+The state and the summaries are derived, so they can be recomputed without touching a claim.
+
+- `fold_rebuild` (`src/services/record/rebuild.py`) is a job kind, one running per project. It
+  walks `items` in chunks of 1,000 by `item_key`, each chunk in its own transaction, writes only the
+  rows that differ, checkpoints the last key and resumes after a pause, cancel or retry. No HTTP
+  route or CLI command starts it today; it is queued as a job.
+- `rebuild_tallies` (`src/db/repos/sum_compact.py`) recounts every summary key from the state
+  tables at one `REPEATABLE READ` snapshot and inserts the difference as correcting deltas. The
+  periodic worker runs it as a drift check (`src/services/periodic/sum_compact.py`).
+
+Back up the database with `./openprocessor backup now`; see
+[Upgrade, repair and back up](../operations/upgrade-and-backup.mdx#back-up-your-data) and
+[Storage and sizing](../operations/storage.mdx).

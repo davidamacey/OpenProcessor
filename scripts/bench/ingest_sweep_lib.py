@@ -159,7 +159,6 @@ BUCKETS = (
     ('image_decode_encode', ('cv2', 'PIL', 'imdecode', 'imencode', 'turbojpeg')),
     ('numpy_tensor_build', ('numpy', 'preprocess', 'letterbox', 'normalize')),
     ('triton_client_grpc', ('tritonclient', 'grpc', 'triton_pool', 'triton_client')),
-    ('opensearch_client', ('opensearchpy', 'opensearch', 'urllib3', 'bulk')),
     ('json_serialization', ('json', 'serializer', 'orjson', 'pydantic')),
     ('event_loop_wait', ('selectors', 'asyncio', 'uvloop', 'anyio')),
 )

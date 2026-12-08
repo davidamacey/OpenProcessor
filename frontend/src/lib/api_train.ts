@@ -17,37 +17,56 @@ import type {
   StartCampaignResponse,
   StartTrainResponse,
   TrainCampaignSpec,
-  TrainJobSpec,
+  TrainStartRequest,
   TrainJobStatus,
   TrainManifest,
 } from '$lib/types_train';
 
 /**
- * `GET {API_PREFIX}/training_cohorts?class_id=` — the deployment's own training-cohort definitions,
- * already resolved for the requested class (params fold `class_id` into
- * every cohort). `row_kind: 'region'` cohorts only appear when the
- * backend has a region profile configured; `class_id` omitted returns
- * the generic (unscoped) definitions. `/train`'s `runCohortQuery`
- * dispatches `endpoint`/`params` verbatim — no client re-derivation.
+ * `GET /training_cohorts/summary` (`TrainingCohortSummary`): every class by every cohort, counted
+ * by the server in one request. `endpoint` and `params` are how to fetch a cohort's rows
+ * (class-agnostic; a class row adds its `class_id`).
  */
-export interface ServedTrainingCohort {
+export interface CohortColumn {
   id: string;
   label: string;
   description: string;
   cutoffs: Record<string, number>;
   /** Relative to API_PREFIX, e.g. `/crops`, `/regions/training_candidates`. */
   endpoint: string;
-  /** Already resolved for the requested class — no `{classId}` templates. */
   params: Record<string, unknown>;
   row_kind: 'crop' | 'region';
+  /** Items the cohort holds, over every class and none; the cap when `total_capped`. */
+  total: number;
+  total_capped: boolean;
+  /** The count did not finish: `total` means nothing. */
+  total_unknown: boolean;
 }
 
-export function getTrainingCohorts(
-  classId?: number | null,
+export interface CohortRow {
+  /** Null for a detector label the registry lacks. */
+  class_id: number | null;
+  class_name: string;
+  /** The name to show, served by the backend. */
+  display_name: string;
+  /** `class`: an active registry class. `detector`: a label on items without a class. */
+  kind: 'class' | 'detector';
+  /** Items per cohort id; every cohort is present. */
+  counts: Record<string, number>;
+  /** Cohort ids whose count here did not finish: `counts` holds 0 for them and means nothing. */
+  counts_unknown: string[];
+}
+
+export interface TrainingCohortSummary {
+  cohorts: CohortColumn[];
+  rows: CohortRow[];
+}
+
+export function getTrainingCohortSummary(
   signal?: AbortSignal,
-): Promise<{ cohorts: ServedTrainingCohort[] }> {
-  return apiFetch<{ cohorts: ServedTrainingCohort[] }>(
-    `${scoped()}/training_cohorts${qs({ class_id: classId ?? undefined })}`,
+): Promise<TrainingCohortSummary> {
+  return apiFetch<TrainingCohortSummary>(
+    `${scoped()}/training_cohorts/summary`,
     {},
     signal,
   );
@@ -67,7 +86,7 @@ export function getTrainingCohorts(
  * `{blocked, checks, summary}` so the UI can render every row.
  */
 export function trainPreflight(
-  spec: TrainJobSpec,
+  spec: TrainStartRequest,
   signal?: AbortSignal,
 ): Promise<PreflightReport> {
   return apiFetch<PreflightReport>(
@@ -83,7 +102,7 @@ export function trainPreflight(
  * the caller as ApiError; the form reads `body.preflight` and renders.
  */
 export function trainStart(
-  spec: TrainJobSpec,
+  spec: TrainStartRequest,
   force: boolean = false,
   signal?: AbortSignal,
 ): Promise<StartTrainResponse> {

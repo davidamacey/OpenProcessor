@@ -1,0 +1,61 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/checks/cfg.html
+# Hooks and CI run `cargo deny check licenses bans sources`; advisories need the RustSec database
+# (network) and run at pre-push and in CI.
+
+[graph]
+all-features = true
+# Only the targets this project ships are checked (docs: https://embarkstudios.github.io/cargo-deny/checks/cfg.html#the-targets-field),
+# so crates that only wasm or Android builds need (rustls-platform-verifier's webpki-root-certs) are not.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[licenses]
+# Each licence is compatible with this repository's AGPL-3.0-or-later (LICENSE; pyproject.toml
+# `license`): https://www.gnu.org/licenses/license-list.html
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+]
+confidence-threshold = 0.93
+# libheif itself (LGPL-3.0) is a system library linked dynamically (docker/frame-engine/Dockerfile,
+# ATTRIBUTION.md), so it is not a crate and not checked here; its Rust binding crates (libheif-rs,
+# libheif-sys) are MIT and need no entry above.
+
+# The workspace's own crates are AGPL and `publish = false`.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+# An unmaintained crate is a maintenance notice, not a vulnerability: no CVE or unsoundness is
+# reported against it. Each entry names its advisory, why it stays and the condition for removing it.
+ignore = [
+    # `rustybuzz` (text shaping) is unmaintained; the advisory names `harfrust` (HarfBuzz project) as
+    # the successor. It is pulled by the print engine's PDF stack: `krilla` 0.8.2, the newest release
+    # (crates.io, 4 Jun 2026), depends on `rustybuzz ^0.20.1`, so moving `op_print` alone to `harfrust`
+    # would not clear it. The print crate shapes only the fonts it ships, in a job that reads no
+    # untrusted font. Remove this entry when a `krilla` release depends on `harfrust`, then switch
+    # `op_print` to it too.
+    { id = "RUSTSEC-2026-0206", reason = "unmaintained, no vulnerability; krilla (latest 0.8.2) still depends on rustybuzz, so the swap to harfrust waits for krilla" },
+]

@@ -1,0 +1,3 @@
+# Lane L-MO (chapter 14): the parser stamp moved to capture@5 (the Apple content identifier), so the stamp tests are renamed.
+tests/domain/test_capture_metadata.py::test_the_parser_stamp_is_version_four_and_keys_are_family_one	python: tests/domain/test_capture_metadata.py::test_the_parser_stamp_is_version_six_and_keys_are_family_one
+tests/curation/test_capture_backfill.py::test_the_stamp_is_version_four_and_a_new_version_is_a_new_analyser	python: tests/curation/test_capture_backfill.py::test_the_stamp_is_version_six_and_a_new_version_is_a_new_analyser

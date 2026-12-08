@@ -1,12 +1,13 @@
 /**
  * Compact per-file result storage for an ingest run
- * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §A.2). A
+ * (Ingest UI plan §A.2). A
  * `Map<id, IngestFileResult>` plus running totals — never the whole file
  * list rendered at once (`page()`), and a CSV export for the Failed tab's
  * "Download CSV" button.
  */
 
 import { SvelteMap } from 'svelte/reactivity';
+import type { DetectorError } from '$contracts/ts/curationWire';
 
 export type IngestResultKind =
   'ingested' | 'duplicate' | 'failed' | 'skipped' | 'not_sent';
@@ -21,8 +22,8 @@ export interface IngestFileResult {
   error_kind?: string | null;
   image_id?: string | null;
   n_crops?: number | null;
-  /** d72cc63: the served secondary-detector failure on an ingested file. */
-  secondary_detector_error?: string | null;
+  /** The served failures of later detectors on an ingested file. */
+  detector_errors?: DetectorError[];
   /** v0.4.0: the served embedding counts for an ingested file. */
   n_embedded?: number | null;
   n_not_embedded?: number | null;

@@ -1,15 +1,15 @@
 /**
  * Pure config resolution for `/ingest`
- * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §A.2).
+ * (Ingest UI plan §A.2).
  *
- * Every backend limit comes from the served `IngestConfig`
+ * Every backend limit comes from the served `IngestConfigResponse`
  * (`GET {API_PREFIX}/ingest/config`). `resolveIngestConfig` is the single
  * seam that turns it into the resolved values the rest of `$lib/ingest`
  * uses, combining it with the one deployment-owned limit (the nginx body
  * cap).
  */
 
-import type { IngestConfig } from '$lib/types_ingest';
+import type { IngestConfigResponse } from '$contracts/ts/curationWire';
 
 /**
  * `_PathLookupRequest.image_paths.maxItems` — this one IS already
@@ -28,6 +28,12 @@ export const PATH_LOOKUP_MAX = 10_000;
  */
 const DEFAULT_INGEST_MAX_REQUEST_MB = 256;
 
+/**
+ * The `code` of the 413 body nginx.conf serves when a body is over its cap (`@request_too_large`).
+ * The backend's own 413 carries no code, so a run can tell whose cap refused the request.
+ */
+export const PROXY_BODY_TOO_LARGE_CODE = 'proxy_body_too_large';
+
 /** UX hint threshold only — never blocks a selection. */
 export const LARGE_SELECTION_HINT = 50_000;
 
@@ -37,6 +43,8 @@ export const DEFAULT_UPLOAD_CONCURRENCY = 2;
 export interface ResolvedIngestConfig {
   uploadEnabled: boolean;
   uploadPersistsBytes: boolean;
+  /** The served `upload.direct`: bytes go straight to the store's bucket, not through the API. */
+  uploadDirect: boolean;
   uploadMaxImages: number;
   uploadMaxBytes: number;
   acceptedExtensions: string[];
@@ -65,8 +73,8 @@ export function serverPathIngestAvailable(config: ResolvedIngestConfig): boolean
   return config.batchEnabled && config.batchSourceRoots.length > 0;
 }
 
-/** Resolve the served `IngestConfig` into the values every ingest module uses. */
-export function resolveIngestConfig(served: IngestConfig): ResolvedIngestConfig {
+/** Resolve the served `IngestConfigResponse` into the values every ingest module uses. */
+export function resolveIngestConfig(served: IngestConfigResponse): ResolvedIngestConfig {
   const maxRequestMb = readRuntimeMaxRequestMb();
   // Leave headroom under the nginx proxy cap for multipart overhead
   // (boundaries, field names, per-part headers).
@@ -74,6 +82,7 @@ export function resolveIngestConfig(served: IngestConfig): ResolvedIngestConfig 
   return {
     uploadEnabled: served.upload.enabled,
     uploadPersistsBytes: served.upload.persists_bytes,
+    uploadDirect: served.upload.direct,
     uploadMaxImages: served.upload.max_images_per_request,
     // The tighter of the two real limits: the nginx proxy's body-size cap
     // (deployment-owned, §A.4) and the backend's own enforced

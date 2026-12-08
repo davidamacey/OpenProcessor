@@ -10,16 +10,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.ingest_profiles import load_label_names
-from src.routers.curation import _raw_opensearch_dep, router as curation_router
+from src.routers.curation import router as curation_router
 from src.schemas.curation.ingest_profile import IngestDetectorSpec
 
 
 class _Pool:
-    async def is_model_ready(self, _name: str) -> bool:
+    async def probe_model_ready(self, _name: str, **_kw: Any) -> bool:
         return True
 
     async def get_model_output_names(self, _name: str) -> list[str]:
-        return ['num_dets', 'det_boxes', 'det_scores', 'det_classes']
+        return ['output0']
+
+    async def get_model_output_shape(self, _name: str, _output: str) -> tuple[int, ...]:
+        return (-1, 300, 6)
 
 
 if TYPE_CHECKING:
@@ -86,16 +89,9 @@ def test_the_detector_spec_rejects_bad_paths_and_accepts_a_good_one(
 
 @pytest.fixture
 def ingest_profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    from unittest.mock import AsyncMock
 
-    from curation._fake_config_opensearch import FakeConfigOpenSearch
-
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = FakeConfigOpenSearch
     return TestClient(app)
 
 
@@ -104,7 +100,7 @@ def test_ingest_profile_answers_422_for_an_outside_labels_path(
 ) -> None:
     prefix = '/curation/projects/default/ingest_profiles'
     for bad in _bad_paths(repo, outside):
-        body = {'primary': {'model': 'm', 'labels_path': bad}}
+        body = {'detectors': [{'model': 'm', 'labels_path': bad}]}
         resp = ingest_profile_client.post(prefix, json={'name': 'p1', 'body': body})
         assert resp.status_code == 422, bad
         assert 'TOP-SECRET' not in resp.text
@@ -112,16 +108,9 @@ def test_ingest_profile_answers_422_for_an_outside_labels_path(
 
 @pytest.fixture
 def profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    from unittest.mock import AsyncMock
 
-    from curation._fake_config_opensearch import FakeConfigOpenSearch
-
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = FakeConfigOpenSearch
     return TestClient(app)
 
 

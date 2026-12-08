@@ -81,11 +81,8 @@ describe('bulk ingest contract', () => {
         'max_files',
         'max_seconds',
         'header_sample',
-        'gpu_decode',
-        'gpu_min_megapixels',
         'rates',
         'embeddings_per_image',
-        'opensearch_bytes_per_image',
         'source_document',
       ],
       'BulkPreviewConfig',
@@ -117,17 +114,16 @@ describe('bulk ingest contract', () => {
         'missing',
         'outside_roots',
         'unreadable_files',
-        'gpu_decode',
       ],
       'BulkPreview',
     );
     pin<PreviewExtension>(['files', 'bytes'], 'PreviewExtensionWire');
     pin<PreviewMegapixels>(
-      ['sampled', 'unreadable', 'histogram', 'gate_megapixels', 'share_at_or_above_gate'],
+      ['sampled', 'unreadable', 'histogram'],
       'PreviewMegapixelsWire',
     );
     pin<PreviewEstimate>(
-      ['basis', 'duration_s_min', 'duration_s_max', 'vectors', 'opensearch_bytes'],
+      ['basis', 'duration_s_min', 'duration_s_max', 'vectors'],
       'PreviewEstimateWire',
     );
   });
@@ -143,6 +139,8 @@ describe('bulk ingest contract', () => {
         'options',
         'progress',
         'stage_s',
+        'stage_s_unavailable',
+        'decode_routes',
         'attempts',
         'can_cancel',
         'can_resume',
@@ -168,6 +166,9 @@ describe('bulk ingest contract', () => {
         'n_not_embedded',
         'n_embed_failed',
         'in_flight',
+        'waiting',
+        'unreadable',
+        'unreadable_samples',
         'images_per_s',
         'images_per_s_recent',
         'eta_s',
@@ -193,6 +194,7 @@ describe('bulk ingest contract', () => {
     const known = [
       'queued',
       'running',
+      'cancelling',
       'completed',
       'completed_with_errors',
       'failed',

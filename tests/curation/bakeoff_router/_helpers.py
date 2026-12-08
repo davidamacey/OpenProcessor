@@ -1,9 +1,11 @@
-"""Builders for the bake-off router tests: tiny YOLO exports and training-run status/manifest pairs."""
+"""Builders for the bake-off router tests: tiny YOLO exports and in-memory training runs."""
 
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+
+from src.services.training.job_models import TrainJobStatus
 
 
 if TYPE_CHECKING:
@@ -71,8 +73,24 @@ def _live_test_labels() -> dict[str, list[int]]:
     return {f'img_{eid}_{k}': [eid] for eid in (37, 38, 43, 51, 78) for k in range(5)}
 
 
+def export_ref_in(root: Path, export_dir: Path) -> dict[str, Any]:
+    """The ref a run records for ``export_dir``; a folder that is not one of ``root``'s exports
+    (outside it, or too deep) is recorded as a name the project does not have."""
+    resolved = export_dir.resolve()
+    parts = (
+        resolved.relative_to(root.resolve()).parts
+        if resolved.is_relative_to(root.resolve())
+        else ()
+    )
+    if len(parts) == 1:
+        return {'profile_name': None, 'export_name': parts[0]}
+    if len(parts) == 2:
+        return {'profile_name': parts[0], 'export_name': parts[1]}
+    return {'profile_name': None, 'export_name': 'gone'}
+
+
 def make_run(
-    dirs: dict[str, Path],
+    dirs: dict[str, Any],
     run_id: str,
     *,
     export_dir: Path,
@@ -88,47 +106,44 @@ def make_run(
     ckpt = dirs['runs'] / run_id / 'weights' / 'best.pt'
     ckpt.parent.mkdir(parents=True)
     ckpt.write_bytes(b'pt')
-    # `dirs['train_jobs']` is already default's fully-nested
-    # `OP_TRAIN_JOBS_DIR/projects/default` (see `default_train_jobs_dir`
-    # in tests/_project_paths.py) -- do not nest it again here.
-    jobs = dirs['train_jobs']
-    jobs.mkdir(parents=True, exist_ok=True)
-    (jobs / f'{run_id}.status.json').write_text(
-        json.dumps(
-            {
-                'job_id': run_id,
-                'state': state,
-                'finished_at': '2026-09-24T23:51:09Z',
-                'checkpoint_path': str(ckpt),
-                'eval': eval_block or {'map50': 0.9356, 'split': 'test'},
-            }
-        )
+    fakes = dirs['run_fakes']
+    ref = export_ref_in(dirs['exports'], export_dir)
+    fakes.statuses[run_id] = TrainJobStatus(
+        job_id=run_id,
+        state=state,
+        finished_at='2026-09-24T23:51:09Z',
+        checkpoint_path=str(ckpt),
+        eval=eval_block or {'map50': 0.9356, 'split': 'test'},
     )
-    (jobs / f'{run_id}.manifest.json').write_text(
-        json.dumps(
-            {
-                'kind': 'train',
-                'job_id': run_id,
-                'lineage': {
-                    'export_dir': str(export_dir),
-                    'dataset_sha': None,
-                    'frozen_test_sha': frozen_test_sha,
-                    'include_classes': include_classes,
-                    'single_cls': single_cls,
-                    'class_remap': class_remap,
-                },
-                'spec': {
-                    'model_family': 'yolo26',
-                    'model_size': 'n',
-                    'hyperparameters': {'imgsz': imgsz},
-                },
-            }
-        )
-    )
+    fakes.manifests[run_id] = {
+        'kind': 'train',
+        'job_id': run_id,
+        'lineage': {
+            'export': ref,
+            'dataset_sha': None,
+            'frozen_test_sha': frozen_test_sha,
+            'include_classes': include_classes,
+            'single_cls': single_cls,
+            'class_remap': class_remap,
+        },
+        'spec': {
+            'model_family': 'yolo26',
+            'model_size': 'n',
+            'hyperparameters': {'imgsz': imgsz},
+        },
+    }
+    fakes.specs[run_id] = {
+        'job_id': run_id,
+        'model_family': 'yolo26',
+        'model_size': 'n',
+        'hyperparameters': {'imgsz': imgsz},
+        'include_classes': include_classes,
+        'single_cls': single_cls,
+    }
     return ckpt
 
 
-def _live_export(dirs: dict[str, Path], rel: str = '20260924T233203Z', **kw: Any) -> Path:
+def _live_export(dirs: dict[str, Any], rel: str = '20260924T233203Z', **kw: Any) -> Path:
     kw.setdefault(
         'manifest',
         {

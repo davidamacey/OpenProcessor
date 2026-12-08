@@ -19,11 +19,7 @@
     type SampleChoice,
   } from '$lib/assistRun/assistRunController.svelte';
   import { isPromptPackAvailable, selectableAxisEntries } from '$lib/strategies';
-  import {
-    MIN_AGREEMENT_RANGE,
-    type AssistAction,
-    type AssistStratifyBy,
-  } from '$lib/types_assist';
+  import { MIN_AGREEMENT_RANGE, type AssistAction } from '$lib/types_assist';
   import { strategiesStore } from '$stores/strategies.svelte';
 
   interface Props {
@@ -60,7 +56,7 @@
     selected: 'Only the crops or boxes you picked.',
     all: 'Every member of the cluster or filter the VLM may see.',
     representative:
-      'A seeded sample that grows with the size of the scope, spread over the sub-clusters. The answers are votes for a proposed label.',
+      'A seeded sample that grows with the size of the scope. The answers are votes for a proposed label.',
   };
   const ACTION_LABEL: Record<AssistAction, { name: string; hint: string }> = {
     classify: {
@@ -80,12 +76,6 @@
       hint: 'Re-queue the items for the segmenter in the region worker.',
     },
   };
-  const STRATIFY: { id: AssistStratifyBy; label: string }[] = [
-    { id: 'auto', label: 'By sub-cluster when there are several' },
-    { id: 'cluster_subid', label: 'By sub-cluster' },
-    { id: 'none', label: 'Not stratified' },
-  ];
-
   function selectedCount(): string {
     const t = ctl.opener?.selected;
     if (t?.kind === 'crops') return ` (${t.crop_ids.length})`;
@@ -108,13 +98,13 @@
   <Modal
     label="Assist with the VLM"
     onclose={live ? undefined : close}
-    panelClass="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-lg border border-zinc-800 bg-zinc-950 shadow-2xl"
+    panelClass="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-lg border border-line bg-surface-0 shadow-2xl"
     data-testid="assist-dialog"
   >
     <div class="flex min-h-0 grow flex-col gap-4 overflow-y-auto p-5">
       <header class="flex flex-col gap-1">
-        <h2 class="text-base font-semibold">Assist: {ctl.opener.title}</h2>
-        <p class="text-xs text-zinc-500">
+        <h2 class="text-title font-semibold">Assist: {ctl.opener.title}</h2>
+        <p class="text-meta text-fg-3">
           The VLM suggests; it never overwrites a label a human or an import set, or an
           item held out for testing.
         </p>
@@ -122,14 +112,13 @@
 
       {#if !ctl.run}
         <fieldset class="flex flex-col gap-1.5">
-          <legend class="mb-1 text-sm font-medium text-zinc-200">What the VLM sees</legend
-          >
+          <legend class="mb-1 text-body font-medium text-fg-1">What the VLM sees</legend>
           {#each ctl.choices as c (c)}
             <label
-              class="flex cursor-pointer items-start gap-2 rounded border px-3 py-2 text-sm {ctl.choice ===
+              class="flex cursor-pointer items-start gap-2 rounded border px-3 py-2 text-body {ctl.choice ===
               c
-                ? 'border-blue-500/60 bg-blue-500/10'
-                : 'border-zinc-800 hover:border-zinc-700'}"
+                ? 'border-accent/60 bg-accent/10'
+                : 'border-line hover:border-line-strong'}"
               data-testid="assist-choice-{c}"
             >
               <input
@@ -140,10 +129,10 @@
                 onchange={() => ctl.setChoice(c)}
               />
               <span class="flex min-w-0 flex-col gap-0.5">
-                <span class="font-medium text-zinc-100"
-                  >{CHOICE_LABEL[c]}{c === 'selected' ? selectedCount() : ''}</span
-                >
-                <span class="text-xs text-zinc-400">{CHOICE_HINT[c]}</span>
+                <span class="font-medium text-fg-1">
+                  {CHOICE_LABEL[c]}{c === 'selected' ? selectedCount() : ''}
+                </span>
+                <span class="text-meta text-fg-2">{CHOICE_HINT[c]}</span>
               </span>
             </label>
           {/each}
@@ -152,7 +141,7 @@
               class="grid grid-cols-1 gap-2 sm:grid-cols-3"
               data-testid="assist-sample-opts"
             >
-              <label class="flex flex-col gap-1 text-xs text-zinc-300">
+              <label class="flex flex-col gap-1 text-meta text-fg-2">
                 Sample size
                 <input
                   class="input"
@@ -164,7 +153,7 @@
                   data-testid="assist-size"
                 />
               </label>
-              <label class="flex flex-col gap-1 text-xs text-zinc-300">
+              <label class="flex flex-col gap-1 text-meta text-fg-2">
                 Seed
                 <input
                   class="input"
@@ -174,35 +163,20 @@
                   data-testid="assist-seed"
                 />
               </label>
-              <label class="flex flex-col gap-1 text-xs text-zinc-300">
-                Spread
-                <select
-                  class="select"
-                  value={ctl.stratifyBy}
-                  onchange={(e) =>
-                    (ctl.stratifyBy = (e.currentTarget as HTMLSelectElement)
-                      .value as AssistStratifyBy)}
-                  data-testid="assist-stratify"
-                >
-                  {#each STRATIFY as s (s.id)}
-                    <option value={s.id}>{s.label}</option>
-                  {/each}
-                </select>
-              </label>
             </div>
           {/if}
         </fieldset>
 
         <fieldset class="flex flex-col gap-1.5">
-          <legend class="mb-1 text-sm font-medium text-zinc-200">What to do</legend>
+          <legend class="mb-1 text-body font-medium text-fg-1">What to do</legend>
           <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {#each ctl.allowedActions as a (a)}
               <label
-                class="flex cursor-pointer items-start gap-2 rounded border px-3 py-2 text-sm {ctl.actions.includes(
+                class="flex cursor-pointer items-start gap-2 rounded border px-3 py-2 text-body {ctl.actions.includes(
                   a,
                 )
-                  ? 'border-blue-500/60 bg-blue-500/10'
-                  : 'border-zinc-800 hover:border-zinc-700'}"
+                  ? 'border-accent/60 bg-accent/10'
+                  : 'border-line hover:border-line-strong'}"
                 data-testid="assist-action-{a}"
               >
                 <input
@@ -212,14 +186,14 @@
                   onchange={() => ctl.toggleAction(a)}
                 />
                 <span class="flex min-w-0 flex-col gap-0.5">
-                  <span class="font-medium text-zinc-100">{ACTION_LABEL[a].name}</span>
-                  <span class="text-xs text-zinc-400">{ACTION_LABEL[a].hint}</span>
+                  <span class="font-medium text-fg-1">{ACTION_LABEL[a].name}</span>
+                  <span class="text-meta text-fg-2">{ACTION_LABEL[a].hint}</span>
                 </span>
               </label>
             {/each}
           </div>
           {#if ctl.target?.kind === 'cluster' && ctl.actions.includes('classify')}
-            <label class="flex flex-col gap-1 pl-1 text-xs text-zinc-300">
+            <label class="flex flex-col gap-1 pl-1 text-meta text-fg-2">
               Agreement needed to propose a label
               <input
                 class="input w-32"
@@ -232,18 +206,18 @@
                 oninput={(e) => (ctl.minAgreement = numberOrNull(e))}
                 data-testid="assist-min-agreement"
               />
-              <span class="text-zinc-500"
-                >Share of the answers that must name the same class. Empty uses the
-                server's default.</span
-              >
+              <span class="text-fg-3">
+                Share of the answers that must name the same class. Empty uses the
+                server's default.
+              </span>
             </label>
           {/if}
           {#if ctl.actions.includes('segment')}
             <div
-              class="flex flex-col gap-1 pl-1 text-xs text-zinc-300"
+              class="flex flex-col gap-1 pl-1 text-meta text-fg-2"
               data-testid="assist-segment-verify"
             >
-              <span class="text-zinc-400">New boxes from the segmenter</span>
+              <span class="text-fg-2">New boxes from the segmenter</span>
               <label class="flex items-center gap-2">
                 <input
                   type="radio"
@@ -270,9 +244,9 @@
           {/if}
         </fieldset>
 
-        <fieldset class="flex flex-col gap-2 text-sm">
-          <legend class="mb-1 text-sm font-medium text-zinc-200">Which VLM</legend>
-          <div class="flex flex-wrap items-center gap-3 text-xs">
+        <fieldset class="flex flex-col gap-2 text-body">
+          <legend class="mb-1 text-body font-medium text-fg-1">Which VLM</legend>
+          <div class="flex flex-wrap items-center gap-3 text-meta">
             <VlmRunPicker
               vlm={ctl.vlm}
               acknowledgeExternal={ctl.acknowledgeExternal}
@@ -284,7 +258,7 @@
             />
             {#if packAvailable}
               <label class="flex items-center gap-1.5">
-                <span class="text-zinc-500">Prompt pack</span>
+                <span class="text-fg-3">Prompt pack</span>
                 <select
                   class="select-sm"
                   value={ctl.promptPack ?? ''}
@@ -318,13 +292,13 @@
       {/if}
 
       {#if ctl.startError}
-        <p class="text-xs text-red-300" data-testid="assist-start-error">
+        <p class="text-meta text-danger-text" data-testid="assist-start-error">
           {ctl.startError}
         </p>
       {/if}
     </div>
 
-    <footer class="flex flex-wrap justify-end gap-2 border-t border-zinc-800 px-5 py-3">
+    <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
       {#if live}
         <button
           type="button"

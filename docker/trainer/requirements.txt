@@ -1,53 +1,29 @@
 # =============================================================================
-# Curation trainer image dependencies (docker/trainer/Dockerfile)
+# Curation trainer extras (the `builder-trainer` stage of the root Dockerfile)
 # =============================================================================
-# Ultralytics itself is NOT listed here: it is installed from a pinned git
-# commit (ULTRALYTICS_SHA build arg) so a run's manifest can record exactly
-# which training recipe produced a checkpoint.
-#
-# Torch is resolved from the PyTorch CUDA wheel index passed as
-# --extra-index-url at build time (TORCH_CUDA_INDEX); those wheels bundle the
-# CUDA runtime, which is why the image can stay on a python:*-slim base.
+# Only what neither the runtime set (requirements.txt) nor the ML set (requirements-ml.txt) pins.
+# The trainer image is built over ml-base, so torch, torchvision, Ultralytics (the PyPI release of
+# every image), OpenCV, ONNX Runtime GPU, pandas, matplotlib, the job runtime and the database
+# layer (celery, SQLAlchemy, psycopg, boto3, tenacity, prometheus-client, ...) and nvidia-ml-py
+# (it provides the `pynvml` module docker/trainer/job_status.py imports) arrive from those layers.
+# These lines install under the ML freeze (pip `-c`), so no package of either set can move; a
+# test (tests/test_trainer_requirements_runtime.py) rejects a line that repeats one.
 
-torch>=2.6,<3
-torchvision>=0.21,<1
-
-# Ultralytics runtime deps we want resolved up front rather than auto-installed
-# mid-run (see the ONNX note below).
-numpy>=1.26,<3
-opencv-python-headless>=4.10,<6
-Pillow>=10.4
-PyYAML>=6.0
-requests>=2.32
-scipy>=1.13
-pandas>=2.2
-matplotlib>=3.9
-psutil>=6.0
-tqdm>=4.66
-
-# ONNX export toolchain. Without these pre-installed, Ultralytics'
-# `model.export(format='onnx')` attempts its own pip install *inside the
-# running container* at export time -- which fails on a non-root user with no
-# network policy and silently drops every run back to "ONNX export failed",
-# leaving nothing for POST {api_prefix}/train/promote/{job_id} to pick up.
-onnx>=1.16,<2
-onnxslim>=0.1.71
-onnxruntime-gpu>=1.19
+# ONNX export toolchain. Without onnxslim installed, Ultralytics' `model.export(format='onnx')`
+# attempts its own pip install *inside the running container* at export time -- which fails on a
+# non-root user with no network policy and silently drops every run back to "ONNX export failed",
+# leaving nothing for POST {api_prefix}/train/promote/{job_id} to pick up. (onnx itself and
+# onnxruntime-gpu come from the runtime and ML sets.)
+onnxslim==0.1.99
 
 # Stage-1 on-disk augmentation (docker/trainer/augment.py).
-albumentations>=2.0,<3
+albumentations==2.0.8
 
 # Experiment tracking (docker/trainer/mlflow_callbacks.py). Optional at
 # runtime -- every hook degrades to a warning when the server is unreachable.
-# ML-2: pinned to the same major as the `curation-mlflow` server image
-# (ghcr.io/mlflow/mlflow:v3.17.0, docker-compose.yml). `create_model_version`
+# ML-2: pinned to the same release as the `curation-mlflow` server image
+# (ghcr.io/mlflow/mlflow:v3.18.0, docker-compose.yml). `create_model_version`
 # / `set_registered_model_alias` (on_train_end) and the model-registry
 # REST surface are not guaranteed compatible across a major boundary --
 # bump this only in lockstep with the server image.
-mlflow>=3.17,<4
-
-# GPU telemetry published on status.json's `gpu` block.
-pynvml>=11.5
-
-# Structured logs, matching the API's logging style.
-structlog>=24.1
+mlflow==3.18.0

@@ -1,44 +1,39 @@
 {
   "repo": "https://github.com/davidamacey/OpenProcessor",
-  "note": "Hand-maintained, not derived from an issue tracker. 'Shipped' means it is on main today; 'Planned' items are design work that has not landed and may change after measurement. Update this file when scope actually changes; never describe work that isn't planned.",
+  "note": "Hand-maintained, not derived from an issue tracker. 'Shipped' means it is in the latest tagged release; 'Planned' items are design work that has not landed and may change after measurement. Update this file when scope actually changes; never describe work that isn't planned.",
   "releases": [
     {
-      "version": "v0.6.0",
-      "headline": "Faster ingest and assist runs: selective VLM labeling, bulk ingest, measured GPU pipeline steps",
+      "version": "v0.7.0",
+      "headline": "A photo library and a curation workspace on one engine, PostgreSQL underneath",
       "stage": "shipped",
-      "summary": "The measured first half of the Triton throughput plan (decode once, uint8 inputs, FP16 PE image encoder, GPU decode, multi-GPU embedding, coalesced writes) plus assist runs, bulk and S3 ingest, detection-only ingest and a repository cleanup. Numbers are in docs/PERFORMANCE.md.",
+      "summary": "The record moves from OpenSearch to PostgreSQL 18 with pgvector and VectorChord, jobs run on Celery and Valkey, every photo is decoded once on the GPU by a native Rust frame engine, and Cropwright gains the library: timeline, albums, map, people, memories, search, video, print, sharing, accounts and backup. 0.6.x cannot be upgraded in place; see INSTALLATION.md.",
       "items": [
-        "Assist runs (/assist/runs): send a crop, box, selection, cluster, sub-cluster or filter to the VLM; cluster label proposals applied explicitly",
-        "Prompt-pack attributes replace the hard-coded make and model; a project calls no VLM until one is activated",
-        "Bulk ingest of a folder, manifest or S3 with a preview; detection-only ingest",
-        "Ingest speed-ups: decode once, uint8 inputs, FP16 PE image encoder, GPU decode, data-parallel PE encoding, coalesced writes, Lucene vector engine for new projects",
-        "Breaking: CROPWRIGHT_* env names are OP_CROPWRIGHT_*; /vlm/label_cluster and /vlm/verify_regions are replaced by /assist/runs; the evaluator has its own compose profile",
-        "Repository cleanup: guards, dead code removed, large files split, one typed env module, one docs source of truth"
+        "Photo library in Cropwright: timeline, albums, events, map, people and pets, search by meaning, memories, calendar, print products",
+        "Video as a library item: posters, playback, captions, faces and tracks, search by what is said or shown",
+        "Accounts with passkeys and single sign-on, API keys, sharing with people and public links, backup and restore with restic",
+        "PostgreSQL 18 replaces OpenSearch; Celery and Valkey run the jobs; sign-in is required on every route",
+        "A native Rust frame engine decodes each photo once on the GPU; 11 published images, audited against the committed tree before every push",
+        "Installer tiers render and video, storage in a bucket, a home layout of about ten containers, an encoder choice (PE-Core or MobileCLIP2)"
       ]
     },
     {
-      "version": "v0.7.0",
-      "headline": "Triton throughput: keep images on the GPU",
+      "version": "v0.8.0",
+      "headline": "The native Rust media backend",
       "stage": "next",
-      "summary": "The rest of the measured optimization plan: keep each decoded image resident on the GPU across the models that need it, with every change behind a flag, a parity gate against today's outputs and a p50/p99 benchmark gate. The 1M-image scale step is a goal here, not a claim. None of this has shipped.",
+      "summary": "Images and video decoded and processed in native Rust with our own GPU kernels: no Triton, no TensorRT, no DeepStream and no PyTorch in a serving image. Version 0.7.0 is the reference output every parity gate compares against. The plan is in docs/design/v080_rust/00_plan.md; nothing is built yet and the scope may change after measurement.",
       "items": [
-        "Smaller model outputs (end2end secondary detector, in-graph OCR argmax) and a GPU-resident OCR BLS",
-        "GPU JPEG decode (DALI or nvJPEG, chosen by bake-off) and static Triton ensembles for /detect and /embed",
-        "A GPU-resident curation ingest pipeline (BLS) that cuts crops and embeddings from the full-resolution frame",
-        "Faces from original resolution via a face_pipeline BLS",
-        "The SAM 3 segmenter served from Triton as TensorRT engines instead of a PyTorch process",
-        "A final tuning pass over instances, batch sizes, memory pools and CUDA graphs"
+        "A native media path for images and video that keeps each frame on the GPU",
+        "Every model served from the Rust engine, checked against 0.7.0 outputs",
+        "A smaller, faster-starting install for a 4 to 12 GB home card"
       ]
     },
     {
       "version": "Later",
-      "headline": "Known gaps in the curation subsystem",
+      "headline": "Known gaps and follow-ups",
       "stage": "later",
-      "summary": "Gaps stated in docs/CURATION.md and docs/ARCHITECTURE.md that are expected follow-ups once the subsystem graduates out of experimental status.",
+      "summary": "Follow-ups that are not scheduled to a release yet and may change after measurement.",
       "items": [
-        "Optional API authentication (today there is none on any route)",
-        "More than one active region detection profile per process",
-        "An ingest decode path for promoted YOLO26 engines, so a promoted model can serve as the ingest detector"
+        "The iPhone and Android apps on the shared Rust core: in development, not part of 0.7.0"
       ]
     }
   ]

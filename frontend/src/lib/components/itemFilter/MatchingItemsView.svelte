@@ -10,6 +10,7 @@
   import { infiniteScroll } from '$lib/actions/infiniteScroll';
   import CropResultGrid from '$lib/components/CropResultGrid.svelte';
   import AssistRunDialog from '$components/assistRun/AssistRunDialog.svelte';
+  import HiddenItemsNote from './HiddenItemsNote.svelte';
   import SelectionActionDialog from './SelectionActionDialog.svelte';
   import { AssistRunController } from '$lib/assistRun/assistRunController.svelte';
   import { createMatchingItems } from '$lib/itemFilter/matchingItems.svelte';
@@ -19,6 +20,8 @@
   import { undoStore } from '$stores/undo.svelte';
   import type { Crop } from '$lib/types';
   import type { ItemFilter, ItemFilterQuery } from '$lib/types_itemFilter';
+  import BackButton from '$components/ui/BackButton.svelte';
+  import { backLabel } from '$lib/projectPaths';
 
   interface Props {
     /** The filter as query parameters (for the list) and as a body (for the
@@ -34,7 +37,7 @@
   const matching = createMatchingItems(() => query());
   const pager = matching.pager;
   const sel = createSelection({ plainClick: 'replace' });
-  const actions = createSelectionActionController(() => body());
+  const actions = createSelectionActionController(() => ({ filter: body() }));
   const assist = new AssistRunController();
 
   const queryKey = $derived(JSON.stringify(query()));
@@ -56,7 +59,7 @@
       () => {
         void undoStore.undoLast().then(() => pager.loadFirst());
       },
-      'clusters',
+      'cluster',
     );
     return off;
   });
@@ -69,18 +72,21 @@
   ] as const;
 </script>
 
-<div class="mb-3 flex flex-wrap items-center gap-2 text-xs" data-testid="matching-header">
-  <span class="text-zinc-300">
-    <strong class="text-zinc-100" data-testid="matching-total"
-      >{pager.total.toLocaleString()}</strong
-    >
+<div
+  class="mb-3 flex flex-wrap items-center gap-2 text-meta"
+  data-testid="matching-header"
+>
+  <BackButton label={backLabel('/workspace?view=clusters')} onback={onexit} />
+  <span class="text-fg-2">
+    <strong class="text-fg-1" data-testid="matching-total">{pager.totalText}</strong>
     matching item{pager.total === 1 ? '' : 's'}
   </span>
+  <HiddenItemsNote hidden={matching.hidden} />
   <span class="grow"></span>
   {#each ACTIONS as a (a.id)}
     <button
       type="button"
-      class="btn-sm border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+      class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
       data-testid="matching-action-{a.id}"
       disabled={pager.loading}
       onclick={() => void actions.open(a.id)}
@@ -90,7 +96,7 @@
   {/each}
   <button
     type="button"
-    class="btn-sm border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+    class="btn-sm border border-line-strong bg-surface-1 text-fg-2 hover:bg-surface-2"
     data-testid="matching-action-assist"
     disabled={pager.loading}
     onclick={() =>
@@ -101,23 +107,16 @@
   >
     Assist on all matching…
   </button>
-  <button
-    type="button"
-    class="btn-sm border border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-    onclick={onexit}
-  >
-    ← Back to clusters
-  </button>
 </div>
 
 {#if pager.loading && pager.items.length === 0}
-  <p class="text-sm text-zinc-500">Loading...</p>
+  <p class="text-body text-fg-3">Loading...</p>
 {:else if pager.error}
-  <p class="text-sm text-red-300" role="alert" data-testid="matching-error">
+  <p class="text-body text-danger-text" role="alert" data-testid="matching-error">
     {pager.error}
   </p>
 {:else if pager.items.length === 0}
-  <p class="text-sm text-zinc-500">No items match this filter.</p>
+  <p class="text-body text-fg-3">No items match this filter.</p>
 {:else}
   <CropResultGrid items={pager.items} {sel} {ondetail} />
   <div
@@ -128,8 +127,8 @@
     class="mt-4 h-1"
     aria-hidden="true"
   ></div>
-  <p class="mt-2 font-mono text-xs text-zinc-500" data-testid="matching-footer">
-    {pager.items.length} / {pager.total}
+  <p class="mt-2 text-meta text-fg-3 tabular-nums" data-testid="matching-footer">
+    {pager.items.length} / {pager.totalText}
   </p>
 {/if}
 

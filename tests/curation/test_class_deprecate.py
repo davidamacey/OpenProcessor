@@ -13,11 +13,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry, serve_class_counts
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.clients.curation_opensearch.registry import ClassRegistryError
+from src.services.classes.registry import ClassRegistryError
 
 
 def _entry(registry: InMemoryRegistry, class_id: int) -> Any:
@@ -36,7 +36,7 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 @pytest.fixture
 def fake_os() -> AsyncMock:
-    """Defaults to zero references everywhere; tests override ``count``."""
+    """For ``GET /classes``, which still counts through the search index until its own lane."""
     fake = AsyncMock()
     fake.search = AsyncMock(return_value={'aggregations': {}})
     fake.count = AsyncMock(return_value={'count': 0})
@@ -44,15 +44,26 @@ def fake_os() -> AsyncMock:
 
 
 @pytest.fixture
-def client(registry: InMemoryRegistry, fake_os: AsyncMock, monkeypatch: pytest.MonkeyPatch):
+def counts(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What the summary says about a class: zero items everywhere; tests set ``counts['value']``."""
+    return {'value': (0, 0, 0)}
+
+
+@pytest.fixture
+def client(
+    registry: InMemoryRegistry,
+    counts: dict[str, Any],
+    fake_os: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    serve_class_counts(app, monkeypatch, lambda: counts['value'])
     with TestClient(app) as c:
         yield c
 
@@ -102,29 +113,15 @@ def test_deprecate_empty_class_works(client: TestClient, registry: InMemoryRegis
 
 
 def test_deprecate_class_with_items_is_409_with_counts(
-    client: TestClient, fake_os: AsyncMock, registry: InMemoryRegistry
+    client: TestClient, counts: dict[str, Any], registry: InMemoryRegistry
 ) -> None:
-    fake_os.count = AsyncMock(side_effect=[{'count': 3}, {'count': 1}])
+    counts['value'] = (1, 2, 0)  # holdout and relabel items both block
     resp = client.post('/curation/projects/default/classes/0/deprecate')
     assert resp.status_code == 409, resp.text
     detail = resp.json()['detail']
     assert detail['error'] == 'class_still_referenced'
     assert detail['class_id'] == 0
     assert detail['item_count'] == 3
-    assert detail['confirmed_label_count'] == 1
-    assert _entry(registry, 0).deprecated is False
-
-
-def test_deprecate_class_with_only_confirmed_labels_is_409(
-    client: TestClient, fake_os: AsyncMock, registry: InMemoryRegistry
-) -> None:
-    """Items-index count can be zero while confirmed-label docs still
-    reference the class -- either nonzero count blocks."""
-    fake_os.count = AsyncMock(side_effect=[{'count': 0}, {'count': 2}])
-    resp = client.post('/curation/projects/default/classes/0/deprecate')
-    assert resp.status_code == 409, resp.text
-    assert resp.json()['detail']['item_count'] == 0
-    assert resp.json()['detail']['confirmed_label_count'] == 2
     assert _entry(registry, 0).deprecated is False
 
 
@@ -134,13 +131,13 @@ def test_deprecate_unknown_id_is_404(client: TestClient) -> None:
 
 
 def test_deprecate_is_idempotent(
-    client: TestClient, fake_os: AsyncMock, registry: InMemoryRegistry
+    client: TestClient, counts: dict[str, Any], registry: InMemoryRegistry
 ) -> None:
     assert client.post('/curation/projects/default/classes/0/deprecate').status_code == 200
     # Second call must succeed even though a real count would now 409 --
     # idempotent means it doesn't re-check references on an already
     # deprecated class.
-    fake_os.count = AsyncMock(return_value={'count': 999})
+    counts['value'] = (0, 999, 0)
     resp = client.post('/curation/projects/default/classes/0/deprecate')
     assert resp.status_code == 200, resp.text
     assert resp.json()['deprecated'] is True
@@ -148,10 +145,10 @@ def test_deprecate_is_idempotent(
 
 def test_deprecate_clears_hotkey(client: TestClient, registry: InMemoryRegistry) -> None:
     assert (
-        client.put('/curation/projects/default/classes/0', json={'hotkey_letter': 'v'}).status_code
+        client.put('/curation/projects/default/classes/0', json={'hotkey_letter': 'k'}).status_code
         == 200
     )
-    assert _entry(registry, 0).hotkey_letter == 'v'
+    assert _entry(registry, 0).hotkey_letter == 'k'
 
     resp = client.post('/curation/projects/default/classes/0/deprecate')
     assert resp.status_code == 200, resp.text
@@ -251,13 +248,13 @@ def test_deprecated_class_disappears_from_non_deprecated_class_name_lists(
     from src.services.training.job_models import TrainJobSpec
     from src.services.training.preflight_checks import resolve_target_classes
 
-    spec = TrainJobSpec(job_id='j', include_classes=None, dataset_export_dir='/tmp/export')
+    spec = TrainJobSpec(include_classes=None, dataset_export_dir='/tmp/export')
     import src.services.training.preflight_checks as curation_train_mod
 
     orig = curation_train_mod.get_class_registry
     curation_train_mod.get_class_registry = lambda: registry
     try:
-        target_ids = asyncio.run(resolve_target_classes(spec, None))
+        target_ids = asyncio.run(resolve_target_classes(spec))
     finally:
         curation_train_mod.get_class_registry = orig
     assert 0 not in target_ids

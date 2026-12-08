@@ -1,0 +1,258 @@
+{{- /*
+  One Deployment per Celery queue group, a KEDA ScaledObject for each that can scale, and the two
+  singletons (periodic worker, beat). KEDA's Redis Lists scaler reads the queue's Valkey list:
+  https://keda.sh/docs/2.21/scalers/redis-lists/
+*/}}
+{{- $fn := include "op.fullname" . }}
+{{- $sa := default $fn .Values.serviceAccount.name }}
+{{- range $kind, $w := .Values.workers }}
+{{- if $w.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-worker-{{ $kind | replace "_" "-" }}
+  labels:
+    {{- include "op.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: worker-{{ $kind | replace "_" "-" }}
+spec:
+  {{- /* KEDA owns the replica count; without it the minimum stands. */}}
+  {{- if not $.Values.keda.enabled }}
+  replicas: {{ max 1 $w.minReplicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" $ "component" (printf "worker-%s" ($kind | replace "_" "-"))) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: worker-{{ $kind | replace "_" "-" }}
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      # At least the compose stop_grace_period of the kind: the worker finishes running tasks on SIGQUIT.
+      terminationGracePeriodSeconds: {{ $w.graceSeconds }}
+      {{- include "op.pullSecrets" $ | nindent 6 }}
+      {{- if $w.gpu }}
+      {{- with $.Values.gpu.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.gpu.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      securityContext:
+        {{- include "op.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "op.image" (dict "root" $ "name" (index $.Values.images (default "api" $w.image))) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" $ | nindent 12 }}
+          command:
+            - celery
+            - -A
+            - src.tasks.app
+            - worker
+            - -Q
+            - {{ $w.queue }}
+            - --concurrency={{ $w.concurrency }}
+            - --max-tasks-per-child={{ $w.maxTasksPerChild }}
+            {{- if $w.maxMemoryPerChildKb }}
+            - --max-memory-per-child={{ $w.maxMemoryPerChildKb }}
+            {{- end }}
+            - --hostname={{ $w.queue }}@%h
+            - -E
+          env:
+            - {name: REMAP_SIGTERM, value: SIGQUIT}
+            {{- range $k, $val := $w.env }}
+            - {name: {{ $k }}, value: {{ $val | quote }}}
+            {{- end }}
+            {{- include "op.commonEnv" $ | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [python, /app/scripts/healthcheck/celery_pool_healthcheck.py, {{ $w.queue | quote }}]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              {{- toYaml $w.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $w.resources.limits | nindent 14 }}
+              {{- if $w.gpu }}
+              {{ $.Values.gpu.resource }}: {{ $w.gpu }}
+              {{- end }}
+          volumeMounts:
+            {{- include "op.commonMounts" $ | nindent 12 }}
+            {{- if $w.gpu }}
+            - {name: cuda-cache, mountPath: /home/appuser/.nv}
+            {{- end }}
+      volumes:
+        {{- include "op.commonVolumes" $ | nindent 8 }}
+        {{- if $w.gpu }}
+        - name: cuda-cache
+          emptyDir: {}
+        {{- end }}
+{{- if and $.Values.keda.enabled (ne (int $w.minReplicas) (int $w.maxReplicas)) }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fn }}-worker-{{ $kind | replace "_" "-" }}
+  labels:
+    {{- include "op.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $fn }}-worker-{{ $kind | replace "_" "-" }}
+  pollingInterval: {{ $.Values.keda.pollingInterval }}
+  # Applies only when minReplicaCount is 0; longer than the typical task of the kind.
+  cooldownPeriod: {{ $.Values.keda.cooldownPeriod }}
+  minReplicaCount: {{ $w.minReplicas }}
+  maxReplicaCount: {{ $w.maxReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ $.Values.keda.scaleDown.stabilizationWindowSeconds }}
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: {{ $.Values.keda.scaleDown.periodSeconds }}
+  triggers:
+    - type: redis
+      metadata:
+        address: {{ include "op.valkeyHost" $ }}:{{ include "op.valkeyPort" $ }}
+        listName: {{ $w.queue | quote }}
+        listLength: {{ $w.listLength | quote }}
+        activationListLength: "0"
+        databaseIndex: {{ $.Values.valkey.database | quote }}
+        {{- if hasPrefix "rediss://" (include "op.queueUrl" $) }}
+        enableTLS: "true"
+        {{- end }}
+      authenticationRef:
+        name: {{ $fn }}-valkey
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $fn }}-valkey
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - parameter: password
+      name: {{ include "op.secretName" . }}
+      key: valkey_password
+{{- end }}
+---
+# The periodic worker and beat: exactly one of each. Two beats would run every schedule twice.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-worker-periodic
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "worker-periodic") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker-periodic
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command: [celery, -A, src.tasks.app, worker, -Q, periodic, -c, "2", --max-tasks-per-child=200, --hostname=periodic@%h, -E]
+          env:
+            - {name: REMAP_SIGTERM, value: SIGQUIT}
+            {{- include "op.commonEnv" . | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [python, /app/scripts/healthcheck/celery_pool_healthcheck.py, periodic]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.periodic.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "op.commonMounts" . | nindent 12 }}
+      volumes:
+        {{- include "op.commonVolumes" . | nindent 8 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-beat
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "beat") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: beat
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: beat
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          command: [celery, -A, src.tasks.app, beat, -s, /run/beat/celerybeat-schedule]
+          env:
+            {{- include "op.commonEnv" . | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import glob,os,sys,time; f=glob.glob('/run/beat/celerybeat-schedule*'); sys.exit(0 if f and time.time()-max(map(os.path.getmtime,f))<300 else 1)"
+            initialDelaySeconds: 60
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.beat.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "op.commonMounts" . | nindent 12 }}
+            - {name: beat, mountPath: /run/beat}
+      volumes:
+        {{- include "op.commonVolumes" . | nindent 8 }}
+        - name: beat
+          emptyDir: {}

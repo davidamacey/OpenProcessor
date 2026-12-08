@@ -1,0 +1,2 @@
+# Lane FXb (chapter 2): the offline ingest round trip no longer reads GET /crops, which reads the record in PostgreSQL; the test is renamed for what it still proves.
+tests/integration/test_ingest_roundtrip.py::test_ingest_batch_then_crops_and_status	python: tests/integration/test_ingest_roundtrip.py::test_ingest_batch_then_indexed_docs_and_status

@@ -1,0 +1,6 @@
+# Lane D6 step 6 (chapter 1): the dataset scan no longer opens images; the declared-size comparison is the import job's (tests/curation/dataset_import/test_ingest_entry_image.py).
+tests/curation/dataset_import/test_dataset_hostile_input.py::test_coco_declared_size_that_disagrees_with_the_image_skips_it	gone: the scan-time header read (exif_transposed_size, PREVIEW_SIZE_CHECKS) is deleted (lane D6 step 6); the import job compares the declared and the front's size per image (test_ingest_entry_image image_size_mismatch)
+tests/curation/dataset_import/test_scan_cvat.py::test_wrong_declared_size_skips_the_image	gone: the scan-time header read is deleted (lane D6 step 6); the import job compares the declared size with the front's
+tests/curation/dataset_import/test_scan_labelme.py::test_wrong_declared_size_skips_the_image	gone: the scan-time header read is deleted (lane D6 step 6); the import job compares the declared size with the front's
+tests/curation/dataset_import/test_scan_voc.py::test_a_wrong_declared_size_skips_the_image	gone: the scan-time header read is deleted (lane D6 step 6); the import job compares the declared size with the front's
+tests/curation/dataset_import/test_scan_voc.py::test_declared_size_is_carried_beyond_the_preview_checks	python: tests/curation/dataset_import/test_scan_voc.py::test_a_declared_size_is_carried_without_opening_the_image

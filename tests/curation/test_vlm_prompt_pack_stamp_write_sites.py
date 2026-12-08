@@ -2,32 +2,22 @@
 item at every VLM write site: ``/vlm/label_batch``, the assist run's verify action,
 the pipeline's inline VLM classification stage, and (the 4th site) the
 detection worker's bulk writer (``scripts/curation/worker/bulk_writer.py``),
-alongside ``RegionFields.profile``/``profile_revision``."""
+alongside ``region_profile``/``region_profile_revision``."""
 
 from __future__ import annotations
 
-import io
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
-from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_region_fields
-from src.config.curation_accessors import base_curation_config
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, prompt_pack_stamp
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-ITEMS = base_curation_config().items_index
-F = get_region_fields()
+ITEMS = 'items'
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
@@ -36,6 +26,7 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
     return {
         'crop_id': crop_id,
+        'image_id': f'img-{crop_id}',
         'image_path': f'/data/{crop_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         **boxes_write_fields(
@@ -65,31 +56,25 @@ class _Labeler:
 
 
 @pytest.mark.asyncio
-async def test_label_batch_stamps_vlm_prompt_pack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import src.routers.curation.vlm as vlm_mod
-    from src.routers.curation.vlm import VlmLabelBatchRequest
+async def test_label_batch_stamps_vlm_prompt_pack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stamp is the opinion's analyser: the writer names it from the context's pack stamp."""
+    from curation.vlm_record_world import VlmWorld, item
+    from src.services.curation.vlm_batch import run_label_batch
+    from src.services.curation.vlm_rows import vlm_analyser_key
 
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    (tmp_path / 'default').mkdir(exist_ok=True)
-    (tmp_path / 'default' / 'cand.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
+    world = VlmWorld({'cand': item()})
+    world.registry.add('widget')
+    world.install(monkeypatch)
+
+    await run_label_batch(_Labeler(), ['cand'])
+
+    (ctx,) = world.contexts
+    assert vlm_analyser_key(
+        ctx.labeler.identity.model, ctx.pack_stamp, ctx.labeler.identity.endpoint_ref
+    ) == (
+        ('vlm', 'test-vlm', '1'),
+        {
+            'prompt_pack': prompt_pack_stamp(GENERIC_ITEM_PACK),
+            'vlm_endpoint': ctx.labeler.identity.endpoint_ref,
+        },
     )
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    async def _no_pack(_os: Any) -> None:
-        return None
-
-    monkeypatch.setattr(vlm_mod, '_default_pack_name', _no_pack)
-    monkeypatch.setattr(vlm_mod, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
-    fake = QueryFakeOpenSearch({ITEMS: {'cand': _item('cand')}})
-
-    await vlm_mod.vlm_label_batch(VlmLabelBatchRequest(crop_ids=['cand']), fake)
-
-    doc = fake.docs(ITEMS)['cand']
-    assert doc['vlm_prompt_pack'] == prompt_pack_stamp(GENERIC_ITEM_PACK)

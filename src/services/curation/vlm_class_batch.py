@@ -1,32 +1,29 @@
-"""The VLM class answer of a batch of items, from crops to written updates.
+"""The VLM class answer of a batch of items, from crops to opinion rows.
 
-Shared by the auto-label VLM stage and the assist runs so there is one class
-write path: crops for a chunk of items (:func:`chunk_crops`), the item update
-each prediction becomes (:func:`updates_from_predictions`), and the OCC bulk
-write under which a concurrent human edit always wins (:func:`write_updates`).
+Shared by the label batch, the auto-label VLM stage and the assist runs so there is one class path:
+the crops of a chunk of items (:func:`chunk_crops`) and the opinion row each prediction becomes
+(:func:`opinions_from_predictions`). The rows are written by
+:func:`~src.services.curation.vlm_record_write.write_vlm_opinions`: an answer is an opinion, and the
+fold ranks it below a person's decision.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from opensearchpy.exceptions import OpenSearchException
-from PIL import Image
-
-from src.config import get_region_fields
-from src.config.curation_accessors import items_index
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.services.curation.event_hub import publish_crop_classified
-from src.services.labeling.run_labeler import vlm_stamp
+from src.services.curation.image_serving import derived_photo
+from src.services.curation.vlm_rows import prediction_opinion
+from src.services.events.publish import apublish_crops_classified
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Mapping, Sequence
 
-    from src.services.curation.class_write_guard import ClassWriteGuard
+    from src.db.repos.photo_reads import CropSource
+    from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction
 
 
 logger = get_logger(__name__)
@@ -46,10 +43,9 @@ class ChunkResult(NamedTuple):
 
 @dataclass
 class VlmContext:
-    """The labeler, the class vocabulary and the write guard one VLM run uses."""
+    """The labeler and the class vocabulary one VLM run uses."""
 
     labeler: Any
-    guard: ClassWriteGuard
     class_names: list[str]
     name_to_id: dict[str, int]
     class_catalog: Any
@@ -69,11 +65,9 @@ class VlmContext:
         return resolve_class_name(raw, self.name_to_id, confidence=confidence)  # type: ignore[arg-type]
 
 
-async def class_context(
-    labeler: Any, guard: ClassWriteGuard, *, revision: int | None
-) -> VlmContext:
+async def class_context(labeler: Any, *, revision: int | None) -> VlmContext:
     """The class vocabulary and prompt catalog of the bound project's registry, with
-    ``labeler`` (called directly: no HTTP hop) and the write ``guard``."""
+    ``labeler`` (called directly: no HTTP hop)."""
     from src.services.curation.region_class import item_classes
     from src.services.curation.registry_access import current_registry
     from src.services.labeling.vlm_class_names import format_class_catalog
@@ -87,7 +81,6 @@ async def class_context(
     ]
     return VlmContext(
         labeler=labeler,
-        guard=guard,
         class_names=[c.class_name for c in labelable],
         name_to_id={c.class_name: c.class_id for c in labelable},
         class_catalog=format_class_catalog(class_dicts, labeler._pack),
@@ -98,122 +91,69 @@ async def class_context(
     )
 
 
-def chunk_crops(docs: dict[str, Any], ctx: VlmContext) -> list[Any]:
-    from src.services.curation.image_serving import (
-        THUMBNAIL_CACHE,
-        resolve_crop_root,
-        resolve_safe_path,
-    )
+async def chunk_crops(crops: Mapping[str, CropSource], ctx: VlmContext) -> list[ItemCrop]:
+    """The VLM crops of the items ``crops`` (:func:`~src.services.curation.vlm_record_write.read_crops`):
+    one derived-file call per photo. A crop whose root is unreachable or whose JPEG is missing is
+    left out; the caller counts it as unreadable."""
+    from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
     from src.services.labeling.detector_hint import hinted_crop
 
-    crops = []
-    for crop_id, doc in docs.items():
-        src = doc.get('_source') or {}
-        image_path = src.get('image_path', '')
-        bbox = src.get('bbox_norm')
-        if not image_path or not bbox or len(bbox) != 4:
-            continue
+    requests: list[CropRequest] = []
+    for crop_id, crop in crops.items():
         try:
-            safe = resolve_safe_path(image_path, resolve_crop_root(image_path))
-            jpeg = THUMBNAIL_CACHE.get_or_compute(safe, tuple(bbox), size=224)
-        except (RequestRejectedError, OSError, ValueError, Image.DecompressionBombError) as exc:
-            logger.warning('pipeline_thumb_failed', crop_id=crop_id, error=str(exc))
+            photo = derived_photo(crop.photo)
+        except RequestRejectedError:
+            logger.warning('vlm_crop_root_unreachable', crop_id=crop_id)
             continue
-        crops.append(hinted_crop(crop_id, jpeg, src, ctx.labeler._pack))
-    return crops
-
-
-def updates_from_predictions(
-    preds: list[Any], ctx: VlmContext, *, set_cluster: bool = True
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """The item update per prediction, and the new-class proposals. ``set_cluster``
-    moves a resolved item into its class cluster (the auto-label stage); an assist run
-    leaves the item where it is so the scope it was asked about stays whole."""
-    from src.services.curation.vlm_class_attempt import prediction_class_update
-    from src.services.detection.cascade_detect.sanity import class_provenance
-
-    updates_by_id: dict[str, dict[str, Any]] = {}
-    proposals: list[dict[str, Any]] = []
-    now = datetime.now(UTC).isoformat()
-    provenance = class_provenance(
-        detector=ctx.labeler.identity.model,
-        detector_version='1',
-        labeler=ctx.labeler.identity.model,
-        labeled_at=now,
-    )
-    for p in preds:
-        # Always write the VLM's region_visible when reported, regardless of which
-        # class-resolution path fires.
-        extras: dict[str, Any] = {}
-        if p.region_visible is not None:
-            extras[get_region_fields().visible] = p.region_visible
-        update, proposal = prediction_class_update(
-            p,
-            name_to_id=ctx.name_to_id,
-            resolve=ctx.resolve_class_name,
-            now=now,
-            provenance=provenance,
-            extras=extras,
-            set_cluster=set_cluster,
+        requests.append(CropRequest(crop_id, photo, crop.bbox))
+    jpegs = await vlm_crop_jpegs(requests)
+    return [
+        hinted_crop(
+            r.key,
+            jpegs[r.key],
+            {
+                'detector_class_name': crops[r.key].detector_class_name,
+                'detector_confidence': crops[r.key].detector_confidence,
+            },
+            ctx.labeler._pack,
         )
-        if update is None:
+        for r in requests
+        if r.key in jpegs
+    ]
+
+
+def opinions_from_predictions(
+    preds: Sequence[VlmClassPrediction], ctx: VlmContext
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """The opinion row per answered crop id, and the new-class proposals."""
+    rows: dict[str, dict[str, Any]] = {}
+    proposals: list[dict[str, Any]] = []
+    for p in preds:
+        row, proposal = prediction_opinion(
+            p, name_to_id=ctx.name_to_id, resolve=ctx.resolve_class_name
+        )
+        if row is None:
             continue
-        update['vlm_prompt_pack'] = ctx.pack_stamp
-        update.update(vlm_stamp(ctx.labeler))
+        rows[p.img_id] = row
         if proposal is not None:
             proposals.append(proposal)
-        updates_by_id[p.img_id] = update
-    return updates_by_id, proposals
+    return rows, proposals
 
 
-def publish_classified(updates_by_id: dict[str, dict[str, Any]]) -> None:
-    """Live UI updates per written crop."""
-    for raw_id, doc in updates_by_id.items():
-        if 'class_source' not in doc:
-            continue  # empty answer: the class did not change
-        try:
-            publish_crop_classified(
-                str(raw_id),
-                class_id=doc.get('class_id'),
-                class_name=doc.get('class_name'),
-                class_source=doc.get('class_source', ''),
-            )
-        except (OSError, RuntimeError, ValueError) as exc:  # nosec B112 — advisory
-            logger.debug('event_publish_failed', error=str(exc))
-
-
-async def write_updates(
-    opensearch: AsyncOpenSearch,
-    ctx: VlmContext,
-    updates_by_id: dict[str, dict[str, Any]],
-    *,
-    writer_id: str,
-) -> None:
-    """Worker-context bulk write via OCC: a concurrent human edit always wins, and
-    ``class_id_history`` snapshots the prior assignment when a write changes the class."""
-    from src.clients.occ import occ_skip_on_conflict_bulk
-    from src.services.curation.vlm_class_attempt import with_class_snapshot
-
-    def merge(doc_id: str, current: dict[str, Any]) -> dict[str, Any]:
-        # Only onto the class state the sweep selected on: a human write (or validation)
-        # since the scroll wins.
-        if not ctx.guard.allows(doc_id, current):
-            return {}
-        return with_class_snapshot(dict(updates_by_id[doc_id]), current, writer=writer_id)
-
-    try:
-        await occ_skip_on_conflict_bulk(
-            opensearch,
-            doc_ids=list(updates_by_id.keys()),
-            merger=merge,
-            index=items_index(),
-            refresh=False,
-            writer_id=writer_id,
-        )
-    except OpenSearchException as exc:
-        logger.warning('pipeline_bulk_failed', error=str(exc))
-    else:
-        publish_classified(updates_by_id)
+async def publish_classified(updates_by_id: dict[str, dict[str, Any]]) -> None:
+    """Live UI updates per written crop, in one transaction."""
+    await apublish_crops_classified(
+        [
+            {
+                'crop_id': str(raw_id),
+                'class_id': doc.get('class_id'),
+                'class_name': doc.get('class_name'),
+                'class_source': doc.get('class_source', ''),
+            }
+            for raw_id, doc in updates_by_id.items()
+            if 'class_source' in doc  # an empty answer did not change the class
+        ]
+    )
 
 
 __all__ = [
@@ -221,7 +161,6 @@ __all__ = [
     'VlmContext',
     'chunk_crops',
     'class_context',
+    'opinions_from_predictions',
     'publish_classified',
-    'updates_from_predictions',
-    'write_updates',
 ]

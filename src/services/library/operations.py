@@ -1,0 +1,268 @@
+"""The library's operations: the list, the undo of any of them, and the job that finishes a large act.
+
+``label_operations`` holds the library's and labelling's operations side by side; the list serves the
+library kinds only, newest first. The undo is the gallery's own walk
+(``src.services.record.human.undo_gallery_operation``): it withdraws the operation's live claims, so
+a later claim on the same photo is kept. Up to :data:`INLINE_UNDO_MAX` photos undo in the request,
+more through job ``library_bulk_op`` (action ``undo``).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.library_operations import count_library_operations, list_library_operations
+from src.db.repos.records import RecordNotFoundError, get_label_operation
+from src.db.session import async_session_factory, project_tx
+from src.domain import people_words
+from src.domain.automation_words import undo_sentence as automation_undo_sentence
+from src.domain.library_operations import (
+    AUTOMATION_RUN,
+    EXCLUSION_RULE_DELETE,
+    FACE_DRAW,
+    LIBRARY_IMPORT,
+    LIBRARY_OPERATION_KINDS,
+    MEDIA_OPERATION_KINDS,
+    OPERATION_SENTENCES,
+    QUARANTINE_RESTORE,
+    SMART_ALBUM_TAKE_OUT,
+    photo_count,
+)
+from src.domain.wire_ids import parse_dashed
+from src.schemas.curation.library_metadata import (
+    LibraryOperations,
+    MetadataOpResponse,
+    OperationRow,
+)
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.bound import bound_job_project
+from src.services.jobs.service import start_job
+from src.services.library import (
+    annotations as photo_acts,
+    cleanup_merge,
+    exclusions,
+    imports,
+    media_trash,
+    stacks,
+)
+from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
+from src.services.library.calendar import albums as calendar_albums
+from src.services.library.people import faces_drawn
+from src.services.record.human import undo_gallery_operation
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.tasks.runtime.context import JobContext
+
+INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
+_SORT_ID = 'library_operations'
+
+
+def is_stack_edit(params: Any) -> bool:
+    """A stack edit undone by the stack's own walk, not by the photo claim walk: a make or a break
+    wrote pair claims and changed the groups of the duplicate run (neither is a photo claim). A pick
+    (step ``top``) wrote photo claims only and is undone by the claim walk."""
+    return isinstance(params, dict) and params.get('step') in ('make', 'unstack')
+
+
+class OperationNotFoundError(Exception):
+    """No library operation of this project has that id (404)."""
+
+
+class OperationBusyError(Exception):
+    """The operation is still being written or undone (409)."""
+
+
+def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
+    values = decode_cursor(cursor, sort_id=_SORT_ID)
+    try:
+        stamp, key = dt.datetime.fromisoformat(values[0]), parse_dashed(values[1])
+    except (IndexError, TypeError, ValueError) as exc:
+        msg = 'cursor is not one the operations list served'
+        raise CursorError(msg) from exc
+    if key is None:
+        msg = 'cursor is not one the operations list served'
+        raise CursorError(msg)
+    return stamp, key
+
+
+async def list_operations(
+    session: AsyncSession, project: uuid.UUID, *, cursor: str | None, limit: int
+) -> LibraryOperations:
+    """One page of the library's operations; ``total`` is exact (the retention caps bound it).
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list (400).
+    """
+    after = None if cursor is None else _cursor_point(cursor)
+    async with project_tx(session, project):
+        rows = await list_library_operations(session, project, after=after, limit=limit + 1)
+        total = await count_library_operations(session, project)
+    page = rows[:limit]
+    last = page[-1] if len(rows) > limit else None
+    return LibraryOperations(
+        operations=[
+            OperationRow(
+                op_id=str(r.id),
+                kind=r.kind,
+                label=OPERATION_SENTENCES[r.kind](r.params),
+                created_at=r.created_at.isoformat(),
+                n_media=photo_count(r.params),
+                undone=r.undone_at is not None,
+            )
+            for r in page
+        ],
+        next_cursor=(
+            None
+            if last is None
+            else encode_cursor(_SORT_ID, [last.created_at.isoformat(), str(last.id)])
+        ),
+        total=total,
+    )
+
+
+async def _operation(project: uuid.UUID, op_id: str) -> Any:
+    key = parse_dashed(op_id)
+    if key is None:
+        raise OperationNotFoundError(op_id)
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await get_label_operation(session, project, key)
+    if row is None or row.kind not in LIBRARY_OPERATION_KINDS:
+        raise OperationNotFoundError(op_id)
+    return row
+
+
+async def _undo_by_kind(project: uuid.UUID, key: Any, kind: str, params: Any) -> int | None:
+    """The photos an operation kind with its own undo puts back, or ``None`` for the gallery walk.
+
+    A quarantine restore is a record only: its undo changes nothing.
+    """
+    if kind == QUARANTINE_RESTORE:
+        return 0
+    if kind in MEDIA_OPERATION_KINDS:
+        async with async_session_factory()() as session:
+            return await media_trash.undo_media_operation(session, project, key, kind, params)
+    if kind == EXCLUSION_RULE_DELETE:
+        async with async_session_factory()() as session:
+            return await exclusions.undo_rule_delete(session, project, key, params)
+    if kind == SMART_ALBUM_TAKE_OUT:
+        async with async_session_factory()() as session:
+            return await calendar_albums.undo_take_out(session, project, key, params)
+    if kind == 'stack_edit' and is_stack_edit(params):
+        async with async_session_factory()() as session:
+            return await stacks.undo_edit(session, project, key, params)
+    return None
+
+
+async def _undo_as_job(
+    project: uuid.UUID, key: uuid.UUID, n_media: int, op_id: str
+) -> MetadataOpResponse:
+    async with async_session_factory()() as session:
+        started = await start_job(
+            session,
+            BULK_JOB_KIND,
+            project,
+            params={'op_id': str(key), 'action': 'undo'},
+            requested_by='api',
+        )
+    return MetadataOpResponse(
+        dry_run=False, n_media=n_media, samples=[], op_id=op_id, job_id=str(started.job.id)
+    )
+
+
+async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
+    """Undo one library operation. An operation already undone answers ``n_media = 0``.
+
+    Raises:
+        OperationNotFoundError: no such library operation of this project (404).
+        OperationBusyError: its job is still writing it (409).
+    """
+    row = await _operation(project, op_id)
+    key = row.id
+    if row.status == 'undone':
+        return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
+    if cleanup_merge.abandoned(row, dt.datetime.now(dt.UTC)):
+        # its size died with the request that wrote it, so its undo runs as the job
+        await cleanup_merge.close_abandoned(project, row)
+        return await _undo_as_job(project, key, photo_count(row.params), op_id)
+    if row.status == 'writing':
+        raise OperationBusyError(op_id)
+    special = await _undo_by_kind(project, key, row.kind, row.params)
+    if special is not None:
+        return MetadataOpResponse(
+            dry_run=False, n_media=special, samples=[], op_id=op_id, job_id=None
+        )
+    if row.kind == FACE_DRAW:
+        n = await faces_drawn.undo_draw(project, key, row.params)
+        return MetadataOpResponse(
+            dry_run=False,
+            n_media=n,
+            samples=[],
+            op_id=op_id,
+            job_id=None,
+            sentence=people_words.face_removed(),
+        )
+    if photo_count(row.params) > INLINE_UNDO_MAX:
+        return await _undo_as_job(project, key, photo_count(row.params), op_id)
+    sentence = await _undo_sentence(project, key, row.kind)
+    await _forget_import(project, key, row.kind)
+    try:
+        tally = await undo_gallery_operation(project, key)
+    except RecordNotFoundError as exc:
+        raise OperationNotFoundError(op_id) from exc
+    return MetadataOpResponse(
+        dry_run=False,
+        n_media=tally.withdrawn,
+        samples=[],
+        op_id=op_id,
+        job_id=None,
+        sentence=sentence,
+    )
+
+
+async def _forget_import(project: uuid.UUID, key: uuid.UUID, kind: str) -> None:
+    """An import batch is undone in two steps: what it remembered goes first (see :func:`imports.forget_batch`),
+    then the gallery walk withdraws its claims."""
+    if kind == LIBRARY_IMPORT:
+        await imports.forget_batch(project, key)
+
+
+async def _undo_sentence(project: uuid.UUID, key: uuid.UUID, kind: str) -> str | None:
+    """The words of an undo that has something to say: the clean-up merge names the stacks a person changed
+    since (read before the walk; the walk withdraws only the merge's claims, so those changes stay)."""
+    if kind == cleanup_merge.MERGE_KIND:
+        return await cleanup_merge.changed_after_sentence(project, key)
+    if kind == AUTOMATION_RUN:
+        return automation_undo_sentence((await _operation(project, str(key))).params)
+    return None
+
+
+async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
+    """The body of job ``library_bulk_op``: finish a large act from its saved cursor, or undo a
+    large operation. A killed job leaves the operation as it was and the resumed job continues."""
+    project = ctx.project_id
+    if project is None:
+        msg = 'job library_bulk_op needs its project'
+        raise ValueError(msg)
+    key = uuid.UUID(str(ctx.params['op_id']))
+    async with bound_job_project(ctx):
+        if ctx.params['action'] == 'undo':
+            kind = (await _operation(project, str(key))).kind
+            sentence = await _undo_sentence(project, key, kind)
+            await _forget_import(project, key, kind)
+            tally = await undo_gallery_operation(project, key, ctx=ctx)
+            return {
+                'n_photos': tally.withdrawn,
+                'complete': not tally.cancelled,
+                'sentence': sentence,
+            }
+        outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
+        return {
+            'n_photos': outcome.n_photos,
+            'changes': outcome.changes,
+            'complete': outcome.complete,
+        }

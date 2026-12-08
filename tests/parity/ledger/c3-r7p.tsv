@@ -1,0 +1,3 @@
+# Lane c3-r7p (chapter 3, run R7 set P half): plate boxes now come from the plate detector and the truth from a two-model reference, so the stack-region cut and the settled-transcription loader are gone.
+tests/research_scripts/test_identity_text.py::test_cut_setp_pages_through_regions_and_writes_manifest_and_instruction	gone: no project holds set P plate boxes; the crops are cut by detect_setp_plates.py (tests/research_scripts/test_identity_text.py::test_a_detector_box_is_clamped_to_the_image_and_a_zero_area_box_is_dropped) and the sheets by setp_inputs.py
+tests/research_scripts/test_identity_text.py::test_load_setp_keeps_only_legible_settled_crops	python: tests/research_scripts/test_identity_text.py::test_load_setp_reads_every_crop_of_the_manifest_without_truth

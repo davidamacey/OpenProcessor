@@ -1,0 +1,24 @@
+{
+  "name": "micro",
+  "description": "4-6GB VRAM (RTX 3050 Ti 4GB, RTX 2060 6GB): the tiny footprint",
+  "instance_count": 1,
+  "max_batch_size": 4,
+  "preferred_batch_sizes": [4],
+  "frame_engine_region_mib": 64,
+  "frame_engine_pool_mib": 727,
+  "frame_engine_budget_mib": 630,
+  "frame_engine_lanes": 1,
+  "frame_engine_workers": 1,
+  "models": [
+    "yolov11_small_trt_end2end",
+    "scrfd_10g_bnkps_uint8",
+    "arcface_w600k_r50_uint8",
+    "scrfd_10g_bnkps",
+    "arcface_w600k_r50",
+    "mobileclip2_s2_image_encoder",
+    "mobileclip2_s2_text_encoder",
+    "paddleocr_det_trt_uint8",
+    "paddleocr_rec_trt_uint8"
+  ],
+  "notes": "The tiny footprint's profile: one instance per model, max batch 4, the frame engine at its smallest sizes with one decode lane and one worker, engines built with the micro TensorRT target (1 GB workspace, max batch 4). Only the detector and the library encoder stay resident; the rest load on demand (OP_TRITON_PRELOAD) and ingest is staged. The list names the smallest set, with MobileCLIP2-S2; the encoder chosen with --encoder replaces it (PE-Core where it fits the card). The peak on a card held to 3.2 GiB free is measured in the wave."
+}

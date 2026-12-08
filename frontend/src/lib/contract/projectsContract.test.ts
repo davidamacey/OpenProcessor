@@ -23,6 +23,7 @@ const SUMMARY = {
   description: true,
   prefix: true,
   status: true,
+  kind: true,
   writable: true,
   selectable: true,
   is_default: true,
@@ -35,6 +36,7 @@ const SUMMARY = {
   updated_at: true,
   counts: true,
   origin: true,
+  encoder_mismatch: true,
 } satisfies Record<keyof T.ProjectSummary, true>;
 
 const CASES: [string, string[]][] = [
@@ -47,12 +49,25 @@ const CASES: [string, string[]][] = [
     >),
   ],
   [
+    'EncoderMismatch',
+    keys({ message: true, spaces: true } satisfies Record<keyof T.EncoderMismatch, true>),
+  ],
+  [
+    'EncoderMismatchSpace',
+    keys({
+      target: true,
+      space_key: true,
+      registered_model: true,
+      encoder_model: true,
+      message: true,
+    } satisfies Record<keyof T.EncoderMismatchSpace, true>),
+  ],
+  [
     'ProjectCounts',
     keys({
       images: true,
       items: true,
       validated: true,
-      items_embedded: true,
     } satisfies Record<keyof T.ProjectCounts, true>),
   ],
   [
@@ -60,34 +75,22 @@ const CASES: [string, string[]][] = [
     keys({
       default_slug: true,
       projects: true,
-      capacity: true,
       limits: true,
       labels: true,
       include_archived: true,
+      total: true,
+      next_cursor: true,
+      sort: true,
+      sort_options: true,
+      default_limit: true,
+      max_limit: true,
+      sort_cap: true,
+      status_options: true,
     } satisfies Record<keyof T.ProjectsResponse, true>),
-  ],
-  [
-    'ProjectCapacityWire',
-    keys({
-      status: true,
-      active_shards: true,
-      per_project_shards: true,
-      soft_limit: true,
-      hard_limit: true,
-      heap_max_bytes: true,
-      max_shards_per_node: true,
-      data_nodes: true,
-      projects_until_soft_limit: true,
-      shards_after_create: true,
-      limit_source: true,
-      message: true,
-      labels: true,
-    } satisfies Record<keyof T.ProjectCapacity, true>),
   ],
   [
     'DeleteDryRunResponse',
     keys({
-      indexes: true,
       dirs: true,
       promoted_models: true,
       mlflow_experiment: true,
@@ -111,10 +114,12 @@ const CASES: [string, string[]][] = [
   ['ProjectLabels', keys({ status: true } satisfies Record<keyof T.ProjectLabels, true>)],
   [
     'ProjectLifecycleResponse',
-    keys({ project: true, warnings: true, keymap_clone_conflicts: true } satisfies Record<
-      keyof T.ProjectLifecycleResponse,
-      true
-    >),
+    keys({
+      project: true,
+      job_id: true,
+      warnings: true,
+      keymap_clone_conflicts: true,
+    } satisfies Record<keyof T.ProjectLifecycleResponse, true>),
   ],
   [
     'KeymapCloneConflictWire',
@@ -140,6 +145,7 @@ const CASES: [string, string[]][] = [
       description: true,
       clone_settings_from: true,
       clone_axes: true,
+      kind: true,
     } satisfies Record<keyof T.CreateProjectRequest, true>),
   ],
   [
@@ -177,15 +183,8 @@ describe('types_projects.ts matches the vendored OpenAPI', () => {
     expect(ours).toEqual(Object.keys(schema!.properties ?? {}).sort());
   });
 
-  it('capacity limit_source values equal the served enum', () => {
-    const limitSource = (
-      schemas.ProjectCapacityWire!.properties as Record<string, { enum: string[] }>
-    ).limit_source!.enum;
-    const ours: T.ProjectCapacity['limit_source'][] = [
-      'heap',
-      'cluster_max_shards_per_node',
-    ];
-    expect([...ours].sort()).toEqual([...limitSource].sort());
+  it('the contract carries no capacity block', () => {
+    expect(Object.keys(schemas).filter((name) => name.includes('Capacity'))).toEqual([]);
   });
 
   it('every request field the server requires is required in our type', () => {

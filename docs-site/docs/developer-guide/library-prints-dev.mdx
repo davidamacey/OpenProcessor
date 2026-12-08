@@ -1,0 +1,38 @@
+---
+sidebar_position: 16
+title: Prints and books (developers)
+---
+
+# Prints and books, for developers
+
+Router `library_prints.py` (`src/routers/curation/`); services `src/services/library/prints/`; the
+layout job `src/services/periodic/library_print.py`. Routes are under
+`/curation/projects/{project}/library` (`{L}`). Behavior in full:
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), sections
+"Printed books, calendars and prints" and "Make the file of a print".
+
+| Area | Routes |
+|---|---|
+| Choices | `GET {L}/prints/profiles` (bleed, margins, standard, sizes, kinds, library defaults); `GET {L}/prints/templates` |
+| Documents | `GET`/`POST {L}/prints`; `GET`/`PUT`/`DELETE {L}/prints/{print_id}`; `POST {L}/prints/{print_id}/relayout`; `GET {L}/prints/{print_id}/candidates` |
+| File | `POST {L}/prints/{print_id}/export`; `GET {L}/prints/{print_id}/output`; `GET {L}/prints/{print_id}/output/file` |
+
+## Rules a change must keep
+
+- **Layout is a job.** `POST {L}/prints` answers 202 with the `print_id`; the document is `laying_out`
+  until the job `library_print_layout` (`interactive` queue, one per document) stores its pages, then
+  `draft`, or `failed` with a served warning (`print_too_few_photos`, `print_too_many_photos`,
+  `print_page_count_unreachable`, `print_source_empty`).
+- **Edits use a revision.** `PUT` takes `expected_revision`; a stale one is 409 `print_revision_conflict`,
+  a running layout 409 `print_laying_out`. Crops must not cut a face (422 `print_cut_face`,
+  `print_crop_aspect`); texts obey `max_chars` (422 `print_text_too_long`); page count stays in the
+  profile's range (422 `print_page_range`).
+- **Created-output rule at every read.** A photo that was erased or may no longer be printed is served
+  `stale` with a warning `print_slot_stale` and its texts empty. An export with such a slot is 422
+  `print_stale_slots`; an output made before is `stale`, its file answers 410 `print_output_stale`, and
+  a sweep (every ten minutes and after each export) removes it (410 `print_output_swept` after).
+- **Export bounds.** 202 with the output and job; one at a time per library (409 `job_busy`); at most
+  1,000 pages or 4,000 photos (422 `print_too_large`). The engine cuts each picture once at the size its
+  slot needs and the pictures it cut are forgotten afterwards.
+- **Paging** of lists is by cursor (`cursor`); candidates use a keyset on time and photo, never an offset.
+- Frontend: `frontend/src/routes/p/[project]/library/prints/`.

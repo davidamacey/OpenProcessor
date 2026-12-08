@@ -32,4 +32,4 @@ def primary_detector(labels: str, registry: _Registry) -> WholeImageDetector:
     profile = DetectionProfile(
         name='item', detector_model='prim', assigns_class=True, labels_path=labels
     )
-    return WholeImageDetector(triton_pool=None, registry=registry, profile=profile)
+    return WholeImageDetector(registry=registry, profile=profile)

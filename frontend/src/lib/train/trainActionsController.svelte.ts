@@ -13,13 +13,13 @@ import {
   trainStart,
   trainStartCampaign,
 } from '$lib/api_train';
-import { defaultTritonName, findActivePromote } from '$lib/promote';
+import { findActivePromote } from '$lib/promote';
 import { toastStore } from '$stores/toast.svelte';
 import type {
   PreflightReport,
   PromoteJobStatus,
   TrainCampaignSpec,
-  TrainJobSpec,
+  TrainStartRequest,
   TrainJobStatus,
 } from '$lib/types_train';
 import type { TrainRunsController } from './trainRunsController.svelte';
@@ -30,7 +30,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
   let preflighting = $state<boolean>(false);
   let preflightAbort: AbortController | null = null;
 
-  async function runPreflight(spec: TrainJobSpec): Promise<void> {
+  async function runPreflight(spec: TrainStartRequest): Promise<void> {
     preflightAbort?.abort();
     preflightAbort = new AbortController();
     preflighting = true;
@@ -74,7 +74,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
     }
   }
 
-  async function startSingle(spec: TrainJobSpec, force: boolean): Promise<void> {
+  async function startSingle(spec: TrainStartRequest, force: boolean): Promise<void> {
     starting = true;
     try {
       const res = await trainStart(spec, force);
@@ -124,7 +124,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
     try {
       const res = await cancelTrainCampaign(campaignId);
       const n = typeof res.cancelled === 'number' ? res.cancelled : Number(res.cancelled);
-      toastStore.info(`Cancelled ${n} run(s) in ${campaignId}`);
+      toastStore.info(`Canceled ${n} run(s) in ${campaignId}`);
       await runs.pullStatus();
       await runs.refreshRuns();
     } catch (e) {
@@ -153,9 +153,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
       // answered by the server with the already-active job.
     }
     promoteJobId = r.job_id;
-    // the run's own id, Triton-safe. No version suffix — nothing
-    // client-side knows this deployment's versioning.
-    promoteDefaultName = defaultTritonName(r.job_id);
+    promoteDefaultName = r.suggested_triton_name ?? '';
     promoteOpen = true;
   }
 
@@ -178,7 +176,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
   }
 
   // ---- Reproduce-this-run (Phase 6, design §15.4) ---------------------
-  // Fetches <job_id>.manifest.json, builds a fresh TrainJobSpec from the
+  // Fetches <job_id>.manifest.json, builds a fresh TrainStartRequest from the
   // saved spec + lineage, and POSTs {API_PREFIX}/train/start. Lets the user repeat
   // a known-good run without re-typing every knob.
   let reproducingId = $state<string | null>(null);
@@ -193,20 +191,21 @@ export function createTrainActionsController(runs: TrainRunsController) {
       const manifest = await getTrainManifest(r.job_id);
       const spec = (manifest.spec ?? {}) as Record<string, unknown>;
       const lineage = manifest.lineage ?? {};
-      const body: Partial<TrainJobSpec> = {
-        dataset_export_dir: lineage.export_dir as string,
+      const body: Partial<TrainStartRequest> = {
+        dataset_export: lineage.export ?? null,
         include_classes: lineage.include_classes ?? null,
         single_cls: lineage.single_cls ?? false,
         cuda_visible_devices:
           (spec.cuda_visible_devices as string | undefined) ?? undefined,
-        model_family: (spec.model_family as TrainJobSpec['model_family']) ?? 'yolo26',
-        model_size: (spec.model_size as TrainJobSpec['model_size']) ?? 'm',
-        profile: (spec.profile as TrainJobSpec['profile']) ?? 'medium',
+        model_family:
+          (spec.model_family as TrainStartRequest['model_family']) ?? 'yolo26',
+        model_size: (spec.model_size as TrainStartRequest['model_size']) ?? 'm',
+        profile: (spec.profile as TrainStartRequest['profile']) ?? 'medium',
         hyperparameters:
           (spec.hyperparameters as Record<string, unknown> | undefined) ?? {},
-        augmentation: (spec.augmentation as TrainJobSpec['augmentation']) ?? null,
+        augmentation: (spec.augmentation as TrainStartRequest['augmentation']) ?? null,
       };
-      const res = await trainStart(body as TrainJobSpec);
+      const res = await trainStart(body as TrainStartRequest);
       toastStore.success(`Reproduced as ${res.job_id}`);
       await runs.refreshRuns();
     } catch (e) {

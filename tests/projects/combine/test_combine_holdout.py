@@ -1,129 +1,145 @@
-"""Frozen test splits across a combine (owner decision D6)."""
+"""Frozen test splits across a combine on the record (owner decision D6, card decision D11); needs
+PostgreSQL 18. The job runs through ``run_job``; the checks are on the target's folded ``holdout``."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from fixtures.job_rows import sql
 
 from src.services.curation.holdout import compute_holdout_sha, select_test_holdout
 from src.services.projects.combine import service
 
-from .world import World, run_job
+from .record_job import fold
+from .world import run_job
 
+
+if TYPE_CHECKING:
+    from src.config.projects import ProjectRecord
+
+    from .world import RecordWorld
+
+pytestmark = pytest.mark.db
 
 BOX = [0.1, 0.1, 0.5, 0.5]
-BOX2 = [0.6, 0.6, 0.9, 0.9]
 MAPPING = {
     'cars-a': [{'dataset_class': 'car', 'action': 'create', 'new_class_name': 'car'}],
     'cars-b': [{'dataset_class': 'car', 'action': 'map', 'new_class_name': 'car'}],
 }
 SHARED = 900
+HOLDOUT = 6  # the column of ``record_job.PARITY``
 
 
-def build(world: World) -> dict[str, str]:
-    """A: a train frame, a frame filed under the ``test`` split, and a frame B
-    also has. B: its copy of the shared frame is frozen test, plus a train
-    frame."""
-    world.project('cars-a', ['car'])
-    world.project('cars-b', ['car'])
-    validated = {'class_validated': True, 'class_source': 'human', 'label_source': 'human'}
-    ids = {}
-    ids['a_train'], _ = world.add_image(
-        'cars-a', items=[{'cls': 'car', 'bbox': BOX, **validated}], split='train'
+async def build(world: RecordWorld) -> dict[str, str]:
+    """The crop id of each seeded item. A: a train photo, a photo a person froze, a photo an import
+    filed under the ``test`` split, and a photo B also has (not frozen in A). B: its copy of the
+    shared photo is frozen, plus a train photo."""
+    await world.project('cars-a', ['car'])
+    await world.project('cars-b', ['car'])
+    person = {'cls': 'car', 'bbox': BOX}
+    crops: dict[str, str] = {}
+    _, (crops['a_train'],) = await world.add_image('cars-a', items=[person])
+    _, (crops['a_frozen'],) = await world.add_image('cars-a', items=[{**person, 'holdout': True}])
+    _, (crops['a_shared'],) = await world.add_image('cars-a', seed=SHARED, items=[person])
+    _, (crops['b_shared'],) = await world.add_image(
+        'cars-b', seed=SHARED, items=[{**person, 'holdout': True}]
     )
-    ids['a_test'], _ = world.add_image(
-        'cars-a', items=[{'cls': 'car', 'bbox': BOX, **validated}], split='test'
-    )
-    ids['a_frozen'], _ = world.add_image(
-        'cars-a', items=[{'cls': 'car', 'bbox': BOX, 'test_holdout': True, **validated}]
-    )
-    # A guessed the shared frame's box; B's human label wins the merge.
-    ids['a_shared'], _ = world.add_image(
-        'cars-a', seed=SHARED, items=[{'cls': 'car', 'bbox': BOX}], split='train'
-    )
-    ids['b_shared'], _ = world.add_image(
-        'cars-b',
-        seed=SHARED,
-        items=[{'cls': 'car', 'bbox': BOX, 'test_holdout': True, **validated}],
-    )
-    ids['b_train'], _ = world.add_image('cars-b', items=[{'cls': 'car', 'bbox': BOX, **validated}])
-    return ids
+    _, (crops['b_train'],) = await world.add_image('cars-b', items=[person])
+    known = set(world.items('cars-a'))
+    await world.import_dataset('cars-a', {'test': {'t1': ['0 0.5 0.5 0.2 0.2']}}, ['car'])
+    (crops['a_test'],) = set(world.items('cars-a')) - known
+    return crops
 
 
-def by_origin(world: World) -> dict[str, dict]:
-    return {d['origin_image_id']: d for d in world.images('combined').values()}
+def _held_out(world: RecordWorld, slug: str) -> set[str]:
+    return {crop for crop, row in fold(world, slug).items() if row[HOLDOUT]}
 
 
-def holdout_images(world: World) -> set[str]:
-    return {d['image_id'] for d in world.items('combined').values() if d.get('test_holdout')}
+async def _freezes(target: ProjectRecord) -> list[Any]:
+    from src.db.repos.records import list_holdout_freezes
+    from src.db.session import async_session_factory, project_tx
+
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        return await list_holdout_freezes(session, target.id)
+
+
+def _snapshot(key: str) -> dict:
+    from src.clients.storage.roots import build_rooted_store
+    from src.config.storage import storage_root_paths
+
+    with build_rooted_store(storage_root_paths()).open_read(key) as handle:
+        return json.load(handle)
 
 
 @pytest.mark.asyncio
-async def test_preserve_union_keeps_anything_test_in_any_source(world: World) -> None:
-    ids = build(world)
-    store, target = await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING))
-    images = by_origin(world)
-    expect_test = {
-        images[ids['a_test']]['image_id'],  # the test split
-        images[ids['a_frozen']]['image_id'],  # frozen in A itself
-        images[ids['a_shared']]['image_id'],  # B froze its copy, A's was train
-    }
-    assert holdout_images(world) == expect_test
-    # Every item of a test image is test, including the merged non-priority copy.
-    for doc in world.items('combined').values():
-        assert bool(doc['test_holdout']) == (doc['image_id'] in expect_test)
-    # Nothing a source froze can land in the target's train set.
-    frozen_in_sources = {ids['a_test'], ids['a_frozen'], ids['a_shared'], ids['b_shared']}
-    for image_id, doc in world.images('combined').items():
-        if image_id not in expect_test:
-            assert doc['origin_image_id'] not in frozen_in_sources
+async def test_preserve_union_keeps_anything_test_in_any_source(record_world: RecordWorld) -> None:
+    world = record_world
+    crops = await build(world)
+    run = await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING))
+    assert run.status == 'completed', run.error
+    # a_test: the test split of an import; a_frozen: frozen in A; a_shared: B froze its copy
+    expect = {crops['a_test'], crops['a_frozen'], crops['a_shared']}
+    assert crops['a_shared'] == crops['b_shared']  # one photo, one crop id
+    assert _held_out(world, 'combined') == expect
+    # nothing a source held out lands in the target's train set
+    assert set(fold(world, 'combined')) == {*expect, crops['a_train'], crops['b_train']}
 
-    freeze_dir = target.resources.project_state_dir / 'test_holdout' / 'imports'
-    (record_path,) = list(Path(freeze_dir).glob('*.json'))
-    record = json.loads(record_path.read_text())
-    frozen = sorted(d['crop_id'] for d in world.items('combined').values() if d['test_holdout'])
-    assert record['crop_ids'] == frozen
-    assert record['test_holdout_sha'] == compute_holdout_sha(frozen)
-    assert store.job.read()['report']['holdout_items'] == len(frozen)
+    [freeze] = await _freezes(run.target)
+    assert freeze.item_count == len(expect)
+    assert freeze.source.startswith('combine:')
+    record = _snapshot(freeze.snapshot_storage_key)
+    assert {c.replace('-', '') for c in record['crop_ids']} == expect
+    assert record['test_holdout_sha'] == compute_holdout_sha(record['crop_ids'])
+    assert run.report['holdout_items'] == len(expect)
+    assert run.report['per_class_counts'] == {'car': len(expect)}
 
 
 @pytest.mark.asyncio
 async def test_the_non_priority_copy_decides_when_the_priority_copy_was_train(
-    world: World,
+    record_world: RecordWorld,
 ) -> None:
-    ids = build(world)
+    world = record_world
+    crops = await build(world)
     await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING))
-    shared = by_origin(world)[ids['a_shared']]['image_id']
-    assert all(
-        d['test_holdout'] for d in world.items('combined').values() if d['image_id'] == shared
-    )
-    # Reverse the priority: B first, its copy is the one that is copied.
+    assert crops['a_shared'] in _held_out(world, 'combined')  # A is first, its copy was train
+    # Reverse the priority: B first, its (frozen) copy is the one that is copied.
     swapped = {'cars-b': MAPPING['cars-b'], 'cars-a': MAPPING['cars-a']}
     await run_job(world, world.request(['cars-b', 'cars-a'], swapped, target='flipped'))
-    flipped = {d['origin_image_id']: d for d in world.images('flipped').values()}
-    frozen = {d['image_id'] for d in world.items('flipped').values() if d['test_holdout']}
-    assert frozen == {flipped[ids[k]]['image_id'] for k in ('b_shared', 'a_test', 'a_frozen')}
+    assert _held_out(world, 'flipped') == {crops['b_shared'], crops['a_test'], crops['a_frozen']}
 
 
 @pytest.mark.asyncio
-async def test_recompute_warns_and_picks_a_fresh_deterministic_split(world: World) -> None:
-    build(world)
+async def test_recompute_warns_and_picks_a_fresh_deterministic_split(
+    record_world: RecordWorld,
+) -> None:
+    world = record_world
+    await build(world)
     request = world.request(['cars-a', 'cars-b'], MAPPING, holdout='recompute')
-    preview, _ = await service.preview(world.fake, request)
+    preview, _ = await service.preview(request)
     assert 'holdout_recompute_contamination' in [w.code for w in preview.warnings]
-    await run_job(world, request)
-    items = world.items('combined')
-    by_class: dict[int, list[str]] = {}
-    for doc in items.values():
-        by_class.setdefault(doc['class_id'], []).append(doc['crop_id'])
-    chosen, _ = select_test_holdout(by_class)
-    assert {d['crop_id'] for d in items.values() if d['test_holdout']} == set(chosen)
+    run = await run_job(world, request)
+    assert run.status == 'completed', run.error
+    ids = world.registry_ids('combined')
+    validated: dict[int, list[str]] = {}
+    for crop, row in fold(world, 'combined').items():
+        if row[3]:  # class_validated: a person's label counts, whoever the source was (B2)
+            validated.setdefault(ids[row[0]], []).append(crop)
+    chosen, _ = select_test_holdout(validated)
+    assert {c.replace('-', '') for c in chosen} == _held_out(world, 'combined')
+    assert run.report['holdout_items'] == len(chosen)
 
 
 @pytest.mark.asyncio
-async def test_none_clears_every_holdout_flag(world: World) -> None:
-    build(world)
-    await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING, holdout='none'))
-    assert not holdout_images(world)
+async def test_none_clears_every_holdout_flag(record_world: RecordWorld) -> None:
+    world = record_world
+    await build(world)
+    run = await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING, holdout='none'))
+    assert run.status == 'completed', run.error
+    assert not _held_out(world, 'combined')
+    freezes = sql(
+        world.pg, 'SELECT count(*) FROM holdout_freezes WHERE project_id = %s', run.target.id
+    )
+    assert freezes[0][0] == 0

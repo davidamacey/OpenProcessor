@@ -1,9 +1,12 @@
-"""Combine preview and plan (projects plan section 6): validate the request,
-read every source through the import's project reader, resolve the name mapping,
-find duplicates, and report exactly what a run would do. Writes nothing.
+"""Combine preview and plan (projects plan section 6): validate the request, read every source
+on the record, resolve the name mapping, find duplicates by content, and report exactly what a run
+would do. Writes nothing.
 
-:func:`analyze` is the single computation behind ``POST /projects/combine/
-preview`` and the job's persisted plan, so the two cannot disagree.
+:func:`analyze` is the single computation behind ``POST /projects/combine/preview`` and the job's
+persisted plan, so the two cannot disagree. A source is walked in pages of :data:`PREVIEW_PAGE`
+photos through :func:`~src.services.projects.combine.source.read_page`; a photo is a duplicate of
+an earlier source's photo when that source holds the same SHA-256 and its include rule keeps it,
+the rule the copy applies.
 """
 
 from __future__ import annotations
@@ -12,26 +15,14 @@ import asyncio
 import hashlib
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_roles import IndexRole
-from src.config.project_context import bind_project
-from src.config.projects import is_valid_slug
-from src.core.exceptions import RequestRejectedError
-from src.services.curation.dataset_import.project_source import (
-    class_names_by_id,
-    fetch_items,
-    item_class_name,
-    iter_source_pages,
-)
-from src.services.projects.combine.dedup import (
-    Fingerprint,
-    Probe,
-    decide_merges,
-    find_duplicates,
-    trust_rank,
-)
+from src.db.repos import combine_reads
+from src.db.repos.fold_load import load_registry
+from src.db.repos.photo_provenance import provenance_of_photos_statement
+from src.db.repos.photos import photos_by_sha256
+from src.db.session import async_session_factory, project_tx
+from src.services.projects.combine.dedup import Probe, decide_merges
 from src.services.projects.combine.mapping import (
     CombineMapping,
     resolve_combine_mapping,
@@ -43,14 +34,23 @@ from src.services.projects.combine.models import (
     CombinePreview,
     CombineRequest,
 )
+from src.services.projects.combine.page_plan import probe_of
+from src.services.projects.combine.source import CombineSourceError, read_page, split_and_negatives
+from src.services.projects.combine.storage import KeyPlan, byte_cost, target_key
+from src.services.projects.combine.target import slug_problem
 from src.services.projects.combine.warnings import embedding_model_mismatch, region_profiles_differ
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from src.config.projects import ProjectRecord
+    from src.services.projects.combine.source import SourcePhoto
 
 _SOURCE_STATUSES = frozenset({'active', 'archived'})
 _CONFLICT_SAMPLES = 20
+PREVIEW_PAGE = 5000
+"""Photos per page of the preview's walk (the copy's own page is ``OP_COMBINE_PAGE_SIZE``)."""
 
 
 @dataclass
@@ -63,13 +63,43 @@ class SourceStats:
     classes: dict[str, int] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _Box:
+    """One item as the merge rules of the preview see it, before the name mapping."""
+
+    bbox: Sequence[float]
+    class_name: str | None
+    label_source: str | None
+    class_source: str | None
+
+
+@dataclass(frozen=True)
+class _Pair:
+    """A photo and the earlier source's photo it duplicates, with both photos' boxes."""
+
+    source: int
+    image_id: str
+    priority: int
+    priority_image_id: str
+    incoming: tuple[_Box, ...]
+    existing: tuple[_Box, ...]
+
+
+@dataclass(frozen=True)
+class _Earlier:
+    """A source already walked: the record, its include rule and its class names by id."""
+
+    record: ProjectRecord
+    include: str
+    names: Mapping[int, str]
+
+
 @dataclass
 class Analysis:
     request: CombineRequest
     records: list[ProjectRecord]
     mapping: CombineMapping
     stats: list[SourceStats]
-    fingerprints: list[Fingerprint]
     duplicates: dict[tuple[int, str], tuple[int, str]]
     holdout_images: int
     merged_items: int
@@ -87,7 +117,7 @@ class Analysis:
 async def resolve_sources(
     request: CombineRequest, *, ignore_job: str | None = None
 ) -> tuple[list[ProjectRecord], list[CombineIssue]]:
-    """The source records, plus every environment error (unknown, not ready,
+    """The source records, plus every environment error (unknown, a library, not ready,
     busy, duplicated, too many, or the target slug itself). Preview, start
     and resume all gate on this one function; ``ignore_job`` is the combine
     job being resumed, which is not "busy" with itself."""
@@ -129,12 +159,21 @@ async def resolve_sources(
             )
             continue
         record = registry.get(slug)
-        if record is None or record.status == 'deleted':
+        if record is None:
             errors.append(
                 CombineIssue(
                     code='source_not_found',
                     project=slug,
                     message=f"source project '{slug}' was not found",
+                )
+            )
+        elif record.kind == 'library':
+            # Send to project is the one way photos leave a library: it keeps what the library hides.
+            errors.append(
+                CombineIssue(
+                    code='source_is_library',
+                    project=slug,
+                    message=f"'{slug}' is a library: use send to project to copy its photos",
                 )
             )
         elif record.status not in _SOURCE_STATUSES:
@@ -147,7 +186,7 @@ async def resolve_sources(
             )
         elif jobs := [
             j
-            for j in busy.running_jobs(record)
+            for j in busy.blocking_jobs(record)
             if not (j.kind == 'combine' and j.job_id == ignore_job)
         ]:
             errors.append(
@@ -163,47 +202,18 @@ async def resolve_sources(
 
 
 async def check_target(
-    client: Any, request: CombineRequest
+    request: CombineRequest,
 ) -> tuple[list[CombineIssue], list[CombineIssue]]:
-    """Target-side errors and warnings: slug, and the shard budget."""
-    from src.services.projects import lifecycle
+    """Target-side errors and warnings: the slug."""
     from src.services.projects.registry import get_project_registry
 
-    errors: list[CombineIssue] = []
-    warnings: list[CombineIssue] = []
     slug = request.target.slug
-    if not is_valid_slug(slug):
-        errors.append(CombineIssue(code='slug_invalid', message=f"'{slug}' is not a valid slug"))
-        return errors, warnings
     registry = get_project_registry()
     await registry.ensure_fresh()
-    existing = registry.get(slug)
-    if existing is not None:
-        code = 'slug_retired' if existing.status == 'deleted' else 'slug_taken'
-        errors.append(CombineIssue(code=code, message=f"'{slug}' cannot be used"))
-        return errors, warnings
-    try:
-        warnings.extend(
-            CombineIssue(
-                code='shard_budget_high',
-                severity='warning',
-                message=w.get('message', ''),
-                detail=w.get('detail') or {},
-            )
-            for w in await lifecycle._capacity_error_or_warning(client)
-        )
-    except RequestRejectedError as exc:
-        detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
-        if detail.get('error') != 'shard_budget_exceeded':
-            raise
-        errors.append(
-            CombineIssue(
-                code='shard_budget_exceeded',
-                message=str(detail.get('message', '')),
-                detail={'capacity': detail.get('capacity')},
-            )
-        )
-    return errors, warnings
+    problem = slug_problem(
+        slug, taken=registry.get(slug) is not None, retired=slug in registry.retired_slugs()
+    )
+    return ([] if problem is None else [problem]), []
 
 
 # ------------------------------------------------------------------ analysis
@@ -222,67 +232,193 @@ def class_target(
     return target.kind, target.class_name
 
 
-def probes_of(
-    items: list[dict[str, Any]], mapping: CombineMapping, project: str, names: dict[int, str]
-) -> list[Probe]:
-    """The mergeable (``item`` kind) items of one image as merge probes."""
+def probes_of(boxes: Sequence[_Box], mapping: CombineMapping, project: str) -> list[Probe]:
+    """The mergeable (``item`` kind) boxes of one photo as merge probes."""
     probes: list[Probe] = []
-    for item in items:
-        kind, target = class_target(mapping, project, item_class_name(item, names))
-        if kind == 'item' and len(item.get('bbox_norm') or ()) == 4:
-            probes.append(Probe(tuple(item['bbox_norm']), target, trust_rank(item)))
+    for box in boxes:
+        kind, target = class_target(mapping, project, box.class_name)
+        if kind == 'item' and len(box.bbox) == 4:
+            probes.append(probe_of(box.bbox, target, box.label_source, box.class_source))
     return probes
 
 
-async def _source_pass(
-    client: Any, request: CombineRequest, records: list[ProjectRecord]
-) -> tuple[list[SourceStats], list[Fingerprint], dict[str, dict[str, int]], set[tuple[int, str]]]:
-    stats: list[SourceStats] = []
-    prints: list[Fingerprint] = []
-    holdout: set[tuple[int, str]] = set()
-    for index, (source, record) in enumerate(zip(request.sources, records, strict=False)):
-        names = await class_names_by_id(client, record)
-        st = SourceStats(project=record.slug)
-        async for page in iter_source_pages(
-            client, record, validated_only=source.include.label_states == 'validated_only'
+async def _names_of(record: ProjectRecord) -> dict[int, str]:
+    assert record.id is not None
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        registry = await load_registry(session, record.id)
+    return {c.class_id: c.name for c in registry.classes}
+
+
+def _boxes_of_states(states: Sequence[Any], names: Mapping[int, str]) -> tuple[_Box, ...]:
+    return tuple(
+        _Box(
+            s.bbox,
+            None if s.class_id is None else names.get(s.class_id),
+            s.label_source,
+            s.class_source,
+        )
+        for s in states
+    )
+
+
+async def _earlier_hits(
+    earlier: Sequence[_Earlier], shas: Sequence[bytes]
+) -> dict[bytes, tuple[int, str, tuple[_Box, ...]]]:
+    """For each sha an earlier source also holds and keeps: ``(source index, image id, boxes)`` of
+    the first such source (P1 by sha, then its folded items and provenance by photo key)."""
+    found: dict[bytes, tuple[int, str, tuple[_Box, ...]]] = {}
+    for j, source in enumerate(earlier):
+        wanted = [s for s in shas if s not in found]
+        if not wanted:
+            break
+        assert source.record.id is not None
+        async with async_session_factory()() as session, project_tx(session, source.record.id):
+            held = await photos_by_sha256(session, source.record.id, wanted)
+            keys = [k for k, _ in held.values()]
+            _, states = await combine_reads.source_items(session, source.record.id, keys)
+            rows = list(
+                await session.execute(
+                    provenance_of_photos_statement(
+                        source.record.id, keys, kinds=('import', 'combine')
+                    )
+                )
+            )
+        by_photo: dict[int, list[Any]] = {}
+        for state in states:
+            by_photo.setdefault(state.photo_key, []).append(state)
+        negative = {
+            k for k in keys if split_and_negatives([r for r in rows if r.photo_key == k])[1]
+        }
+        for sha, (key, image_id) in held.items():
+            states_of = by_photo.get(key, [])
+            if source.include == 'validated_only':
+                if key not in negative and not any(s.class_validated for s in states_of):
+                    continue
+                states_of = [s for s in states_of if s.class_validated]
+            found[sha] = (j, image_id, _boxes_of_states(states_of, source.names))
+    return found
+
+
+def _is_holdout(photo: SourcePhoto) -> bool:
+    return photo.split == 'test' or any(i.state.holdout for i in photo.items)
+
+
+class _Walk:
+    """What the walk of every source collects."""
+
+    def __init__(
+        self, request: CombineRequest, records: list[ProjectRecord], target: ProjectRecord
+    ):
+        self.request = request
+        self.records = records
+        self.target = target
+        self.stats: list[SourceStats] = []
+        self.pairs: list[_Pair] = []
+        self.duplicates: dict[tuple[int, str], tuple[int, str]] = {}
+        self.holdout: set[tuple[int, str]] = set()
+        self.to_link = 0
+        self.to_copy = 0
+        self.errors: list[CombineIssue] = []
+        self.earlier: list[_Earlier] = []
+
+    async def run(self) -> None:
+        for index, (source, record) in enumerate(
+            zip(self.request.sources, self.records, strict=True)
         ):
-            for image in page:
-                st.images += 1
-                prints.append(Fingerprint(index, image.image_id, image.imohash, image.path))
-                if image.is_holdout:
-                    st.holdout_images += 1
-                    holdout.add((index, image.image_id))
-                for item in image.items:
-                    st.items += 1
-                    st.labeled_items += bool(item.get('class_validated'))
-                    if (name := item_class_name(item, names)) is not None:
-                        st.classes[name] = st.classes.get(name, 0) + 1
-        stats.append(st)
-    return stats, prints, {s.project: s.classes for s in stats}, holdout
+            include = source.include.label_states
+            stats = SourceStats(project=record.slug)
+            try:
+                await self._source(index, record, include, stats)
+            except CombineSourceError as exc:
+                self.errors.append(
+                    CombineIssue(code=exc.code, project=record.slug, message=str(exc))
+                )
+            self.stats.append(stats)
+            self.earlier.append(_Earlier(record, include, await _names_of(record)))
+
+    async def _source(
+        self, index: int, record: ProjectRecord, include: Any, stats: SourceStats
+    ) -> None:
+        after = 0
+        while True:
+            page = await read_page(
+                record, after=after, limit=PREVIEW_PAGE, include=include, with_vectors=False
+            )
+            after = page.last_key
+            hits = await _earlier_hits(self.earlier, [p.content_sha256 for p in page.photos])
+            moved: list[tuple[KeyPlan, int]] = []
+            for photo in page.photos:
+                self._photo(index, record, stats, photo, hits.get(photo.content_sha256), moved)
+            await asyncio.to_thread(self._cost, moved)
+            if page.exhausted:
+                return
+
+    def _photo(
+        self,
+        index: int,
+        record: ProjectRecord,
+        stats: SourceStats,
+        photo: SourcePhoto,
+        hit: tuple[int, str, tuple[_Box, ...]] | None,
+        moved: list[tuple[KeyPlan, int]],
+    ) -> None:
+        stats.images += 1
+        if _is_holdout(photo):
+            stats.holdout_images += 1
+            self.holdout.add((index, photo.image_id))
+        for item in photo.items:
+            stats.items += 1
+            stats.labeled_items += item.validated
+            if item.class_name is not None:
+                stats.classes[item.class_name] = stats.classes.get(item.class_name, 0) + 1
+        if hit is None:
+            self._bytes(record, photo, moved)
+            return
+        j, image_id, existing = hit
+        self.duplicates[(index, photo.image_id)] = (j, image_id)
+        incoming = tuple(
+            _Box(i.state.bbox, i.class_name, i.state.label_source, i.state.class_source)
+            for i in photo.items
+        )
+        self.pairs.append(_Pair(index, photo.image_id, j, image_id, incoming, existing))
+
+    def _bytes(
+        self, record: ProjectRecord, photo: SourcePhoto, moved: list[tuple[KeyPlan, int]]
+    ) -> None:
+        """A kept original or a dataset-import file is placed in the target (D4 a, b); any other
+        key is shared as it is and costs nothing."""
+        try:
+            plan = target_key(photo.storage_key, source=record, target=self.target)
+        except ValueError:
+            return
+        if plan.kind in ('kept', 'copied'):
+            moved.append((plan, photo.size_bytes))
+
+    def _cost(self, moved: list[tuple[KeyPlan, int]]) -> None:
+        """Sort the page's bytes into linked and copied by the check the copy step makes (file
+        system calls: run in a thread)."""
+        for plan, size in moved:
+            cost = byte_cost(plan)
+            if cost == 'link':
+                self.to_link += size
+            elif cost == 'copy':
+                self.to_copy += size
 
 
-async def _dedup_stats(
-    client: Any,
+def _dedup_stats(
     request: CombineRequest,
     records: list[ProjectRecord],
     mapping: CombineMapping,
-    duplicates: dict[tuple[int, str], tuple[int, str]],
+    pairs: list[_Pair],
 ) -> tuple[int, int, list[dict[str, Any]]]:
-    """``(merged_items, conflicts, samples)`` of the boxes of duplicate images,
-    decided by the same rules the executor applies."""
+    """``(merged_items, conflicts, samples)`` of the boxes of duplicate photos, decided by the
+    same rules the copy applies."""
     merged = conflicts = 0
     samples: list[dict[str, Any]] = []
-    names = [await class_names_by_id(client, r) for r in records]
-    validated = [s.include.label_states == 'validated_only' for s in request.sources]
-    for (src_i, image_id), (pri_i, pri_id) in sorted(duplicates.items()):
-        mine = (await fetch_items(client, records[src_i], [image_id], validated[src_i])).get(
-            image_id, []
-        )
-        theirs = (await fetch_items(client, records[pri_i], [pri_id], validated[pri_i])).get(
-            pri_id, []
-        )
-        existing = probes_of(theirs, mapping, records[pri_i].slug, names[pri_i])
-        incoming = probes_of(mine, mapping, records[src_i].slug, names[src_i])
+    for pair in sorted(pairs, key=lambda p: (p.source, p.image_id)):
+        mine, theirs = records[pair.source].slug, records[pair.priority].slug
+        existing = probes_of(pair.existing, mapping, theirs)
+        incoming = probes_of(pair.incoming, mapping, mine)
         for decision in decide_merges(existing, incoming, iou_min=request.dedup_iou):
             if decision.kind == 'merge':
                 merged += 1
@@ -292,10 +428,10 @@ async def _dedup_stats(
                     other = existing[decision.existing or 0]
                     samples.append(
                         {
-                            'image_id': pri_id,
-                            'kept': {'project': records[pri_i].slug, 'class': other.target_class},
+                            'image_id': pair.priority_image_id,
+                            'kept': {'project': theirs, 'class': other.target_class},
                             'dropped': {
-                                'project': records[src_i].slug,
+                                'project': mine,
                                 'class': incoming[decision.incoming].target_class,
                             },
                         }
@@ -303,70 +439,34 @@ async def _dedup_stats(
     return merged, conflicts, samples
 
 
-def _nearest_dev(path: Path) -> int | None:
-    for candidate in (path, *path.parents):
-        try:
-            return candidate.stat().st_dev
-        except OSError:
-            continue
-    return None
-
-
-def _byte_counts(
-    records: list[ProjectRecord],
-    prints: list[Fingerprint],
-    duplicates: dict[tuple[int, str], tuple[int, str]],
-    target_upload_root: Path,
-) -> tuple[int, int]:
-    link = copy = 0
-    target_dev = _nearest_dev(target_upload_root)
-    for fp in prints:
-        if (fp.source_index, fp.image_id) in duplicates:
-            continue
-        root = records[fp.source_index].resources.upload_root
-        try:
-            Path(fp.path).relative_to(root)
-            size = Path(fp.path).stat().st_size
-        except (ValueError, OSError):
-            continue
-        if _nearest_dev(root) == target_dev:
-            link += size
-        else:
-            copy += size
-    return link, copy
-
-
 async def analyze(
-    client: Any, request: CombineRequest, records: list[ProjectRecord], *, target_dim: int
+    request: CombineRequest,
+    records: list[ProjectRecord],
+    *,
+    target_keys: frozenset[str],
 ) -> Analysis:
     """Read the sources and compute the whole plan. ``records`` are in
     ``request.sources`` order, every source present."""
     from src.config.curation_accessors import base_curation_config
-    from src.config.projects import resources_for_new
+    from src.config.projects import new_project_record
 
-    stats, prints, class_counts, holdout = await _source_pass(client, request, records)
+    target = new_project_record(request.target.slug, base_curation_config())
+    walk = _Walk(request, records, target)
+    await walk.run()
+    class_counts = {s.project: s.classes for s in walk.stats}
     registry_names = {
-        r.slug: {c.class_name for c in await class_names_registry(client, r)} for r in records
+        r.slug: {c.class_name for c in await class_names_registry(r)} for r in records
     }
     mapping = resolve_combine_mapping(request, class_counts, registry_names)
-    duplicates = (
-        await asyncio.to_thread(find_duplicates, prints)
-        if request.dedup == 'content_hash' and not mapping.errors
-        else {}
-    )
-    if duplicates and not mapping.errors:
-        merged, conflicts, samples = await _dedup_stats(
-            client, request, records, mapping, duplicates
-        )
+    if walk.pairs and not mapping.errors:
+        merged, conflicts, samples = _dedup_stats(request, records, mapping, walk.pairs)
     else:
         merged, conflicts, samples = 0, 0, []
-    union = set(holdout)
-    for member, priority in duplicates.items():
-        if member in holdout:
+    union = set(walk.holdout)
+    for member, priority in walk.duplicates.items():
+        if member in walk.holdout:
             union.discard(member)
             union.add(priority)
-    target_root = resources_for_new(request.target.slug, base_curation_config()).upload_root
-    link, copy = _byte_counts(records, prints, duplicates, target_root)
     warnings: list[CombineIssue] = []
     if conflicts:
         warnings.append(
@@ -377,7 +477,7 @@ async def analyze(
                 detail={'count': conflicts, 'samples': samples},
             )
         )
-    if request.holdout == 'recompute' and any(s.holdout_images for s in stats):
+    if request.holdout == 'recompute' and any(s.holdout_images for s in walk.stats):
         warnings.append(
             CombineIssue(
                 code='holdout_recompute_contamination',
@@ -386,53 +486,48 @@ async def analyze(
                 'the recomputed test images',
             )
         )
-    warnings.extend(await embedding_model_mismatch(client, records, target_dim))
-    warnings.extend(await region_profiles_differ(client, request, records))
+    warnings.extend(await embedding_model_mismatch(records, target_keys))
+    warnings.extend(await region_profiles_differ(request, records))
     return Analysis(
         request=request,
         records=records,
         mapping=mapping,
-        stats=stats,
-        fingerprints=prints,
-        duplicates=duplicates,
+        stats=walk.stats,
+        duplicates=walk.duplicates,
         holdout_images=len(union),
         merged_items=merged,
         conflicts=conflicts,
         conflict_samples=samples,
-        to_link_bytes=link,
-        to_copy_bytes=copy,
-        errors=list(mapping.errors),
+        to_link_bytes=walk.to_link,
+        to_copy_bytes=walk.to_copy,
+        errors=[*walk.errors, *mapping.errors],
         warnings=warnings,
     )
 
 
-async def class_names_registry(client: Any, record: ProjectRecord) -> list[Any]:
+async def class_names_registry(record: ProjectRecord) -> list[Any]:
     from src.services.curation.registry_access import project_registry
 
-    return (await project_registry(client, record)).classes
+    return (await project_registry(record)).classes
 
 
 # -------------------------------------------------------------- preview wire
 
 
-async def source_state(client: Any, record: ProjectRecord) -> dict[str, Any]:
-    """What ``preview_sha`` pins of a source: its registry revision, its items
-    doc count and the newest item write."""
-    index = record.resources.indexes[IndexRole.ITEMS]
-    with bind_project(record, read_only=True):
-        count = (await client.count(index=index, body={'query': {'match_all': {}}})).get('count')
-        resp = await client.search(
-            index=index,
-            body={
-                'size': 1,
-                'query': {'match_all': {}},
-                'sort': [{'updated_at': 'desc'}],
-                '_source': ['updated_at'],
-            },
-        )
-    hits = (resp.get('hits') or {}).get('hits') or []
-    newest = (hits[0].get('_source') or {}).get('updated_at') if hits else None
-    return {'slug': record.slug, 'revision': record.revision, 'items': count, 'newest': newest}
+async def source_state(record: ProjectRecord) -> dict[str, Any]:
+    """What ``preview_sha`` pins of a source (P3): its registry revision, the newest item write,
+    its newest photo key and its item total. A machine result rewritten on an existing item (a
+    VLM opinion, a region re-run) is not pinned; a changed class mapping is, through the revision."""
+    assert record.id is not None
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        pin = await combine_reads.source_pin(session, record.id)
+    return {
+        'slug': record.slug,
+        'revision': record.revision,
+        'items_updated': pin.last_item_update,
+        'photos_max': pin.last_photo_key,
+        'items_total': pin.item_total,
+    }
 
 
 def compute_preview_sha(request: CombineRequest, states: list[dict[str, Any]]) -> str:
@@ -528,27 +623,12 @@ def build_preview(
     )
 
 
-def duplicates_wire(duplicates: dict[tuple[int, str], tuple[int, str]]) -> dict[str, list[Any]]:
-    """The duplicate map as JSON (``"<source index>:<image id>"`` keys)."""
-    return {f'{i}:{image}': [pi, pid] for (i, image), (pi, pid) in duplicates.items()}
-
-
-def duplicates_from_wire(raw: dict[str, list[Any]]) -> dict[tuple[int, str], tuple[int, str]]:
-    out: dict[tuple[int, str], tuple[int, str]] = {}
-    for key, (pi, pid) in raw.items():
-        i, _, image = key.partition(':')
-        out[(int(i), image)] = (int(pi), str(pid))
-    return out
-
-
 __all__ = [
     'Analysis',
     'analyze',
     'build_preview',
     'check_target',
     'compute_preview_sha',
-    'duplicates_from_wire',
-    'duplicates_wire',
     'probes_of',
     'resolve_sources',
     'source_state',

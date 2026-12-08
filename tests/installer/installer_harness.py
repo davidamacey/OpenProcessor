@@ -185,6 +185,10 @@ class Shimmed:
             'SHIM_LATEST': RELEASE,
             'OP_ARTIFACT_BASE_URL': 'https://release.test/assets',
             'OP_RAW_BASE_URL': 'https://release.test/raw',
+            # The tests that are not about footprints run the standard layout on a roomy host; the
+            # footprint tests pass OP_FOOTPRINT='' (auto) or their own host size.
+            'OP_FOOTPRINT': 'standard',
+            'OP_HOST_MEM_MB': '65536',
         }
         env.update(extra)
         return env

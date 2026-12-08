@@ -14,8 +14,17 @@ from fastapi.routing import APIRoute, iter_route_contexts
 
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from fastapi.routing import RouteContext
+
+
+def router_routes(router: APIRouter) -> list[RouteContext]:
+    """The endpoints of one router, the routers it includes (a recipient's, a visitor's) among them."""
+    return [
+        ctx
+        for ctx in iter_route_contexts(router.routes)
+        if isinstance(ctx.original_route, APIRoute)
+    ]
 
 
 def api_routes(app: FastAPI) -> list[RouteContext]:

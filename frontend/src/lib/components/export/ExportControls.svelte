@@ -1,11 +1,16 @@
 <script lang="ts">
-  /** /export's "Export to staging" section: options, registry downloads,
+  /** /export's "Export a training set" section: options, registry downloads,
    *  and the served status of the latest export. */
-  import { formatTimestamp } from '$lib/format/date';
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
+  import { exportStatusWords } from '$lib/export/exportStatusWords';
+  import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import { getClassRegistryUrl, getDataYamlUrl, getManifestUrl } from '$lib/api_export';
   import { formatCount } from '$lib/format/count';
+  import NearDupStalePanel from '$components/export/NearDupStalePanel.svelte';
   import ExportItemFilter from '$lib/components/itemFilter/ExportItemFilter.svelte';
   import {
     downloadUrl,
@@ -20,90 +25,117 @@
   }
 
   let { run, hasMulticlassExport }: Props = $props();
+
+  // The served counts an export with these options would write, re-read (debounced) when an
+  // option or the filter changes.
+  $effect(() => {
+    void run.requireFullyLabeled;
+    void run.collapseNearDuplicates;
+    void JSON.stringify(run.exportFilter.toBody());
+    const t = setTimeout(() => void run.refreshPreview(), 400);
+    return () => clearTimeout(t);
+  });
 </script>
 
 <!-- Export controls + downloads + training command -->
 <section class="surface p-4">
-  <h2 class="mb-3 text-sm font-semibold text-zinc-300">Export to staging</h2>
+  <h2 class="mb-3 text-body font-semibold text-fg-2">Export a training set</h2>
+  <NearDupStalePanel refresh={run.nearDup} />
   <div class="flex flex-wrap items-end gap-3">
-    <label class="text-xs">
-      <span class="mb-1 block text-zinc-400">Version tag (optional)</span>
+    <label class="text-meta">
+      <span class="mb-1 block text-fg-2">Version tag (optional)</span>
       <input
         type="text"
         bind:value={run.versionTag}
-        placeholder="optional, e.g. baseline-a"
+        placeholder="For example baseline-a"
         class="input w-48"
       />
     </label>
     <label
-      class="flex cursor-pointer items-center gap-2 pb-1.5 text-xs text-zinc-300"
+      class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
       title="Drop any exported image that still has an unvalidated or otherwise unlabeled object on it, instead of letting the detector learn that object as background."
     >
       <input
         type="checkbox"
         bind:checked={run.requireFullyLabeled}
-        class="h-4 w-4 cursor-pointer accent-blue-500"
+        class="h-4 w-4 cursor-pointer accent-accent"
       />
       Only images whose every object is labeled
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
+    <label
+      class="flex min-h-6 touch:min-h-11 cursor-pointer items-center gap-2 text-meta text-fg-2"
+      title="Keep one item per near-duplicate group. Needs a current near-duplicate run."
+    >
+      <input
+        type="checkbox"
+        data-testid="export-collapse-near-dup"
+        bind:checked={run.collapseNearDuplicates}
+        class="h-4 w-4 cursor-pointer accent-accent"
+      />
+      Collapse near-duplicates
+    </label>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    <Button
+      variant="primary"
       onclick={() => void run.runExport()}
       disabled={run.exportRunning || run.exportBlocked}
+      disabledReason={run.exportRunning
+        ? 'An export is running.'
+        : run.blockingReasons.length > 0
+          ? run.blockingReasons.join('. ')
+          : 'The export is blocked until the problems above are fixed.'}
     >
       {run.exportRunning
         ? 'Exporting…'
         : run.exportState?.status === 'success'
           ? 'Re-export'
           : 'Export'}
-    </button>
+    </Button>
 
     <span class="grow"></span>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        class_registry.json
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        data.yaml
-      </button>
-      <button
-        type="button"
-        class="btn"
-        onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
-        disabled={!hasMulticlassExport}
-        title={hasMulticlassExport
-          ? ''
-          : 'No frozen multi-class (yolo) export on disk yet'}
-      >
-        manifest.json
-      </button>
-      {#if !hasMulticlassExport}
-        <span class="text-[11px] text-zinc-500">No frozen multi-class export yet</span>
-      {/if}
-    </div>
+    {#if hasMulticlassExport}
+      <div class="flex flex-wrap items-center gap-2" data-testid="export-downloads">
+        <span class="text-meta text-fg-2">Download the last export:</span>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getClassRegistryUrl(), 'class_registry.json')}
+          title="The list of classes and their numbers"
+        >
+          Class list
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getDataYamlUrl(), 'data.yaml')}
+          title="The dataset description the trainer reads"
+        >
+          Dataset description
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick={() => downloadUrl(getManifestUrl(), 'manifest.json')}
+          title="What the export holds and how it was made"
+        >
+          Contents
+        </button>
+      </div>
+    {/if}
   </div>
+  {#if !hasMulticlassExport}
+    <p class="mt-2 text-meta text-fg-3" data-testid="export-no-downloads">
+      Nothing to download until a training set has been exported.
+    </p>
+  {/if}
 
+  <!-- The reasons are always printed: the button's tooltip alone is no help on a touch screen. -->
   {#if run.exportBlocked && run.blockingReasons.length > 0}
     <ul
-      class="mt-2 list-inside list-disc text-xs text-amber-300"
+      class="mt-2 list-inside list-disc text-meta text-warn-text"
       data-testid="export-blocking-reasons"
     >
       {#each run.blockingReasons as reason, i (i)}
@@ -112,28 +144,52 @@
     </ul>
   {/if}
 
+  {#if run.previewError && !run.blockingReasons.some( (r) => run.previewError?.includes(r) )}
+    <p class="mt-2 text-meta text-warn-text" data-testid="export-preview-error">
+      No count: {run.previewError}
+    </p>
+  {:else if run.preview}
+    <p class="mt-2 text-meta text-fg-2" data-testid="export-preview">
+      This export would hold
+      <span class="text-fg-1 tabular-nums">{formatCount(run.preview.object_count)}</span>
+      objects in
+      <span class="text-fg-1 tabular-nums">{formatCount(run.preview.image_count)}</span>
+      images{run.preview.images_dropped_not_fully_labeled > 0
+        ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labeled`
+        : ''}.
+    </p>
+    {#if run.preview.warning && !run.blockingReasons.some( (r) => run.preview?.warning?.includes(r) )}
+      <p class="mt-1 text-meta text-warn-text" data-testid="export-preview-warning">
+        {run.preview.warning}
+      </p>
+    {/if}
+  {/if}
+
   <ExportItemFilter state={run.exportFilter} />
 
   {#if run.exportState}
-    <div class="mt-3 text-xs text-zinc-400">
-      Last status: <span class="font-mono text-zinc-200">{run.exportState.status}</span>
+    <div class="mt-3 text-meta text-fg-2">
+      Last export: <span class="text-fg-1">
+        {exportStatusWords(run.exportState.status)}
+      </span>
       {#if run.exportState.last_run}
-        · {formatTimestamp(run.exportState.last_run)}
+        · {formatInstant(run.exportState.last_run)}
       {/if}
-      {#if run.exportState.export_dir}
-        · <span class="font-mono text-zinc-300">{run.exportState.export_dir}</span>
+      {#if run.exportState.export_name}
+        · <code class="text-fg-2">{run.exportState.export_name}</code>
       {/if}
       {#if run.exportState.error}
-        · <span class="text-red-300">{run.exportState.error}</span>
+        · <span class="text-danger-text">{run.exportState.error}</span>
       {/if}
     </div>
     {#if run.exportState.status === 'success'}
-      <p class="mt-2 text-xs text-zinc-400">
+      <p class="mt-2 text-meta text-fg-2">
         Next: <a
           href={resolve(projectHref('/train'))}
-          class="text-blue-400 underline hover:text-blue-300"
-          >train on this export from the Train cockpit</a
-        >.
+          class="text-accent-text underline hover:text-accent-text"
+        >
+          train on this export from the Train cockpit
+        </a>.
       </p>
     {/if}
 
@@ -144,21 +200,19 @@
          (formatCount); with none of them served (no export yet) this
          whole block doesn't render rather than showing blanks. -->
     {#if run.exportState.image_count != null || run.exportState.object_count != null || run.exportState.class_count != null || run.exportState.split_counts}
-      <div class="mt-3 flex flex-wrap gap-2 text-xs">
+      <div class="mt-3 flex flex-wrap gap-2 text-meta">
         {#if run.exportState.image_count != null || run.exportState.object_count != null}
-          <span class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1">
-            <span class="ml-1 font-mono text-zinc-200"
-              >{formatCount(run.exportState.object_count)}</span
-            >
-            <span class="text-zinc-500">objects in</span>
-            <span class="ml-1 font-mono text-zinc-200"
-              >{formatCount(run.exportState.image_count)}</span
-            >
-            <span class="text-zinc-500">images</span>
+          <span class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1">
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.object_count)}
+            </span>
+            <span class="text-fg-3">objects in</span>
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.image_count)}
+            </span>
+            <span class="text-fg-3">images</span>
             {#if run.exportState.group_key}
-              <span class="ml-1 text-zinc-500"
-                >(grouped by {run.exportState.group_key})</span
-              >
+              <span class="ml-1 text-fg-3">(grouped by {run.exportState.group_key})</span>
             {/if}
           </span>
         {/if}
@@ -170,36 +224,36 @@
                only as the fallback for an export/backend written before
                the field existed. -->
           <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1"
+            class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1"
             data-testid="export-class-count"
           >
             {#if run.exportState.classes_with_objects != null}
-              <span class="font-mono text-zinc-200"
-                >{run.exportState.classes_with_objects}</span
-              >
-              <span class="text-zinc-500">classes with objects</span>
-              <span class="ml-1 text-zinc-500"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportState.classes_with_objects}
+              </span>
+              <span class="text-fg-3">classes with objects</span>
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else if run.exportState.class_split_counts}
-              <span class="font-mono text-zinc-200"
-                >{run.exportClassSplit.withObjects.length}</span
-              >
-              <span class="text-zinc-500">classes with objects</span>
-              <span class="ml-1 text-zinc-500"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportClassSplit.withObjects.length}
+              </span>
+              <span class="text-fg-3">classes with objects</span>
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else}
-              <span class="text-zinc-500">classes in registry</span>
-              <span class="ml-1 font-mono text-zinc-200"
-                >{run.exportState.class_count}</span
-              >
+              <span class="text-fg-3">classes in registry</span>
+              <span class="ml-1 text-fg-1 tabular-nums">
+                {run.exportState.class_count}
+              </span>
             {/if}
           </span>
         {/if}
         {#if run.exportState.split_counts}
           <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1 font-mono"
+            class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1 tabular-nums"
             title="Images per split"
           >
             images: train {run.exportState.split_counts.train.toLocaleString()} · val {run.exportState.split_counts.val.toLocaleString()}
@@ -208,7 +262,7 @@
         {/if}
         {#if run.exportState.split_object_counts}
           <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1 font-mono"
+            class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1 tabular-nums"
             title="Objects (label lines) per split"
           >
             objects: train {run.exportState.split_object_counts.train.toLocaleString()} · val
@@ -223,103 +277,71 @@
          export (formatCount renders "—"); the whole block hides when
          nothing here was ever recorded. -->
     {#if run.exportState.require_fully_labeled_images != null || run.exportState.unlabeled_items_on_exported_images != null || run.exportState.images_with_unlabeled_items != null || run.exportState.images_dropped_not_fully_labeled != null || run.exportState.skipped_items != null}
-      <div class="mt-2 flex flex-wrap gap-2 text-xs text-zinc-400">
+      <dl
+        class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta"
+        data-testid="export-quality"
+      >
         {#if run.exportState.require_fully_labeled_images != null}
-          <span class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1">
-            require_fully_labeled_images: <span class="font-mono text-zinc-200"
-              >{run.exportState.require_fully_labeled_images ? 'true' : 'false'}</span
-            >
-          </span>
+          <dt class="text-fg-3">Only fully labeled photos</dt>
+          <dd class="text-fg-1">
+            {run.exportState.require_fully_labeled_images ? 'on' : 'off'}
+          </dd>
         {/if}
         {#if run.exportState.unlabeled_items_on_exported_images != null}
-          <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1"
-            title="Objects on exported images the export did not label — learned as background."
+          <dt
+            class="text-fg-3"
+            title="Objects on exported photos the export did not label; they are learned as background."
           >
-            unlabeled objects on exported images: <span class="font-mono text-zinc-200"
-              >{formatCount(run.exportState.unlabeled_items_on_exported_images)}</span
-            >
-          </span>
+            Unlabeled objects on exported photos
+          </dt>
+          <dd class="text-fg-1 tabular-nums">
+            {formatCount(run.exportState.unlabeled_items_on_exported_images)}
+          </dd>
         {/if}
         {#if run.exportState.images_with_unlabeled_items != null}
-          <span class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1">
-            images with an unlabeled object: <span class="font-mono text-zinc-200"
-              >{formatCount(run.exportState.images_with_unlabeled_items)}</span
-            >
-          </span>
+          <dt class="text-fg-3">Photos with an unlabeled object</dt>
+          <dd class="text-fg-1 tabular-nums">
+            {formatCount(run.exportState.images_with_unlabeled_items)}
+          </dd>
         {/if}
         {#if run.exportState.images_dropped_not_fully_labeled != null}
-          <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1"
-            title="Images left out by require_fully_labeled_images (0 when it was off)."
+          <dt
+            class="text-fg-3"
+            title="Photos left out because only fully labeled photos was on (0 when it was off)."
           >
-            images dropped (not fully labeled): <span class="font-mono text-zinc-200"
-              >{formatCount(run.exportState.images_dropped_not_fully_labeled)}</span
-            >
-          </span>
+            Photos left out (not fully labeled)
+          </dt>
+          <dd class="text-fg-1 tabular-nums">
+            {formatCount(run.exportState.images_dropped_not_fully_labeled)}
+          </dd>
         {/if}
         {#if run.exportState.skipped_items != null}
-          <span
-            class="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1"
-            title="Validated items the export couldn't write: no source image id, or no usable box/class."
-            data-testid="export-skipped-items"
-          >
-            skipped items: <span class="font-mono text-zinc-200"
-              >{formatCount(run.exportState.skipped_items.no_image_id)} no image id · {formatCount(
-                run.exportState.skipped_items.no_usable_box_or_class,
-              )} no usable box/class</span
-            >
-          </span>
+          <dt class="text-fg-3" title="Validated items the export could not write.">
+            Items skipped
+          </dt>
+          <dd class="text-fg-1 tabular-nums" data-testid="export-skipped-items">
+            {formatCount(run.exportState.skipped_items.no_image_id)} without a source image
+            id · {formatCount(run.exportState.skipped_items.no_usable_box_or_class)} without
+            a usable box or class
+          </dd>
         {/if}
-      </div>
+      </dl>
     {/if}
 
     {#if run.exportState.class_split_counts && run.exportState.class_split_counts.length > 0}
-      <details class="mt-3 text-xs">
-        <summary class="cursor-pointer text-zinc-400 hover:text-zinc-200">
-          Per-class object counts ({run.exportClassSplit.withObjects.length} classes with objects)
-        </summary>
-        <div class="mt-2 max-h-64 overflow-auto rounded border border-zinc-800">
-          <table class="w-full text-xs">
-            <thead
-              class="sticky top-0 border-b border-zinc-800 bg-zinc-950 text-left uppercase text-zinc-500"
-            >
-              <tr>
-                <th class="px-2 py-1 font-medium">Class</th>
-                <th class="px-2 py-1 text-right font-medium">Train (objects)</th>
-                <th class="px-2 py-1 text-right font-medium">Val (objects)</th>
-                <th class="px-2 py-1 text-right font-medium">Test (objects)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each run.exportClassSplit.withObjects as c (c.class_id)}
-                {@const missing = c.train === 0 || c.val === 0}
-                <tr
-                  class="border-b border-zinc-900 {missing
-                    ? 'bg-red-500/10 text-red-200'
-                    : 'text-zinc-300'}"
-                >
-                  <td class="px-2 py-1">{c.class_name}</td>
-                  <td class="px-2 py-1 text-right font-mono"
-                    >{c.train.toLocaleString()}</td
-                  >
-                  <td class="px-2 py-1 text-right font-mono">{c.val.toLocaleString()}</td>
-                  <td class="px-2 py-1 text-right font-mono">{c.test.toLocaleString()}</td
-                  >
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+      <Disclosure class="mt-3 text-meta" summaryClass="text-fg-2 hover:text-fg-1">
+        {#snippet summary()}Per-class object counts ({run.exportClassSplit.withObjects
+            .length} classes with objects){/snippet}
+        <ClassSplitTable class="mt-2 max-h-64" rows={run.exportClassSplit.withObjects} />
         {#if run.exportClassSplit.empty.length > 0}
-          <p class="mt-1 text-zinc-500" data-testid="export-empty-classes">
+          <p class="mt-1 text-fg-3" data-testid="export-empty-classes">
             {run.exportClassSplit.empty.length} class{run.exportClassSplit.empty
               .length === 1
               ? ''
               : 'es'} with no objects in this export
           </p>
         {/if}
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </section>

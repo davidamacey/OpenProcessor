@@ -5,17 +5,23 @@ Split out of ``vlm_labeler.py``.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
 from src.core.logging import get_logger
+from src.services.labeling.vlm_chunks import run_chunks
 from src.services.labeling.vlm_client import extract_message_content, extract_reasoning_content
-from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, VlmLabelerCore, _b64_jpeg
+from src.services.labeling.vlm_labeler_core import (
+    _RESULTS_ENVELOPE,
+    CHAT_CALL_ERRORS,
+    VlmLabelerCore,
+    _b64_jpeg,
+)
 from src.services.labeling.vlm_models import RegionCrop, VlmRegionVerdict, VlmTransportError
 from src.services.labeling.vlm_reply_parse import (
     _align_batch_entries,
     _coerce_bool,
+    _extract_batch_array,
     _extract_region_text,
     _normalize_confidence,
     _strip_markdown_fences,
@@ -62,7 +68,7 @@ class VerifyOps(VlmLabelerCore):
                     ],
                 },
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             # Reasoning VLMs think out loud before answering, and the
             # verify-and-read prompt is longer than a verify-only ask.
             # 1024 leaves headroom for a long reasoning preamble plus
@@ -72,7 +78,7 @@ class VerifyOps(VlmLabelerCore):
 
         try:
             response = await self._post_chat(payload)
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.verify_region_failed',
                 crop_id=crop.crop_id,
@@ -117,10 +123,7 @@ class VerifyOps(VlmLabelerCore):
         per_call = max(1, min(per_call, self.max_images_per_call))
 
         chunks = [crops[i : i + per_call] for i in range(0, len(crops), per_call)]
-        chunk_results_list = await asyncio.gather(
-            *[self._verify_region_chunk(c) for c in chunks],
-            return_exceptions=False,
-        )
+        chunk_results_list = await run_chunks([self._verify_region_chunk(c) for c in chunks])
         results: list[VlmRegionVerdict] = []
         for cr in chunk_results_list:
             results.extend(cr)
@@ -163,7 +166,7 @@ class VerifyOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.region_batch_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             # Batched verify-and-read. Per-image output schema is
             # roughly 80 tokens and the reasoning preamble scales with
             # image count. 2048 covers a worst-case 6-image batch;
@@ -181,7 +184,7 @@ class VerifyOps(VlmLabelerCore):
 
         try:
             response = await self._post_chat(payload)
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.verify_region_chunk_failed',
                 chunk_size=len(chunk),
@@ -205,7 +208,7 @@ class VerifyOps(VlmLabelerCore):
             logger.info(
                 'vlm_labeler.region_batch_reply_from_reasoning',
                 chunk_size=len(chunk),
-                content_preview=content[:80],
+                content_len=len(content),
             )
             return from_reasoning
         return verdicts
@@ -240,43 +243,14 @@ class VerifyOps(VlmLabelerCore):
                 logger.warning('vlm_labeler.region_batch_parse_empty', chunk_size=len(chunk))
             return []
 
-        # Try the bare reply first; fall back to scanning for the first
-        # balanced JSON array embedded in any preamble.
-        candidates: list[str] = [raw]
-        depth = 0
-        start = -1
-        for i, ch in enumerate(raw):
-            if ch == '[':
-                if depth == 0:
-                    start = i
-                depth += 1
-            elif ch == ']' and depth > 0:
-                depth -= 1
-                if depth == 0 and start >= 0:
-                    candidates.append(raw[start : i + 1])
-                    start = -1
-
-        parsed: Any = None
-        for c in candidates:
-            try:
-                parsed = json.loads(c)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict):
-                for key in ('results', 'predictions', 'data'):
-                    if key in parsed and isinstance(parsed[key], list):
-                        parsed = parsed[key]
-                        break
-            if isinstance(parsed, list):
-                break
-            parsed = None
+        parsed = _extract_batch_array(raw)
 
         if not isinstance(parsed, list):
             if log_failures:
                 logger.warning(
                     'vlm_labeler.region_batch_parse_failed',
                     chunk_size=len(chunk),
-                    raw_preview=raw[:200],
+                    raw_len=len(raw),
                 )
             return []
 
@@ -287,7 +261,7 @@ class VerifyOps(VlmLabelerCore):
                     'vlm_labeler.region_batch_misaligned',
                     chunk_size=len(chunk),
                     n_entries=len(parsed),
-                    raw_preview=raw[:200],
+                    raw_len=len(raw),
                 )
             return []
 
@@ -360,7 +334,7 @@ class VerifyOps(VlmLabelerCore):
             logger.warning(
                 'vlm_labeler.region_parse_failed',
                 crop_id=crop.crop_id,
-                raw_preview=raw[:200],
+                raw_len=len(raw),
             )
             return None
         if not isinstance(parsed, dict):

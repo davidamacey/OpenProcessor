@@ -1,0 +1,12 @@
+"""Tasks of the clustering family: the run and the partition fill."""
+
+from __future__ import annotations
+
+from src.services.clustering.job import cluster_fill, cluster_run
+from src.services.clustering.region_fp_job import region_fp_centroids
+from src.tasks.runtime.register import register_job
+
+
+register_job('cluster_run', cluster_run)
+register_job('cluster_fill', cluster_fill)
+register_job('region_fp_centroids', region_fp_centroids)

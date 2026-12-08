@@ -1,0 +1,87 @@
+---
+sidebar_position: 16
+title: Backup, restore and maintenance
+---
+
+# Backup, restore and the maintenance screen
+
+The library backup copies your database (labels, decisions, people, faces, text, settings), state files
+and promoted models to a **target**: a folder, a bucket or a restic server. It does not copy `secrets/`,
+thumbnails and previews, exported zips or your photo folders; back those up too (three copies, two kinds
+of media, one off site). After a restore on a new machine, put the photo folders back at the same paths
+as before: the restored library lists its photos, but their thumbnails stay missing (`source_missing`)
+until the originals are there.
+
+## Set it up
+
+On the server, once:
+
+```bash
+./openprocessor backup init                    # the default place; prints the recovery sheet
+./openprocessor backup target add NAME --repository URL [--create]
+./openprocessor backup now
+```
+
+A target's password and keys are typed on the server terminal only; the web page never takes a secret.
+
+### A second place on a NAS
+
+The default place sits on the server's own disk. To keep a copy on a NAS, mount the share on the server
+first (fstab or a systemd automount), then name its folder in `.env` and add the place:
+
+```bash
+# .env
+OP_BACKUP_NAS_DIR=/srv/backup-share/openprocessor
+./openprocessor start                          # mounts it for the backup worker at /backup/nas
+./openprocessor backup target add nas --repository /backup/nas/repository --create
+```
+
+The share must be mounted, and on a mount of its own. A share that is not mounted leaves an empty folder on
+the server's disk, and a repository made there would fill that disk and protect nothing. So `start`, the
+installer and `backup target add` all stop with "not mounted" while the folder is on the same disk as the
+install (or `findmnt` cannot say which mount it is on), and nothing is started or created. A scheduled backup
+that finds the share gone fails with "the backup place is missing" instead of writing elsewhere. Keep the
+`local` place or remove it with `backup target remove local`; the repository and its password file stay.
+
+## The Backup page
+
+Only an administrator sees it (**Library, Server, Backup**; anyone else is told so). It lists each target with
+a plain status (ok, never run, failing, target missing, target full, wrong password, overdue, not verified),
+its last good backup and size, what is and is not copied, and the restore points.
+
+<Screenshot name="app/library-backup-1440.webp" alt="The Backup page: a target with its last backup and schedule" caption="Backup: status, schedule, what is copied and what is not (restore points follow below)" width={1440} height={572} />
+
+You can:
+
+- change the schedule, how many daily, weekly and monthly copies are kept, and what is copied;
+- **back up now**;
+- **verify**: a copy that only exists is not a good copy, so verify restores it into a scratch database
+  and checks the counts and a sample of 200 photos against their recorded hashes. A pass sets "last good
+  backup". The schedule also checks a share of the repository after every backup;
+- **restore** to a restore point. You type the phrase the page shows (the point's date and time in
+  words); the page tells you how many photos and decisions were added since and about how many minutes
+  it will take.
+
+## While a restore runs
+
+The whole install shows the **maintenance screen**: it follows the restore step by step, reads are
+served (read-only) and every change is refused with a short "please wait". The restored library is
+built beside the live one and switched in at the end; any failure removes the copy and leaves the app
+as it was. Afterwards the previous library is kept: **undo** the restore, or **discard** the old library
+to free the space. The app never removes it by itself.
+
+## Limits
+
+- `./openprocessor backup restore ... --offline` needs the stack stopped (`./openprocessor stop`). If it fails, the
+  stack stays stopped, because the library may be only partly restored; `./openprocessor backup maintenance status`
+  shows where it stopped. Fix the cause and run the same command again. A restore refused before it changed anything
+  (an unknown restore point id, `--fresh` over a library that holds photos) says "nothing was changed"; the library is
+  as it was and `./openprocessor start` brings it back. Either way "stopped" means the apps; PostgreSQL and Valkey
+  keep running.
+- Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
+- A backup made by a newer version cannot be restored by an older one.
+- A restore is refused when another restore is running, a previous library is still kept, the backup
+  queue is paused, or a connection pooler sits in front of the database.
+- Developer view: [Backup and restore, for developers](../developer-guide/library-backup-dev.mdx).
+  Terminal commands: [Control plane](./control-plane.mdx#library-backup); host backups and upgrades:
+  [Upgrade, repair and back up](./upgrade-and-backup.mdx).

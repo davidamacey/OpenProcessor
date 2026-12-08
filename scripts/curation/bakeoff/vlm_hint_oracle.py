@@ -4,17 +4,18 @@
 Two steps, run by hand around two labeling runs of the same crops (one with a
 pack whose ``detector_hint_min_confidence_pct`` is 0, one with it set):
 
-    # after each run, dump (crop, oracle name, VLM answer) for that run's pack
+    # after each run, dump (crop, oracle name, VLM answer) of that run
     .venv/bin/python scripts/curation/bakeoff/vlm_hint_oracle.py dump \\
-        --project <slug> --pack <pack-name> --truth-field <field> --out off.jsonl
+        --project <slug> --out off.jsonl
 
     .venv/bin/python scripts/curation/bakeoff/vlm_hint_oracle.py compare \\
         --off off.jsonl --on on.jsonl
 
-``dump`` reads items whose ``vlm_prompt_pack`` stamp starts with ``--pack`` and
-writes ``{"crop_id", "truth", "answer"}`` per line; ``answer`` is the registry
-class name the VLM landed on, or ``""`` when it gave none (unmatched, new class,
-empty). ``compare`` reports overall accuracy (an unanswered crop counts as wrong)
+``dump`` reads the project's items that hold an import's suggested class (the oracle name; import
+the dataset as suggestions so nothing is locked) with the class the VLM matched for each, the latest run's (an item keeps one VLM opinion,
+which the next run replaces), and writes ``{"crop_id", "truth", "answer"}`` per line;
+``answer`` is the registry class name the VLM landed on, or ``""`` when it gave none
+(unmatched, new class, empty). ``compare`` reports overall accuracy (an unanswered crop counts as wrong)
 and accuracy when answered, for each run, over the crops both runs cover.
 Class identity is the name throughout. Read-only.
 """
@@ -28,7 +29,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.db.engine import run_with_engine
 
+
+_PAGE = 500
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -80,45 +84,26 @@ def compare(off: dict[str, dict[str, str]], on: dict[str, dict[str, str]]) -> di
 
 
 async def _dump(args: argparse.Namespace) -> int:
-    from src.config import get_curation_config
-    from src.services.projects.guard import make_script_opensearch
+    from src.config.project_context import current_project_id
+    from src.db.repos.vlm_work import oracle_rows
+    from src.db.session import async_session_factory, project_tx
     from src.services.projects.script_binding import abind_script_project
 
-    await abind_script_project(args.project, opensearch_url=args.opensearch_url)
-    client = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=300)
-    index = get_curation_config().items_index
+    await abind_script_project(args.project)
+    project = current_project_id()
     written = 0
-    try:
-        search_after: list[Any] | None = None
-        with args.out.open('w') as fh:
-            while True:
-                body: dict[str, Any] = {
-                    'size': 500,
-                    'sort': [{'crop_id': 'asc'}],
-                    '_source': ['crop_id', 'class_name', 'class_source', args.truth_field],
-                    'query': {'bool': {'filter': [{'prefix': {'vlm_prompt_pack': args.pack}}]}},
-                }
-                if search_after:
-                    body['search_after'] = search_after
-                hits = (await client.search(index=index, body=body))['hits']['hits']
-                if not hits:
-                    break
-                for hit in hits:
-                    src = hit['_source']
-                    truth = src.get(args.truth_field)
-                    if not truth:
-                        continue
-                    answered = src.get('class_source') == 'vlm' and src.get('class_name')
-                    rec = {
-                        'crop_id': src['crop_id'],
-                        'truth': truth,
-                        'answer': src['class_name'] if answered else '',
-                    }
-                    fh.write(json.dumps(rec) + '\n')
-                    written += 1
-                search_after = hits[-1]['sort']
-    finally:
-        await client.close()
+    after = 0
+    with args.out.open('w') as fh:
+        while True:
+            async with async_session_factory()() as session, project_tx(session, project):
+                page = await oracle_rows(session, project, after=after, limit=_PAGE)
+            if not page:
+                break
+            for row in page:
+                rec = {'crop_id': row.crop_id, 'truth': row.truth, 'answer': row.answer}
+                fh.write(json.dumps(rec) + '\n')
+            written += len(page)
+            after = page[-1].item_key
     print(f'wrote {written} record(s) to {args.out}')
     return 0 if written else 1
 
@@ -128,10 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest='cmd', required=True)
     d = sub.add_parser('dump', help='write (crop, truth, answer) records for one run')
     d.add_argument('--project', required=True)
-    d.add_argument('--pack', required=True, help='pack name the run used (stamp prefix)')
-    d.add_argument('--truth-field', required=True, help='item field holding the oracle name')
     d.add_argument('--out', type=Path, required=True)
-    d.add_argument('--opensearch-url', default='http://localhost:4607')
     c = sub.add_parser('compare', help='score an off run against an on run')
     c.add_argument('--off', type=Path, required=True)
     c.add_argument('--on', type=Path, required=True)
@@ -141,7 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     if args.cmd == 'dump':
-        return asyncio.run(_dump(args))
+        return asyncio.run(run_with_engine(_dump(args), 'op-vlm-hint-oracle'))
     try:
         result = compare(load_records(args.off), load_records(args.on))
     except ValueError as exc:

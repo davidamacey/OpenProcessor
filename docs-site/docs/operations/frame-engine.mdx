@@ -1,0 +1,194 @@
+---
+sidebar_position: 3
+title: The frame engine
+---
+
+# The frame engine
+
+The frame engine (service `frame-engine`) is the part of OpenProcessor that reads your photos. It
+decodes each photo once on the GPU and, from that one decoded frame, runs the detector, the
+embeddings, and when asked the faces and the text. It also cuts the crops. The API never decodes
+a photo itself. The engine calls the models in Triton, so it must run on **the same GPU as
+Triton**. It starts with the core stack; there is nothing to enable ([settings below](#settings)).
+
+Speed numbers are on [Measured performance](../reference/performance.mdx).
+
+## Two encoders, two vectors
+
+A photo gets two kinds of vector, from two Triton models that share PE-Core's weights and its text
+tower and nothing else:
+
+| Vector | Model | Input | What goes in |
+|---|---|---|---|
+| The photo (frame) | `pe_image_encoder` | 336 x 336 | the photo scaled so its shorter side is 336, center square |
+| Each object (item, box) | `pe_crop_encoder` | 224 x 224 (or 336 x 336, see below) | the **whole** box, scaled to fit the square with its aspect kept (antialiased when the box is larger than the square, plain bilinear enlargement when smaller), on a gray (128) square |
+
+A wide box keeps both its ends: the old rule cut the center square and lost about half of it. The
+two vectors are different spaces and are never compared with each other. Both are in the plan the
+API sends (`embed` and `crop_embed`), so the crop model, its size and its pad are a setting, not
+code: `PE_CROP_MODEL` and `PE_CROP_SIZE` ([Advanced configuration](../configuration/advanced.mdx));
+`PE_CROP_SIZE` is `224` (default) or `336` and must be the size the crop engine was built at
+(`./openprocessor models install --only pe`, or `make pe-export-crop` and `make pe-build-crop-trt`,
+[Model export](../getting-started/model-export.mdx)). A new project's item and box spaces are the
+crop encoder's space of that size (`pe_core_l14_crop224` or `pe_core_l14_crop336`); text search over
+crops uses the same `pe_text_encoder` for both.
+
+**Choosing 336.** Keep 224 unless the classes you label differ in fine detail (aircraft variants
+are the measured case): 336 scores 0.775 against 0.747 on ten-label accuracy there and closes a
+cluster gap of 1.4 to 2.2 points, at 4.5 to 4.8 ms of GPU per crop against 2.1 to 2.3 ms and about
+929 MiB of model memory against 735 (the planner allows 1,024 MiB per card, an upper estimate).
+The two sizes are two vector spaces: changing the size means re-ingesting the photos into a new
+project, and a project of the other size is refused until then.
+
+## What it needs
+
+- **GPU memory** on the Triton card: about 6 GB at the sizes the `full` profile uses, 3.3 GB idle
+  there; at the smallest sizes (region 64 MiB, pool 727 MiB, budget 630 MiB, one lane, one worker:
+  one photo of 100 MP) the planning figure is about 2 GB, to be measured at the chapter 1 gate
+  (the installer writes the sizes for your card). A wide-gamut photo (Display P3, Adobe RGB) adds
+  48 MiB per profile, at most two profiles, from the pool.
+  See [GPU sizing](../deployment/gpu-sizing.mdx).
+- **Host memory:** 2 GB reserved.
+- On `minimal`, `small` and `standard` the installer writes the engine's smallest sizes. Every
+  ingest photo still goes through the engine; there is no host decode.
+
+## Is it healthy
+
+```bash
+./openprocessor status      # frame-engine: healthy
+./openprocessor gpu plan    # GPU decode on or off, and the engine's share of the card
+```
+
+Healthy means Triton answers and the engine's shared-memory region is registered. It is also on
+the metrics port (4613, `op_frame_engine_*` series, see [Monitoring](./monitoring.mdx)). After a
+Triton restart the engine finds Triton again and registers its region by itself, about 13 seconds
+after Triton is back; it does not need a restart.
+
+## What a 503 `engine_unavailable` means
+
+An ingest request answers **503** with `Retry-After` (5 seconds) and `"code": "engine_unavailable"`
+when none of its new photos could be given to the engine: it is down, not ready, or overloaded past
+its deadline. **Nothing of that request was stored.** Send it again after the `Retry-After`; the
+bulk ingest (folder, S3, watched source) does this itself, waits, and does not count it as a failed
+attempt. When only some photos of a request meet the engine's trouble, those photos answer
+`failed` with the same code and the rest are stored; resend the failed ones. A photo is stored
+whole or not at all.
+
+Before a batch the API asks the engine whether it is ready. If the call itself is refused by the
+transport (a connection reset, a `GOAWAY`), the probe is asked again on another channel, up to
+3 times, 0.1 s and 0.2 s apart and 2 s each; only an answer counts as a verdict. An engine that
+refuses connections is judged in about 0.3 s, one that accepts and never answers in at most 6.3 s.
+The log tells the two causes of a 503 apart: `ingest_engine_not_ready` (the engine answered "not
+ready") and `ingest_engine_probe_undelivered` (it could not be asked; it names the gRPC code), and
+`op_engine_probe_total{outcome}` counts `ready`, `recovered`, `not_ready` and `undelivered`
+([Monitoring](./monitoring.mdx)).
+
+### A photo whose engine call was lost
+
+The call for one photo is a pure function of the photo and the plan: the engine stores nothing, so
+sending it again is safe. The API sends it again, up to 3 times with a short growing pause, when
+the engine answers `UNAVAILABLE` or when the transport lost the stream (`INTERNAL` with a text
+such as `Stream removed` or `Received RST_STREAM with error code 1`), and for as long as the
+photo's 120 s deadline when the engine answers overloaded. An `INTERNAL` that the engine raised
+for the photo (its text starts with `frame engine:`) is not sent again: it would fail the same
+way, and the photo ends `engine_unavailable` with that text in the API log
+(`frame_engine_call_failed`). That line names the gRPC `code`, the number of `attempts`, the
+`request_id` and the `pid` of the API process; every API log line carries `pid`, so the other
+lines of the same process (a `fork_posix.cc` warning, an ExifTool failure) are one filter away.
+`op_engine_call_failures_total{code,outcome}` counts every failed attempt, `retried` or
+`exhausted` ([Monitoring](./monitoring.mdx)). See
+[gRPC status codes](https://grpc.io/docs/guides/status-codes/).
+
+A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt). A photo
+above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is not refused: it is decoded once, reduced, on the host
+(`decode_route` `cpu_over_cap`). These photos are refused, each with its reason in words:
+
+| Status | What happened | What you can do |
+|---|---|---|
+| `huge` | The photo is past the engine's ceiling: over 1,073 megapixels (2^30 pixels), or a JPEG side over 65,500 pixels. | Resize or split the photo. |
+| `over_budget` | One photo needs more memory to decode than the engine's budget holds. | Raise `OP_FRAME_ENGINE_BUDGET_MIB` (the card) or `OP_FRAME_ENGINE_HOST_DECODE_MIB` (host decodes). |
+| `too_large` | The file is larger than `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (default 256). | Raise that setting or shrink the file. |
+| `decoder` | The format's own library refused the file. libheif (HEIF, AVIF) keeps its own default limit of 2^30 pixels and refuses a larger photo this way. | Convert the photo to JPEG. |
+
+Host memory needed by the HEIF, JXL and JP2 decode paths is a formula not yet measured on real
+files of those formats, so a very large one of them may be refused `over_budget` until it is. A photo
+the engine itself refuses (its own `INTERNAL` error or an `INVALID_ARGUMENT`) fails at once as
+`detector_infer` with the engine's words; only `UNAVAILABLE`, `DEADLINE_EXCEEDED` and
+`RESOURCE_EXHAUSTED` after the client's retries are `engine_unavailable`.
+
+## Derived files
+
+Crops, thumbnails and renditions are written by the engine into the store, never by the API. A
+reader (a worker, a route) names the file by its store key; when the file is missing the API asks
+the engine to write just that cut, once, and reads the result. To fingerprint the source photo it
+first asks the Rust front, so every process that can cause a derived file needs
+`OP_PHOTO_PATH_URL` and the store volume, read-only (the compose files and a test keep the two in
+step). The engine reaches the same address as every other client: `OP_FRAME_ENGINE_URL`, default
+`frame-engine:8001`. A call that fails answers 503 `engine_unavailable` when the engine is down or
+busy, and a render error when the photo cannot be read.
+
+## Settings
+
+Set these in `.env`, then `./openprocessor restart`. Defaults
+suit a `full` card; the installer writes sizes for smaller profiles. The complete list with
+comments is in `env.template`.
+
+| Variable | Default | Change it when |
+|---|---|---|
+| `FRAME_ENGINE_GPU_ID` | Triton's card | never apart from Triton: they must share a card |
+| `FRAME_ENGINE_METRICS_PORT` | `4613` | the port is taken |
+| `OP_FRAME_ENGINE_URL` | `frame-engine:8001` | the engine runs elsewhere |
+| `OP_FRAME_ENGINE_WORKERS` | `16` | photos processed at once; lower it on a small card |
+| `OP_FRAME_ENGINE_MAX_IN_FLIGHT` | `128` | requests admitted at once; above it the engine answers overload and the API retries |
+| `OP_FRAME_ENGINE_LANES` | the CPU cores, lowered to what fits on the card | decode lanes; each one's nvJPEG memory grows to about 8.1 MiB per megapixel of the largest photo it decodes and is not part of the pool cap |
+| `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (630 MiB, the smallest size, holds one 100 MP photo) |
+| `OP_FRAME_ENGINE_REGION_MIB` | `1024` | the shared-memory region to Triton; a photo with hundreds of detections wants more; one photo's first round of model inputs must fit it whole (64 MiB, the smallest size, holds the largest the product sends), or the photo is refused `over_budget` at once |
+| `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the color tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
+| `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | the largest frame the engine holds on the card; a larger photo is decoded reduced to fit, not refused. Raise it to keep full size for bigger photos (device memory grows with it) |
+| `OP_FRAME_ENGINE_HOST_DECODE_MIB` | derived: the larger of the floor (about 3.04 GiB at the defaults) and the smaller of 8 GiB and a quarter of the engine's memory | host decodes wait for this budget; raise it for many large photos at once. A value under the floor refuses the start |
+| `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
+| `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | `15` | a model call is canceled after it |
+| `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
+| `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
+| `OP_FRAME_ENGINE_TRANSPORT` | `cuda` | `body` sends inputs in the request when CUDA shared memory is unavailable (slower) |
+
+A value that is set but malformed or out of range stops the engine at start and the log names it.
+The rest (threads, waits, color tables, ports, drain and health intervals) keep their
+defaults; see `env.template`.
+
+The engine refuses to start while the Python engine's retired interpreter-switch interval is set (the log names the variable; remove it);
+`OP_FRAME_ENGINE_EXPECT_BUS_ID` (a PCI bus id such as `0000:65:00.0`) refuses a start on any other
+card. Besides the process series, `/metrics` has two gauges for the decode lanes' memory,
+`op_frame_engine_nvjpeg_in_use_bytes` and `op_frame_engine_nvjpeg_peak_bytes`. It exposes counters in
+OpenMetrics text and writes no `_created` series.
+
+On the API side the ingest has its own limits: `OP_MAX_INGEST_CONCURRENCY` (photos in flight per
+request, 16). See
+[Advanced configuration](../configuration/advanced.mdx).
+
+### Removed
+
+A removed variable left in `.env` stops `api` and the workers at start (the installer and CLI name
+the line to delete).
+
+| Removed | Use instead |
+|---|---|
+| `GPU_IMAGE_PREP_MODEL` | none: the decode is the `frame-engine` service; the API finds it at `OP_FRAME_ENGINE_URL` |
+| `OP_INGEST_GPU_MIN_MEGAPIXELS` | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` (where the engine's nvJPEG route starts) |
+| `OP_INGEST_GPU_DECODE`, `OP_INGEST_INFLIGHT_MB` | none: the engine decodes every photo and the API holds no decoded pixels |
+| `OP_SEARCH_IMAGE_MAX_PIXELS` | none: the engine's size limit answers the 413 |
+| `OP_CROP_CACHE_DIR`, `OP_CROP_CACHE_MAX_BYTES` | none: derived files live in the store, there is no crop cache ([Derived files](#derived-files)) |
+
+## Troubleshooting
+
+| You see | Look at |
+|---|---|
+| `frame-engine` not healthy, or ingest answers 503 `engine_unavailable` | `./openprocessor logs frame-engine`. A line naming a setting means that value is malformed. No GPU line means the card is not visible to Docker. `./openprocessor status` shows whether Triton is up first: the engine waits for it. |
+| Photos or a request fail with `too_many_pings` or `GOAWAY` in the API log | The API's channels to the engine ping every 30 s, idle or not, and the engine's server accepts that (pings without calls, no more often than every 10 s): `frame_engine.front.SERVER_OPTIONS` and `src.clients.frame_engine.ENGINE_CHANNEL_OPTIONS`, kept in step by a test. A line saying `too_many_pings` means the two sides disagree again, for example an engine image older than the API's: update both. ([gRPC keepalive](https://grpc.io/docs/guides/keepalive/)) |
+| A text search or a first model call fails once after the stack sat idle, `too_many_pings` or `GOAWAY` naming `:8001` | Same rule for the model server (Triton): the API pings its channels every 30 s while idle, so Triton must permit pings without calls and accept them every 30 s or sooner (`--grpc-keepalive-permit-without-calls=true`, `--grpc-http2-min-recv-ping-interval-without-data=20000` in every compose file that starts it; the harness's fake model server sets the same). A test pins both to `src.clients.triton_pool_core.GRPC_CHANNEL_OPTIONS`. A text search and its readiness check also try once more when the channel was closed under them. ([Triton gRPC keepalive options](https://docs.nvidia.com/deeplearning/triton-inference-server/archives/triton-inference-server-2610/user-guide/docs/customization_guide/inference_protocols.html)) |
+| A photo fails `engine_unavailable` with `INTERNAL: Stream removed` or `frame of size 9 overflows local window` in the API log, and `fork_posix.cc ... Other threads are currently calling into gRPC, skipping fork() handlers` above it | A process of the API called `fork()` while engine calls were in flight; gRPC does not support that ([gRPC Python fork support](https://github.com/grpc/grpc/blob/master/doc/fork_support.md)). The one cause found was ExifTool's start-up (PyExifTool's `preexec_fn`); the API now starts its ExifTool processes at start-up, before it opens any engine channel, and without `preexec_fn`, so a start-up or a replacement never forks. A new `fork_posix.cc` line names a new cause: find the process that forks (`ps -ef --forest` in the API container). The call itself is also sent again, [see above](#a-photo-whose-engine-call-was-lost). |
+| The engine does not start (memory) | The card is too small for the sizes: `./openprocessor gpu plan`, lower `OP_FRAME_ENGINE_BUDGET_MIB` and `OP_FRAME_ENGINE_REGION_MIB`, unload models you do not use, or preload fewer models with `OP_TRITON_PRELOAD` ([Ingest load profile](./ingest-load-profile.mdx)). |
+| Engine unready after a CUDA error | A lost CUDA context makes it refuse work as retryable, report not ready and exit; Docker restarts it and it is ready within seconds. Repeated restarts: check `nvidia-smi` and the driver. |
+| A model failed to load, `/health` or `/ready` names it | The API loads a model by unloading it first, waiting up to 30 seconds until it is no longer ready, then loading it, so that model answers unavailable for a second or two. If it stays unavailable: `./openprocessor logs triton-server` for the reason, then `./openprocessor models repair`. The engine's own models are `pe_image_encoder`, the detector, and (for faces and text) the `uint8` SCRFD, ArcFace and PaddleOCR engines. |
+| Ingest is slow | Look in this order: (1) `op_frame_engine_stage_seconds_total` per stage ([Ingest stage timing](./ingest-stage-timing.mdx)); the largest stage is the limit; (2) `op_frame_engine_overloads_total` rising means the card is full: [Ingest load profile](./ingest-load-profile.mdx); for `cause="slab"` the engine log's `slab overload` line names what held the region (the photo's own bytes and open calls, the region's bytes in use and its free blocks); (3) the database and search volumes on a spinning disk: [Storage](./storage.mdx); (4) `op_decode_route_total`: many `cpu_*` routes mean photos are not baseline JPEGs (PNG, WebP, progressive) and decode on the host inside the engine; `cpu_over_cap` means photos above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` decode reduced. |
+| Photos fail `decode_failed` | The file is not an image any decoder reads, or is above the megapixel limit. It is not retried. |

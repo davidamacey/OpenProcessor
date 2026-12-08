@@ -1,0 +1,867 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Data model: the main tables of the PostgreSQL schema (head 0068)",
+    "quality_profile": "standard",
+    "views": [
+      {
+        "id": "objects",
+        "label": "Photos to objects",
+        "focus": [
+          "photos",
+          "items",
+          "item_state",
+          "region_boxes",
+          "faces"
+        ],
+        "note": "A photo has items; item_state and region_boxes hold the folded state and boxes."
+      },
+      {
+        "id": "decisions",
+        "label": "Claims and state",
+        "focus": [
+          "claims",
+          "items",
+          "item_state",
+          "entities"
+        ],
+        "note": "Claims are append-only; item_state is folded from them and the machine results."
+      },
+      {
+        "id": "jobs",
+        "label": "Jobs and backup",
+        "focus": [
+          "jobs",
+          "job_attempts",
+          "backup_runs",
+          "backup_targets",
+          "embedding_spaces"
+        ],
+        "note": "A job row carries the lease and token; backup runs point back at it."
+      }
+    ],
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "data-model.html",
+    "locale": "en"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 24,
+    "gapY": 28,
+    "entityW": 186
+  },
+  "entities": [
+    {
+      "id": "projects",
+      "label": "projects",
+      "tag": "project",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "lock_key",
+          "type": "integer",
+          "key": "uk"
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "key": "uk"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 6362
+        }
+      ]
+    },
+    {
+      "id": "class_registries",
+      "label": "class_registries",
+      "tag": "project",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "projects.id"
+        },
+        {
+          "name": "revision",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 3009
+        }
+      ]
+    },
+    {
+      "id": "project_classes",
+      "label": "project_classes",
+      "tag": "project",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "class_registries.project_id"
+        },
+        {
+          "name": "class_id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 6217
+        }
+      ]
+    },
+    {
+      "id": "photos",
+      "label": "photos",
+      "tag": "photos",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "projects.id"
+        },
+        {
+          "name": "image_id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "imohash",
+          "type": "bytea"
+        },
+        {
+          "name": "storage_key",
+          "type": "text"
+        },
+        {
+          "name": "media_kind",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 6002
+        }
+      ]
+    },
+    {
+      "id": "photo_state",
+      "label": "photo_state",
+      "tag": "photos",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "photos.photo_key"
+        },
+        {
+          "name": "lat",
+          "type": "double"
+        },
+        {
+          "name": "hidden",
+          "type": "boolean"
+        },
+        {
+          "name": "revision",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 5966
+        }
+      ]
+    },
+    {
+      "id": "photo_files",
+      "label": "photo_files",
+      "tag": "photos",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "photos.photo_key"
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "storage_key",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 5856
+        }
+      ]
+    },
+    {
+      "id": "items",
+      "label": "items",
+      "tag": "objects",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "item_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": "fk",
+          "references": "photos.photo_key"
+        },
+        {
+          "name": "crop_id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "box_seq",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4466
+        }
+      ]
+    },
+    {
+      "id": "item_state",
+      "label": "item_state",
+      "tag": "objects",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "item_key",
+          "type": "bigint",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "items.item_key"
+        },
+        {
+          "name": "class_id",
+          "type": "integer"
+        },
+        {
+          "name": "holdout",
+          "type": "boolean"
+        },
+        {
+          "name": "excluded",
+          "type": "boolean"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4402
+        }
+      ]
+    },
+    {
+      "id": "region_boxes",
+      "label": "region_boxes",
+      "tag": "objects",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "box_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "item_key",
+          "type": "bigint",
+          "key": "fk",
+          "references": "items.item_key"
+        },
+        {
+          "name": "box_id",
+          "type": "text"
+        },
+        {
+          "name": "bbox",
+          "type": "real[]"
+        },
+        {
+          "name": "state",
+          "type": "text"
+        },
+        {
+          "name": "detector",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 6458
+        }
+      ]
+    },
+    {
+      "id": "faces",
+      "label": "faces",
+      "tag": "objects",
+      "row": 3,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "face_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": "fk",
+          "references": "photos.photo_key"
+        },
+        {
+          "name": "face_id",
+          "type": "uuid"
+        },
+        {
+          "name": "bbox",
+          "type": "real[]"
+        },
+        {
+          "name": "quality",
+          "type": "real"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4002
+        }
+      ]
+    },
+    {
+      "id": "claims",
+      "label": "claims",
+      "tag": "decisions",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "claim_id",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "photo_key",
+          "type": "bigint",
+          "key": "fk",
+          "references": "photos.photo_key"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "actor_kind",
+          "type": "text"
+        },
+        {
+          "name": "op_id",
+          "type": "uuid"
+        },
+        {
+          "name": "payload",
+          "type": "jsonb"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 2920
+        }
+      ]
+    },
+    {
+      "id": "entities",
+      "label": "entities",
+      "tag": "decisions",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "projects.id"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "cluster_uid",
+          "type": "uuid"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 3652
+        }
+      ]
+    },
+    {
+      "id": "embedding_spaces",
+      "label": "embedding_spaces",
+      "tag": "decisions",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "projects.id"
+        },
+        {
+          "name": "space_key",
+          "type": "text"
+        },
+        {
+          "name": "dim",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 3619
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "label": "jobs",
+      "tag": "runtime",
+      "row": 0,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "projects.id"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4534
+        }
+      ]
+    },
+    {
+      "id": "job_attempts",
+      "label": "job_attempts",
+      "tag": "runtime",
+      "row": 1,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "jobs.id"
+        },
+        {
+          "name": "attempt",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "owner",
+          "type": "text"
+        },
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 4501
+        }
+      ]
+    },
+    {
+      "id": "backup_runs",
+      "label": "backup_runs",
+      "tag": "runtime",
+      "row": 2,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "run_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "jobs.id"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 2547
+        }
+      ]
+    },
+    {
+      "id": "backup_targets",
+      "label": "backup_targets",
+      "tag": "runtime",
+      "row": 3,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "repository",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 2589
+        }
+      ]
+    },
+    {
+      "id": "users",
+      "label": "users",
+      "tag": "accounts",
+      "row": 0,
+      "col": 5,
+      "attributes": [
+        {
+          "name": "user_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "role",
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 7524
+        }
+      ]
+    },
+    {
+      "id": "user_sessions",
+      "label": "user_sessions",
+      "tag": "accounts",
+      "row": 1,
+      "col": 5,
+      "attributes": [
+        {
+          "name": "user_key",
+          "type": "bigint",
+          "key": "fk",
+          "references": "users.user_key"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 7464
+        }
+      ]
+    },
+    {
+      "id": "share_grants",
+      "label": "share_grants",
+      "tag": "accounts",
+      "row": 2,
+      "col": 5,
+      "attributes": [
+        {
+          "name": "grant_key",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "projects.id"
+        },
+        {
+          "name": "role",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 6663
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r-class-reg",
+      "from": "class_registries",
+      "to": "projects",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "r-pc-reg",
+      "from": "project_classes",
+      "to": "class_registries",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-photo-proj",
+      "from": "photos",
+      "to": "projects",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-state-photo",
+      "from": "photo_state",
+      "to": "photos",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "r-files-photo",
+      "from": "photo_files",
+      "to": "photos",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-items-photo",
+      "from": "items",
+      "to": "photos",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-istate-items",
+      "from": "item_state",
+      "to": "items",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": true
+    },
+    {
+      "id": "r-box-items",
+      "from": "region_boxes",
+      "to": "items",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-faces-photo",
+      "from": "faces",
+      "to": "photos",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-claims-photo",
+      "from": "claims",
+      "to": "photos",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-att-jobs",
+      "from": "job_attempts",
+      "to": "jobs",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-bruns-jobs",
+      "from": "backup_runs",
+      "to": "jobs",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-bruns-targets",
+      "from": "backup_runs",
+      "to": "backup_targets",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-sess-users",
+      "from": "user_sessions",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "r-grant-users",
+      "from": "share_grants",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Not every column",
+      "items": [
+        "Keys and the columns the docs name are shown; native/op_db/schema/head.sql has all 215 tables and every column",
+        "Every project-scoped table (entities, embedding_spaces, jobs, share_grants too) also carries project_id under row-level security; those links are not drawn"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Derived state",
+      "items": [
+        "item_state, box_state, photo_state are folded from claims and machine results",
+        "Vectors live in vec.v<lock_key>_<target>_<space> tables, one per embedding space"
+      ]
+    }
+  ]
+}

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Export PP-OCRv5 Detection Model to TensorRT.
+Export PP-OCRv6 Detection Model to TensorRT.
 
-This script converts the PP-OCRv5 detection ONNX model to TensorRT for
+This script converts the PP-OCRv6 detection ONNX model to TensorRT for
 high-performance text detection on GPU.
 
-Model: PP-OCRv5 Detection (DB++ architecture)
-- Input: [B, 3, H, W] where H,W are multiples of 32 (max 960)
+Model: PP-OCRv6 Detection (DB++ architecture)
+- Input: [B, 3, H, W] uint8 BGR, H,W multiples of 32 (max 1920)
 - Output: [B, 1, H, W] probability map for text regions
-- Preprocessing: (x / 255 - 0.5) / 0.5 = x / 127.5 - 1, BGR format
+- Preprocessing: ((x / 255) - mean) / std with ImageNet mean/std, BGR array order (PP-OCRv6 det
+  inference.yml), done in the graph
 
 Run from: api container
     docker compose run --rm model-export python /app/export/export_paddleocr_det.py
@@ -19,19 +20,29 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from trt_build_settings import max_batch, workspace_bytes
+from trt_build_settings import workspace_bytes
 
 
 # Model configuration
 INPUT_NAME = 'x'
-OUTPUT_NAME = 'fetch_name_0'  # PP-OCRv5 output name
-MAX_RESOLUTION = 960
 MIN_RESOLUTION = 32
 OPTIMAL_RESOLUTION = 736
 
+# The frame engine's build: uint8 BGR ``x`` (what the engine's kernels write), the reference's
+# normalisation in the graph, and a profile so a detector size above 960 (``ocr.limit_side``) is
+# possible. PaddleX ``DetResizeForTest`` caps a side at 4000; the
+# profile's max here is what the high-resolution measurement of the ``ocr`` branch settled on.
+UINT8_MODEL_NAME = 'paddleocr_det_trt_uint8'
+UINT8_MAX_RESOLUTION = 1920
+# One detector call per photo, each at its own size: nothing to batch, and the profile's activation memory
+# scales with the batch (measured 1541 MiB at 4 x 1920 against 385 MiB at 1 x 1920).
+UINT8_MAX_BATCH = 1
+UINT8_MEAN = (0.485, 0.456, 0.406)  # PP-OCRv6 det inference.yml NormalizeImage, BGR array order
+UINT8_STD = (0.229, 0.224, 0.225)
+
 # Output paths
-ONNX_PATH = Path('/app/pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx')
-PLAN_OUTPUT = Path('/app/models/paddleocr_det_trt/1/model.plan')
+ONNX_PATH = Path('/app/pytorch_models/paddleocr/ppocrv6_det_medium.onnx')
+PLAN_OUTPUT = Path(f'/app/models/{UINT8_MODEL_NAME}/1/model.plan')
 
 
 def verify_onnx_model(onnx_path: Path) -> dict:
@@ -104,7 +115,7 @@ def convert_to_tensorrt(
     onnx_path: Path,
     plan_path: Path,
     fp16: bool = True,
-    max_batch_size: int = 4,
+    max_batch_size: int = UINT8_MAX_BATCH,
 ) -> Path | None:
     """
     Convert ONNX model to TensorRT engine.
@@ -115,6 +126,7 @@ def convert_to_tensorrt(
         fp16: Use FP16 precision
         max_batch_size: Maximum batch size
     """
+    max_resolution = UINT8_MAX_RESOLUTION
     print('\nConverting to TensorRT engine...')
     print(f'  Input: {onnx_path}')
     print(f'  Output: {plan_path}')
@@ -134,7 +146,12 @@ def convert_to_tensorrt(
 
         if fp16:
             print('  Baking FP16 (ModelOpt AutoCast, TRT 11 typed builds)...')
-            onnx_path = bake_fp16_onnx(onnx_path)
+            onnx_path = bake_fp16_onnx(onnx_path, reuse=True)
+        from uint8_input import add_uint8_input_reusing
+
+        onnx_path = add_uint8_input_reusing(
+            onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
+        )
         # Parse ONNX
         print('  Parsing ONNX model...')
         with Path(onnx_path).open('rb') as f:
@@ -148,7 +165,7 @@ def convert_to_tensorrt(
         # Builder config
         config = builder.create_builder_config()
         config.set_memory_pool_limit(
-            trt.MemoryPoolType.WORKSPACE, workspace_bytes('paddleocr_det_trt')
+            trt.MemoryPoolType.WORKSPACE, workspace_bytes(UINT8_MODEL_NAME)
         )
 
         if fp16 and enable_fp16(builder, config):
@@ -165,14 +182,14 @@ def convert_to_tensorrt(
             INPUT_NAME,
             min=(1, 3, MIN_RESOLUTION, MIN_RESOLUTION),
             opt=(1, 3, OPTIMAL_RESOLUTION, OPTIMAL_RESOLUTION),
-            max=(max_batch_size, 3, MAX_RESOLUTION, MAX_RESOLUTION),
+            max=(max_batch_size, 3, max_resolution, max_resolution),
         )
         config.add_optimization_profile(profile)
 
         print('  Optimization profile configured')
         print(f'    - Min: (1, 3, {MIN_RESOLUTION}, {MIN_RESOLUTION})')
         print(f'    - Opt: (1, 3, {OPTIMAL_RESOLUTION}, {OPTIMAL_RESOLUTION})')
-        print(f'    - Max: ({max_batch_size}, 3, {MAX_RESOLUTION}, {MAX_RESOLUTION})')
+        print(f'    - Max: ({max_batch_size}, 3, {max_resolution}, {max_resolution})')
 
         # Build engine (this takes a few minutes)
         print('\n  Building TensorRT engine (this may take 2-5 minutes)...')
@@ -194,18 +211,8 @@ def convert_to_tensorrt(
 
     except ImportError:
         print('\n  TensorRT not available in this container')
-        print('  To convert to TensorRT, use the Triton container:')
-        print('    docker compose exec triton-server trtexec \\')
-        print(f'      --onnx={onnx_path} \\')
-        print(f'      --saveEngine={plan_path} \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # Re-run this script's own --fp16 flag to bake precision into the
-        # ONNX before falling back to a bare trtexec build.
-        print(f'      --minShapes={INPUT_NAME}:1x3x{MIN_RESOLUTION}x{MIN_RESOLUTION} \\')
-        print(f'      --optShapes={INPUT_NAME}:1x3x{OPTIMAL_RESOLUTION}x{OPTIMAL_RESOLUTION} \\')
-        print(
-            f'      --maxShapes={INPUT_NAME}:{max_batch_size}x3x{MAX_RESOLUTION}x{MAX_RESOLUTION}'
-        )
+        print('  Run this export in the export image (./openprocessor export): the Triton')
+        print('  image carries no trtexec.')
         return None
 
     except Exception as e:
@@ -216,29 +223,29 @@ def convert_to_tensorrt(
         return None
 
 
-def create_triton_config(model_dir: Path, max_batch_size: int = 4) -> None:
+def create_triton_config(model_dir: Path, max_batch_size: int = UINT8_MAX_BATCH) -> None:
     """Create Triton config.pbtxt for the detection model."""
     config_path = model_dir / 'config.pbtxt'
-
-    config_content = f"""# PP-OCRv5 Text Detection Model (TensorRT)
+    # One request per photo from the engine: nothing to wait for in a batcher (ocr_batch round 2).
+    config_content = f"""# PP-OCRv6 medium Text Detection Model (TensorRT)
 #
 # DB++ architecture for text region detection
 #
 # Input:
-#   - x: [B, 3, H, W] FP32, preprocessed (x / 127.5 - 1), BGR
-#        H,W must be multiples of 32, max {MAX_RESOLUTION}
+#   - x: [B, 3, H, W] uint8 BGR, ((x / 255) - mean) / std (ImageNet) in the graph
+#        H,W must be multiples of 32, max {UINT8_MAX_RESOLUTION}
 #
 # Output:
 #   - fetch_name_0: [B, 1, H, W] FP32, probability map [0, 1]
 
-name: "paddleocr_det_trt"
+name: "{UINT8_MODEL_NAME}"
 platform: "tensorrt_plan"
 max_batch_size: {max_batch_size}
 
 input [
   {{
     name: "x"
-    data_type: TYPE_FP32
+    data_type: TYPE_UINT8
     dims: [ 3, -1, -1 ]  # Dynamic H, W (multiples of 32)
   }}
 ]
@@ -253,15 +260,14 @@ output [
 
 instance_group [
   {{
-    count: 2
+    count: 1
     kind: KIND_GPU
     gpus: [0]
   }}
 ]
 
 dynamic_batching {{
-  preferred_batch_size: [ 1, 2, 4 ]
-  max_queue_delay_microseconds: 5000
+  max_queue_delay_microseconds: 0
 }}
 """
 
@@ -273,7 +279,7 @@ dynamic_batching {{
 
 def parse_args() -> argparse.Namespace:
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description='Export PP-OCRv5 Detection to TensorRT')
+    parser = argparse.ArgumentParser(description='Export PP-OCRv6 Detection to TensorRT')
     parser.add_argument(
         '--onnx-path',
         type=Path,
@@ -294,7 +300,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--max-batch-size',
         type=int,
-        default=max_batch('paddleocr_det_trt', 4),
+        default=UINT8_MAX_BATCH,
         help='Maximum batch size for TensorRT engine',
     )
     parser.add_argument('--skip-tensorrt', action='store_true', help='Skip TensorRT conversion')
@@ -306,7 +312,7 @@ def main() -> int:
     args = parse_args()
 
     print('=' * 70)
-    print('PP-OCRv5 Detection Model Export')
+    print('PP-OCRv6 Detection Model Export')
     print('=' * 70)
 
     # Check ONNX exists
@@ -348,9 +354,9 @@ def main() -> int:
         print(f'  TensorRT: {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: x [B, 3, H, W] FP32, H,W multiples of 32, max {MAX_RESOLUTION}')
+    print(f'  - Input: x [B, 3, H, W] uint8 BGR, H,W multiples of 32, max {UINT8_MAX_RESOLUTION}')
     print('  - Output: sigmoid_0.tmp_0 [B, 1, H, W] FP32, probability map')
-    print('  - Preprocessing: (x / 127.5) - 1, BGR format')
+    print('  - Preprocessing (in the graph): ((x / 255) - mean) / std, ImageNet mean/std, BGR')
 
     if plan_path:
         print('\nNext steps:')

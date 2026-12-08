@@ -1,62 +1,171 @@
-"""GPU decode for photos (#217): decode once on the GPU, derive every input there.
+"""The frame engine as ingest's decoder (#217): decode once on the GPU, derive every input there.
 
-With ``OP_INGEST_GPU_DECODE`` on, a batch ingest sends each image at or above
-``OP_INGEST_GPU_MIN_MEGAPIXELS`` to the ``gpu_image_prep`` Triton model instead of decoding it in
-the API. That model decodes the photo once (nvJPEG), runs the detector on its letterbox, embeds
-the whole-frame square and every detection's square with PE, computes the blur sums and encodes
-the crop JPEGs; only boxes, vectors, sums and JPEGs come back. The API turns the detector rows
-into items with the same :meth:`WholeImageDetector.decode_primary_row` the CPU path uses and
-reads every other per-image product from the returned :class:`GpuDecodeFrame`.
+Every photo of a curation ingest goes to the frame engine (``native/frame_engine/``, the ``frame-engine``
+service) by its file's key, with one plan: the engine reads the file, decodes it once (nvJPEG for a baseline JPEG, a CPU decode
+inside the engine for every other image), runs the detector on the letterbox, embeds the
+whole-frame square and every detection's square with PE, computes the blur sums and encodes the
+crop JPEGs; only boxes, vectors, sums and JPEGs come back (:mod:`src.clients.frame_engine`, one
+request per image with a plan naming the profile's detector and the PE encoder). The API turns the
+detector rows into items with :meth:`WholeImageDetector.decode_primary_row` of the detector that
+gave each box and reads every other per-image product from the returned :class:`GpuDecodeFrame`. It
+never decodes the photo. The plan carries the main detector and the later ones; every detector keeps all
+of its own boxes (:mod:`src.services.curation.ingest_detector_items`).
 
-Fail closed, image by image: an image the GPU decode does not take (not a baseline 8-bit JPEG,
-no end-of-image marker, below the gate, a decoder error) or a GPU decode call that fails is
-decoded on the CPU path as before, and counted in ``op_ingest_decode_total``. The GPU decode is
-used only while its detector, network size and letterbox fill match the ingest profile and no
-secondary detector is configured (that one needs the CPU frame); otherwise every image takes the
-CPU path.
+There is no fallback to API-side decoding: a photo the engine cannot answer ends as a value,
+:class:`EngineFailure`, and the ingest maps it to an error kind (:func:`engine_failure_kind`):
+``engine_unavailable`` for an engine that is down, not ready or still overloaded after its
+deadline, ``decode_failed`` for a file the engine cannot read, ``detector_infer`` for a branch
+that errored or a photo the engine refused with its own ``INTERNAL`` / ``INVALID_ARGUMENT`` (a
+repeat gives the same answer, so the photo fails at once; gRPC status codes,
+https://grpc.io/docs/guides/status-codes/). A service with no engine client, or a main detector whose letterbox fill is not one grey, is
+refused (:func:`require_engine_stage`); each photo's route
+(:mod:`src.domain.decode_route`) is stored on its images document as ``decode_route``.
 
-Images below the gate stay on the CPU because they are faster there: a COCO frame decodes in
-5 ms on one core, and the GPU it would use is what binds frame ingest (PE).
+The engine's readiness verdict is kept per detector shape per process for ``READY_TTL_S`` seconds
+and dropped on the first call that fails after its retries, so a warm worker sees an engine that
+died later and one that came back.
 """
 
 from __future__ import annotations
 
-import io
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image
 
-from src.clients.pe_encoder import _l2_normalize
-from src.config.settings import TritonModelConfig
+from src.clients import frame_engine
+from src.clients.pe_encoder import (
+    PE_CROP_MODEL,
+    PE_CROP_SIZE,
+    PE_IMAGE_MODEL,
+    PE_SIZE,
+    _l2_normalize,
+)
+from src.config.faces import FRAME_ENGINE_FACE_MODELS
+from src.config.ingest_profiles import model_class_name
+from src.config.project_context import current_project_key
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.ops_metrics import OP_INGEST_DECODE_TOTAL
+from src.domain import frame_engine_wire as wire
+from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
+from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.services.curation import raw_preview
+from src.services.curation.detector_vocabulary import detector_labels
+from src.services.curation.ingest_detector_items import decode_detector_answer
+from src.services.curation.ingest_library import (
+    LIBRARY_BRANCHES,
+    LibraryAnswer,
+    is_library,
+    library_answer,
+)
+from src.services.curation.ingest_models import (
+    ERROR_KIND_DECODE_FAILED,
+    ERROR_KIND_DETECTOR_INFER,
+    ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_NO_EMBEDDED_JPEG,
+    ERROR_KIND_NOT_A_RAW,
+    ERROR_KIND_TOO_LARGE,
+    ERROR_KIND_UNDECODABLE_PICTURE,
+    DetectorError,
+)
+from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
+from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_inference import (
+    FACE_CONFIDENCE,
+    crop_spec_of,
+    embed_spec_of,
+    face_spec,
+    fit_batches,
+    ocr_spec,
+    process_reloading,
+)
+from src.services.library.people.face_switch import faces_on
+from src.services.models import model_wait
+from src.utils.class_names import normalize_class_name
+from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
+    from src.config import DetectionProfile
+    from src.domain.content_ref import PhotoFile
+    from src.services.core_encoder import CoreEncoder
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.item_doc import DetectedItem
 
 
 logger = get_logger(__name__)
 
-GPU_IMAGE_PREP_MODEL = TritonModelConfig.GPU_IMAGE_PREP_MODEL
+#: Squares per encoder call inside the engine (the PE engine's max batch, as the prep model used).
+PE_BATCH = 32
+#: The answer when the engine stayed overloaded through the client's deadline: the status the
+#: engine gives when its device-memory wait ran out.
+OVERLOADED = 'gpu_memory'
+#: The call itself failed (engine down, a transport error).
+CALL_FAILED = 'call_failed'
+#: The engine answered ``ok`` for the photo but a requested branch errored.
+BRANCH_FAILED = 'branch_failed'
+#: The thumbnail every ingested photo gets at ingest.
+GRID_RENDITION = RENDITIONS[0].name
+#: The engine could not write the photo's derived files (its status of the same name): a store
+#: problem a retry later can get past.
+DERIVED_FAILED = wire.STATUS_DERIVED_FAILED
+#: The engine decoded the photo but answered no valid ``frame``: the photo's row cannot say which
+#: frame its boxes are in, so it is refused (never filled from EXIF).
+NO_FRAME = 'no_frame'
+#: How long a positive readiness verdict is trusted.
+READY_TTL_S = 5.0
+
+#: What a photo the engine refuses for its size says in words: a retry cannot change any of them, so
+#: the photo fails alone and the person sees why and what can change. ``huge`` is past the engine's
+#: ceiling (2^30 pixels, or a JPEG side over 65,500 pixels); a photo over
+#: ``OP_FRAME_ENGINE_MAX_MEGAPIXELS`` but within it is decoded reduced, not refused. ``over_budget``
+#: is more than ``OP_FRAME_ENGINE_BUDGET_MIB`` (device) or ``OP_FRAME_ENGINE_HOST_DECODE_MIB``
+#: (host) can hold for one photo; ``too_large`` is a file above ``OP_FRAME_ENGINE_MAX_MESSAGE_MIB``.
+_SIZE_REFUSALS = {
+    'huge': 'it is larger than any photo the engine decodes: over 1,073 megapixels, or a JPEG side '
+    'over 65,500 pixels; resize or split it',
+    'over_budget': "it needs more memory to decode than the engine's budget holds for one photo; "
+    'raise OP_FRAME_ENGINE_BUDGET_MIB or OP_FRAME_ENGINE_HOST_DECODE_MIB',
+    'too_large': 'the file is larger than the engine reads (OP_FRAME_ENGINE_MAX_MESSAGE_MIB); '
+    'raise it or shrink the file',
+}
+#: Engine statuses that are the engine's load, not the file: a retry later can succeed.
+_TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
+#: The statuses of :data:`_SIZE_REFUSALS`: a photo the engine will not take for its size, not a damaged one.
+_SIZE_REFUSAL_STATUSES = frozenset(_SIZE_REFUSALS)
 
 
 @dataclass
 class GpuDecodeFrame:
-    """One photo's products from the GPU decode; per-detection rows are indexed by the item
-    objects :func:`run_gpu_decode` built (``det_of``)."""
+    """One photo's products from the engine; per-detection rows are indexed by the item objects
+    :func:`run_engine_stage` built (``det_of``)."""
 
     width: int
     height: int
-    whole_embedding: np.ndarray
+    whole_embedding: np.ndarray | None
+    """The frame vector; ``None`` when the recipe runs no ``embed_frame``."""
     crop_embeddings: np.ndarray | None
     blur_sums: np.ndarray
-    crop_jpegs: list[bytes]
     det_of: dict[int, int] = field(default_factory=dict)
+    embedded: np.ndarray | None = None
+    """Per detection, whether the engine embedded its crop (a plan with ``embed_classes`` skips
+    the other classes); ``crop_embeddings`` has a row per detection either way."""
+    frame: int | None = None
+    """The EXIF orientation (1 to 8) the engine applied to produce the pixels the boxes are in:
+    the ``photos.frame`` of a new photo. ``None`` for an answer about boxes of a stored photo."""
+    storage_key: str | None = None
+    """The key the engine read the photo by (:class:`~src.domain.content_ref.PhotoFile`): the
+    ``photos.storage_key`` of a new photo."""
+    grid_key: str | None = None
+    """The grid thumbnail's file name when the engine answered it among ``derived_names``."""
+    thumbhash: bytes | None = None
+    """The photo's ThumbHash placeholder when the engine answered one; ``None`` when it could not
+    make one (the photo is stored without it)."""
+    library: LibraryAnswer | None = None
+    """The faces and text of a photo of a library project; ``None`` for a workspace project."""
 
     def _row(self, item: DetectedItem) -> int:
         return self.det_of[id(item)]
@@ -72,157 +181,518 @@ class GpuDecodeFrame:
     def crop_embedding(self, item: DetectedItem) -> np.ndarray | None:
         if self.crop_embeddings is None:
             return None
-        typed: np.ndarray | None = self.crop_embeddings[self._row(item)]
+        row = self._row(item)
+        if self.embedded is not None and not self.embedded[row]:
+            return None
+        typed: np.ndarray | None = self.crop_embeddings[row]
         return typed
-
-    def crop_jpeg(self, item: DetectedItem) -> bytes:
-        return self.crop_jpegs[self._row(item)]
-
-
-def megapixels(data: bytes) -> float | None:
-    """Pixel count in millions from the header (no decode); ``None`` when unreadable."""
-    try:
-        with Image.open(io.BytesIO(data)) as img:
-            w, h = img.size
-    except Exception:
-        return None
-    return w * h / 1e6
-
-
-_READY: dict[tuple[str, int, tuple[int, int, int]], bool] = {}
-
-
-async def gpu_decode_ready(service: CurationIngestService) -> bool:
-    """Whether photos go to the GPU decode: enabled, no secondary detector, and the loaded model
-    built for the ingest profile's detector input. The model check runs once per profile
-    shape per process; a failed probe is retried; a mismatch or a missing model is logged and keeps the CPU path."""
-    if not service.config.ingest_gpu_decode or service.detector.secondary_profile is not None:
-        return False
-    profile = service.profile
-    key = (profile.detector_model, profile.input_size, profile.letterbox_fill)
-    cached = _READY.get(key)
-    if cached is not None:
-        return cached
-    try:
-        if not await service.triton_pool.is_model_ready(GPU_IMAGE_PREP_MODEL):
-            # Not in Triton's default load list: it holds GPU memory only where it is used.
-            await service.triton_pool.load_model(GPU_IMAGE_PREP_MODEL)
-        params = await service.triton_pool.get_model_parameters(GPU_IMAGE_PREP_MODEL)
-        expected = {
-            'DETECTOR_MODEL': profile.detector_model,
-            'NET_SIZE': str(profile.input_size),
-            'LETTERBOX_FILL': str(profile.letterbox_fill[0]),
-        }
-        mismatch = {k: (params.get(k), v) for k, v in expected.items() if params.get(k) != v}
-        ready = not mismatch and len(set(profile.letterbox_fill)) == 1
-        if not ready:
-            logger.warning(
-                'ingest_gpu_decode_profile_mismatch', mismatch=mismatch, fill=profile.letterbox_fill
-            )
-    except Exception as exc:
-        # A failed call is not a verdict on the model: do not pin the worker to the CPU path.
-        logger.warning('ingest_gpu_decode_unavailable', error=str(exc))
-        return False
-    _READY[key] = ready
-    return ready
 
 
 @dataclass(frozen=True)
-class GpuRoute:
-    """Which images of a batch the GPU decode takes (``chosen``); ``unreadable`` are those whose
-    header cannot be read, the rest of the others are below the size gate. ``ready`` is false
-    when the GPU decode is off or unusable: every image then takes the CPU path."""
+class EngineStaged:
+    """A photo the engine answered: its products, its items, and the route its pixels took."""
 
-    ready: bool
-    chosen: tuple[int, ...] = ()
-    unreadable: tuple[int, ...] = ()
-
-
-async def gpu_route(
-    service: CurationIngestService, images: list[bytes], indices: list[int]
-) -> GpuRoute:
-    """Route ``indices`` of ``images`` before any of them is admitted or decoded, so the
-    admission gate can charge each for what it will hold in the API process."""
-    if not indices or not await gpu_decode_ready(service):
-        return GpuRoute(ready=False)
-    gate = service.config.ingest_gpu_min_megapixels
-    chosen: list[int] = []
-    unreadable: list[int] = []
-    for idx in indices:
-        mp = megapixels(images[idx])
-        if mp is None:
-            unreadable.append(idx)
-        elif mp >= gate:
-            chosen.append(idx)
-    return GpuRoute(ready=True, chosen=tuple(chosen), unreadable=tuple(unreadable))
+    frame: GpuDecodeFrame
+    items: list[DetectedItem]
+    decode_route: str
+    detector_errors: list[DetectorError] = field(default_factory=list)
+    """The later detectors that failed, the others' boxes stand."""
 
 
-def _input(name: str, arr: np.ndarray, dtype: str) -> Any:
-    from tritonclient.grpc import InferInput
+@dataclass(frozen=True)
+class EngineFailure:
+    """The engine gave no usable answer for one photo: ``reason`` is :data:`OVERLOADED`,
+    :data:`CALL_FAILED`, :data:`BRANCH_FAILED` or a status of
+    :data:`src.domain.decode_route.PREP_STATUSES`; ``detail`` says it in words."""
 
-    inp = InferInput(name, list(arr.shape), dtype)
-    inp.set_data_from_numpy(arr)
-    return inp
+    reason: str
+    detail: str
+    stage_timeout: str | None = None
+    """``stage=engine cause=... attempts=N waited_s=...`` when the caller's budget ended the call."""
 
 
-async def call_gpu_image_prep(
-    triton_pool: Any, data: bytes, extra: list[tuple[str, np.ndarray, str]], *, caller: str
-) -> Any:
-    """One ``gpu_image_prep`` request for the encoded image ``data`` plus the ``extra`` inputs
-    (name, array, Triton dtype): the result when its status is ``ok``, else the reason the image
-    takes the CPU path as a string (``call_failed`` when the call itself raised)."""
-    inputs = [_input('jpeg', np.frombuffer(data, dtype=np.uint8), 'UINT8')]
-    inputs.extend(_input(name, arr, dtype) for name, arr, dtype in extra)
+#: A camera RAW's refusals by the front, as the ingest error kinds they are.
+_RAW_REFUSAL_KINDS = {
+    raw_preview.NOT_A_RAW: ERROR_KIND_NOT_A_RAW,
+    raw_preview.NO_EMBEDDED_JPEG: ERROR_KIND_NO_EMBEDDED_JPEG,
+}
+
+
+def _raw_failure(error: RawPreviewError) -> EngineFailure:
+    """A RAW that gave no picture as a failure of its photo: a refusal keeps its kind as the reason, a
+    front that could not answer is the transient :data:`CALL_FAILED`, a file that cannot be read the
+    photo's own decode failure."""
+    if error.kind in _RAW_REFUSAL_KINDS:
+        return EngineFailure(_RAW_REFUSAL_KINDS[error.kind], error.detail)
+    if error.kind == raw_preview.UNAVAILABLE:
+        return EngineFailure(CALL_FAILED, error.detail)
+    return EngineFailure(ERROR_KIND_DECODE_FAILED, error.detail)
+
+
+def _undecodable(original: PhotoFile, given: bytes | PhotoFile, status: str) -> EngineFailure:
+    """The engine could not read the picture of a RAW candidate: the JPEG inside a camera RAW
+    (``given`` is the bytes :func:`decode_input` took out of it) or the file itself (a TIFF). Named by
+    file, never guessed; the parity harness checks the claim with a second decoder."""
+    what = 'this file' if given is original else 'the JPEG inside this RAW'
+    return EngineFailure(
+        ERROR_KIND_UNDECODABLE_PICTURE,
+        f'{original.key}: the engine could not decode {what} ({status})',
+    )
+
+
+def engine_failure_kind(failure: EngineFailure) -> str:
+    """The ingest error kind of an engine failure: transient when a retry later can succeed, ``too_large``
+    for a photo the engine refuses for its size, ``decode_failed`` for one it cannot read."""
+    if failure.reason in _TRANSIENT_REASONS:
+        return ERROR_KIND_ENGINE_UNAVAILABLE
+    if failure.reason in {*_RAW_REFUSAL_KINDS.values(), ERROR_KIND_UNDECODABLE_PICTURE}:
+        return failure.reason
+    if failure.reason in _SIZE_REFUSAL_STATUSES:
+        return ERROR_KIND_TOO_LARGE
+    if failure.reason == BRANCH_FAILED:
+        return ERROR_KIND_DETECTOR_INFER
+    return ERROR_KIND_DECODE_FAILED
+
+
+#: What a readiness probe can raise besides the Triton client errors: a pool not initialized.
+_PROBE_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
+_READY: dict[tuple[tuple[str, int, int], ...], float] = {}
+
+
+class LaterDetectorFillError(ValueError):
+    """A later detector's letterbox fill is not one grey: the engine fills its canvas with one
+    value, and there is no host stage to fall back to."""
+
+
+def _workspace_only(what: str) -> None:
+    """A library's encoder spec needs the library's encoder: never the workspace PE by default."""
+    if is_library():
+        msg = f'the {what} of a library needs its encoder (encoder_choice.project_encoder())'
+        raise ValueError(msg)
+
+
+def embed_spec(encoder: CoreEncoder | None) -> wire.EmbedSpec:
+    """The frame encoder of the bound project: ``encoder`` is a library's
+    (:func:`~src.services.library.encoder_choice.project_encoder`); ``None`` is a workspace's, PE at
+    its own 336 input, the centre square of the photo.
+
+    Raises:
+        ValueError: ``None`` for a library (fail closed: never the workspace encoder for one).
+    """
+    if encoder is not None:
+        return embed_spec_of(encoder.frame)
+    _workspace_only('frame encoder')
+    return wire.EmbedSpec(model=PE_IMAGE_MODEL, size=PE_SIZE)
+
+
+def crop_embed_spec(encoder: CoreEncoder | None) -> wire.CropEmbedSpec:
+    """The crop encoder of the bound project: ``encoder`` is a library's; ``None`` is a workspace's,
+    a model of its own (:data:`~src.clients.pe_encoder.PE_CROP_MODEL`) at its own input size, each box
+    letterboxed whole. The crop vector space is its space, not the frame's.
+
+    Raises:
+        ValueError: ``None`` for a library.
+    """
+    if encoder is not None:
+        return crop_spec_of(encoder.crop)
+    _workspace_only('crop encoder')
+    return wire.CropEmbedSpec(model=PE_CROP_MODEL, size=PE_CROP_SIZE, batch=PE_BATCH)
+
+
+def detector_spec(service: CurationIngestService) -> wire.DetectorSpec | None:
+    """The profile's detector as the engine runs it; ``None`` when the letterbox fill is not one
+    grey (the engine fills the canvas with one value)."""
+    p = service.profile
+    if len(set(p.letterbox_fill)) != 1:
+        return None
+    return wire.DetectorSpec(p.detector_model, p.input_size, p.letterbox_fill[0])
+
+
+def later_detector_specs(
+    service: CurationIngestService, *, embed_crops: bool
+) -> tuple[wire.ExtraDetectorSpec, ...]:
+    """The detectors after the main one as the engine runs them, one per later profile. With
+    ``embed_crops`` each carries its own class ids that get a crop vector (by class name).
+
+    Raises:
+        LaterDetectorFillError: a later profile's letterbox fill is not one grey.
+    """
+    specs = []
+    for profile in service.later_profiles:
+        if len(set(profile.letterbox_fill)) != 1:
+            raise LaterDetectorFillError(
+                f'the later detector {profile.detector_model!r} has the letterbox fill '
+                f'{profile.letterbox_fill}; the engine fills its canvas with one gray'
+            )
+        specs.append(
+            wire.ExtraDetectorSpec(
+                model=profile.detector_model,
+                input_size=profile.input_size,
+                letterbox_fill=profile.letterbox_fill[0],
+                confidence_floor=profile.confidence_floor,
+                output=profile.detector_output,
+                embed_classes=_embed_class_ids(service, profile) if embed_crops else None,
+            )
+        )
+    return tuple(specs)
+
+
+def require_engine_stage(service: CurationIngestService) -> None:
+    """Refuse unless the service has an engine client and the main detector's letterbox fill is
+    one grey: the engine stage is the only stage there is.
+
+    Raises:
+        EngineUnavailableError: no engine client, or a letterbox fill that is not one grey (the
+            request answers 503 ``engine_unavailable`` with ``Retry-After``).
+    """
+    if service.frame_engine is None:
+        msg = 'the image engine is not configured'
+        raise EngineUnavailableError(msg)
+    if detector_spec(service) is None:
+        logger.warning('ingest_engine_fill_not_uniform', fill=service.profile.letterbox_fill)
+        msg = f'the main detector has the letterbox fill {service.profile.letterbox_fill}; the engine fills its canvas with one gray'
+        raise EngineUnavailableError(msg)
+
+
+async def engine_ready(service: CurationIngestService) -> bool:
+    """Whether the engine can take photos now: it is ready and the detector and PE encoder (for a
+    library with faces on, also the two face models) are loaded in Triton (explicit model control:
+    they are loaded here when they are not), so a model that is still loading refuses the batch
+    (503 with ``Retry-After``) and is never stored as a failed face row. A ready
+    verdict is kept per detector shape per process for :data:`READY_TTL_S` seconds; a failed probe
+    is not kept, and a failed engine call drops the verdicts (:func:`call_engine`)."""
+    det = detector_spec(service)
+    if det is None or service.frame_engine is None:
+        return False
+    specs: tuple[wire.DetectorSpec | wire.ExtraDetectorSpec, ...] = (
+        det,
+        *later_detector_specs(service, embed_crops=False),
+    )
+    key = tuple((spec.model, spec.input_size, spec.letterbox_fill) for spec in specs)
+    face_models = (
+        sorted(FRAME_ENGINE_FACE_MODELS)
+        if is_library() and faces_on(service.recipe.library_values)
+        else []
+    )
+    key += tuple((model, 0, 0) for model in face_models)
+    verdict = _READY.get(key)
+    if verdict is not None and time.monotonic() - verdict < READY_TTL_S:
+        return True
+    readiness = await frame_engine.probe_ready(service.frame_engine)
+    count_engine_probe(readiness.outcome)
+    if readiness.outcome == frame_engine.PROBE_NOT_READY:
+        logger.warning('ingest_engine_not_ready')
+    elif readiness.outcome == frame_engine.PROBE_UNDELIVERED:
+        logger.warning(
+            'ingest_engine_probe_undelivered',
+            attempts=readiness.attempts,
+            code=readiness.code,
+            error=readiness.error,
+        )
+    elif readiness.outcome == frame_engine.PROBE_RECOVERED:
+        logger.info('ingest_engine_probe_recovered', attempts=readiness.attempts)
+    if not readiness.ready:
+        _READY.pop(key, None)
+        return False
     try:
-        result = await triton_pool.stream_one(GPU_IMAGE_PREP_MODEL, inputs)
-    except Exception as exc:
-        logger.warning('gpu_image_prep_call_failed', caller=caller, error=str(exc))
-        return 'call_failed'
-    status = result.as_numpy('status')[0]
-    status = status.decode() if isinstance(status, bytes) else str(status)
-    return result if status == 'ok' else status
+        for model in (*(model for model, _size, _fill in key), *service.recipe.models):
+            if not await service.triton_pool.is_model_ready(model):
+                await service.triton_pool.load_model(model)
+    except _PROBE_ERRORS as exc:
+        logger.warning('ingest_engine_unavailable', error=str(exc))
+        _READY.pop(key, None)
+        return False
+    _READY[key] = time.monotonic()
+    return True
 
 
-async def run_gpu_decode(
-    service: CurationIngestService, data: bytes, *, embed_crops: bool
-) -> tuple[GpuDecodeFrame, list[DetectedItem]] | str:
-    """The GPU decode's products and the detected items for one image, or the reason the image
-    takes the CPU path."""
-    result = await call_gpu_image_prep(
-        service.triton_pool,
-        data,
-        [('embed_crops', np.array([embed_crops]), 'BOOL')],
+def _call_failure(exc: frame_engine.EngineCallError, caller: str) -> EngineFailure:
+    """Why one engine call gave no answer, logged once; a refused photo keeps the engine marked
+    ready, any other failure makes the next batch ask the engine again."""
+    if not exc.refused:  # a refused photo says nothing of the engine's health
+        _READY.clear()
+    logger.warning(
+        'frame_engine_call_failed',
+        caller=caller,
+        overloaded=exc.overloaded,
+        code=exc.code,
+        attempts=exc.attempts,
+        error=str(exc),
+    )
+    if exc.refused:
+        return EngineFailure(BRANCH_FAILED, str(exc))
+    reason = OVERLOADED if exc.overloaded else CALL_FAILED
+    if (stage_timeout := exc.stage_timeout) is None:
+        return EngineFailure(reason, str(exc))
+    return EngineFailure(
+        reason, f'the image engine did not answer in time: {stage_timeout}', stage_timeout
+    )
+
+
+async def call_engine(
+    pool: Any,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    caller: str,
+    derived: wire.DerivedSpec | None = None,
+    tolerate: frozenset[str] = frozenset(),
+    deadline_s: float | None = None,
+) -> frame_engine.EngineAnswer | EngineFailure:
+    """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
+    key): the answer when the image was decoded and every branch ran, else why not. With
+    ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
+    named in ``tolerate`` may fail: the caller reads its state from the answer. ``deadline_s`` is
+    the caller's whole budget for the engine (:func:`frame_engine.process`); a worker leaves it."""
+    original = photo
+    try:
+        photo = await decode_input(original)
+    except RawPreviewError as exc:
+        return _raw_failure(exc)
+    try:
+        plan = await fit_batches(plan)
+    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
+        logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
+        return EngineFailure(CALL_FAILED, str(exc))
+    try:
+        answer = await process_reloading(pool, photo, plan, boxes, derived, deadline_s=deadline_s)
+    except frame_engine.EngineCallError as exc:
+        return _call_failure(exc, caller)
+    if answer.status != wire.STATUS_OK:
+        if answer.status in UNREADABLE_PICTURE_STATUSES and is_raw_candidate_file(original):
+            return _undecodable(original, photo, answer.status)
+        why = _SIZE_REFUSALS.get(answer.status)
+        detail = f'the engine could not read the image: {answer.status}'
+        return EngineFailure(answer.status, f'{detail} ({why})' if why else detail)
+    if any(state != 'ok' and name not in tolerate for name, (state, _) in answer.branches.items()):
+        logger.warning('frame_engine_branch_failed', caller=caller, branches=answer.branches)
+        return EngineFailure(BRANCH_FAILED, f'an engine branch failed: {answer.branches}')
+    return answer
+
+
+async def call_frame_engine(
+    pool: Any,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    caller: str,
+) -> frame_engine.EngineAnswer | str:
+    """:func:`call_engine` for the callers that skip the photo on a failure (the region embed
+    stage): the answer, else the reason as a string."""
+    out = await call_engine(pool, photo, plan, boxes, caller=caller)
+    if isinstance(out, EngineFailure):
+        return CALL_FAILED if out.reason == BRANCH_FAILED else out.reason
+    return out
+
+
+def _embed_class_ids(
+    service: CurationIngestService, profile: DetectionProfile
+) -> frozenset[int] | None:
+    """The class ids of ``profile``'s detector whose crops can be embedded at all: the labels that pass the detect
+    filter's class lists and, for the policy ``selected``, its class list (class identity by NAME;
+    the ids are only the engine's addressing). ``None`` when no list restricts the classes, or the
+    detector has no label names to match them with."""
+    policy = service.policy
+    keep: set[str] | None = None
+    for names in (
+        policy.detect.classes,
+        policy.embedding.classes if policy.embedding.mode == 'selected' else None,
+    ):
+        if names:
+            wanted = {normalize_class_name(n) for n in names}
+            keep = wanted if keep is None else keep & wanted
+    drop = {normalize_class_name(n) for n in policy.detect.exclude_classes}
+    if keep is None and not drop:
+        return None
+    labels = detector_labels(profile)
+    if not labels:
+        return None
+    ids = set()
+    for class_id in range(max(label.class_id for label in labels) + 1):
+        slug = normalize_class_name(model_class_name(profile, class_id) or str(class_id))
+        if (keep is None or slug in keep) and slug not in drop:
+            ids.add(class_id)
+    return frozenset(ids)
+
+
+def ingest_engine_plan(service: CurationIngestService, *, library: bool = False) -> wire.EnginePlan:
+    """The one plan every photo of an ingest carries: detect, the whole-frame vector, and the crop
+    vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded. A
+    ``library`` adds the faces with their vectors (unless faces are off), the whole-photo text,
+    each with the spec the public routes run it at, and the ``signals`` branch (the photo's
+    sharpness and exposure; an engine built before the branch refuses the plan: ``unknown_branch``). The service's recipe decides which of these
+    run (a workspace project runs them all) and with which encoders."""
+    det = detector_spec(service)
+    if det is None:
+        raise RuntimeError('the engine plan needs a one-grey letterbox fill (engine_stage_applies)')
+    recipe = service.recipe
+    branches: list[wire.EngineBranch] = []
+    detect = recipe.runs('detect', default=True)
+    if detect:
+        branches.append('detect')
+    if recipe.runs('embed_frame', default=True):
+        branches.append('embed_frame')
+    embed_classes = None
+    crop_embed = None
+    if (
+        detect
+        and recipe.runs('embed_crops', default=True)
+        and service.policy.embedding.mode not in ('lazy', 'none')
+    ):
+        branches.append('embed_crops')
+        crop_embed = recipe.crop_embed
+        embed_classes = _embed_class_ids(service, service.profile)
+    faces = ocr = None
+    if library:
+        if recipe.runs_faces():
+            branches += ['faces', 'face_embed']
+            faces = face_spec(FACE_CONFIDENCE)
+        if recipe.runs_text():
+            branches.append('ocr')
+            ocr = ocr_spec()
+        if recipe.runs('signals', default=True):
+            branches.append('signals')
+    return wire.EnginePlan(
+        branches=tuple(branches),
+        detector=det if detect else None,
+        embed=recipe.embed if 'embed_frame' in branches else None,
+        crop_embed=crop_embed,
+        embed_classes=embed_classes,
+        crops='inline' if detect else 'none',
+        faces=faces,
+        ocr=ocr,
+        more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
+        if detect
+        else (),
+    )
+
+
+def _crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | None]:
+    """The normalized crop vectors with one row per detection, and which rows the engine embedded.
+    The engine answers only the picked rows (``crop_embedded`` marks them); the others are zero
+    rows no reader may use. The width is the crop encoder's own (the answer says it)."""
+    vectors = np.asarray(out[wire.CROP_EMBEDDINGS], np.float32)
+    dim = vectors.shape[-1] if vectors.ndim == 2 else 0
+    picked = _l2_normalize(vectors.reshape(-1, dim)) if dim else vectors.reshape(0, 0)
+    mask = out.get(wire.CROP_EMBEDDED)
+    if mask is None:
+        return picked, None
+    flags = np.asarray(mask, np.bool_).reshape(-1)
+    rows = np.zeros((n, dim), np.float32)
+    rows[flags] = picked
+    return rows, flags
+
+
+def ingest_derived_spec(image_id: str) -> wire.DerivedSpec:
+    """The derived files an ingest has the engine write for one photo: the plain crop of every
+    detected object and the grid thumbnail."""
+    return wire.DerivedSpec(
+        project_key=current_project_key(),
+        image_id=image_id,
+        crops=True,
+        renditions=(GRID_RENDITION,),
+    )
+
+
+async def run_engine_stage(
+    service: CurationIngestService,
+    photo: PhotoFile,
+    image_id: str,
+    *,
+    deadline_s: float | None = None,
+) -> EngineStaged | EngineFailure:
+    """The engine's products and the detected items for one photo, which the engine reads by its
+    key, or why it has none. The engine writes the photo's crops and grid thumbnail to the store
+    (``image_id`` names them). ``deadline_s`` is the request's budget for the engine call."""
+    library = is_library()
+    answer = await call_engine(
+        service.frame_engine,
+        photo,
+        ingest_engine_plan(service, library=library),
         caller='ingest',
+        derived=ingest_derived_spec(image_id),
+        tolerate=LIBRARY_BRANCHES if library else frozenset(),
+        deadline_s=deadline_s,
     )
-    if isinstance(result, str):
-        return result
-    width, height = (int(v) for v in result.as_numpy('size'))
-    scale, pad_w, pad_h = (float(v) for v in result.as_numpy('letterbox'))
-    boxes = result.as_numpy('det_boxes').reshape(-1, 4)
-    n = boxes.shape[0]
-    items = service.detector.decode_primary_row(
-        np.array([n]),
-        boxes,
-        result.as_numpy('det_scores'),
-        result.as_numpy('det_classes'),
-        scale,
-        (pad_w, pad_h),
-        service.profile.input_size,
-    )
-    crops = result.as_numpy('crop_embeddings').reshape(
-        -1, result.as_numpy('whole_embedding').shape[0]
-    )
+    if isinstance(answer, EngineFailure):
+        return answer
+    if library and (outage := await face_outage(answer)) is not None:
+        return outage
+    plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
+    out = answer.outputs
+    width, height = (int(v) for v in out[wire.SIZE])
+    frame_code = answered_frame(out)
+    if frame_code is None:
+        return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
+    detect = 'detect' in answer.branches
+    n = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
+    detectors = (service.detector, *service.later_detectors)
+    items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
+    whole = out.get(wire.WHOLE_EMBEDDING)
+    crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
         width=width,
         height=height,
-        whole_embedding=_l2_normalize(result.as_numpy('whole_embedding').astype(np.float32)),
-        crop_embeddings=_l2_normalize(crops.astype(np.float32)) if embed_crops and n else None,
-        blur_sums=result.as_numpy('blur_sums').reshape(-1, 3),
-        crop_jpegs=[bytes(b) for b in result.as_numpy('crop_jpegs').reshape(-1)],
+        whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
+        crop_embeddings=crops,
+        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3) if detect else np.zeros((1, 3), np.int64),
         det_of={id(item): i for i, item in enumerate(items)},
+        embedded=embedded,
+        frame=frame_code,
+        storage_key=photo.key,
+        grid_key=_grid_name(out),
+        thumbhash=_thumbhash(out),
+        library=library_answer(
+            answer,
+            width,
+            height,
+            faces_on=service.recipe.runs_faces(),
+            text_on=service.recipe.runs_text(),
+            faces_pending=service.recipe.defers_faces(),
+            text_pending=service.recipe.defers_text(),
+        )
+        if library
+        else None,
     )
-    return frame, items
+    return EngineStaged(frame, items, answer.decode_route, errors)
+
+
+async def face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:
+    """A failed face branch while the models are still loading (or Triton is unreachable) is an
+    outage, not a verdict on the photo: the photo is refused as ``engine_unavailable`` and
+    retried, so no ``failed`` face row is stored for it. A failed branch on a ready server stays
+    the branch's own failure."""
+    if not any(answer.branches.get(b, ('ok', ''))[0] != 'ok' for b in ('faces', 'face_embed')):
+        return None
+    state = await model_wait.read_models_state()
+    if state.all_ready:
+        return None
+    return EngineFailure(CALL_FAILED, state.summary())
+
+
+def _grid_name(out: dict[str, Any]) -> str | None:
+    """The grid thumbnail's name when the engine says it wrote it."""
+    name = rendition_file_name(GRID_RENDITION)
+    written = {bytes(n).decode() for n in out.get(wire.DERIVED_NAMES, [])}
+    return name if name in written else None
+
+
+def _thumbhash(out: dict[str, Any]) -> bytes | None:
+    """The placeholder's bytes when the engine answered one."""
+    items = out.get(wire.THUMBHASH)
+    return bytes(items[0]) if items is not None and len(items) else None
+
+
+def answered_frame(out: dict[str, Any]) -> int | None:
+    """The answer's ``frame`` when it is one value from 1 to 8, else ``None``."""
+    value = out.get(wire.FRAME)
+    if value is None or np.asarray(value).size != 1:
+        return None
+    code = int(np.asarray(value).reshape(-1)[0])
+    return code if 1 <= code <= 8 else None
 
 
 def count_route(route: str) -> None:
-    OP_INGEST_DECODE_TOTAL.labels(route=route).inc()
+    count_decode_route(route, 'ingest')

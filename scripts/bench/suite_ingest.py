@@ -1,5 +1,5 @@
 """Ingest measurement of the baseline suite: the request wire counters, batch posting,
-OpenSearch settle and count, auto-label, and one ingest repetition."""
+auto-label, and one ingest repetition."""
 
 from __future__ import annotations
 
@@ -13,18 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.bench.baseline_report import metrics_delta, percentile
-from scripts.bench.run_baseline import API_METRIC_PREFIXES, map_path
-from scripts.bench.suite_lib import (
-    storage_summary,
-    summarize_runs,
-    triton_stats_delta,
-    triton_wire_bytes,
-)
+from scripts.bench.baseline_report import failed_photos, metrics_delta, percentile
+from scripts.bench.run_baseline import API_METRIC_PREFIXES, JOB_TERMINAL, map_path
+from scripts.bench.suite_lib import summarize_runs, triton_stats_delta, triton_wire_bytes
 from scripts.bench.suite_probes import (
+    FRONT,
+    PYTHON_API,
     Gauges,
-    cgroup_cpu_s,
+    api_cpu_fields,
     chunks,
+    container_cpu_s,
     scrape,
     stage_table,
     triton_configs,
@@ -33,6 +31,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth_httpx
 
 
 if TYPE_CHECKING:
@@ -70,121 +69,42 @@ def post_batch(
     else:
         items = [{'path': map_path(str(p), source_map), 'source': 'baseline'} for p in files]
         resp = client.post(f'{base}/ingest/batch', json={'items': items})
-    resp.raise_for_status()
-    return resp.json()['summary'], time.monotonic() - started
-
-
-def settle_and_count(client: httpx.Client, os_url: str, indexes: list[str]) -> dict[str, Any]:
-    target = ','.join(sorted(set(indexes)))
-    rows: list[dict[str, Any]] = []
-    previous = -1
-    settled_after = 0
-    # Background writers (cluster refresh) keep rewriting documents for a while after the
-    # last request; merge until nothing is deleted and the size repeats.
-    for attempt in range(1, 13):
-        settled_after = attempt
-        client.post(
-            f'{os_url}/{target}/_forcemerge', params={'max_num_segments': '1'}
-        ).raise_for_status()
-        client.post(f'{os_url}/{target}/_refresh').raise_for_status()
-        client.post(f'{os_url}/{target}/_flush').raise_for_status()
-        time.sleep(5)
-        rows = (
-            client.get(
-                f'{os_url}/_cat/indices/{target}',
-                params={
-                    'format': 'json',
-                    'bytes': 'b',
-                    'h': 'index,docs.count,docs.deleted,pri.store.size',
-                },
-            )
-            .raise_for_status()
-            .json()
+    if resp.is_error:
+        raise RuntimeError(
+            f'{mode} request answered {resp.status_code} for {len(files)} photos (first '
+            f'{files[0].name}, request id {resp.headers.get("x-request-id", "-")}): '
+            f'{resp.text[:300]}'
         )
-        total = sum(int(r['pri.store.size']) for r in rows)
-        if total == previous and all(int(r['docs.deleted']) == 0 for r in rows):
-            break
-        previous = total
-    vectors, images = 0, 0
-    for index in sorted(set(indexes)):
-        mapping = (
-            client.get(f'{os_url}/{index}/_mapping')
-            .raise_for_status()
-            .json()[index]['mappings']['properties']
-        )
-        for field, spec in _knn_fields(mapping):
-            if spec['nested']:
-                body = {
-                    'size': 0,
-                    'aggs': {
-                        'n': {
-                            'nested': {'path': spec['nested']},
-                            'aggs': {'c': {'filter': {'exists': {'field': field}}}},
-                        }
-                    },
-                }
-                res = client.post(f'{os_url}/{index}/_search', json=body).raise_for_status().json()
-                vectors += int(res['aggregations']['n']['c']['doc_count'])
-            else:
-                res = (
-                    client.post(
-                        f'{os_url}/{index}/_count', json={'query': {'exists': {'field': field}}}
-                    )
-                    .raise_for_status()
-                    .json()
-                )
-                vectors += int(res['count'])
-        if index.endswith('__images'):
-            images = int(client.get(f'{os_url}/{index}/_count').raise_for_status().json()['count'])
-    return {'rows': rows, 'vectors': vectors, 'images': images, 'merge_rounds': settled_after}
+    body = resp.json()
+    summary = body['summary']
+    summary['failed_photos'] = list(failed_photos(body.get('results', [])))
+    return summary, time.monotonic() - started
 
 
-def _knn_fields(
-    props: dict[str, Any], prefix: str = '', nested: str = ''
-) -> list[tuple[str, dict[str, Any]]]:
-    out = []
-    for name, spec in props.items():
-        path = f'{prefix}{name}'
-        if spec.get('type') == 'knn_vector':
-            out.append((path, {'nested': nested}))
-        elif 'properties' in spec:
-            out.extend(
-                _knn_fields(
-                    spec['properties'], f'{path}.', path if spec.get('type') == 'nested' else nested
-                )
-            )
-    return out
+def run_cluster_job(client: httpx.Client, base: str, timeout: float = 3600.0) -> dict[str, Any]:
+    """One item-clustering run: ``POST .../clusters/runs``, poll ``GET .../jobs/{id}``. The run
+    fills the summaries of the partition it activates and serves it before it finishes.
 
-
-def run_autolabel(
-    client: httpx.Client, base: str, params: dict[str, str], timeout: float = 3600.0
-) -> dict[str, Any]:
+    A 409 means a run for the space is already active (the refresh worker); wait for it, then start ours.
+    """
     started = time.monotonic()
-    # The cluster-refresh worker may hold the single auto_label slot; wait for it, then start ours.
     while True:
-        resp = client.post(f'{base}/pipeline/auto_label/start', params=params)
+        resp = client.post(f'{base}/clusters/runs', json={'target': 'item'})
         if resp.status_code != 409:
             break
         if time.monotonic() - started > timeout:
-            raise TimeoutError('auto_label slot stayed busy')
+            raise TimeoutError('a cluster run stayed active')
         time.sleep(5)
-    job = resp.raise_for_status().json()
+    job_id = resp.raise_for_status().json()['job_id']
     started = time.monotonic()
     while True:
-        state = (
-            client.get(f'{base}/pipeline/auto_label/status/{job["job_id"]}')
-            .raise_for_status()
-            .json()
-        )
-        if state['status'] in ('completed', 'failed', 'cancelled'):
-            return {
-                'status': state['status'],
-                'wall_s': time.monotonic() - started,
-                'stage_durations': state.get('stage_durations') or {},
-            }
+        state = client.get(f'{base}/jobs/{job_id}').raise_for_status().json()
+        if state['status'] in JOB_TERMINAL:
+            break
         if time.monotonic() - started > timeout:
-            raise TimeoutError('auto_label did not finish')
+            raise TimeoutError('the cluster run did not finish')
         time.sleep(2)
+    return {'status': state['status'], 'wall_s': time.monotonic() - started, 'stage_durations': {}}
 
 
 def set_embedding_mode(client: httpx.Client, base: str, mode: str) -> None:
@@ -209,7 +129,11 @@ def ingest_rep(
     slug = f'{args.prefix}-{mode}-{"warm" if warmup else f"r{rep}"}-{datetime.now(UTC):%H%M%S}'
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     hooks: dict[str, list[Any]] = {'request': [wire.on_request], 'response': [wire.on_response]}
-    with httpx.Client(timeout=httpx.Timeout(3600.0), event_hooks=hooks) as client:
+    with httpx.Client(
+        auth=api_auth_httpx.api_only(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        event_hooks=hooks,
+    ) as client:
         client.post(
             f'{args.api_url}{curation_api_prefix()}/projects',
             json={'slug': slug, 'display_name': slug},
@@ -217,8 +141,8 @@ def ingest_rep(
         set_embedding_mode(client, base, getattr(args, 'embedding_mode', 'all'))
         batches = chunks(files, args.batch_size)
         before_t = triton_snapshot(client, args.triton_url)
-        before_m = scrape(client, f'{args.api_url}/metrics')
-        cpu0 = {c: cgroup_cpu_s(f'{args.project}-{c}') for c in ('api', 'triton')}
+        before_m = scrape(client, args.api_metrics_url)
+        cpu0 = container_cpu_s(args.project)
         started = time.monotonic()
         with (
             getattr(args, 'gauges_cls', Gauges)(args.project, args.gpu) as gauges,
@@ -230,9 +154,9 @@ def ingest_rep(
                 )
             )
         wall = time.monotonic() - started
-        cpu = {c: cgroup_cpu_s(f'{args.project}-{c}') - cpu0[c] for c in cpu0}
+        cpu = {c: v - cpu0[c] for c, v in container_cpu_s(args.project).items()}
         after_t = triton_snapshot(client, args.triton_url)
-        after_m = scrape(client, f'{args.api_url}/metrics')
+        after_m = scrape(client, args.api_metrics_url)
         if warmup:
             client.delete(base, params={'confirm': slug}).raise_for_status()
             return {'slug': slug}
@@ -246,18 +170,11 @@ def ingest_rep(
         cluster = (
             {'status': 'skipped', 'wall_s': 0.0, 'stage_durations': {}}
             if getattr(args, 'skip_cluster', False)
-            else run_autolabel(client, base, {'train_clusters': 'true', 'run_vlm': 'false'})
-        )
-        names = list(client.get(base).raise_for_status().json()['resources']['indexes'].values())
-        store: dict[str, Any] = (
-            {'rows': [], 'vectors': 0, 'images': 0, 'merge_rounds': 0}
-            if getattr(args, 'skip_settle', False)
-            else settle_and_count(client, args.opensearch_url.rstrip('/'), names)
+            else run_cluster_job(client, base)
         )
         configs = triton_configs(client, args.triton_url, list(delta))
         if not keep:
             client.delete(base, params={'confirm': slug}).raise_for_status()
-    summary = storage_summary(store['rows'], images=store['images'], vectors=store['vectors'])
     flat = {
         'images_per_s': ok / wall,
         'wall_s': wall,
@@ -266,14 +183,13 @@ def ingest_rep(
         'items_per_image': sum(s['crops_indexed'] for s, _ in results) / max(ok, 1),
         'request_p50_s': statistics.median(lat),
         'request_p95_s': percentile(lat, 95),
-        'api_cpu_s_per_image': cpu['api'] / max(ok, 1),
+        **api_cpu_fields(cpu, ok),
         'triton_cpu_s_per_image': cpu['triton'] / max(ok, 1),
         'client_sent_bytes_per_image': wire.sent / max(ok, 1),
         'client_received_bytes_per_image': wire.received / max(ok, 1),
         'cluster_train_wall_s': cluster['wall_s'],
-        'idle_api_cores_before': idle['cores']['api'],
-        'bytes_per_image': summary['bytes_per_image'],
-        'bytes_per_vector': summary['bytes_per_vector'],
+        'idle_api_cores_before': idle['cores'][PYTHON_API],
+        'idle_front_cores_before': idle['cores'][FRONT],
     }
     for stage, row in stages.items():
         flat[f'stage_{stage}_mean_ms'] = row.get('mean_ms', 0.0)
@@ -286,8 +202,8 @@ def ingest_rep(
         'stages': stages,
         'triton': delta,
         'triton_wire_bytes': triton_wire_bytes(delta, configs),
+        'failed_photos': [f for s, _ in results for f in s['failed_photos']],
         'cluster': cluster,
-        'storage': {**summary, 'merge_rounds': store['merge_rounds']},
         **gauges.result(),
     }
 

@@ -1,4 +1,4 @@
-id	hf_repo	licence	vram_gb	served_context	max_context	max_images	status	rank	gated	vllm_image_key	family	params_b	quantization	disk_gb	reasoning_parser	chat_template	extra_args	multi_box_verified	text_reading_verified
+id	hf_repo	licence	vram_gb	served_context	max_context	max_images	status	rank	gated	vllm_image_key	family	params_b	quantization	disk_gb	reasoning_parser	chat_template	extra_args	multi_box_verified	text_reading_verified	revision	display_name
 # OpenProcessor local VLM catalog: what the in-compose vLLM can serve.
 # One file, two readers: scripts/lib/vlm_catalog.sh (installer + CLI, which
 # PICK) and src/services/labeling/vlm_catalog.py (the API, which only
@@ -13,15 +13,20 @@ id	hf_repo	licence	vram_gb	served_context	max_context	max_images	status	rank	gat
 # estimate (weights + ~6 GB KV/activations at 8192 + ~3 GB CUDA
 # overhead) until it is measured and its status becomes `tested`. A `tested`
 # row has a measured resident size (the two above); its vram_gb stays the budget.
+# display_name: what a screen shows for the entry (the vendor's name for the model, not its id).
 # multi_box_verified / text_reading_verified: `unknown` = not checked yet,
 # `true` = a live check passed for that entry. (Always a value, never an
 # empty last column: the repo's whitespace hook strips a trailing tab.)
+# revision: the 40-hex commit of hf_repo on the Hugging Face hub that the in-compose vLLM serves
+# (vllm --revision; the tokenizer follows it). Never a branch or a tag: a model is only ever served
+# at a commit that was read from the hub and is written here. Changing a row's revision is a
+# decision, tested with the model (the hub's `main` moves; this value does not).
 # Checked and EXCLUDED: Qwen/Qwen2.5-VL-3B-Instruct (qwen-research
 # licence, non-commercial); Gemma 3 (google/gemma-3-4b-it, -12b-it: Gemma
 # terms, gated with manual approval; Gemma 4 replaces it under Apache-2.0).
-gemma-4-e4b	google/gemma-4-E4B-it	Apache-2.0	23	16384	131072	8	tested	100	false	vlm_gemma4	gemma4	8.0		15	gemma4	/vllm-workspace/examples/tool_chat_template_gemma4.jinja		unknown	true
-qwen3-vl-8b-fp8	Qwen/Qwen3-VL-8B-Instruct-FP8	Apache-2.0	19	16384	262144	8	to_verify	90	false	vlm_generic	qwen3_vl	8.0	fp8	10.6				unknown	unknown
-gemma-4-e2b	google/gemma-4-E2B-it	Apache-2.0	17	16384	131072	8	to_verify	80	false	vlm_gemma4	gemma4			10	gemma4	/vllm-workspace/examples/tool_chat_template_gemma4.jinja		unknown	unknown
-qwen3-vl-4b	Qwen/Qwen3-VL-4B-Instruct	Apache-2.0	17	16384	262144	8	tested	70	false	vlm_generic	qwen3_vl	4.4		8.9				true	unknown
-qwen2.5-vl-7b-awq	Qwen/Qwen2.5-VL-7B-Instruct-AWQ	Apache-2.0	15	16384	128000	8	to_verify	60	false	vlm_generic	qwen2_5_vl	7.0	awq	6.9				unknown	unknown
-qwen3-vl-8b	Qwen/Qwen3-VL-8B-Instruct	Apache-2.0	26	16384	262144	8	to_verify	50	false	vlm_generic	qwen3_vl	8.0		17.5				unknown	unknown
+gemma-4-e4b	google/gemma-4-E4B-it	Apache-2.0	23	16384	131072	8	tested	100	false	vlm_gemma4	gemma4	8.0		15	gemma4	/vllm-workspace/examples/tool_chat_template_gemma4.jinja		unknown	true	4ecc2ba63bcac23ba4a767fc87025b1450f84c9c	Gemma 4 E4B
+qwen3-vl-8b-fp8	Qwen/Qwen3-VL-8B-Instruct-FP8	Apache-2.0	19	16384	262144	8	to_verify	90	false	vlm_generic	qwen3_vl	8.0	fp8	10.6				unknown	unknown	9cdc6310a8cb770ce18efaf4e9935334512aee45	Qwen3-VL 8B (FP8)
+gemma-4-e2b	google/gemma-4-E2B-it	Apache-2.0	17	16384	131072	8	to_verify	80	false	vlm_gemma4	gemma4			10	gemma4	/vllm-workspace/examples/tool_chat_template_gemma4.jinja		unknown	unknown	4adf15748de9e1a0097b6274cee9c15836c41c37	Gemma 4 E2B
+qwen3-vl-4b	Qwen/Qwen3-VL-4B-Instruct	Apache-2.0	17	16384	262144	8	tested	70	false	vlm_generic	qwen3_vl	4.4		8.9				true	unknown	ebb281ec70b05090aa6165b016eac8ec08e71b17	Qwen3-VL 4B
+qwen2.5-vl-7b-awq	Qwen/Qwen2.5-VL-7B-Instruct-AWQ	Apache-2.0	15	16384	128000	8	to_verify	60	false	vlm_generic	qwen2_5_vl	7.0	awq	6.9				unknown	unknown	536a35794df8831aa814970ee8f89eff577e7718	Qwen2.5-VL 7B (AWQ)
+qwen3-vl-8b	Qwen/Qwen3-VL-8B-Instruct	Apache-2.0	26	16384	262144	8	to_verify	50	false	vlm_generic	qwen3_vl	8.0		17.5				unknown	unknown	0c351dd01ed87e9c1b53cbc748cba10e6187ff3b	Qwen3-VL 8B

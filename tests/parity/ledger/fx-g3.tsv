@@ -1,0 +1,2 @@
+# Lane FX-G3 (chapter 4 stage 1 fixes): the empty-trash preview is one set-based statement
+tests/db/test_erasure_copy_plans.py::test_the_previews_trash_walk_is_served_by_the_trash_index	python: tests/db/test_erasure_copy_plans.py::test_the_previews_set_statement_starts_at_the_trash_and_provenance_indexes

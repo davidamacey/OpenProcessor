@@ -27,7 +27,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from src.routers import models_export, models_lifecycle
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
-from src.services.triton_control import TritonControlService
+from src.services.engine_inference import ImageRejectedError
+from src.services.models.triton_control import TritonControlService
 
 
 logger = logging.getLogger(__name__)
@@ -49,13 +50,14 @@ router.include_router(models_lifecycle.router)
 async def test_model_inference(
     model_name: str,
     file: UploadFile = File(..., description='Test image (JPEG or PNG)'),
-    use_end2end: bool = Form(default=True),
+    embedded_nms: bool = Form(default=True),
 ) -> TestInferenceResponse:
     """
     Test inference on an uploaded/exported model.
 
     Runs a single inference to verify the model is working correctly.
-    Uses End2End by default for GPU NMS, or standard TensorRT for CPU NMS.
+    Tests the `{name}_trt_end2end` engine (embedded NMS head) by default, or the `{name}_trt` engine
+    (NMS-free head). Both serve the fused `output0` [300, 6] tensor.
 
     **Requirements:**
     - Model must be exported and loaded in Triton
@@ -68,8 +70,9 @@ async def test_model_inference(
     """
     import time
 
-    from src.services.inference import InferenceService
-    from src.utils.image_processing import decode_image, validate_image
+    from src.core.exceptions import EngineUnavailableError
+    from src.services import engine_inference
+    from src.utils.upstream_errors import UpstreamError
 
     # Validate image file
     if not file.filename:
@@ -84,7 +87,7 @@ async def test_model_inference(
         raise HTTPException(status_code=400, detail='Invalid image file')
 
     # Determine Triton model name
-    if use_end2end:
+    if embedded_nms:
         triton_model_name = f'{model_name}_trt_end2end'
         track = 'C'
     else:
@@ -119,18 +122,9 @@ async def test_model_inference(
     try:
         start_time = time.perf_counter()
 
-        # Decode and validate image first
-        img = decode_image(content, file.filename)
-        validate_image(img, file.filename)
-
-        # Use InferenceService for detection
-        inference_service = InferenceService()
-
-        # detect() uses YOLO End2End model by default
-        result = inference_service.detect(
-            image_bytes=content,
-            model_name=triton_model_name,
-        )
+        # The engine decodes the photo; the plan's detector is the Triton model under test
+        # (it reads the fused [300, 6] tensor of either engine)
+        result = await engine_inference.detect(content, triton_model_name)
 
         inference_time = (time.perf_counter() - start_time) * 1000
 
@@ -144,6 +138,10 @@ async def test_model_inference(
             inference_time_ms=round(inference_time, 2),
         )
 
+    except ImageRejectedError as e:
+        raise HTTPException(status_code=400, detail='Invalid image file') from e
+    except (EngineUnavailableError, UpstreamError):
+        raise
     except Exception as e:
         logger.exception(f'Test inference failed for {model_name}')
         raise server_error(500, 'Inference failed', e) from e

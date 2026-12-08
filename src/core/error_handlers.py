@@ -13,14 +13,17 @@ from typing import TYPE_CHECKING
 
 from fastapi.responses import JSONResponse
 
+from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.logging import get_logger, get_request_id
+from src.core.request_path import logged_path
 
 
 if TYPE_CHECKING:
     from fastapi import Request
 
     from src.config.faces import FacesDisabledError
-    from src.core.exceptions import RequestRejectedError
+    from src.core.exceptions import EngineUnavailableError, RequestRejectedError
+    from src.domain.wire_ids import WireIdError
     from src.utils.retry import RetryExhaustedError, TritonDeadlineError
     from src.utils.upstream_errors import UpstreamError
 
@@ -28,6 +31,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+#: An engine restart is ready again in seconds (the engine's own start-up), a model-server restart
+#: in about half a minute: the bulk run's sender retries with its own backoff on top of this hint.
+ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+#: The models read in a 503 answer must not hold the answer up when Triton is the thing that is down.
+MODELS_PROBE_TIMEOUT_S = 2.0
 
 
 async def triton_unavailable_response(request: Request, exc: RetryExhaustedError) -> JSONResponse:
@@ -46,7 +54,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
         'triton_unavailable',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         error_type=type(exc).__name__,
         error=str(exc),
     )
@@ -57,8 +65,47 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
             'request_id': req_id,
         },
         headers={
-            'X-Request-ID': req_id,
             'Retry-After': str(TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS),
+        },
+    )
+
+
+async def engine_unavailable_response(
+    request: Request, exc: EngineUnavailableError
+) -> JSONResponse:
+    """The frame engine could not take the photos of an ingest request and nothing was stored ->
+    503 with ``Retry-After`` and the stable ``code`` (the bulk sender retries a 503 that carries
+    ``Retry-After``; a person's upload sees a retryable busy answer, not a 500)."""
+    from src.services.models.model_wait import read_models_state
+
+    req_id = get_request_id()
+    logger.warning(
+        'engine_unavailable',
+        request_id=req_id,
+        path=logged_path(request),
+        error=str(exc),
+        stage_timeout=exc.stage_timeout,
+    )
+    detail = 'The image engine is temporarily unavailable; retry shortly'
+    if exc.stage_timeout:
+        detail = f'The image engine did not answer in time ({exc.stage_timeout}); retry shortly'
+    content: dict[str, object] = {
+        'detail': detail,
+        'code': 'engine_unavailable',
+        'request_id': req_id,
+    }
+    # A fresh install or a model-server restart loads the models for minutes: say so, with the
+    # count, instead of a bare "unavailable". An unreadable index keeps the plain answer.
+    state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
+    if state.waiting and not state.unreadable:
+        content['detail'] = f'{state.summary()}; retry shortly'
+        content['models'] = state.detail()
+    return JSONResponse(
+        status_code=503,
+        content=content,
+        headers={
+            'Retry-After': str(ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
+            'X-Request-ID': req_id,
         },
     )
 
@@ -70,7 +117,7 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
         'triton_deadline_exceeded',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         error=str(exc),
     )
     return JSONResponse(
@@ -80,19 +127,18 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
             'request_id': req_id,
             'error_type': type(exc).__name__,
         },
-        headers={'X-Request-ID': req_id},
     )
 
 
 async def upstream_unavailable_response(request: Request, exc: UpstreamError) -> JSONResponse:
-    """A backing service (OpenSearch) failed -> 503 with the stable ``reason``,
+    """A backing service (the database or the engine) failed -> 503 with the stable ``reason``,
     not a bare 500 and never an empty success."""
     req_id = get_request_id()
     logger.warning(
         'upstream_unavailable',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         service=exc.service,
         reason=exc.reason,
     )
@@ -104,16 +150,23 @@ async def upstream_unavailable_response(request: Request, exc: UpstreamError) ->
             'request_id': req_id,
         },
         headers={
-            'X-Request-ID': req_id,
             'Retry-After': str(TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS),
         },
     )
 
 
-async def request_rejected_response(_request: Request, exc: RequestRejectedError) -> JSONResponse:
+async def request_rejected_response(request: Request, exc: RequestRejectedError) -> JSONResponse:
     """A service refused the request -> the status and ``{"detail": ...}`` body it
     carries, the same response an ``HTTPException`` with that status and detail gives."""
-    return JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+    return keep_share_refusal_out_of_caches(
+        request, JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+    )
+
+
+async def wire_id_not_found_response(_request: Request, exc: WireIdError) -> JSONResponse:
+    """An id that is not a wire id names no item or image: 404, the answer the read routes give an
+    id that is well formed but unknown. A client's bad id is never the 500 catch-all."""
+    return JSONResponse(status_code=404, content={'detail': str(exc)})
 
 
 async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> JSONResponse:
@@ -122,9 +175,8 @@ async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> 
     ``OP_VIZ_PROJECTION_ENABLED``). The body is the ``detail`` they send plus a stable
     ``error`` code and the ``request_id`` the other core handlers carry."""
     req_id = get_request_id()
-    logger.info('faces_disabled_refused', method=request.method, path=request.url.path)
+    logger.info('faces_disabled_refused', method=request.method, path=logged_path(request))
     return JSONResponse(
         status_code=400,
         content={'detail': str(exc), 'error': 'faces_disabled', 'request_id': req_id},
-        headers={'X-Request-ID': req_id},
     )

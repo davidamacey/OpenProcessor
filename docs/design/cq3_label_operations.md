@@ -9,8 +9,8 @@ decisions.
 
 Read first: [`CLAUDE.md`](../../CLAUDE.md) (lock rule, OCC helpers, class identity by name, wire
 contract, fail closed), [`../VISION_AND_GOALS.md`](../VISION_AND_GOALS.md), the CQ1 and CQ2 review
-packages ([`../reviews/cq1_review.md`](../reviews/cq1_review.md),
-[`../reviews/cq2_review.md`](../reviews/cq2_review.md)) for the conventions this wave follows.
+packages (`../reviews/cq1_review.md`,
+`../reviews/cq2_review.md`) for the conventions this wave follows.
 
 Planned routes are written `{P}/...` (with `{P}` = `/curation/projects/{project}`), method in
 brackets after the path, as the docs checker requires.
@@ -21,7 +21,7 @@ brackets after the path, as the docs checker requires.
 
 | Finding | Evidence |
 |---|---|
-| Undo of a bulk label is capped at 5,000 ids while the label covers up to 20,000 | `CropUndoBatchRequest.crop_ids` `max_length=5000` (`src/routers/curation/_common_models.py`); `MAX_BULK_SELECTION = 20_000` (`src/routers/curation/_selection.py`) |
+| Undo of a bulk label is capped at 5,000 ids while the label covers up to 20,000 | `CropUndoBatchRequest.crop_ids` `max_length=5000` (`src/routers/curation/_crop_write_models.py`); `MAX_BULK_SELECTION = 20_000` (`src/routers/curation/_selection.py`) |
 | Undo has no concurrency limit | `undo_crop_labels` in `src/routers/curation/label_undo.py` runs `asyncio.gather` over every id, each an `occ_update_one` with `refresh='wait_for'`; `discard_crops` (same file) and `undo_crop_regions` (`src/routers/curation/edit_undo.py`) have the same unbounded gather |
 | Undo does not survive a reload | Cropwright keeps the written ids client side (`undoStore.recordWrites(body.updated_ids)` in `frontend/src/lib/itemFilter/selectionActionController.svelte.ts`) and replays them through `POST /crops/label/undo_batch` |
 | `POST /crops/label/undo_batch` is untyped | `LEGACY_DICT` in `tests/test_contract_typed_responses.py` |
@@ -42,8 +42,9 @@ What already works and is reused:
 
 ## 2. Semantics (gate G7)
 
-A **label operation** ("op") is one bulk human class write: `PUT /crops/batch_label` or
-`POST /crops/move` (both forms: explicit `crop_ids` or a `selection`). Undoing an op is the per-item
+A **label operation** ("op") is one human class write: `PUT /crops/batch_label` or
+`POST /crops/move` (both forms: explicit `crop_ids` or a `selection`), or a single `PUT /crops/{crop_id}/label`
+(recorded in the request with no job, one member). Undoing an op is the per-item
 undo (`POST /crops/{crop_id}/label/undo`) applied to exactly the items whose **next undo step is this
 op**, and to no other item.
 
@@ -83,7 +84,7 @@ Consequences, all deliberate:
 
 | Data | Where | Bound | Retention |
 |---|---|---|---|
-| Op record (`state.json`) | `<project_state_dir>/label_ops/<op_id>/state.json`, written through `FileJob` (`src/services/curation/file_job.py`: atomic temp and rename) | under 4 KB | newest 200 ops per project (`LABEL_OPS_KEEP`), pruned on create; an op that is writing or undoing is never pruned |
+| Op record (`state.json`) | `<project_state_dir>/label_ops/<op_id>/state.json`, written through `FileJob` (`src/services/curation/file_job.py`: atomic temp and rename) | under 4 KB | newest 200 bulk ops per project (`LABEL_OPS_KEEP`) and, counted apart, the newest 1,000 single label writes (`SINGLE_LABEL_OPS_KEEP`), pruned on create; an op that is writing or undoing is never pruned |
 | Members (the ids the op wrote) | `<op dir>/members.json`, written atomically after the bulk write returns | at most `MAX_BULK_SELECTION` = 20,000 ids (about 0.9 MB) for a selection, 5,000 for explicit ids | with the record |
 | Leases | `label_op:<op_id>` (held while the op writes), `label_undo` (held while any undo of the project runs); OpenSearch job leases (`src/clients/job_lease.py`), kept alive by the heartbeat thread | empty files | with the dir |
 | Item tag | new top-level items field `label_op_id` (keyword, indexed) | one keyword | until the next human class write or an undo |
@@ -368,7 +369,7 @@ class LabelOpList(BaseModel):
     items: list[LabelOp]                    # newest first
     limit: int
     retention: int                          # LABEL_OPS_KEEP (200)
-    next_after: str | None = None           # last op_id of the page while older ops exist (#419)
+    next_cursor: str | None = None          # token of the page's last op_id while older ops exist (#419)
 
 class LabelOpUndoRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -400,7 +401,7 @@ Routes:
 
 | Route | Change |
 |---|---|
-| `{P}/label_ops` (GET) | New. Query `limit` 1 to 50 (default 20; 51 is a 422), `undoable` (bool, optional: only undoable ops, so the UI takes `items[0]` without filtering), `after` (an `op_id`, exclusive: serves older ops; a malformed one is `422 invalid_request`; paging is keyed on `op_id` alone, which sorts in creation order, #419). Reads at most 200 small files and runs one `filters` aggregation (one filter per op on the page) for `current`. Unreadable record: skipped and logged |
+| `{P}/label_ops` (GET) | New. Query `limit` 1 to 50 (default 20; 51 is a 422), `undoable` (bool, optional: only undoable ops, so the UI takes `items[0]` without filtering), `cursor` (an opaque token of an `op_id`, exclusive: serves older ops; a foreign one is `400 cursor_invalid`; paging is keyed on `op_id` alone, which sorts in creation order, #419). Reads at most 200 small files and runs one `filters` aggregation (one filter per op on the page) for `current`. Unreadable record: skipped and logged |
 | `{P}/label_ops/{op_id}/undo` (POST) | New. Body `LabelOpUndoRequest`. 200 `LabelOpUndoResponse`; 404 `label_op_not_found`; 409 `already_undone`, `label_op_busy`, `label_op_in_progress` |
 | `PUT /crops/batch_label`, `POST /crops/move` | `BatchRelabelResponse` (`src/routers/curation/_selection_write_models.py`) gains `op_id: str \| None` (null for a dry run or an empty selection, where no op is recorded) |
 | `POST /crops/label/undo_batch` | `response_model=CropUndoBatchResponse`; leaves `LEGACY_DICT` in `tests/test_contract_typed_responses.py` in the same commit |
@@ -501,7 +502,7 @@ operations" section and `docs/opensearch_schema_design.md` the `label_op_id` row
 | D-CQ3-7 | Undo request defaults to `dry_run: true` | yes, like the loop rollback |
 | D-CQ3-8 | Synchronous undo (up to 20,000 items, bar 90 s) with a 600 s proxy location for `label_ops/`, rather than a background job now | yes; a job only if the bar is missed |
 
-Paging (#419): `after` and `next_after` are keyed on `op_id`, newest first. `next_after` is null when no further (undoable) op exists, so a client never fetches a trailing empty page; a pruned cursor still pages.
+Paging (#419): `cursor` and `next_cursor` are keyed on `op_id`, newest first. `next_cursor` is null when no further (undoable) op exists, so a client never fetches a trailing empty page; a pruned cursor still pages.
 
 ## 13. Tests that must fail first
 

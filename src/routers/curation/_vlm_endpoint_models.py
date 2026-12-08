@@ -7,9 +7,9 @@ the worker); this module adds the typed wire shapes on top.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.curation.config_common import (
     ActiveConfigResponse,
@@ -24,6 +24,7 @@ from src.services.labeling.vlm_endpoints import (
     SOURCE_LABELS,
     STATUS_LABELS,
 )
+from src.utils.issue_ids import stamp_issue_ids
 
 
 EndpointStatusWire = Literal['ready', 'unprobed', 'probe_failed', 'unreachable']
@@ -33,7 +34,7 @@ ExternalPolicyWire = Literal['ack', 'deny']
 CatalogStatusWire = Literal['tested', 'to_verify']
 
 
-class Choice(BaseModel):
+class VlmChoice(BaseModel):
     id: str | None
     label: str
 
@@ -53,9 +54,15 @@ class VlmProbeResult(BaseModel):
     max_images_ok: bool | None = None
     issues: list[ValidationIssue] = []
 
+    @model_validator(mode='after')
+    def _stamp_ids(self) -> Self:
+        stamp_issue_ids(self.issues, lambda i: i.field)
+        return self
+
 
 class VlmEndpointSummary(BaseModel):
     name: str
+    display_name: str
     source: SourceWire
     read_only: bool
     revision: int | None
@@ -63,11 +70,16 @@ class VlmEndpointSummary(BaseModel):
     description: str
     base_url: str
     model: str
+    model_label: str = Field(
+        description='The model by name (`model` is the id): the catalog name when it lists the '
+        'model, else the id as set.'
+    )
     catalog_id: str | None
     locality: LocalityWire | None
     sends_images_externally: bool
     warning: str | None
     api_key_ref: str | None
+    api_key_label: str
     api_key_present: bool
     status: EndpointStatusWire
     last_probe_at: str | None
@@ -80,7 +92,7 @@ class VlmEndpointSummary(BaseModel):
 class SecretRef(BaseModel):
     ref: str
     present: bool
-    choice: Choice
+    choice: VlmChoice
 
 
 class VlmEndpointLabels(BaseModel):
@@ -100,12 +112,14 @@ class VlmEndpointList(BaseModel):
 
 class VlmEndpointDoc(BaseModel):
     name: str
+    display_name: str
     source: SourceWire
     read_only: bool
     revision: int | None
     etag: str
     description: str
     body: VlmEndpointBody
+    api_key_label: str
     api_key_present: bool
     locality: LocalityWire | None
     sends_images_externally: bool
@@ -208,10 +222,10 @@ class VlmEndpointFieldSchema(BaseModel):
     default: Any
     min: float | None = None
     max: float | None = None
-    enum: list[Choice] | None = None
+    enum: list[VlmChoice] | None = None
     advanced: bool = False
     choices_from: VlmChoicesFrom | None = None
-    empty_choice: Choice | None = None
+    empty_choice: VlmChoice | None = None
     help: str = ''
 
 
@@ -220,9 +234,16 @@ class VlmEndpointGroup(BaseModel):
     label: str
 
 
+class VlmProviderDefaults(BaseModel):
+    json_mode: Literal['auto', 'on', 'off']
+    temperature: float | None
+
+
 class VlmEndpointSchema(BaseModel):
     fields: list[VlmEndpointFieldSchema]
     groups: list[VlmEndpointGroup]
+    #: ``provider -> defaults`` a body gets when it leaves the field out.
+    provider_defaults: dict[str, VlmProviderDefaults]
 
 
 # --- catalog and local model --------------------------------------------------------
@@ -230,7 +251,7 @@ class VlmEndpointSchema(BaseModel):
 
 class VlmCatalogEntry(BaseModel):
     id: str
-    choice: Choice
+    choice: VlmChoice
     hf_repo: str
     family: str
     license: str
@@ -254,6 +275,10 @@ class VlmCatalogEntry(BaseModel):
 
 class VlmLocalServed(BaseModel):
     model: str | None
+    model_label: str | None = Field(
+        description='The model by name (`model` is the alias the server answers to): the catalog '
+        'name, else the repo the server reports, else the service name while it has not been tested.'
+    )
     root: str | None
     catalog_id: str | None
     max_model_len: int | None
@@ -300,7 +325,6 @@ __all__ = [
     'SOURCE_LABELS',
     'STATUS_LABELS',
     'ActiveRef',
-    'Choice',
     'SecretRef',
     'ValidationIssue',
     'ValidationReport',
@@ -309,6 +333,7 @@ __all__ = [
     'VlmCatalogEntry',
     'VlmCatalogLabels',
     'VlmCatalogResponse',
+    'VlmChoice',
     'VlmDeactivateRequest',
     'VlmEndpointBody',
     'VlmEndpointCloneRequest',

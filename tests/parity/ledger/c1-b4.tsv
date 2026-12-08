@@ -1,0 +1,27 @@
+# Lane B4 (chapter 1): the Python upload route, the byte bridge, the object fetch and the file-read pool are deleted; each deleted test has its successor or its reason.
+tests/curation/test_ingest_read_your_writes.py::test_a_failing_refresh_does_not_fail_the_upload	gone: ingest writes no search document, so there is nothing to refresh; a photo is on the record when its commit returns (lane S1a-ii)
+tests/curation/test_ingest_read_your_writes.py::test_an_upload_refreshes_once_covering_both_indexes	gone: ingest writes no search document, so there is nothing to refresh; a photo is on the record when its commit returns (lane S1a-ii)
+tests/curation/test_ingest_service.py::TestByteBridge::test_a_batch_of_bytes_is_the_batch_of_their_files	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only
+tests/curation/test_ingest_service.py::TestByteBridge::test_bytes_and_their_file_give_the_same_result	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only
+tests/curation/test_ingest_service.py::TestByteBridge::test_bytes_under_a_path_no_root_holds_are_refused	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only
+tests/curation/test_object_fetch_bound.py::test_two_batches_that_each_fill_the_capacity_never_download_together	gone: the API no longer fetches objects; the front fetches them with its own in-flight bound (native land call, lane B5)
+tests/curation/test_persist_uploaded_bytes.py::test_other_bytes_with_the_same_imohash_keep_both_files	gone: the Python naming rule for uploaded files is deleted; the front names an upload by its content key (keep call, lane B1c)
+tests/curation/test_persist_uploaded_bytes.py::test_the_same_bytes_resolve_to_one_file	gone: the Python naming rule for uploaded files is deleted; the front names an upload by its content key (keep call, lane B1c)
+tests/integration/test_ingest_upload.py::test_bad_paths_json_rejected	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_driver_counts_server_rejections_as_failed	python: tests/curation/test_ingest_upload_script.py::test_driver_counts_server_rejections_as_failed
+tests/integration/test_ingest_upload.py::test_driver_records_read_failures	python: tests/curation/test_ingest_upload_script.py::test_driver_records_read_failures
+tests/integration/test_ingest_upload.py::test_driver_retries_transient_5xx	python: tests/curation/test_ingest_upload_script.py::test_driver_retries_transient_5xx
+tests/integration/test_ingest_upload.py::test_driver_uploads_tree_and_resumes	python: tests/curation/test_ingest_upload_script.py::test_driver_uploads_tree_and_resumes
+tests/integration/test_ingest_upload.py::test_identifiers_default_to_filenames	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_oversized_upload_rejected	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_path_count_mismatch_rejected	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_path_map_rewrites_prefix_only	python: tests/curation/test_ingest_upload_script.py::test_path_map_rewrites_prefix_only
+tests/integration/test_ingest_upload.py::test_reupload_is_content_deduplicated	gone: the Python upload route is deleted (lane B4); the live ingest tests cover the front's upload flow end to end
+tests/integration/test_ingest_upload.py::test_total_bytes_over_the_configured_limit_is_413	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_undecodable_upload_fails_per_item	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_unsupported_extension_fails_per_item_with_a_stable_code	rust: native/op_ingest/tests/receiver/cases.rs::every_request_case_gets_the_status_and_body_python_gave
+tests/integration/test_ingest_upload.py::test_upload_ingests_bytes_under_client_identifiers	gone: the Python upload route is deleted (lane B4); the live ingest tests cover the front's upload flow end to end
+tests/near_duplicates/test_stored_bytes_equal_upload.py::test_the_stored_file_is_the_upload_and_is_named_by_its_imohash	gone: the Python upload route and its persisted copy are deleted (lane B4); the front keeps the landed file under its content key
+tests/test_ingest_file_read.py::test_files_come_back_in_order_and_a_missing_one_is_an_error_value	gone: the API reads no photo file now; the front hashes and the engine reads by key (OP_INGEST_READ_THREADS is retired)
+tests/test_ingest_file_read.py::test_slow_reads_overlap_and_leave_the_loop_free	gone: the API reads no photo file now; the front hashes and the engine reads by key (OP_INGEST_READ_THREADS is retired)
+tests/test_ingest_file_read.py::test_the_read_is_timed_as_its_own_stage	gone: the API reads no photo file now; the front hashes and the engine reads by key (OP_INGEST_READ_THREADS is retired)

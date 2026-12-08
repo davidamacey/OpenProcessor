@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+from fastapi import HTTPException
 
-from src.routers._errors import server_error
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.domain.display_names import class_display_name
 from src.routers.curation._class_hotkeys import project_reserved_hotkeys
 from src.routers.curation._class_models import ClassEntry, ClassListResponse
-from src.routers.curation._common import (
-    OpenSearchDep,
-    _raw_opensearch_dep,
-    get_class_registry,
-    items_index,
-    router,
-)
+from src.routers.curation._common import get_class_registry, router
+from src.schemas.curation.classes import ClassSourceList
+from src.services.curation.class_counts import read_class_counts
 from src.services.curation.class_sources import class_source_catalog
-from src.services.curation.cluster_ids import RESIDUAL_CLUSTER_ID_OFFSET
 from src.services.curation.dataset_thresholds import adequacy, dataset_thresholds
 
 
-@router.get('/class_sources', dependencies=[Depends(_raw_opensearch_dep)])
+@router.get('/class_sources', response_model=ClassSourceList)
 async def list_class_sources() -> dict[str, list[dict[str, str]]]:
     """Every ``class_source`` value this deployment can write.
 
@@ -32,100 +29,18 @@ async def list_class_sources() -> dict[str, list[dict[str, str]]]:
 
 
 @router.get('/classes', response_model=ClassListResponse)
-async def list_classes(opensearch: OpenSearchDep) -> ClassListResponse:
-    """List every class in the registry, with live counts from the items index."""
-    reg = await get_class_registry().snapshot(opensearch)
-    # Three counts per class, aggregated in one round-trip:
-    #   * counts[cid]      = items whose class_id == cid (labeled)
-    #   * validated[cid]   = items with class_id == cid AND class_validated=true
-    #   * cluster_size[cid]= items whose cluster_id == cid (FAISS bucket, may
-    #                        include unlabeled candidates the operator hasn't
-    #                        triaged yet). Operators expect the sidebar chip
-    #                        to match what they'll see when they click in,
-    #                        which is the cluster bucket — not just labeled
-    #                        items.
-    counts: dict[int, int] = {}
-    validated: dict[int, int] = {}
-    cluster_size: dict[int, int] = {}
-    validated_test_holdout: dict[int, int] = {}
-    validated_excluded: dict[int, int] = {}
-    try:
-        body = {
-            'size': 0,
-            'aggs': {
-                'by_class': {
-                    'terms': {'field': 'class_id', 'size': 1000},
-                    'aggs': {
-                        'validated': {
-                            'filter': {'term': {'class_validated': True}},
-                        },
-                        # Trainable = validated minus these two (frozen
-                        # test-holdout, human-excluded) -- see ClassEntry.trainable.
-                        'validated_test_holdout': {
-                            'filter': {
-                                'bool': {
-                                    'filter': [
-                                        {'term': {'class_validated': True}},
-                                        {'term': {'test_holdout': True}},
-                                    ]
-                                }
-                            }
-                        },
-                        'validated_excluded': {
-                            'filter': {
-                                'bool': {
-                                    'filter': [
-                                        {'term': {'class_validated': True}},
-                                        {'term': {'class_excluded': True}},
-                                    ]
-                                }
-                            }
-                        },
-                    },
-                },
-                # Restrict to class-kind cluster ids (cluster_id ==
-                # class_id by invariant) via a filter agg before
-                # terms-aggregating, so candidate/residual cluster ids
-                # (>= RESIDUAL_CLUSTER_ID_OFFSET, often far more numerous
-                # than the ~80 class ids) can't crowd real class buckets
-                # out of the size-1000 cap.
-                'by_cluster': {
-                    'filter': {
-                        'range': {'cluster_id': {'gte': 0, 'lt': RESIDUAL_CLUSTER_ID_OFFSET}}
-                    },
-                    'aggs': {
-                        'classes': {
-                            'terms': {'field': 'cluster_id', 'size': 1000},
-                        },
-                    },
-                },
-            },
-        }
-        resp = await opensearch.search(index=items_index(), body=body)
-        aggs = resp.get('aggregations') or {}
-        for bucket in aggs.get('by_class', {}).get('buckets', []):
-            cid = int(bucket['key'])
-            counts[cid] = int(bucket.get('doc_count', 0))
-            validated[cid] = int((bucket.get('validated') or {}).get('doc_count', 0))
-            validated_test_holdout[cid] = int(
-                (bucket.get('validated_test_holdout') or {}).get('doc_count', 0)
-            )
-            validated_excluded[cid] = int(
-                (bucket.get('validated_excluded') or {}).get('doc_count', 0)
-            )
-        by_cluster_buckets = (aggs.get('by_cluster') or {}).get('classes', {}).get('buckets', [])
-        for bucket in by_cluster_buckets:
-            cid = int(bucket['key'])
-            cluster_size[cid] = int(bucket.get('doc_count', 0))
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+async def list_classes(session: DbSessionDep) -> ClassListResponse:
+    """List every class in the registry, with exact counts from the item summary. A class merged
+    into another that holds no items any more is left out."""
+    reg = await get_class_registry().snapshot()
+    counts = await read_class_counts(session, current_project_id())
 
     # A region-of-interest class (e.g. the active region profile's
     # region_class_name) lives as a sub-bbox on every parent item that has
     # one, NOT as a separate doc whose primary class_id == that class. The
     # class-aggregation count above only captures the rare mis-labels.
     #
-    # This used to override sample_count/validated_count/cluster_size
+    # This used to override sample_count/validated_count
     # with the region inventory total, which made the region "class" look
     # like an item class with thousands of validated crops -- it inflated
     # /train's class picker and /export's per-class table (the served
@@ -139,41 +54,36 @@ async def list_classes(opensearch: OpenSearchDep) -> ClassListResponse:
     thresholds = dataset_thresholds()
     hard_min = int(thresholds.get('block_below', 0))
 
-    def _trainable(cid: int, n_valid: int) -> int:
-        return n_valid - validated_test_holdout.get(cid, 0) - validated_excluded.get(cid, 0)
-
     return ClassListResponse(
         classes=[
             ClassEntry(
                 class_id=c.class_id,
                 class_name=c.class_name,
+                display_name=class_display_name(c.class_name),
                 group=c.group,
-                sample_count=counts.get(c.class_id, c.sample_count),
-                validated_count=validated.get(c.class_id, c.validated_count),
-                cluster_size=cluster_size.get(c.class_id, 0),
+                sample_count=counts.count.get(c.class_id, 0),
+                validated_count=counts.validated.get(c.class_id, 0),
                 deprecated=c.deprecated,
                 merged_into=getattr(c, 'merged_into', None),
                 hotkey_letter=getattr(c, 'hotkey_letter', None),
-                adequacy=adequacy(validated.get(c.class_id, c.validated_count)),
+                adequacy=adequacy(counts.validated.get(c.class_id, 0)),
                 added_at=getattr(c, 'added_at', None),
                 kind='region' if is_region_class(c) else 'item',
-                trainable=_trainable(c.class_id, validated.get(c.class_id, c.validated_count)),
-                trainable_gap=max(
-                    0,
-                    hard_min - _trainable(c.class_id, validated.get(c.class_id, c.validated_count)),
-                ),
+                trainable=counts.trainable(c.class_id),
+                trainable_gap=max(0, hard_min - counts.trainable(c.class_id)),
             )
             for c in reg.classes
+            if getattr(c, 'merged_into', None) is None or counts.count.get(c.class_id, 0) > 0
         ],
         thresholds=thresholds,
-        reserved_hotkeys=await project_reserved_hotkeys(opensearch),
+        reserved_hotkeys=await project_reserved_hotkeys(),
     )
 
 
 @router.get('/classes/{class_id}', response_model=ClassEntry)
-async def get_class(class_id: int, opensearch: OpenSearchDep) -> ClassEntry:
+async def get_class(class_id: int, session: DbSessionDep) -> ClassEntry:
     """One registry class with the same live counts ``GET /classes`` reports."""
-    for entry in (await list_classes(opensearch)).classes:
+    for entry in (await list_classes(session)).classes:
         if entry.class_id == class_id:
             return entry
     raise HTTPException(status_code=404, detail=f'unknown class_id {class_id}')

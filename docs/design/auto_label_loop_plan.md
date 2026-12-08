@@ -1,5 +1,11 @@
 # Cluster-sampled VLM auto-labeling loop over assist runs
 
+> **Rebuild note.** In the 0.7.0 rebuild the storage, event, budget and control sections of this
+> plan are superseded by [09e_research_auto_label_assist.md](v070_rebuild/09e_research_auto_label_assist.md):
+> the loop record is in PostgreSQL, the budgets are reserved per call, the loop runs as a job in time
+> slices, and pause and budget edit are routes. The gate, propagate-or-split and audit design below
+> still holds.
+
 Status: implemented (reference). S1 to S11 shipped; the S11 live run on public COCO was done
 2026-11-02 (#286 closed). S0 (the label-rate measurement) was never run, and the pause control, event
 log and token budgets are tracked in issue N16 (`v070_rebuild/reference/github_actions.md`, v0.8.0). Issue #286,
@@ -449,8 +455,8 @@ All in `src/schemas/curation/assist_loop.py` (`extra='forbid'` on requests), rou
 | `POST {P}/assist/loops` | Body `AssistLoopRequest`; `dry_run: true` (default) returns the plan and writes nothing; `false` claims the project slot and writes the trigger; 409 `assist_loop_busy`, `vlm_not_configured`, `clustering_running` (an auto-label job is live), `vlm_external_*`; 422 `invalid_request`, `no_class_names`, `no_roots` |
 | `GET {P}/assist/loops?active=&limit=20` | Newest first, `AssistLoopList` |
 | `GET {P}/assist/loops/{loop_id}` | `AssistLoopState` |
-| `GET {P}/assist/loops/{loop_id}/nodes?level=&decision=&after=&limit=100` | Paged `LoopNode` rows |
-| `GET {P}/assist/loops/{loop_id}/nodes/{path}/members?after=&limit=500` | Member crop ids of a node (review: open as a selection) |
+| `GET {P}/assist/loops/{loop_id}/nodes?level=&decision=&cursor=&limit=100` | Paged `LoopNode` rows |
+| `GET {P}/assist/loops/{loop_id}/nodes/{path}/members?cursor=&limit=500` | Member crop ids of a node (review: open as a selection) |
 | `POST {P}/assist/loops/{loop_id}/cancel` / `/resume` | Signals |
 | `POST {P}/assist/loops/{loop_id}/rollback` | Body `{node_paths: list[str] or null, dry_run: true}`; `LoopRollbackResponse` |
 

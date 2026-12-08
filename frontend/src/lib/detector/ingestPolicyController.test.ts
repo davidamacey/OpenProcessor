@@ -36,7 +36,9 @@ const PREVIEW: IngestPolicyPreview = {
   would_not_embed: 60,
   embedded_because_labeled: 0,
   estimated_vector_mb: 1.5,
-  by_class: [{ name: 'widget', would_embed: 40, would_not_embed: 60 }],
+  by_class: [
+    { name: 'widget', display_name: 'Widget', would_embed: 40, would_not_embed: 60 },
+  ],
 };
 
 function deps(over: Partial<IngestPolicyDeps> = {}): IngestPolicyDeps {
@@ -46,6 +48,7 @@ function deps(over: Partial<IngestPolicyDeps> = {}): IngestPolicyDeps {
     getConfig: vi.fn(async () => ({
       detector: {
         model: 'm',
+        display_name: 'm',
         version: '1',
         input_size: 640,
         assigns_class: false,

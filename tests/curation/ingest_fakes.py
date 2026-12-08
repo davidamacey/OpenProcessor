@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from PIL import Image
 
-from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
+from src.services.core_encoder import install_encoder
 from src.services.curation.ingest import CurationIngestService
+from src.services.curation.ingest_library import is_library
+from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
+
+
+#: The network input size of the primary profile these tests build.
+PRIMARY_NET = 320
 
 
 @dataclass
@@ -35,75 +41,27 @@ class FakeClassRegistry:
         return None
 
 
-class FakeInferResult:
-    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
-        self._outputs = outputs
-
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._outputs[name]
-
-
 class FakeTritonPool:
-    """Returns pre-scripted end2end detections for the primary detector.
+    """The model server of an ingest test. Detection runs in the frame engine, so the pool only
+    reports its models loaded; ``detections`` (``(x1, y1, x2, y2, score, class_id)``, box
+    coordinates as fractions of the network input square) is what the test's fake engine answers
+    (``DetectionsEngine``), and ``calls`` stays empty: the API calls no detector."""
 
-    ``detections`` is a list of ``(x1, y1, x2, y2, score, class_id)`` with
-    box coordinates normalized to ``[0, 1]`` of the network input square —
-    the same convention the real end2end TRT export uses (ingest multiplies
-    by ``input_size`` before undoing the letterbox).
-
-    The fake honors the *request's* batch dimension — it replies with one
-    detection row per input image, exactly as Triton would. Tests assert
-    on ``calls`` (one entry per Triton round-trip) and ``batch_sizes`` to
-    prove the batch path issues one call for N images rather than N calls.
-    """
-
-    def __init__(
-        self,
-        detections: list[tuple[float, float, float, float, float, int]],
-        *,
-        fail_on_batch_gt: int | None = None,
-    ) -> None:
+    def __init__(self, detections: list[tuple[float, float, float, float, float, int]]) -> None:
         self.detections = detections
         self.calls: list[str] = []
         self.batch_sizes: list[int] = []
-        self.fail_on_batch_gt = fail_on_batch_gt
-
-    async def get_model_input_datatype(self, model_name: str) -> str:  # noqa: ARG002
-        return 'UINT8'
-
-    async def infer(self, model_name: str, inputs: list, outputs: list) -> FakeInferResult:  # noqa: ARG002
-        batch = int(inputs[0].shape()[0]) if hasattr(inputs[0], 'shape') else 1
-        if self.fail_on_batch_gt is not None and batch > self.fail_on_batch_gt:
-            raise RuntimeError(f'model does not support batch={batch}')
-        self.calls.append(model_name)
-        self.batch_sizes.append(batch)
-        n = len(self.detections)
-        boxes = np.array([[d[0], d[1], d[2], d[3]] for d in self.detections], dtype=np.float32)
-        scores = np.array([d[4] for d in self.detections], dtype=np.float32)
-        classes = np.array([d[5] for d in self.detections], dtype=np.float32)
-        return FakeInferResult(
-            {
-                'num_dets': np.tile(np.array([[n]], dtype=np.int32), (batch, 1)),
-                'det_boxes': (
-                    np.tile(boxes.reshape(1, n, 4), (batch, 1, 1))
-                    if n
-                    else np.zeros((batch, 0, 4), dtype=np.float32)
-                ),
-                'det_scores': np.tile(scores.reshape(1, n), (batch, 1)),
-                'det_classes': np.tile(classes.reshape(1, n), (batch, 1)),
-            }
-        )
 
 
 class FakePEEncoder:
     def __init__(self) -> None:
         self.embed_crops_calls: list[int] = []
 
-    async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
+    async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:
         self.embed_crops_calls.append(len(crops))
         return np.tile(np.array([1.0, 0.0, 0.0], dtype=np.float32), (len(crops), 1))
 
-    async def embed_whole_frame_image(self, img: Any) -> np.ndarray:  # noqa: ARG002
+    async def embed_whole_frame_image(self, img: Any) -> np.ndarray:
         return np.array([0.0, 1.0, 0.0], dtype=np.float32)
 
 
@@ -123,20 +81,42 @@ def _two_class_registry() -> FakeClassRegistry:
     return FakeClassRegistry([_FakeClassEntry(0, 'gadget'), _FakeClassEntry(1, 'widget')])
 
 
+def _attach_engine(
+    svc: CurationIngestService,
+    triton: FakeTritonPool,
+    detections: list[tuple[float, float, float, float, float, int]] | None,
+) -> None:
+    """Every photo of an ingest goes through the frame engine: the fake one answers ``detections``
+    (fractions of the network square, as ``FakeTritonPool`` takes them) for every photo, and
+    Triton has the encoders loaded."""
+    from curation.engine_fakes import DetectionsEngine
+
+    if detections is not None:
+        triton.detections = detections
+    svc.frame_engine = DetectionsEngine(triton, PRIMARY_NET)
+
+    async def is_model_ready(_model: str) -> bool:
+        return True
+
+    async def load_model(_model: str) -> None:
+        return None
+
+    loose = cast('Any', triton)
+    loose.is_model_ready = is_model_ready
+    loose.load_model = load_model
+
+
 def _make_service(
     *,
     detections: list[tuple[float, float, float, float, float, int]] | None = None,
-    opensearch: FakeIngestOpenSearch | None = None,
     registry: FakeClassRegistry | None = None,
     confidence_floor: float = 0.5,
     batch_limit: int = 8,
-    fail_on_batch_gt: int | None = None,
     detector_version: str = '1',
-) -> tuple[CurationIngestService, FakeIngestOpenSearch, FakeTritonPool]:
-    os_fake = opensearch or FakeIngestOpenSearch()
+    later_profiles: tuple[DetectionProfile, ...] = (),
+) -> tuple[CurationIngestService, FakeTritonPool]:
     triton = FakeTritonPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
-        fail_on_batch_gt=fail_on_batch_gt,
     )
     reg = registry or FakeClassRegistry([_FakeClassEntry(1, 'widget')])
     # These tests exercise a primary whose label space IS the registry.
@@ -145,16 +125,55 @@ def _make_service(
         detector_model='primary_end2end',
         assigns_class=True,
         detector_version=detector_version,
-        input_size=320,
+        input_size=PRIMARY_NET,
         confidence_floor=confidence_floor,
         batch_limit=batch_limit,
     )
     svc = CurationIngestService(
-        opensearch=os_fake,
         triton_pool=triton,
-        registry=reg,
+        registry=cast('Any', reg),
         profile=profile,
+        later_profiles=later_profiles,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
+        recipe=bound_recipe(),
     )
-    return svc, os_fake, triton
+    _attach_engine(svc, triton, detections)
+    return svc, triton
+
+
+def bound_recipe() -> IngestRecipe:
+    """The recipe of the bound project, as ``with_library_settings`` builds it for a library that
+    never chose an encoder (the install's); a workspace's PE."""
+    return curation_recipe(install_encoder() if is_library() else None)
+
+
+async def adopted_context(
+    svc: CurationIngestService,
+    file: Any,
+    image_path: str,
+    source: str,
+    items: list[Any],
+    *,
+    size: tuple[int, int] = (400, 300),
+) -> Any:
+    """The context a dataset import or a reprocess hands to ``index_items``: the file identified
+    with ``adopt_existing`` and the engine's products for the ``items`` boxes."""
+    from src.services.curation.engine_detect import frame_for_items
+    from src.services.curation.ingest import ImageIdentity
+
+    identity = await svc.identify(file.content, image_path, None, adopt_existing=True)
+    assert isinstance(identity, ImageIdentity)
+    ctx = svc.context_for(
+        identity, file.content, image_path, source, width=size[0], height=size[1], decode_route=''
+    )
+    ctx.gpu_frame = await frame_for_items(
+        svc,
+        file,
+        items,
+        width=size[0],
+        height=size[1],
+        image_id=ctx.image_id,
+        whole_frame=ctx.created,
+    )
+    return ctx

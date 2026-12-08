@@ -7,7 +7,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.routers.curation._ingest_bulk_preview_models import BulkPreviewConfig
-from src.routers.curation._ingest_sources_models import S3Location
+from src.routers.curation._ingest_sources_models import S3Location, require_exactly_one_source
 from src.services.curation.bulk_ingest.limits import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_CONCURRENCY,
@@ -17,7 +17,14 @@ from src.services.curation.bulk_ingest.limits import (
 
 
 BulkIngestStatus = Literal[
-    'queued', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'
+    'queued',
+    'running',
+    'cancelling',
+    'completed',
+    'completed_with_errors',
+    'failed',
+    'cancelled',
+    'interrupted',
 ]
 BulkSourceKind = Literal['folder', 'manifest', 'queue']
 
@@ -26,7 +33,7 @@ class BulkIngestRequest(BaseModel):
     """Exactly one of ``folder`` and ``manifest`` (a path inside the API container,
     under a configured source root), ``s3`` (a bucket and prefix inside
     ``OP_S3_ALLOWED``) or ``source_id`` (a registered ingest source, whose own options
-    apply). Starting a source whose earlier run was interrupted, cancelled or finished
+    apply). Starting a source whose earlier run was interrupted, canceled or finished
     with failures resumes that run."""
 
     model_config = ConfigDict(extra='forbid')
@@ -42,9 +49,7 @@ class BulkIngestRequest(BaseModel):
 
     @model_validator(mode='after')
     def _exactly_one_source(self) -> Self:
-        chosen = [self.folder, self.manifest, self.s3, self.source_id]
-        if sum(x is not None for x in chosen) != 1:
-            raise ValueError('send exactly one of folder, manifest, s3 and source_id')
+        require_exactly_one_source(self.folder, self.manifest, self.s3, self.source_id)
         return self
 
 
@@ -81,6 +86,14 @@ class BulkIngestProgress(BaseModel):
     n_not_embedded: int
     n_embed_failed: int
     in_flight: int
+    # Files waiting for their retry time after a transient failure (the engine or database was
+    # busy, a photo awaits its repair). They used no attempt and the run sends them again when
+    # due; while it waits, ``stage_s.retry_wait`` grows.
+    waiting: int
+    # Entries discovery could not queue (symlinks not followed, unreadable directories or files),
+    # with a few sample paths relative to the folder; a run with any ends completed_with_errors.
+    unreadable: int
+    unreadable_samples: list[str]
     images_per_s: float | None = None
     # Over the last 30 s; null until two samples exist.
     images_per_s_recent: float | None = None
@@ -102,6 +115,11 @@ class BulkIngestRun(BaseModel):
     # rest are the pipeline's stage timers over the run (the whole process, so
     # other ingest traffic in the same API worker is included).
     stage_s: dict[str, float] = Field(default_factory=dict)
+    # True when the pipeline stage timers could not be read, so an empty ``stage_s`` is an outage.
+    stage_s_unavailable: bool = False
+    # Photos per decode route over the run's attempts (src/domain/decode_route.py): a photo that
+    # fell back from the GPU decode to the CPU shows under its ``cpu_<reason>``.
+    decode_routes: dict[str, int] = Field(default_factory=dict)
     attempts: int = 1
     # What the run allows now: cancel while it is live; resume (start the same
     # source again) once it stopped with work left.

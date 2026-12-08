@@ -121,6 +121,28 @@ async def test_segmenter_reachable_but_not_loaded_is_unavailable(
     assert entry['last_error']
 
 
+async def test_segmenter_that_names_why_it_is_not_ready_has_that_reason_in_last_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import src.routers.curation.models as models_mod
+
+    monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter:8000')
+    reason = 'segmenter needs a Hugging Face token with access to facebook/sam3'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = {'status': 'not_ready', 'reason': reason, 'model': 'sam3', 'loaded': False}
+        return httpx.Response(200, json=body)
+
+    _patch_async_client(monkeypatch, models_mod, handler)
+
+    entry = await models_mod.build_segmenter_entry(
+        'sam3', 'Segmenter', 'role', 'Promptable segmentation'
+    )
+
+    assert entry['status'] == 'unavailable'
+    assert reason in entry['last_error']
+
+
 async def test_no_url_configured_reports_not_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     import src.routers.curation.models as models_mod
 
@@ -174,7 +196,7 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
 
     _patch_async_client(monkeypatch, models_mod, handler)
 
-    result = await models_mod.models_status(None)
+    result = await models_mod.models_status(None)  # type: ignore[arg-type]
 
     models_by_name = {m['name']: m for m in result['models']}
     assert 'sam3' in models_by_name

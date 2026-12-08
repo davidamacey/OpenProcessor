@@ -1,0 +1,485 @@
+//! The answer of a finished upload: what is recorded for each kind, the sentence a refusal takes,
+//! the one parser for both uploaders, and the request the shell's own session sends.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::post;
+use base64::Engine as _;
+use op_phone_core::backup::{Backup, BackupError, UploadAnswer};
+use op_phone_core::client::tus::{UploadJob, upload_fields};
+use op_phone_core::client::{CancelToken, ClientError};
+use op_phone_core::planner::{apply_check, list_assets, record_hashes};
+use op_phone_core::store::Store;
+use op_phone_core::store::assets::{
+    self, AssetKey, AssetState, LocalAsset, ResourceKind, UploadRole,
+};
+use op_phone_core::store::uploads::{self, backoff_secs};
+use op_phone_core::upload_answer::{RawAnswer, Verdict, header, parse};
+use op_phone_core::wire::{BackupPresence, CheckResult, PhoneConfig};
+use tempfile::TempDir;
+
+use super::common::{SECRET, client_for, serve, shared_store};
+
+fn key(local_ref: &str, kind: ResourceKind) -> AssetKey {
+    AssetKey {
+        local_ref: local_ref.into(),
+        kind,
+    }
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+fn refusals() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (
+            "quota_exceeded".to_owned(),
+            "Your library is full.".to_owned(),
+        ),
+        (
+            "digest_mismatch".to_owned(),
+            "The file changed while it was sent.".to_owned(),
+        ),
+    ])
+}
+
+/// A backup run with `refs` hashed, checked absent and queued.
+fn queued(refs: &[&str]) -> (Backup, Arc<Mutex<Store>>) {
+    let store = shared_store();
+    {
+        let mut held = store.lock().unwrap();
+        let listed: Vec<LocalAsset> = refs
+            .iter()
+            .enumerate()
+            .map(|(i, r)| LocalAsset {
+                key: key(r, ResourceKind::Photo),
+                modified_ms: 1,
+                size: Some(10),
+                created_ms: i64::try_from(i).unwrap(),
+            })
+            .collect();
+        list_assets(&mut held, &listed).unwrap();
+        for r in refs {
+            let hashes = op_phone_core::content_key::FileHashes {
+                size: 10,
+                sha256: format!("sha-{r}"),
+                imohash: format!("imo-{r}"),
+                image_id: format!("id-{r}"),
+            };
+            record_hashes(&mut held, &key(r, ResourceKind::Photo), &hashes).unwrap();
+        }
+        let answers: Vec<CheckResult> = refs
+            .iter()
+            .map(|r| CheckResult {
+                item_ref: format!("photo:{r}"),
+                state: BackupPresence::Absent,
+            })
+            .collect();
+        apply_check(&mut held, &answers).unwrap();
+    }
+    (
+        Backup::new(Arc::clone(&store), client_for("http://127.0.0.1:9")),
+        store,
+    )
+}
+
+fn answered(
+    backup: &Backup,
+    r: &str,
+    status: u16,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> UploadAnswer {
+    backup
+        .upload_answered(
+            &refusals(),
+            &key(r, ResourceKind::Photo),
+            &RawAnswer {
+                status,
+                headers: &pairs(headers),
+                body: body.as_bytes(),
+            },
+            1000,
+        )
+        .unwrap()
+}
+
+#[test]
+fn the_parser_reads_each_kind_of_answer_and_header_names_in_any_case() {
+    let none = BTreeMap::new();
+    let raw = |status, headers: &[(String, String)], body: &[u8]| {
+        parse(
+            &RawAnswer {
+                status,
+                headers,
+                body,
+            },
+            &none,
+        )
+    };
+    let mixed = pairs(&[("Op-Image-Id", "srv-1"), ("OP-RESULT", "ingested")]);
+    assert_eq!(
+        raw(204, &mixed, b""),
+        Verdict::Accepted {
+            image_id: Some("srv-1".into()),
+            result: "ingested".into()
+        }
+    );
+    let lower = pairs(&[("op-image-id", "srv-2")]);
+    assert_eq!(
+        raw(200, &lower, b""),
+        Verdict::Accepted {
+            image_id: Some("srv-2".into()),
+            result: String::new()
+        }
+    );
+    assert_eq!(header(&mixed, "op-result"), Some("ingested"));
+    assert_eq!(
+        raw(
+            413,
+            &[],
+            br#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#
+        ),
+        Verdict::Refused {
+            code: "quota_exceeded".into(),
+            sentence: Some("Your library is full.".into())
+        }
+    );
+    assert_eq!(raw(502, &[], b"<html>"), Verdict::Retry);
+    assert_eq!(raw(301, &[], b""), Verdict::Retry);
+    assert_eq!(
+        raw(400, &[], b"not json"),
+        Verdict::Refused {
+            code: "refused".into(),
+            sentence: None
+        },
+        "a refusal that carried no code and no sentence"
+    );
+}
+
+#[test]
+fn a_refusal_without_a_message_takes_the_served_sentence() {
+    let verdict = parse(
+        &RawAnswer {
+            status: 413,
+            headers: &[],
+            body: br#"{"detail":{"error":"quota_exceeded"}}"#,
+        },
+        &refusals(),
+    );
+    assert_eq!(
+        verdict,
+        Verdict::Refused {
+            code: "quota_exceeded".into(),
+            sentence: Some("Your library is full.".into())
+        }
+    );
+}
+
+/// tusd checks `-max-size` before it runs the `pre-create` hook (`validateMaxSize` in `PostFile` and
+/// `PostFileV2`, tusd v2.10.4 `pkg/handler/unrouted_handler.go`), so an `Upload-Length` above the limit
+/// is answered by tusd itself: 413 with the plain text `ERR_MAX_SIZE_EXCEEDED: maximum size exceeded`,
+/// never the hook's JSON `upload_too_large`. A 4xx is a refusal that waiting does not change.
+#[test]
+fn tusds_own_plain_text_413_for_a_length_over_its_limit_is_a_refusal_not_a_retry() {
+    let verdict = parse(
+        &RawAnswer {
+            status: 413,
+            headers: &pairs(&[("Content-Type", "text/plain; charset=utf-8")]),
+            body: b"ERR_MAX_SIZE_EXCEEDED: maximum size exceeded\n",
+        },
+        &refusals(),
+    );
+    assert_eq!(
+        verdict,
+        Verdict::Refused {
+            code: "refused".into(),
+            sentence: None
+        }
+    );
+}
+
+#[test]
+fn at_most_sixty_four_kibibytes_of_the_body_are_read() {
+    let mut body = br#"{"detail":{"error":"quota_exceeded","message":""#.to_vec();
+    body.extend(std::iter::repeat_n(b'x', 100 * 1024));
+    body.extend_from_slice(br#""}}"#);
+    let verdict = parse(
+        &RawAnswer {
+            status: 413,
+            headers: &[],
+            body: &body,
+        },
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        verdict,
+        Verdict::Refused {
+            code: "refused".into(),
+            sentence: None
+        },
+        "the document is cut at 64 KiB, so it is not read"
+    );
+}
+
+#[test]
+fn an_accepted_answer_marks_the_resource_uploaded_under_the_servers_id() {
+    let (backup, store) = queued(&["a", "b"]);
+    let got = answered(
+        &backup,
+        "a",
+        204,
+        &[("op-image-id", "srv-a"), ("op-result", "ingested")],
+        "",
+    );
+    assert_eq!(
+        got,
+        UploadAnswer::Accepted {
+            image_id: "srv-a".into(),
+            result: "ingested".into()
+        }
+    );
+    let row = assets::get(store.lock().unwrap().conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (row.state, row.image_id.as_deref()),
+        (AssetState::Uploaded, Some("srv-a"))
+    );
+    // Without the header the id the core computed stands.
+    let got = answered(&backup, "b", 200, &[], "");
+    assert_eq!(
+        got,
+        UploadAnswer::Accepted {
+            image_id: "id-b".into(),
+            result: String::new()
+        }
+    );
+}
+
+#[test]
+fn a_refusal_is_recorded_with_its_code_and_sentence_and_the_back_off() {
+    let (backup, store) = queued(&["a"]);
+    let body = r#"{"detail":{"error":"quota_exceeded"}}"#;
+    let got = answered(&backup, "a", 413, &[], body);
+    let due = 1000 + backoff_secs(1);
+    assert_eq!(
+        got,
+        UploadAnswer::Refused {
+            code: "quota_exceeded".into(),
+            sentence: Some("Your library is full.".into()),
+            retry_at: due,
+        }
+    );
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!((upload.attempts, upload.next_attempt_at), (1, due));
+    assert_eq!(upload.last_code.as_deref(), Some("quota_exceeded"));
+    assert_eq!(upload.last_error.as_deref(), Some("Your library is full."));
+}
+
+#[test]
+fn a_digest_mismatch_sends_the_resource_back_to_be_exported_and_hashed_again() {
+    let (backup, store) = queued(&["a"]);
+    let body = r#"{"detail":{"error":"digest_mismatch","message":"It changed."}}"#;
+    let got = answered(&backup, "a", 422, &[], body);
+    assert_eq!(
+        got,
+        UploadAnswer::Refused {
+            code: "digest_mismatch".into(),
+            sentence: Some("It changed.".into()),
+            retry_at: 1000,
+        },
+        "export it again now"
+    );
+    let held = store.lock().unwrap();
+    let row = assets::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.state, AssetState::New);
+    assert!(row.image_id.is_none() && row.sha256.is_none() && row.imohash.is_none());
+    assert!(
+        uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(row.last_code.as_deref(), Some("digest_mismatch"));
+}
+
+#[test]
+fn a_server_failure_is_retried_later_and_has_no_sentence() {
+    let (backup, store) = queued(&["a"]);
+    let got = answered(&backup, "a", 503, &[], "busy");
+    let due = 1000 + backoff_secs(1);
+    assert_eq!(got, UploadAnswer::Retry { retry_at: due });
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (upload.attempts, upload.last_code.as_deref()),
+        (1, Some("server"))
+    );
+    assert!(upload.last_error.is_none());
+}
+
+fn config(url: &str) -> PhoneConfig {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contracts/openapi/library_models.json");
+    let models: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut value = models["components"]["schemas"]["PhoneConfig"]["examples"][0].clone();
+    value["upload_base_url"] = url.into();
+    serde_json::from_value(value).unwrap()
+}
+
+/// A tus server that answers one upload and keeps the headers of its creation.
+async fn fake_tus() -> (super::common::Server, Arc<Mutex<Option<HeaderMap>>>) {
+    let seen: Arc<Mutex<Option<HeaderMap>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let created = move |headers: HeaderMap| {
+        let sink = Arc::clone(&sink);
+        async move {
+            *sink.lock().unwrap() = Some(headers);
+            let mut out = HeaderMap::new();
+            out.insert("tus-resumable", HeaderValue::from_static("1.0.0"));
+            out.insert("location", HeaderValue::from_static("/phone/v1/uploads/u1"));
+            (StatusCode::CREATED, out).into_response()
+        }
+    };
+    let server = serve(
+        Router::new()
+            .route("/phone/v1/uploads/", post(created))
+            .route(
+                "/phone/v1/uploads/u1",
+                axum::routing::head(|| async {
+                    let mut out = HeaderMap::new();
+                    out.insert("tus-resumable", HeaderValue::from_static("1.0.0"));
+                    out.insert("upload-offset", HeaderValue::from(0));
+                    out.insert("upload-length", HeaderValue::from(5));
+                    (StatusCode::OK, out)
+                })
+                .patch(|| async {
+                    let mut out = HeaderMap::new();
+                    out.insert("tus-resumable", HeaderValue::from_static("1.0.0"));
+                    out.insert("upload-offset", HeaderValue::from(5));
+                    out.insert("op-image-id", HeaderValue::from_static("srv"));
+                    (StatusCode::NO_CONTENT, out)
+                }),
+            ),
+    )
+    .await;
+    (server, seen)
+}
+
+/// The `Upload-Metadata` header as a map of names to values.
+fn decoded_metadata(headers: &HeaderMap) -> BTreeMap<String, String> {
+    headers["upload-metadata"]
+        .to_str()
+        .unwrap()
+        .split(',')
+        .map(|pair| {
+            let (name, value) = pair.split_once(' ').unwrap();
+            let value = base64::engine::general_purpose::STANDARD
+                .decode(value)
+                .unwrap();
+            (name.to_owned(), String::from_utf8(value).unwrap())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_request_headers_equal_the_tus_metadata_for_the_same_job() {
+    let (server, seen) = fake_tus().await;
+    let (backup, _store) = queued(&["a"]);
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("a.bin");
+    std::fs::write(&file, b"12345").unwrap();
+    let config = config(&format!("{}/phone/v1/uploads/", server.url));
+
+    let request = backup
+        .upload_request(&config, &key("a", ResourceKind::Photo))
+        .unwrap();
+    // The core's own tus upload sends the same fields as `Upload-Metadata`.
+    let client = client_for(&server.url);
+    let job = UploadJob {
+        file,
+        role: UploadRole::Original,
+        sha256: "sha-a".into(),
+        image_id: "id-a".into(),
+        of_image_id: None,
+        local_ref: "a".into(),
+    };
+    client
+        .tus_upload(&config.upload_base_url, &job, None, &CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.url, config.upload_base_url);
+    let (authorization, fields): (Vec<_>, Vec<_>) = request
+        .headers
+        .iter()
+        .cloned()
+        .partition(|(name, _)| name.eq_ignore_ascii_case("authorization"));
+    assert_eq!(
+        authorization,
+        [("Authorization".to_owned(), format!("Bearer {SECRET}"))]
+    );
+    let metadata = seen.lock().unwrap().take().unwrap();
+    let sent = decoded_metadata(&metadata);
+    let asked: BTreeMap<String, String> = fields.into_iter().collect();
+    assert_eq!(
+        asked, sent,
+        "one field builder for the tus metadata and the session's headers"
+    );
+    let built: BTreeMap<String, String> = upload_fields(
+        "lib",
+        super::common::DEVICE,
+        UploadRole::Original,
+        "sha-a",
+        "a",
+        None,
+    )
+    .into_iter()
+    .collect();
+    assert_eq!(built, asked);
+    assert!(
+        request
+            .headers
+            .iter()
+            .all(|(name, _)| !name.to_ascii_lowercase().starts_with("upload-")),
+        "the draft's own headers belong to the platform's session"
+    );
+}
+
+#[test]
+fn a_resource_that_is_not_due_has_no_request() {
+    let (backup, _store) = queued(&["a"]);
+    let config = config("https://h.example/phone/v1/uploads/");
+    let missing = backup.upload_request(&config, &key("zzz", ResourceKind::Photo));
+    assert!(matches!(missing, Err(BackupError::NotDue)), "{missing:?}");
+}
+
+#[test]
+fn nobody_signed_in_is_a_failure_not_a_request_without_a_key() {
+    let (_, store) = queued(&["a"]);
+    let client = client_for("http://127.0.0.1:9");
+    client.credential().set(None);
+    let backup = Backup::new(store, client);
+    let config = config("https://h.example/phone/v1/uploads/");
+    let result = backup.upload_request(&config, &key("a", ResourceKind::Photo));
+    assert!(
+        matches!(result, Err(BackupError::Client(ClientError::Protocol(_)))),
+        "{result:?}"
+    );
+}

@@ -8,7 +8,12 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlsplit
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -17,12 +22,39 @@ SCRIPT = Path(
     or REPO_ROOT / 'scripts' / 'release' / 'acceptance_run.sh'
 )
 SLUG = 'acc-test'
+KEY = 'op_abcdefgh_' + 'a1' * 32
 P = f'/curation/projects/{SLUG}'
 
 GOOD_DOCS = '<html><script src="/docs-assets/swagger-ui-bundle.js"></script></html>'
 
+LABELLED_SERIES = 'labelled project="acc-test"'  # uk-ok: the release script's wording
 
-def _happy_routes() -> dict[tuple[str, str], tuple[int, object]]:
+
+def _building_then_active(polls: int) -> str:
+    return 'building' if polls < 2 else 'active'
+
+
+def _happy_routes(
+    project_status: Callable[[int], str] = _building_then_active, project_error: object = None
+) -> dict[tuple[str, str], tuple[int, object]]:
+    # The project lives like the real one: absent, then the status `project_status(n)` serves on
+    # the n-th poll after the 202 create, then absent again once deleted.
+    life = {'created': False, 'polls': 0, 'deleted': False}
+
+    def create(_payload: str):
+        life['created'] = True
+        return 202, {'project': {'slug': SLUG, 'status': 'building'}, 'job_id': 'j1'}
+
+    def get_project(_payload: str):
+        if not life['created'] or life['deleted']:
+            return 404, {'detail': 'nf'}
+        life['polls'] += 1
+        return 200, {'slug': SLUG, 'status': project_status(life['polls']), 'error': project_error}
+
+    def delete_project(_payload: str):
+        life['deleted'] = True
+        return 200, {'deleted': True}
+
     return {
         ('GET', '/health'): (
             200,
@@ -47,8 +79,10 @@ def _happy_routes() -> dict[tuple[str, str], tuple[int, object]]:
         ('GET', '/openapi.json'): (200, {'openapi': '3.1.0', 'paths': {'/health': {}}}),
         ('GET', '/docs-assets/swagger-ui-bundle.js'): (200, 'x'),
         ('GET', '/docs-assets/redoc.standalone.js'): (200, 'x'),
-        ('POST', '/curation/projects'): (201, {'project': {'slug': SLUG}}),
-        ('DELETE', P): (200, {'deleted': True}),
+        ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
+        ('POST', '/curation/projects'): (200, create),
+        ('GET', P): (200, get_project),
+        ('DELETE', P): (200, delete_project),
     }
 
 
@@ -67,7 +101,11 @@ def _vlm_routes(endpoints: dict) -> dict[tuple[str, str], tuple[int, object]]:
         {'active': {'name': None, 'revision': None}, 'source': 'off'},
     )
     routes[('GET', f'{P}/crops')] = (200, {'total': 1, 'crops': [{'crop_id': 'c0'}]})
-    routes[('POST', f'{P}/vlm/label_batch')] = (200, {'predicted': 1})
+    routes[('POST', f'{P}/vlm/label_batch')] = (202, {'job_id': 'lb1', 'status': 'queued'})
+    routes[('GET', f'{P}/jobs/lb1')] = (
+        200,
+        {'id': 'lb1', 'status': 'completed', 'result': {'predicted': 1}},
+    )
     return routes
 
 
@@ -133,6 +171,7 @@ class Fake:
         self.routes = routes
         self.requests: list[tuple[str, str]] = []
         self.raw: list[tuple[str, str, str]] = []  # method, path?query, body
+        self.auth: list[str | None] = []  # the Authorization header of every request
         self.query: dict[str, list[str]] = {}  # the query of the request being answered
         fake = self
 
@@ -143,10 +182,11 @@ class Fake:
                 path = self.path.split('?')[0]
                 fake.requests.append((self.command, path))
                 fake.raw.append((self.command, self.path, payload))
+                fake.auth.append(self.headers.get('Authorization'))
                 fake.query = parse_qs(urlsplit(self.path).query)
                 code, body = fake.routes.get((self.command, path), (404, {'detail': 'nf'}))
                 if callable(body):  # (payload) or (payload, query)
-                    wants_query = body.__code__.co_argcount == 2
+                    wants_query = cast('Any', body).__code__.co_argcount == 2
                     code, body = body(payload, fake.query) if wants_query else body(payload)
                 raw = body if isinstance(body, str) else json.dumps(body)
                 self.send_response(code)
@@ -167,17 +207,32 @@ class Fake:
         return sum(1 for r in self.requests if r == (method, path))
 
 
+def fresh_workdir(tmp_path: Path) -> Path:
+    """``work`` for the first run of a test, ``work-1``, ``work-2`` ... for the next: the script refuses a directory
+    that holds the state of an earlier run."""
+    workdir, n = tmp_path / 'work', 0
+    while (workdir / 'state').is_dir() and any((workdir / 'state').iterdir()):
+        n += 1
+        workdir = tmp_path / f'work-{n}'
+    return workdir
+
+
 def run(
-    fake: Fake, tmp_path: Path, *args: str, path_prefix: str = ''
+    fake: Fake,
+    tmp_path: Path,
+    *args: str,
+    path_prefix: str = '',
+    extra_env: dict | None = None,
+    workdir: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict]:
     report = tmp_path / 'r.json'
     proc = subprocess.run(
         [
             'bash', str(SCRIPT), '--base-url', fake.url, '--project', SLUG,
-            '--report', str(report), '--workdir', str(tmp_path / 'work'), *args,
+            '--report', str(report), '--workdir', str(workdir or fresh_workdir(tmp_path)), *args,
         ],
         capture_output=True, text=True, timeout=120, check=False,
-        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path)},
+        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), 'OP_API_KEY': KEY, **(extra_env or {})},
     )  # fmt: skip
     data = json.loads(report.read_text()) if report.exists() else {}
     return proc, data
@@ -211,6 +266,151 @@ def test_report_shape_and_happy_path(fake, tmp_path):
     assert data['summary']['required_failed'] == 0
     assert f.count('DELETE', P) == 1
     assert 'PASS' in proc.stdout
+
+
+def test_project_create_waits_for_the_202_build_to_finish(fake, tmp_path):
+    f = fake()
+    proc, data = run(f, tmp_path, '--only', 'project_create')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)['project_create']
+    assert ph['status'] == 'pass', ph
+    assert 'active' in json.dumps(ph['evidence'])
+    # the precheck, one `building` poll and the `active` poll
+    assert f.count('GET', P) >= 3, f.requests
+
+
+def test_project_create_fails_when_the_build_fails(fake, tmp_path):
+    error = {'code': 'index_create', 'message': 'no shards'}
+    routes = _happy_routes(project_status=lambda _n: 'failed', project_error=error)
+    proc, data = run(fake(routes), tmp_path, '--only', 'project_create')
+    assert proc.returncode == 1
+    ph = by_name(data)['project_create']
+    assert ph['status'] == 'fail'
+    assert 'no shards' in json.dumps(ph['evidence'])
+
+
+def test_project_create_stops_waiting_at_the_phase_timeout(fake, tmp_path):
+    routes = _happy_routes(project_status=lambda _n: 'building')
+    proc, data = run(fake(routes), tmp_path, '--only', 'project_create', '--phase-timeout', '1')
+    assert proc.returncode == 1
+    assert 'not active within 1s' in json.dumps(by_name(data)['project_create']['evidence'])
+
+
+def _near_dup_routes(*, final_stale: bool) -> tuple[dict, list[str]]:
+    routes = _happy_routes()
+    posted: list[str] = []
+    image_done = {'v': False, 'job_completed': False}
+
+    def run_level(payload: str):
+        level = json.loads(payload)['level']
+        if level == 'item' and not image_done['v']:  # the item run needs a finished image run
+            return 409, {'detail': {'error': 'no_image_run'}}
+        if level == 'item' and not image_done['job_completed']:  # the image job holds the lease
+            return 409, {'detail': {'error': 'job_busy'}}
+        posted.append(level)
+        return 202, {'job_id': f'j-{level}', 'kind': 'near_dup'}
+
+    def image_job(_payload: str):
+        image_done['job_completed'] = True
+        return 200, {'status': 'completed'}
+
+    def status(_payload: str):
+        image_done['v'] = 'image' in posted  # the image run finishes before the next poll
+        stale = ['pending'] if final_stale and len(posted) == 2 else []
+        levels = [
+            {'level': 'image', 'current_run': {'id': 'r-image'} if 'image' in posted else None,
+             'stale_reasons': stale if 'image' in posted else ['no_run']},
+            {'level': 'item', 'current_run': {'id': 'r-item'} if 'item' in posted else {'id': 'r0'},
+             'stale_reasons': stale},
+        ]  # fmt: skip
+        return 200, {'profile': None, 'levels': levels}
+
+    routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
+    routes[('GET', f'{P}/near_duplicates/status')] = (200, status)
+    routes[('GET', f'{P}/jobs/j-image')] = (200, image_job)
+    return routes, posted
+
+
+def test_near_dup_runs_both_levels_and_waits_until_fresh(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert posted == ['image', 'item']
+    assert 'r-image' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def _busy_first(routes: dict, *, beat_job: str | None) -> list[int]:
+    """The first run POST of the phase answers 409 job_busy (naming ``beat_job``); the rest go on."""
+    inner = routes[('POST', f'{P}/near_duplicates/runs')][1]
+    calls: list[int] = []
+
+    def run_level(payload: str):
+        calls.append(1)
+        if len(calls) == 1:
+            detail = {'error': 'job_busy', 'active_job_id': beat_job}
+            return 409, {'detail': detail}
+        return inner(payload)
+
+    routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
+    return calls
+
+
+def test_near_dup_waits_for_the_busy_job_then_queues_again(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    calls = _busy_first(routes, beat_job='j-beat')
+    routes[('GET', f'{P}/jobs/j-beat')] = (200, {'status': 'completed'})
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert posted == ['image', 'item']
+    assert len(calls) == 3
+    assert 'j-beat' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def test_near_dup_job_busy_without_a_job_fails(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    _busy_first(routes, beat_job=None)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 1
+    assert posted == []
+    assert 'names no job' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def test_near_dup_fails_when_groups_stay_stale(fake, tmp_path):
+    routes, _ = _near_dup_routes(final_stale=True)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup', '--phase-timeout', '1')
+    assert proc.returncode == 1
+    assert 'still stale' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def _metrics_run(fake, tmp_path, *, total: int, project_label: str, args: tuple[str, ...] = ()):
+    routes = _happy_routes()
+    routes[('GET', '/api-metrics')] = (200, _metrics_text(project_label))
+    routes[('GET', '/curation/projects')] = (200, {'total': total, 'projects': []})
+    f = fake(routes)
+    return run(f, tmp_path, '--only', 'metrics', '--api-metrics-url', f'{f.url}/api-metrics', *args)
+
+
+def test_metrics_demands_the_project_label_within_the_label_cap(fake, tmp_path):
+    proc, data = _metrics_run(fake, tmp_path, total=50, project_label='other')
+    assert proc.returncode == 1
+    assert any(LABELLED_SERIES in e for e in by_name(data)['metrics']['evidence'])
+
+
+def test_metrics_accepts_other_above_the_label_cap_and_says_so(fake, tmp_path):
+    proc, data = _metrics_run(fake, tmp_path, total=51, project_label='other')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert '51 projects exceed the 50' in json.dumps(by_name(data)['metrics']['evidence'])
+
+
+def test_metrics_label_cap_is_an_option(fake, tmp_path):
+    proc, _ = _metrics_run(
+        fake,
+        tmp_path,
+        total=51,
+        project_label='acc-test',
+        args=('--metrics-max-project-labels', '100'),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_failed_required_phase_exits_nonzero(fake, tmp_path):
@@ -265,7 +465,7 @@ def test_cleanup_trap_runs_on_sigterm(fake, tmp_path):
         ['bash', str(SCRIPT), '--base-url', f.url, '--project', SLUG,
          '--report', str(tmp_path / 'r.json'), '--workdir', str(tmp_path / 'w'),
          '--only', 'project_create,ingest', '--images-dir', str(imgs)],
-        env={'PATH': '/usr/bin:/bin', 'ACC_POLL_S': '0.2', 'HOME': str(tmp_path)},
+        env={'PATH': '/usr/bin:/bin', 'ACC_POLL_S': '0.2', 'HOME': str(tmp_path), 'OP_API_KEY': KEY},
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )  # fmt: skip
     deadline = time.time() + 20
@@ -276,6 +476,25 @@ def test_cleanup_trap_runs_on_sigterm(fake, tmp_path):
     proc.communicate(timeout=30)
     assert proc.returncode != 0
     assert f.count('DELETE', P) == 1, f.requests
+
+
+def test_a_workdir_that_holds_state_of_an_earlier_run_is_refused(fake, tmp_path):
+    f = fake()
+    first, _ = run(f, tmp_path, '--only', 'health')
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (tmp_path / 'work' / 'state').is_dir()
+    requests_before = len(f.requests)
+    second, _ = run(f, tmp_path, '--only', 'health', workdir=tmp_path / 'work')
+    assert second.returncode == 2, second.stdout + second.stderr
+    assert 'already holds state of an earlier run' in second.stderr
+    assert 'cleaned' in second.stderr  # why: its teardown would skip this run's deletes
+    assert len(f.requests) == requests_before  # refused before any call
+
+
+def test_an_empty_or_new_workdir_is_accepted(fake, tmp_path):
+    (tmp_path / 'work' / 'state').mkdir(parents=True)
+    proc, _ = run(fake(), tmp_path, '--only', 'health')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_installer_phases_skip_without_install_dir(fake, tmp_path):
@@ -307,6 +526,23 @@ def test_installer_phases_pass_the_installer_args_through(fake, tmp_path):
         'upgrade --yes --release-dir /b --version v1.2.3 --image-tag t',
         'repair --yes --release-dir /b --version v1.2.3 --image-tag t',
     ]
+
+
+def test_no_installer_phases_keeps_the_install_dir_but_never_runs_the_installer(fake, tmp_path):
+    inst = tmp_path / 'inst'
+    inst.mkdir()
+    argv_log = tmp_path / 'argv.log'
+    cli = inst / 'openprocessor'
+    cli.write_text(f'#!/bin/bash\necho "$@" >> {argv_log}\n')
+    cli.chmod(0o755)
+    proc, data = run(
+        fake(), tmp_path, '--only', 'installer_rerun,installer_repair,installer_upgrade',
+        '--install-dir', str(inst), '--no-installer-phases',
+    )  # fmt: skip
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)
+    assert {ph[n]['status'] for n in ('installer_rerun', 'installer_repair')} == {'skip'}
+    assert not argv_log.exists()
 
 
 def _fake_stack(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -365,12 +601,13 @@ def test_bakeoff_skips_without_a_way_to_start_the_evaluator(fake, tmp_path):
 def test_cleanup_cancels_running_jobs_so_project_busy_does_not_block_teardown(fake, tmp_path):
     routes = _happy_routes()
     deletes = {'real': 0}
+    deleted = cast('Callable[[str], tuple[int, object]]', routes[('DELETE', P)][1])
 
-    def delete(_payload, query):
+    def delete(payload, query):
         if query.get('dry_run'):
             return 200, {'running_jobs': [{'kind': 'train', 'id': 'tr1'}]}
         deletes['real'] += 1
-        return (409, {'code': 'project_busy'}) if deletes['real'] == 1 else (200, {})
+        return (409, {'code': 'project_busy'}) if deletes['real'] == 1 else deleted(payload)
 
     routes[('DELETE', P)] = (200, delete)
     routes[('POST', f'{P}/train/cancel/tr1')] = (200, {})
@@ -380,6 +617,77 @@ def test_cleanup_cancels_running_jobs_so_project_busy_does_not_block_teardown(fa
     assert f.count('POST', f'{P}/train/cancel/tr1') == 1, f.requests
     assert deletes['real'] == 2
     assert 'WARNING: cleanup' not in proc.stderr, proc.stderr
+
+
+def _async_delete_routes(resolving_polls: int | None):
+    # DELETE answers 202 and the project keeps resolving (`deleting`) for `resolving_polls`
+    # GETs, then 404; None means it never goes away.
+    routes = _happy_routes()
+    state = {'deleted': False, 'gets': 0}
+    get_project = cast('Callable[[str], tuple[int, object]]', routes[('GET', P)][1])
+
+    def get(payload):
+        if not state['deleted']:
+            return get_project(payload)
+        state['gets'] += 1
+        if resolving_polls is not None and state['gets'] > resolving_polls:
+            return 404, {'detail': 'nf'}
+        return 200, {'slug': SLUG, 'status': 'deleting'}
+
+    def delete(_payload: str):
+        state['deleted'] = True
+        return 202, {'project': {'slug': SLUG, 'status': 'deleting'}, 'job_id': 'pd1'}
+
+    routes[('GET', P)] = (200, get)
+    routes[('DELETE', P)] = (202, delete)
+    return routes
+
+
+def test_teardown_waits_for_the_async_delete_to_reach_404(fake, tmp_path):
+    f = fake(_async_delete_routes(resolving_polls=3))
+    proc, data = run(f, tmp_path, '--only', 'project_create,teardown')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert by_name(data)['teardown']['status'] == 'pass', by_name(data)['teardown']
+
+
+def test_teardown_fails_with_the_last_state_when_the_project_never_goes(fake, tmp_path):
+    f = fake(_async_delete_routes(resolving_polls=None))
+    proc, data = run(
+        f, tmp_path, '--only', 'project_create,teardown', extra_env={'ACC_GONE_S': '1'}
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    ph = by_name(data)['teardown']
+    assert ph['status'] == 'fail', ph
+    assert 'still resolves after 1s (last HTTP 200)' in ph['message'], ph
+
+
+def test_every_call_carries_the_key_and_the_key_is_not_left_on_disk(fake, tmp_path):
+    f = fake()
+    proc, _ = run(f, tmp_path, '--only', 'health,project_create,teardown')
+    assert proc.returncode == 0, proc.stderr
+    assert f.auth
+    assert set(f.auth) == {f'Bearer {KEY}'}
+    assert KEY not in proc.stdout + proc.stderr
+    assert not any(KEY in p.read_text(errors='ignore') for p in tmp_path.rglob('*') if p.is_file())
+
+
+def test_a_run_without_a_key_is_refused_naming_both_ways(fake, tmp_path):
+    f = fake()
+    proc, _ = run(f, tmp_path, '--only', 'health', extra_env={'OP_API_KEY': ''})
+    assert proc.returncode == 2
+    assert '--api-key' in proc.stderr
+    assert 'OP_API_KEY' in proc.stderr
+    assert f.auth == []
+
+
+def test_the_key_is_not_sent_over_plain_http_to_another_machine(tmp_path):
+    proc = subprocess.run(
+        ['bash', str(SCRIPT), '--base-url', 'http://192.168.1.20:4603', '--only', 'health'],
+        capture_output=True, text=True, timeout=30, check=False, env={'PATH': '/usr/bin:/bin', 'OP_API_KEY': KEY},
+    )  # fmt: skip
+    assert proc.returncode == 2
+    assert '--allow-insecure-http' in proc.stderr
+    assert KEY not in proc.stderr
 
 
 def test_list_prints_every_phase():
@@ -396,6 +704,7 @@ def test_list_prints_every_phase():
         'cluster',
         'vlm_label',
         'confirm_labels',
+        'near_dup',
         'holdout',
         'label_ops',
         'loop',
@@ -417,6 +726,10 @@ def test_list_prints_every_phase():
         'teardown',
     ):
         assert name in out.split(), name
+
+
+def _metrics_text(project: str) -> str:
+    return f'op_ingest_images_total{{project="{project}",outcome="ok"}} 3\nop_queue_depth{{queue="segment"}} 0\n'
 
 
 def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_path):
@@ -442,15 +755,16 @@ def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_pa
     routes[('GET', f'{P}/train/promote/{job}/jobs/p1')] = (200, {'status': 'done'})
     routes[('POST', '/detect')] = (200, {'detections': []})
     routes[('DELETE', f'{P}/models/{name}')] = (200, {'unloaded': True})
-    routes[('GET', '/metrics')] = (
-        200,
-        (
-            'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="embed"} 0\n'
-            'op_embedding_state_items{project="acc-test",state="embedded"} 3\n'
-        ),
-    )
+    routes[('GET', '/api-metrics')] = (200, _metrics_text('acc-test'))
     f = fake(routes)
-    proc, data = run(f, tmp_path, '--only', 'train,promote,infer,model_delete,metrics,teardown')
+    proc, data = run(
+        f,
+        tmp_path,
+        '--only',
+        'train,promote,infer,model_delete,metrics,teardown',
+        '--api-metrics-url',
+        f'{f.url}/api-metrics',
+    )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     ph = by_name(data)
     assert all(
@@ -473,18 +787,44 @@ def _write_images(tmp_path: Path, n: int) -> Path:
     return imgs
 
 
-def test_detect_embed_survives_many_images(fake, tmp_path):
-    # `collect_images | head -1` died of SIGPIPE once there were enough images
+def _embed_run(fake, tmp_path, answer):
     routes = _happy_routes()
     routes[('POST', '/detect')] = (200, {'detections': []})
-    routes[('POST', '/embed/image')] = (200, {'embedding': [0.0] * 512})
+    routes[('POST', '/embed/image')] = (200, answer)
     routes[('GET', f'{P}/crops')] = (200, {'total': 3, 'crops': [], 'n_unembedded': None})
     imgs = _write_images(tmp_path, 60)
     proc, data = run(
         fake(routes), tmp_path, '--only', 'detect_embed', '--images-dir', str(imgs),
         '--image-count', '60',
     )  # fmt: skip
-    assert by_name(data)['detect_embed']['status'] == 'pass', proc.stdout
+    return proc, by_name(data)['detect_embed']['status']
+
+
+def test_detect_embed_survives_many_images(fake, tmp_path):
+    # `collect_images | head -1` died of SIGPIPE once there were enough images
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 1024, 'encoder': 'pe_core_l14_336_v1'}
+    )
+    assert status == 'pass', proc.stdout
+
+
+def test_detect_embed_takes_the_width_of_the_served_encoder(fake, tmp_path):
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'mobileclip2_s2_v2'}
+    )
+    assert status == 'pass', proc.stdout
+
+
+def test_detect_embed_fails_when_the_width_is_not_the_encoders(fake, tmp_path):
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'pe_core_l14_336_v1'}
+    )
+    assert status == 'fail', proc.stdout
+
+
+def test_detect_embed_fails_on_an_encoder_the_catalogue_lacks(fake, tmp_path):
+    proc, status = _embed_run(fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'clip_v9'})
+    assert status == 'fail', proc.stdout
 
 
 def test_cluster_seeds_classes_for_real(fake, tmp_path):
@@ -507,15 +847,18 @@ def test_cluster_seeds_classes_for_real(fake, tmp_path):
 def test_teardown_accepts_async_202_delete_and_waits_for_404(fake, tmp_path):
     # live DELETE /projects/{slug} answers 202 (status "deleting"), then 404
     routes = _happy_routes()
-    state = {'gets': 0, 'deleted': False}
+    state = {'gets': 0, 'deleted': False, 'prechecked': False}
 
     def delete(_payload: str):
         state['deleted'] = True
         return 202, {'project': {'slug': SLUG, 'status': 'deleting'}}
 
     def get(_payload: str):
-        if not state['deleted']:
+        if not state['prechecked']:
+            state['prechecked'] = True
             return 404, {'detail': 'nf'}  # project_create precheck
+        if not state['deleted']:
+            return 200, {'status': 'active'}  # project_create waits for active
         state['gets'] += 1
         return (200, {'project': {'status': 'deleting'}}) if state['gets'] < 3 else (404, {})
 
@@ -538,7 +881,11 @@ def test_confirm_one_class_then_train_single_class_subset(fake, tmp_path):
     routes[('POST', f'{P}/train/preflight')] = (200, {'blocked': False, 'checks': []})
     routes[('POST', f'{P}/train/start')] = (201, {'job_id': 'j'})
     routes[('GET', f'{P}/train/status/j')] = (200, {'state': 'finished'})
-    routes[('POST', f'{P}/vlm/label_batch')] = (200, {'predicted': 1})
+    routes[('POST', f'{P}/vlm/label_batch')] = (202, {'job_id': 'lb1', 'status': 'queued'})
+    routes[('GET', f'{P}/jobs/lb1')] = (
+        200,
+        {'id': 'lb1', 'status': 'completed', 'result': {'predicted': 1}},
+    )
     routes[('GET', f'{P}/vlm/endpoints/active')] = (
         200,
         {'active': {'name': None, 'revision': None}, 'source': 'off'},
@@ -564,6 +911,74 @@ def test_confirm_one_class_then_train_single_class_subset(fake, tmp_path):
     spec = json.loads(next(r for r in f.raw if r[1].endswith('/train/start'))[2])
     assert spec['include_classes'] == [7]
     assert spec['single_cls'] is True
+
+
+def test_confirm_labels_whole_photos_smallest_first(fake, tmp_path):
+    # The probe's test mAP counts every unlabelled object in a test photo as a false positive, so
+    # the walk labels whole photos: every crop of each chosen photo, smallest photos first, until
+    # --confirm-crops; small photos leave enough photos for train, val and test.
+    routes = _vlm_routes(_endpoints(('env', 'env', 'ready')))
+    routes[('POST', f'{P}/vlm/endpoints/env/activate')] = (200, {'active': {'name': 'env'}})
+    sizes = [
+        9,
+        1,
+        7,
+        2,
+        12,
+        3,
+        5,
+        1,
+        8,
+        2,
+        6,
+        3,
+        4,
+        2,
+        10,
+        3,
+        1,
+        4,
+        2,
+        5,
+    ] * 3  # 267 crops, 60 photos
+    crops = [
+        {'crop_id': f'c{p}_{k}', 'image_id': f'p{p:02d}'}
+        for p, n in enumerate(sizes)
+        for k in range(n)
+    ]
+    crops.sort(key=lambda c: c['crop_id'][::-1])  # a photo's crops are spread over the pages
+    page = 100
+
+    def listing(_payload, query):
+        start = int(query.get('cursor', ['0'])[0])
+        assert int(query['limit'][0]) <= 500
+        nxt = start + page
+        return 200, {
+            'total': len(crops),
+            'crops': crops[start:nxt],
+            'next_cursor': str(nxt) if nxt < len(crops) else None,
+        }
+
+    routes[('GET', f'{P}/crops')] = (200, listing)
+    routes[('GET', f'{P}/classes')] = (200, {'classes': [{'class_id': 7, 'class_name': 'x'}]})
+    for c in crops:
+        routes[('PUT', f'{P}/crops/{c["crop_id"]}/label')] = (200, {'class_id': 7})
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', 'vlm_label,confirm_labels', '--confirm-crops', '40')
+    assert by_name(data)['confirm_labels']['status'] == 'pass', proc.stdout
+    confirmed = {r[1].split('/crops/')[1].split('/')[0] for r in f.raw if r[0] == 'PUT'}
+    by_photo: dict[str, set[str]] = {}
+    for c in crops:
+        by_photo.setdefault(c['image_id'], set()).add(c['crop_id'])
+    chosen = {p for p, ids in by_photo.items() if ids & confirmed}
+    assert all(by_photo[p] <= confirmed for p in chosen), 'a chosen photo is only partly labeled'
+    assert 40 <= len(confirmed) < 40 + max(sizes)
+    assert max(len(by_photo[p]) for p in chosen) <= min(
+        len(ids) for p, ids in by_photo.items() if p not in chosen
+    ), 'a larger photo was chosen before a smaller one'
+    # the export splits by photo; 20 photos fill train, val and the 5-photo test holdout
+    assert len(chosen) >= 20, sorted(chosen)
+    assert any('whole photos' in e for e in by_name(data)['confirm_labels']['evidence'])
 
 
 def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):
@@ -607,3 +1022,130 @@ def test_bakeoff_posts_run_and_dataset_refs(fake, tmp_path):
     assert by_name(data)['bakeoff']['status'] == 'pass', proc.stdout
     body = json.loads(next(r for r in f.raw if r[1].endswith('/bakeoff/run'))[2])
     assert body == {'models': [{'source': 'run', 'run_id': 'j'}], 'datasets': [{'id': 'run:j'}]}
+
+
+def _folder_routes(*, failed: int = 0, final: str = 'completed', finish: bool = True, n: int = 3):
+    """Fake bulk route: the ingest total grows by n once the run was started."""
+    state = {'started': False}
+    routes = _happy_routes()
+
+    def start(_payload: str) -> tuple[int, object]:
+        state['started'] = True
+        return 202, {'run_id': 'r1', 'status': 'queued'}
+
+    def status(_payload: str) -> tuple[int, object]:
+        return 200, {'total': n if state['started'] else 0}
+
+    def run_status(_payload: str) -> tuple[int, object]:
+        return 200, {
+            'run_id': 'r1',
+            'status': final if finish else 'running',
+            'progress': {'ingested': n, 'duplicates': 1, 'failed': failed},
+        }
+
+    routes[('POST', f'{P}/ingest/bulk')] = (202, start)
+    routes[('GET', f'{P}/ingest/status')] = (200, status)
+    routes[('GET', f'{P}/ingest/bulk/r1')] = (200, run_status)
+    return routes
+
+
+def test_ingest_folder_runs_one_bulk_run_and_reports_counts(fake, tmp_path):
+    f = fake(_folder_routes())
+    proc, data = run(f, tmp_path, '--only', 'ingest_folder', '--source-dir', '/data/source/x')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 0, proc.stdout
+    assert ph['status'] == 'pass', ph
+    assert ph['required'] is True
+    assert f.count('POST', f'{P}/ingest/bulk') == 1
+    start = next(r for r in f.raw if r[:2] == ('POST', f'{P}/ingest/bulk'))
+    assert json.loads(start[2])['folder'] == '/data/source/x'
+    evidence = json.dumps(ph['evidence'])
+    assert 'ingested=3' in evidence
+    assert 'duplicates=1' in evidence
+    assert (tmp_path / 'work' / 'state' / 'folder_ingested').read_text() == '3'
+
+
+def test_ingest_folder_fails_when_a_photo_failed(fake, tmp_path):
+    f = fake(_folder_routes(failed=1, final='completed_with_errors'))
+    proc, data = run(f, tmp_path, '--source-dir', '/data/source/x', '--only', 'ingest_folder')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert '1 failed photos' in ph['message']
+
+
+def test_ingest_folder_without_source_dir_is_skipped(fake, tmp_path):
+    proc, data = run(fake(), tmp_path, '--only', 'health,ingest_folder')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 0, proc.stdout
+    assert ph['status'] == 'skip'
+    assert '--source-dir' in ph['message']
+
+
+def test_ingest_folder_fails_at_the_timeout_when_the_run_never_finishes(fake, tmp_path):
+    f = fake(_folder_routes(finish=False))
+    proc, data = run(
+        f, tmp_path, '--only', 'ingest_folder', '--source-dir', '/d', '--phase-timeout', '2'
+    )
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert 'not finished within 2s' in ph['message']
+
+
+def _upgrade_install(tmp_path: Path) -> Path:
+    """An install dir with a recorded version and a CLI that refuses the v9.9.9 upgrade as the product does."""
+    inst = tmp_path / 'inst'
+    (inst / '.install').mkdir(parents=True)
+    (inst / '.install' / 'state.json').write_text('{\n  "version": "v1.2.3",\n  "x": 1\n}\n')
+    cli = inst / 'openprocessor'
+    cli.write_text(
+        '#!/bin/bash\n'
+        'if [[ " $* " == *" v9.9.9 "* ]]; then\n'
+        '  echo "this version cannot upgrade in place; export your datasets and import them"\n'
+        '  exit 1\n'
+        'fi\n'
+    )
+    cli.chmod(0o755)
+    return inst
+
+
+def _backup_routes(taken_at: str | None) -> dict:
+    points = [] if taken_at is None else [{'run_id': 'r1', 'taken_at': taken_at}]
+    return {
+        ('GET', '/health'): (200, {'status': 'healthy'}),
+        ('GET', '/curation/auth/status'): (200, {'setup_required': False}),
+        ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
+        ('GET', '/curation/backup'): (200, {'targets': [{'target_id': 't1'}]}),
+        ('GET', '/curation/backup/targets/t1/restore_points'): (200, {'points': points}),
+    }
+
+
+def _upgrade(fake, tmp_path, taken_at):
+    inst = _upgrade_install(tmp_path)
+    return run(
+        fake(_backup_routes(taken_at)), tmp_path, '--only', 'installer_upgrade',
+        '--install-dir', str(inst), '--upgrade-version', 'v1.2.3',
+    )  # fmt: skip
+
+
+def test_the_upgrade_phase_passes_when_a_restore_point_is_newer_than_its_start(fake, tmp_path):
+    _proc, data = _upgrade(fake, tmp_path, '2999-01-01T00:00:00.123456Z')
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'pass', ph
+
+
+def test_the_upgrade_phase_fails_when_the_newest_restore_point_is_older_than_its_start(
+    fake, tmp_path
+):
+    _proc, data = _upgrade(fake, tmp_path, '2020-01-01T00:00:00Z')
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'fail', ph
+    assert 'restore point' in ph['message']
+
+
+def test_the_upgrade_phase_fails_when_there_is_no_restore_point_at_all(fake, tmp_path):
+    _proc, data = _upgrade(fake, tmp_path, None)
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'fail', ph
+    assert 'restore point' in ph['message']

@@ -34,6 +34,8 @@
     buttonClass?: string;
     /** The open button's text (default "Reprocess…"). */
     buttonLabel?: string;
+    /** No button: a menu item opens the dialog through `openFlow`. */
+    hideButton?: boolean;
   }
 
   let {
@@ -43,6 +45,7 @@
     disabled = false,
     buttonClass = 'btn btn-sm',
     buttonLabel = 'Reprocess…',
+    hideButton = false,
   }: Props = $props();
 
   const available = $derived(datasetsAvailability.available === true);
@@ -62,6 +65,18 @@
     flow = new ReprocessFlow(target);
   }
 
+  /** Opens the dialog; true when the backend serves reprocessing. */
+  export function openFlow(): boolean {
+    if (!available) return false;
+    open();
+    return true;
+  }
+
+  /** Whether the backend serves reprocessing (a menu item is offered only then). */
+  export function isAvailable(): boolean {
+    return available;
+  }
+
   function close(): void {
     flow?.destroy();
     flow = null;
@@ -79,7 +94,7 @@
   }
 </script>
 
-{#if available}
+{#if available && !hideButton}
   <button
     type="button"
     class={buttonClass}
@@ -97,9 +112,9 @@
     label="Reprocess"
     onclose={close}
     layer="top"
-    panelClass="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950 p-5 text-sm shadow-2xl"
+    panelClass="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-line bg-surface-0 p-5 text-body shadow-2xl"
   >
-    <h3 class="text-base font-semibold text-zinc-100">
+    <h3 class="text-title font-semibold text-fg-1">
       {#if f.target.kind === 'image'}
         Reprocess image
       {:else if f.target.kind === 'request'}
@@ -123,14 +138,14 @@
             onchange={(e) =>
               f.toggleScope(id, (e.currentTarget as HTMLInputElement).checked)}
           />
-          <span class="text-zinc-200">{scopeLabel(id)}</span>
+          <span class="text-fg-1">{scopeLabel(id)}</span>
         </label>
       {/each}
     </fieldset>
 
     {#if f.scopes.includes('region')}
-      <label class="block text-xs">
-        <span class="mb-0.5 block text-zinc-400">Region mode</span>
+      <label class="block text-meta">
+        <span class="mb-0.5 block text-fg-2">Region mode</span>
         <select
           class="select select-sm"
           value={f.regionMode}
@@ -149,8 +164,8 @@
     {/if}
 
     {#if f.embedOptionsEditable}
-      <fieldset class="space-y-1 text-xs" data-testid="reprocess-embed-options">
-        <legend class="mb-0.5 text-zinc-400">Embed options</legend>
+      <fieldset class="space-y-1 text-meta" data-testid="reprocess-embed-options">
+        <legend class="mb-0.5 text-fg-2">Embed options</legend>
         <label class="flex items-start gap-2">
           <input
             type="checkbox"
@@ -159,10 +174,10 @@
             onchange={(e) =>
               f.setEmbedOnlyMissing((e.currentTarget as HTMLInputElement).checked)}
           />
-          <span class="text-zinc-200">Only items without a vector</span>
+          <span class="text-fg-1">Only items without a vector</span>
         </label>
         <div class="flex flex-wrap gap-x-3 gap-y-1">
-          <span class="text-zinc-400">Parts</span>
+          <span class="text-fg-2">Parts</span>
           {#each EMBED_PARTS as part (part)}
             <label class="flex items-center gap-1">
               <input
@@ -172,7 +187,7 @@
                 onchange={(e) =>
                   f.toggleEmbedPart(part, (e.currentTarget as HTMLInputElement).checked)}
               />
-              <span class="text-zinc-200">{reprocessLabel(part)}</span>
+              <span class="text-fg-1">{reprocessLabel(part)}</span>
             </label>
           {/each}
         </div>
@@ -188,31 +203,31 @@
       <div class="space-y-1" data-testid="reprocess-result">
         <ReprocessCounts res={f.result} {scopeLabel} />
         {#if f.job}
-          <p class="text-xs text-zinc-300" data-testid="reprocess-job">
-            Job <code class="font-mono">{f.job.job_id}</code>:
+          <p class="text-meta text-fg-2" data-testid="reprocess-job">
+            Job <code>{f.job.job_id}</code>:
             {datasetsAvailability.statusLabel(f.job.status)}
             {#if f.job.images_total}
               · {(f.job.images_done ?? 0).toLocaleString()} / {f.job.images_total.toLocaleString()}
               images{#if f.job.images_failed}, {f.job.images_failed.toLocaleString()} failed{/if}
             {/if}
-            {#if f.job.error}<span class="text-red-300"> — {f.job.error}</span>{/if}
+            {#if f.job.error}<span class="text-danger-text"> — {f.job.error}</span>{/if}
           </p>
         {/if}
       </div>
     {/if}
     {#if f.error}
-      <p class="text-sm text-red-300" data-testid="reprocess-error">{f.error}</p>
+      <p class="text-body text-danger-text" data-testid="reprocess-error">{f.error}</p>
     {/if}
 
     <div class="flex justify-end gap-2">
       {#if f.job && f.job.poll_after_s != null}
-        <button type="button" class="btn" onclick={() => void f.cancelJob()}
-          >Cancel job</button
-        >
+        <button type="button" class="btn" onclick={() => void f.cancelJob()}>
+          Cancel job
+        </button>
       {/if}
-      <button type="button" class="btn" onclick={close}
-        >{f.result ? 'Close' : 'Cancel'}</button
-      >
+      <button type="button" class="btn" onclick={close}>
+        {f.result ? 'Close' : 'Cancel'}
+      </button>
       {#if !f.result}
         {#if f.isBatch && !f.dryRun}
           <button

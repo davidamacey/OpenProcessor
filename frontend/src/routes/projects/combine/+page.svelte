@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/projects/combine` — the combine-projects wizard (OpenProcessor P4;
    * projects_plan.md §8). Global, like `/projects`: the target project does
@@ -17,24 +19,39 @@
   import { createCombineWizard } from '$lib/combine/combineWizardController.svelte';
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
+  import { kindOf } from '$lib/projects/projectKind';
+  import { listProjectPages } from '$lib/projects/projectPages';
+  import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import { backTo } from '$lib/projectPaths';
 
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
 
+  // The store's list is one served page: the sources are every selectable project, paged in.
+  let all = $state<ProjectSummary[]>([]);
   const wizard = createCombineWizard({
-    projectOf: (slug) => projectsStore.list.find((p) => p.slug === slug) ?? null,
+    projectOf: (slug) => all.find((p) => p.slug === slug) ?? null,
   });
 
   let confirmOpen = $state(false);
 
   onMount(() => {
-    return () => wizard.destroy();
+    const ctrl = new AbortController();
+    void listProjectPages({ selectable: true }, ctrl.signal).then(
+      (rows) => (all = rows),
+      () => {},
+    );
+    return () => {
+      ctrl.abort();
+      wizard.destroy();
+    };
   });
 
+  // A library is never a combine source (`source_is_library`): its photos leave by send to project.
   const candidates = $derived(
-    projectsStore.list.filter((p) => p.selectable && p.status === 'active'),
+    all.filter((p) => p.selectable && p.status === 'active' && kindOf(p) !== 'library'),
   );
   const preview = $derived(wizard.preview);
 
@@ -52,22 +69,24 @@
   }
 </script>
 
-<div class="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
-  <header class="flex h-12 shrink-0 items-center gap-4 border-b border-zinc-800 px-4">
-    <span class="text-sm font-semibold tracking-tight">{appName}</span>
-    <span class="text-zinc-600">/</span>
-    <a href={resolve('/projects')} class="text-sm text-zinc-300 hover:text-white"
-      >Projects</a
+<div class="flex min-h-screen flex-col bg-surface-0 text-fg-1">
+  <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
+    <span class="text-body font-semibold tracking-tight">{appName}</span>
+    <span class="text-fg-3">/</span>
+    <a
+      href={resolve('/projects')}
+      class="inline-flex min-h-6 touch:min-h-11 items-center text-body text-fg-2 hover:text-white"
     >
-    <span class="text-zinc-600">/</span>
-    <h1 class="text-sm text-zinc-200">Combine projects</h1>
+      Projects
+    </a>
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 space-y-6 p-4">
-    <p class="text-xs text-zinc-400">
-      Merge several projects into a new one. The sources are left untouched; the target is
-      created and filled by a background job.
-    </p>
+    <PageHeader
+      title="Combine projects"
+      description="Merge several projects into a new one. The sources are left untouched; the new project is created and filled in the background."
+      back={backTo('/projects')}
+    />
 
     <CombineSourcesStep
       {wizard}
@@ -76,7 +95,7 @@
     />
 
     {#if wizard.previewError}
-      <p class="text-sm text-red-300" data-testid="combine-preview-error">
+      <p class="text-body text-danger-text" data-testid="combine-preview-error">
         {wizard.previewError}
       </p>
     {/if}
@@ -84,16 +103,18 @@
     {#if preview}
       <section class="space-y-3" data-testid="combine-step-mapping">
         <div class="flex items-center gap-3">
-          <h2 class="text-sm font-semibold text-zinc-200">2. Class mapping</h2>
+          <h2 class="text-body font-semibold text-fg-1">Class mapping</h2>
           <span class="grow"></span>
           <button
             type="button"
             class="btn btn-sm"
             data-testid="combine-reset-suggestions"
-            onclick={() => wizard.resetToSuggestions()}>Reset to suggestions</button
+            onclick={() => wizard.resetToSuggestions()}
           >
+            Reset to suggestions
+          </button>
         </div>
-        <p class="text-xs text-zinc-500">
+        <p class="text-meta text-fg-3">
           Untouched rows follow the server's suggestions. A class is its name: a
           <em>create</em> row defines a target class and a <em>map</em> row points at one.
         </p>
@@ -106,7 +127,7 @@
     <CombineOptions {wizard} />
 
     {#if wizard.previewing && !preview}
-      <p class="text-xs text-zinc-500" data-testid="combine-previewing">Previewing…</p>
+      <p class="text-meta text-fg-3" data-testid="combine-previewing">Previewing…</p>
     {/if}
     {#if preview}
       <CombinePreviewSummary {preview} stale={wizard.stale || wizard.previewing} />
@@ -115,7 +136,7 @@
     <section class="space-y-2" data-testid="combine-step-start">
       {#if wizard.refusal}
         <div
-          class="space-y-1 rounded border border-red-900 bg-red-950/30 p-2 text-xs text-red-200"
+          class="space-y-1 rounded border border-danger-line bg-danger-soft p-2 text-meta text-danger-text"
           data-testid="combine-start-refusal"
           data-code={wizard.refusal.code ?? ''}
         >
@@ -145,27 +166,35 @@
           {/if}
         </div>
       {/if}
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
+        class="max-sm:w-full"
         data-testid="combine-start"
         disabled={!wizard.canStart}
-        onclick={() => (confirmOpen = true)}>Start combine…</button
+        disabledReason={wizard.startBlockedReason ?? undefined}
+        onclick={() => (confirmOpen = true)}
       >
+        Combine projects…
+      </Button>
+      {#if wizard.startBlockedReason}
+        <p class="text-meta text-fg-2" data-testid="combine-start-reason">
+          {wizard.startBlockedReason}
+        </p>
+      {/if}
     </section>
   </main>
 </div>
 
 {#if confirmOpen && preview}
   <ConfirmDialog
-    title="Start combine?"
-    confirmLabel="Start combine"
+    title="Combine these projects?"
+    confirmLabel="Combine projects"
     busy={wizard.starting}
     onconfirm={() => void confirmStart()}
     oncancel={() => (confirmOpen = false)}
   >
     <p data-testid="combine-confirm-body">
-      Creates project <span class="font-mono text-zinc-100">{preview.target.slug}</span>
+      Creates project <code class="text-fg-1">{preview.target.slug}</code>
       from {wizard.sources.length} source{wizard.sources.length === 1 ? '' : 's'}:
       {formatCount(preview.target.projected_images)} images, {formatCount(
         preview.target.projected_items,
@@ -173,7 +202,7 @@
       {formatCount(preview.target.holdout_images)} test images,
       {(preview.target.classes ?? []).length} classes.
     </p>
-    <p class="text-xs text-zinc-400">
+    <p class="text-meta text-fg-2">
       Images to link: {formatBytes(preview.bytes?.to_link)} · to copy: {formatBytes(
         preview.bytes?.to_copy,
       )}. The sources are not changed. You can undo it later by deleting the target.

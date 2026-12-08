@@ -10,7 +10,9 @@ filter with no spec.
 Kinds: ``enum`` (pick one of ``options``), ``multi_enum`` (repeatable
 parameter, any of ``options``), ``class_names`` (repeatable class NAME; no
 fixed options: see its ``description`` for where the names come from),
-``bool``, ``number`` / ``integer`` (``min``/``max``) and ``text``.
+``bool``, ``number`` / ``integer`` (``min``/``max``), ``text`` and ``date`` (an ISO
+8601 day, ``YYYY-MM-DD``; the capture-date range is the two specs ``taken_from`` /
+``taken_to``, both optional and inclusive).
 """
 
 from __future__ import annotations
@@ -19,7 +21,9 @@ from typing import Any, get_args
 
 from src.config.region_state import RegionStatus
 from src.domain.embedding_state import EmbeddingState
-from src.services.curation.item_filter import ItemFilter, Origin, ReviewStatus
+from src.domain.item_filter import ItemFilter, Origin, ReviewStatus
+from src.domain.region_text import TextMatch
+from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
 
 
 # The ``region_status`` filter's selectable values on the ``regions`` tab
@@ -30,7 +34,6 @@ from src.services.curation.item_filter import ItemFilter, Origin, ReviewStatus
 # Not a RegionStatus: it selects on the box list, whatever the item status
 # (a `detected` item can carry a rejected box beside its accepted ones).
 HAS_REJECTED_BOX = 'has_rejected_box'
-REGION_STATUS_DEFAULT = 'all'
 REGION_STATUS_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
     {'value': REGION_STATUS_DEFAULT, 'label': 'All (accepted + rejected boxes)'},
     {'value': RegionStatus.DETECTED.value, 'label': 'Detected only'},
@@ -42,11 +45,6 @@ REGION_STATUS_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
 )
 REGION_STATUS_FILTER_VALUES: frozenset[str] = frozenset(
     o['value'] for o in REGION_STATUS_FILTER_OPTIONS
-)
-DATASET_SPLIT_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
-    {'value': 'train', 'label': 'Train'},
-    {'value': 'val', 'label': 'Validation'},
-    {'value': 'test', 'label': 'Test'},
 )
 ON_NEGATIVE_FRAME_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
     {'value': 'true', 'label': 'Only items on a reviewed-negative frame'},
@@ -66,7 +64,13 @@ ORIGIN_LABELS: dict[str, str] = {
     'detector': 'Ingest detector',
     'sam3': 'Open-vocabulary pass',
     'human': 'A person',
+    'drawn': 'Drawn by a person',
     'import': 'Dataset import',
+}
+TEXT_MATCH_LABELS: dict[str, str] = {
+    'exact': 'Exact (letters and digits)',
+    'fuzzy': 'Fuzzy (one edit)',
+    'fragment': 'Contains fragment',
 }
 REVIEW_STATUS_LABELS: dict[str, str] = {
     'pending': 'Pending review',
@@ -90,6 +94,11 @@ _CLASS_NAMES_HELP = (
 )
 
 
+_TAKEN_HELP = (
+    'Capture day (YYYY-MM-DD), inclusive; items with no capture time never match. '
+    'taken_from must not be after taken_to.'
+)
+
 # Spec params whose filter-model field is named differently.
 _MODEL_FIELD = {'class_name': 'class_names', 'exclude_class_name': 'exclude_class_names'}
 
@@ -97,8 +106,6 @@ _MODEL_FIELD = {'class_name': 'class_names', 'exclude_class_name': 'exclude_clas
 def _model_default(param: str) -> Any:
     """The value applied when ``param`` is omitted, read off the filter models
     (``ReviewFilters`` first, then ``ItemFilter``) so a spec cannot drift."""
-    from src.services.curation.review_request import ReviewFilters
-
     field = _MODEL_FIELD.get(param, param)
     review = ReviewFilters()
     if hasattr(review, field):
@@ -166,15 +173,21 @@ FILTER_SPECS: dict[str, dict[str, Any]] = {
             'Negative frames',
             options=ON_NEGATIVE_FRAME_FILTER_OPTIONS,
         ),
+        _spec('taken_from', 'date', 'Taken from', description=_TAKEN_HELP),
+        _spec('taken_to', 'date', 'to', description=_TAKEN_HELP),
         _spec('text', 'text', 'Box text contains'),
+        _spec(
+            'region_text_match',
+            'enum',
+            'Text match',
+            options=_options(get_args(TextMatch), TEXT_MATCH_LABELS),
+            description='How the box text search matches; unset is a case-insensitive substring.',
+        ),
         _spec('region_status', 'enum', 'Status', options=REGION_STATUS_FILTER_OPTIONS),
-        _spec('import_id', 'text', 'Dataset import'),
-        _spec('dataset_split', 'enum', 'Split', options=DATASET_SPLIT_FILTER_OPTIONS),
     )
 }
 
 __all__ = [
-    'DATASET_SPLIT_FILTER_OPTIONS',
     'EMBEDDING_STATE_LABELS',
     'FILTER_SPECS',
     'HAS_REJECTED_BOX',

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -74,9 +76,9 @@ def _lock_with(key: str, ref: str) -> str:
 @pytest.mark.parametrize(
     ('key', 'ref', 'expected'),
     [
-        ('opensearch', 'evil/opensearch:3.6.0', 'opensearchproject/opensearch'),
+        ('mlflow', 'evil/mlflow:3.6.0', 'ghcr.io/mlflow/mlflow'),
         ('api', 'davidamacey/openprocessor-triton', 'davidamacey/openprocessor'),
-        ('grafana', 'grafana/loki:3.6.12', 'grafana/grafana'),
+        ('grafana', 'grafana/loki:3.7.11', 'grafana/grafana'),
     ],
 )
 def test_lock_line_with_the_wrong_repo_for_its_key_is_refused(
@@ -135,10 +137,51 @@ def test_committed_locks_are_fully_pinned(repo_root: Path) -> None:
         assert ':latest@' not in line, line
 
 
+def _bundle(repo_root: Path, tmp_path: Path, lock: str) -> subprocess.CompletedProcess[str]:
+    """Run build_deploy_bundle.sh (pinning gate on) over a tiny tree holding only the key table and a lock."""
+    src = tmp_path / 'src'
+    (src / 'scripts' / 'lib').mkdir(parents=True)
+    shutil.copy(repo_root / 'scripts' / 'lib' / 'image_keys.sh', src / 'scripts' / 'lib')
+    (src / 'release-manifest.txt').write_text('images.lock\nscripts/lib/image_keys.sh\n')
+    (src / 'images.lock').write_text(lock)
+    (src / 'setup-openprocessor.sh').write_text('#!/bin/bash\n')
+    return subprocess.run(
+        ['bash', str(repo_root / 'scripts/release/build_deploy_bundle.sh'), RELEASE, str(src)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, 'ALLOW_UNPINNED_LOCK': '0'},
+        timeout=60,
+    )
+
+
+def test_bundle_is_refused_for_a_lock_that_misses_a_key_of_the_table(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """The render image, the server and the others must be in the lock a release ships, or a lock-mode
+    install dies with "images.lock has no '<key>' entry"."""
+    refs = dict(image_key_refs())
+    full = '\n'.join(f'{k}={r}@{fake_digest(k)}' for k, r in refs.items()) + '\n'
+    assert _bundle(repo_root, tmp_path / 'full', full).returncode == 0
+
+    missing = '\n'.join(
+        f'{k}={r}@{fake_digest(k)}' for k, r in refs.items() if k != 'library_render'
+    )
+    result = _bundle(repo_root, tmp_path / 'missing', missing + '\n')
+    assert result.returncode == 1
+    assert "images.lock has no 'library_render' entry" in result.stderr
+
+
 def _local_images(shimmed: Shimmed, repo: str, tag: str) -> None:
     images = shimmed.state / 'images'
     images.mkdir(exist_ok=True)
-    for name in ('openprocessor', 'openprocessor-export', 'openprocessor-triton'):
+    for name in (
+        'openprocessor',
+        'openprocessor-server',
+        'openprocessor-export',
+        'openprocessor-triton',
+        'openprocessor-frame-engine',
+    ):
         (images / f'{repo}_{name}_{tag}').write_text(f'{repo}/{name}@sha256:{"0" * 64}\n')
 
 

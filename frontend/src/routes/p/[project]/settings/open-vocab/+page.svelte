@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { humanizeId } from '$lib/humanizeId';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/open-vocab`: the project's SAM 3 open-vocabulary sets
    * (OpenProcessor v0.4.0). Everything listed is served; `OpenVocabListState`
@@ -8,12 +12,12 @@
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import ConfigActivePanel from '$components/config/ConfigActivePanel.svelte';
-  import ConfigCloneDialog from '$components/config/ConfigCloneDialog.svelte';
+  import ConfigListDialogs from '$components/config/ConfigListDialogs.svelte';
   import ConfigGate from '$components/config/ConfigGate.svelte';
   import OpenVocabRerunPanel from '$components/openVocab/OpenVocabRerunPanel.svelte';
   import SegmenterNotice from '$components/openVocab/SegmenterNotice.svelte';
-  import type { CloneSource } from '$lib/config/configList.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
+  import { createCloneDeleteFlow } from '$lib/config/cloneDeleteFlow.svelte';
   import { openVocabAvailability } from '$lib/openVocab/openVocabAvailability.svelte';
   import { OPEN_VOCAB_ACTIVE_COPY } from '$lib/openVocab/openVocabCopy';
   import { createOpenVocabList } from '$lib/openVocab/openVocabListController.svelte';
@@ -34,31 +38,22 @@
     return () => list.stop();
   });
 
-  let cloneFrom = $state<CloneSource | null>(null);
-  let deleting = $state<OpenVocabSummary | null>(null);
   let creating = $state(false);
   let newName = $state('');
 
   const editorPath = (name: string) =>
     projectHref(`/settings/open-vocab/${encodeURIComponent(name)}`);
 
-  function openClone(from: CloneSource): void {
-    list.clearClone();
-    cloneFrom = from;
-  }
+  const columns: Column<OpenVocabSummary>[] = [
+    { id: 'name', label: 'Name', value: (s) => s.display_name },
+    { id: 'revision', label: 'Revision', numeric: true, value: (s) => s.revision ?? 0 },
+    { id: 'targets', label: 'Targets', numeric: true, value: (s) => s.n_enabled_targets },
+    { id: 'ingest', label: 'Runs on ingest', value: (s) => String(s.run_on_ingest) },
+    { id: 'updated', label: 'Updated', value: (s) => s.updated_at ?? '' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
-  async function doClone(
-    name: string,
-    description: string,
-    fromProject: string | null,
-  ): Promise<void> {
-    if (!cloneFrom) return;
-    const doc = await list.clone(cloneFrom, name, description, fromProject);
-    if (!doc) return;
-    cloneFrom = null;
-    toastStore.success(`Created ${doc.name}`);
-    await goto(resolve(editorPath(doc.name)));
-  }
+  const flow = createCloneDeleteFlow<OpenVocabSummary>(list, editorPath);
 
   async function doCreate(): Promise<void> {
     const doc = await list.create(newName);
@@ -68,27 +63,11 @@
     toastStore.success(`Created ${doc.name}`);
     await goto(resolve(editorPath(doc.name)));
   }
-
-  async function doDelete(): Promise<void> {
-    const row = deleting;
-    if (!row) return;
-    if (await list.remove(row)) {
-      deleting = null;
-      toastStore.success(`Deleted ${row.name}`);
-    }
-  }
 </script>
 
-<div class="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="text-2xl font-semibold tracking-tight">Open-vocabulary sets</h1>
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings'))}>Back to settings</a
-    >
-  </header>
-  <p class="text-sm text-zinc-400">
+<div class="flex flex-col gap-4">
+  <PageHeader title="Open-vocabulary sets" />
+  <p class="text-body text-fg-2">
     An open-vocabulary set lists things to find by describing them in words: each target
     has a prompt, and optionally the class its hits are stored as. One set is active per
     project. Open a set to edit and test it.
@@ -110,127 +89,137 @@
     />
 
     {#if list.loadError && !list.list}
-      <p class="text-sm text-red-300" data-testid="open-vocab-load-error">
+      <p class="text-body text-danger-text" data-testid="open-vocab-load-error">
         {list.loadError}
       </p>
     {:else if !list.list}
-      <p class="text-sm text-zinc-500">Loading…</p>
+      <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <section class="surface overflow-x-auto p-4" aria-label="Sets">
+      <section
+        class="surface min-w-0 p-4"
+        aria-label="Sets"
+        data-testid="open-vocab-table"
+      >
         <div class="mb-2 flex items-center gap-3">
-          <h2 class="text-base font-semibold">Sets</h2>
+          <h2 class="text-title font-semibold">Sets</h2>
           <span class="grow"></span>
           <button
             type="button"
-            class="btn btn-sm"
+            class="btn btn-sm btn-primary"
             data-testid="open-vocab-new"
             onclick={() => {
               list.createError = null;
               creating = true;
-            }}>New set</button
+            }}
           >
+            New set
+          </button>
         </div>
-        <table class="w-full text-left text-sm" data-testid="open-vocab-table">
-          <thead class="text-xs text-zinc-500">
-            <tr>
-              <th class="py-1 pr-3 font-normal">Name</th>
-              <th class="py-1 pr-3 font-normal">Display name</th>
-              <th class="py-1 pr-3 font-normal">Revision</th>
-              <th class="py-1 pr-3 font-normal">Targets</th>
-              <th class="py-1 pr-3 font-normal">Runs on ingest</th>
-              <th class="py-1 pr-3 font-normal">Updated</th>
-              <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each l.sets as s (s.name)}
-              <tr
-                class="border-t border-zinc-800 align-top"
-                data-testid="open-vocab-row"
-                data-name={s.name}
-              >
-                <td class="py-1.5 pr-3">
-                  <a
-                    class="font-mono text-blue-300 hover:underline"
-                    href={resolve(editorPath(s.name))}>{s.name}</a
+        {#if l.sets.length === 0}
+          <div data-testid="open-vocab-empty">
+            <EmptyState
+              title="No sets yet"
+              description="Create one, or clone a template below."
+            />
+          </div>
+        {:else}
+          <DataTable
+            {columns}
+            rows={l.sets}
+            rowKey={(s) => s.name}
+            rowTestId={() => 'open-vocab-row'}
+            label="Open-vocabulary sets"
+            maxHeightClass="max-h-none"
+          >
+            {#snippet cell(s, col)}
+              {#if col.id === 'name'}
+                <a
+                  class="inline-flex min-h-6 touch:min-h-11 items-center text-accent-text hover:underline"
+                  href={resolve(editorPath(s.name))}
+                >
+                  {s.display_name}
+                </a>
+                {#if s.active}
+                  <span
+                    class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                    data-testid="open-vocab-active-chip"
                   >
-                  {#if s.active}
-                    <span
-                      class="ml-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-[11px] text-emerald-300"
-                      data-testid="open-vocab-active-chip"
-                      >active{s.active_revision != null
-                        ? ` r${s.active_revision}`
-                        : ''}</span
-                    >
-                    {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
-                      <span class="ml-1 block text-[11px] text-amber-300"
-                        >saved r{s.revision}, active r{s.active_revision}</span
-                      >
-                    {/if}
+                    active{s.active_revision != null ? ` r${s.active_revision}` : ''}
+                  </span>
+                  {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
+                    <span class="ml-1 block text-caption text-warn-text">
+                      saved r{s.revision}, active r{s.active_revision}
+                    </span>
                   {/if}
-                </td>
-                <td class="py-1.5 pr-3 text-xs text-zinc-200">{s.display_name || '—'}</td>
-                <td class="py-1.5 pr-3 font-mono text-xs">
+                {/if}
+              {:else if col.id === 'revision'}
+                <span class="text-meta">
                   {s.revision ?? '—'}{s.read_only ? ' · read-only' : ''}
-                </td>
-                <td class="py-1.5 pr-3 text-xs">
-                  {s.n_enabled_targets} enabled of {s.n_targets}
-                </td>
-                <td class="py-1.5 pr-3 text-xs">{s.run_on_ingest ? 'yes' : 'no'}</td>
-                <td class="py-1.5 pr-3 text-xs text-zinc-500">
-                  {s.updated_at ? formatTimestamp(s.updated_at) : '—'}
-                </td>
-                <td class="py-1.5 text-right whitespace-nowrap">
-                  <a class="btn btn-sm" href={resolve(editorPath(s.name))}>Open</a>
+                </span>
+              {:else if col.id === 'targets'}
+                <span class="text-meta">{s.n_enabled_targets} of {s.n_targets} on</span>
+              {:else if col.id === 'ingest'}
+                <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
+              {:else if col.id === 'updated'}
+                <span class="text-meta text-fg-3">
+                  {s.updated_at ? formatInstant(s.updated_at) : '—'}
+                </span>
+              {:else if col.id === 'actions'}
+                <div class="flex flex-nowrap justify-end gap-1">
+                  <a
+                    class="btn btn-sm"
+                    aria-label="Open {s.display_name}"
+                    href={resolve(editorPath(s.name))}
+                  >
+                    Open
+                  </a>
                   <button
                     type="button"
                     class="btn btn-sm"
-                    onclick={() => openClone({ name: s.name, source: null })}
-                    >Clone</button
+                    aria-label="Clone {s.display_name}"
+                    onclick={() => flow.openClone({ name: s.name, source: null })}
                   >
+                    Clone
+                  </button>
                   {#if !s.read_only}
                     <button
                       type="button"
                       class="btn btn-sm"
-                      onclick={() => {
-                        list.deleteError = null;
-                        deleting = s;
-                      }}>Delete</button
+                      aria-label="Delete {s.display_name}"
+                      onclick={() => flow.askDelete(s)}
                     >
+                      Delete
+                    </button>
                   {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        {#if l.sets.length === 0}
-          <p class="mt-2 text-sm text-zinc-400" data-testid="open-vocab-empty">
-            No sets yet. Create one, or clone a template below.
-          </p>
+                </div>
+              {/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </section>
 
       {#if l.templates.length > 0}
         <section class="surface flex flex-col gap-2 p-4" aria-label="Templates">
-          <h2 class="text-base font-semibold">Templates</h2>
-          <p class="text-xs text-zinc-400">
+          <h2 class="text-title font-semibold">Templates</h2>
+          <p class="text-meta text-fg-2">
             Starting points. Clone one to get a set you can edit and activate.
           </p>
-          <ul class="space-y-1 text-sm" data-testid="open-vocab-templates">
+          <ul class="space-y-1 text-body" data-testid="open-vocab-templates">
             {#each l.templates as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <span class="font-mono">{t.name}</span>
-                {#if t.display_name}<span class="text-zinc-300">{t.display_name}</span
-                  >{/if}
-                <span class="text-xs text-zinc-500">{t.n_targets} targets</span>
-                <code class="text-xs text-zinc-500">{t.path}</code>
+                <span class="font-medium text-fg-1" title={t.name}>
+                  {t.display_name ?? humanizeId(t.name)}
+                </span>
+                <span class="text-meta text-fg-3">{t.n_targets} targets</span>
                 <button
                   type="button"
                   class="btn btn-sm"
-                  onclick={() => openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
+                  aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
+                  onclick={() => flow.openClone({ name: t.name, source: 'template' })}
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>
@@ -254,7 +243,7 @@
     onconfirm={() => void doCreate()}
     oncancel={() => (creating = false)}
   >
-    <label class="flex flex-col gap-1 text-xs text-zinc-400">
+    <label class="flex flex-col gap-1 text-meta text-fg-2">
       Set name
       <input
         class="input input-sm font-mono"
@@ -262,45 +251,20 @@
         data-testid="open-vocab-new-name"
       />
     </label>
-    <p class="text-xs text-zinc-500">
+    <p class="text-meta text-fg-3">
       The set starts with the server's defaults; add targets in the editor.
     </p>
-    {#if list.createError}<p class="text-red-300" data-testid="open-vocab-create-error">
+    {#if list.createError}<p
+        class="text-danger-text"
+        data-testid="open-vocab-create-error"
+      >
         {list.createError}
       </p>{/if}
   </ConfirmDialog>
 {/if}
 
-{#if cloneFrom}
-  <ConfigCloneDialog
-    title="Clone {cloneFrom.name}{cloneFrom.source === 'template' ? ' (template)' : ''}"
-    nameLabel="New set name"
-    withDescription
-    busy={list.busy}
-    error={list.cloneError}
-    report={list.cloneReport}
-    offerProjects={cloneFrom.source !== 'template'}
-    onconfirm={(name, description, fromProject) =>
-      void doClone(name, description, fromProject)}
-    oncancel={() => (cloneFrom = null)}
-  />
-{/if}
-
-{#if deleting}
-  <ConfirmDialog
-    title="Delete {deleting.name}"
-    confirmLabel="Delete"
-    danger
-    busy={list.busy}
-    onconfirm={() => void doDelete()}
-    oncancel={() => (deleting = null)}
-  >
-    <p>
-      Deletes the set at revision {deleting.revision}. Items it already found keep their
-      results.
-    </p>
-    {#if list.deleteError}<p class="text-red-300" data-testid="delete-error">
-        {list.deleteError}
-      </p>{/if}
-  </ConfirmDialog>
-{/if}
+<ConfigListDialogs {flow} {list} nameLabel="New set name">
+  {#snippet deleteNote(row)}
+    Deletes the set at revision {row.revision}. Items it already found keep their results.
+  {/snippet}
+</ConfigListDialogs>

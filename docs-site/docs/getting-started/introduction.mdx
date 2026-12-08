@@ -13,19 +13,31 @@ OCR and vector search behind a single REST API. An optional
 the same models: ingest, clustering, review queues, VLM-assisted labeling,
 export, training, model comparison and promotion back into Triton.
 
+## What you can do with it
+
+| I want to | Go to |
+|---|---|
+| Keep, browse and search my photos and videos | [Photos and the viewer](../guides/library-gallery.mdx), [Search](../guides/library-ask-and-understand.mdx) |
+| See my people, places and memories | [People](../guides/library-people.mdx), [Places and the map](../guides/library-places.mdx), [Memories](../guides/library-memories.mdx) |
+| Share an album or give someone a link | [Albums and sharing](../guides/library-albums-and-sharing.mdx) |
+| Back up my phone | [Phone apps](../guides/phone-app.mdx) |
+| Make a book, calendar or prints | [Photo books, calendars and prints](../guides/library-prints-and-books.mdx) |
+| Label my own classes and train a detector | [Label and train](../cropwright/user-guide/label-and-train.md) |
+| Add people, sign in, back up and restore | [Accounts and sign-in](../operations/accounts-and-sign-in.mdx), [Backup](../operations/library-backup-restore.mdx) |
+
 It is licensed **AGPL-3.0-or-later** (see [Licenses](../reference/licenses.mdx)).
 
 ## Capabilities
 
 | Area | Routes | Backed by |
 |---|---|---|
-| Object detection | `/detect`, `/detect/batch` | YOLO11 (EfficientNMS end2end engine, GPU NMS) and YOLO26 (NMS-free engine), side by side |
+| Object detection | `/detect`, `/detect/batch` | YOLO11 and YOLO26, each one fused `[300, 6]` engine, side by side |
 | Faces | `/faces/detect`, `/faces/recognize`, `/faces/verify`, `/faces/search`, `/faces/identify` | SCRFD-10G (boxes + 5-point landmarks) and ArcFace (512-dim) |
 | Embeddings | `/embed/image`, `/embed/text`, `/embed/batch`, `/embed/boxes` | MobileCLIP2-S2 image and text encoders (512-dim) |
-| Visual search | `/search/image`, `/search/text`, `/search/face`, `/search/ocr`, `/search/object` | OpenSearch k-NN |
-| OCR | `/ocr/predict`, `/ocr/batch` | PP-OCRv5 detection + recognition, orchestrated by a Triton Python-backend (BLS) model |
+| Visual search | `/search/image`, `/search/text`, `/search/face`, `/search/ocr`, `/search/object` | PostgreSQL (pgvector + VectorChord) |
+| OCR | `/ocr/predict`, `/ocr/batch` | PP-OCRv6 detection + recognition, run by the frame engine's ocr branch |
 | Combined analysis | `/analyze`, `/analyze/batch` | All of the above on one image |
-| Ingest | `/ingest`, `/ingest/batch`, `/ingest/directory` | Indexes global, face, object and OCR documents into OpenSearch |
+| Ingest | `/ingest`, `/ingest/batch`, `/ingest/directory` | Stores global, face, object and OCR records in PostgreSQL |
 | Curation | everything under `/curation`; data routes under `/curation/projects/{project}` | PE-Core embeddings, your own detector, an optional VLM, segmenter and trainer |
 
 Every core route is also mounted under `/v1` (for example `/v1/detect`).
@@ -39,8 +51,8 @@ The `/curation` surface has a single, unversioned prefix. See the
 - **`api`** does request validation, preprocessing, orchestration and
   response shaping, and talks to Triton over one shared gRPC client so
   concurrent requests reach Triton's dynamic batcher together.
-- **`opensearch`** stores vectors and metadata for search, and each
-  curation project's image, item, class and config indexes.
+- **`postgres`** stores records, vectors and recognized text for search,
+  and each curation project's items, classes and config.
 - **Opt-in compose profiles** add the curation workers, a SAM 3 segmenter,
   an in-compose vLLM VLM, a trainer with MLflow, and a monitoring stack.
 
@@ -54,7 +66,7 @@ The curation subsystem is **domain-agnostic**: nothing about "what an item
 or a region of interest is" is hardcoded. It is **bring-your-own-model**:
 you supply the item detector, and optionally a VLM, a region detector and
 training data. It ships **opt-in** behind the `curation` compose profile and,
-like the rest of the API, has **no authentication**. v0.6.0 keeps no
+like the rest of the API, needs a signed-in account. OpenProcessor keeps no
 compatibility shims: a renamed environment variable is rejected at startup,
 not translated.
 

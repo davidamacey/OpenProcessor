@@ -15,7 +15,6 @@ Cases:
   dropping the class and changing nothing else would have cost.
 * ``box_embeddings_1000``: a 1000-box ``/embed/boxes`` response (512-dim vectors).
   Old: validate, dump to Python, orjson. New: validate, Pydantic to bytes.
-* ``batch_ingest_1000``: an ``/ingest/batch`` response with 1000 detail rows.
 
 Usage: ``.venv/bin/python -m scripts.bench.serialization_bench [--iterations N]``
 """
@@ -55,30 +54,25 @@ class Row:
 
 
 def _review_page(n_items: int) -> dict[str, Any]:
-    from src.services.curation.wire import serialize_item
-
     items = [
-        serialize_item(
-            {
-                'crop_id': f'c{i}',
-                'image_id': f'img{i // 4}',
-                'class_id': i % 7,
-                'confidence': 0.5 + (i % 50) / 100,
-                'bbox_norm': [0.1, 0.2, 0.3, 0.4],
-                'region_boxes': [
-                    {
-                        'box_id': f'b{k}',
-                        'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                        'state': 'accepted',
-                        'score': 0.8,
-                        'detector': 'det',
-                    }
-                    for k in range(5)
-                ],
-            },
-            f'c{i}',
-            api_prefix='/curation/projects/bench',
-        )
+        {
+            'id': f'c{i}',
+            'crop_id': f'c{i}',
+            'image_id': f'img{i // 4}',
+            'class_id': i % 7,
+            'confidence': 0.5 + (i % 50) / 100,
+            'bbox_norm': [0.1, 0.2, 0.3, 0.4],
+            'region_boxes': [
+                {
+                    'box_id': f'b{k}',
+                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
+                    'state': 'accepted',
+                    'score': 0.8,
+                    'detector': 'det',
+                }
+                for k in range(5)
+            ],
+        }
         for i in range(n_items)
     ]
     return {
@@ -102,22 +96,7 @@ def _box_embeddings(n_boxes: int, dim: int) -> dict[str, Any]:
             for i in range(n_boxes)
         ],
         'num_boxes': n_boxes,
-    }
-
-
-def _batch_ingest(n_rows: int) -> dict[str, Any]:
-    return {
-        'status': 'partial',
-        'total': n_rows * 3,
-        'processed': n_rows,
-        'duplicates': n_rows,
-        'errors_count': n_rows,
-        'duplicate_details': [
-            {'image_id': f'i{i}', 'existing_image_id': f'e{i}', 'imohash': f'{i:032x}'}
-            for i in range(n_rows)
-        ],
-        'error_details': [{'image_id': f'x{i}', 'error': 'decode failed'} for i in range(n_rows)],
-        'total_time_ms': 1234.5,
+        'encoder': 'pe_core_l14_336_v1',
     }
 
 
@@ -184,12 +163,10 @@ def run(
     iterations: int = 30, review_items: int = 100, boxes: int = 1000, dim: int = 512
 ) -> list[Row]:
     from src.schemas.embed import BoxEmbeddingsResponse
-    from src.schemas.ingest import BatchIngestResponse
 
     cases: dict[str, dict[str, Callable[[FastAPI], None]]] = {
         f'review_page_{review_items}': _wire_dict_case(_review_page(review_items)),
         f'box_embeddings_{boxes}': _model_case(BoxEmbeddingsResponse, _box_embeddings(boxes, dim)),
-        f'batch_ingest_{boxes}': _model_case(BatchIngestResponse, _batch_ingest(boxes)),
     }
     rows: list[Row] = []
     for case, paths in cases.items():

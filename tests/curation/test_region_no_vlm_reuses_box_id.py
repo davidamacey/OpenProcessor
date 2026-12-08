@@ -17,10 +17,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.region_cascade_helpers import _FakeOpenSearch
-from src.config import get_region_fields
+from curation.record_stand_in import RecordStandIn
 
-from .test_region_pending_verification import PROPOSED_BBOX, SIBLING_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import (
+    PROPOSED_BBOX,
+    SIBLING_BBOX,
+    _seed_pending_verification,
+)
 from .test_region_text_worker import _drive
 
 
@@ -30,29 +33,26 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
-F = get_region_fields()
-
 
 class TestNoVlmPathReusesStoredBoxId:
     @pytest.mark.asyncio
     async def test_accept_without_vlm_reuses_the_stored_proposed_box_id(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
-        fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _seed_pending_verification()})
 
         await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             vlm_url='',
         )
 
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
-        boxes = doc[F.boxes]
+        (write,) = record.writes
+        assert write.status == 'detected'
+        boxes = write.boxes
         # R-M2: exactly the untouched sibling (b2) plus the re-verified
         # box REUSING its stored id (b3) -- never a THIRD, duplicate box
         # for the same geometry under a fresh placeholder id.
@@ -60,6 +60,6 @@ class TestNoVlmPathReusesStoredBoxId:
         boxes_by_id = {b['box_id']: b for b in boxes}
         assert set(boxes_by_id) == {'b2', 'b3'}
         assert boxes_by_id['b3']['state'] == 'accepted'
-        assert boxes_by_id['b3']['bbox_norm'] == PROPOSED_BBOX
+        assert boxes_by_id['b3']['bbox'] == PROPOSED_BBOX
         assert boxes_by_id['b2']['state'] == 'rejected'
-        assert boxes_by_id['b2']['bbox_norm'] == SIBLING_BBOX
+        assert boxes_by_id['b2']['bbox'] == SIBLING_BBOX

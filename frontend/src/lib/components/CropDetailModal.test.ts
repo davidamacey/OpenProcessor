@@ -24,7 +24,6 @@ let instance: unknown;
 function crop(over: Partial<Crop> = {}): Crop {
   return {
     id: 'crop-1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.5, h: 0.5 },
     class_id: null,
     class_name: null,

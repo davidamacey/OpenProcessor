@@ -4,7 +4,7 @@ explicit reload route bring it back."""
 
 from __future__ import annotations
 
-import json
+import errno
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -22,10 +22,10 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, model_registry_fake) -> Path:
     model = tmp_path / 'cars__det'
     model.mkdir()
-    (model / 'promote.json').write_text(json.dumps({'project': 'cars'}))
+    model_registry_fake.promote('cars__det', owner='cars')
     return tmp_path
 
 
@@ -37,6 +37,8 @@ def loads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith('/repository/index'):
             return httpx.Response(200, json=[])
+        if request.url.path.endswith('/ready'):
+            return httpx.Response(400)  # not loaded: the safe load goes straight to the load
         posted.append(request.url.path)
         return httpx.Response(200)
 
@@ -80,11 +82,31 @@ async def test_the_explicit_reload_loads_it_and_clears_the_marker(
     assert loads
 
 
-def test_a_directory_without_promote_json_gets_no_marker(tmp_path: Path) -> None:
-    plain = tmp_path / 'core_model'
-    plain.mkdir()
-    set_explicitly_unloaded(plain, True)
-    assert not (plain / UNLOADED_MARKER).exists()
+@pytest.mark.asyncio
+async def test_the_tick_reloads_from_a_read_only_model_repo(
+    repo: Path, loads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The periodic worker mounts the model repo read-only: the API owns the marker. A tick finds no
+    marker (it skips a model that has one), so it has nothing to clear and must not write; even
+    ``unlink(missing_ok=True)`` fails with EROFS on such a mount."""
+
+    def read_only(_model_dir: Path, _unloaded: bool) -> None:
+        raise OSError(errno.EROFS, 'Read-only file system')
+
+    monkeypatch.setattr(triton_http, 'set_explicitly_unloaded', read_only)
+    result = await reload_promoted_models(_promoter(repo))
+    assert result == {'status': 'ok', 'reloaded': ['cars__det'], 'failed': []}
+    assert loads == ['/v2/repository/models/cars__det/load']
+
+
+@pytest.mark.asyncio
+async def test_a_directory_without_a_live_promotion_is_never_reloaded(
+    tmp_path: Path, loads: list[str]
+) -> None:
+    (tmp_path / 'core_model').mkdir()
+    result = await reload_promoted_models(_promoter(tmp_path))
+    assert result == {'status': 'ok', 'reloaded': [], 'failed': []}
+    assert loads == []
 
 
 def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,14 +125,8 @@ def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.Mon
             return True, f'{name} loaded'
 
     monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
-    from src.core.dependencies import get_curation_opensearch
     from src.main import app
 
-    monkeypatch.setitem(
-        app.dependency_overrides,
-        get_curation_opensearch,
-        lambda: object(),  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
-    )
     client = TestClient(app)
     assert client.post('/models/cars__det/unload').status_code == 200
     assert (repo / 'cars__det' / UNLOADED_MARKER).exists()

@@ -1,0 +1,17 @@
+{
+  "about": "Names people type for a first-level region that GeoNames' alternateNamesV2 does not list for it (the places loader keeps GeoNames' own alternate names separately). Each entry is checked at load: the country and admin1 code must be a region of GeoNames' admin1CodesASCII.txt, and the note must say where the claim comes from. Add only a name that means that whole region and no other.",
+  "aliases": [
+    {
+      "country": "PT",
+      "admin1": "09",
+      "name": "Algarve",
+      "note": "GeoNames files the Algarve as an area of its own (geonameid 2271989) and gives the Faro District (PT.09, geonameid 2268337) no such alternate name. The Algarve is the NUTS 2 region PT15 (Eurostat NUTS 2021 classification), made of the 16 municipalities of the Faro District, so the two cover the same ground (https://ec.europa.eu/eurostat/web/nuts/overview, https://en.wikipedia.org/wiki/Algarve)."
+    },
+    {
+      "country": "FR",
+      "admin1": "93",
+      "name": "Provence",
+      "note": "GeoNames names the region Provence-Alpes-Cote d'Azur (FR.93, geonameid 2985244) and lists no alternate name Provence for it. Provence is the historic province whose name the region carries and by which it is commonly typed; the region took in the Provence departments with the Hautes-Alpes and the Alpes-Maritimes (https://en.wikipedia.org/wiki/Provence-Alpes-C%C3%B4te_d%27Azur, https://en.wikipedia.org/wiki/Provence)."
+    }
+  ]
+}

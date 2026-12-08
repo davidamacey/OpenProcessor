@@ -1,0 +1,1 @@
+# Direct pins not yet named in ATTRIBUTION.md (tests/release/test_attribution_covers_pins.py); only shrinks.

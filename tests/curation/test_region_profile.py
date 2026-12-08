@@ -18,12 +18,14 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from _fake_project_registry import install_static_project_registry
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE,
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
 )
 
+from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import class_group_answer
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
@@ -160,7 +162,7 @@ def test_unknown_profile_name_fails_loudly(region_env: pytest.MonkeyPatch) -> No
 def _advertised(default_id: str | None = None) -> dict[str, dict[str, object]]:
     from src.services.curation.axis_copy import detection_profile_strategies
 
-    return {e['id']: e for e in detection_profile_strategies(default_id)}  # type: ignore[misc]
+    return {e['id']: e for e in detection_profile_strategies(default_id)}
 
 
 def test_methods_axis_empty_when_unconfigured(region_env: pytest.MonkeyPatch) -> None:
@@ -186,7 +188,9 @@ def test_models_roster_skips_region_models_when_unconfigured(
     region_env: pytest.MonkeyPatch,
 ) -> None:
     from src.routers.curation.models import _core_models
-    from src.services.model_unload_guard import region_protected_models as _region_protected_models
+    from src.services.models.model_unload_guard import (
+        region_protected_models as _region_protected_models,
+    )
 
     names = {name for name, *_ in _core_models()}
     assert REFERENCE_REGION_DETECTOR_MODEL not in names
@@ -200,10 +204,11 @@ def test_models_roster_skips_region_models_when_unconfigured(
 
 
 def test_training_candidates_query_uses_neutral_profile(region_env: pytest.MonkeyPatch) -> None:
-    from src.routers.curation.regions import _training_candidate_query
+    from src.services.curation.training_candidates import candidate_mode
+    from src.services.detection.profile_registry import region_profile_or_neutral
 
-    query, box_clause, _reason = _training_candidate_query('low_conf_correct')
-    assert REFERENCE_REGION_DETECTOR_MODEL not in str((query, box_clause))
+    spec = candidate_mode('low_conf_correct', region_profile_or_neutral())
+    assert REFERENCE_REGION_DETECTOR_MODEL not in str(spec)
 
 
 def _patch_worker_io(
@@ -219,52 +224,17 @@ def _patch_worker_io(
     pool = MagicMock()
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
-    os_client = MagicMock()
+    pool.is_model_ready = AsyncMock(return_value=False)
     if seed_default_project:
-        from src.config.curation_accessors import base_curation_config
-        from src.config.projects import resources_for_new
-        from src.services.projects.registry import (
-            REVISION_DOC_ID,
-            ProjectRecord,
-            projects_index,
-            record_to_doc,
-        )
-
-        default_record = ProjectRecord(
-            slug='default',
-            display_name='Default',
-            description='',
-            status='active',
-            revision=1,
-            created_at='',
-            updated_at='',
-            origin=None,
-            resources=resources_for_new('default', base_curation_config()),
-        )
-
-        async def _search(*, index: str, body: dict) -> dict:  # type: ignore[type-arg]
-            if index == projects_index():
-                return {'hits': {'hits': [{'_source': record_to_doc(default_record)}]}}
-            return {'hits': {'hits': []}}
-
-        async def _get(*, index: str, id: str) -> dict:  # type: ignore[type-arg] # noqa: A002
-            if index == projects_index() and id == REVISION_DOC_ID:
-                return {'found': True, '_source': {'revision': 1}}
-            return {'found': False}
-
-        os_client.search = AsyncMock(side_effect=_search)
-        os_client.get = AsyncMock(side_effect=_get)
-    else:
-        os_client.search = AsyncMock(return_value={'hits': {'hits': []}})
-    os_client.bulk = AsyncMock()
-    os_client.close = AsyncMock()
+        install_static_project_registry(monkeypatch)
+    RecordStandIn({}).install(monkeypatch)
     segmenter = MagicMock()
     segmenter.aclose = AsyncMock()
     vlm = MagicMock()
     vlm.aclose = AsyncMock()
     mocks = {
-        'AsyncTritonPool': MagicMock(return_value=pool),
-        'make_script_opensearch': MagicMock(return_value=os_client),
+        'open_routed_pool': AsyncMock(return_value=pool),
+        'sync_router': AsyncMock(),
         'SegmenterClient': MagicMock(return_value=segmenter),
         'build_vlm_labeler': MagicMock(return_value=vlm),
     }
@@ -290,10 +260,8 @@ def _worker_args(
 ) -> argparse.Namespace:
     return parse_args(
         [
-            '--opensearch=http://os.local:9200',
             '--triton=triton:8001',
             f'--segmenter-url={segmenter_url}',
-            f'--pause-sentinel={tmp_path / "pause.sentinel"}',
             '--max-iterations=1',
         ]
     )
@@ -351,15 +319,15 @@ async def test_secondary_shape_routing_follows_env_groups(
     region_env.setenv(f'{_ENV_PREFIX}SECONDARY_SHAPE_GROUPS', 'tall_things')
     task = _ItemTask(
         crop_id='c',
-        image_path='/x',
+        storage_key='/x',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status=None,
         class_name='audi',
     )
     monkeypatch.setattr(worker_state, '_class_group', class_group_answer('tall_things'))
-    assert await _is_secondary_shape(task, None)
+    assert await _is_secondary_shape(task)
     monkeypatch.setattr(worker_state, '_class_group', class_group_answer('unrelated_group'))
-    assert not await _is_secondary_shape(task, None)
+    assert not await _is_secondary_shape(task)
 
 
 @pytest.mark.asyncio
@@ -371,13 +339,13 @@ async def test_no_secondary_shape_routing_when_profile_has_no_groups(
     region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
     task = _ItemTask(
         crop_id='c',
-        image_path='/x',
+        storage_key='/x',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status=None,
         class_name='class_b',
     )
     monkeypatch.setattr(worker_state, '_class_group', class_group_answer(None))
-    assert not await _is_secondary_shape(task, None)
+    assert not await _is_secondary_shape(task)
 
 
 def test_retired_empty_class_ids_is_dropped_on_read() -> None:

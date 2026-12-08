@@ -6,16 +6,16 @@
 > **Superseded in part, 2026-11-05 (owner, D-79, D-80).** Plate text is ordinary searchable label data stored as
 > readable text. The privacy machinery of this file (modes `off` and `keyed`, the deployment ceiling, the master secret and
 > per-project salt, the plate-specific purge, the sink-inventory test, `text_key` and the rekey job) is dropped; read
-> [06e_w5e_plate_text.md](06e_w5e_plate_text.md) for what lands. Where the text below still describes it, 06e wins.
+> `06e_w5e_plate_text.md` for what lands. Where the text below still describes it, 06e wins.
 
 | Field | Value |
 |---|---|
-| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in [03d_stage4_job_families.md](03d_stage4_job_families.md) (W2.3a and W2.3b), [03b_stage2_control_data.md](03b_stage2_control_data.md), [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md), [05_b4_stateless_api.md](05_b4_stateless_api.md) and [06e_w5e_plate_text.md](06e_w5e_plate_text.md); one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
+| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in `03d_stage4_job_families.md` (W2.3a and W2.3b), `03b_stage2_control_data.md`, `03f_stage6_scheduler_scaleout.md`, `05_b4_stateless_api.md` and `06e_w5e_plate_text.md`; one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
 | Status | plan (research first, then product). Nothing here is implemented. Written 2026-11-04 against `origin/main` at `497315954` |
 | Issues | #401 (the feature; parked until now), #470 (a neutral security item about stored recognized text, owned by the W4 privacy lane), #220 (OCR on the GPU, B5c) |
 | Absorbs | the former issue-401 plan (deleted in the commit that adds this file; its privacy model, sink inventory, key design, purge and test list are carried into sections 4, 5, 7 and 9 below, corrected where the owner's 2026-11-04 decisions changed them) |
 | Supersedes | RQ-7, E-9 and OQ-6 of [09b_research_clustering.md](09b_research_clustering.md); section 6.8 and wave W12 of [cluster_search_makemodel_plan.md](../cluster_search_makemodel_plan.md) |
-| Builds on | the control-plane design [02](02_control_plane_database.md), [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md); the wave order in [00_master_plan.md](00_master_plan.md); the B5c OCR work in [06c](06c_b5_crops_ocr_faces.md) |
+| Builds on | the control-plane design `02`, [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md); the wave order in [00_master_plan.md](00_master_plan.md); the B5c OCR work in `06c` |
 | Owner direction | 2026-11-04: the plate text is a must for registration plates. Research fully to best practice first; prototypes are simple local-venv GPU scripts (no Docker builds) on set P (private vehicle photos with bursts) and public plate sets; plan first, run nothing. Decided the same day: external endpoints keep today's behaviour (OI-1 for #469, OI-2 for #471, [decision_register.md](reference/decision_register.md) section 6) |
 | Audience | a fresh agent with no conversation memory. Symbols are cited by path and name; re-find line numbers with `rg` |
 
@@ -83,8 +83,8 @@ from a region box). Nothing in code names a vehicle or a plate; the naming scan
 
 | Measurement | Result | Source |
 |---|---|---|
-| OCR parity gate machinery (P-ocr) | width-bucketed recognition rejected: P-ocr 86.0 % exact, character edit rate 1.94 %, BLS 43.2 ms against 48.0 ms; exact-width grouping 100 % but 49.5 ms | [06c](06c_b5_crops_ocr_faces.md) section 2 (#220 comment 2026-11-02) |
-| uint8 OCR inputs | bit-identical to the FP32 path | [faces_ocr_resident_crops_plan.md](../faces_ocr_resident_crops_plan.md) section 0 |
+| OCR parity gate machinery (P-ocr) | width-bucketed recognition rejected: P-ocr 86.0 % exact, character edit rate 1.94 %, BLS 43.2 ms against 48.0 ms; exact-width grouping 100 % but 49.5 ms | `06c` section 2 (#220 comment 2026-11-02) |
+| uint8 OCR inputs | bit-identical to the FP32 path | `faces_ocr_resident_crops_plan.md` section 0 |
 | A full-frame small-region detector (one earlier model, not shipped) | mAP@.5 0.968 (FP32 ONNX), 101.8 img/s on ORT-CUDA, A6000; test split 5,837 frames | [detector_quantization_results.md](../../research/detector_quantization_results.md) |
 | **Plate read accuracy of any reader** | **never measured** on any data | - |
 | Burst consensus gain | never measured | - |
@@ -203,7 +203,7 @@ Open Images transcriptions plus set P.
 | R6 | Format-constrained re-decode of the CTC output (top-N per position plus the `text_format` regex) | 🟡 P2 | the OpenALPR pattern; helps where a jurisdiction format is known; US formats vary by state, so gains may be small |
 | R7 | Agreement with the configured VLM (`both`), VLM as fallback on low confidence | ✅ keep | already wired; matches fusion and the BLPR pattern; external endpoints allowed as today (OI-1) |
 | R8 | TrOCR, the 2018 segmentation-free CNN reader, commercial engines | ❌ | too slow, untrained for US plates, or not open-source |
-| R9 | PP-OCRv6 recognition (Apache-2.0, released June 2026) in place of PP-OCRv5 | ✅ adopted (owner D-82, 2026-11-05: the latest model) | no comparison run; PP-OCRv6 becomes the OCR model in B5c and the plate reader baseline, see ([06c_b5_crops_ocr_faces.md](06c_b5_crops_ocr_faces.md)) |
+| R9 | PP-OCRv6 recognition (Apache-2.0, released June 2026) in place of PP-OCRv5 | ✅ adopted (owner D-82, 2026-11-05: the latest model) | no comparison run; PP-OCRv6 becomes the OCR model in B5c and the plate reader baseline, see (`06c_b5_crops_ocr_faces.md`) |
 
 ### 4.2 Confidence and tiers
 
@@ -295,9 +295,9 @@ when a group exists), so search, review and export read one field.
 | `text_source`, `text_vlm`, `text_ocr`, `text_vlm_invalid`, `text_disagreement` | unchanged | unchanged | reader | as today |
 | `text_choice` | `str \| None` | `keyword` (unchanged) | reader, consensus | closed set gains `consensus` and `link_ambiguous` |
 
-- Owner: [02](02_control_plane_database.md) data-ownership table (OpenSearch owns every
+- Owner: `02` data-ownership table (OpenSearch owns every
   text value); code lane **W5e `w5e/region-text-fields`**.
-- Index settings (**B2**, owner [03b](03b_stage2_control_data.md) lane 2F, which owns the
+- Index settings (**B2**, owner `03b` lane 2F, which owns the
   OpenSearch bootstrap `scripts/opensearch/migrate.py`): the items index body gains, at creation,
 
   ```json
@@ -417,7 +417,7 @@ CREATE TABLE region_text_consensus_members (
 | fragment | `wildcard` on `region_boxes.text_fold.sub` with `*<q>*` | same, wildcard metacharacters escaped |
 | keyed mode | exact and fragment refused (400 `identity_text_keyed`); "same text as box X" is a `term` on `text_key` read server-side from box X | the key never travels on the wire |
 
-### 5.5 Config (owner [03b](03b_stage2_control_data.md) lane 2C for the body model; values set in W5e)
+### 5.5 Config (owner `03b` lane 2C for the body model; values set in W5e)
 
 No new `config_documents.kind`. The reader, the tiers and the consensus settings are part of what
 defines a region, so they are fields of the `region_profile` body (validated pydantic,
@@ -443,7 +443,7 @@ Environment (owner [08](reference/environment_and_setup.md) section 4 delta tabl
 | `OP_IDENTITY_TEXT_MAX_MODE` | `off`, `keyed`, `raw` | `raw` (J1) | ADVANCED; read live; malformed refuses startup |
 | `OP_IDENTITY_TEXT_SECRETS_DIR` | path | `/run/secrets/op_identity_text` | ADVANCED; the master is a regular non-symlink file of exactly 32 bytes |
 
-Secrets (**B2**, owner [03a](03a_stage1_foundation.md) lane 1C, which owns services,
+Secrets (**B2**, owner `03a` lane 1C, which owns services,
 secrets and the installer): the installer and checkout setup create `./secrets/identity_text/master`
 (32 random bytes, mode 600, never printed) through the shared env generator; compose mounts it
 read-only into `api`, `curation-detection-worker` and `text-read-worker` only.
@@ -456,7 +456,7 @@ None of these routes exist yet. Proposed, written without a leading slash:
 |---|---|---|---|
 | `curation/projects/{project}/identity_text/policy` | GET | mode, ceiling, effective mode, `key_version`, `raw_retention_days`, revision | never the salt |
 | `curation/projects/{project}/identity_text/policy` | PUT | 200; 409 `revision_conflict`; 422 `identity_text_mode_above_ceiling` | `expected_revision` required |
-| `curation/projects/{project}/region_text/reread` | POST | 202 + job id | body: item filter, optional reader override; `Idempotency-Key` accepted (D-58) |
+| `curation/projects/{project}/region_text/reread` | POST | 202 + job id | body: item filter; `Idempotency-Key` accepted (D-58) |
 | `curation/projects/{project}/region_text/consensus` | POST | 202 + job id | recompute all or a filter |
 | `curation/projects/{project}/region_text/runs` | GET | runs with counts | no text |
 | `curation/projects/{project}/identity_text/groups` | GET | raw mode: folded text, item count, first and last `indexed_at`, a representative box; keyed mode: counts and representative box only | paged, `confident` tier only |
@@ -473,7 +473,7 @@ are never on the wire. SSE payloads carry counts only (a test pins the key set).
 runs in the same commit as each wire change. #470's access rule (W4) attaches to this one
 serializer.
 
-### 5.7 OCR pipeline output (owner [06c](06c_b5_crops_ocr_faces.md) track `ocr`)
+### 5.7 OCR pipeline output (owner `06c` track `ocr`)
 
 - New output tensor `rec_char_min` (FP32, `[128]`) in `ocr_pipeline`: the minimum per-character
   max probability over the decoded characters of each line, computed in `CTCLabelDecode` next to
@@ -483,7 +483,7 @@ serializer.
 - `MODEL_VERSION` bump. Track `ocr` already rewrites the decode loop (5c-O2), so this is one more
   output in the same change, not a second edit.
 
-### 5.8 Privacy baseline (owner [05](05_b4_stateless_api.md) W4; proposed lane `b4/identity-text-privacy`)
+### 5.8 Privacy baseline (owner `05` W4; proposed lane `b4/identity-text-privacy`)
 
 - A structlog processor `redact_region_text` in `shared_processors` of `configure_logging`
   (`src/core/logging.py`), so structlog and foreign stdlib records both pass through it; it masks
@@ -614,7 +614,7 @@ n of at least 500 confident test readings per reader that claims the bar.
 - **Plate strings never appear in any committed file**: not in notes, manifests, tests, fixtures,
   issue comments or commit messages. Transcriptions and predictions live only in
   `artifacts_local/identity_text/`. Tests use canaries that fail every plate format: a character outside `[A-Z0-9]`, or
-  12 characters (review 3.7; [06e_w5e_plate_text.md](06e_w5e_plate_text.md)).
+  12 characters (review 3.7; `06e_w5e_plate_text.md`).
 - Per-run JSON, logs and GPU samples stay in `artifacts_local/`; never bulk-deleted.
 
 ## 7. Production design
@@ -713,7 +713,7 @@ downloaded copies, `artifacts_local/`.
 | W5e | `w5e/region-text-jobs` | `src/config/job_kinds/region_text.py`, the three handlers, beat entries, `text-read-worker` in compose, the reread and consensus routes | store lane | 5.3 |
 | W5e | `w5e/identity-text-modes` | `identity_text_keys.py`, policy routes, rekey, purge script and CLI, combine and clone stripping | fields and jobs lanes | 7.3 to 7.5 |
 | W5e | `w5e/region-text-reader` (only if P1 adopts R3 or R4) | Triton model directory for the reader, export step, installer model group | P1, J6 | P5 numbers reproduced on Triton |
-| W6 | R-final row | acceptance: read a public sample, consensus, exact/fuzzy/fragment search, keyed mode and a purge leaving 0 | W5e | [07](07_release_acceptance.md) |
+| W6 | R-final row | acceptance: read a public sample, consensus, exact/fuzzy/fragment search, keyed mode and a purge leaving 0 | W5e | `07` |
 
 W5e runs one full sweep, like every wave, and one short GPU gate in GPU window 2 (the reader on
 Triton and the P-ocr gate for `rec_char_min`).
@@ -748,7 +748,7 @@ Triton and the P-ocr gate for `rec_char_min`).
 | J6 | If a dedicated reader (fast-plate-ocr) wins P1 but its training data's terms are not stated, may it ship as an opt-in installer model group, or not at all? | opt-in only, off by default, with the provenance gap stated in `ATTRIBUTION.md` |
 | J7 | The four PostgreSQL tables: their own revision in W5e, or in `0001_control_plane` now? | their own revision in W5e (B2 scope stays tight; Alembic adds them cleanly) |
 | J8 | Keyed-mode distance-1 neighbourhood keys (near-match and veto without text)? | defer; decide on P2's rate of distance-1 misreads among confident readings |
-| J9 | Store the issuing jurisdiction (state or country) when a reader provides it? | **Reversed 2026-11-05 (owner, RD-64, D-81): yes, in v0.7.0.** A nullable issuing-jurisdiction field with its own confidence, read in the OCR pass, stored, searchable and filterable, in revision `0004_region_text`; a separate model only if `pt:P1` shows the reader cannot return it |
+| J9 | Store the issuing jurisdiction (state or country) when a reader provides it? | **Reversed 2026-11-05 (owner, RD-64, D-81): yes, in v0.7.0.** A nullable issuing-jurisdiction field with its own confidence, read in the OCR pass, stored, searchable and filterable, in revision `0007_region_text`; a separate model only if `pt:P1` shows the reader cannot return it |
 | J10 | Raw-mode retention: optional or required? | optional (NULL keeps text until purge), so `raw` stays today's behaviour |
 | J11 | Consensus writes the group's reading into `text` and keeps the frame's own in `text_frame`: agreed? | yes |
 | J12 | May a detector trained on the private plate-box set be used in P6 and in the owner's deployments (never shipped publicly)? | yes; the public example keeps the segmenter and text hint |
@@ -758,19 +758,19 @@ Triton and the P-ocr gate for `rec_char_min`).
 
 | File | Change |
 |---|---|
-| [02_control_plane_database.md](02_control_plane_database.md) | data-ownership table: region text values in OpenSearch; reader runs, consensus groups and identity-text policies in PostgreSQL |
+| `02_control_plane_database.md` | data-ownership table: region text values in OpenSearch; reader runs, consensus groups and identity-text policies in PostgreSQL |
 | [02a_postgres_schema.md](02a_postgres_schema.md) | new section "Region text" with the four tables of 5.2, their RLS, `region_text_consensus_marker` in the `project_state` CHECK, the "no text columns" schema test |
 | [02b_jobs_locking_events.md](02b_jobs_locking_events.md) | kind-table rows of 5.3; queue row `text_read` / `text-read-worker`; the two beat tasks |
-| [03a_stage1_foundation.md](03a_stage1_foundation.md) | lane 1C: the `identity_text` secret in the shared env generator and the three compose mounts |
-| [03b_stage2_control_data.md](03b_stage2_control_data.md) | lane 2F: `op_alnum_only` and `op_text_compact` in the items index body; lane 2C: room in the `region_profile` body model for the 5.5 fields (values land in W5e) |
-| [05_b4_stateless_api.md](05_b4_stateless_api.md) and [00_master_plan.md](00_master_plan.md) W4 | lane `b4/identity-text-privacy` (5.8) |
-| [06c_b5_crops_ocr_faces.md](06c_b5_crops_ocr_faces.md) | track `ocr`: the `rec_char_min` output and its parity test (5.7) |
+| `03a_stage1_foundation.md` | lane 1C: the `identity_text` secret in the shared env generator and the three compose mounts |
+| `03b_stage2_control_data.md` | lane 2F: `op_alnum_only` and `op_text_compact` in the items index body; lane 2C: room in the `region_profile` body model for the 5.5 fields (values land in W5e) |
+| `05_b4_stateless_api.md` and [00_master_plan.md](00_master_plan.md) W4 | lane `b4/identity-text-privacy` (5.8) |
+| `06c_b5_crops_ocr_faces.md` | track `ocr`: the `rec_char_min` output and its parity test (5.7) |
 | [00_master_plan.md](00_master_plan.md) | wave W5e (section 8), its sweep and its slot in GPU window 2; the prototype window during W2 to W4 |
 | [decision_register.md](reference/decision_register.md) section 6 | decision rows for J1 to J13 once answered; MQ-9 exception for J4 |
 | [environment_and_setup.md](reference/environment_and_setup.md) | config delta rows for `OP_IDENTITY_TEXT_MAX_MODE` and `OP_IDENTITY_TEXT_SECRETS_DIR` |
 | [traceability.md](reference/traceability.md), [github_actions.md](reference/github_actions.md) | #401: from "parked" to W5e with this plan; milestone v0.7.0 on the owner's go |
 | [prior_plans_reconciliation.md](reference/prior_plans_reconciliation.md) | the W12 and "plate identity" rows point here |
-| [07_release_acceptance.md](07_release_acceptance.md) | one acceptance row (section 8, W6) |
+| `07_release_acceptance.md` | one acceptance row (section 8, W6) |
 | [09b_research_clustering.md](09b_research_clustering.md) | RQ-7, E-9, OQ-6 and their stop rule point here; E-9 is replaced by P1 to P4 |
 | [cluster_search_makemodel_plan.md](../cluster_search_makemodel_plan.md) | section 6.8 and W12 marked superseded by this plan |
 | [01_package_pins.md](01_package_pins.md) | `rapidfuzz` (MIT) as a product dependency if C3 ships; research pins stay out of the product files |

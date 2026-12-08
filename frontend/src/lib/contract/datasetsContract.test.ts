@@ -75,8 +75,17 @@ const CASES: [string, string[]][] = [
   ],
   [
     'DatasetSource',
-    keys({ path: true, format: true, coco_annotations: true } satisfies Record<
-      keyof T.DatasetSource,
+    keys({
+      path: true,
+      export: true,
+      format: true,
+      coco_annotations: true,
+    } satisfies Record<keyof T.DatasetSource, true>),
+  ],
+  [
+    'ExportSourceRef',
+    keys({ project: true, profile_name: true, export_name: true } satisfies Record<
+      keyof T.ExportSourceRef,
       true
     >),
   ],
@@ -276,10 +285,13 @@ const CASES: [string, string[]][] = [
   ],
   [
     'NextStep',
-    keys({ action: true, method: true, path: true, reason: true } satisfies Record<
-      keyof T.NextStep,
-      true
-    >),
+    keys({
+      action: true,
+      method: true,
+      path: true,
+      reason: true,
+      body: true,
+    } satisfies Record<keyof T.NextStep, true>),
   ],
   [
     'DatasetUndoReportWire',
@@ -314,6 +326,7 @@ const CASES: [string, string[]][] = [
     'DatasetImportJob',
     keys({
       project: true,
+      job_id: true,
       import_id: true,
       import_key: true,
       name: true,
@@ -366,25 +379,30 @@ const CASES: [string, string[]][] = [
     } satisfies Record<keyof T.DatasetImportEntry, true>),
   ],
   [
-    'DatasetUploadResponse',
+    'DatasetUploadAccepted',
     keys({
       upload_id: true,
-      dataset_path: true,
-      bytes: true,
-      files: true,
-    } satisfies Record<keyof T.DatasetUploadResponse, true>),
+      job_id: true,
+      status: true,
+    } satisfies Record<keyof T.DatasetUploadAccepted, true>),
   ],
   // -- Reprocess --
   [
     'ReprocessFilter',
     keys({
       all_images: true,
+      analysis_pending: true,
+      audit_outcome: true,
       class_id: true,
       class_names: true,
       class_source: true,
       classifier_conf_lt: true,
-      cluster_id: true,
-      cluster_subid: true,
+      cluster_uids: true,
+      geo_bbox: true,
+      geo_polygon: true,
+      has_location: true,
+      viz_box: true,
+      near_dup_group: true,
       conf_max: true,
       conf_min: true,
       dataset_split: true,
@@ -392,9 +410,13 @@ const CASES: [string, string[]][] = [
       detector_class_names: true,
       detector_conf_max: true,
       detector_conf_min: true,
+      detectors: true,
       embedding_state: true,
       exclude_class_names: true,
+      excluded_reason: true,
+      image_ids: true,
       import_id: true,
+      in_training_set: true,
       include_detected: true,
       item_text: true,
       label_source: true,
@@ -415,12 +437,16 @@ const CASES: [string, string[]][] = [
       proposed_by_import: true,
       reason: true,
       region_gate_skipped: true,
+      region_text: true,
+      region_text_match: true,
       region_status: true,
       review_dismissed: true,
       review_status: true,
       review_tab: true,
       source: true,
       source_prompt: true,
+      taken_from: true,
+      taken_to: true,
     } satisfies Record<keyof T.ReprocessFilter, true>),
   ],
   [

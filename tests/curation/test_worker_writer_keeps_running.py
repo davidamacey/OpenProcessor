@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import scripts.curation.worker.region_embed_stage as stage
-from curation.test_region_embed_stage import _box, _FakePE, _make_task, _noise_photo
+from curation.test_region_embed_stage import _box, _FakeEngine, _make_task
 from scripts.curation.worker import flow
 from scripts.curation.worker.no_verdict import NoVerdictCounter
 
@@ -32,9 +32,8 @@ if TYPE_CHECKING:
 def _ctx(pe: Any) -> SimpleNamespace:
     return SimpleNamespace(
         args=SimpleNamespace(batch_size=2),
-        opensearch=object(),
         started_at=time.monotonic(),
-        region_embed_pe=pe,
+        region_embed_engine=pe,
         out_q=asyncio.Queue(),
         in_flight=set(),
         in_flight_lock=asyncio.Lock(),
@@ -48,7 +47,7 @@ def _ctx(pe: Any) -> SimpleNamespace:
 def _record_writes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     written: list[list[str]] = []
 
-    async def bulk_update(_opensearch: Any, tasks: list[_ItemTask]) -> tuple[int, int]:
+    async def bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
         written.append([t.crop_id for t in tasks])
         return len(tasks), 0
 
@@ -83,7 +82,7 @@ async def test_a_raising_region_stage_still_writes_and_settles_the_flush(
             raise RuntimeError(msg)
 
     monkeypatch.setattr(flow, 'embed_written_regions', embed)
-    ctx = _ctx(_FakePE())
+    ctx = _ctx(_FakeEngine())
 
     await _run_two_flushes(ctx, _make_task(crop_id='c1'), _make_task(crop_id='c2'))
 
@@ -96,20 +95,18 @@ async def test_a_photo_the_decoder_cannot_read_never_stops_the_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     written = _record_writes(monkeypatch)
-    bad, good = _noise_photo(tmp_path, 'bad'), _noise_photo(tmp_path, 'good')
-    real = stage.decode_source_rgb
+    bad, good = '/photos/bad.jpg', '/photos/good.jpg'
+    engine = _FakeEngine(fail_paths=(bad,))
 
-    def decode(path: str) -> Any:
-        if path == bad:
-            msg = 'malformed EXIF'
-            raise ValueError(msg)
-        return real(path)
+    async def photo_file(path: str) -> str:
+        return path
 
-    monkeypatch.setattr(stage, 'decode_source_rgb', decode)
+    monkeypatch.setattr(stage, 'call_frame_engine', engine)
+    monkeypatch.setattr(stage, 'photo_file_for_key', photo_file)
     first, second = _make_task(crop_id='c1', boxes=[_box('b1')]), _make_task(crop_id='c2')
-    first.image_path, second.image_path = bad, good
+    first.storage_key, second.storage_key = bad, good
     second.pending_boxes = [_box('b2')]
-    ctx = _ctx(_FakePE())
+    ctx = _ctx(_FakeEngine())
 
     await _run_two_flushes(ctx, first, second)
 

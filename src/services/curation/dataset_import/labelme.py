@@ -28,7 +28,7 @@ from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.json_sniff import has_json_of_kind, split_json_files
 from src.services.curation.dataset_import.limits import MAX_LABELME_JSON_BYTES, preview_max_files
 from src.services.curation.dataset_import.native_common import (
-    SizeBudget,
+    ImageSizes,
     box_from_coords,
     declared_size,
     entry_state,
@@ -57,7 +57,7 @@ class _Ctx:
     root: Path
     issues: IssueCollector
     path_guard: PathGuard | None
-    budget: SizeBudget
+    sizes: ImageSizes
 
 
 def _corner_box(
@@ -138,7 +138,7 @@ def _read_file(path: Path, split: str | None, ctx: _Ctx) -> ScanEntry | None:
         image,
         rel_file,
         ctx.issues,
-        ctx.budget,
+        ctx.sizes,
     )
     if sized is None:
         return None
@@ -154,14 +154,16 @@ def _read_file(path: Path, split: str | None, ctx: _Ctx) -> ScanEntry | None:
     )
 
 
-def scan_labelme(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_labelme(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     issues = IssueCollector()
     files = split_json_files(root)
     if len(files) > preview_max_files():
         return scan_too_large('labelme', root, issues)
-    ctx = _Ctx(root, issues, path_guard, SizeBudget())
+    ctx = _Ctx(root, issues, path_guard, sizes or ImageSizes())
     entries = [e for e in (_read_file(f, split, ctx) for f, split in files) if e is not None]
     if not files:
         issues.add('labelme_json_invalid', file=root.name, detail={'reason': 'no JSON file'})

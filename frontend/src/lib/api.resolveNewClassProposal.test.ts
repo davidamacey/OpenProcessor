@@ -20,7 +20,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function rawItem(id: string): Record<string, unknown> {
-  return { crop_id: id, image_path: `/img/${id}.jpg`, bbox_norm: [0, 0, 1, 1] };
+  return { crop_id: id, bbox_norm: [0, 0, 1, 1] };
 }
 
 afterEach(() => {
@@ -39,7 +39,6 @@ describe('resolveNewClassProposal', () => {
         matched_ids: [],
         updated: 39,
         updated_ids: ['a', 'b'],
-        conflicts: [{ crop_id: 'c', current_source: 'vlm' }],
         skipped: ['d'],
       }),
     );
@@ -54,7 +53,6 @@ describe('resolveNewClassProposal', () => {
     expect(res.matched).toBe(40);
     expect(res.updated).toBe(39);
     expect(res.updated_ids).toEqual(['a', 'b']);
-    expect(res.conflicts).toEqual([{ crop_id: 'c', current_source: 'vlm' }]);
     expect(res.skipped).toEqual(['d']);
   });
 
@@ -69,7 +67,6 @@ describe('resolveNewClassProposal', () => {
         matched_ids: ['a', 'b'],
         updated: 0,
         updated_ids: [],
-        conflicts: [],
         skipped: [],
       }),
     );
@@ -160,7 +157,6 @@ describe('undoLabelBatch', () => {
         items: [rawItem('a'), rawItem('b')],
         undone: 2,
         nothing_to_undo: [],
-        conflicts: [],
         not_found: [],
       }),
     );
@@ -182,7 +178,6 @@ describe('undoLabelBatch', () => {
     const res = await undoLabelBatch(['a']);
     expect(res.items).toEqual([]);
     expect(res.nothing_to_undo).toEqual([]);
-    expect(res.conflicts).toEqual([]);
     expect(res.not_found).toEqual([]);
   });
 });

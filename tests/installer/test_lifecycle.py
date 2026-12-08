@@ -34,8 +34,10 @@ PLAN_FILES = [
     'mobileclip2_s2_text_encoder/1/model.plan',
     'scrfd_10g_bnkps/1/model.plan',
     'arcface_w600k_r50/1/model.plan',
-    'paddleocr_det_trt/1/model.plan',
-    'paddleocr_rec_trt/1/model.plan',
+    'scrfd_10g_bnkps_uint8/1/model.plan',
+    'arcface_w600k_r50_uint8/1/model.plan',
+    'paddleocr_det_trt_uint8/1/model.plan',
+    'paddleocr_rec_trt_uint8/1/model.plan',
 ]
 
 
@@ -71,7 +73,7 @@ def index_of(lines: list[str], needle: str) -> int:
 
 
 # What the shimmed nvidia-smi answers to the compute_cap query (the stamp must match it).
-SHIM_COMPUTE_CAP = '0,NVIDIARTXA6000,49140,0,8.6'
+SHIM_COMPUTE_CAP = '8.6'
 
 # engine model -> the ONNX its build stamp hashes
 ONNX_OF_ENGINE = {
@@ -80,8 +82,10 @@ ONNX_OF_ENGINE = {
     'mobileclip2_s2_text_encoder': 'pytorch_models/mobileclip2_s2_text_encoder.onnx',
     'scrfd_10g_bnkps': 'pytorch_models/scrfd_10g_bnkps.onnx',
     'arcface_w600k_r50': 'pytorch_models/arcface_w600k_r50.onnx',
-    'paddleocr_det_trt': 'pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx',
-    'paddleocr_rec_trt': 'pytorch_models/paddleocr/ppocr_rec_v5_mobile.onnx',
+    'scrfd_10g_bnkps_uint8': 'pytorch_models/scrfd_10g_bnkps.onnx',
+    'arcface_w600k_r50_uint8': 'pytorch_models/arcface_w600k_r50.onnx',
+    'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_det_medium.onnx',
+    'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx',
 }
 
 
@@ -97,8 +101,13 @@ def fake_engines(inst: Path) -> None:
         onnx.parent.mkdir(parents=True, exist_ok=True)
         onnx.write_bytes(b'onnx')
         sha = hashlib.sha256(b'onnx').hexdigest()
-        ws = 8 if model in {'paddleocr_rec_trt', 'pe_image_encoder'} else 4
+        ws = 8 if model in {'paddleocr_rec_trt_uint8', 'pe_image_encoder'} else 4
         flags = f'trt-python-api target=default workspace={ws}G'
+        if model == 'yolov11_small_trt_end2end':  # the detector's stamp names its export recipe
+            flags += ' recipe=fused-v1'
+        if model.startswith('paddleocr_'):  # so does the OCR pair's (the PP-OCRv6 medium pin)
+            flags += ' recipe=ppocrv6-medium-v1'
+        flags += f' onnx={rel}'
         rows.append(f'{model}\tfp16\t\tv110100\t{SHIM_COMPUTE_CAP}\t{sha}\t{flags}\n')
     (inst / '.install' / 'precision.tsv').write_text(''.join(rows))
 
@@ -116,10 +125,11 @@ def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     probe = index_of(m, 'docker run --rm --gpus device=0 --entrypoint nvidia-smi')
     triton = index_of(m, ' up -d triton-server')
     preflight = index_of(m, 'python -m export.preflight')
-    yolo = index_of(m, 'export/export_models.py')
+    yolo = index_of(m, 'export/ultralytics_export.py')
     up = index_of(m, ' up -d --remove-orphans')
-    probes = index_of(m, ' exec -T api python -c')
-    assert pull < probe < triton < preflight < yolo < up < probes
+    probes = index_of(m, ' exec -T api-py python -c')
+    places = index_of(m, 'api-py python -m scripts.library.install_places')
+    assert pull < probe < triton < preflight < yolo < up < probes < places
     for line in m:
         if 'docker compose' in line:
             assert f' -p {PROJECT} ' in line, line
@@ -129,6 +139,24 @@ def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     log = shimmed.root / 'inst' / '.install' / 'logs' / 'yolo_export.log'
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
     assert stat.S_IMODE(log.parent.stat().st_mode) == 0o700
+
+
+def test_a_failed_place_name_load_warns_and_does_not_fail_the_install(shimmed: Shimmed) -> None:
+    shimmed.flag('places_fail')
+    result = install(shimmed)
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert 'places: not loaded' in result.stdout + result.stderr
+    assert f'OpenProcessor {RELEASE} is installed and healthy' in result.stdout
+
+
+def test_place_names_are_not_loaded_into_an_unhealthy_stack(shimmed: Shimmed) -> None:
+    shimmed.flag('health_down')
+    result = install(shimmed, '--skip-models')
+    assert result.returncode == 8
+    assert 'places: not loaded' in result.stdout + result.stderr
+    assert not [
+        ln for ln in shimmed.mutating_docker_calls() if 'scripts.library.install_places' in ln
+    ]
 
 
 def test_digest_mismatch_after_pull_stops_before_anything_starts(shimmed: Shimmed) -> None:
@@ -145,24 +173,6 @@ def test_unhealthy_stack_exits_8_and_never_claims_success(shimmed: Shimmed) -> N
     assert result.returncode == 8
     assert 'installed and healthy' not in result.stdout
     assert 'health: ' in result.stderr
-
-
-def test_control_plane_only_health_accepts_a_503_with_opensearch_up(shimmed: Shimmed) -> None:
-    # Without Triton /health answers 503 by design; the install must still pass.
-    shimmed.gpus(None)
-    shimmed.flag('api_not_ready')
-    result = install(shimmed, '--cpu', '--control-plane-only')
-    assert result.returncode == 0, result.stderr
-    assert 'expected without Triton' in result.stderr
-
-
-def test_control_plane_only_health_fails_when_opensearch_is_down(shimmed: Shimmed) -> None:
-    shimmed.gpus(None)
-    shimmed.flag('api_not_ready')
-    (shimmed.state / 'os_down').touch()
-    result = install(shimmed, '--cpu', '--control-plane-only')
-    assert result.returncode == 8
-    assert 'API /health' in result.stderr
 
 
 def test_wrong_vlm_model_served_fails_health(shimmed: Shimmed) -> None:
@@ -188,13 +198,19 @@ def test_no_start_starts_nothing(shimmed: Shimmed) -> None:
 def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> None:
     images = shimmed.state / 'images'
     images.mkdir()
-    for name in ('openprocessor', 'openprocessor-export', 'openprocessor-triton'):
+    for name in (
+        'openprocessor',
+        'openprocessor-server',
+        'openprocessor-export',
+        'openprocessor-triton',
+        'openprocessor-frame-engine',
+    ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
     result = install(shimmed, '--image-tag', 'localtest', OP_IMAGE_REPO='opinst')
     assert result.returncode == 0, result.stderr[-2000:]
     pulls = [ln for ln in shimmed.mutating_docker_calls() if ln.startswith('docker pull')]
-    # Our images come from the local build; only lock-pinned third-party images are pulled.
-    assert pulls == [f'docker pull opensearchproject/opensearch:3.6.0@{fake_digest("opensearch")}']
+    # Our images come from the local build and the core tier has no third-party image: nothing is pulled.
+    assert pulls == []
     assert 'UNPINNED' in result.stderr
 
 
@@ -208,16 +224,60 @@ def test_rerun_skips_up_to_date_groups_and_repair_rebuilds_only_the_missing_one(
     again = install(shimmed)
     assert again.returncode == 0, again.stderr[-2000:]
     assert 'group yolo: up to date, skipped' in again.stdout
-    assert not [ln for ln in shimmed.mutating_docker_calls() if 'export_models.py' in ln]
+    assert not [ln for ln in shimmed.mutating_docker_calls() if 'ultralytics_export.py' in ln]
 
     (inst / 'models' / PLAN_FILES[0]).unlink()
     reset_mutations(shimmed)
     repair = shimmed.run(['--repair', '--unattended', '--dir', 'inst'], OP_HEALTH_TIMEOUT='1')
     assert repair.returncode == 0, repair.stderr[-2000:]
     m = shimmed.mutating_docker_calls()
-    assert [ln for ln in m if 'export_models.py' in ln]
+    assert [ln for ln in m if 'ultralytics_export.py' in ln]
     assert not [ln for ln in m if 'export_mobileclip' in ln or 'export_scrfd' in ln]
     assert all(f' -p {PROJECT} ' in ln for ln in m if 'docker compose' in ln)
+
+
+def _w13_ocr_stamps(inst: Path) -> None:
+    """The OCR rows as the w13 images left them: no recipe, no onnx= token."""
+    ledger = inst / '.install' / 'precision.tsv'
+    rows = []
+    for line in ledger.read_text().splitlines():
+        keep = re.sub(r' recipe=\S+| onnx=\S+', '', line) if line.startswith('paddleocr_') else line
+        rows.append(keep + '\n')
+    ledger.write_text(''.join(rows))
+
+
+def test_an_upgrade_rebuilds_the_ocr_engines_a_new_pin_made_stale(shimmed: Shimmed) -> None:
+    assert install(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    fake_engines(inst)
+    _w13_ocr_stamps(inst)
+    reset_mutations(shimmed)
+    again = install(shimmed)
+    assert again.returncode == 0, again.stderr[-2000:]
+    assert 'group ocr: engine stamp is stale' in again.stdout
+    assert 'group yolo: up to date, skipped' in again.stdout
+    m = shimmed.mutating_docker_calls()
+    assert [ln for ln in m if 'export_paddleocr_det.py' in ln]
+    assert not [ln for ln in m if 'ultralytics_export.py' in ln]
+
+
+def test_an_upgrade_whose_ocr_rebuild_fails_completes_and_names_the_repair(
+    shimmed: Shimmed,
+) -> None:
+    assert install(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    fake_engines(inst)
+    _w13_ocr_stamps(inst)
+    shimmed.flag('ocr_export_fail')
+    reset_mutations(shimmed)
+    again = install(shimmed)
+    out = again.stdout + again.stderr
+    assert again.returncode == 0, out[-2000:]
+    assert 'is installed and healthy' in again.stdout
+    assert 'stale: paddleocr_det_trt_uint8' in out
+    assert 'STALE model groups' in out
+    assert 'rebuild: ./openprocessor models repair --only ocr' in out
+    assert '"ocr": {"status": "stale"' in (inst / '.install' / 'state.json').read_text()
 
 
 def test_repair_needs_an_existing_install(shimmed: Shimmed) -> None:
@@ -360,7 +420,7 @@ def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
     env.write_text(
         env.read_text().replace('OP_SOURCE_ROOT_HOST=./data', 'OP_SOURCE_ROOT_HOST=../photos')
     )
-    vols = f'{PROJECT}_opensearch_data\n'
+    vols = f'{PROJECT}_openprocessor-pg\n'
     shimmed.flag('volumes.txt', vols)
     result = shimmed.run(
         ['--uninstall', '--purge-data', '--purge-volumes', '--unattended', '--dir', 'inst'],
@@ -370,7 +430,7 @@ def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
     assert not (inst / 'data').exists()
     assert not (inst / 'models').exists()
     assert (outside / 'keep.jpg').exists()
-    assert f'volumes to delete: {PROJECT}_opensearch_data' in result.stdout
+    assert f'volumes to delete: {PROJECT}_openprocessor-pg' in result.stdout
     assert f'keeping OP_SOURCE_ROOT_HOST ({outside.resolve()})' in result.stdout + result.stderr
     assert [
         ln
@@ -475,12 +535,14 @@ def test_local_release_dir_and_local_image_tags_install_end_to_end(shimmed: Shim
     # local-only tags. Nothing is fetched from GitHub or Docker Hub.
     images = shimmed.state / 'images'
     images.mkdir()
-    for name in ('openprocessor', 'openprocessor-export', 'openprocessor-triton'):
+    for name in (
+        'openprocessor',
+        'openprocessor-server',
+        'openprocessor-export',
+        'openprocessor-triton',
+        'openprocessor-frame-engine',
+    ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
-    pinned = f'opensearchproject/opensearch:3.6.0@{fake_digest("opensearch")}'
-    (images / pinned.replace('/', '_').replace(':', '_').replace('@', '_')).write_text(
-        f'opensearchproject/opensearch@{fake_digest("opensearch")}\n'
-    )
     assets = shimmed.release / 'assets' / RELEASE
     result = install(
         shimmed,
@@ -588,24 +650,27 @@ def test_install_refuses_a_project_flag_that_contradicts_the_install(shimmed: Sh
 
 def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
     # K-3: our images are already local and correct; only the third-party
-    # OpenSearch image is pulled, and its digest is checked like ours.
+    # monitoring images are pulled, and their digests are checked like ours.
     images = shimmed.state / 'images'
     images.mkdir()
     for key, name in (
         ('api', 'openprocessor'),
+        ('server', 'openprocessor-server'),
         ('export', 'openprocessor-export'),
         ('triton', 'openprocessor-triton'),
+        ('frame_engine', 'openprocessor-frame-engine'),
     ):
         ref = f'davidamacey/{name}@{fake_digest(key)}'
         (images / ref.replace('/', '_').replace(':', '_').replace('@', '_')).write_text(
             f'davidamacey/{name}@{fake_digest(key)}\n'
         )
     shimmed.flag('pull_bad_digest')
-    result = install(shimmed)
+    result = install(shimmed, '--with-monitoring')
     assert result.returncode == 7
-    assert 'digest mismatch for opensearchproject/opensearch:3.6.0@sha256:' in result.stderr
     pulls = [ln for ln in shimmed.mutating_docker_calls() if ln.startswith('docker pull')]
-    assert pulls == [f'docker pull opensearchproject/opensearch:3.6.0@{fake_digest("opensearch")}']
+    assert pulls
+    assert all('@sha256:' in ln for ln in pulls)
+    assert f'digest mismatch for {pulls[0].removeprefix("docker pull ")}' in result.stderr
 
 
 def test_upgrade_and_rollback_replace_running_scripts_by_rename(
@@ -654,6 +719,41 @@ def test_second_installer_run_in_the_same_dir_is_refused(shimmed: Shimmed) -> No
     assert shimmed.run(['--repair', '--unattended', '--dir', 'inst']).returncode == 0
 
 
+def test_models_still_loading_at_the_bound_fail_the_install_as_loading_not_unhealthy(
+    shimmed: Shimmed,
+) -> None:
+    # A slow engine load is a wait with progress that ends in a clear message and the health
+    # exit code (the services keep loading), never a compose "unhealthy".
+    shimmed.flag('api_not_ready')
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
+        '[{"name":"yolo","state":"LOADING","reason":""}],"required":7}}}',
+    )
+    result = install(shimmed)
+    assert result.returncode == 8, result.stderr[-2000:]
+    out = result.stdout + result.stderr
+    assert 'models READY 6 of 7' in out
+    assert 'still loading its models' in result.stderr
+    assert 'unhealthy' not in out
+    assert 'installed and healthy' not in result.stdout
+
+
+def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
+    shimmed: Shimmed,
+) -> None:
+    shimmed.flag('api_not_ready')
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
+        '[{"name":"yolo","state":"MISSING","reason":"not in the Triton repository"}],"required":7}}}',
+    )
+    result = install(shimmed, OP_HEALTH_TIMEOUT='600')
+    assert result.returncode == 8, result.stderr[-2000:]
+    assert 'not in the Triton repository' in result.stdout + result.stderr
+    assert 'a model cannot load' in result.stderr
+
+
 def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     # Without models the API answers 503 by design: a deliberate skip must still exit 0,
     # start the stack without gating dependents on the API, and say so.
@@ -667,24 +767,12 @@ def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     assert all('--no-deps' in ln for ln in ups if 'triton-server' not in ln)
 
 
-def test_skip_models_waits_for_opensearch_before_starting_the_rest(shimmed: Shimmed) -> None:
-    # --no-deps drops depends_on, and the API creates the kNN indexes once at boot: if
-    # OpenSearch is not healthy by then it skips that for good. So OpenSearch is brought up
-    # healthy first and only then is the rest started.
+def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> None:
     shimmed.flag('api_not_ready')
-    result = install(shimmed, '--skip-models')
-    assert result.returncode == 0, result.stderr[-2000:]
-    ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in f'{ln} ']
-    first_os = next(i for i, ln in enumerate(ups) if ln.rstrip().endswith('opensearch'))
-    assert '--wait' in ups[first_os]
-    rest = [i for i, ln in enumerate(ups) if 'triton-server' not in ln and i != first_os]
-    assert rest
-    assert all(i > first_os for i in rest)
-
-
-def test_skip_models_still_fails_when_opensearch_is_down(shimmed: Shimmed) -> None:
-    shimmed.flag('api_not_ready')
-    (shimmed.state / 'os_down').touch()
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"triton":{"ok":false},"database":{"ok":false}}}',
+    )
     result = install(shimmed, '--skip-models')
     assert result.returncode == 8
     assert 'API /health' in result.stderr

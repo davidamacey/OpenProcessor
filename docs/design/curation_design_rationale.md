@@ -37,8 +37,8 @@ restarting.
 ### 2.1 `CurationConfig` (`src/config/curation.py`)
 
 Holds index names, filesystem roots, and API-surface constants: which
-OpenSearch indexes back images/items/labels/classes/clusters, where the
-exported datasets live on disk (the class registry is an OpenSearch document per project;
+OpenSearch indexes back images and items, where the
+exported datasets live on disk (the class registry is a PostgreSQL table per project;
 `class_registry.json` is an export snapshot), the crop-cache directory, the API mount prefix, and embedding-dimension/HNSW tuning.
 
 Before genericization, these were a hardcoded, company-prefixed index
@@ -54,9 +54,9 @@ memoized; anything needing a *different* configuration (an overlay for
 an existing deployment with different index names) constructs its own
 instance and injects it rather than mutating the default.
 
-### 2.2 `RegionFields` (`src/config/region_fields.py`)
+### 2.2 Region storage names
 
-See §4 below — it's substantial enough to warrant its own section.
+Fixed `region_*` names; see §4 below.
 
 ### 2.3 `DetectionProfile` (`src/config/detection_profile.py`)
 
@@ -91,7 +91,7 @@ the terminal `detection_failed`, and a human reviewer can additionally
 mark a detected box `false_positive` without deleting it, preserving
 provenance for hard-negative training). On-disk string values are kept
 byte-identical to what earlier code wrote directly as literals, matching the
-same no-reindex reasoning as `RegionFields` (§4). The status is item-level
+same fixed-names reasoning as §4. The status is item-level
 and derived from the item's boxes (§10); the box-level vocabulary is
 `proposed`, `accepted`, `rejected`, `false_positive`.
 
@@ -106,68 +106,28 @@ that happen to look similar:
   once shipped, a field is not renamed, repurposed, or dropped on the
   wire.
 - **OpenSearch document field names** — how the backend actually stores
-  a value internally. These are configurable per §4.
+  a value internally. These are fixed, see §4.
 
-A router handler can read `doc[region_fields.status]` internally while
-returning a response whose Pydantic attribute is a fixed name — a
-storage-field rename never has to ripple into a wire-format change, and
-a wire-format decision never constrains which OpenSearch field name a
-deployment's existing data happens to use. See
+A handler returns a response whose Pydantic attribute is a fixed name — a
+storage rename never has to ripple into a wire-format change, and
+a wire-format decision never constrains how a value is stored. See
 [`curation_api_contract.md`](curation_api_contract.md) for the full
 route-by-route contract and the specific model attributes this applies
 to; this doc only states the principle because §4 depends on it.
 
-## 4. `RegionFields` and why there is no reindex
+## 4. Region storage names are fixed
 
-`RegionFields` is the indirection that makes the wire/storage split in
-§3 actually hold at the OpenSearch layer. Every place the backend reads
-or writes a per-item "region of interest" sub-annotation (the box list,
-status, verification state, counts, revision) goes through a `RegionFields`
-instance rather than a literal string. The generic OSS defaults are
-`region_*` names (`region_status`, `region_boxes`, `region_count`, …); a deployment whose existing
-OpenSearch index already has data under different field names (the
-reference deployment's were prefixed for its domain) constructs its own
-`RegionFields` instance with those names instead.
+The per-item "region of interest" sub-annotation (the box list, status, verification state,
+counts, revision) is stored under fixed `region_*` names (`region_status`, `region_boxes`,
+`region_count`, ...). There is no per-deployment override: on the record they are columns, and a
+rename is a migration, not a setting. Per-box data is an element of the `region_boxes` list under
+its fixed element keys.
 
-**Why this matters enough to be its own module:** an existing
-deployment adopting this generic code does not want to reindex however
-many million documents just to satisfy a generic module's naming
-opinion. Reindexing is a real-money, real-downtime operation on a
-production dataset; renaming a Python-level indirection is not. By
-routing every field access through `RegionFields`, a rename becomes a
-config flip — point the dataclass at the existing field names — with
-zero data migration and zero reindex risk. The alternative (hardcode
-`region_*` everywhere and require every adopter to migrate their data to
-match) would make the generic code effectively unusable by the one
-deployment it was extracted from.
-
-`RegionFields.from_env(env_prefix='OP_REGION_FIELD_')` gives the same
-per-field environment-variable override that `CurationConfig` has, and
-`get_region_fields()` is the equivalent memoized process-wide default.
-Two things worth stating plainly because they have been a source of
-confusion before:
-
-- This indirection governs OpenSearch query bodies, `_source` lists,
-  bulk-update documents, painless scripts, and index mapping bodies —
-  **not** the HTTP wire contract (§3), which is frozen independently,
-  and **not** enum *values*, which are untouched.
-- `get_region_fields()` **does** call `from_env()` — every
-  `OP_REGION_FIELD_*` override is live. (An earlier internal audit
-  claimed otherwise, confusing this module with a since-fixed bug in
-  `CurationConfig.get_curation_config()` that briefly had the same
-  symptom. Do not "fix" this again; both are the correct, already-fixed
-  form.)
-
-`tests/test_no_legacy_region_scalars.py` is the automated half of this
-guarantee. Every per-box attribute lives in the `region_boxes` list, and the
-item-level `RegionFields` names that once held them are gone. The test
-fails on any module under `src/` or `scripts/` that reads a retired attribute
-through `RegionFields`, spells a retired wire name in a string (whole, embedded in
-a script, or built from parts) or reaches a `RegionFields` value reflectively.
-Two categories are deliberately exempt and documented in-file: `RegionFields`'
-own docstrings (which must name the illustrative override example) and the
-frozen Pydantic wire-model attribute declarations from §3 (a different naming
-system, never in this guard's scope).
+`tests/test_no_legacy_region_scalars.py` guards the other half: every per-box attribute lives in the
+`region_boxes` list, and the item-level names that once held them are gone. The test fails on any
+module under `src/` or `scripts/` that spells a retired wire name in a string (whole, embedded in a
+script, or built from parts). The frozen Pydantic wire-model attribute declarations from §3 are a
+different naming system, never in this guard's scope.
 
 ## 5. The pre-commit size ratchet
 
@@ -192,10 +152,10 @@ discovered-in-production surprises.
   registry and your detector models.
 - **The asynchronous half is opt-in and needs your models.** `docker compose
   --profile curation up -d` starts the detection, VLM, auto-label, auto-label-loop and
-  cluster-refresh workers. The trainer (`docker/trainer/`, profile `training`)
-  and the segmenter (`docker/segmenter/`, profile `segmenter`) ship as
-  reference containers speaking the file and wire protocols the API already
-  uses. Both need a GPU; you bring weights and a dataset.
+  cluster workers (the job workers and the beat run with the core stack). The trainer
+  (`docker/trainer/`, profile `training`, a consumer of the `gpu_train` queue)
+  and the segmenter (`docker/segmenter/`, profile `segmenter`, a wire protocol) ship as
+  reference containers. Both need a GPU; you bring weights and a dataset.
 - **One detection worker serves every project and each project runs one
   active region profile and one active VLM endpoint at a time.** Switching is
   a runtime activation, not a restart, but two profiles are never active in
@@ -212,7 +172,7 @@ discovered-in-production surprises.
 
 None of this blocks the core loop of ingest or import, browse, cluster,
 review, label and export. It limits how turnkey the subsystem is for an
-arbitrary deployment, which is why it is labelled experimental for v0.6.0;
+arbitrary deployment, which is why it is labelled experimental;
 see `docs/CURATION.md`.
 
 ## 7. Labeling-assist selection: `PromptPack`, `DetectionProfile`, and the frontend's annotation-slot model
@@ -488,8 +448,9 @@ What follows from the list:
   scored high.
 - **Explicit mapping.** The nested list and its embeddings have an explicit
   OpenSearch mapping and a raised `index.max_inner_result_window`, and a
-  per-write cap (`OP_REGION_MAX_BOXES_PER_WRITE`) bounds abuse. Element keys
-  inside the list are fixed strings, not `RegionFields`-indirected: the list is
+  per-item cap (`OP_REGION_MAX_BOXES_PER_WRITE`, at most 74: one item document may hold 149
+  nested documents, OpenSearch k-NN issue 3623) is enforced on every write. Element keys
+  inside the list are fixed strings, fixed: the list is
   new, so no deployment has legacy names for them.
 
 ## 11. The lock rule

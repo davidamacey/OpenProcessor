@@ -26,7 +26,7 @@ from src.services.curation.dataset_import.capped_io import read_bytes_capped
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import MAX_CVAT_XML_BYTES, preview_max_files
 from src.services.curation.dataset_import.native_common import (
-    SizeBudget,
+    ImageSizes,
     box_from_coords,
     declared_size,
     entry_state,
@@ -65,7 +65,7 @@ class _Ctx:
     images_dirs: list[Path]
     issues: IssueCollector
     path_guard: PathGuard | None
-    budget: SizeBudget
+    sizes: ImageSizes
 
 
 def _float(el: ET.Element, key: str) -> float:
@@ -144,7 +144,7 @@ def _read_image(image_el: ET.Element, ctx: _Ctx) -> ScanEntry | None:
         image,
         rel_file,
         ctx.issues,
-        ctx.budget,
+        ctx.sizes,
     )
     if sized is None:
         return None
@@ -184,7 +184,9 @@ def _parse(path: Path, issues: IssueCollector) -> ET.Element | None:
     return root_el
 
 
-def scan_cvat(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_cvat(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     issues = IssueCollector()
@@ -201,7 +203,7 @@ def scan_cvat(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan
     images_dirs = [d for d in (root / 'images', root) if d.is_dir()]
     if path_guard is not None and not all(path_guard(d) for d in images_dirs):
         raise DatasetPathNotAllowedError(str(root / 'images'))
-    ctx = _Ctx(root, images_dirs, issues, path_guard, SizeBudget())
+    ctx = _Ctx(root, images_dirs, issues, path_guard, sizes or ImageSizes())
     entries = [e for e in (_read_image(el, ctx) for el in image_els) if e is not None]
     return finish_scan('cvat', root, entries, issues)
 

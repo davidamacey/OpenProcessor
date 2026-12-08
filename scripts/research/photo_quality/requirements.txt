@@ -1,0 +1,13 @@
+# Photo-quality research (run R5). Not part of the product. Install into a venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/op-photo-quality
+#   $SCRATCH/venvs/op-photo-quality/bin/pip install -r scripts/research/photo_quality/requirements.txt
+# Also install the project's requirements-test.txt: near_dup/encode.py (the pe_frame vectors) imports
+# the product's config and clients. The unit tests need only numpy, scipy, pillow and opencv (the project .venv has them).
+mediapipe==1.2.3
+numpy==2.5.5
+open-clip-torch==3.3.0
+pillow==13.0.0
+scipy==1.18.1
+timm==1.0.31
+torch==2.15.0
+torchvision==0.29.2

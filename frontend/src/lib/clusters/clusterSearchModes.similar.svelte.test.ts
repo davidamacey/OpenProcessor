@@ -1,4 +1,4 @@
-/** "More like this" on /clusters: results, the served refusal and leaving the mode. */
+/** "More like this" on the workspace: results, the served refusal and leaving the mode. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
 import type { Crop } from '$lib/types';
@@ -15,7 +15,7 @@ vi.mock('$lib/api_clusters', () => ({
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a) }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$app/state', () => ({
-  page: { url: new URL('http://x/p/default/clusters?similar_to=crop-0') },
+  page: { url: new URL('http://x/p/default/workspace?similar_to=crop-0') },
 }));
 vi.mock('$lib/projectPaths', () => ({ projectHref: (p: string) => `/p/default${p}` }));
 
@@ -28,7 +28,6 @@ function modes() {
   stop = $effect.root(() => {
     m = createClusterSearchModes({
       clusterPager: { items: [] } as never,
-      showEmbeddingViz: false,
       gridItemFilter: () => ({ class_name: ['widget'] }),
     });
   });
@@ -42,12 +41,13 @@ afterEach(() => {
 });
 
 describe('runSimilar', () => {
-  it('shows the neighbours with their scores, scoped by the grid filter', async () => {
+  it('shows the neighbors with their scores, scoped by the grid filter', async () => {
     const hit = { id: 'n1', cluster_id: null, similarity_score: 0.8 } as unknown as Crop;
     searchSimilarCrops.mockResolvedValue({
       items: [hit],
       total: 1,
       unembedded_in_scope: 2,
+      source_thumbnail_url: '/p/crops/crop-0/thumbnail?v=1&c=aaaaaaaaaaaa',
     });
     const m = modes();
     await m.runSimilar('crop-0');
@@ -59,6 +59,9 @@ describe('runSimilar', () => {
     expect(m.searchResults).toEqual([hit]);
     expect(m.searchScores.get('n1')).toBe(0.8);
     expect(m.searchUnembedded).toBe(2);
+    expect(m.similarThumbnailUrl).toBe('/p/crops/crop-0/thumbnail?v=1&c=aaaaaaaaaaaa');
+    m.exitSearchMode();
+    expect(m.similarThumbnailUrl).toBeNull();
   });
 
   it('keeps the served refusal as inline text', async () => {

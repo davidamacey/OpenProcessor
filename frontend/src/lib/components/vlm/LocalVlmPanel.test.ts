@@ -37,7 +37,9 @@ function render(
 
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const row = (id: string) =>
-  target.querySelector<HTMLElement>(`[data-testid="local-vlm-row"][data-id="${id}"]`)!;
+  target
+    .querySelector<HTMLElement>(`[data-testid="local-vlm-row"][data-id="${id}"]`)!
+    .closest<HTMLElement>('tr')!;
 
 afterEach(() => {
   if (instance) unmount(instance);
@@ -61,6 +63,14 @@ describe('LocalVlmPanel', () => {
     expect(target.textContent).not.toContain('Switch');
   });
 
+  it('names the serving model by its served name, never the alias or the catalog id', () => {
+    render();
+    const served = q('local-vlm-served')!.textContent!;
+    expect(served).toContain('Serving: Vision 7B');
+    expect(served).not.toContain('example/vision-7b');
+    expect(served).not.toContain('catalog');
+  });
+
   it('prints the served facts, unknowns as "—", and the served status label', () => {
     render();
     const a = row('vision-7b').textContent!;
@@ -69,12 +79,19 @@ describe('LocalVlmPanel', () => {
     expect(a).toContain('7B fp8');
     expect(a).toContain('Tested');
     // text_reading_verified is null: unknown, never "no".
-    expect(row('vision-7b').querySelectorAll('td')[10]!.textContent).toBe('—');
+    expect(row('vision-7b').querySelectorAll('td')[12]!.textContent!.trim()).toBe('—');
     expect(row('vision-30b').textContent).toContain('To verify');
     expect(row('vision-30b').textContent).toContain('gated');
     // fits is false: a served "no", distinct from unknown.
-    expect(row('vision-30b').querySelectorAll('td')[8]!.textContent).toBe('no');
-    expect(row('vision-30b').querySelectorAll('td')[9]!.textContent).toBe('—');
+    expect(row('vision-30b').querySelectorAll('td')[10]!.textContent!.trim()).toBe('No');
+    expect(row('vision-30b').querySelectorAll('td')[11]!.textContent!.trim()).toBe('—');
+  });
+
+  it('cuts a long source with an ellipsis and keeps the whole text as its tooltip', () => {
+    render();
+    const cell = row('vision-7b').querySelectorAll('td')[1]!;
+    expect(cell.className).toContain('truncate');
+    expect(cell.getAttribute('title')).toBe(catalogFixture().entries[0]!.hf_repo);
   });
 
   it('links the license only for an http(s) URL', () => {

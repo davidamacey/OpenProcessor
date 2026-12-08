@@ -6,40 +6,39 @@ models, and the dry run actually reports them (previously hardcoded
 from __future__ import annotations
 
 import asyncio
-import json
 from unittest.mock import AsyncMock
 
 import pytest
 
-from src.services.projects import lifecycle
+from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.training import triton_promote
 
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from . import _promoted_seed as promoted_seed
+from .conftest import seed_default_project
+
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
 
 
 @pytest.fixture(autouse=True)
 def _env(tmp_path, monkeypatch):
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path / 'triton_models'))
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
+    curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
     yield
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
+    curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
 
 
 def _write_promote_json(tmp_path, model_name: str, *, project: str, shared: bool) -> None:
-    model_dir = tmp_path / 'triton_models' / model_name
-    model_dir.mkdir(parents=True, exist_ok=True)
-    (model_dir / 'promote.json').write_text(
-        json.dumps({'project': project, 'shared': shared}), encoding='utf-8'
+    (tmp_path / 'triton_models' / model_name).mkdir(parents=True, exist_ok=True)
+    promoted_seed.stage(
+        model_name, project=project, shared=shared, origin='uploaded' if shared else 'trained'
     )
 
 
@@ -47,12 +46,12 @@ def test_dry_run_reports_owned_promoted_model(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=True)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await promoted_seed.seed()
 
-        report = await lifecycle.dry_run_delete(client, slug='cars')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert report['promoted_models'] == ['cars__detector_v1']
 
     asyncio.run(_run())
@@ -67,12 +66,12 @@ def test_dry_run_reports_a_private_promoted_model_too(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__private_v1', project='cars', shared=False)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await promoted_seed.seed()
 
-        report = await lifecycle.dry_run_delete(client, slug='cars')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert report['promoted_models'] == ['cars__private_v1']
 
     asyncio.run(_run())
@@ -101,15 +100,15 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
     monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await promoted_seed.seed()
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
-        deleting = await lifecycle.delete_project(client, slug='cars', confirm='cars', force=True)
+        deleting = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
         assert deleting.status == 'deleting'
-        finished = (await lifecycle.delete_project_finish(client, slug='cars')).record
+        finished = (await delete_mod.delete_project_finish(slug='cars')).record
         assert finished.status == 'deleted'
 
     asyncio.run(_run())
@@ -136,16 +135,16 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
     monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await promoted_seed.seed()
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         # No force=True: a private model must never trip `in_use`.
-        deleting = await lifecycle.delete_project(client, slug='cars', confirm='cars')
+        deleting = await delete_mod.delete_project(slug='cars', confirm='cars')
         assert deleting.status == 'deleting'
-        finished = (await lifecycle.delete_project_finish(client, slug='cars')).record
+        finished = (await delete_mod.delete_project_finish(slug='cars')).record
         assert finished.status == 'deleted'
 
     asyncio.run(_run())

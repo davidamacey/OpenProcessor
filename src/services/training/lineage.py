@@ -10,10 +10,7 @@ Two things a run manifest needs to stay reproducible and comparable:
    content respectively, and an export written before this wave lacks them
    in its manifest -- so they are computed from disk when missing, meaning
    every *new* run records them even against an old export.
-2. **Which code built the images that ran it** (:func:`stamp_code_versions`)
-   -- the API's own build sha, plus the trainer container's image id and
-   baked-in revision label, read over the docker socket when one is
-   configured and reachable.
+2. **Which API build submitted it** (:func:`api_sha`).
 
 Both are best-effort: a failure anywhere here must never block a training
 submission, so every failure path returns ``None`` fields rather than
@@ -23,14 +20,14 @@ raising.
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.config import get_gpu_arbiter_config
 from src.core.logging import get_logger
+from src.domain.wire_ids import parse_dashed
 from src.services.curation.export_support import _code_sha, frozen_test_sha_of, label_content_sha
-from src.services.training.gpu_arbiter_docker import _docker_client
 
 
 logger = get_logger(__name__)
@@ -44,6 +41,8 @@ class ExportIdentity:
     frozen_test_sha: str | None
     test_label_sha: str | None
     version_tag: str | None
+    export_id: uuid.UUID | None = None
+    """The ``dataset_exports`` row of the export; ``None`` when the manifest holds no id."""
 
 
 def _load_manifest(export_dir: Path) -> dict[str, Any]:
@@ -52,9 +51,25 @@ def _load_manifest(export_dir: Path) -> dict[str, Any]:
             (export_dir / 'manifest.json').read_text(encoding='utf-8')
         )
         return typed
-    except Exception as exc:  # missing/corrupt manifest -- every field falls back to None
+    except FileNotFoundError as exc:  # no manifest: every field falls back to None
         logger.warning('lineage_manifest_read_failed', export_dir=str(export_dir), error=str(exc))
         return {}
+
+
+def _manifest_export_id(manifest: dict[str, Any]) -> uuid.UUID | None:
+    raw = manifest.get('dataset_export_id')
+    if not raw:
+        return None
+    parsed = parse_dashed(str(raw))
+    if parsed is None:
+        logger.warning('lineage_manifest_export_id_invalid', value=str(raw))
+        return None
+    return parsed
+
+
+def read_export_id(export_dir: str | Path) -> uuid.UUID | None:
+    """The export row id the folder's ``manifest.json`` names; ``None`` when it names none."""
+    return _manifest_export_id(_load_manifest(Path(export_dir)))
 
 
 def read_export_identity(export_dir: str | Path) -> ExportIdentity:
@@ -81,46 +96,19 @@ def read_export_identity(export_dir: str | Path) -> ExportIdentity:
         frozen_test_sha=frozen_test_sha,
         test_label_sha=test_label_sha,
         version_tag=manifest.get('version_tag') or None,
+        export_id=_manifest_export_id(manifest),
     )
 
 
-def stamp_code_versions() -> dict[str, str | None]:
-    """Best-effort code provenance stamped at submit time.
+def api_sha() -> str | None:
+    """This API process's build identity; ``None`` when it cannot be determined.
 
-    ``api_sha`` is this API process's own build identity (``_code_sha()``,
-    ``'unknown'`` mapped to ``None`` since "we couldn't determine it" should
-    read as absent, not as the literal string ``'unknown'`` in every run's
-    lineage). ``trainer_image_id`` / ``trainer_image_revision`` come from
-    the docker socket, when :class:`~src.config.gpu_arbiter.GpuArbiterConfig`
-    names a trainer container and the socket is reachable -- any failure
-    (no socket, container not running, unconfigured) logs at info and
-    leaves both ``None`` rather than raising.
+    ``_code_sha()`` answers ``'unknown'`` for "could not tell", which would read as a real value
+    in every run's lineage, so it maps to absent. The trainer stamps its own image revision from
+    its environment when it writes the manifest.
     """
-    api_sha = _code_sha()
-    result: dict[str, str | None] = {
-        'api_sha': None if api_sha == 'unknown' else api_sha,
-        'trainer_image_id': None,
-        'trainer_image_revision': None,
-    }
-
-    container_name = get_gpu_arbiter_config().trainer_container
-    if not container_name:
-        return result
-
-    client = _docker_client()
-    if client is None:
-        return result
-
-    try:
-        container = client.containers.get(container_name)
-        image = container.image
-        result['trainer_image_id'] = image.id
-        result['trainer_image_revision'] = (image.labels or {}).get(
-            'org.opencontainers.image.revision'
-        ) or None
-    except Exception as exc:
-        logger.info('lineage_trainer_image_lookup_failed', container=container_name, error=str(exc))
-    return result
+    sha = _code_sha()
+    return None if sha == 'unknown' else sha
 
 
-__all__ = ['ExportIdentity', 'read_export_identity', 'stamp_code_versions']
+__all__ = ['ExportIdentity', 'api_sha', 'read_export_id', 'read_export_identity']

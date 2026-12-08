@@ -22,6 +22,8 @@ from scripts.curation import vlm_cli, vlm_worker
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('vlm_service_key')
+
 
 def _record(slug: str) -> Any:
     return SimpleNamespace(slug=slug)
@@ -36,22 +38,22 @@ class Fakes:
         self.label_script: Any = None
         self.sleeps: list[float] = []
         self.heartbeats: list[tuple[str, dict[str, bool]]] = []
-        self.closed = False
         self.label_gate: asyncio.Event | None = None
         self.fetch_gate: asyncio.Event | None = None
         self.bound: list[str] = []
         self.classless: set[str] = set()
         self.hooks: list[Any] = []
+        self.paused = False
         m = monkeypatch
         m.setattr(vlm_worker, 'curation_api_prefix', lambda: '/curation')
         m.setattr(vlm_worker, 'script_project_registry', lambda *_a, **_kw: object())
-        m.setattr(vlm_worker, 'make_script_opensearch', lambda *_a, **_kw: self)
         m.setattr(vlm_worker, 'projects_with_active_vlm', self._projects)
         m.setattr(vlm_worker, 'fetch_pending_ids', self._fetch)
         m.setattr(vlm_worker, 'label_batch', self._label)
         m.setattr(vlm_worker, 'heartbeat_loop', self._heartbeat)
         m.setattr(vlm_worker, 'project_has_item_classes', self._has_classes)
         m.setattr(vlm_worker, 'bind_project', self._bind)
+        m.setattr(vlm_worker, 'vlm_paused', self._vlm_paused)
         real_sleep = asyncio.sleep
 
         async def _sleep(seconds: float) -> None:
@@ -64,13 +66,13 @@ class Fakes:
 
         m.setattr(vlm_worker.asyncio, 'sleep', _sleep)
 
-    async def close(self) -> None:
-        self.closed = True
+    async def _vlm_paused(self) -> bool:
+        return self.paused
 
-    async def _projects(self, _opensearch: Any, _registry: Any, only: str | None) -> list[Any]:
+    async def _projects(self, _registry: Any, only: str | None) -> list[Any]:
         return [p for p in self.projects if only in (None, p.slug)]
 
-    async def _fetch(self, _opensearch: Any, **kw: Any) -> list[str]:
+    async def _fetch(self, **kw: Any) -> list[str]:
         if self.fetch_gate is not None:
             await self.fetch_gate.wait()
         slug = kw['slug']
@@ -89,7 +91,7 @@ class Fakes:
             return {'predicted': len(crop_ids), 'updated': len(crop_ids) - 1}
         return self.label_script(slug, crop_ids)
 
-    async def _has_classes(self, _opensearch: Any, record: Any) -> bool:
+    async def _has_classes(self, record: Any) -> bool:
         return record.slug not in self.classless
 
     async def _heartbeat(self, name: str, status: Any, _stop: Any, **_kw: Any) -> None:
@@ -114,16 +116,12 @@ def _args(*extra: str) -> Any:
         [
             '--api',
             'http://api.test',
-            '--opensearch',
-            'http://os.test',
             '--vlm-batch-size',
             '2',
             '--concurrency',
             '2',
             '--poll-interval',
             '0.5',
-            '--pause-sentinel',
-            '',
             *extra,
         ]
     )
@@ -143,7 +141,6 @@ async def test_drain_pass_chunks_the_fetch_and_reports_the_session(
     ]
     # The fetch shares vlm_batch_size * concurrency * 2 over the one project.
     assert fakes.fetch_calls[0] == ('alpha', 8, [])
-    assert fakes.closed is True
     assert fakes.bound == ['alpha', 'alpha']
     out = capsys.readouterr().out
     assert (
@@ -164,9 +161,10 @@ async def test_in_flight_ids_are_excluded_from_the_next_fetch_and_released(
     fakes.label_gate = asyncio.Event()
     original_fetch = fakes._fetch
 
-    async def _fetch(opensearch: Any, **kw: Any) -> list[str]:
-        ids = await original_fetch(opensearch, **kw)
+    async def _fetch(**kw: Any) -> list[str]:
+        ids = await original_fetch(**kw)
         if len(fakes.fetch_calls) >= 2:
+            assert fakes.label_gate is not None
             fakes.label_gate.set()
         return ids
 
@@ -276,19 +274,16 @@ async def test_continuous_mode_never_stops_on_idle(fakes: Fakes) -> None:
 
 
 @pytest.mark.asyncio
-async def test_pause_sentinel_holds_the_producer_until_removed(
-    fakes: Fakes, tmp_path: Path
-) -> None:
-    sentinel = tmp_path / 'pause.sentinel'
-    sentinel.write_text('1')
+async def test_a_gpu_claim_holds_the_producer_until_it_clears(fakes: Fakes) -> None:
+    fakes.paused = True
     fakes.pending['alpha'] = [['c1']]
 
     def _unpause(seconds: float) -> None:
         if seconds == 7.0:
-            sentinel.unlink()
+            fakes.paused = False
 
     fakes.hooks.append(_unpause)
-    args = _args('--until-empty', '--pause-sentinel', str(sentinel), '--pause-poll-interval', '7')
+    args = _args('--until-empty', '--pause-poll-interval', '7')
     await asyncio.wait_for(vlm_worker.run(args), 10)
     assert fakes.sleeps[0] == 7.0
     assert fakes.labelled == [('alpha', ['c1'])]
@@ -327,32 +322,6 @@ async def test_unhandled_task_exception_is_fatal(
     with pytest.raises(RuntimeError, match='registry gone'):
         await asyncio.wait_for(vlm_worker.run(_args('--continuous')), 10)
     assert exits == [1]
-
-
-@pytest.mark.asyncio
-async def test_a_crop_released_during_a_fetch_is_not_dispatched_again(
-    fakes: Fakes, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """label_batch writes without a refresh, so a fetch that began before a chunk
-    was released may still return that chunk's ids: they must be dropped."""
-    labelled_once = asyncio.Event()
-    fakes.pending['alpha'] = [['c1', 'c2'], ['c1', 'c2']]
-    original_fetch = fakes._fetch
-
-    async def _fetch(opensearch: Any, **kw: Any) -> list[str]:
-        if len(fakes.fetch_calls) == 1:  # the second fetch: wait for the release
-            fakes.fetch_calls.append(('alpha', kw['batch_size'], list(kw['exclude_ids'])))
-            await labelled_once.wait()
-            await asyncio.sleep(0)
-            return fakes.pending['alpha'].pop(0)
-        return await original_fetch(opensearch, **kw)
-
-    monkeypatch.setattr(vlm_worker, 'fetch_pending_ids', _fetch)
-    fakes.label_script = lambda _s, ids: (
-        labelled_once.set() or {'predicted': len(ids), 'updated': len(ids)}
-    )
-    await asyncio.wait_for(vlm_worker.run(_args('--until-empty')), 10)
-    assert fakes.labelled == [('alpha', ['c1', 'c2'])]
 
 
 @pytest.mark.asyncio

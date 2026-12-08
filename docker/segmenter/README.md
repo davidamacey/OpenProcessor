@@ -31,11 +31,15 @@ names, dataset paths or thresholds baked in.
 
 Liveness + readiness. `loaded` stays `false` while the model pool is
 still building (first boot also downloads weights), so the container
-healthcheck probes the flag rather than the socket.
+healthcheck probes the flag rather than the socket. When the Hugging Face
+token is missing or has no access to the gated weights, the service stays up
+with `"status": "not_ready"` and a `reason` that names the token and the
+repo (`facebook/sam3`); it logs that line once, without a traceback, and
+`/segment` answers 503 with it.
 
 ```jsonc
 {
-  "status": "healthy", "model": "sam3", "device": "cuda:0", "loaded": true, "instances": 2,
+  "status": "healthy", "reason": null, "model": "sam3", "device": "cuda:0", "loaded": true, "instances": 2,
   "max_candidates": 128,       // this server's top-K ceiling
   "default_min_score": 0.5     // score floor a request gets when it omits min_score
                                 // (the upstream Sam3Processor's own confidence_threshold)
@@ -93,7 +97,7 @@ before persisting, the same contract the primary-detector path uses.
 ## Build and run
 
 ```bash
-# Build (SAM3_SHA defaults to upstream `main`, which publishes no releases).
+# Build (SAM3_SHA defaults to a pinned upstream commit; upstream publishes no releases).
 docker compose --profile segmenter build segmenter
 
 # Pin upstream SAM 3 to a specific commit.
@@ -153,6 +157,6 @@ during inference.
 
 See [`NOTICE`](./NOTICE). SAM 3 is from
 [facebookresearch/sam3](https://github.com/facebookresearch/sam3)
-(Apache 2.0); the service shape draws on
+(SAM License, Meta's custom license; see NOTICE); the service shape draws on
 [efwfe/Labely](https://github.com/efwfe/Labely)'s SAM 3 inference
 pattern.

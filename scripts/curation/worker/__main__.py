@@ -7,13 +7,17 @@ Argument parsing and ``main``; the pipeline itself is in the rest of the
 
 from __future__ import annotations
 
-# ruff: noqa: E402
 import argparse
 import asyncio
 import sys
 
-from src.core.logging import get_logger
-from src.services.projects.script_binding import add_project_argument, bind_script_project
+from src.core.logging import configure_logging_from_settings, get_logger
+from src.db.engine import run_with_engine
+from src.services.projects.script_binding import (
+    add_project_argument,
+    bind_script_actor,
+    bind_script_project,
+)
 
 
 logger = get_logger('curation_worker')
@@ -21,8 +25,6 @@ logger = get_logger('curation_worker')
 
 from scripts.curation.worker.runner import run
 from scripts.curation.worker.state import (
-    DEFAULT_OPENSEARCH,
-    DEFAULT_PAUSE_SENTINEL,
     DEFAULT_SEGMENTER_URL,
     DEFAULT_SEGMENTER_URLS,
     DEFAULT_TRITON,
@@ -35,7 +37,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description='Async secondary-segmenter detection worker (Phase 0c).',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument('--opensearch', default=DEFAULT_OPENSEARCH)
     p.add_argument('--triton', default=DEFAULT_TRITON)
     p.add_argument(
         '--segmenter-url',
@@ -46,11 +47,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             'different GPUs (env OP_SEGMENTER_URLS=http://segmenter-gpu0:8000,'
             'http://segmenter-gpu1:8000).'
         ),
-    )
-    p.add_argument(
-        '--pause-sentinel',
-        default=str(DEFAULT_PAUSE_SENTINEL),
-        help='File whose presence pauses the worker (trainer arbiter writes it).',
     )
     p.add_argument('--batch-size', type=int, default=32)
     p.add_argument(
@@ -71,10 +67,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help='Sleep between polls when the queue is empty (continuous mode only).',
     )
     p.add_argument(
-        '--sentinel-sleep',
+        '--claim-poll-interval',
         type=float,
         default=10.0,
-        help='Seconds to sleep between sentinel checks while paused.',
+        help='Seconds to sleep between GPU-claim checks while paused.',
     )
     p.add_argument(
         '--max-iterations',
@@ -100,11 +96,15 @@ def main(argv: list[str] | None = None) -> int:
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    configure_logging_from_settings()
     args = parse_args(argv)
+    # Compose starts the worker without --project and it reads the project registry first, which the
+    # database refuses to an unbound process (actor_not_set).
+    bind_script_actor('curation detection worker')
     if args.project:
-        bind_script_project(args.project, opensearch_url=args.opensearch)
+        bind_script_project(args.project)
     try:
-        return asyncio.run(run(args))
+        return asyncio.run(run_with_engine(run(args), 'op-detection-worker'))
     except KeyboardInterrupt:
         return 130
 

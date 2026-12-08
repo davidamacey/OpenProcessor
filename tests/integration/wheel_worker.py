@@ -1,10 +1,9 @@
-"""Drive the region detection worker in-process over the routed fake cluster.
+"""Drive the region detection worker in-process over the record of a real database.
 
-The worker is production code (``runner.run``); only its network boundaries
-are replaced: OpenSearch (the shared in-memory cluster), Triton, the
-segmenter service client and the VLM client. The same pattern as
-``tests/curation/test_region_text_worker._drive``, but over a project that
-was created through the lifecycle route instead of a single hard-wired one.
+The worker is production code (``runner.run``, its poll and its writes); only its network
+boundaries are replaced: Triton, the segmenter service client, the OCR reader and the VLM client.
+The same pattern as ``tests/curation/test_region_text_worker._drive``, but over the projects of a
+``RecordWorld`` instead of the recording stand-in.
 """
 
 from __future__ import annotations
@@ -14,9 +13,12 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
+from curation.derived_boundary import patch_derived_boundary
+from curation.region_cascade_helpers import _jpeg
 
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -32,7 +34,7 @@ if TYPE_CHECKING:
     from src.services.detection.cascade_detect.candidate import RegionCandidate
 
 
-async def _no_class_group(_opensearch: Any, _class_name: str) -> None:
+async def _no_class_group(_class_name: str) -> None:
     return None
 
 
@@ -77,7 +79,6 @@ async def run_region_worker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    cluster: Any,
     records: list[ProjectRecord],
     segmenter: Callable[[], list[RegionCandidate]],
     done: Callable[[], bool],
@@ -88,9 +89,11 @@ async def run_region_worker(
     monkeypatch.setenv('OP_REGION_WORKER_METRICS_PORT', '0')
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm.invalid:8000')
 
-    pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(runner_mod, 'AsyncTritonPool', MagicMock(return_value=pool))
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=cluster))
+    pool = MagicMock(
+        initialize=AsyncMock(), close=AsyncMock(), is_model_ready=AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
+    monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     install_static_project_registry(monkeypatch, records)
 
     primary_det = MagicMock()
@@ -98,9 +101,14 @@ async def run_region_worker(
     primary_det.detect_batch_multi = AsyncMock(return_value=[[]])
     monkeypatch.setattr(runner_mod, 'RegionDetector', MagicMock(return_value=primary_det))
     ocr = MagicMock()
+    # Item/region OCR is not scripted here: a read that raises means "no text read", as before.
+    ocr.read_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
+    ocr.read_region_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
+    # the worker reads each item's crop and region cuts as derived files: the engine's, not ours
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
 
@@ -134,10 +142,8 @@ async def run_region_worker(
 
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
-            f'--pause-sentinel={tmp_path / "absent.sentinel"}',
             '--continuous',
             '--poll-interval=0.01',
             '--batch-size=4',

@@ -1,0 +1,53 @@
+---
+sidebar_position: 30
+title: Plate text and vehicles
+---
+
+# Plate text and vehicles
+
+The library can read the **text on a vehicle**, such as a registration plate, and let you search and
+group by it. It is on by default (it is data in your own photos) and you can turn it off.
+
+<Screenshot name="app/library-vehicles-1440.webp" alt="The Vehicles screen with one card per plate" caption="Vehicles: one card per plate with its cover photo, photo count and when it was last seen" width={1440} height={900} />
+
+## In a library
+
+1. **See a plate.** Open a photo and look at **Plate text** in the info panel: each plate, how sure the two
+   readers are, and a mark when you corrected it. The plates button in the viewer toolbar draws the boxes.
+2. **Correct a reading.** When the readers disagree, choose **Use this reading** for the right one, or
+   **Edit** to type it; a typed reading is final. **Not a plate** removes a wrong box for good. **Add a
+   plate** is for one the detector missed: draw a box on the photo and type what it says.
+3. **Search.** Type a plate in the search box, or use the **Plate text** filter on **Search**: the whole plate,
+   part of it, or a close match (up to two wrong characters). `ABC-123` and `ABC123` are the same plate.
+4. **Browse vehicles.** **Vehicles** (sidebar, Collections) lists one card per plate. Find a plate with the
+   box, sort by photo count or last seen, and open a vehicle to see its photos, newest first.
+   **To check** lists photos whose two readers read a plate differently.
+
+## Turn it off
+
+**Library settings, Privacy, Plate text** turns reading on or off. It is grayed out, with the reason, when the
+server has no plate detector. While off, Settings says how many photos hold a vehicle large enough to read
+before you turn it on. Turning it off asks first, because the stored text is removed; **Remove all plate
+text** (offered while it is off) removes whatever is left. Once reading is off, search no longer finds a photo
+by a plate, even before the stored text has been removed.
+
+Shares, links, guests and zips do not carry plate text unless you turn on **Include plate text** for that
+share (off by default). Logs and job rows never carry the text; send to project never includes it.
+
+## In a workspace project
+
+A project can read text on an object too. Set `identity_text` on the object that carries the text in the
+project's region profile, choose the privacy mode (`raw`: stored and searchable, the default; or `off`), and
+browse the groups on the project's text screen (`/p/<project>/identity_text`). A project gets the lower of its
+own mode and the server ceiling `OP_IDENTITY_TEXT_MAX_MODE`. Count or purge from the terminal:
+
+```bash
+./openprocessor identity-text purge --project <slug> --dry-run   # count what is stored
+./openprocessor identity-text purge --project <slug> --yes
+```
+
+## Limits
+
+- The image-meaning half of search can still match characters that are visible in a photo, the way it matches
+  any visible text; copy text is never hidden.
+- Developer view: [Plate text, for developers](../developer-guide/plate-text-dev.mdx).

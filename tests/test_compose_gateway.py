@@ -18,11 +18,10 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-UI_SERVICES = ('grafana', 'prometheus', 'opensearch-dashboards', 'curation-mlflow')
+UI_SERVICES = ('grafana', 'prometheus', 'curation-mlflow')
 TAGS = {
     'grafana': 'grafana',
     'prometheus': 'prometheus',
-    'opensearch-dashboards': 'dashboards',
     'curation-mlflow': 'mlflow',
 }
 
@@ -80,13 +79,13 @@ def _wrap(
 
 def test_gateway_switch_defaults_off_everywhere(tmp_path: Path) -> None:
     services = _services(tmp_path, {})
-    for name in (*UI_SERVICES, 'cropwright', 'api'):
+    for name in (*UI_SERVICES, 'cropwright', 'api-py'):
         assert services[name]['environment']['OP_GATEWAY_SUBPATHS'] == 'false', name
 
 
-def test_gateway_switch_reaches_the_api_the_gateway_and_each_ui(tmp_path: Path) -> None:
+def test_gateway_switch_reaches_the_python_api_the_gateway_and_each_ui(tmp_path: Path) -> None:
     services = _services(tmp_path, {'OP_GATEWAY_SUBPATHS': 'true'})
-    for name in (*UI_SERVICES, 'cropwright', 'api'):
+    for name in (*UI_SERVICES, 'cropwright', 'api-py'):
         assert services[name]['environment']['OP_GATEWAY_SUBPATHS'] == 'true', name
 
 
@@ -104,13 +103,11 @@ def test_every_ui_starts_through_the_wrapper_with_its_real_entrypoint(tmp_path: 
     real = {
         'grafana': ['/run.sh'],
         'prometheus': ['/bin/prometheus'],
-        'opensearch-dashboards': ['./opensearch-dashboards-docker-entrypoint.sh'],
         'curation-mlflow': [],
     }
     for name, tail in real.items():
         assert services[name]['entrypoint'][5:] == tail, name
     assert services['curation-mlflow']['command'][:2] == ['mlflow', 'server']
-    assert services['opensearch-dashboards']['command'] == ['opensearch-dashboards']
 
 
 @pytest.mark.parametrize('off', ['', 'false', 'FALSE', '0', 'no', 'off'])
@@ -142,19 +139,11 @@ def test_on_adds_each_uis_sub_path_settings(tmp_path: Path, on: str) -> None:
     assert 'GF_SERVER_SERVE_FROM_SUB_PATH=true' in graf.stdout.splitlines()
     assert 'GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s/grafana/' in graf.stdout.splitlines()
 
-    osd = _wrap(services, 'opensearch-dashboards', ['env'], gw)
-    assert osd.returncode == 0, osd.stderr
-    assert {'SERVER_BASEPATH=/dashboards', 'SERVER_REWRITEBASEPATH=true'} <= set(
-        osd.stdout.splitlines()
-    )
-
 
 def test_off_does_not_export_the_sub_path_settings(tmp_path: Path) -> None:
     services = _services(tmp_path, {})
     graf = _wrap(services, 'grafana', ['env'], {'OP_GATEWAY_SUBPATHS': 'false'})
     assert 'GF_SERVER_SERVE_FROM_SUB_PATH' not in graf.stdout
-    osd = _wrap(services, 'opensearch-dashboards', ['env'], {'OP_GATEWAY_SUBPATHS': 'false'})
-    assert 'SERVER_BASEPATH' not in osd.stdout
 
 
 @pytest.mark.parametrize('password', ['', 'admin'])

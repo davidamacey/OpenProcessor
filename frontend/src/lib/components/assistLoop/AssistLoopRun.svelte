@@ -2,14 +2,14 @@
   /**
    * A loop in flight or finished: its status and why it stopped, the budget
    * pools against their caps, per-level counts, the totals, the audit result and
-   * the controls the server offers (cancel while live, resume when stopped).
-   * Every figure is the server's.
+   * the controls the server offers (`control`: pause, resume, cancel, edit the
+   * budget). Every figure and every enabled button is the server's.
    */
   import type { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
-  import { isResumableLoop } from '$lib/assistLoop/assistLoopController.svelte';
+  import AssistLoopBudgetEdit from '$components/assistLoop/AssistLoopBudgetEdit.svelte';
   import { formatCount } from '$lib/format/count';
   import { formatDuration } from '$lib/format/duration';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { LoopPoolBudget } from '$lib/types_assistLoop';
 
   interface Props {
@@ -19,13 +19,17 @@
   let { ctl }: Props = $props();
 
   const loop = $derived(ctl.loop);
+  const control = $derived(ctl.control);
+  let editingBudget = $state(false);
 
   const STATUS_TEXT: Record<string, string> = {
     queued: 'Queued for the worker',
     running: 'Running',
     paused: 'Paused',
+    cancelling: 'Canceling (the requests in flight finish first)',
     completed: 'Completed',
-    cancelled: 'Cancelled',
+    completed_with_errors: 'Completed with errors',
+    cancelled: 'Canceled',
     failed: 'Failed',
     interrupted: 'Interrupted (the worker stopped); resume to continue',
   };
@@ -40,6 +44,13 @@
   const PAUSE_TEXT: Record<string, string> = {
     user: 'paused by a person',
     audit: 'the second opinion disagreed with too many labels',
+    budget: 'a budget limit was reached; raise it, then resume',
+    project_paused: 'the project is paused',
+    vlm_unavailable: 'the VLM endpoint did not answer',
+  };
+  const BLOCKED_TEXT: Record<string, string> = {
+    project_paused: 'Resume the project first.',
+    vlm_unavailable: 'The VLM endpoint is not available; fix it, then resume.',
   };
 
   function pct(spent: number, max: number): number {
@@ -50,13 +61,13 @@
 {#snippet pool(name: string, b: LoopPoolBudget)}
   <div class="flex flex-col gap-1" data-testid="loop-pool-{name.toLowerCase()}">
     <div class="flex justify-between gap-2">
-      <span class="text-zinc-400">{name} crops</span>
-      <span class="font-mono text-zinc-100"
-        >{formatCount(b.crops_spent)} / {formatCount(b.max_crops)}</span
-      >
+      <span class="text-fg-2">{name} crops</span>
+      <span class="text-fg-1 tabular-nums">
+        {formatCount(b.crops_spent)} / {formatCount(b.max_crops)}
+      </span>
     </div>
     <div
-      class="h-1.5 rounded bg-zinc-800"
+      class="h-1.5 rounded bg-surface-2"
       role="progressbar"
       aria-label="{name} crops spent"
       aria-valuemin="0"
@@ -64,71 +75,109 @@
       aria-valuenow={b.crops_spent}
     >
       <div
-        class="h-1.5 rounded bg-sky-500/70"
+        class="h-1.5 rounded bg-info/70"
         style="width: {pct(b.crops_spent, b.max_crops)}%"
       ></div>
     </div>
-    <div class="flex justify-between gap-2 text-zinc-500">
+    <div class="flex justify-between gap-2 text-fg-3">
       <span>{formatCount(b.crops_reserved)} in flight</span>
-      <span>{formatCount(b.requests_spent)} / {formatCount(b.max_requests)} requests</span
-      >
+      <span>
+        {formatCount(b.requests_spent)} / {formatCount(b.max_requests)} requests
+      </span>
     </div>
   </div>
 {/snippet}
 
 {#if loop}
+  {#if editingBudget}
+    <AssistLoopBudgetEdit {ctl} onclose={() => (editingBudget = false)} />
+  {/if}
   <div
-    class="flex flex-col gap-4 text-xs"
+    class="flex flex-col gap-4 text-meta"
     data-testid="loop-run"
     data-status={loop.status}
   >
     <div class="flex flex-wrap items-center gap-3">
-      <p class="text-sm text-zinc-100" role="status" data-testid="loop-status">
+      <p class="text-body text-fg-1" role="status" data-testid="loop-status">
         {STATUS_TEXT[loop.status] ?? loop.status}
         {#if loop.status === 'paused' && loop.pause_reason}
-          <span class="text-zinc-400"
-            >: {PAUSE_TEXT[loop.pause_reason] ?? loop.pause_reason}</span
-          >
+          <span class="text-fg-2">
+            : {PAUSE_TEXT[loop.pause_reason] ?? loop.pause_reason}
+          </span>
         {:else if loop.stop_reason}
-          <span class="text-zinc-400"
-            >: {STOP_TEXT[loop.stop_reason] ?? loop.stop_reason}</span
-          >
+          <span class="text-fg-2">
+            : {STOP_TEXT[loop.stop_reason] ?? loop.stop_reason}
+          </span>
         {/if}
       </p>
-      <span class="font-mono text-zinc-500" title={loop.created_at ?? ''}
-        >{loop.loop_id} · {formatTimestamp(loop.started_at ?? loop.created_at)}</span
-      >
-      <div class="ml-auto flex gap-2">
-        {#if ctl.live}
-          <button
-            type="button"
-            class="btn btn-sm"
-            disabled={ctl.busy}
-            onclick={() => void ctl.cancel()}
-            data-testid="loop-cancel"
-          >
-            Cancel the loop
-          </button>
-        {/if}
-        {#if isResumableLoop(loop.status, loop.stop_reason)}
-          <button
-            type="button"
-            class="btn btn-sm btn-primary"
-            disabled={ctl.busy}
-            onclick={() => void ctl.resume()}
-            data-testid="loop-resume"
-          >
-            Resume the loop
-          </button>
-        {/if}
-      </div>
+      <span class="text-fg-3 tabular-nums" title={loop.created_at ?? ''}>
+        <code>{loop.loop_id}</code> · {formatInstant(loop.started_at ?? loop.created_at)}
+      </span>
+      {#if control}
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          {#if control.state === 'pausing'}
+            <span class="text-fg-2" data-testid="loop-pausing">
+              Pausing at the next cluster
+            </span>
+          {/if}
+          {#if control.can_pause}
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={ctl.busy}
+              onclick={() => void ctl.pause()}
+              data-testid="loop-pause"
+            >
+              Pause the loop
+            </button>
+          {/if}
+          {#if control.can_edit_budget}
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={ctl.busy}
+              onclick={() => (editingBudget = true)}
+              data-testid="loop-budget-edit"
+            >
+              Edit the budget
+            </button>
+          {/if}
+          {#if control.can_cancel}
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={ctl.busy}
+              onclick={() => void ctl.cancel()}
+              data-testid="loop-cancel"
+            >
+              Cancel the loop
+            </button>
+          {/if}
+          {#if control.can_resume}
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              disabled={ctl.busy}
+              onclick={() => void ctl.resume()}
+              data-testid="loop-resume"
+            >
+              Resume the loop
+            </button>
+          {:else if control.resume_blocked_reason}
+            <span class="text-warn-text" data-testid="loop-resume-blocked">
+              {BLOCKED_TEXT[control.resume_blocked_reason] ??
+                control.resume_blocked_reason}
+            </span>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     {#if loop.error}
-      <p class="text-red-300" data-testid="loop-error">{loop.error}</p>
+      <p class="text-danger-text" data-testid="loop-error">{loop.error}</p>
     {/if}
     {#if ctl.actionError}
-      <p class="text-red-300" role="alert" data-testid="loop-action-error">
+      <p class="text-danger-text" role="alert" data-testid="loop-action-error">
         {ctl.actionError}
       </p>
     {/if}
@@ -140,10 +189,10 @@
           {@render pool('Audit', loop.budget.audit)}
         {/if}
         <div class="flex flex-col gap-1">
-          <span class="text-zinc-400">Time</span>
-          <span class="font-mono text-zinc-100" data-testid="loop-wall"
-            >{formatDuration(loop.budget.wall_s)} used</span
-          >
+          <span class="text-fg-2">Time</span>
+          <span class="text-fg-1 tabular-nums" data-testid="loop-wall">
+            {formatDuration(loop.budget.wall_s)} used
+          </span>
         </div>
       </div>
     {/if}
@@ -154,32 +203,32 @@
         data-testid="loop-totals"
       >
         <div>
-          <dt class="text-zinc-500">Labels propagated</dt>
-          <dd class="font-mono text-base text-zinc-100" data-testid="loop-propagated">
+          <dt class="text-fg-3">Labels propagated</dt>
+          <dd class="text-title text-fg-1 tabular-nums" data-testid="loop-propagated">
             {formatCount(loop.totals.items_propagated)}
           </dd>
         </div>
         <div>
-          <dt class="text-zinc-500">Labeled by the VLM directly</dt>
-          <dd class="font-mono text-base text-zinc-100">
+          <dt class="text-fg-3">Labeled by the VLM directly</dt>
+          <dd class="text-title text-fg-1 tabular-nums">
             {formatCount(loop.totals.items_direct)}
           </dd>
         </div>
         <div>
-          <dt class="text-zinc-500">Clusters left for review</dt>
-          <dd class="font-mono text-base text-zinc-100">
+          <dt class="text-fg-3">Clusters left for review</dt>
+          <dd class="text-title text-fg-1 tabular-nums">
             {formatCount(loop.totals.clusters_left_for_review)}
           </dd>
         </div>
         <div>
-          <dt class="text-zinc-500">Items left for review</dt>
-          <dd class="font-mono text-base text-zinc-100">
+          <dt class="text-fg-3">Items left for review</dt>
+          <dd class="text-title text-fg-1 tabular-nums">
             {formatCount(loop.totals.items_left_for_review)}
           </dd>
         </div>
       </dl>
       {#if Object.values(loop.totals.skipped).some((n) => n > 0)}
-        <p class="text-zinc-500" data-testid="loop-skipped">
+        <p class="text-fg-3" data-testid="loop-skipped">
           Skipped:
           {Object.entries(loop.totals.skipped)
             .filter(([, n]) => n > 0)
@@ -191,10 +240,10 @@
 
     {#if loop.levels.length > 0}
       <table class="w-full text-left" data-testid="loop-levels">
-        <caption class="mb-1 text-left text-sm font-medium text-zinc-200"
-          >Progress by level</caption
-        >
-        <thead class="text-zinc-500">
+        <caption class="mb-1 text-left text-body font-medium text-fg-1">
+          Progress by level
+        </caption>
+        <thead class="text-fg-3">
           <tr>
             <th scope="col" class="pr-3 font-normal">Level</th>
             <th scope="col" class="pr-3 font-normal">Clusters</th>
@@ -207,7 +256,7 @@
             <th scope="col" class="font-normal">Crops spent</th>
           </tr>
         </thead>
-        <tbody class="font-mono text-zinc-200">
+        <tbody class="text-fg-1 tabular-nums">
           {#each loop.levels as l (l.level)}
             <tr>
               <th scope="row" class="pr-3 text-left font-normal">{l.level}</th>
@@ -227,16 +276,16 @@
 
     {#if loop.audit}
       <div data-testid="loop-audit" data-audit-status={loop.audit.status}>
-        <h3 class="mb-1 text-sm font-medium text-zinc-200">Second opinion</h3>
+        <h3 class="mb-1 text-body font-medium text-fg-1">Second opinion</h3>
         {#if loop.audit.status === 'off'}
-          <p class="text-zinc-400">
+          <p class="text-fg-2">
             Off: no second model re-checked the labels this loop propagated.
           </p>
         {:else}
-          <p class="text-zinc-300">
-            <span data-testid="loop-audit-status"
-              >{loop.audit.status.replace('_', ' ')}</span
-            >:
+          <p class="text-fg-2">
+            <span data-testid="loop-audit-status">
+              {loop.audit.status.replace('_', ' ')}
+            </span>:
             {formatCount(loop.audit.agreed)} of {formatCount(loop.audit.sampled)} sampled labels
             agreed
             {#if loop.audit.agreement !== null}

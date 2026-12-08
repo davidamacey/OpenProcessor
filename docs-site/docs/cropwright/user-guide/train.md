@@ -24,7 +24,7 @@ Submit a training job against the current export.
 
 ## Past runs
 
-- **Results** — test-split evaluation (labelled by its actual split, "val"
+- **Results** — test-split evaluation (labeled by its actual split, "val"
   vs "test"), per-class table, the confusion matrix image (only when the backend serves its
   URL), an MLflow link (only when the backend serves a public MLflow URL), and
   full lineage (export
@@ -32,11 +32,11 @@ Submit a training job against the current export.
 - **Promote ↑** — to the Triton model registry, with the served gate report
   and, when the backend allows it, a "promote anyway" override.
 - **Reproduce** — resubmits the same spec/lineage as a fresh job.
-- **Run probe predictions** — scores the pool with the run's checkpoint,
+- **Find disagreements with the new model** — scores the pool with the run's checkpoint,
   which is what feeds the Uncertainty and Model Disagreements review
   queues.
 
-<Screenshot name="cropwright/train-1600.png" alt="Cropwright training cockpit" caption="Train — preflight, live progress, past-run results" />
+<Screenshot name="app/workspace-train-1440.webp" alt="Cropwright training cockpit" caption="Train — preflight, live progress, past-run results" />
 
 <Screenshot name="cropwright/run-results-confusion-1600.png" alt="Finished-run Results panel with training-epoch metrics, evaluation figures and the confusion matrix image" caption="Finished-run Results — metrics, evaluation split and the confusion matrix the trainer wrote" />
 

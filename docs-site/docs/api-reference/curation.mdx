@@ -6,7 +6,7 @@ title: Curation routes
 # Curation routes
 
 :::info[Experimental]
-The curation subsystem is experimental in v0.6.0. It is real and tested,
+The curation subsystem is experimental in 0.7.0. It is real and tested,
 but backward compatibility across releases is not guaranteed until it
 graduates. It ships opt-in behind the `curation` compose profile.
 :::
@@ -22,7 +22,7 @@ default `/curation`) from configuration rather than hardcode it. There is no
 ## Projects and scoping
 
 A [project](../guides/projects.mdx) is an isolated dataset workspace with
-its own indexes, class registry, exports, settings and job state. Every
+its own class registry, exports, settings and job state. Every
 route that reads or writes data lives under
 `/curation/projects/{project}/`. There is no unscoped alias: an unscoped
 data path is a `404`. Paths on this page omit that prefix unless they are
@@ -32,12 +32,13 @@ The routes outside a project:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/curation/health` | Deployment facts only: `status`, Triton, OpenSearch, VLM, versions |
-| GET | `/curation/events` | Server-sent events with `project: null`: `project.*`, `combine.*`, `vlm.changed` |
+| GET | `/curation/health` | Deployment facts only: `status`, Triton, VLM, versions |
+| GET | `/curation/events` | Server-sent events with `project: null`: `project.*`, `combine.*`, `vlm.changed`. Frames carry an `id`; reconnect with `Last-Event-ID` to replay |
+| GET | `/curation/jobs/{job_id}` | One deployment job by id |
 | GET | `/curation/projects` | List projects (`?include_archived=true`), shard capacity, slug limits, display labels |
-| POST | `/curation/projects` | Create a project (`slug`, `display_name`, optional `description`, `clone_settings_from`, `clone_axes`). `201` |
-| GET | `/curation/projects/{project}` | One project: status, revision, counts, resources, flags (`writable`, `deletable`, ...) |
-| PATCH | `/curation/projects/{project}` | Edit `display_name` / `description`; needs `expected_revision` |
+| POST | `/curation/projects` | Create a project (`slug`, `display_name`, optional `description`, `clone_settings_from`, `clone_axes`, and `kind`, `workspace` (the default) or `library`). `202`: the project comes back in status `building` with the `project_create` job in `job_id`; the same `Idempotency-Key` again answers `200` with the first job |
+| GET | `/curation/projects/{project}` | One project: status, revision, counts, resources, flags (`writable`, `deletable`, ...), `encoder_mismatch` (null unless its vectors are of an older encoder) |
+| PATCH | `/curation/projects/{project}` | Edit `display_name` / `description`; needs `expected_revision`; a body that names `kind` or any other field is a `422` |
 | POST | `/curation/projects/{project}/archive` | Archive (read-only). `/unarchive` reverses it |
 | POST | `/curation/projects/{project}/clone_settings` | Copy settings axes from another project |
 | DELETE | `/curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers `202` with status `deleting` (async: the project answers `404` a few seconds later, and the slug is retired and cannot be reused) |
@@ -60,7 +61,7 @@ is an HTTP error, never a silently empty result.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/curation/projects/{project}/health` | `status` `ok` / `degraded` / `down` plus `project`, `triton`, `opensearch`, `vlm`, `registry`, active `region_profile`, `mlflow_public_url` |
+| GET | `/curation/projects/{project}/health` | `status` `ok` / `degraded` / `down` plus `project`, `triton`, `vlm`, `registry`, active `region_profile`, `mlflow_public_url` |
 | GET | `/models/status` | Every model the curation pipeline depends on; VLM rows are one per registered endpoint (`kind: "vlm"`, with `active`) |
 | DELETE | `/models/{model_name}` | Unload a promoted model. Models the active profile depends on are refused (`403`); other core models need `?force=true` (`409` without it) |
 | GET | `/models/{model_name}/class_mapping` | How a model's classes map by name onto this project's classes |
@@ -90,16 +91,24 @@ already-labeled dataset, use [Dataset import](#dataset-import).
 |---|---|---|
 | POST | `/ingest/image` | Ingest one image by `path` (under a configured source root) |
 | POST | `/ingest/batch` | Ingest `items` by path; capped by `OP_BATCH_MAX_ITEMS_PER_REQUEST` (`413` over it) |
-| POST | `/ingest/upload` | Multipart upload of `images`; bytes are persisted content-addressed under the project's upload root; optional `run_id` |
+| POST | `/ingest/upload` | Multipart upload of `images`; the Rust front lands the bytes and keeps each photo in the store under its content hash; optional `run_id` |
+| POST | `/ingest/objects` | Ingest objects held in an S3-compatible store by reference; the API fetches the bytes. Readable buckets and prefixes are `OP_S3_ALLOWED` (empty means off) |
+| POST | `/ingest/objects/presign` | A time-limited URL of the original behind a stored object reference (inside `OP_S3_ALLOWED`); the API never proxies the bytes |
+| POST | `/uploads/direct` | Sign a direct upload of `files` to the bucket: a POST form up to 64 MiB, else one `PUT` URL per 16 MiB part; all expire after 15 minutes. `409 direct_upload_off` unless `OP_UPLOAD_DIRECT` is on and the store is a bucket |
+| POST | `/uploads/direct/{upload_id}/finish` | Complete the multipart files, check each object's size and type, ingest the ones that pass and delete the upload's `incoming/` objects; a failed file is listed in `rejected` with its reason |
 | POST | `/ingest/path_lookup` | Which image paths (or upload identifiers) are already indexed |
-| GET | `/ingest/config` | Served upload/batch limits and drain-poll parameters |
+| GET | `/ingest/config` | Served upload/batch limits and drain-poll parameters; `upload.direct` is `true` when the browser may send photos straight to the bucket |
 | GET | `/ingest/status` | Totals by source and day (optionally `?run_id=`) |
 | GET | `/ingest/region_drain` | Pending region work, a stability verdict (`drained`), per-dependency health and a `stall_reason` |
 
 Each image result carries `status` (`success` / `duplicate` / `failed`),
 `image_id`, `n_crops`, `n_regions`, and on failure an `error_kind`
 (`empty`, `unservable_path`, `unsupported_type`, `decode_failed`,
-`detector_infer`, `bulk_index`, ...). Byte-identical files are
+`detector_infer`, `bulk_index`, `blur_failed`, ...). A photo is stored whole or not at all (one
+database transaction per commit group): a group the database refuses answers `bulk_index`, and the same
+bytes again answer `duplicate`. A blur computation that fails now fails the
+image (`blur_failed`, nothing written, a bulk run retries it); it used to store the crop with a blur of 0.0.
+Byte-identical files are
 deduplicated within a batch as well as against the index.
 
 ## Dataset import
@@ -112,14 +121,14 @@ undoable. See [Dataset import](../guides/dataset-import.mdx).
 |---|---|---|
 | GET | `/datasets/formats` | The formats the importer reads |
 | POST | `/datasets/uploads` | Upload a zip or tar archive (`201`, `413 upload_too_large`) |
-| POST | `/datasets/preview` | Scan a dataset without writing: classes, counts, issues, and `suggestions` for the class mapping |
+| POST | `/datasets/preview` | Scan a dataset without writing: classes, counts, issues, and `suggestions` for the class mapping. The `source` is a server `path`, or an `export` of a project of this deployment by name (`{project, profile_name, export_name}`; `422 export_not_found` when it is not there) |
 | POST | `/datasets/imports` | Start an import. `202`; `reused` when the same `import_key` already ran |
 | GET | `/datasets/imports` | List imports |
 | GET | `/datasets/imports/{import_id}` | Status, progress and the report |
 | GET | `/datasets/imports/{import_id}/issues` | The scan issues, paged |
 | GET | `/datasets/imports/{import_id}/entries` | Per-image ledger rows, paged |
 | POST | `/datasets/imports/{import_id}/cancel` | Stop after the current chunk |
-| POST | `/datasets/imports/{import_id}/resume` | Continue an interrupted or cancelled import (`202`) |
+| POST | `/datasets/imports/{import_id}/resume` | Continue an interrupted or canceled import (`202`) |
 | POST | `/datasets/imports/{import_id}/undo` | Reverse the import |
 
 The mapping is a list of `{dataset_class, action, ...}` rows where `action`
@@ -127,6 +136,47 @@ is `map` (`class_id`), `create` (`new_class_name`, `new_class_group`), `skip`
 or `region`. Every class that has boxes needs a decision
 (`422 class_mapping_incomplete` lists the `unmapped` names). A COCO layout
 (`images/` next to `annotations/*.json`) is detected automatically.
+
+## Jobs
+
+Routes that start long work answer `202` with a `job_id`; see
+[Jobs, queues and recovery](../operations/jobs.mdx).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/jobs` | The project's jobs, newest first; filters `kind` and `status`, keyset pages |
+| GET | `/jobs/{job_id}` | One job; another project's job is `404 job_not_found` |
+
+A job-starting route accepts an `Idempotency-Key` header; the same key with
+other parameters answers `422 idempotency_key_reused`.
+
+## Location policy and map
+
+See [Capture metadata, location and privacy](../guides/privacy-and-location.mdx).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/location_policy` | What the project keeps of a photo's position: `drop`, `store_coarse` or `store` |
+| PUT | `/location_policy` | Change it; a change that keeps less starts the `location_purge` step of `source_backfill` |
+| GET | `/map` | Whether the Map page is available for this project |
+| GET | `/map/cells` | GeoJSON grid cells for a zoom and bounding box (`application/geo+json`) |
+
+## Library videos
+
+Library projects only (`409 project_not_library` on a workspace). Paths are under
+`/curation/projects/{project}/library`; another project's id is `404`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/curation/projects/{project}/library/videos/{image_id}` | The video's facts: size as displayed, codec words, the types a player tests, the track the map uses |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/file` | The original with `Range` support (`206`, `416`; several ranges are answered for the first). `404 source_missing` when the file is gone |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/track` | The GPS positions in seconds from the video's start, split at holes and thinned, with the sentences the screen shows |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/playback` | How to play the video for what the browser can play: the original, a copy of its streams in an MP4 (remux), or an HLS version made on the server's graphics card; writes nothing |
+| POST | `/curation/projects/{project}/library/videos/{image_id}/playback` | Start or join the preparation of `remux` or `transcode` and record the play |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/remux` | The remuxed MP4 with `Range` support; `404` until ready |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/hls/index.m3u8` | The HLS playlist: every segment listed from the start |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/hls/{name}` | `init.mp4` or one segment; `503` with `Retry-After` while the job has not written it yet |
+| GET | `/curation/projects/{project}/library/tracks/{track_id}/videos` | The videos recorded along a track, by start time, with a capped total |
 
 ## Reprocess
 
@@ -138,7 +188,7 @@ One route re-runs pipeline stages over existing data. See
 | POST | `/reprocess` | `targets` (exactly one of `image_ids`, `crop_ids`, `filter`), `scopes` (`detect`, `region`, `vlm`, `embed`), `region_mode` (`redetect` / `reverify`), `dry_run` (default `true`) |
 | POST | `/images/{image_id}/reprocess` | The per-image button; applies by default |
 | POST | `/crops/{crop_id}/reprocess` | The per-item button; applies by default |
-| GET | `/reprocess/jobs/{job_id}` | Progress of a job (`detect` or `embed` beyond `OP_REPROCESS_SYNC_MAX` images runs as a file-backed job; one live job per project, `409 reprocess_busy`) |
+| GET | `/reprocess/jobs/{job_id}` | Progress of a job (`detect` or `embed` beyond `OP_REPROCESS_SYNC_MAX` images runs as a job; one live job per project, `409 reprocess_busy`) |
 | POST | `/reprocess/jobs/{job_id}/cancel` | Stop a live job after its current chunk |
 
 Locked items and boxes are never written; each scope reports
@@ -160,13 +210,13 @@ See [Combine projects](../guides/combine-projects.mdx).
 | POST | `/curation/projects/combine` | Start with the preview body plus `expected_preview_sha` (`409 preview_stale` if a source changed, `422 combine_invalid` with a report). `202 {job_id, target}` |
 | GET | `/curation/projects/combine/{job_id}` | `status`, `phase`, `done` / `total` images, `report`, `next_steps`; also published as `combine.progress` events |
 | POST | `/curation/projects/combine/{job_id}/cancel` | Cancel a running job |
-| POST | `/curation/projects/combine/{job_id}/resume` | Resume an interrupted or cancelled job from its last finished chunk |
+| POST | `/curation/projects/combine/{job_id}/resume` | Resume an interrupted or canceled job from its last finished chunk |
 
 A class is its name. `class_mapping` has one list of `map` / `create` /
 `skip` / `region` rows per source, the same rows a dataset import takes;
 every source class with an included label needs a row (`unmapped_class`).
 The target numbers its own classes. Sources are listed in priority order.
-With `dedup: content_hash`, an image that is byte-identical in two sources is
+An image that is byte-identical in two sources is
 copied once, from the highest-priority source; boxes of the other copy with
 IoU of at least `dedup_iou` and the same target class are merged (the more
 trusted label wins: human, import, VLM, model), and a box with a different
@@ -181,22 +231,23 @@ and warns. A live combine marks its sources and target `project_busy`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/crops` | Browse and filter items, including `import_id`, `dataset_split`, `on_negative_frame`, `proposed_by_import`. `n_unembedded` is returned only for `order=diverse` or `core_first` (null otherwise; use `GET /stats/dataset` `embedding` to watch an embed drain) |
+| GET | `/crops/locate` | Where one item sits in the list `GET /crops` would serve for the same query (`crop_id` required): `index`, `total` and the cursors that load a page starting at it or right after it |
 | GET | `/crops/{crop_id}` | One item |
-| GET | `/crops/{crop_id}/thumbnail` | Item crop thumbnail |
-| GET | `/crops/{crop_id}/image` | The clean source image of the item's frame |
+| GET | `/crops/{crop_id}/thumbnail` | Item crop |
+| GET | `/crops/{crop_id}/preview` | The item's box with its surroundings (`pad`, `min_side`, `max_side`), sent plain |
+| GET | `/crops/{crop_id}/preview_box` | Where the item's box sits inside that preview, for the client to outline |
 | GET | `/crops/{crop_id}/region_thumbnail` | One region box's crop; `box_id` is required |
-| GET | `/crops/{crop_id}/context` | The item's source image and the other items on it |
 | GET | `/crops/{crop_id}/history` | Label/edit history |
-| PUT | `/crops/{crop_id}/label` | Set the class (`class_id`, `label_source` `human` or `human_confirmed`) |
+| PUT | `/crops/{crop_id}/label` | Set the class (`class_id`, `label_source` `human` or `human_confirmed`); recorded as a label operation, answers `op_id` |
 | DELETE | `/crops/{crop_id}/label` | Clear a human label |
-| PUT | `/crops/batch_label` | Label many; returns `updated_ids` and per-item `conflicts` |
+| PUT | `/crops/batch_label` | Label many; `202` with a job and an `op_id` (see [Jobs](../operations/jobs.mdx)) |
 | POST | `/crops/{crop_id}/label/undo` | Undo the last human class write |
 | POST | `/crops/label/undo_batch` | Batch undo |
 | POST | `/crops/move` | Move items to another cluster |
-| POST | `/crops/batch_exclude` | Exclude from datasets (with a `reason`) |
-| POST | `/crops/batch_unexclude` | Restore excluded items |
+| POST | `/crops/batch_exclude` | Exclude from datasets (with a `reason`; the served list is `GET /exclude_reasons`, and `left_out_of_training` takes an object out of the training set without deleting it) |
+| POST | `/crops/batch_unexclude` | Restore excluded items, including ones left out of the training set |
 | POST | `/crops/{crop_id}/discard` | Discard an item |
-| POST | `/crops/discard_batch` | Discard many |
+| POST | `/crops/discard_batch` | Discard many as one operation; ids that do not exist are in `not_found` |
 | POST | `/crops/flag_new_class` | Flag items as a class the registry lacks |
 | POST | `/crops/{crop_id}/review_dismiss` | Hide from every review queue |
 | POST | `/crops/{crop_id}/review_undismiss` | Return an item to the queues |
@@ -225,10 +276,9 @@ a dataset, a combined source or a promoted model is matched to it by name.
 | POST | `/classes/merge` | Merge `source_id` into `target_id`; `?dry_run=true` previews |
 | POST | `/classes/{class_id}/deprecate` | Retire a class that has no data yet |
 | POST | `/classes/{class_id}/restore` | Restore it |
-| POST | `/classes/sync_to_opensearch` | Re-sync the JSON registry into the classes index |
 
-The registry is a JSON file in the project's data directory; the first
-`POST /classes` creates it with dense ids starting at 0. A hotkey that the
+The registry lives in the control database; the first `POST /classes` gives class id 0 and each
+later class the next id, which is never reused. A hotkey that the
 project's keymap reserves answers `422 hotkey_reserved`; one that another
 class holds answers `409 hotkey_taken`.
 
@@ -251,10 +301,13 @@ See [Keymaps](../guides/keymaps.mdx).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/clusters` | Cluster cards: `cluster_kind`, dominant class, `purity` (geometry), `label_agreement` (label share), validated count, sub-clusters, representatives |
+| GET | `/clusters` | Cluster cards of the serving partition: `cluster_uid`, dominant class, `label_agreement` (label share), validated count, flags, representatives; server-side sort and filters |
+| GET | `/clusters/{cluster_uid}/facets` | One cluster's members counted for filter chips |
 | GET | `/clusters/representatives` | Representatives only |
-| POST | `/clusters/refine/{cluster_id}` | Split one cluster into sub-clusters |
-| POST | `/clusters/auto_promote` | Validate classifier-labelled items in high-purity clusters. Gated on the accuracy audit: `409 audit_required` / `409 audit_precision_low` (with `classes`) unless `force=true`; `promote_min_precision` defaults to 0.95; `dry_run` is never gated |
+| POST | `/clusters/runs` | Start a clustering run (202); it writes a new partition |
+| PUT | `/clusters/activation` | Serve a finished partition (202); `409 partition_conflict` when stale |
+| GET | `/clusters/partitions` | The partitions of a target, with their metrics |
+| GET | `/clusters/partitions/{partition_id}` | One partition |
 | POST | `/cluster/umap/rebuild` | Rebuild the residual reducer |
 | GET | `/viz/projection` | Cached 2-D coordinates for plotting; never fits inline |
 | POST | `/viz/projection/rebuild` | Start the projection fit job |
@@ -265,23 +318,22 @@ See [Keymaps](../guides/keymaps.mdx).
 | GET | `/select/status` | Status of a backgrounded selection. `/select/cancel` stops it |
 | GET | `/search/text` | PE-Core text-to-image semantic search (`OP_SEMANTIC_SEARCH_ENABLED`). `target=box` ranks per-box vectors and returns `matched_box_id` |
 | GET | `/search/similar` | Crops nearest to the stored vector of `crop_id` ("More like this"), no encoder needed. `box_id` uses one box's vector; `target=box` ranks per-box vectors |
-| POST | `/search/image` | Query by picture: multipart `image` or `image_id`, optional normalized `box`. Same filters and page as `/search/similar`; capped by `OP_SEARCH_IMAGE_MAX_BYTES` and `OP_SEARCH_IMAGE_MAX_PIXELS` |
+| POST | `/search/image` | Query by picture: multipart `image` or `image_id`, optional normalized `box`. Same filters and page as `/search/similar`; capped by `OP_SEARCH_IMAGE_MAX_BYTES` and the engine's size limit |
 
 ## Review queues and holdout
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/review/tabs` | The tab catalog with each tab's label, filters, defaults and empty-state hints |
-| GET | `/review/{tab}` | One queue. Tabs: `all`, `mismatches`, `vlm_low_conf`, `detector_disagreements`, `outliers`, `uncertainty`, `model_disagreements`, `regions`, `primary_low_conf`, `classifier_blind_spots`, `new_class_proposals`, `imported` |
-| GET | `/review/{tab}/locate` | Position of one item within a queue |
+| GET | `/review/tabs` | The queues in order, each with its label, filters, defaults and `count` under the filter you send; a queue that cannot fill (no pending audit sample, no region profile) is not listed |
+| GET | `/review/{queue}` | One queue: `to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit` or `regions`. Any other id is `404 not_a_queue`; use it as `review_tab` on a list route instead |
+| GET | `/review/{queue}/locate` | Position of one item within a queue |
 | GET | `/review/new_class_proposals/summary` | VLM-proposed class names, grouped |
 | POST | `/review/new_class_proposals/resolve` | Accept or reject a proposed name for every item that proposes it |
 | GET | `/review/raw_label_clusters` | Raw VLM answers that matched no class, clustered |
 | GET | `/review/unmatched_terms` | The same answers, aggregated by term |
 | POST | `/test_holdout/freeze` | Freeze a per-class test split before exporting |
 | GET | `/test_holdout/stats` | Per-class test counts |
-| POST | `/audit/start` | Draw a stratified accuracy-audit sample of machine-labelled crops (`min_per_class`, `sample_size`); `409 audit_no_candidates` when none are eligible |
-| GET | `/audit/queue` | Drawn crops still waiting for a human label (`batch_id`, `page`, `page_size`) |
+| POST | `/audit/start` | Draw a stratified accuracy-audit sample of machine-labeled crops (`min_per_class`, `sample_size`); `409 audit_no_candidates` when none are eligible |
 | GET | `/audit/report` | Detector and VLM precision per class with Wilson 95% intervals, the confusion matrix and `insufficient_sample` flags (`min_per_class`) |
 | POST | `/probe/run` | Active-learning probe predictions (feeds `model_disagreements` and `uncertainty`) |
 | GET | `/probe/status` | Probe status. `/probe/cancel` stops it |
@@ -309,12 +361,8 @@ is active. An item carries a **list of boxes** (`region_boxes`), each with a
 | POST | `/regions/batch_status` | Set a human-writable whole-item status on many items |
 | POST | `/crops/{crop_id}/region/undo` | Undo a region write (restores the box list) |
 | POST | `/crops/region/undo_batch` | Batch undo |
-| POST | `/regions/cluster` | Cluster region boxes (background job; a cluster card's `size` is items, `box_count` boxes) |
-| GET | `/regions/cluster/status` | Job status |
 | GET | `/regions/clusters` | Region cluster cards |
-| POST | `/regions/clusters/refine/{cluster_id}` | Refine one region cluster |
 | POST | `/regions/fp_centroids/build` | Build false-positive sub-centroids from false-positive boxes |
-| GET | `/regions/fp_centroids/status` | Build status |
 | GET | `/regions/suspected_false_positives` | Non-false-positive boxes ranked by similarity to the false-positive sub-centroids, one row per box |
 | GET | `/regions/training_candidates` | Curated cohorts for training the next region detector |
 
@@ -376,6 +424,17 @@ and activation is checked against the other settings before it applies.
 | POST | `/open_vocab/{name}/clone` | Copy a set or template, optionally from another project |
 | GET | `/open_vocab/{name}/revisions` | Revision history; `/revisions/{revision}` returns one |
 
+An ingest profile lists the detectors of an ingest (see
+[Ingest profiles](../guides/ingest-profiles.mdx)). Its summaries in
+`GET /ingest_profiles` carry `models`, the model of every detector in order. Its
+read, create, save and clone answers and `POST /ingest_profiles/validate` carry
+`model_calls_per_photo`, `cost_sentence` (one plain sentence about the cost) and
+`main_change_sentence` (null unless the first detector differs from the first
+detector of the project's active profile; a warning, never a refusal). The activate
+answer carries `main_change_sentence` too. `GET /ingest_profiles/schema` serves the
+field rows of the `main` and the `later` detectors, an `output` row with the choices
+`fused` and `raw`, and `max_detectors`, the cap on the list.
+
 The test routes read stored crops and write nothing. They are limited to
 2 concurrent VLM runs and 4 concurrent segmenter calls (`429 test_busy`),
 a 60 s bound (`504 test_timeout`) and a crop cap (`422 too_many_crops`).
@@ -422,13 +481,11 @@ project with the VLM off is `409 vlm_not_configured`.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/vlm/label_batch` | VLM class suggestions for up to 64 `crop_ids` |
-| POST | `/assist/runs` | VLM suggestions for a crop, a selection, a cluster, a sub-cluster or a filter, as a background run (dry run by default) |
-| GET | `/assist/runs` | The newest assist runs for a cluster or sub-cluster, each with `scope_now` |
+| POST | `/assist/runs` | VLM suggestions for a crop, a selection, a cluster or a filter, as a background run (dry run by default) |
+| GET | `/assist/runs` | The newest assist runs for a cluster, each with `scope_now` |
 | GET | `/assist/runs/{run_id}` | State, progress, result (with the cluster proposal) and `scope_now` of one assist run |
 | POST | `/assist/runs/{run_id}/cancel` | Stop a live assist run after its current chunk |
 | POST | `/assist/runs/{run_id}/apply` | Label the scope's current members with the proposed class, as a human would (dry run by default) |
-| POST | `/vlm/verify_region_batch` | The same in batches per upstream call |
-| POST | `/vlm/region_visible_batch` | "Is a region visible at all?" pre-filter |
 | GET | `/vlm/policy` | The VLM scope policy: `scope` (`all`, `uncertain`, `representatives`, `off`), `conf_max`, `per_cluster`, `max_crops_per_day`, `sample_frac`, `revision` |
 | PUT | `/vlm/policy` | Replace it (needs `expected_revision`; `409 revision_conflict` when stale). Limits the VLM worker and the `auto_label` VLM stage; see [VLM selection](../guides/vlm-selection.mdx#scope-and-budget) |
 | POST | `/pipeline/auto_label/start` | Queue a job for the auto-label worker (`run_vlm`, `vlm_scope`, `train_clusters`, ...). Clusters only unless `run_vlm=true` |
@@ -445,13 +502,15 @@ negative verdict, so the item can be retried.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/export/yolo` | Multi-class YOLO export (always every class); `require_fully_labeled_images`, `seed`, `max_images`, `dedup_threshold` |
-| POST | `/export/single_class` | Single-class or class-subset export with background and hard-negative frames and `frozen_test_sha` |
-| GET | `/export/status` | Last export |
+| POST | `/export/yolo` | Multi-class YOLO export (always every class); `require_fully_labeled_images`, `seed`, `max_images`, `collapse_near_duplicates`; `excluded_detectors` replaces the saved training-set choice for this export |
+| POST | `/export/single_class` | Single-class or class-subset export with background and hard-negative frames and `frozen_test_sha`; follows the training-set choice (or `excluded_detectors`) in item and region mode |
+| GET | `/export/status` | Last export, and whether a new one can be made: `can_export`, `blocking_reasons`, `n_objects` / `n_objects_capped` (what a new unfiltered export would write with the saved training-set choice) |
 | GET | `/export/single_class/status` | Last narrowed export for a profile |
-| GET | `/export/datasets` | Every export (`kind`, `dataset_sha`, split counts, `is_current`) |
+| GET | `/export/datasets` | Every export (`kind`, `profile_name`, `export_name`, `dataset_sha`, split counts, `is_current`); an export is named by `{profile_name, export_name}`, never a path |
 | GET | `/export/registry/{artifact}` | Download a frozen artifact of the current export (whitelisted names only) |
 | GET | `/training_cohorts` | Per-class training cohorts (`?class_id=`) |
+| GET | `/training_set` | The project's detectors (name and version) with their switch and counts of objects and labeled objects, and the settings `revision` |
+| PUT | `/training_set/detectors` | Save the detectors left out of the training set (`excluded_detectors`, `expected_revision`); the revision is shared with the other settings, so another setting's save makes it `409 revision_conflict` |
 
 ## Training and model comparison
 
@@ -471,7 +530,7 @@ negative verdict, so the item can be retried.
 | POST | `/train/promote/{job_id}` | Promote a finished run into Triton, behind a quality gate. The model is named for the project (`{slug}__<requested triton_name>`, none for `default`); the final name is returned as `triton_name` in the result and the job status, and is the name `/detect?model_name=` and `DELETE /models/{model_name}` expect. Returns `202` with a `promote_id`: use this job and poll it for UIs and anything behind a reverse proxy (proxies time out near 120 s). `?wait=true` blocks until loaded and warmed (2-3 minutes) and returns `200`; it is for direct API scripting with a client timeout of at least 300 s. A dropped `wait=true` connection abandons the response, not the promote: the load still finishes. The gate-bypass `force` may be sent in the JSON body or as `?force=true` |
 | GET | `/train/promote/{job_id}/jobs/{promote_id}` | Phase of a background promote: `queued`, `exporting`, `loading`, `building`, `warming`, `done` or `failed` |
 | POST | `/train/reload_promoted` | Reload promoted models after a Triton restart |
-| GET | `/bakeoff/eval_datasets` | Eval sets: exports with a labelled test split and frozen external sets. `/bakeoff/trained_models`, `/bakeoff/baseline_models` and `/bakeoff/profiles` list the rest of what can be compared |
+| GET | `/bakeoff/eval_datasets` | Eval sets: exports with a labeled test split and frozen external sets. `/bakeoff/trained_models`, `/bakeoff/baseline_models` and `/bakeoff/profiles` list the rest of what can be compared |
 | POST | `/bakeoff/run` | Queue a comparison for the evaluator |
 | GET | `/bakeoff/runs` | Comparison jobs |
 | GET | `/bakeoff/status/{job_id}` | Job status |
@@ -487,6 +546,7 @@ hyperparameters from `GET /train/profiles` into the request's own
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/images/serve` | Serve a source image by path (confined to configured roots) |
-| GET | `/images/root/{alias}` | Serve from a named extra root (`OP_SOURCE_PATH_ALIASES`) |
-| GET | `/images/cache/stats` | Thumbnail cache stats |
+| GET | `/images` | Page the project's images: the shared item filter (an image matches when one of its items does), `source`, `has_location`, `geo_bbox`, `in_holdout`, `near_dup`, `label_state`, a served `sort` and `cursor`. Each card carries its served counts, near-duplicate group and the boxes to draw |
+| GET | `/images/{image_id}` | One image with its facts, every item on it (wire items) and the boxes to draw, in image coordinates |
+| GET | `/images/{image_id}/file` | The clean pixels, nothing drawn on them: the stored original without `max_dim`, else a JPEG at most that long |
+| GET | `/images/{image_id}/thumbnail` | The whole frame shrunk to `size`, aspect kept |

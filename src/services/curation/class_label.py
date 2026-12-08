@@ -11,8 +11,7 @@ There is no second dict literal anywhere else that sets
 
 :class:`ItemLabel` is the one label shape both writers build: ``.human(...)``
 for a human write, ``.imported(...)`` for a dataset import. Both flow
-through :func:`class_label_fields` (a brand-new item, no snapshot) or
-:func:`class_label_update` (an existing item, with a restorable snapshot).
+through :func:`class_label_fields`.
 """
 
 from __future__ import annotations
@@ -20,8 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from src.domain.audit_math import audit_outcome_fields
 from src.domain.ingest_class_sources import (
+    DETECTOR_CLASS_SOURCE,
     HUMAN_CLASS_SOURCE,
     LABEL_IMPORT_CLASS_SOURCE,
     LABEL_SOURCE_IMPORT,
@@ -30,6 +29,9 @@ from src.domain.ingest_class_sources import (
 from src.services.detection.cascade_detect.sanity import class_provenance
 from src.utils.timeutil import now_iso
 
+
+ADOPT_DETECTOR_LABELER = 'adopt_detector'
+"""``class_labeler`` of a class the detector named that an adoption wrote."""
 
 ASSIST_LOOP = 'assist_loop'
 """``label_source``, detector and labeler of a propagated class."""
@@ -66,12 +68,12 @@ class ItemLabel:
     ``class_detector_version``. ``validated=False`` is valid for
     ``source="import"`` (``options.label_trust: "suggestion"``) and implied for
     ``"propagated"``: the machine pipeline may still relabel it, so it must not
-    be locked (:func:`src.clients.occ.is_locked_class`).
+    be locked (:func:`src.domain.fold_locks.is_locked_class`).
     """
 
     class_id: int
     class_name: str
-    source: Literal['human', 'import', 'propagated']
+    source: Literal['human', 'import', 'propagated', 'detector']
     writer: str
     label_source: str | None = None
     validated: bool = True
@@ -96,6 +98,21 @@ class ItemLabel:
             source='human',
             writer=writer,
             label_source=label_source,
+            op_id=op_id,
+        )
+
+    @classmethod
+    def detector(
+        cls, *, class_id: int, class_name: str, writer: str, op_id: str | None = None
+    ) -> ItemLabel:
+        """The class the detector itself named, adopted onto an item that had none: a machine
+        label, never validated."""
+        return cls(
+            class_id=class_id,
+            class_name=class_name,
+            source='detector',
+            writer=writer,
+            validated=False,
             op_id=op_id,
         )
 
@@ -135,9 +152,8 @@ class ItemLabel:
 def class_label_fields(label: ItemLabel) -> dict[str, Any]:
     """The class fields for a BRAND NEW item (no prior state to snapshot).
 
-    Used by ``build_item_doc`` (``item_doc.py``) when ``DetectedItem.label``
-    is set — a labeled object from a dataset import, or (in principle) any
-    future first-write labeler.
+    The first write of a labeled object (a dataset import, or in principle any
+    future first-write labeler).
     """
     if label.source == 'human':
         fields: dict[str, Any] = {
@@ -146,11 +162,19 @@ def class_label_fields(label: ItemLabel) -> dict[str, Any]:
             'class_source': HUMAN_CLASS_SOURCE,
             'class_validated': True,
             'label_source': label.label_source or 'human',
-            'cluster_id': label.class_id,
-            'cluster_subid': None,
             # Always written for a human label: a single label clears a stale tag.
             'label_op_id': label.op_id,
             **human_class_provenance(),
+        }
+    elif label.source == 'detector':
+        fields = {
+            'class_id': label.class_id,
+            'class_name': label.class_name,
+            'class_source': DETECTOR_CLASS_SOURCE,
+            'class_validated': False,
+            'label_source': DETECTOR_CLASS_SOURCE,
+            'class_labeler': ADOPT_DETECTOR_LABELER,
+            'class_labeled_at': now_iso(),
         }
     elif label.source == 'propagated':
         fields = {
@@ -159,8 +183,6 @@ def class_label_fields(label: ItemLabel) -> dict[str, Any]:
             'class_source': PROPAGATED_CLASS_SOURCE,
             'class_validated': False,
             'label_source': ASSIST_LOOP,
-            'cluster_id': label.class_id,
-            'cluster_subid': None,
             **class_provenance(
                 detector=ASSIST_LOOP, detector_version=label.run_id or '', labeler=ASSIST_LOOP
             ),
@@ -174,110 +196,12 @@ def class_label_fields(label: ItemLabel) -> dict[str, Any]:
             'label_source': label.label_source or LABEL_SOURCE_IMPORT,
             **import_class_provenance(label.import_id or '', now=label.labeled_at),
         }
-        if label.validated:
-            fields['cluster_id'] = label.class_id
-            fields['cluster_subid'] = None
     return fields
-
-
-def class_label_update(current: dict[str, Any], label: ItemLabel) -> dict[str, Any]:
-    """Merge body for a class-label write on an EXISTING item: a
-    restorable pre-write snapshot plus :func:`class_label_fields`.
-
-    This is the single function every human writer calls — the one
-    class-label writer the AST gate
-    (``tests/test_class_label_single_writer.py``) checks for.
-
-    Note: dataset import's `import_dataset()` (`dataset_import/job.py`)
-    does NOT call this on its update path — it goes through
-    `occ_upsert_bulk`'s generic `_merge_preserving_human` guard instead
-    (now with an explicit `is_locked_item` pre-filter), which has no
-    restorable snapshot. Routing dataset import's update path through this function for a real snapshot is future
-    work, not done this pass.
-    """
-    from src.domain.history import record_class_snapshot
-
-    history = record_class_snapshot(
-        current, writer=label.writer, restorable=True, op_id=label.op_id
-    )
-    fields = class_label_fields(label)
-    fields['class_id_history'] = history
-    fields['updated_at'] = now_iso()
-    if label.source == 'human' and label.validated:
-        fields.update(audit_outcome_fields(current, label.class_name))
-    return fields
-
-
-def human_move_class_update(
-    current: dict[str, Any],
-    *,
-    class_id: int,
-    class_name: str,
-    now: str,
-    op_id: str | None = None,
-) -> dict[str, Any]:
-    """Merge body for ``move_crops`` into a CLASS cluster: relabel via
-    ``class_source='human_move'`` (crops.py's ``move_crops`` docstring:
-    "move this to the X cluster" means "this is an X")."""
-    from src.domain.history import record_class_snapshot
-
-    history = record_class_snapshot(
-        current, writer='human:move_crops', restorable=True, op_id=op_id
-    )
-    return {
-        'cluster_id': class_id,
-        'class_id': class_id,
-        'class_name': class_name,
-        'class_source': 'human_move',
-        'class_validated': True,
-        'label_source': 'human',
-        'class_id_history': history,
-        'cluster_subid': None,
-        'label_op_id': op_id,
-        **human_class_provenance(),
-        **audit_outcome_fields(current, class_name),
-        'updated_at': now,
-    }
-
-
-def candidate_move_update(
-    current: dict[str, Any], *, cluster_id: int, now: str, op_id: str | None = None
-) -> dict[str, Any]:
-    """Merge body for ``move_crops`` into a candidate cluster: placement only.
-
-    The item joins the group unvalidated. A locked (human- or
-    import-owned, validated) class is cleared -- the human just said the
-    item isn't that class -- while a machine suggestion is kept. The
-    pre-write state is snapshotted so undo restores it exactly.
-    """
-    from src.clients.occ import is_locked_class
-    from src.domain.history import CLASS_STATE_FIELDS, record_class_snapshot
-
-    update: dict[str, Any] = {
-        'class_id_history': record_class_snapshot(
-            current, writer='human:move_crops', restorable=True, op_id=op_id
-        ),
-    }
-    if is_locked_class(current):
-        update.update(dict.fromkeys(CLASS_STATE_FIELDS))
-    update.update(
-        {
-            'cluster_id': cluster_id,
-            'cluster_subid': None,
-            'class_validated': False,
-            'label_op_id': op_id,
-            'updated_at': now,
-        }
-    )
-    return update
 
 
 __all__ = [
     'ItemLabel',
-    'candidate_move_update',
     'class_label_fields',
-    'class_label_update',
     'human_class_provenance',
-    'human_move_class_update',
     'import_class_provenance',
 ]

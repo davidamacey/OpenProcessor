@@ -1,0 +1,48 @@
+---
+sidebar_position: 21
+title: People
+---
+
+# People
+
+The library groups the faces it finds into **people**. You name them, fix mistakes and, if you want, keep
+a person out of what the library shows or makes.
+
+<Screenshot name="app/library-people-1440.webp" alt="The People screen with two unnamed people" caption="People: one tile per person, with the photo count and a banner for what waits for you" width={1440} height={900} />
+
+## Name a person
+
+1. Open **People** in the sidebar. If it says "No people yet" or faces are waiting, press **Group new faces**.
+2. Open a person and press **Name this person**. The name stays when faces are regrouped.
+3. Use **Show unnamed people** and the **Named** / **Unnamed** filters to work through the rest.
+   Sort by **Most photos**, **Name A-Z** or **Most recent**.
+
+<Screenshot name="app/library-person-1440.webp" alt="One person with their photos and faces" caption="A person: Photos and Faces tabs, More menu, birth date" width={1440} height={900} />
+
+## Fix mistakes
+
+- **Faces** tab: select faces to confirm one that belongs, reject one that does not (a rejected face is
+  never proposed for that person again), move it to another person or split it into a new one.
+- **Review these faces** (the banner on People): the library asks "same person?" for faces it is not
+  sure of; answer yes or no.
+- **Select** on People lets you merge two groups that are the same person.
+- Draw a face the detector missed from the photo viewer (**Add a face**).
+
+## More on a person
+
+- **More** has **Rename**, **Hide from people** (keeps them out of the People list), **Pin to the top** and
+  **Forget this person** (removes the person and the rules that name them).
+- **Add birth date** shows ages on their photos and makes birthday memories possible.
+- After the nightly build a person page shows **Often with** and **Groups**: people who share the most days
+  with them. Nobody you hide or block is listed.
+- To keep a person out of the whole library or only out of memories, add an
+  [exclusion rule](./library-curate.mdx).
+
+## Limits
+
+- Grouping runs after ingest and nightly. **Group new faces** places new faces next to people you already
+  have; on a library with no people yet it groups all the faces instead, so the first people appear without waiting for the nightly run.
+- Face recognition can be switched off at install time (`--no-faces`) or per library; then there are no
+  people, and **Settings** can remove what was stored.
+- Faces and people never go to a labeling project when you [send photos to a project](./send-to-project.mdx).
+- Developer view: [People, for developers](../developer-guide/library-people-dev.mdx).

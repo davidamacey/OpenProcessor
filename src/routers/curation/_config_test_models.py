@@ -78,6 +78,8 @@ class PackTestPrompt(BaseModel):
 
 class PackTestCropResult(BaseModel):
     crop_id: str
+    #: The item's served thumbnail, with its ``c`` cache key.
+    thumbnail_url: str
     #: ``region_verify``: the stored box this verdict is about.
     box_id: str | None = None
     #: The production parser's reading of this crop's answer; ``None`` = no
@@ -142,18 +144,29 @@ class RegionTestCandidate(BaseModel):
     text: str | None
     text_raw: str | None
     text_source: str | None
-    text_engine_version: str | None
+    text_frame: str | None
     text_confidence: float | None
+    text_conf_char_min: float | None
+    text_reader: str | None
+    text_reader_version: str | None
+    text_tier: str | None
+    text_frames: int | None
+    text_frames_agree: int | None
+    text_vote_id: str | None
     text_vlm: str | None
     text_ocr: str | None
     text_choice: str | None
     text_vlm_invalid: str | None
     text_disagreement: bool | None
-    cluster_id: int | None
-    cluster_subid: str | None
-    cluster_distance: float | None
+    cluster_partition_id: str | None
+    cluster_uid: str | None
+    cluster_state: str | None
+    cluster_score: float | None
+    cluster_margin: float | None
+    cluster_assigned_by: str | None
     detected_at: str | None
     locked: bool
+    display_name: str
     #: The item-crop frame (what the leg returned); ``bbox_norm`` is the
     #: source-image frame.
     bbox_in_parent: list[float] | None
@@ -197,6 +210,8 @@ class RegionTestVerify(BaseModel):
 
 class RegionTestResponse(BaseModel):
     crop_id: str
+    #: The tested item's served thumbnail, with its ``c`` cache key.
+    thumbnail_url: str
     profile: RegionTestProfileRef
     #: Whether the item's class is one the profile applies to (its
     #: ``parent_classes``); the worker would skip it otherwise.

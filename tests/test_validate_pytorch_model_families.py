@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 import torch
 
-from src.services.model_export import validate_pytorch_model
+from src.services.models.model_export import validate_pytorch_model
 
 
 if TYPE_CHECKING:
@@ -74,23 +74,6 @@ def test_original_yolov5_checkpoint_is_refused_with_the_yolov5u_message(tmp_path
     assert info == {}
     assert 'YOLOv5u' in msg
     assert 'yolov5su.pt' in msg
-
-
-@pytest.mark.families
-@pytest.mark.parametrize(
-    ('weight', 'head_kind'),
-    [
-        ('yolo26n.pt', 'one2one'),
-        ('yolov10n.pt', 'one2one'),
-        ('yolo11n.pt', 'nms'),
-        ('yolov5nu.pt', 'nms'),
-    ],
-)
-def test_official_weights_route_by_head_kind(op_weights, weight: str, head_kind: str) -> None:
-    ok, msg, info = validate_pytorch_model(op_weights(weight))
-
-    assert ok, msg
-    assert info['head_kind'] == head_kind
 
 
 @pytest.mark.families

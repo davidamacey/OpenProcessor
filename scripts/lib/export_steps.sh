@@ -33,13 +33,10 @@ export_yolo_detection() {
     # Create output directory
     mkdir -p "$MODELS_DIR/$model_name/1"
 
-    # Run export via export_models.py (needs all formats for end2end dependency)
-    if run_in_export_container python /app/export/export_models.py \
+    # One script: the fused ONNX, the engine, config.pbtxt and labels.txt
+    if run_in_export_container python /app/export/ultralytics_export.py \
         --models small \
-        --formats onnx_end2end trt_end2end \
-        --normalize-boxes \
-        --generate-config \
-        --save-labels \
+        --formats trt \
         2>&1 | tee /tmp/export_yolo.log; then
 
         if [[ -f "$plan_path" ]] && [[ -s "$plan_path" ]]; then
@@ -104,9 +101,6 @@ export_arcface() {
 
     mkdir -p "$MODELS_DIR/$model_name/1"
 
-    # Copy ONNX to models dir for trtexec access
-    cp "$PYTORCH_MODELS_DIR/$source_model" "$MODELS_DIR/$source_model"
-
     log_info "Running ArcFace export (Python TensorRT API)..."
 
     if run_in_export_container python /app/export/export_face_recognition.py \
@@ -119,8 +113,6 @@ export_arcface() {
             local size
             size=$(du -h "$plan_path" | cut -f1)
             log_success "ArcFace exported: $size"
-            # Cleanup ONNX from models dir
-            rm -f "$MODELS_DIR/$source_model"
             return 0
         fi
     fi
@@ -188,8 +180,8 @@ export_mobileclip_text() {
 
 # Export PaddleOCR models (uses dedicated script)
 export_paddleocr() {
-    local det_plan="$MODELS_DIR/paddleocr_det_trt/1/model.plan"
-    local rec_plan="$MODELS_DIR/paddleocr_rec_trt/1/model.plan"
+    local det_plan="$MODELS_DIR/paddleocr_det_trt_uint8/1/model.plan"
+    local rec_plan="$MODELS_DIR/paddleocr_rec_trt_uint8/1/model.plan"
 
     log_step "Exporting PaddleOCR models..."
     log_info "  Estimated time: ~25 minutes (detection + recognition)"
@@ -208,14 +200,12 @@ export_paddleocr() {
 
     # Use 'all' command to run full pipeline:
     # 1. Download detection + multilingual recognition ONNX
-    # 2. Setup dictionary
-    # 3. Convert both to TensorRT (via docker compose run)
-    # 4. Create Triton configs
+    # 2. Convert both to TensorRT (via docker compose run); the exporters write the Triton configs
     "$script" all 2>&1 | tee /tmp/export_paddleocr.log
 
     # Verify both plan files exist (pipeline exit code can be masked by tee)
-    if [[ -f "$det_plan" ]] && [[ -s "$det_plan" ]] && \
-       [[ -f "$rec_plan" ]] && [[ -s "$rec_plan" ]]; then
+    if [[ -f "$det_plan" ]] && [[ -s "$det_plan" ]] \
+        && [[ -f "$rec_plan" ]] && [[ -s "$rec_plan" ]]; then
         log_success "PaddleOCR models exported"
         return 0
     fi
@@ -226,9 +216,8 @@ export_paddleocr() {
 }
 
 # G-07: PE-Core-L14-336 image encoder. Required (not curation-only) --
-# docker-compose.yml's default --load-model list includes
-# pe_image_encoder, and Triton's explicit model-control-mode exits at
-# startup if any listed model fails to load. So this must run in the
+# docker-compose.yml's default OP_TRITON_PRELOAD list includes
+# pe_image_encoder, and the models it names load at start. So this must run in the
 # same automated flow as every other model above, not be left to a
 # separate `make export-pe` a core-install user would never know to run.
 export_pe() {
@@ -252,29 +241,37 @@ export_pe() {
         return 1
     fi
 
-    # Path 1: TensorRT. Known to fail on some TRT builds (attention-pool
-    # ops) -- fall back to Path 2 (ONNX Runtime via Triton) rather than
-    # failing the whole export, matching `make export-pe`'s own note.
     if ONNX_PATH="$onnx_path" bash "$PROJECT_DIR/export/build_pe_trt.sh" 2>&1 | tee /tmp/export_pe_trt.log \
         && [[ -f "$plan_path" ]] && [[ -s "$plan_path" ]]; then
         log_success "PE-Core image encoder exported (TensorRT)"
     else
-        log_warn "PE-Core TensorRT build failed or produced no plan -- falling back to ONNX Runtime"
-        if ! ONNX_PATH="$onnx_path" bash "$PROJECT_DIR/export/build_pe_ort_fallback.sh" 2>&1 | tee /tmp/export_pe_ort.log; then
-            log_error "PE-Core export failed (both TensorRT and ONNX Runtime paths)"
-            log_info "Check logs: /tmp/export_pe_trt.log, /tmp/export_pe_ort.log"
-            return 1
-        fi
-        log_success "PE-Core image encoder exported (ONNX Runtime fallback)"
+        log_error "PE-Core TensorRT build failed or produced no plan"
+        log_info "Check log: /tmp/export_pe_trt.log"
+        return 1
     fi
 
-    # Text tower: runs in-process (ONNX Runtime), not on Triton -- no
-    # --load-model entry needed, so a failure here is a warning, not a
-    # hard failure of the whole export step (semantic-search TEXT
-    # queries degrade to PyTorch eager; embeddings/near-dup/clustering,
-    # which only need the image tower above, are unaffected).
-    if ! run_in_export_container python /app/export/export_pe_text_encoder.py 2>&1 | tee /tmp/export_pe_text.log; then
-        log_warn "PE-Core text tower export failed -- semantic-search text queries will fall back to PyTorch eager"
+    # The crop encoder (the same weights at a 224 input) is in the same default OP_TRITON_PRELOAD list.
+    log_step "Exporting PE-Core crop encoder (pe_crop_encoder)..."
+    log_info "  Estimated time: ~${EXPORT_TIMES[pe_crop_encoder]} minutes"
+    mkdir -p "$MODELS_DIR/pe_crop_encoder/1"
+    if ! run_in_export_container python /app/export/export_pe_image_encoder.py --crop 2>&1 | tee /tmp/export_pe_crop.log; then
+        log_error "PE-Core crop encoder ONNX export failed"
+        log_info "Check log: /tmp/export_pe_crop.log"
+        return 1
+    fi
+    if ! PE_ROLE=crop bash "$PROJECT_DIR/export/build_pe_trt.sh" 2>&1 | tee /tmp/export_pe_crop_trt.log \
+        || [[ ! -s "$MODELS_DIR/pe_crop_encoder/1/model.plan" ]]; then
+        log_error "PE-Core crop encoder TensorRT build failed or produced no plan"
+        log_info "Check log: /tmp/export_pe_crop_trt.log"
+        return 1
+    fi
+    log_success "PE-Core crop encoder exported (TensorRT)"
+
+    # Text tower: a parity-gated TensorRT FP16 plan served by Triton as pe_text_encoder. A failure here is a
+    # warning: the image tower above (embeddings, near-dup, clustering) does not need it, only text queries do.
+    if ! run_in_export_container python /app/export/export_pe_text_encoder.py \
+        --install-triton --models-dir /app/models 2>&1 | tee /tmp/export_pe_text.log; then
+        log_warn "PE-Core text tower export failed -- semantic-search text queries will fail until it is built"
         log_info "Check log: /tmp/export_pe_text.log"
     fi
 

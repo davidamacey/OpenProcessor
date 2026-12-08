@@ -1,53 +1,29 @@
 <script lang="ts">
   /**
-   * The deployment's segmenters as served by `GET /config/vocabulary`
-   * `segmenters[]`: status, endpoint, masks, the server's
-   * candidate cap and the segmenter's own score floor. Shown next to the
-   * profile's segmenter fields so the author sees the served limits; no
-   * client cap or floor exists. Status ids have no served labels.
+   * The segmenter beside a profile's segmenter fields: the one served notice (what is the case,
+   * what to do next, `SegmenterNotice`) and, when one is set up, the limits the server applies
+   * (`GET /config/vocabulary` `segmenters[]`: the candidate cap and the segmenter's own score
+   * floor). No client cap or floor exists.
    */
+  import SegmenterNotice from '$components/openVocab/SegmenterNotice.svelte';
+  import type { SegmenterAvailability } from '$lib/types_openVocab';
   import type { VocabSegmenter } from '$lib/types_profiles';
 
   interface Props {
+    status: SegmenterAvailability;
     segmenters: VocabSegmenter[];
   }
 
-  let { segmenters }: Props = $props();
+  let { status, segmenters }: Props = $props();
 </script>
 
-<div
-  class="rounded border border-zinc-800 bg-zinc-900/40 p-2 text-xs"
-  data-testid="segmenter-status"
->
-  {#if segmenters.length === 0}
-    <p class="text-zinc-400">No segmenter is configured on this deployment.</p>
-  {:else}
-    <table class="w-full text-left">
-      <thead class="text-zinc-500">
-        <tr>
-          <th class="py-0.5 pr-3 font-normal">Segmenter</th>
-          <th class="py-0.5 pr-3 font-normal">Status</th>
-          <th class="py-0.5 pr-3 font-normal">Masks</th>
-          <th class="py-0.5 pr-3 text-right font-normal">Candidate cap</th>
-          <th class="py-0.5 text-right font-normal">Default floor</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each segmenters as s (s.name)}
-          <tr class="border-t border-zinc-800" data-testid="segmenter-row">
-            <td class="py-0.5 pr-3">
-              <span class="font-mono">{s.choice.label}</span>
-              {#if s.endpoint}<span class="block font-mono text-[10px] text-zinc-500"
-                  >{s.endpoint}</span
-                >{/if}
-            </td>
-            <td class="py-0.5 pr-3 font-mono">{s.status}</td>
-            <td class="py-0.5 pr-3">{s.masks ? 'yes' : 'no'}</td>
-            <td class="py-0.5 pr-3 text-right font-mono">{s.max_candidates ?? '—'}</td>
-            <td class="py-0.5 text-right font-mono">{s.default_min_score ?? '—'}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/if}
+<div class="flex flex-col gap-2" data-testid="segmenter-status">
+  <SegmenterNotice segmenter={status} />
+  {#each segmenters as s (s.name)}
+    <p class="text-meta text-fg-2" data-testid="segmenter-row">
+      {s.choice.label}: candidate cap
+      <span class="tabular-nums text-fg-1">{s.max_candidates ?? '—'}</span>, default score
+      floor <span class="tabular-nums text-fg-1">{s.default_min_score ?? '—'}</span>
+    </p>
+  {/each}
 </div>

@@ -55,8 +55,12 @@ describe('shared item-filter enums equal the contract enums', () => {
     expect([...EMBEDDING_STATES].sort()).toEqual(
       enumOf(prop('ItemFilter', 'embedding_state')),
     );
+    // The item wire reports one state per embedding space: a map of these states.
+    const perSpace = prop('ItemDoc', 'embedding_states') as {
+      additionalProperties?: { enum?: string[] };
+    };
     expect([...EMBEDDING_STATES].sort()).toEqual(
-      enumOf(prop('ItemDoc', 'embedding_state')),
+      [...(perSpace.additionalProperties?.enum ?? [])].sort(),
     );
   });
 
@@ -83,21 +87,30 @@ describe('shared item-filter enums equal the contract enums', () => {
 describe('item-filter body schemas', () => {
   it('ItemFilter has exactly the served properties', () => {
     const local = keys({
+      audit_outcome: true,
       class_id: true,
       class_names: true,
       class_source: true,
       classifier_conf_lt: true,
-      cluster_id: true,
-      cluster_subid: true,
+      cluster_uids: true,
+      geo_bbox: true,
+      geo_polygon: true,
+      has_location: true,
+      viz_box: true,
+      near_dup_group: true,
       conf_max: true,
       conf_min: true,
       dataset_split: true,
       detector_class_names: true,
       detector_conf_max: true,
       detector_conf_min: true,
+      detectors: true,
       embedding_state: true,
       exclude_class_names: true,
+      excluded_reason: true,
+      image_ids: true,
       import_id: true,
+      in_training_set: true,
       item_text: true,
       label_source: true,
       label_validated: true,
@@ -111,11 +124,15 @@ describe('item-filter body schemas', () => {
       origin: true,
       proposed_by_import: true,
       region_gate_skipped: true,
+      region_text: true,
+      region_text_match: true,
       review_dismissed: true,
       review_status: true,
       review_tab: true,
       source: true,
       source_prompt: true,
+      taken_from: true,
+      taken_to: true,
     } satisfies Record<keyof T.ItemFilter, true>);
     expect(local).toEqual(Object.keys(schema('ItemFilter').properties ?? {}).sort());
   });
@@ -149,6 +166,21 @@ describe('ItemFilterQuery', () => {
       review_status: true,
       open_vocab_set: true,
       source_prompt: true,
+      taken_from: true,
+      taken_to: true,
+      image_id: true,
+      cluster_uid: true,
+      geo_bbox: true,
+      geo_polygon: true,
+      has_location: true,
+      viz_box: true,
+      near_dup_group: true,
+      region_text_match: true,
+      import_id: true,
+      audit_outcome: true,
+      detector_id: true,
+      in_training_set: true,
+      excluded_reason: true,
     } satisfies Record<keyof T.ItemFilterQuery, true>);
     const path = Object.keys(S.paths).find((p) =>
       /\/projects\/\{project\}\/crops$/.test(p),
@@ -180,19 +212,39 @@ describe('CropFilter (getCrops spreads every key into the query)', () => {
       review_status: true,
       open_vocab_set: true,
       source_prompt: true,
-      cluster_id: true,
+      taken_from: true,
+      taken_to: true,
+      image_id: true,
+      cluster_uid: true,
+      geo_bbox: true,
+      geo_polygon: true,
+      has_location: true,
+      near_dup_group: true,
       label_source: true,
       class_source: true,
       label_validated: true,
       source: true,
       sort: true,
+      order: true,
+      k: true,
       limit: true,
-      page: true,
+      cursor: true,
+      detector_class_name: true,
+      detector_conf_min: true,
+      detector_conf_max: true,
+      review_tab: true,
       min_blur_ratio: true,
       classifier_conf_lt: true,
       review_dismissed: true,
       include_excluded: true,
       item_text: true,
+      region_text_match: true,
+      import_id: true,
+      viz_box: true,
+      audit_outcome: true,
+      detector_id: true,
+      in_training_set: true,
+      excluded_reason: true,
     } satisfies Record<keyof CropFilter, true>);
     const path = Object.keys(S.paths).find((p) =>
       /\/projects\/\{project\}\/crops$/.test(p),

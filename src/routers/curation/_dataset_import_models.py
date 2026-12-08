@@ -149,6 +149,9 @@ class NextStep(BaseModel):
     method: str
     path: str
     reason: str
+    body: dict[str, Any] | None = Field(
+        default=None, description='JSON request body to send with the step, when it needs one.'
+    )
 
 
 class DatasetImportSource(BaseModel):
@@ -179,6 +182,8 @@ class DatasetUndoReportWire(BaseModel):
 class DatasetImportJob(BaseModel):
     project: str
     import_id: str
+    job_id: str | None = None
+    """The queued job to poll (`GET /jobs/{id}`): the undo job while an undo runs."""
     import_key: str
     name: str
     status: ImportStatus
@@ -241,14 +246,17 @@ class DatasetUndoRequest(BaseModel):
 
     dry_run: bool = True
     remove_images: bool = True
+    """Erase the photos only this import holds (no other import, combine or human claim)."""
     deprecate_created_classes: bool = True
 
 
-class DatasetUploadResponse(BaseModel):
+class DatasetUploadAccepted(BaseModel):
+    """The archive is stored and its extraction queued. The job's result carries
+    ``{upload_id, dataset_path, bytes, files}`` once it completes."""
+
     upload_id: str
-    dataset_path: str
-    bytes: int
-    files: int
+    job_id: str
+    status: Literal['queued']
 
 
 class DatasetFormatInfo(BaseModel):

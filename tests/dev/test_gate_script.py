@@ -25,7 +25,9 @@ start=$(date +%s.%N)
 sleep "${FAKE_SLEEP:-0.1}"
 rc=0
 case "$name $*" in *"${FAKE_FAIL:-@@never@@}"*) rc=7 ;; esac
+case "$name $*" in *"${FAKE_NM:-@@never@@}"*) rc=4 ;; esac
 echo "$start $(date +%s.%N) $(basename "$PWD") $name $*" >> "$FAKE_LOG"
+case "$*" in *--collect-only*) echo "tests/test_a.py::test_x" ;; esac
 exit $rc
 """
 
@@ -48,6 +50,8 @@ def tree(tmp_path: Path):
     )
     for n in ('pip', 'pre-commit', 'python'):
         _exe(root / '.venv' / 'bin' / n)
+    for n in ('gate_verdict.py', 'gate_collect_ids.sh', 'gate_skips.txt'):
+        shutil.copy(SCRIPT.parent / n, root / 'scripts' / 'dev' / n)
     bindir = tmp_path / 'bin'
     for n in ('npm', 'npx', 'make'):
         _exe(bindir / n)
@@ -61,6 +65,7 @@ def tree(tmp_path: Path):
         'GATE_LOADAVG': str(load),
         'GATE_HOLD_SECS': '0.1',
         'GATE_NICE': '0',
+        'GATE_PYTHON': str(root / '.venv' / 'bin' / 'python'),
         'FAKE_LOG': str(log),
     }
     for k in ('GATE_OUT', 'GATE_MAX_LOAD', 'GATE_XDIST'):
@@ -140,7 +145,7 @@ def test_summary_lists_every_step_with_logs(tree):
 
 def test_pytest_marker_expression_read_from_pyproject(tree):
     _run(tree, 'py', extra={'GATE_XDIST': '3'})
-    pytest_call = next(c[3] for c in _calls(tree) if c[3].startswith('python -m pytest'))
+    pytest_call = next(c[3] for c in _calls(tree) if c[3].startswith('python -m pytest tests/'))
     assert '-m not live and not db' in pytest_call
     assert '-n 3' in pytest_call
 
@@ -175,3 +180,61 @@ def test_load_hold_is_recorded(tree):
     summary = ''.join(p.read_text() for p in tree['out'].glob('summary_*.txt'))
     assert 'hold' in summary
     assert '99.0' in summary
+
+
+def test_load_hold_gives_up_after_the_bound(tree):
+    tree['load'].write_text('99.0 99.0 99.0 1/1 1\n')
+    env = {**tree['env'], 'GATE_NICE': '1', 'GATE_MAX_LOAD': '5', 'GATE_MAX_HOLD_SECS': '1'}
+    if shutil.which('ionice') is None or shutil.which('nice') is None:
+        pytest.skip('nice/ionice missing')
+    res = subprocess.run(
+        ['bash', str(SCRIPT), 'py', str(tree['out'])],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    summary = ''.join(p.read_text() for p in tree['out'].glob('summary_*.txt'))
+    assert 'gave up after' in summary
+
+
+def test_pytest_writes_junit_and_skip_reasons_and_the_ids_are_recorded(tree):
+    res = _run(tree, 'py')
+    assert res.returncode == 0, res.stdout + res.stderr
+    pytest_call = next(c[3] for c in _calls(tree) if c[3].startswith('python -m pytest tests/'))
+    assert '--junitxml=' in pytest_call
+    assert ' -rs' in pytest_call
+    assert (tree['out'] / 'ids_offline.txt').read_text().strip() == 'tests/test_a.py::test_x'
+    head = (tree['out'] / 'head.txt').read_text()
+    assert 'dirty:' in head
+
+
+def test_the_verdict_runs_last_and_not_measured_is_exit_4(tree):
+    res = _run(tree, 'py', extra={'FAKE_NM': 'gate_verdict'})
+    assert res.returncode == 4, res.stdout + res.stderr
+    assert 'GATE NOT MEASURED' in res.stdout
+    verdict = [c for c in _calls(tree) if 'gate_verdict.py' in c[3]]
+    assert len(verdict) == 1
+    assert (
+        'gate_verdict.py' in tree['log'].read_text().splitlines()[-1]
+    )  # the last thing the gate ran
+
+
+def test_a_failed_verdict_fails_the_gate(tree):
+    res = _run(tree, 'py', extra={'FAKE_FAIL': 'gate_verdict'})
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'GATE FAILED' in res.stdout
+
+
+def test_the_frontend_track_alone_has_no_pytest_verdict(tree):
+    res = _run(tree, 'fe')
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert not any('gate_verdict.py' in c[3] for c in _calls(tree))
+
+
+def test_an_expected_head_is_passed_to_the_verdict_with_the_clean_tree_rule(tree):
+    _run(tree, 'py', extra={'GATE_EXPECT_HEAD': 'abc123'})
+    verdict = next(c[3] for c in _calls(tree) if 'gate_verdict.py' in c[3])
+    assert '--expect-head abc123 --require-clean' in verdict

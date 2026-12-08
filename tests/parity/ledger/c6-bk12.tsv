@@ -1,0 +1,1 @@
+tests/library/test_playable_lifecycle.py::test_the_retryable_reasons_are_the_four_a_new_attempt_can_fix	gone: renamed to test_the_retryable_reasons_are_the_five_a_new_attempt_can_fix (store_unavailable joined the set)

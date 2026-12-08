@@ -98,4 +98,8 @@ survey of 2026-10-04.
 | Teams needing video, 3D or segmentation labels | Poor today |
 | Closed-source commercial products embedding it | Needs license review |
 
+The photo library (gallery) side of the product is compared with photo apps in
+[11-photo-library-apps-comparison.md](11-photo-library-apps-comparison.md); this file covers
+annotation and curation tools only.
+
 Last updated 2026-10-04. Sources: [10-sources.md](10-sources.md) and files 02-08.

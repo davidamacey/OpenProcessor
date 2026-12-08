@@ -27,51 +27,33 @@ source "${SCRIPT_DIR}/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/gpu.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/bind_dirs.sh"
+source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/backup_nas.sh"
+source "${SCRIPT_DIR}/lib/compose_files.sh"
+source "${SCRIPT_DIR}/lib/source_roots.sh"
 source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
-source "${SCRIPT_DIR}/lib/cropwright_auth.sh"
+source "${SCRIPT_DIR}/lib/api_ready.sh"
 
 # Installer plan section 5.1: every compose call goes through dc(), which
 # always passes -p, --env-file and --project-directory. Section 5.5:
 # PROJECT_DIR is the directory holding docker-compose.yml, whether that's a
 # checkout or an install dir; in a checkout (src/main.py exists next to the
 # compose file) it adds the dev overlay for hot-reload.
-DC_FILES=(-f "$PROJECT_DIR/docker-compose.yml")
+compose_file_args "$PROJECT_DIR"
+DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
 if [[ -f "$PROJECT_DIR/src/main.py" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.dev.yml")
     IS_CHECKOUT=1
 else
     IS_CHECKOUT=0
 fi
-if [[ -f "$PROJECT_DIR/docker-compose.cpu.yml" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.cpu.yml")
-fi
+refuse_control_plane_only_install "$PROJECT_DIR"
 _env_value() {
     local key="$1" file="${2:-$PROJECT_DIR/.env}"
     [[ -f "$file" ]] || return 0
     awk -v k="$key" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$file"
 }
-
-# The opt-in ingest load profile (OP_LOAD_PROFILE=ingest in .env): Triton preloads only the models
-# photo ingest calls.
-if [[ -f "$PROJECT_DIR/docker-compose.ingest-focus.yml" && "$(_env_value OP_LOAD_PROFILE)" == "ingest" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.ingest-focus.yml")
-fi
-# Faces off (OP_FACES_ENABLED=false in .env): Triton does not preload the face models. The
-# ingest-focus overlay already omits them and both replace `command`, so never add both.
-case "$(_env_value OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
-    0|false|no|off)
-        if [[ -f "$PROJECT_DIR/docker-compose.faces-off.yml" && "$(_env_value OP_LOAD_PROFILE)" != "ingest" ]]; then
-            DC_FILES+=(-f "$PROJECT_DIR/docker-compose.faces-off.yml")
-        fi
-        ;;
-esac
-# The user's own overrides (extra bind mounts, a second source root), last so
-# they win. docker-compose.override.yml is not read: the file name is yours.
-if [[ -f "$PROJECT_DIR/docker-compose.local.yml" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.local.yml")
-fi
 
 # B3: the project name comes from this directory's own .env (and must match
 # .install/state.json), never from a default. With nothing resolvable the
@@ -82,12 +64,18 @@ resolve_project() {
     local from_env from_state=""
     from_env="$(_env_value COMPOSE_PROJECT_NAME)"
     if [[ "$IS_CHECKOUT" != 1 ]]; then
-        [[ -f "$PROJECT_DIR/.env" ]] || { log_error "no .env in ${PROJECT_DIR}: not an OpenProcessor install dir"; exit 3; }
-        [[ -n "$from_env" ]] || { log_error "${PROJECT_DIR}/.env has no COMPOSE_PROJECT_NAME; refusing to guess a compose project"; exit 3; }
+        [[ -f "$PROJECT_DIR/.env" ]] || {
+            log_error "no .env in ${PROJECT_DIR}: not an OpenProcessor install dir"; exit 3
+        }
+        [[ -n "$from_env" ]] || {
+            log_error "${PROJECT_DIR}/.env has no COMPOSE_PROJECT_NAME; refusing to guess a compose project"; exit 3
+        }
         # The install's own state.json is the proof this directory (and so
         # this project) was created by setup-openprocessor.sh.
         local state="$PROJECT_DIR/.install/state.json" from_dir
-        [[ -f "$state" ]] || { log_error "${PROJECT_DIR} has no .install/state.json: not an install made by setup-openprocessor.sh"; exit 3; }
+        [[ -f "$state" ]] || {
+            log_error "${PROJECT_DIR} has no .install/state.json: not an install made by setup-openprocessor.sh"; exit 3
+        }
         from_state="$(sed -n -E 's/^  "project": "([^"]*)",?$/\1/p' "$state" | head -n1)"
         from_dir="$(sed -n -E 's/^  "install_dir": "([^"]*)",?$/\1/p' "$state" | head -n1)"
         if [[ "$from_state" != "$from_env" ]]; then
@@ -96,6 +84,8 @@ resolve_project() {
         fi
         if [[ "$from_dir" != "$PROJECT_DIR" ]]; then
             log_error ".install/state.json belongs to ${from_dir:-another dir}, not ${PROJECT_DIR}"
+            [[ -n "$from_dir" && ! -e "$from_dir/.install/state.json" ]] \
+                && log_error "that directory no longer holds an install: if this one was moved, adopt it: ./setup-openprocessor.sh --dir ${PROJECT_DIR} --adopt-moved-install"
             exit 3
         fi
     fi
@@ -120,11 +110,11 @@ resolve_project() {
 }
 
 _dc_is_readonly() {
-    while (( $# > 0 )); do
+    while (($# > 0)); do
         case "$1" in
             --profile) shift 2 ;;
             -*) shift ;;
-            config|ps|version|images|ls|logs|port|top) return 0 ;;
+            config | ps | version | images | ls | logs | port | top) return 0 ;;
             *) return 1 ;;
         esac
     done
@@ -138,11 +128,13 @@ assert_project_owned() {
     local project="$1" dir="$2" out wd
     [[ -n "${_OWNED_OK[$project]:-}" ]] && return 0
     if ! out="$(docker ps -a --filter "label=com.docker.compose.project=${project}" \
-            --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' 2>&1)"; then
+        --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' 2>&1)"; then
         log_error "cannot query Docker (${out}); refusing to change project '${project}'"
         exit 5
     fi
-    [[ -z "$out" ]] && { _OWNED_OK[$project]=1; return 0; }
+    [[ -z "$out" ]] && {
+        _OWNED_OK[$project]=1; return 0
+    }
     while IFS= read -r wd; do
         wd="${wd#*|}"
         if [[ -z "$wd" ]]; then
@@ -176,6 +168,7 @@ dc() {
         assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"
         assert_bind_consented
     fi
+    compose_args_run_up "$@" && compose_remove_leftovers "$OP_PROJECT"
     if [[ "$IS_CHECKOUT" == 1 ]]; then
         COMPOSE_PROJECT_NAME="$OP_PROJECT" "${cmd[@]}"
     else
@@ -192,13 +185,12 @@ require_checkout() {
 }
 
 # resolve every port from THIS deployment's .env (falling back to the
-# stock defaults) instead of hardcoding localhost:4603/4600/4607/4605. On a
+# stock defaults) instead of hardcoding localhost:4603/4600/4605. On a
 # shared host running a second isolated stack (remapped ports via .env),
 # the hardcoded literals used to report ANOTHER stack's /health as this
 # one's.
 API_PORT="$(env_port API_PORT 4603)"
 TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
-OPENSEARCH_PORT="$(env_port OPENSEARCH_PORT 4607)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Source optional libraries only when needed
@@ -227,6 +219,22 @@ load_cli_gpu_lib() {
     source "${SCRIPT_DIR}/lib/cli_gpu.sh"
 }
 
+load_cli_transcribe_lib() {
+    source "${SCRIPT_DIR}/lib/cli_transcribe.sh"
+}
+
+load_cli_network_lib() {
+    source "${SCRIPT_DIR}/lib/cli_network.sh"
+}
+
+load_cli_quarantine_lib() {
+    source "${SCRIPT_DIR}/lib/cli_quarantine.sh"
+}
+
+load_cli_backup_lib() {
+    source "${SCRIPT_DIR}/lib/cli_backup.sh"
+}
+
 # =============================================================================
 # Service Management
 # =============================================================================
@@ -235,10 +243,23 @@ cmd_start() {
     log_step "Starting OpenProcessor services..."
     cd "$PROJECT_DIR"
     ensure_bind_mount_dirs "$PROJECT_DIR"
+    resolve_project
+    data_dir_prepare "$PROJECT_DIR" "$OP_PROJECT" || exit 1
+    backup_nas_prepare "$PROJECT_DIR" || exit 1
+    # Every service that reads sources gets the roots of OP_SOURCE_EXTRA_ROOTS: a root added to .env
+    # since the last start reaches all of them at this start.
+    if [[ -n "$(_env_value OP_SOURCE_EXTRA_ROOTS)" || -f "$PROJECT_DIR/$SOURCE_ROOTS_OVERLAY" ]]; then
+        source_roots_write "$PROJECT_DIR" || exit 1
+    fi
     dc up -d --remove-orphans
     log_success "Services started"
+    # The containers are up once they answer /live; the Triton models load after that. Waiting for
+    # them is bounded (OP_READY_TIMEOUT) and ends in "still loading", never in "unhealthy".
+    local ready_rc=0
+    api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || ready_rc=$?
     echo ""
     cmd_status
+    return "$ready_rc"
 }
 
 cmd_stop() {
@@ -252,10 +273,12 @@ cmd_restart() {
     local service="${1:-}"
 
     if [[ -n "$service" ]]; then
-        log_step "Restarting $service..."
+        log_step "Recreating $service from the current configuration..."
         cd "$PROJECT_DIR"
-        dc restart "$service"
-        log_success "$service restarted"
+        # `docker compose restart` keeps the old container, so a changed .env key or mount is not
+        # applied; recreating the one service (its dependencies untouched) reads the config again.
+        dc up -d --force-recreate --no-deps "$service"
+        log_success "$service restarted with the current configuration"
     else
         log_step "Restarting all services..."
         cd "$PROJECT_DIR"
@@ -290,11 +313,11 @@ cmd_logs() {
 # status is never appended a second time.
 status_probe() {
     local label="$1" active="$2" service="$3" url="$4" down_color="$5" code
-    if [[ -n "$active" ]] && ! grep -qx -- "$service" <<<"$active"; then
+    if [[ -n "$active" ]] && ! grep -qx -- "$service" <<< "$active"; then
         echo -e "  ${label}not part of this install"
         return 0
     fi
-    code="$(curl -s -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w "%{http_code}" "$url" 2> /dev/null || true)"
     code="${code:-000}"
     if [[ "$code" == "200" ]]; then
         echo -e "  ${label}${GREEN}healthy${NC}"
@@ -305,6 +328,33 @@ status_probe() {
     fi
 }
 
+# status_internal_services ACTIVE_SERVICES -- one line per service without a host port (the Python
+# API behind the front, the frame engine and the control plane), from compose's own state and
+# health (db-migrate is a one-shot: exit code 0 is its healthy end state).
+status_internal_services() {
+    local active="$1" ps svc line state health code
+    ps="$(dc ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2> /dev/null || true)"
+    for svc in api-py frame-engine postgres valkey db-migrate jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower library-render; do
+        if [[ -n "$active" ]] && ! grep -qx -- "$svc" <<< "$active"; then
+            printf '  %-20snot part of this install\n' "${svc}:"
+            continue
+        fi
+        line="$(awk -F'|' -v s="$svc" '$1 == s { print; exit }' <<< "$ps")"
+        IFS='|' read -r _ state health code <<< "$line"
+        if [[ -z "$line" ]]; then
+            printf '  %-20s%bnot created%b\n' "${svc}:" "$YELLOW" "$NC"
+        elif [[ "$svc" == db-migrate && "$state" == exited && "$code" == 0 ]]; then
+            printf '  %-20s%bcompleted%b\n' "${svc}:" "$GREEN" "$NC"
+        elif [[ "$health" == healthy || (-z "$health" && "$state" == running) ]]; then
+            printf '  %-20s%b%s%b\n' "${svc}:" "$GREEN" "${health:-running}" "$NC"
+        elif [[ "$health" == starting ]]; then
+            printf '  %-20s%bstarting%b\n' "${svc}:" "$YELLOW" "$NC"
+        else
+            printf '  %-20s%b%s%b\n' "${svc}:" "$RED" "${health:-$state}" "$NC"
+        fi
+    done
+}
+
 cmd_status() {
     print_header "OpenProcessor Status"
 
@@ -312,27 +362,31 @@ cmd_status() {
 
     # Container status
     echo -e "${BOLD}Containers:${NC}"
-    dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || \
-        dc ps
+    dc ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2> /dev/null \
+        || dc ps
 
     echo ""
 
     # Health checks. Only services this install runs are probed: compose lists
-    # the services of the active profiles and overlays, so a control-plane-only
-    # install has no Triton and a core install has no Grafana. If compose cannot
-    # say, probe everything rather than hide a service.
+    # the services of the active profiles and overlays, so a core install has no
+    # Grafana. If compose cannot say, probe everything rather than hide a service.
     echo -e "${BOLD}Health Checks:${NC}"
 
     local active
-    active="$(dc config --services 2>/dev/null || true)"
+    active="$(dc config --services 2> /dev/null || true)"
 
     status_probe "API (${API_PORT}):       " "$active" api "localhost:${API_PORT}/health" "$RED"
+    # While the API is not ready, say how far the models are (a 503 above is "loading", not "broken").
+    if [[ -z "$active" ]] || grep -qx -- api <<< "$active"; then
+        api_ready_status_line "localhost:${API_PORT}"
+    fi
     status_probe "Triton (${TRITON_HTTP_PORT}):    " "$active" triton-server \
         "localhost:${TRITON_HTTP_PORT}/v2/health/ready" "$RED"
-    status_probe "OpenSearch (${OPENSEARCH_PORT}): " "$active" opensearch "localhost:${OPENSEARCH_PORT}" "$RED"
     status_probe "Grafana (${GRAFANA_PORT}):   " "$active" grafana "localhost:${GRAFANA_PORT}/api/health" "$YELLOW"
+    status_internal_services "$active"
 
     echo ""
+    storage_check_data_location "$PROJECT_DIR"
 
     # GPU status
     if command -v nvidia-smi &> /dev/null; then
@@ -345,16 +399,15 @@ cmd_health() {
     log_info "Checking API health..."
 
     local response
-    response=$(curl -s "localhost:${API_PORT}/health" 2>/dev/null)
+    response=$(curl -s "localhost:${API_PORT}/health" 2> /dev/null)
 
     if [[ -n "$response" ]]; then
-        echo "$response" | python3 -m json.tool 2>/dev/null || echo "$response"
+        echo "$response" | python3 -m json.tool 2> /dev/null || echo "$response"
     else
         log_error "API not responding"
         return 1
     fi
 }
-
 
 # =============================================================================
 # Main
@@ -362,11 +415,11 @@ cmd_health() {
 
 main() {
     local command="${1:-help}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
 
     # Only here: dc() often runs inside a command substitution, where an exit is swallowed.
     case "$command" in
-        help|--help|-h|version) ;;
+        help | --help | -h | version) ;;
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 
@@ -417,6 +470,42 @@ main() {
             load_cli_core_lib
             cmd_faces "$@"
             ;;
+        ocr)
+            load_cli_core_lib
+            cmd_ocr "$@"
+            ;;
+        user)
+            load_cli_core_lib
+            cmd_user "$@"
+            ;;
+        places)
+            load_cli_core_lib
+            cmd_places "$@"
+            ;;
+        quarantine)
+            load_cli_quarantine_lib
+            cmd_quarantine "$@"
+            ;;
+        network)
+            load_cli_network_lib
+            cmd_network "$@"
+            ;;
+        transcribe)
+            load_cli_transcribe_lib
+            cmd_transcribe "$@"
+            ;;
+        identity-text)
+            load_cli_core_lib
+            cmd_identity_text "$@"
+            ;;
+        backup)
+            load_cli_backup_lib
+            cmd_backup "$@"
+            ;;
+        db)
+            log_error "Unknown command: db. The library backup moved: use 'openprocessor backup now' and 'openprocessor backup restore'"
+            exit 1
+            ;;
         clean)
             load_cli_dev_lib
             cmd_clean "$@"
@@ -436,9 +525,9 @@ main() {
             load_cli_core_lib
             cmd_config "$@"
             ;;
-        cropwright)
+        footprint)
             load_cli_core_lib
-            cmd_cropwright "$@"
+            cmd_footprint "$@"
             ;;
         gpu)
             load_cli_gpu_lib
@@ -465,9 +554,9 @@ main() {
             cmd_uninstall "$@"
             ;;
         version)
-            echo "openprocessor CLI ${OP_CLI_VERSION:-0.6.0}"
+            echo "openprocessor CLI ${OP_CLI_VERSION:-0.7.0}"
             ;;
-        help|--help|-h)
+        help | --help | -h)
             load_cli_core_lib
             show_help
             ;;

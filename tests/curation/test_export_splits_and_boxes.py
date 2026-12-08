@@ -49,7 +49,7 @@ async def test_classes_with_objects_excludes_registry_classes_with_no_labeled_cr
 
     assert result.class_count == 3
     assert result.classes_with_objects == 1
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['class_count'] == 3
     assert manifest['classes_with_objects'] == 1
 
@@ -193,4 +193,7 @@ async def test_letterbox_resize_is_refused(tmp_path):
     shift every box against them."""
     service = generic_service(tmp_path, [], ['alpha'])
     with pytest.raises(ValueError, match='letterbox'):
-        await service.export_dataset(resize_mode='letterbox')  # type: ignore[arg-type]
+        await service.export_dataset(resize_mode='letterbox')
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

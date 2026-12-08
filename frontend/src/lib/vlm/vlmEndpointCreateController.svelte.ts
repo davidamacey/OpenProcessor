@@ -1,6 +1,6 @@
 /**
  * The "new endpoint" page's state (any_domain_plan.md §7.8.5;
- * docs/design/w9-p4-w5-w10-ui-plan-2026-10-01.md §3.3). The shared
+ * w9/w10 UI plan §3.3). The shared
  * `ConfigEditor` edits an existing doc, so create is its own small
  * controller: a name, a description and a body seeded from each served
  * schema row's `default`; live validation (400 ms after an edit) posts
@@ -102,6 +102,14 @@ export class VlmEndpointCreator {
 
   get canCreate(): boolean {
     return this.typedName != null && !this.creating && this.schema != null;
+  }
+
+  /** Why Create is disabled, in a sentence; null when it is not. */
+  get createBlockedReason(): string | null {
+    if (this.creating) return 'The endpoint is being created.';
+    if (this.typedName == null) return 'Enter a name for the endpoint.';
+    if (this.schema == null) return 'The form is still loading.';
+    return null;
   }
 
   setName(value: string): void {

@@ -9,8 +9,8 @@ title: Health and stall reasons
 
 | Route | Use | Behavior |
 |---|---|---|
-| `GET /live` | Liveness (container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or OpenSearch doesn't restart the API |
-| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and OpenSearch responds; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
+| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or database doesn't restart the API |
+| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
 | `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside Triton's `:8002` metrics |
@@ -26,14 +26,40 @@ or fails to load leaves the server live while that model is `UNAVAILABLE`.
 failing models are named in `services.models.not_ready`
 (`{name, state, reason}`; `state` is `MISSING` for a model Triton does not
 list) and in `services.models.detail`. When Triton itself is unreachable the
-`models` entry is absent: `services.triton` already fails. `/live` and `GET /`
-stay `200` either way.
+`models` entry is absent: `services.triton` already fails. `services.models.required`
+is the number of required models, so a client can show `READY n of required`.
+`/live` and `GET /` stay `200` either way.
+
+### Starting while the models load
+
+The container healthcheck of `api-py` asks `/live` and the front's asks `GET /`
+(both free of dependencies), so a stack that is up but still loading its Triton
+models is healthy to Docker: `docker compose up` and the services that wait on the
+API do not fail. Loading TensorRT engines can take minutes (about 31 minutes on
+a loaded host). `./openprocessor start` and the installer then wait on `/ready`,
+printing `models READY n of m: waiting for ...`, for at most `OP_READY_TIMEOUT`
+seconds (default 3600). At the bound they say the models are still loading and
+exit 2 (`start`) or 8 (installer); the services keep loading, and
+`./openprocessor status` shows where they are. A model that is missing or whose
+load failed ends the wait at once with its reason.
+
+Work started while the models load is not lost. A request (an upload, an ingest
+batch) is refused with `503` and `Retry-After`; its body says
+`models still loading (n of m READY)` and lists them under `models`. A job
+(reprocess, dataset import, re-index, open-vocabulary drain) waits and runs its
+current slice again, and its progress stage is `waiting_for_models`. The region
+worker claims no crop meanwhile. A model that cannot load fails the job at once
+with `model_unavailable` and the reason; a wait of an hour fails it with
+`models_not_ready`, and running the job again continues.
 
 Required models default to the YOLO detector, SCRFD, ArcFace, the MobileCLIP
 image and text encoders, and the PE image encoder. OCR is not required (the
 minimal profile skips it). Set `OP_REQUIRED_MODELS` to a comma list to replace
 the default; the installer rewrites it on every run from the tiers it installs, so an
-install without the curation tier is not held not-ready by the PE encoder.
+install without the curation tier is not held not-ready by the PE encoder. The engines
+of the active core encoder (`OP_CORE_ENCODER`) are always required, whatever the list
+says: after a switch to MobileCLIP whose engines are not built, `/ready` answers 503 and
+names the two MobileCLIP models in `services.models.not_ready`.
 
 `make status`, `make models-list`, `./openprocessor status` and
 `./openprocessor health` wrap these for the terminal.
@@ -43,16 +69,16 @@ install without the curation tier is not held not-ready by the PE encoder.
 Two routes report on curation:
 
 - `GET /curation/health` is global: deployment facts only (`status`,
-  `triton`, `opensearch` reachability, `vlm`, versions, `mlflow_public_url`).
+  `triton` and database reachability, `vlm`, versions, `mlflow_public_url`).
   Use it for a screen with no project selected.
 - `GET /curation/projects/{project}/health` adds the project's own facts:
-  `project`, per-index existence, `registry` and the active `region_profile`.
+  `project`, `registry` and the active `region_profile`.
 
 | `status` | When |
 |---|---|
-| `ok` | Triton and OpenSearch reachable, the project's class registry document is readable (not waiting for `curation migrate-registry`), and the active VLM is reachable |
-| `degraded` | OpenSearch is reachable but something else isn't: Triton down, the class registry waiting for `curation migrate-registry` (409 `registry_not_migrated`), or the VLM unreachable |
-| `down` | OpenSearch unreachable |
+| `ok` | Triton and the database reachable, the project's class registry is readable, and the active VLM is reachable |
+| `degraded` | The database is reachable but something else isn't: Triton down, or the VLM unreachable |
+| `down` | The database is unreachable |
 
 The `vlm` block reports the project's active endpoint (reachability,
 model, last error). A deployment with no VLM configured therefore reads
@@ -120,7 +146,7 @@ An item's region status is derived from its boxes (see
 - Any path can end in `detection_failed` (for example
   `reason=image_unavailable` when the worker can't read the source image;
   check that the detection worker mounts the same source directory as
-  `api`).
+  `api-py`).
 - A human can set a box to `false_positive`, which keeps it as a hard
   negative for training.
 
@@ -161,11 +187,11 @@ curl -s -X POST "$API/curation/projects/$P/reprocess" -H 'content-type: applicat
   `POST .../crops/{crop_id}/reprocess` are the one-target forms.
 
 `scripts/curation/requeue_regions.py` is a client of this route (dry run by
-default). It ships in the `api` image, so run it there (add `-p <project>` to
+default). It ships in the Python API image (service `api-py`), so run it there (add `-p <project>` to
 `docker compose` if your stack has a custom compose project name):
 
 ```bash
-R="docker compose exec -T api python scripts/curation/requeue_regions.py"
+R="docker compose exec -T api-py python scripts/curation/requeue_regions.py"
 $R --project $P --status detection_failed
 $R --project $P --status detection_failed --apply
 # filters: --reason, --detector, --missing-provenance, --to pending_verification

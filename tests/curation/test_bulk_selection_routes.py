@@ -4,21 +4,25 @@ dry run that counts exactly what the write then changes."""
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_curation_config
-from src.routers.curation import _common
-from src.services.curation import index_bootstrap
+from curation.doc_store import DocStore
+from src.core.db_session import get_db
+from src.routers.curation import _common, crops_exclude
+from src.services.curation.exclusion import ExclusionResult
 
 
 pytestmark = pytest.mark.usefixtures('label_ops_state')
 
 
 P = f'{_common.config.api_prefix}/projects/default'
+
+
+pytest_plugins = ['_records_world', 'curation.jobs_a.optin_queue']
 
 
 def _items() -> dict[str, dict[str, Any]]:
@@ -56,88 +60,64 @@ class _Registry:
 
 
 @pytest.fixture
-def fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch({get_curation_config().items_index: _items()})
+def fake() -> DocStore:
+    return DocStore({'items': _items()})
+
+
+class _Exclusions:
+    """Stands in for the claim write (``tests/db/test_label_writes.py`` covers the real one): it
+    records what the route asked for and flags the documents it was given."""
+
+    def __init__(self, fake: DocStore) -> None:
+        self.fake = fake
+        self.reasons: list[str] = []
+        self.targets: list[str] = []
+
+    def _flag(self, ids: Any, value: bool) -> None:
+        docs = self.fake.docs('items')
+        for crop_id in ids:
+            docs[crop_id]['class_excluded'] = value
+
+    async def exclude(self, ids: Any, *, reason: str, target: str) -> ExclusionResult:
+        self.reasons.append(reason)
+        self.targets.append(target)
+        self._flag(ids, True)
+        return ExclusionResult(list(ids), [], 'op-exclude' if ids else None)
+
+    async def restore(self, ids: Any, *, target: str) -> ExclusionResult:
+        self.targets.append(target)
+        wrote = [i for i in ids if self.fake.docs('items')[i].get('class_excluded')]
+        self._flag(ids, False)
+        return ExclusionResult(wrote, [], 'op-restore' if wrote else None)
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
+def exclusions(monkeypatch: pytest.MonkeyPatch, fake: DocStore) -> _Exclusions:
+    stand_in = _Exclusions(fake)
+    monkeypatch.setattr(crops_exclude, 'exclude_items', stand_in.exclude)
+    monkeypatch.setattr(crops_exclude, 'restore_items', stand_in.restore)
+    return stand_in
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, fake: DocStore, exclusions: _Exclusions) -> Any:
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = lambda: MagicMock()  # explicit ids read no row
     with TestClient(app) as c:
         yield c
 
 
-def _excluded(fake: QueryFakeOpenSearch) -> set[str]:
-    return {
-        k
-        for k, d in fake.docs(get_curation_config().items_index).items()
-        if d.get('class_excluded')
-    }
+def _excluded(fake: DocStore) -> set[str]:
+    return {k for k, d in fake.docs('items').items() if d.get('class_excluded')}
 
 
 PEOPLE = {'filter': {'class_names': ['person'], 'conf_max': 0.55}}
-
-
-def test_dry_run_counts_the_selection_and_writes_nothing(
-    client: TestClient, fake: QueryFakeOpenSearch
-) -> None:
-    r = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE, 'dry_run': True})
-    assert r.json() == {'dry_run': True, 'selected': 3}  # p0..p2; the holdout item is not browsed
-    assert _excluded(fake) == set()
-    assert fake.write_calls == 0
-
-
-def test_exclude_by_filter_matches_the_dry_run_and_is_reversible(
-    client: TestClient, fake: QueryFakeOpenSearch
-) -> None:
-    dry = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE, 'dry_run': True})
-    r = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE, 'reason': 'blurry'})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['excluded'] == dry.json()['selected']
-    assert sorted(body['updated_ids']) == ['p0', 'p1', 'p2'], 'the ids are the undo target'
-    assert body['errors'] == 0
-    assert _excluded(fake) == {'p0', 'p1', 'p2'}
-
-    undo = {'selection': {'filter': {'review_status': ['excluded']}}}
-    assert client.post(f'{P}/crops/batch_unexclude', json={**undo, 'dry_run': True}).json() == {
-        'dry_run': True,
-        'selected': 3,
-    }
-    r = client.post(f'{P}/crops/batch_unexclude', json=undo)
-    assert r.json()['unexcluded'] == 3
-    assert sorted(r.json()['updated_ids']) == ['p0', 'p1', 'p2']
-    assert r.json()['errors'] == 0
-    assert _excluded(fake) == set()
-
-
-def test_a_cap_limits_how_many_are_changed(client: TestClient, fake: QueryFakeOpenSearch) -> None:
-    body = {
-        'selection': {
-            'filter': {'class_names': ['person']},
-            'limit': 2,
-            'sample': 'largest',
-        }
-    }
-    assert client.post(f'{P}/crops/batch_exclude', json=body).json()['excluded'] == 2
-
-
-def test_label_by_filter(client: TestClient, fake: QueryFakeOpenSearch) -> None:
-    body = {'selection': {'filter': {'class_names': ['car']}}, 'class_id': 1}
-    r = client.put(f'{P}/crops/batch_label', json=body)
-    assert r.status_code == 200, r.text
-    assert r.json()['updated_ids'] == ['c0']
-    doc = fake.docs(get_curation_config().items_index)['c0']
-    assert doc['class_id'] == 1
-    assert doc['class_source'] == 'human'
 
 
 @pytest.mark.parametrize(
@@ -155,17 +135,44 @@ def test_exactly_one_target_form_and_no_unbounded_selection(
     assert client.post(f'{P}/crops/batch_exclude', json=body).status_code == 422
 
 
-def test_a_selection_over_the_bulk_limit_is_refused_not_truncated(
-    client: TestClient, fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr('src.routers.curation._selection.MAX_BULK_SELECTION', 2)
-    r = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE})
-    assert r.status_code == 422
-    assert 'limit' in r.text
-    assert _excluded(fake) == set()
-
-
-def test_explicit_ids_still_work_unchanged(client: TestClient, fake: QueryFakeOpenSearch) -> None:
+def test_explicit_ids_still_work_unchanged(client: TestClient, fake: DocStore) -> None:
     r = client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'c0']})
-    assert r.json() == {'excluded': 2, 'updated_ids': ['p0', 'c0'], 'errors': 0}
+    assert r.json() == {
+        'excluded': 2,
+        'updated_ids': ['p0', 'c0'],
+        'errors': 0,
+        'op_id': 'op-exclude',
+    }
     assert _excluded(fake) == {'p0', 'c0'}
+
+
+def test_an_exclude_and_a_restore_serve_the_operation_to_undo(
+    client: TestClient, fake: DocStore
+) -> None:
+    client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'p1']})
+    r = client.post(f'{P}/crops/batch_unexclude', json={'crop_ids': ['p0', 'p1', 'p2']})
+    assert r.json() == {
+        'unexcluded': 2,
+        'updated_ids': ['p0', 'p1'],
+        'errors': 0,
+        'op_id': 'op-restore',
+    }
+
+
+def test_an_act_that_wrote_nothing_serves_a_null_operation(client: TestClient) -> None:
+    again = client.post(f'{P}/crops/batch_unexclude', json={'crop_ids': ['p0']})
+    assert again.json() == {'unexcluded': 0, 'updated_ids': [], 'errors': 0, 'op_id': None}
+    nothing = client.post(f'{P}/crops/batch_exclude', json={'crop_ids': []})
+    assert nothing.json()['op_id'] is None
+
+
+def test_the_operation_records_whether_ids_or_a_selection_named_the_items(
+    client: TestClient, exclusions: _Exclusions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def resolved(_session: Any, _targets: Any) -> list[str]:
+        return ['p0']  # resolving a selection reads the record (tests/db)
+
+    monkeypatch.setattr(crops_exclude, 'selected_crop_ids', resolved)
+    client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0']})
+    client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE})
+    assert exclusions.targets == ['crop_ids', 'selection']

@@ -1,13 +1,23 @@
 #!/bin/bash
 # Test double for df: ~2 TB free, or 4 GB when $SHIM_STATE/low_disk exists, or
 # when the path asked about is under the prefix in $SHIM_STATE/low_disk_path.
+# Docker's data root is $SHIM_STATE (`docker info` answers it): with $SHIM_STATE/docker_root_free_kib
+# it is a second filesystem with that many KiB free.
+if [[ -f "${SHIM_STATE:-/nonexistent}/docker_root_free_kib" && "${*: -1}" == "${SHIM_STATE}"* ]]; then
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nrootfs 4000000000 1000000000 %s 33%% /var/lib/docker\n' "$(< "${SHIM_STATE}/docker_root_free_kib")"
+    exit 0
+fi
 low=0
 [[ -e "${SHIM_STATE:-/nonexistent}/low_disk" ]] && low=1
 if [[ -f "${SHIM_STATE:-/nonexistent}/low_disk_path" ]]; then
     prefix="$(cat "${SHIM_STATE}/low_disk_path")"
     [[ "${*: -1}" == "${prefix}"* ]] && low=1
 fi
-if (( low )); then
+if [[ -f "${SHIM_STATE:-/nonexistent}/free_kib" ]]; then
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 4000000000 1000000000 %s 33%% /\n' "$(< "${SHIM_STATE}/free_kib")"
+    exit 0
+fi
+if ((low)); then
     printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 100000000 96000000 4194304 96%% /\n'
     exit 0
 fi

@@ -13,7 +13,7 @@ of its height, order left-to-right, then constrain the character set);
 PaddleOCR itself does no such selection -- its pipeline returns every
 detected line with a recognition score.
 
-Everything here is pure (no Triton, no OpenSearch) so the selection
+Everything here is pure (no Triton, no database) so the selection
 rules are unit-testable against synthetic OCR lines. Every threshold
 comes from :class:`~src.config.DetectionProfile` (``text_*`` fields,
 env ``OP_REGION_DETECTION_TEXT_*``); :meth:`DominantTextConfig.from_profile`
@@ -22,74 +22,56 @@ is the only place that reads them.
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from src.domain.text_consensus import (
+    TEXT_READER_BOTH,
+    TEXT_READER_OCR,
+    TEXT_READER_VLM_THEN_OCR,
+    Reader,
+    TextNormalizer,
+    reads_text,
+)
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from src.config import DetectionProfile
-    from src.services.detection.region_text_rules import RegionTextRules
 
 
-# Where a region's stored text came from (``RegionFields.text_source``).
-TEXT_SOURCE_OCR = 'ocr'
-TEXT_SOURCE_VLM = 'vlm'
-
-TEXT_READER_VLM = 'vlm'
-TEXT_READER_OCR = 'ocr'
-TEXT_READER_VLM_THEN_OCR = 'vlm_then_ocr'
-TEXT_READER_BOTH = 'both'
-# The region carries no text: no reader runs and no region text is stored.
-TEXT_READER_NONE = 'none'
-TEXT_READER_MODES = frozenset(
-    {
-        TEXT_READER_VLM,
-        TEXT_READER_OCR,
-        TEXT_READER_VLM_THEN_OCR,
-        TEXT_READER_BOTH,
-        TEXT_READER_NONE,
-    }
+# Every per-box text attribute a reading sets (``RegionBox`` field names); a new reading
+# replaces all of them, so none of a previous reading's survives.
+TEXT_BOX_ATTRS: tuple[str, ...] = (
+    'text',
+    'text_raw',
+    'text_source',
+    'text_frame',
+    'text_norm',
+    'text_fold',
+    'text_confidence',
+    'text_conf_char_min',
+    'text_reader',
+    'text_reader_version',
+    'text_tier',
+    'text_frames',
+    'text_frames_agree',
+    'text_vote_id',
+    'text_vlm',
+    'text_ocr',
+    'text_choice',
+    'text_vlm_invalid',
+    'text_disagreement',
 )
 
-# Why the chosen reading won (``RegionFields.text_choice``).
-TEXT_CHOICE_AGREE = 'readers_agree'
-TEXT_CHOICE_VLM_PREFERRED = 'vlm_preferred'
-TEXT_CHOICE_VLM_ONLY = 'vlm_only'
-TEXT_CHOICE_OCR_ONLY = 'ocr_only'
-TEXT_CHOICE_OCR_MODE = 'ocr_mode'
-TEXT_CHOICE_VLM_INVALID = 'vlm_invalid'
-TEXT_CHOICE_NONE = 'no_valid_reading'
-TEXT_CHOICE_HUMAN = 'human'
-TEXT_CHOICES: tuple[str, ...] = (
-    TEXT_CHOICE_AGREE,
-    TEXT_CHOICE_VLM_PREFERRED,
-    TEXT_CHOICE_VLM_ONLY,
-    TEXT_CHOICE_OCR_ONLY,
-    TEXT_CHOICE_OCR_MODE,
-    TEXT_CHOICE_VLM_INVALID,
-    TEXT_CHOICE_NONE,
-    TEXT_CHOICE_HUMAN,
-)
 
-# VLM text confidence arrives as a category; stored as a number so both
-# readers share one float field.
-VLM_TEXT_CONFIDENCE = {'high': 0.92, 'medium': 0.70, 'low': 0.40}
+def active_confusables() -> Mapping[str, str]:
+    """The active region profile's confusable map; empty with no active profile."""
+    from src.services.detection.profile_registry import get_active_region_profile
 
-
-def validate_text_reader(mode: str) -> str:
-    """Return ``mode`` if it is a known text-reader mode, else raise."""
-    if mode not in TEXT_READER_MODES:
-        msg = f'unknown text_reader {mode!r}; choose from {sorted(TEXT_READER_MODES)}'
-        raise ValueError(msg)
-    return mode
-
-
-def reads_text(mode: str) -> bool:
-    """Whether a profile with this ``text_reader`` stores region text at all."""
-    return mode != TEXT_READER_NONE
+    profile = get_active_region_profile()
+    return profile.text_confusables if profile is not None else {}
 
 
 def ocr_needed(mode: str, *, vlm_text: str | None, vlm_available: bool) -> bool:
@@ -118,6 +100,8 @@ class OcrLine:
     box: tuple[float, float, float, float]
     score: float
     det_score: float = 1.0
+    # Lowest single-character probability of the line; None when the pipeline did not report it.
+    char_min: float | None = None
 
     @property
     def height(self) -> float:
@@ -133,33 +117,12 @@ class OcrLine:
 
 
 @dataclass(frozen=True)
-class TextNormalizer:
-    """Uppercase (optional) and keep only characters matching ``charset``.
-
-    ``charset`` is a regex matching ONE allowed character (e.g.
-    ``[A-Z0-9]``); empty keeps every non-whitespace character. Applied
-    after uppercasing, so an uppercase-only class still admits lowercase
-    OCR output when ``uppercase`` is on.
-    """
-
-    uppercase: bool = False
-    charset: str = ''
-
-    def normalize(self, text: str) -> str:
-        s = text.upper() if self.uppercase else text
-        if not self.charset:
-            return ''.join(s.split())
-        allowed = re.compile(self.charset)
-        return ''.join(ch for ch in s if allowed.fullmatch(ch))
-
-
-@dataclass(frozen=True)
 class DominantTextConfig:
     """Selection + normalization rules for one region type."""
 
     min_height_ratio: float = 0.6
     border_margin: float = 0.08
-    normalizer: TextNormalizer = TextNormalizer()
+    normalizer: TextNormalizer = field(default_factory=TextNormalizer)
     join: str = ' '
     len_min: int = 1
     len_max: int = 0  # 0 = unbounded
@@ -203,6 +166,15 @@ class DominantTextReading:
     confidence_mean: float | None
     kept: tuple[OcrLine, ...]
     reason: str
+
+    @property
+    def char_min(self) -> float | None:
+        """The lowest single-character probability over the kept lines; ``None`` when no line
+        is kept or any kept line has none (a missing value is never read as confident)."""
+        values = [ln.char_min for ln in self.kept]
+        if not values or any(v is None for v in values):
+            return None
+        return min(v for v in values if v is not None)
 
 
 def _valid(lines: Iterable[OcrLine]) -> list[OcrLine]:
@@ -298,156 +270,31 @@ def read_dominant_text(lines: Iterable[OcrLine], cfg: DominantTextConfig) -> Dom
     return DominantTextReading(text, raw, conf, mean, kept, 'ok')
 
 
-def texts_disagree(a: str | None, b: str | None, normalizer: TextNormalizer) -> bool | None:
-    """Compare two readings after normalization; ``None`` if either is missing."""
-    if not a or not b:
-        return None
-    na, nb = normalizer.normalize(a), normalizer.normalize(b)
-    if not na or not nb:
-        return None
-    return na != nb
+def ocr_reader(profile: DetectionProfile) -> Reader:
+    """The reader of an OCR reading: the model and version that read the text, the line reader
+    when the profile picks it and the recogniser the pipeline ran otherwise."""
+    if profile.text_recognizer == 'line_reader':
+        return Reader(profile.text_line_reader_model, profile.text_line_reader_version)
+    return Reader(profile.ocr_rec_model, profile.ocr_rec_version)
 
 
-def resolve_region_text(
-    mode: str,
-    *,
-    vlm_text: str | None,
-    vlm_confidence: str | None,
-    vlm_engine: str,
-    ocr: DominantTextReading | None,
-    ocr_engine: str,
-    normalizer: TextNormalizer,
-    rules: RegionTextRules | None = None,
-) -> dict[str, Any]:
-    """Region text fields for one detected region, keyed by ``RegionFields``
-    attribute name (``text``, ``text_raw``, ``text_source``, …).
-
-    Each reading is first checked against ``rules`` (placeholder, "no
-    reading" word, stock run, charset / length / format; see
-    :mod:`src.services.detection.region_text_rules`): a reading failing
-    them is no reading. Of the valid readings the chosen one is the VLM's
-    in every mode but ``ocr``, else the OCR reader's -- so a VLM
-    placeholder falls back to a valid OCR reading. ``text_choice`` records
-    why the chosen reading won (``TEXT_CHOICES``); ``text_vlm_invalid``
-    why the VLM's reading was rejected. ``text_vlm`` / ``text_ocr`` record
-    each reader's own reading whenever it produced one (the VLM's even
-    when rejected, for audit), and ``text_disagreement`` compares the two
-    valid readings (normalized). ``text_raw`` is the full unfiltered OCR
-    reading whenever OCR ran and found text, else the VLM's verbatim
-    reading. Keys with no value are omitted so a write never clears a
-    field it has nothing to say about. ``none`` (a text-free profile)
-    resolves to ``{}`` whatever the readers said.
-    """
-    validate_text_reader(mode)
-    if not reads_text(mode):
-        return {}
-    vlm_text = (vlm_text or '').strip() or None
-    ocr_text = ocr.text if ocr is not None else None
-    vlm_invalid = rules.invalid_reason(vlm_text) if rules is not None and vlm_text else None
-    ocr_rejected = bool(
-        rules is not None and ocr_text and rules.invalid_reason(ocr_text) is not None
+def pair_readers(profile: DetectionProfile) -> tuple[Reader, Reader]:
+    """The two readers of a ``pair`` profile: ``(line reader, PP-OCR recogniser)``."""
+    return (
+        Reader(profile.text_line_reader_model, profile.text_line_reader_version),
+        Reader(profile.ocr_rec_model, profile.ocr_rec_version),
     )
-    if ocr_rejected:
-        ocr_text = None
-    vlm_valid = None if vlm_invalid else vlm_text
-    out: dict[str, Any] = {}
-    if vlm_text:
-        out['text_vlm'] = vlm_text
-    if vlm_invalid:
-        out['text_vlm_invalid'] = vlm_invalid
-    if ocr_text:
-        out['text_ocr'] = ocr_text
-    disagree = texts_disagree(vlm_valid, ocr_text, normalizer)
-    if disagree is not None:
-        out['text_disagreement'] = disagree
-
-    use_ocr = bool(ocr_text) and (mode == TEXT_READER_OCR or not vlm_valid)
-    if use_ocr and ocr is not None:
-        out['text'] = ocr_text
-        out['text_source'] = TEXT_SOURCE_OCR
-        out['text_engine_version'] = ocr_engine
-        out['text_confidence'] = ocr.confidence
-    elif vlm_valid:
-        out['text'] = vlm_valid
-        out['text_source'] = TEXT_SOURCE_VLM
-        out['text_engine_version'] = vlm_engine
-        if vlm_confidence:
-            out['text_confidence'] = VLM_TEXT_CONFIDENCE.get(vlm_confidence, 0.70)
-    choice = _text_choice(
-        mode,
-        use_ocr=use_ocr,
-        vlm_valid=vlm_valid,
-        vlm_invalid=vlm_invalid,
-        rejected=bool(vlm_invalid) or ocr_rejected,
-        disagree=disagree,
-    )
-    if choice is not None:
-        out['text_choice'] = choice
-    if ocr is not None and ocr.raw:
-        out['text_raw'] = ocr.raw
-    elif vlm_text:
-        out['text_raw'] = vlm_text
-    return out
-
-
-def _text_choice(
-    mode: str,
-    *,
-    use_ocr: bool,
-    vlm_valid: str | None,
-    vlm_invalid: str | None,
-    rejected: bool,
-    disagree: bool | None,
-) -> str | None:
-    """Why the chosen reading won; ``None`` when no reader said anything."""
-    if use_ocr:
-        if mode == TEXT_READER_OCR and vlm_valid:
-            return TEXT_CHOICE_OCR_MODE
-        return TEXT_CHOICE_VLM_INVALID if vlm_invalid else TEXT_CHOICE_OCR_ONLY
-    if vlm_valid:
-        if disagree is None:
-            return TEXT_CHOICE_VLM_ONLY
-        return TEXT_CHOICE_VLM_PREFERRED if disagree else TEXT_CHOICE_AGREE
-    # No valid reading: say so only when a reader did answer (and every
-    # answer was rejected).
-    return TEXT_CHOICE_NONE if rejected else None
-
-
-def ocr_engine_id(profile: DetectionProfile) -> str:
-    """``region_text_engine_version`` for an OCR reading: the rec model id
-    and version the pipeline ran."""
-    return f'{profile.ocr_rec_model}:{profile.ocr_rec_version}'
 
 
 __all__ = [
-    'TEXT_CHOICES',
-    'TEXT_CHOICE_AGREE',
-    'TEXT_CHOICE_HUMAN',
-    'TEXT_CHOICE_NONE',
-    'TEXT_CHOICE_OCR_MODE',
-    'TEXT_CHOICE_OCR_ONLY',
-    'TEXT_CHOICE_VLM_INVALID',
-    'TEXT_CHOICE_VLM_ONLY',
-    'TEXT_CHOICE_VLM_PREFERRED',
-    'TEXT_READER_BOTH',
-    'TEXT_READER_MODES',
-    'TEXT_READER_NONE',
-    'TEXT_READER_OCR',
-    'TEXT_READER_VLM',
-    'TEXT_READER_VLM_THEN_OCR',
-    'TEXT_SOURCE_OCR',
-    'TEXT_SOURCE_VLM',
-    'VLM_TEXT_CONFIDENCE',
+    'TEXT_BOX_ATTRS',
     'DominantTextConfig',
     'DominantTextReading',
     'OcrLine',
-    'TextNormalizer',
-    'ocr_engine_id',
+    'active_confusables',
     'ocr_needed',
+    'ocr_reader',
+    'pair_readers',
     'read_dominant_text',
     'reading_order',
-    'reads_text',
-    'resolve_region_text',
-    'texts_disagree',
-    'validate_text_reader',
 ]

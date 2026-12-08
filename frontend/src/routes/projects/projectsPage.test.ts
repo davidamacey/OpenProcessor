@@ -1,24 +1,29 @@
 /**
  * `/projects` mounted against a stubbed `fetch`: every row action is
- * gated on served flags only, a served `blocked` capacity disables
- * Create, and each dialog renders the server's own refusal — including
+ * gated on served flags only, and each dialog renders the server's own refusal — including
  * `revision_conflict` → reload → resubmit with the fresh revision, and
  * the delete dry run's `blocking` reasons.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+const pageState = vi.hoisted(() => ({
+  page: { url: new URL('http://x/projects'), data: {} as Record<string, unknown> },
+}));
+vi.mock('$app/state', () => pageState);
+
 import Page from './+page.svelte';
 import { API_PREFIX } from '$lib/api';
+import { aboutStore } from '$stores/about.svelte';
 import { projectPauseStore } from '$stores/projectPause.svelte';
 import { projectsStore } from '$stores/projects.svelte';
 import { toastStore } from '$stores/toast.svelte';
 import {
   TEST_LIMITS,
-  testCapacity,
   testProject,
   testProjectsResponse,
 } from '$lib/test/fixtures/projects';
 import type { ProjectSummary } from '$lib/types_projects';
+import type { AboutInfo } from '$contracts/ts/libraryWire';
 
 const DEFAULT = testProject({
   slug: 'default',
@@ -43,9 +48,24 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+const ABOUT: AboutInfo = {
+  product: 'OpenProcessor',
+  release_version: '0.7.0',
+  commit: '0123456',
+  build_date: '2026-12-05T10:00:00Z',
+  api_version: 'v1',
+  license_id: 'AGPL-3.0-or-later',
+  license_name: 'GNU Affero General Public License v3.0 or later',
+  copyright: 'Copyright (c) OpenProcessor Contributors',
+  source_url: 'https://example.test/source',
+  docs_url: 'https://example.test/docs',
+  license_path: '/curation/about/license',
+  notices_path: '/curation/about/notices',
+  features: [],
+};
+
 type Handler = (url: string, init: RequestInit) => Response | undefined;
 let listed: ProjectSummary[];
-let capacity = testCapacity('ok');
 let handler: Handler = () => undefined;
 let writes: { method: string; url: string; body: unknown }[] = [];
 /** The served per-project pause flag, carried on the `GET /projects` rows. */
@@ -59,6 +79,19 @@ let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | null = null;
 
 function q<T extends Element = HTMLElement>(testId: string): T | null {
+  const row = /^project-(?:edit|clone|pause|resume|archive|unarchive|delete)-(.+)$/.exec(
+    testId,
+  );
+  if (row) {
+    // The row actions live in the More menu: open it first (a no-op when it has no actions).
+    const trigger = document.querySelector<HTMLElement>(
+      `[data-testid="project-more-${row[1]}"] button`,
+    );
+    if (trigger && trigger.getAttribute('aria-expanded') !== 'true') {
+      trigger.click();
+      flushSync();
+    }
+  }
   return document.querySelector<T>(`[data-testid="${testId}"]`);
 }
 
@@ -109,16 +142,18 @@ class FakeEventSource {
 }
 
 beforeEach(() => {
+  pageState.page.url = new URL('http://x/projects');
+  pageState.page.data = {};
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   listed = [DEFAULT, ALPHA, OLD, WIP];
-  capacity = testCapacity('ok');
   handler = () => undefined;
   writes = [];
   paused = {};
   combineProbes = 0;
   cloneAxes = null;
   projectPauseStore.reset();
+  aboutStore.reset();
   toastStore.toasts = [];
   vi.stubGlobal(
     'fetch',
@@ -130,7 +165,6 @@ beforeEach(() => {
           testProjectsResponse(
             listed.map((p) => ({ ...p, paused: paused[p.slug] ?? false })),
             {
-              capacity,
               ...(cloneAxes
                 ? { limits: { ...TEST_LIMITS, cloneable_axes: cloneAxes } }
                 : {}),
@@ -138,6 +172,8 @@ beforeEach(() => {
           ),
         );
       }
+      // The About dialog's read: answered here so an unrouted 500 is not retried into a later test's `writes`.
+      if (method === 'GET' && /\/about$/.test(u)) return json(ABOUT);
       if (method === 'GET' && /\/projects\/combine\/[^/?]+$/.test(u)) {
         combineProbes += 1;
         return json({ detail: 'Not Found' }, 404);
@@ -182,6 +218,60 @@ describe('row actions follow served flags only', () => {
     expect(q('project-open-alpha')!.getAttribute('href')).toBe('/p/alpha/dashboard');
   });
 
+  it('a building project shows a disabled "Building…" instead of Open, and an active one shows Open', async () => {
+    listed = [
+      DEFAULT,
+      testProject({
+        slug: 'wip',
+        status: 'building',
+        selectable: false,
+        writable: false,
+      }),
+    ];
+    await render();
+    const building = q<HTMLButtonElement>('project-building-wip')!;
+    expect(building.textContent).toContain('Building');
+    expect(building.disabled).toBe(true);
+    expect(q('project-open-wip')).toBeNull();
+    expect(q('project-open-default')).not.toBeNull();
+  });
+
+  it('explains the Images, Items and Validated columns', async () => {
+    await render();
+    const heads = [...document.querySelectorAll('[data-testid="projects-table"] th')];
+    const help = (name: string) =>
+      heads.find((h) => h.textContent?.trim() === name)?.getAttribute('title');
+    expect(help('Images')).toBeTruthy();
+    expect(help('Items')).toBeTruthy();
+    expect(help('Validated')).toContain('confirmed');
+  });
+
+  it('the row actions are one More menu, closed until opened', async () => {
+    listed = [DEFAULT, testProject({ slug: 'alpha' })];
+    await render();
+    expect(document.querySelector('[data-testid="project-edit-alpha"]')).toBeNull();
+    document
+      .querySelector<HTMLElement>('[data-testid="project-more-alpha"] button')!
+      .click();
+    flushSync();
+    expect(document.querySelector('[data-testid="project-edit-alpha"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="project-delete-alpha"]')).not.toBeNull();
+  });
+
+  it('names each row act for its project, and labels the search box in words', async () => {
+    listed = [DEFAULT, testProject({ slug: 'alpha', display_name: 'Alpha cars' })];
+    await render();
+    expect(q('project-open-alpha')!.getAttribute('aria-label')).toBe('Open Alpha cars');
+    expect(
+      document
+        .querySelector('[data-testid="project-more-alpha"] button')!
+        .getAttribute('aria-label'),
+    ).toBe('More actions for Alpha cars');
+    const search = q<HTMLInputElement>('projects-search')!;
+    expect(search.closest('label')!.textContent).toContain('Find a project');
+    expect(search.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('Archive / Unarchive read the served archivable / unarchivable, not status', async () => {
     // Flags that contradict what status/writable would suggest: the served
     // flags win, so no client-side inference can survive this test.
@@ -208,39 +298,81 @@ describe('row actions follow served flags only', () => {
     expect(q('project-unarchive-frozen')).toBeNull();
     expect(q('project-unarchive-odd')).not.toBeNull();
   });
+});
 
-  it('a served blocked capacity disables Create and shows the served message', async () => {
-    capacity = testCapacity('blocked');
+describe('account menu', () => {
+  it('is in the header for a signed-in person, so a member can reach the account', async () => {
+    pageState.page.data = {
+      session: { user: { display_name: 'Ben', role: 'user', role_label: 'Member' } },
+    };
     await render();
-    expect(q<HTMLButtonElement>('projects-create')!.disabled).toBe(true);
-    expect(q('projects-capacity')!.textContent).toContain(
-      'capacity is blocked: served message',
-    );
-    expect(q('projects-capacity')!.textContent).toContain('No room for another project');
+    const trigger = q<HTMLButtonElement>('account-menu')!;
+    expect(trigger.closest('header')).not.toBeNull();
+    expect(trigger.getAttribute('aria-label')).toBe('Account: Ben');
+    trigger.click();
+    flushSync();
+    expect(q('account-menu-account')!.getAttribute('href')).toBe('/account');
+    q('account-menu-about')!.click();
+    flushSync();
+    expect(q('about-library')).not.toBeNull();
+  });
+
+  it('is absent without a session', async () => {
+    pageState.page.data = {};
+    await render();
+    expect(q('account-menu')).toBeNull();
   });
 });
 
-describe('Embedded column (v0.4.0)', () => {
-  it('shows the served items_embedded per row, a dash when null', async () => {
-    listed = [
-      DEFAULT,
-      testProject({
-        slug: 'a1',
-        counts: { images: 1, items: 20, validated: 5, items_embedded: 7 },
-      }),
-      testProject({
-        slug: 'b1',
-        counts: { images: 1, items: 20, validated: null, items_embedded: null },
-      }),
-    ];
+describe('back link', () => {
+  it('is the page header back link to the project that was open, not a link in the top bar', async () => {
     await render();
-    expect(document.querySelector('thead')!.textContent).toContain('Embedded');
-    expect(q('project-embedded-a1')!.textContent!.trim()).toBe('Embedded 7');
-    expect(q('project-embedded-b1')!.textContent!.trim()).toBe('Embedded —');
+    const back = q<HTMLAnchorElement>('page-back')!;
+    expect(back.textContent!.trim()).toBe('Default');
+    expect(back.getAttribute('href')).toContain('/p/default/dashboard');
+    expect(q('projects-back')).toBeNull();
   });
 });
 
 describe('create', () => {
+  it('opens the create dialog on the kind a /projects?create=<kind> link asks for', async () => {
+    pageState.page.url = new URL('http://x/projects?create=library');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    const checked = q('create-project-kind')!.querySelector(
+      '[role="radio"][aria-checked="true"]',
+    );
+    expect(checked!.textContent!.trim()).toBe('Photo library');
+  });
+
+  it('puts focus on New project when the link-opened dialog closes', async () => {
+    // Arriving by the space switch's link, the opener was on the screen left behind, so focus
+    // would fall to the body; this page has no top bar to hand it back to.
+    pageState.page.url = new URL('http://x/projects?create=workspace');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    q('create-project-dialog')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    await vi.waitFor(() => expect(q('create-project-dialog')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(q('projects-create')));
+  });
+
+  it('stays closed without the link, and a workspace link opens on a workspace', async () => {
+    await render();
+    expect(q('create-project-dialog')).toBeNull();
+    unmount(instance!);
+    instance = null;
+    target.remove();
+    pageState.page.url = new URL('http://x/projects?create=workspace');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    const checked = q('create-project-kind')!.querySelector(
+      '[role="radio"][aria-checked="true"]',
+    );
+    expect(checked!.textContent!.trim()).toBe('Labeling workspace');
+  });
+
   it('renders a served refusal verbatim in the dialog', async () => {
     handler = () =>
       json(
@@ -275,26 +407,22 @@ describe('create', () => {
     expect(q('create-project-slug-hint')!.textContent).toContain('reserved');
   });
 
-  it('warn capacity: shows the served message, creates, and toasts the 201 warnings', async () => {
-    capacity = testCapacity('warn');
+  it('creates and toasts the served 201 warnings', async () => {
     handler = () =>
       json(
         {
           project: testProject({ slug: 'beta', display_name: 'Beta' }),
-          warnings: [{ code: 'shard_budget_high', message: 'served: near the budget' }],
+          warnings: [{ code: 'label_conflicts', message: 'served: labels differ' }],
         },
         201,
       );
     await render();
     click('projects-create');
-    expect(q('create-project-capacity')!.textContent).toContain(
-      'capacity is warn: served message',
-    );
     type('create-project-slug', 'beta');
     type('create-project-name', 'Beta');
     submit('create-project-submit');
     await vi.waitFor(() => expect(q('create-project-dialog')).toBeNull());
-    expect(toastStore.toasts.map((t) => t.text)).toContain('served: near the budget');
+    expect(toastStore.toasts.map((t) => t.text)).toContain('served: labels differ');
   });
 });
 
@@ -346,7 +474,6 @@ describe('delete', () => {
     handler = (url) =>
       url.includes('dry_run=true')
         ? json({
-            indexes: [{ name: 'op_alpha_items', docs: 20 }],
             dirs: [],
             promoted_models: [],
             mlflow_experiment: 'alpha',
@@ -367,14 +494,13 @@ describe('delete', () => {
     );
     expect(q('delete-project-confirm')).toBeNull();
     expect(q<HTMLButtonElement>('delete-project-submit')!.disabled).toBe(true);
-    expect(q('delete-project-report')!.textContent).toContain('op_alpha_items');
+    expect(q('delete-project-report')!.textContent).toContain('experiment');
   });
 
   it('sends the typed slug as confirm and renders a served refusal verbatim', async () => {
     handler = (url) => {
       if (url.includes('dry_run=true')) {
         return json({
-          indexes: [],
           dirs: [],
           promoted_models: [],
           mlflow_experiment: 'alpha',
@@ -511,7 +637,6 @@ describe('combine entry points (P4)', () => {
     handler = (url) =>
       url.includes('dry_run=true')
         ? json({
-            indexes: [],
             dirs: [],
             promoted_models: [],
             mlflow_experiment: null,

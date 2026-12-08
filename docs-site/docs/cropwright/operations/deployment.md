@@ -20,6 +20,12 @@ served by nginx.
   (`op-api`) — no CORS, and the browser never sees the backend's real hostname.
 - **No database, no persistent volumes**: Cropwright itself is stateless.
   Everything it shows comes from the backend on each request.
+- **Video files come from disk through nginx**: the backend checks a video request and names the
+  file (`X-Accel-Redirect`), and nginx sends the bytes itself, so a video starts at once and a seek
+  is instant with many viewers. For that the compose file mounts the store volume and your source
+  folder (`OP_SOURCE_ROOT_HOST`) into the `cropwright` container, **read-only**, at `/data/store`
+  and `/data/source`. If a mount is missing, playback still works: nginx asks the backend to send
+  the bytes, only slower.
 
 ## One deployment, many projects
 
@@ -52,8 +58,7 @@ unchanged, or large uploads will fail with a 413 or a gateway timeout.
 The compose file publishes on `${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}:${OP_CROPWRIGHT_PORT:-5184}`,
 so by default Cropwright answers on this machine only. Set `OP_CROPWRIGHT_BIND_ADDRESS` (this port only) or
 `OP_UI_BIND_ADDRESS=0.0.0.0` (also opens the optional monitoring UIs) to let your local network open it; the API
-port stays on `OP_BIND_ADDRESS`. The installer enables HTTP basic auth (`OP_CROPWRIGHT_BASIC_AUTH`) on a LAN bind.
-See [Security](./security.md): the API has no authentication.
+port stays on `OP_BIND_ADDRESS`. People sign in with their own accounts. See [Security](./security.md).
 
 ## Production Dockerfile conventions
 

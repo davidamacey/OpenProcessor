@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from compose._helpers import _load_yaml
 
 import src.services.labeling.vlm_url_policy as policy
 from src.services.labeling.vlm_url_policy import (
@@ -118,6 +119,8 @@ def test_the_denied_service_list_is_every_non_vlm_compose_service() -> None:
     silently become a request-proxy target."""
     compose = yaml.safe_load((REPO / 'docker-compose.yml').read_text())
     services = set(compose['services'])
+    # The home layout adds its two merged workers (docker-compose.home.yml).
+    services |= set(_load_yaml(REPO / 'docker-compose.home.yml')['services'])
     # `vlm` is the one legitimate target; `op-api` is the documented alias.
     assert 'vlm' in services
     missing = services - {'vlm'} - DENIED_INTERNAL_SERVICES
@@ -133,6 +136,9 @@ def test_container_names_of_this_stack_are_denied_except_the_vlm(
         assert denial is not None, name
         assert denial.code == 'vlm_url_denied_internal_service'
     assert url_denial('http://acme-vlm:8000/v1') is None
+    assert url_denial('http://acme-vlm-1:8000/v1') is None
+    assert url_denial('http://acme-vlm-extra-1:8000/v1') is not None
+    assert url_denial('http://acme-api-1:8000/v1') is not None
     assert url_denial('http://other-api:8000/v1') is None
 
 
@@ -155,16 +161,16 @@ def test_dns_rebinding_shaped_answers_are_denied_when_any_address_is_bad(
 
 
 def test_an_alias_of_an_internal_service_address_is_denied(dns: dict[str, list[str]]) -> None:
-    dns['opensearch'] = ['172.18.0.5']
+    dns['postgres'] = ['172.18.0.5']
     dns['sneaky.example.com'] = ['172.18.0.5']
     denial = url_denial('http://sneaky.example.com/v1')
     assert denial is not None
     assert denial.code == 'vlm_url_denied_internal_service'
     # ...and the literal address itself.
-    literal = url_denial('http://172.18.0.5:9200/v1')
+    literal = url_denial('http://172.18.0.5:5432/v1')
     assert literal is not None
     assert literal.code == 'vlm_url_denied_internal_service'
-    mapped = url_denial('http://[::ffff:172.18.0.5]:9200/v1')
+    mapped = url_denial('http://[::ffff:172.18.0.5]:5432/v1')
     assert mapped is not None
     assert mapped.code == 'vlm_url_denied_internal_service'
     # The address of a service that is NOT denied is fine.
@@ -240,7 +246,7 @@ def test_unknown_and_external_send_images_externally() -> None:
     assert sends_images_externally('external')
     assert sends_images_externally('unknown')
     for local in ('compose', 'host', 'private'):
-        assert not sends_images_externally(local)  # type: ignore[arg-type]
+        assert not sends_images_externally(local)
 
 
 @pytest.mark.asyncio

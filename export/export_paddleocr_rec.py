@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-PP-OCRv5 Multilingual Recognition Model - Verify & Convert to TensorRT.
+PP-OCRv6 Multilingual Recognition Model - Verify & Convert to TensorRT.
 
-This script verifies and optionally converts the PP-OCRv5 multilingual recognition
+This script verifies and optionally converts the PP-OCRv6 multilingual recognition
 model ONNX to TensorRT for high-performance text recognition on GPU.
 
-Model: PP-OCRv5 Multilingual Recognition (SVTR-LCNet architecture)
-- Input: [B, 3, 48, W] text crop images (W: 48-2048, dynamic)
-- Output: [B, T, 18385] character sequence logits (T dynamic, 18385 = 18383 chars + blank + space)
-- Preprocessing: (x / 127.5) - 1, BGR format
+Model: PP-OCRv6 Multilingual Recognition (SVTR-LCNet architecture)
+- Input: [B, 3, 48, W] uint8 BGR text crops (W: 48-2048, dynamic), (x / 127.5) - 1 in the graph
+- Output: indices and scores [B, T], the arg-max over the 18710 character probabilities (18708
+  chars + blank + space) taken in the graph
 
 The multilingual ONNX is downloaded by download_paddleocr.py (no PaddleX needed).
 This script verifies the ONNX and builds the TensorRT engine in-process with the
@@ -27,13 +27,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from trt_build_settings import max_batch, workspace_bytes
+import yaml
+from download_paddleocr import OUTPUT_DIR as DOWNLOAD_DIR, REC_CONFIG_FILENAME
+from trt_build_settings import workspace_bytes
 
 
 # Model configuration
-MODEL_NAME = 'PP-OCRv5_mobile_rec'
+MODEL_NAME = 'PP-OCRv6_medium_rec'
 INPUT_NAME = 'x'
-OUTPUT_NAME = 'fetch_name_0'
 
 # Fixed height, dynamic width
 REC_HEIGHT = 48
@@ -42,12 +43,11 @@ OPT_WIDTH = 320  # Optimal width for TensorRT
 MAX_WIDTH = 2048  # Maximum width for long text
 
 # Dynamic output
-NUM_CHARS = 18385  # 18383 multilingual chars + blank + space
+NUM_CHARS = 18710  # 18708 multilingual chars + blank + space
 
 # Batch sizes (recognition processes many text crops per image)
 MIN_BATCH = 1
 OPT_BATCH = 32  # Higher optimal batch for text crops
-MAX_BATCH = max_batch('paddleocr_rec_trt', 64)  # Match Triton max_batch_size
 
 # Paths (relative to project root, which is one level up from this script's directory)
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -55,16 +55,49 @@ _PROJECT_DIR = _SCRIPT_DIR.parent
 MODELS_DIR = _PROJECT_DIR / 'models'
 
 ONNX_PATH = (
-    Path('/app/pytorch_models/paddleocr/ppocr_rec_v5_mobile.onnx')
+    Path('/app/pytorch_models/paddleocr/ppocrv6_rec_medium.onnx')
     if Path('/app').exists()
-    else _PROJECT_DIR / 'pytorch_models/paddleocr/ppocr_rec_v5_mobile.onnx'
+    else _PROJECT_DIR / 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx'
 )
-PLAN_OUTPUT = MODELS_DIR / 'paddleocr_rec_trt/1/model.plan'
+DICT_PATH = MODELS_DIR / 'paddleocr_rec_trt_uint8' / 'ppocrv6_dict.txt'
+CONFIG_PATH = DOWNLOAD_DIR / REC_CONFIG_FILENAME
+# The frame engine's build: uint8 BGR crops ``x`` with ``(v / 127.5) - 1`` in the
+# graph (PP-OCRv6 rec RecResizeImg, ``(x / 255 - 0.5) / 0.5``), and the arg-max of the character
+# probabilities in the graph: the call returns ``indices`` and ``scores`` ``[B, T]`` and no
+# ``[B, T, 18710]`` tensor leaves the card.
+UINT8_MODEL_NAME = 'paddleocr_rec_trt_uint8'
+PLAN_OUTPUT = MODELS_DIR / UINT8_MODEL_NAME / '1/model.plan'
+# PaddleOCR's recogniser batches the text lines of one photo by width, and the branch calls it with 16
+# lines at most (on the COCO-Text images a cap of 8, 16 and 64 scores the same end to end). The profile's
+# activation memory scales with the batch: 734 MiB at 16 x 2048 against 2937 MiB at 64 x 2048.
+UINT8_MAX_BATCH = 16
+UINT8_MEAN = (0.5, 0.5, 0.5)
+UINT8_STD = (0.5, 0.5, 0.5)
 
 
 def check_onnx_exists() -> bool:
     """Check if the multilingual ONNX model has been downloaded."""
     return ONNX_PATH.exists() and ONNX_PATH.stat().st_size > 0
+
+
+def dictionary_problem(config_path: Path, dict_path: Path) -> str | None:
+    """Why the recogniser's ``character_dict`` is not the committed dictionary, or ``None`` when it is.
+
+    The engine and the branch's CTC decode read ``ppocrv6_dict.txt`` by index, so a model repo whose
+    characters differ would decode every line wrong without any error.
+    """
+    if not config_path.is_file():
+        return f'{config_path} is missing; run export/download_paddleocr.py'
+    document = yaml.safe_load(config_path.read_text(encoding='utf-8'))
+    shipped = [str(c) for c in document['PostProcess']['character_dict']]
+    lines = dict_path.read_text(encoding='utf-8').split('\n')
+    committed = lines[:-1] if lines[-1] == '' else lines
+    if shipped == committed:
+        return None
+    return (
+        f'the model repo lists {len(shipped)} characters and {dict_path.name} {len(committed)}, '
+        'or their order differs'
+    )
 
 
 def verify_onnx_model(onnx_path: Path) -> dict | None:
@@ -73,9 +106,10 @@ def verify_onnx_model(onnx_path: Path) -> dict | None:
     print('Step 1: Verify ONNX Model')
     print('=' * 60)
 
-    try:
-        import onnx
+    import onnx
+    from google.protobuf.message import DecodeError
 
+    try:
         model = onnx.load(str(onnx_path))
         onnx.checker.check_model(model)
 
@@ -109,7 +143,7 @@ def verify_onnx_model(onnx_path: Path) -> dict | None:
             'has_dynamic': has_dynamic,
         }
 
-    except Exception as e:
+    except (OSError, ValueError, IndexError, onnx.checker.ValidationError, DecodeError) as e:
         print(f'ERROR: ONNX verification failed: {e}')
         return None
 
@@ -120,9 +154,20 @@ def test_onnx_inference(onnx_path: Path) -> bool:
     print('Step 2: Test ONNX Inference')
     print('=' * 60)
 
-    try:
-        import onnxruntime as ort
+    import onnxruntime as ort
+    from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
+    # ONNX Runtime raises its own classes (all plain ``Exception`` subclasses)
+    ort_failures = (
+        ort_errors.Fail,
+        ort_errors.InvalidArgument,
+        ort_errors.InvalidProtobuf,
+        ort_errors.NoSuchFile,
+        ort_errors.EPFail,
+        ort_errors.NotImplemented,
+        ort_errors.RuntimeException,
+    )
+    try:
         providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
         session = ort.InferenceSession(str(onnx_path), providers=providers)
         print(f'  Provider: {session.get_providers()[0]}')
@@ -141,13 +186,13 @@ def test_onnx_inference(onnx_path: Path) -> bool:
                 test_input = np.random.randn(*shape).astype(np.float32)
                 output = session.run(None, {INPUT_NAME: test_input})[0]
                 print(f'  {shape} -> {output.shape} OK')
-            except Exception as e:
+            except ort_failures as e:
                 print(f'  {shape} FAILED: {e}')
                 return False
 
         return True
 
-    except Exception as e:
+    except (OSError, ValueError, *ort_failures) as e:
         print(f'ERROR: ONNX test failed: {e}')
         return False
 
@@ -163,9 +208,8 @@ def unload_models_for_memory() -> None:
     print('\nFreeing GPU memory by unloading models...')
 
     models_to_unload = [
-        'ocr_pipeline',
-        'paddleocr_det_trt',
-        'paddleocr_rec_trt',
+        'paddleocr_det_trt_uint8',
+        'paddleocr_rec_trt_uint8',
         'yolov11_small_trt_end2end',
         'scrfd_10g_bnkps',
         'arcface_w600k_r50',
@@ -176,7 +220,7 @@ def unload_models_for_memory() -> None:
     for model in models_to_unload:
         try:
             requests.post(f'http://localhost:4600/v2/repository/models/{model}/unload', timeout=5)
-        except Exception as e:
+        except requests.RequestException as e:
             # Silently continue if unload fails - model may not be loaded
             logger.debug('Could not unload %s: %s', model, e)
 
@@ -185,7 +229,8 @@ def unload_models_for_memory() -> None:
 
 
 def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path | None:
-    """Build the TensorRT engine in-process with the TensorRT Python API.
+    """Build the TensorRT engine in-process with the TensorRT Python API (the frame engine's
+    build, see ``UINT8_MODEL_NAME``).
 
     this script runs inside
     ``api`` (see the module docstring's ``Usage``), which has no
@@ -195,7 +240,7 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
     rename it's ``${COMPOSE_PROJECT_NAME}-triton``, so this always
     printed "triton-server container is not running" even with Triton
     up. api already depends on ``tensorrt-cu13`` directly (see
-    requirements.txt; ``export/export_models.py`` builds YOLO engines
+    requirements.txt; ``export/ultralytics_export.py`` builds YOLO engines
     the same way), so there's no need for Triton to be running, or even
     exist, at export time -- only the ONNX file and a GPU.
     """
@@ -216,8 +261,9 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
     # into place atomically (see trt_utils.atomic_write_plan); the old
     # plan is only ever replaced by a plan that's confirmed to work.
     min_shape = (MIN_BATCH, 3, REC_HEIGHT, MIN_WIDTH)
-    opt_shape = (OPT_BATCH, 3, REC_HEIGHT, OPT_WIDTH)
-    max_shape = (MAX_BATCH, 3, REC_HEIGHT, MAX_WIDTH)
+    max_batch_size = UINT8_MAX_BATCH
+    opt_shape = (min(OPT_BATCH, max_batch_size), 3, REC_HEIGHT, OPT_WIDTH)
+    max_shape = (max_batch_size, 3, REC_HEIGHT, MAX_WIDTH)
     print('Building with dynamic shapes:')
     print(f'  Min: {INPUT_NAME}:{min_shape}')
     print(f'  Opt: {INPUT_NAME}:{opt_shape}')
@@ -234,7 +280,7 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
         builder = trt.Builder(trt_logger)
         config = builder.create_builder_config()
         config.set_memory_pool_limit(
-            trt.MemoryPoolType.WORKSPACE, workspace_bytes('paddleocr_rec_trt')
+            trt.MemoryPoolType.WORKSPACE, workspace_bytes(UINT8_MODEL_NAME)
         )
 
         # NetworkDefinitionCreationFlag.EXPLICIT_BATCH was removed in
@@ -242,9 +288,18 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
         # flag lookup raised AttributeError on the image's TRT 11.1,
         # failing the build. create_explicit_network passes the
         # flag only where it still exists (TRT <= 10.x) -- same helper
-        # export_models.py uses, which already works on TRT 11.1.
+        # ultralytics_export.py uses, which already works on TRT 11.1.
         network = create_explicit_network(builder)
         parser = trt.OnnxParser(network, trt_logger)
+        from ocr_graph import add_argmax_outputs
+        from uint8_input import add_uint8_input_reusing
+
+        u8 = add_uint8_input_reusing(
+            onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
+        )
+        onnx_path = add_argmax_outputs(
+            u8, Path(onnx_path).with_suffix('.u8.argmax.onnx'), reuse=True
+        )
         with Path(onnx_path).open('rb') as f:
             if not parser.parse(f.read()):
                 for i in range(parser.num_errors):
@@ -273,7 +328,7 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
         print(f'  Engine size: {plan_path.stat().st_size / 1024 / 1024:.2f} MB')
         return plan_path
 
-    except Exception as e:
+    except (RuntimeError, OSError, ValueError, TypeError) as e:
         print(f'\nERROR: TensorRT conversion failed: {e}')
         import traceback
 
@@ -289,52 +344,52 @@ def create_triton_config(plan_path: Path) -> None:
 
     config_path = plan_path.parent.parent / 'config.pbtxt'
 
-    config_content = f"""# PP-OCRv5 Multilingual Text Recognition Model (TensorRT)
-#
-# SVTR-LCNet architecture for text sequence recognition
-# Supports dynamic width for variable-length text recognition
-# Multilingual model: Chinese + English + symbols (18385 character classes)
+    config_content = f"""# PP-OCRv6 medium Text Recognition Model (TensorRT), the frame engine's build
 #
 # Input:
-#   - x: [B, 3, 48, W] FP32, preprocessed (x / 127.5 - 1), BGR
-#        Text crops with height=48, width={MIN_WIDTH}-{MAX_WIDTH}
+#   - x: [B, 3, 48, W] uint8 BGR text crops, (v / 127.5) - 1 in the graph
+#        width={MIN_WIDTH}-{MAX_WIDTH}; padding is written as 128 (0.0039 after the graph)
 #
-# Output:
-#   - fetch_name_0: [B, T, {NUM_CHARS}] FP32, character probabilities
-#        T timesteps (dynamic), {NUM_CHARS} character classes (multilingual dict)
+# Output (the arg-max of the {NUM_CHARS} character probabilities runs in the graph):
+#   - indices: [B, T] INT32, best class per time step (0 is the CTC blank)
+#   - scores:  [B, T] FP32, its probability
 
-name: "paddleocr_rec_trt"
+name: "{UINT8_MODEL_NAME}"
 platform: "tensorrt_plan"
-max_batch_size: {MAX_BATCH}
+max_batch_size: {UINT8_MAX_BATCH}
 
 input [
   {{
     name: "{INPUT_NAME}"
-    data_type: TYPE_FP32
+    data_type: TYPE_UINT8
     dims: [ 3, {REC_HEIGHT}, -1 ]
   }}
 ]
 
 output [
   {{
-    name: "{OUTPUT_NAME}"
+    name: "indices"
+    data_type: TYPE_INT32
+    dims: [ -1 ]
+  }},
+  {{
+    name: "scores"
     data_type: TYPE_FP32
-    dims: [ -1, {NUM_CHARS} ]
+    dims: [ -1 ]
   }}
 ]
 
 instance_group [
   {{
-    count: 2
+    count: 1
     kind: KIND_GPU
     gpus: [0]
   }}
 ]
 
-# Higher queue delay for recognition to accumulate text crops from multiple images
+# The engine sends one batch per call, already sorted and padded: nothing to wait for.
 dynamic_batching {{
-  preferred_batch_size: [ 16, 32, 64 ]
-  max_queue_delay_microseconds: 10000
+  max_queue_delay_microseconds: 0
 }}
 """
 
@@ -343,13 +398,13 @@ dynamic_batching {{
 
     print(f'  Config: {config_path}')
     print(f'  Dynamic width: {MIN_WIDTH}-{MAX_WIDTH}')
-    print(f'  Max batch: {MAX_BATCH}')
+    print(f'  Max batch: {UINT8_MAX_BATCH}')
 
 
 def parse_args() -> argparse.Namespace:
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
-        description='Verify & convert PP-OCRv5 multilingual recognition to TensorRT'
+        description='Verify & convert PP-OCRv6 multilingual recognition to TensorRT'
     )
     parser.add_argument(
         '--skip-tensorrt',
@@ -364,16 +419,21 @@ def main() -> int:
     args = parse_args()
 
     print('=' * 70)
-    print('PP-OCRv5 Multilingual Recognition Model - Verify & Convert')
+    print('PP-OCRv6 Multilingual Recognition Model - Verify & Convert')
     print(f'  Model: {MODEL_NAME}')
     print(f'  Dynamic width: {MIN_WIDTH} - {MAX_WIDTH}')
-    print(f'  Characters: {NUM_CHARS} (18383 multilingual + blank + space)')
+    print(f'  Characters: {NUM_CHARS} (18708 multilingual + blank + space)')
     print('=' * 70)
 
     # Check ONNX exists (downloaded by download_paddleocr.py)
     if not check_onnx_exists():
         print(f'\nERROR: ONNX model not found: {ONNX_PATH}')
         print('\nDownload with: python export/download_paddleocr.py')
+        return 1
+
+    problem = dictionary_problem(CONFIG_PATH, DICT_PATH)
+    if problem:
+        print(f'\nERROR: refusing to build: {problem}')
         return 1
 
     onnx_path = ONNX_PATH
@@ -411,15 +471,15 @@ def main() -> int:
         print(f'  TensorRT:   {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: x [B, 3, 48, W] FP32 (W: {MIN_WIDTH}-{MAX_WIDTH})')
-    print(f'  - Output: fetch_name_0 [B, T, {NUM_CHARS}] FP32')
-    print('  - Preprocessing: (x / 127.5) - 1, BGR format')
-    print(f'  - Max batch size: {MAX_BATCH}')
+    print(f'  - Input: x [B, 3, 48, W] uint8 BGR (W: {MIN_WIDTH}-{MAX_WIDTH})')
+    print('  - Output: indices and scores [B, T], the arg-max of the characters')
+    print('  - Preprocessing (in the graph): (x / 127.5) - 1')
+    print(f'  - Max batch size: {UINT8_MAX_BATCH}')
 
     if plan_path:
         print('\nNext steps:')
         print('  1. Reload Triton models:')
-        print('     curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt/load')
+        print('     curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt_uint8/load')
         print('  2. Test OCR: curl -X POST http://localhost:4603/ocr/predict -F "image=@test.png"')
 
     return 0

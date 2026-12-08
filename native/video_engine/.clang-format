@@ -1,0 +1,7 @@
+# clang-format for the video engine (C++ and the proto). Checked by the pre-commit hook
+# (pre-commit/mirrors-clang-format); https://clang.llvm.org/docs/ClangFormatStyleOptions.html
+BasedOnStyle: Google
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+IncludeBlocks: Regroup

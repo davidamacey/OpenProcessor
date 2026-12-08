@@ -1,85 +1,65 @@
 <script lang="ts">
-  import { formatTimestamp } from '$lib/format/date';
-  import { apiErrorText } from '$lib/api_errors';
   /*
-   * Pipeline dashboard route — the app's single home page.
-   *
-   * Merged 2026-09 from the legacy `/` page (recent-crops + quick-actions
-   * + a per-class balance chart) into this one, since `/dashboard` was
-   * already the live/current pipeline view and having two overlapping
-   * "home" pages was confusing. Nothing from the legacy page was
-   * dropped — see below for where each piece landed:
-   *
-   *   1. `AutoLabelPanel` / `DatasetStats` — unchanged, already here.
-   *   2. Quick actions (VLM assist link / Export / Snapshot). A VLM run is an
-   *      assist run started from a cluster page, so the VLM action links there.
-   *   3. Class balance bar chart — brought over verbatim; this is a
-   *      genuinely different view from DatasetStats' "Labeled by
-   *      source" breakdown (per-CLASS, not per-source), so it's kept
-   *      as its own section rather than folded into DatasetStats.
-   *   4. Recent labels grid — brought over verbatim.
-   *
-   * The legacy Ingestion panel (Total crops/Validated/Test holdout/
-   * Images processed/Pending/Last run) was NOT brought over — every one
-   * of those numbers is already shown live (SSE, not a 30s poll) in
-   * DatasetStats' "Pipeline stats" and "In-flight pipeline" sections.
-   * Duplicating it here would just be two numbers disagreeing during
-   * the gap between polls.
+   * Pipeline dashboard route: the app's single home page. Top to bottom: the Next steps
+   * stepper (served, in loop order), four headline numbers, Labelled by source, the clustering card beside the
+   * Data quality card, the class balance, then "Pipeline details" and "Recent labels" as
+   * collapsed disclosures. Refresh is the header action; the YOLO export lives on Model >
+   * Export and VLM activation in Next steps and Settings.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiBase } from '$lib/api';
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import AdoptDetectorDialog from '$components/detector/AdoptDetectorDialog.svelte';
+  import NextStepsCard from '$lib/components/NextStepsCard.svelte';
+  import { nextStepsStore } from '$stores/nextSteps.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
+  import { panelFor } from '$lib/projects/projectPanels';
   import { healthStore } from '$stores/health.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
-  import AutoLabelPanel from '$components/AutoLabelPanel.svelte';
-  import VlmQuickAction from '$components/vlm/VlmQuickAction.svelte';
+  import ClusterRunPanel from '$components/clusters/ClusterRunPanel.svelte';
+  import DashboardKpis from '$components/dashboard/DashboardKpis.svelte';
+  import LabeledBySourceCard from '$components/dashboard/LabeledBySourceCard.svelte';
+  import DataQualityCard from '$components/dashboard/DataQualityCard.svelte';
   import DatasetStats from '$components/DatasetStats.svelte';
   import DetectionsSummaryPanel from '$lib/components/detector/DetectionsSummaryPanel.svelte';
   import ClassBalanceChart from '$components/ClassBalanceChart.svelte';
+  import { createDatasetStatsFeed } from '$lib/datasetStatsFeed.svelte';
   import { getCrops, getThumbUrl } from '$lib/api_cropRead';
-  import { exportYolo, getTestHoldoutStats } from '$lib/api_export';
+  import { getTestHoldoutStats } from '$lib/api_export';
   import { getStats } from '$lib/api_stats';
   import type { Crop } from '$lib/types';
-  import type { ExportResult, TestHoldoutStats } from '$lib/types_export';
+  import type { TestHoldoutStats } from '$lib/types_export';
   import type { StatsSummary } from '$lib/types_health';
-  import { toastStore } from '$stores/toast.svelte';
-  import Modal from '$components/Modal.svelte';
+
+  // False once the active project is a library: the server refuses it every read below.
+  const reads = $derived(panelFor(projectsStore.kind, 'dashboard'));
 
   $effect(() => {
     keyboardStore.setScope('dashboard');
   });
 
-  // ---- Class balance + recent labels (from the legacy `/` page) --------
+  $effect(() => {
+    if (reads) void nextStepsStore.init();
+  });
+
+  // One live stats stream feeds the headline numbers and the pipeline details.
+  const feed = createDatasetStatsFeed();
+
+  let adoptOpen = $state(false);
 
   let legacyStats = $state<StatsSummary | null>(null);
-  // Served per-class test holdout, so the balance chart shows trainable
-  // counts (D2). null = unavailable; the chart says so rather than guessing.
+  // Served per-class test holdout, so the balance chart shows trainable counts.
+  // null = unavailable; the chart says so rather than guessing.
   let holdoutStats = $state<TestHoldoutStats | null>(null);
   let recent = $state<Crop[]>([]);
-  let legacyLoading = $state<boolean>(false);
+  let loading = $state<boolean>(false);
 
-  // M13 (2026-09-24 interactive pass): "Export Dataset (YOLO)" used to
-  // fire POST {API_PREFIX}/export/yolo with no confirmation and toast
-  // "job started" — but that endpoint is synchronous (verified live and
-  // against OpenProcessor's export_yolo handler: it `await`s the full
-  // 5-step export pipeline before returning), so the toast lied about
-  // what had actually happened by the time it appeared. A confirm step
-  // now gates the click (the export can take a while and touches the
-  // frozen dataset), and the modal renders the real returned fields
-  // once the request resolves rather than assuming a job id exists.
-  let exportConfirmOpen = $state<boolean>(false);
-  let exportRunning = $state<boolean>(false);
-  let exportResult = $state<ExportResult | null>(null);
-  let exportError = $state<string | null>(null);
-
-  // m12 (2026-09-24 interactive pass): Esc/backdrop-click dismiss the export
-  // confirm dialog too, guarded like its own Cancel button — never while the
-  // request is in flight.
-  function closeExportConfirm(): void {
-    if (exportRunning) return;
-    exportConfirmOpen = false;
-  }
-
-  async function refreshLegacy(): Promise<void> {
-    legacyLoading = true;
+  async function refresh(): Promise<void> {
+    if (!reads) return;
+    const generation = projectsStore.generation;
+    loading = true;
     try {
       const [s, c, h] = await Promise.allSettled([
         getStats(),
@@ -87,7 +67,6 @@
           label_validated: true,
           sort: 'updated_at:desc',
           limit: 20,
-          page: 1,
         }),
         getTestHoldoutStats(),
       ]);
@@ -95,194 +74,128 @@
       holdoutStats = h.status === 'fulfilled' ? h.value : null;
       recent = c.status === 'fulfilled' ? c.value.items : [];
     } finally {
-      legacyLoading = false;
+      loading = false;
     }
+    // `reads` is stale once this page is gone, so a project switch while the reads were in
+    // flight is read from the store's generation instead.
+    if (reads && generation === projectsStore.generation) void nextStepsStore.refresh();
   }
 
   $effect(() => {
-    void refreshLegacy();
-    const id = setInterval(() => void refreshLegacy(), 30_000);
+    if (!reads) return;
+    void refresh();
+    const id = setInterval(() => void refresh(), 30_000);
     return () => clearInterval(id);
   });
-
-  function openExportConfirm(): void {
-    exportResult = null;
-    exportError = null;
-    exportConfirmOpen = true;
-  }
-
-  async function runExport(): Promise<void> {
-    exportRunning = true;
-    exportResult = null;
-    exportError = null;
-    try {
-      // Synchronous — the response IS the finished export, not a
-      // queued-job acknowledgement. Render it directly.
-      exportResult = await exportYolo();
-      toastStore.success(
-        `Export complete: ${exportResult.export_dir ?? exportResult.status}`,
-      );
-    } catch (e) {
-      exportError = apiErrorText(e);
-      toastStore.error(`Export failed: ${exportError}`);
-    } finally {
-      exportRunning = false;
-    }
-  }
 </script>
 
-<div class="mx-auto max-w-7xl space-y-6 p-6">
-  <header class="flex items-end justify-between">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Dashboard</h1>
-      <p class="text-sm text-zinc-500">
-        Pipeline stats and manual clustering control. Stats refresh every 10s.
-      </p>
-    </div>
-  </header>
-
-  {#if !healthStore.ok}
-    <div
-      class="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+{#if reads}
+  <PageShell class="space-y-6">
+    <PageHeader
+      title="Dashboard"
+      description="Where the dataset stands and what to do next."
     >
-      <strong>API unavailable.</strong> Check that the OpenProcessor API is reachable from
-      <code class="font-mono"
-        >{apiBase || (typeof window !== 'undefined' ? window.location.host : '')}</code
-      >.
-    </div>
-  {/if}
+      {#snippet actions()}
+        <Button icon="refresh-cw" onclick={() => void refresh()} disabled={loading}>
+          {loading ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      {/snippet}
+    </PageHeader>
 
-  <!-- Quick actions -->
-  <section class="surface flex flex-wrap items-center gap-2 p-4">
-    <h2 class="mr-3 text-sm font-semibold text-zinc-400">Quick actions</h2>
-    <VlmQuickAction />
-    <button class="btn" type="button" onclick={openExportConfirm}>
-      Export Dataset (YOLO)
-    </button>
-    <span class="grow"></span>
-    <button
-      class="btn"
-      type="button"
-      onclick={() => void refreshLegacy()}
-      disabled={legacyLoading}
-    >
-      {legacyLoading ? 'Refreshing...' : 'Refresh'}
-    </button>
-  </section>
+    {#if healthStore.lastChecked !== null && !healthStore.ok}
+      <div
+        class="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-body text-danger-text"
+      >
+        <strong>API unavailable.</strong> Check that the OpenProcessor API is reachable
+        from
+        <code>
+          {apiBase || (typeof window !== 'undefined' ? window.location.host : '')}
+        </code>.
+      </div>
+    {/if}
 
-  <AutoLabelPanel />
-
-  <DatasetStats />
-
-  <DetectionsSummaryPanel />
-
-  <!-- Class balance (D2, visual audit 2026-09-24): ClassBalanceChart. -->
-  <section class="surface p-4">
-    {#if !legacyStats}
-      <p class="text-sm text-zinc-500">Loading...</p>
-    {:else}
-      <ClassBalanceChart
-        rows={legacyStats.per_class}
-        holdout={holdoutStats}
-        thresholds={legacyStats.thresholds ?? null}
+    {#if nextStepsStore.steps.length > 0 && projectsStore.current}
+      <NextStepsCard
+        steps={nextStepsStore.steps}
+        next={nextStepsStore.next}
+        slug={projectsStore.current.slug}
+        onaction={(step) => {
+          if (step.action === 'adopt_detector_classes') adoptOpen = true;
+        }}
       />
     {/if}
-  </section>
 
-  <!-- Recent activity -->
-  <section class="surface p-4">
-    <h2 class="mb-3 text-sm font-semibold text-zinc-300">Recent labels (last 20)</h2>
-    {#if recent.length === 0}
-      <p class="text-sm text-zinc-500">No recent labels.</p>
-    {:else}
-      <ul class="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-10">
-        {#each recent as crop (crop.id)}
-          <li class="rounded-md border border-zinc-800 bg-zinc-900">
-            <img
-              src={getThumbUrl(crop.id)}
-              alt="crop"
-              loading="lazy"
-              class="aspect-square w-full rounded-t-md object-contain"
-            />
-            <div
-              class="truncate px-1.5 py-1 text-[10px] text-zinc-300"
-              title={crop.class_name ?? ''}
-            >
-              {crop.class_name ?? '—'}
-            </div>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
-</div>
+    <DashboardKpis stats={feed.stats} />
+    <LabeledBySourceCard stats={feed.stats} />
 
-{#if exportConfirmOpen}
-  <!-- M13 (2026-09-24 interactive pass): confirm before kicking off a
-       synchronous full-dataset YOLO export, and show the served result
-       (or error) once it resolves — no "job started" fiction. -->
-  <Modal label="Export dataset confirm" onclose={closeExportConfirm}>
-    <h3 class="mb-3 text-base font-semibold">Export dataset (YOLO)</h3>
-    {#if !exportResult && !exportError}
-      <p class="mb-4 text-xs text-zinc-500">
-        Runs the full YOLO export pipeline synchronously (resize, stratified split
-        honoring the frozen test holdout, manifest write) — this can take a while and the
-        page will wait for it to finish.
-      </p>
-    {/if}
-    {#if exportRunning}
-      <p class="mb-4 text-xs text-zinc-400">Exporting… this may take a few minutes.</p>
-    {/if}
-    {#if exportError}
-      <p class="mb-4 text-xs text-red-300">Export failed: {exportError}</p>
-    {/if}
-    {#if exportResult}
-      <dl class="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt class="text-zinc-500">Status</dt>
-        <dd class="font-mono text-zinc-200">{exportResult.status}</dd>
-        {#if exportResult.export_dir}
-          <dt class="text-zinc-500">Export dir</dt>
-          <dd class="break-all font-mono text-zinc-200">{exportResult.export_dir}</dd>
-        {/if}
-        {#if exportResult.dataset_sha}
-          <dt class="text-zinc-500">Dataset SHA</dt>
-          <dd class="break-all font-mono text-zinc-200">{exportResult.dataset_sha}</dd>
-        {/if}
-        {#if exportResult.split_counts}
-          <dt class="text-zinc-500">Split counts</dt>
-          <dd class="font-mono text-zinc-200">
-            {Object.entries(exportResult.split_counts)
-              .map(([k, v]) => `${k}: ${v}`)
-              .join(' · ')}
-          </dd>
-        {/if}
-        {#if exportResult.finished_at}
-          <dt class="text-zinc-500">Finished</dt>
-          <dd class="font-mono text-zinc-200">
-            {formatTimestamp(exportResult.finished_at)}
-          </dd>
-        {/if}
-      </dl>
-    {/if}
-    <div class="flex justify-end gap-2">
-      <button
-        type="button"
-        class="btn"
-        onclick={closeExportConfirm}
-        disabled={exportRunning}
-      >
-        {exportResult || exportError ? 'Close' : 'Cancel'}
-      </button>
-      {#if !exportResult && !exportError}
-        <button
-          type="button"
-          class="btn btn-primary"
-          onclick={runExport}
-          disabled={exportRunning}
-        >
-          {exportRunning ? 'Exporting…' : 'Export'}
-        </button>
-      {/if}
+    <div class="grid items-start gap-6 lg:grid-cols-2">
+      <ClusterRunPanel
+        primary={false}
+        hideStart={nextStepsStore.next?.id === 'cluster'}
+      />
+      <DataQualityCard />
     </div>
-  </Modal>
+
+    <!-- Class balance: ClassBalanceChart. -->
+    <section class="surface p-4">
+      {#if !legacyStats}
+        <p class="text-body text-fg-3">Loading...</p>
+      {:else}
+        <ClassBalanceChart
+          rows={legacyStats.per_class}
+          holdout={holdoutStats}
+          thresholds={legacyStats.thresholds ?? null}
+        />
+      {/if}
+    </section>
+
+    <Disclosure
+      data-testid="pipeline-details"
+      class="surface p-4"
+      summaryClass="text-title font-semibold text-fg-1"
+    >
+      {#snippet summary()}Pipeline details{/snippet}
+      <div class="mt-4 space-y-6">
+        <DatasetStats {feed} showLabeled={false} />
+        <DetectionsSummaryPanel />
+      </div>
+    </Disclosure>
+
+    <Disclosure
+      data-testid="recent-labels"
+      class="surface p-4"
+      summaryClass="text-title font-semibold text-fg-1"
+    >
+      {#snippet summary()}Recent labels{/snippet}
+      {#if recent.length === 0}
+        <p class="mt-3 text-body text-fg-3">No recent labels.</p>
+      {:else}
+        <ul class="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-10">
+          {#each recent as crop (crop.id)}
+            <li class="rounded-md border border-line bg-surface-1">
+              <img
+                src={getThumbUrl(crop.thumbnail_url)}
+                alt="crop"
+                loading="lazy"
+                class="aspect-square w-full rounded-t-md object-contain"
+              />
+              <div
+                class="truncate px-1.5 py-1 text-caption text-fg-2"
+                title={crop.class_name ?? ''}
+              >
+                {crop.class_name ?? '—'}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </Disclosure>
+  </PageShell>
+{/if}
+
+{#if adoptOpen}
+  <AdoptDetectorDialog
+    onclose={() => (adoptOpen = false)}
+    ondone={() => void nextStepsStore.refresh()}
+  />
 {/if}

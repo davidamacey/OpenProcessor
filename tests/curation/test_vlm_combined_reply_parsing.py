@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from curation.region_cascade_helpers import CLASS_NAMES, _combined, _jpeg, _labeler
-from src.config import get_region_fields
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import CombinedCrop, CombinedParseFailure, RegionCrop
 from src.services.labeling.vlm_reply_parse import _align_batch_entries
@@ -104,7 +103,7 @@ class TestCombinedBatch:
     def _parse(self, entries: list[dict[str, Any]], n: int) -> dict[str, Any]:
         raw = json.dumps({'results': entries})
         return VlmLabeler._parse_combined_batch_response(
-            raw, self._crops(n), get_region_fields(), class_names=CLASS_NAMES
+            raw, self._crops(n), class_names=CLASS_NAMES
         )
 
     def test_each_crop_gets_its_own_text(self) -> None:

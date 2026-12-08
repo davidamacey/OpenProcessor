@@ -3,10 +3,9 @@
 PE-Core-L14-336 Text Encoder Export Script
 ==========================================
 
-Export the Perception Encoder (PE-Core-L14-336) **text tower** to ONNX so the
-API can encode semantic-search queries with ONNX Runtime instead of PyTorch
-eager, and (optionally) render + install a Triton ``onnxruntime_onnx`` model
-entry for it. Companion to ``export/export_pe_image_encoder.py``; both load
+Export the Perception Encoder (PE-Core-L14-336) **text tower** to ONNX and
+(optionally) build, gate and install the Triton TensorRT plan the API encodes
+semantic-search queries with. Companion to ``export/export_pe_image_encoder.py``; both load
 the checkpoint fetched by ``export/download_pe_weights.py``.
 
 Why this model matters
@@ -46,26 +45,22 @@ The parity gate compares ONNX Runtime CPU (full 32-token input *and* the
 trimmed input) against PyTorch on the full 32-token input, over a fixed
 prompt set at batch 1 and batch 8, and fails the export below cosine 0.9999.
 
-Serving options
----------------
-1. **In-process ONNX Runtime (default, recommended).** Mount the ``.onnx``
-   into the API container and set ``OP_PE_TEXT_ONNX_PATH`` (default
-   ``/app/pytorch_models/pe_text_encoder.onnx``). ``PEEncoder`` prefers it
-   over PyTorch automatically.
-2. **Triton (optional).** ``--install-triton`` copies the graph to
-   ``<models-dir>/pe_text_encoder/1/model.onnx`` and writes a matching
-   ``config.pbtxt`` (``platform: onnxruntime_onnx``). The API then uses it
-   when Triton reports the model ready (``OP_PE_TEXT_BACKEND=auto`` with no
-   local ONNX file, or ``=triton``), and falls back to in-process encoding if
-   Triton stops answering. Remember ``--load-model=pe_text_encoder`` under
-   ``--model-control-mode=explicit``.
+Serving
+-------
+The API encodes every query through the Triton model ``pe_text_encoder``. ``--install-triton``
+builds and installs the **TensorRT FP16 plan**: FP16 is baked into the ONNX, the plan is built with an
+optimization profile of batch 1..``--max-batch`` and 2..32 tokens, and it is compared with the FP32 ONNX
+Runtime graph (the reference, run on the CPU) over distinct prompts of many lengths. The export REFUSES to
+install an engine below median cosine 0.999 or p01 0.995 (``pe_text_engine.py``). Config: ``KIND_GPU``.
+
+Remember ``--load-model=pe_text_encoder`` under ``--model-control-mode=explicit``.
 
 Usage
 -----
     # ONNX + parity gate (API container: has torch + perception_models)
     docker compose run --rm model-export python /app/export/export_pe_text_encoder.py
 
-    # Also install as a Triton model
+    # Also build the TensorRT plan, gate it, and install it as the Triton model
     docker compose run --rm model-export python /app/export/export_pe_text_encoder.py \\
         --install-triton --models-dir /app/models
 
@@ -81,12 +76,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from download_pe_weights import resolve_checkpoint
+from onnx_cache import reuse_or_build
 from pe_text_constants import (
     CONTEXT_LENGTH,
     DEFAULT_MAX_BATCH,
     EMBEDDING_DIM,
     EXPORT_DIR,
     INPUT_TENSOR,
+    MODEL_FILE_NAME,
     MODELS_DIR,
     ONNX_OPSET_VERSION,
     OUTPUT_TENSOR,
@@ -96,9 +94,11 @@ from pe_text_constants import (
     TRACE_BATCH,
     TRITON_MODEL_NAME,
 )
+from pe_text_engine import EngineGateError, build_and_gate, build_plan_bytes, gate_prompts, run_plan
 from pe_text_parity import ParityReport, benchmark, check_parity
-from pe_text_triton_config import PETextTritonConfig, install_triton_model, write_triton_config
+from pe_text_triton_config import PETextTritonConfig, write_triton_config
 from pe_text_validate import check_client_contract, validate_onnx
+from trt_build_settings import workspace_bytes
 
 
 logging.basicConfig(
@@ -241,13 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--embedding-dim', type=int, default=EMBEDDING_DIM)
     parser.add_argument('--opset', type=int, default=ONNX_OPSET_VERSION)
     parser.add_argument('--instance-count', type=int, default=1)
-    parser.add_argument(
-        '--kind',
-        choices=['cpu', 'gpu'],
-        default='cpu',
-        help='Triton instance kind (default cpu: queries are tiny and rare; keeps VRAM free)',
-    )
-    parser.add_argument('--gpus', type=int, nargs='+', default=[0], help='GPU ids for --kind gpu')
+    parser.add_argument('--gpus', type=int, nargs='+', default=[0], help='GPU ids of the instances')
     parser.add_argument(
         '--config-only',
         action='store_true',
@@ -256,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--install-triton',
         action='store_true',
-        help='Also copy the ONNX into <models-dir>/<name>/1/model.onnx and write config.pbtxt',
+        help='Also build, gate and install the TensorRT plan into <models-dir>/<name>/1/ and write config.pbtxt',
     )
     parser.add_argument('--skip-validate', action='store_true', help='Skip the ORT contract probe')
     parser.add_argument('--skip-parity', action='store_true', help='Skip the PyTorch parity gate')
@@ -282,9 +276,49 @@ def config_from_args(args: argparse.Namespace) -> PETextTritonConfig:
         context_length=args.context_length,
         embedding_dim=args.embedding_dim,
         instance_count=args.instance_count,
-        kind='KIND_GPU' if args.kind == 'gpu' else 'KIND_CPU',
         gpu_ids=tuple(args.gpus),
     )
+
+
+def install_engine(
+    onnx_path: Path, tokenizer: Any, models_dir: Path, cfg: PETextTritonConfig
+) -> None:
+    """Build the FP16 plan, gate it against the FP32 ONNX graph, and install it with its config."""
+    import numpy as np
+    import onnxruntime as ort
+    from trt_utils import atomic_write_plan
+
+    session = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
+    tokens = np.asarray(tokenizer(gate_prompts()), dtype=np.int64)
+    rows = [np.ascontiguousarray(row[None, : int(row.argmax()) + 1]) for row in tokens]
+    plan_path = models_dir / cfg.model_name / '1' / MODEL_FILE_NAME
+
+    def install(plan: bytes) -> Path:
+        path = atomic_write_plan(plan, plan_path)
+        write_triton_config(models_dir, cfg)
+        return path
+
+    build_and_gate(
+        build=lambda: build_plan_bytes(
+            onnx_path, cfg.max_batch_size, workspace_bytes(cfg.model_name)
+        ),
+        run_engine=run_plan,
+        reference=lambda row: session.run([OUTPUT_TENSOR], {INPUT_TENSOR: row})[0],
+        token_rows=rows,
+        install=install,
+    )
+
+
+def install_model(
+    onnx_path: Path, tokenizer: Any, models_dir: Path, cfg: PETextTritonConfig
+) -> bool:
+    """Install the plan; False (nothing installed) when the engine is refused."""
+    try:
+        install_engine(onnx_path, tokenizer, models_dir, cfg)
+    except (EngineGateError, RuntimeError, ValueError) as exc:
+        logger.error(f'Engine not installed: {exc}')
+        return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -321,7 +355,14 @@ def main(argv: list[str] | None = None) -> int:
             f'--context-length is {cfg.context_length}'
         )
         return 2
-    onnx_path = export_text_onnx(clip_model, tokenizer, args.onnx_out, opset=args.opset)
+    onnx_path = reuse_or_build(
+        args.onnx_out,
+        lambda: export_text_onnx(clip_model, tokenizer, args.onnx_out, opset=args.opset),
+        inputs=[
+            resolve_checkpoint(args.variant, args.checkpoint_path, verify=args.verify_checkpoint)
+        ],
+        params=f'pe text {args.variant} opset {args.opset} context {cfg.context_length}',
+    )
 
     problems: list[str] = []
     if not args.skip_validate:
@@ -351,8 +392,8 @@ def main(argv: list[str] | None = None) -> int:
         logger.error('Not installing into Triton; the graph will NOT serve PEEncoder as-is.')
         return 1
 
-    if args.install_triton:
-        install_triton_model(onnx_path, args.models_dir, cfg)
+    if args.install_triton and not install_model(onnx_path, tokenizer, args.models_dir, cfg):
+        return 1
 
     logger.info('=' * 70)
     logger.info(f'ONNX:     {onnx_path}')

@@ -15,10 +15,11 @@ from scripts.curation.worker.fairness import (
     write_liveness,
 )
 from scripts.curation.worker.region_embed_stage import embed_written_regions
-from scripts.curation.worker.state import _ItemTask, _wait_for_sentinel_clear
+from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed
 from src.core.logging import get_logger
-from src.services.curation.crop_bytes import cache_stats as crop_cache_stats
 from src.services.curation.ops_metrics import OP_DETECTION_WORKER_ITEMS_TOTAL
+from src.services.jobs.stream_claims import ProjectClaims
+from src.services.models.model_wait import wait_while_models_load
 
 
 if TYPE_CHECKING:
@@ -34,9 +35,37 @@ logger = get_logger('curation_worker')
 # slowest single pending search.
 _RELEASED_AT_TTL_S = 300.0
 
+#: How often the producer asks whether the models are READY (one repository-index read).
+MODELS_CHECK_INTERVAL_S = 30.0
+
+
+class _ClaimedProjects:
+    """The registry as this replica sees it: only the projects it holds the claim for
+    (02b section 5), so replicas split the projects instead of all polling every one."""
+
+    def __init__(self, claimed: list[Any]) -> None:
+        self._claimed = claimed
+
+    def active_projects(self) -> list[Any]:
+        return list(self._claimed)
+
 
 async def producer(
     ctx: PipelineContext, sync_project_runtime: Callable[[Any], Awaitable[None]]
+) -> None:
+    """Claim projects for this replica and feed their pending crops (see :func:`_produce`);
+    the claims go back when the producer ends, so another replica takes them at once."""
+    claims = ProjectClaims('detection')
+    try:
+        await _produce(ctx, sync_project_runtime, claims)
+    finally:
+        await claims.arelease_all()
+
+
+async def _produce(
+    ctx: PipelineContext,
+    sync_project_runtime: Callable[[Any], Awaitable[None]],
+    claims: ProjectClaims,
 ) -> None:
     """Fetch eligible crops and queue task DESCRIPTORS only.
 
@@ -49,8 +78,6 @@ async def producer(
     """
     args = ctx.args
     stop_event = ctx.stop_event
-    opensearch = ctx.opensearch
-    sentinel = ctx.sentinel
     project_registry = ctx.project_registry
     fairness_scheduler = ctx.fairness_scheduler
     in_q = ctx.in_q
@@ -67,16 +94,22 @@ async def producer(
     # queue), so one project with a slow leg cannot fill it; with a
     # single project the cap is the pipeline itself, as before.
     pipeline_capacity = sum(q.maxsize for q in (in_q, vlm_visible_q, sam_q, combined_q, out_q))
+    models_checked_at = float('-inf')
     while not stop_event.is_set():
-        await _wait_for_sentinel_clear(sentinel, sleep_s=args.sentinel_sleep)
+        await _wait_while_gpu_claimed(sleep_s=args.claim_poll_interval)
+        if time.monotonic() - models_checked_at >= MODELS_CHECK_INTERVAL_S:
+            # No crop is claimed while the models load (a model server that restarted), so none
+            # meets an engine that cannot take it; a crop that does stays pending (stage A).
+            await wait_while_models_load(stop_event.is_set, sleep_s=args.claim_poll_interval)
+            models_checked_at = time.monotonic()
         if stop_event.is_set():
             return
         # Backpressure: don't overfill the queue.
         if in_q.full():
             await asyncio.sleep(0.05)
             continue
-        # OpenSearch caps a single search hits at 10000 by default;
-        # stay safely under that.
+        # One cycle reads at most this many pending items from the
+        # record, shared across the due projects.
         fetch_n = min(args.batch_size, 9000)
         fetch_started = time.monotonic()
         async with in_flight_lock:
@@ -86,6 +119,10 @@ async def producer(
             inflight_counts = collections.Counter(in_flight_owner.values())
         fairness_scheduler.set_in_flight(dict(inflight_counts))
         await project_registry.ensure_fresh()
+        working = {slug for slug, n in inflight_counts.items() if n}
+        mine = _ClaimedProjects(
+            await claims.select(project_registry.active_projects(), busy=working)
+        )
 
         # One hot-reload check per active project,
         # each bound in turn -- never a single process-wide runtime.
@@ -93,13 +130,12 @@ async def producer(
         # first runtime here too; a project whose sync fails this
         # cycle just keeps its last-known runtime (or none) and is
         # retried next cycle.
-        for _record in project_registry.active_projects():
+        for _record in mine.active_projects():
             await sync_project_runtime(_record)
 
         try:
             tasks = await fetch_pending_multi_project(
-                opensearch,
-                registry=project_registry,
+                registry=mine,
                 scheduler=fairness_scheduler,
                 fetch_n=fetch_n,
                 queue_max=pipeline_capacity,
@@ -177,17 +213,16 @@ async def _embed_regions_best_effort(flushing: list[_ItemTask], pe: Any) -> None
 
 
 async def writer(ctx: PipelineContext) -> None:
-    """Drain out_q, bulk-update OpenSearch every WRITE_FLUSH_INTERVAL or full.
+    """Drain out_q, write the finished tasks to the record every WRITE_FLUSH_INTERVAL or full.
 
-    Decouples GPU consumer throughput from OS write latency. Without
+    Decouples GPU consumer throughput from database write latency. Without
     this, every consumer that finishes blocks on its next iteration
-    until OS bulk_update returns; with this, GPU work continues
-    while the writer batches OS writes.
+    until the write returns; with this, GPU work continues
+    while the writer batches the writes.
     """
     args = ctx.args
-    opensearch = ctx.opensearch
     started_at = ctx.started_at
-    region_embed_pe = ctx.region_embed_pe
+    region_embed_engine = ctx.region_embed_engine
     out_q = ctx.out_q
     in_flight = ctx.in_flight
     in_flight_lock = ctx.in_flight_lock
@@ -221,10 +256,10 @@ async def writer(ctx: PipelineContext) -> None:
         pending.clear()
         t0 = time.monotonic()
         batch_request_ids = [t.request_id for t in flushing]
-        if region_embed_pe is not None:
-            await _embed_regions_best_effort(flushing, region_embed_pe)
+        if region_embed_engine is not None:
+            await _embed_regions_best_effort(flushing, region_embed_engine)
         try:
-            n_written, n_skipped = await _bulk_update(opensearch, flushing)
+            n_written, n_skipped = await _bulk_update(flushing)
         except Exception as exc:
             logger.warning(
                 'writer_bulk_update_failed',
@@ -324,9 +359,6 @@ async def metrics_reporter(ctx: PipelineContext) -> None:
         now = time.monotonic()
         window_processed = metrics['total_processed'] - last_processed
         window_cps = window_processed / max(now - last_t, 1e-6)
-        cache_hits, cache_misses = crop_cache_stats()
-        cache_total = cache_hits + cache_misses
-        hit_rate = cache_hits / cache_total if cache_total > 0 else 0.0
         async with in_flight_lock:
             in_flight_count = len(in_flight)
         vis_total = metrics['vlm_visible_kept'] + metrics['vlm_visible_skipped']
@@ -346,9 +378,6 @@ async def metrics_reporter(ctx: PipelineContext) -> None:
             in_flight=in_flight_count,
             window_cps=round(window_cps, 2),
             session_processed=metrics['total_processed'],
-            cache_hits=cache_hits,
-            cache_misses=cache_misses,
-            cache_hit_rate=round(hit_rate, 3),
             vlm_visible_kept=metrics['vlm_visible_kept'],
             vlm_visible_skipped=metrics['vlm_visible_skipped'],
             vlm_visible_skip_rate=round(vis_skip_rate, 3),

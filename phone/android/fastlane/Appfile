@@ -1,0 +1,4 @@
+# https://docs.fastlane.tools/advanced/Appfile/
+# The Play service-account key is a file the owner keeps outside the tree: PLAY_JSON_KEY_FILE names it.
+package_name("io.github.davidamacey.cropwright")
+json_key_file(ENV.fetch("PLAY_JSON_KEY_FILE", ""))

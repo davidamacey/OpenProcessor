@@ -1,0 +1,67 @@
+---
+sidebar_position: 13
+title: Memories and calendars (developers)
+---
+
+# Events, calendars and memories, for developers
+
+Routers: `library_events.py`, `library_calendar.py`, `library_create.py` (memories, music, featured),
+`library_places.py`, `library_tracks.py`, `library_videos.py`, `library_video_playback.py`
+(`src/routers/curation/`). Routes are under `/curation/projects/{project}/library` (`{L}`). Behavior in
+full: [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md),
+sections "Calendars", "Memories", "Featured photos", "Memories from your words", "Memory slideshow
+timeline", "Music and slideshow renders", "Events and trips".
+
+| Area | Routes |
+|---|---|
+| Events | `GET {L}/events`, `GET {L}/events/{event_id}`, `POST {L}/events/rebuild` |
+| Calendar accounts | `GET {L}/calendar/accounts`; `POST .../accounts/google/start`, `.../google/complete`, `.../caldav`, `.../ics`; `DELETE .../accounts/{account_id}`; `POST .../accounts/{account_id}/sync`; `GET`/`PATCH .../accounts/{account_id}/sources` |
+| Calendar matches | `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `.../reject`, `PUT {L}/calendar/events/{calendar_event_id}/person` |
+| Holidays | `GET {L}/holidays` |
+| Memories | `GET {L}/memories`; `POST {L}/memories/build`; `POST {L}/memories/from_prompt`; `GET`/`PATCH {L}/memories/{memory_id}`; `POST {L}/memories/{memory_id}/photos/remove`; `POST {L}/memories/{memory_id}/ready`; `POST {L}/memories/{memory_id}/refresh`; `GET {L}/featured` |
+| Slideshow | `GET`/`PUT {L}/memories/{memory_id}/timeline`; `GET {L}/memories/{memory_id}/music/suggested`; `POST {L}/memories/{memory_id}/renders`; `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` |
+| Today | `GET {L}/today`; `POST {L}/memories/{memory_id}/opened` (204); `POST {L}/photos/viewed` (1 to 200 ids, 204) |
+| Calendar albums | `GET`/`POST {L}/calendar/albums`; `POST {L}/calendar/albums/{smart_album_id}/save`, `.../dismiss`; photos by hand: `POST {L}/smart_albums/{smart_album_id}/photos`, `.../photos/remove`, `GET .../candidates`, `PATCH .../mode` (`sync` or `add_only`) |
+| Memory photos | `POST {L}/memories/{memory_id}/photos` (add), `GET {L}/memories/{memory_id}/candidates` |
+| Notes, birth dates | `note` on `PATCH {L}/events/{event_id}` and `PATCH {L}/memories/{memory_id}` (1 to 2,000 characters, `expected_revision`); `birth_date` on `PATCH {L}/people/{person_id}`; collections found by `collections` in `GET {L}/search` |
+| Ranking | `GET`/`PATCH {L}/memories_ranking` (`state` on or off, `reset`); `POST {L}/memories_ranking/fit`; profiles `GET /curation/projects/{project}/memories_profiles` |
+| Music | `GET`/`POST {L}/music`; `DELETE {L}/music/{track_id}` |
+| Places, map | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`; tracks: `GET {L}/tracks`, `POST {L}/tracks/gpx`, `GET {L}/tracks/{track_id}`, `POST {L}/tracks/{track_id}/geotag`, `GET {L}/tracks/{track_id}/videos`; trash and restore under `/tracks` |
+| Videos | `GET {L}/videos`, `GET {L}/videos/{image_id}`, `GET .../file`, `GET`/`POST .../playback`, `GET .../remux`, `GET .../hls/index.m3u8`, `GET .../hls/{name}`, `GET .../track` |
+
+## Rules a change must keep
+
+- **Catalog and feed.** The nightly build stores every memory it can make; once a day, in the
+  library's day (`time_zone` setting), it picks at most `surfacing.max_new_per_day` (3) for the today
+  card, none shown in the last `surfacing.shown_days` (30). The card is read again through the rules at
+  every request; a repeat of the job changes nothing already seen.
+- **Draft and ready.** A saved (ready) memory changes only on request (`refresh`); the clean-up never
+  deletes a saved, edited, rendered or recently shown one.
+- **Calendar albums** are a rule read at list time (the entry's window), never a copy; an album made by
+  the library never holds a `block` or `hide` person or an unadded utility photo. A take-out is the
+  operation `smart_album_take_out`, undone through `POST {L}/operations/{op_id}/undo`.
+- **Notes** are the person's claim, kept in the record only: never in a model request, log, job row,
+  sidecar or export. An event with a note or an accepted match keeps its identity across rebuilds.
+- **Ranking** adjusts six of the seven score weights, each between half and twice its standard value,
+  is offered only when a held-out check beats the standard by 0.03 AUC, and never decides exclusion.
+
+- **Compose and tiers.** The render worker is the tier `render` (queue `library-render`, image with
+  FFmpeg, free codecs only). Without it a render request cannot complete; every other route here
+  needs `core,cropwright` only.
+- **Settings.** `memories_enabled` off answers 409 `memories_disabled` on the memory-making routes;
+  `calendar_store_descriptions` decides whether calendar descriptions are stored.
+- **One rule set.** A memory, the featured strip and a slideshow never hold a photo that is not
+  processed, trashed, archived or hidden, a receipt or other utility photo, below the culling blur
+  limit, not the top of its stack, or covered by a `block` or `hide` exclusion rule; the reads apply
+  the rules again.
+- **Timeline edits** are the operation `memory_timeline_edit`; a stale `expected_revision` is 409
+  `revision_conflict` with `current_revision`.
+- **Jobs.** `library_memory_from_prompt`, `library_featured_build`, `library_music_analyse` and the
+  render job are followed through the generic jobs route; a repeat after a kill finds what it
+  already made.
+- **RAW.** The picture of a RAW is the embedded JPEG, made once and kept in the derived files;
+  failures carry the kinds `not_a_raw`, `no_embedded_jpeg`, `undecodable_picture`.
+- **Video playback** serves the original with byte ranges, a remux, or an HLS version made on the
+  GPU; the cache bound is `OP_MEDIA_CACHE_MAX_GB`.
+- Frontend: `frontend/src/routes/p/[project]/library/` (`events`, `calendars`, `memories`, `music`,
+  `places`, `tracks`, `videos`).

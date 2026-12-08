@@ -13,12 +13,12 @@ function cls(over: Partial<RegistryClass> & { id: number; name: string }): Regis
     group: null,
     count: 0,
     validated_count: 0,
-    cluster_size: 0,
     added_at: '2026-01-01T00:00:00Z',
     adequacy: 'block',
     kind: 'item',
     trainable: 0,
     trainable_gap: 0,
+    display_name: over.name,
     ...over,
   };
 }
@@ -77,5 +77,14 @@ describe('classesStore.refresh — thresholds + reservedHotkeys', () => {
     expect(classesStore.thresholds.block_below).toBe(20);
     expect(classesStore.reservedHotkeys).toEqual(['b', 'd']);
     expect(classesStore.classes).toHaveLength(1);
+  });
+
+  it('keeps empty thresholds when the response has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(ok({ classes: [], reserved_hotkeys: [] })),
+    );
+    await classesStore.refresh();
+    expect(classesStore.thresholds.warn_below).toBe(0);
   });
 });

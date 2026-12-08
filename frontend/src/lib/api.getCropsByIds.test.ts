@@ -9,7 +9,6 @@ const ok = (body: unknown) =>
 
 const row = (id: string) => ({
   crop_id: id,
-  image_path: `/img/${id}.jpg`,
   bbox_norm: [0, 0, 1, 1],
 });
 

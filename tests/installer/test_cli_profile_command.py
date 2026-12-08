@@ -1,7 +1,7 @@
 """``openprocessor profile <name>`` applies the profile it names (issue #281).
 
 It rewrites the Triton model configs and records the choice in an existing ``.env``
-(GPU_PROFILE and OP_INGEST_GPU_DECODE, the two profile keys something reads). It writes no
+(GPU_PROFILE, the one profile key something reads). It writes no
 ``docker-compose.override.yml`` and no TRITON_WORKERS / MAX_BATCH_SIZE / SHM_SIZE: nothing read them.
 """
 
@@ -48,13 +48,13 @@ def _profile(proj: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def test_profile_updates_the_profile_keys_of_an_existing_env(tmp_path: Path) -> None:
-    proj = _project(tmp_path, 'GPU_PROFILE=minimal\nOP_INGEST_GPU_DECODE=0\nOPENSEARCH_HEAP=5g\n')
+    proj = _project(tmp_path, 'GPU_PROFILE=minimal\nAPI_WORKERS=5\n')
     done = _profile(proj, 'full', '0')
     assert done.returncode == 0, done.stderr
     env = (proj / '.env').read_text()
     assert re.search(r'^GPU_PROFILE=full$', env, re.MULTILINE), env
-    assert re.search(r'^OP_INGEST_GPU_DECODE=1$', env, re.MULTILINE), env
-    assert re.search(r'^OPENSEARCH_HEAP=5g$', env, re.MULTILINE), env
+    assert 'OP_INGEST_GPU_DECODE' not in env
+    assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE), env
     assert 'GPU_PROFILE=minimal' not in env
 
 
@@ -83,6 +83,7 @@ def test_profile_restart_hint_names_the_real_command(tmp_path: Path) -> None:
 def test_generated_env_and_template_carry_no_dead_profile_keys(tmp_path: Path) -> None:
     proj = tmp_path / 'p'
     shutil.copytree(REPO_ROOT / 'config_templates', proj / 'config_templates')
+    shutil.copy(REPO_ROOT / 'env.template', proj / 'env.template')
     script = (
         f'PROJECT_DIR="{proj}"; source "{REPO_ROOT}/scripts/lib/config.sh"; '
         'generate_env_file standard 0'

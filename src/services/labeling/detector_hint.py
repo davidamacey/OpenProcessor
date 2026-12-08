@@ -17,9 +17,6 @@ if TYPE_CHECKING:
     from src.services.labeling.vlm_prompts import PromptPack
 
 
-#: Item fields a caller must read to build a hint.
-DETECTOR_HINT_FIELDS = ('detector_class_name', 'detector_confidence')
-
 #: ``detector_hint_min_confidence_pct`` bounds; 0 is off.
 MAX_DETECTOR_HINT_PCT = 100
 

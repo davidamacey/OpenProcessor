@@ -50,10 +50,11 @@ def test_preflight_blocks_unresolvable_include_classes(
 
     export_dir = project_export_root / 'export'
     export_dir.mkdir()
+    (export_dir / 'manifest.json').write_text('{}')
     (export_dir / 'class_registry.json').write_text(json.dumps({'export_id_map': {'1': 0}}))
 
     body = {
-        'dataset_export_dir': str(export_dir),
+        'dataset_export': {'export_name': export_dir.name},
         'profile': 'medium',
         'include_classes': [1, 999],
     }
@@ -89,7 +90,7 @@ def test_preflight_lpr_single_class_alias_is_retired(
     )
 
     body = {
-        'dataset_export_dir': str(export_dir),
+        'dataset_export': {'export_name': export_dir.name},
         'profile': 'medium',
         'include_classes': [999],
     }
@@ -121,7 +122,7 @@ def test_preflight_skips_include_classes_check_for_single_class(
     )
 
     body = {
-        'dataset_export_dir': str(export_dir),
+        'dataset_export': {'export_name': export_dir.name},
         'profile': 'medium',
         'include_classes': [999],  # would be unresolvable for a vehicle export
     }
@@ -154,7 +155,7 @@ def test_preflight_accepts_the_generic_single_class_dataset_kind(
         )
     )
 
-    body = {'dataset_export_dir': str(export_dir), 'profile': 'medium'}
+    body = {'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
 
     assert r.status_code == 200, r.text
@@ -185,7 +186,7 @@ def test_preflight_empty_labels_blocks_when_whole_export_is_empty(
     )
     (export_dir / 'manifest.json').write_text(json.dumps({'dataset_kind': 'vehicle'}))
 
-    body = {'dataset_export_dir': str(export_dir), 'profile': 'medium'}
+    body = {'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -212,7 +213,7 @@ def test_preflight_single_class_export_skips_scan_and_reports_not_applicable(
         )
     )
 
-    body = {'dataset_export_dir': str(export_dir), 'profile': 'medium'}
+    body = {'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -235,7 +236,8 @@ def test_preflight_warns_on_export_that_dropped_unregistered_class_ids(
         _json.dumps({'dropped_unregistered_class_ids': {'10000': 2}})
     )
     r = app_client.post(
-        '/curation/projects/default/train/preflight', json={'dataset_export_dir': str(export_dir)}
+        '/curation/projects/default/train/preflight',
+        json={'dataset_export': {'export_name': export_dir.name}},
     )
     assert r.status_code == 200, r.text
     check = next(c for c in r.json()['checks'] if c['name'] == 'unregistered_class_ids')
@@ -246,7 +248,8 @@ def test_preflight_warns_on_export_that_dropped_unregistered_class_ids(
     clean.mkdir()
     (clean / 'manifest.json').write_text(_json.dumps({'dropped_unregistered_class_ids': {}}))
     r = app_client.post(
-        '/curation/projects/default/train/preflight', json={'dataset_export_dir': str(clean)}
+        '/curation/projects/default/train/preflight',
+        json={'dataset_export': {'export_name': clean.name}},
     )
     check = next(c for c in r.json()['checks'] if c['name'] == 'unregistered_class_ids')
     assert check['severity'] == 'ok'

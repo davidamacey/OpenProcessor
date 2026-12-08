@@ -1,108 +1,85 @@
 """Persisted region false-positive centroids.
 
 A small FAISS ``IndexFlatL2`` over per-sub-type false-positive
-centroids, plus a metadata sidecar. Mirrors the atomic
-temp-write + rename pattern used by other centroid stores in this
-codebase, so a half-written index is never loadable. Both the API
-process and any background worker read/write the same
-``CurationConfig.state_dir``, so the store stays consistent across
-uvicorn workers.
+centroids, plus a metadata sidecar, kept as two objects of the storage layer
+(``projects/<slug>/<prefix>_fp/centroids.faiss`` and ``metadata.json``). The index is
+serialised with ``faiss.serialize_index`` and written atomically by the store, so a half-written
+index is never loadable and no code here builds a path. Both the API process and any background
+worker read/write the same store, so it stays consistent across uvicorn workers.
 
-The on-disk subdirectory name is derived from
-:class:`~src.config.RegionFields.prefix` (default ``region`` ->
-``region_fp``) rather than hardcoded, so a deployment with an existing
-store under a different prefix (e.g. a proprietary-dataset overlay
-using a different fixed prefix) can point at it without a code change — see
-``docs/design/curation_design_rationale.md`` §4.
+The store key area is ``region_fp``.
 """
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.config import CurationConfig, RegionFields, get_curation_config, get_region_fields
+from src.clients.storage.roots import build_rooted_store
+from src.config.project_context import current_project
+from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
+from src.domain.storage_keys import make_key
 
+
+if TYPE_CHECKING:
+    from src.clients.storage.roots import RootedStore
 
 logger = get_logger(__name__)
 
+INDEX_NAME = 'centroids.faiss'
+METADATA_NAME = 'metadata.json'
 
-def fp_store_dir(
-    config: CurationConfig | None = None,
-    fields: RegionFields | None = None,
-) -> Path:
-    """Resolve the false-positive centroid store directory.
 
-    ``{state dir}/{fields.prefix}_fp`` — e.g. the OSS default is
-    ``/var/lib/openprocessor/region_fp``. With no explicit ``config`` the
-    state dir is the bound project's (the store is project data;
-    ``default``'s is today's ``state_dir``).
-    """
-    rf = fields or get_region_fields()
-    if config is None:
-        return Path(get_curation_config().project_state_dir) / f'{rf.prefix}_fp'
-    return config.state_dir / f'{rf.prefix}_fp'
+def fp_store_area() -> str:
+    """The store key area of the bound project's centroids."""
+    return 'region_fp'
 
 
 class FalsePositiveCentroidStore:
-    """FAISS-backed store of false-positive sub-type centroids.
+    """FAISS-backed store of false-positive sub-type centroids of the bound project.
 
-    The directory defaults to :func:`fp_store_dir` resolved against the
-    module-level default :class:`CurationConfig` / :class:`RegionFields`
-    singletons, but a deployment-specific pair (or an explicit
-    ``directory``) can be injected — this is what makes the store's
-    location a config flip rather than a hardcoded path.
+    The store can be injected; by default the deployment's storage roots are used.
     """
 
-    def __init__(
-        self,
-        directory: Path | None = None,
-        *,
-        config: CurationConfig | None = None,
-        fields: RegionFields | None = None,
-    ) -> None:
-        self._dir = directory if directory is not None else fp_store_dir(config, fields)
+    def __init__(self, *, store: RootedStore | None = None) -> None:
+        self._area = fp_store_area()
+        self._store = store if store is not None else build_rooted_store(storage_root_paths())
         self._index: Any = None
         self.metadata: dict[str, Any] = {}
 
-    @property
-    def directory(self) -> Path:
-        return self._dir
+    def _key(self, name: str) -> str:
+        return make_key('projects', current_project().record.slug, self._area, name)
 
     def exists(self) -> bool:
-        return (self._dir / 'centroids.faiss').is_file()
+        return self._store.exists(self._key(INDEX_NAME))
 
     def load(self) -> bool:
-        """Load the index + metadata from disk. Returns False if not built yet."""
+        """Load the index + metadata from the store. Returns False if not built yet."""
         import faiss
 
-        path = self._dir / 'centroids.faiss'
-        if not path.is_file():
+        key = self._key(INDEX_NAME)
+        if not self._store.exists(key):
             return False
-        self._index = faiss.read_index(str(path))
+        with self._store.open_read(key) as handle:
+            self._index = faiss.deserialize_index(np.frombuffer(handle.read(), dtype=np.uint8))
         try:
-            self.metadata = json.loads((self._dir / 'metadata.json').read_text())
-        except Exception:
+            with self._store.open_read(self._key(METADATA_NAME)) as handle:
+                self.metadata = json.loads(handle.read())
+        except FileNotFoundError:
             self.metadata = {}
         return True
 
     def save(self, centroids: np.ndarray, metadata: dict[str, Any]) -> None:
-        """Persist ``centroids`` (K x dim) + ``metadata`` atomically."""
+        """Persist ``centroids`` (K x dim) + ``metadata``, each object atomically."""
         import faiss
 
-        self._dir.mkdir(parents=True, exist_ok=True)
         index = faiss.IndexFlatL2(int(centroids.shape[1]))
         index.add(np.ascontiguousarray(centroids, dtype=np.float32))
-        tmp = self._dir / 'centroids.faiss.tmp'
-        faiss.write_index(index, str(tmp))
-        tmp.replace(self._dir / 'centroids.faiss')
-        mtmp = self._dir / 'metadata.json.tmp'
-        mtmp.write_text(json.dumps(metadata))
-        mtmp.replace(self._dir / 'metadata.json')
+        self._store.write_atomic(self._key(INDEX_NAME), faiss.serialize_index(index).tobytes())
+        self._store.write_atomic(self._key(METADATA_NAME), json.dumps(metadata).encode('utf-8'))
         self._index = index
         self.metadata = metadata
 
@@ -127,4 +104,4 @@ class FalsePositiveCentroidStore:
         return np.sqrt(np.maximum(dist.reshape(-1), 0.0)), idx.reshape(-1)
 
 
-__all__ = ['FalsePositiveCentroidStore', 'fp_store_dir']
+__all__ = ['FalsePositiveCentroidStore', 'fp_store_area']

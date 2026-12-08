@@ -4,27 +4,22 @@ from __future__ import annotations
 
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
-from PIL import Image
 
 from src.config import DetectionProfile
-from src.services.detection.cascade_detect.ocr_recognizer import (
-    OCR_DET_MAX_SIDE,
-    OCR_DET_MIN_SIDE,
-    _unframe_line,
-    frame_for_ocr,
-    ocr_det_input_size,
-)
-from src.services.detection.region_text import (
-    DominantTextConfig,
-    OcrLine,
+from src.domain.text_consensus import (
+    Reader,
     TextNormalizer,
-    ocr_engine_id,
-    ocr_needed,
-    read_dominant_text,
     reads_text,
     resolve_region_text,
     texts_disagree,
     validate_text_reader,
+)
+from src.services.detection.region_text import (
+    DominantTextConfig,
+    OcrLine,
+    ocr_needed,
+    ocr_reader,
+    read_dominant_text,
 )
 
 
@@ -154,8 +149,9 @@ class TestReaderModes:
             vlm_confidence='high',
             vlm_engine='vlm-model',
             ocr=ocr,
-            ocr_engine='det:1+rec:1',
+            ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
             normalizer=REF.normalizer,
+            confusables={},
         )
 
     def test_both_agree_after_normalization(self) -> None:
@@ -176,7 +172,7 @@ class TestReaderModes:
         out = self._resolve('both', None, self._ocr())
         assert out['text'] == 'ABC1234'
         assert out['text_source'] == 'ocr'
-        assert out['text_engine_version'] == 'det:1+rec:1'
+        assert (out['text_reader'], out['text_reader_version']) == ('paddleocr_rec_trt_uint8', '1')
         assert out['text_confidence'] == pytest.approx(0.91)
         assert 'text_disagreement' not in out
         assert 'text_vlm' not in out
@@ -191,7 +187,11 @@ class TestReaderModes:
             'text_vlm': 'ZZZ',
             'text': 'ZZZ',
             'text_source': 'vlm',
-            'text_engine_version': 'vlm-model',
+            'text_frame': 'ZZZ',
+            'text_norm': 'ZZZ',
+            'text_fold': 'ZZZ',
+            'text_reader': 'vlm',
+            'text_reader_version': 'vlm-model',
             'text_confidence': 0.92,
             'text_raw': 'ZZZ',
             'text_choice': 'vlm_only',
@@ -208,8 +208,8 @@ class TestReaderModes:
         assert texts_disagree(None, 'A', REF.normalizer) is None
         assert texts_disagree('--', 'A', REF.normalizer) is None
 
-    def test_engine_id(self) -> None:
-        assert ocr_engine_id(NEUTRAL_REGION_PROFILE) == 'paddleocr_rec_trt:1'
+    def test_ocr_reader(self) -> None:
+        assert ocr_reader(NEUTRAL_REGION_PROFILE) == Reader('paddleocr_rec_trt_uint8', '1')
 
 
 class TestTextFreeMode:
@@ -231,47 +231,12 @@ class TestTextFreeMode:
             vlm_confidence='high',
             vlm_engine='vlm-model',
             ocr=reading,
-            ocr_engine='det:1+rec:1',
+            ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
             normalizer=REF.normalizer,
+            confusables={},
         )
         assert out == {}
 
     def test_profile_property(self) -> None:
         assert DetectionProfile(name='p', text_reader='none').reads_text is False
         assert DetectionProfile(name='p').reads_text is True
-
-
-class TestOcrFraming:
-    @pytest.mark.parametrize(
-        ('w', 'h'), [(39, 25), (640, 256), (4000, 100), (50, 3000), (960, 960)]
-    )
-    def test_det_input_size_is_inside_the_engine_window(self, w: int, h: int) -> None:
-        dw, dh = ocr_det_input_size(w, h)
-        for side in (dw, dh):
-            assert OCR_DET_MIN_SIDE <= side <= OCR_DET_MAX_SIDE
-            assert side % 32 == 0
-
-    @pytest.mark.parametrize(('w', 'h'), [(39, 25), (12, 7), (300, 120), (2000, 60)])
-    def test_frame_upscales_small_crops_and_round_trips_boxes(self, w: int, h: int) -> None:
-        img = Image.new('RGB', (w, h), (200, 200, 200))
-        canvas, (ox, oy, sw, sh) = frame_for_ocr(img, min_height=56)
-        cw, ch = canvas.size
-        assert OCR_DET_MIN_SIDE <= cw <= OCR_DET_MAX_SIDE
-        assert OCR_DET_MIN_SIDE <= ch <= OCR_DET_MAX_SIDE
-        assert cw % 32 == 0
-        assert ch % 32 == 0
-        assert ox + sw <= cw
-        assert oy + sh <= ch
-        if h < 56 and w * 56 / h <= OCR_DET_MAX_SIDE - 64:
-            assert sh == 56
-        # A box covering the pasted crop maps back to the whole crop.
-        line = OcrLine('X', (ox / cw, oy / ch, (ox + sw) / cw, (oy + sh) / ch), 0.9)
-        back = _unframe_line(line, (cw, ch), (ox, oy, sw, sh))
-        assert back is not None
-        assert back.box == pytest.approx((0.0, 0.0, 1.0, 1.0))
-
-    def test_line_entirely_in_the_padding_is_dropped(self) -> None:
-        img = Image.new('RGB', (40, 20))
-        canvas, placement = frame_for_ocr(img, min_height=56)
-        line = OcrLine('X', (0.0, 0.0, 0.01, 0.01), 0.9)
-        assert _unframe_line(line, canvas.size, placement) is None

@@ -28,6 +28,7 @@ from src.services.labeling.vlm_client import (
     build_http_client,
     extract_message_content,
     extract_reasoning_content,
+    sampling_kwargs,
 )
 from src.services.labeling.vlm_endpoint_body import FIELD_RANGES, VlmEndpointBody, VlmProbeRecord
 from src.services.labeling.vlm_pinning import AddressPin
@@ -39,7 +40,15 @@ logger = get_logger(__name__)
 STEP_TIMEOUT_S = 10.0
 # Per API worker process, not cluster-wide: N worker processes admit N times this many.
 MAX_CONCURRENT_PROBES = 2
-_ACTIVE_PROBES = 0
+
+
+class _ProbeSlots:
+    """The probes running now in this process (read and changed on the event loop's thread only)."""
+
+    active = 0
+
+
+_SLOTS = _ProbeSlots()
 _UPSTREAM_MESSAGE_CHARS = 500
 
 
@@ -106,7 +115,7 @@ class _Probe:
         self.body = body
         self.key = api_key
         self.client: httpx.AsyncClient = client  # type: ignore[assignment]  # set before any send
-        self.headers = build_auth_headers(api_key or 'EMPTY')
+        self.headers = build_auth_headers(api_key or 'EMPTY', body.provider)
         self.issues: list[dict[str, Any]] = []
         self.result: dict[str, Any] = {}
         self.image_timeout = min(body.timeout_s, 60.0)
@@ -151,7 +160,7 @@ class _Probe:
         return self.fail(
             'vlm_http_error',
             message=f'{path} answered HTTP {resp.status_code}.',
-            detail={'status': resp.status_code},
+            detail={'status': resp.status_code, 'upstream_message': _mask(resp.text, self.key)},
         )
 
     async def list_models(self) -> None:
@@ -191,7 +200,7 @@ class _Probe:
             'model': self.body.model,
             'messages': [{'role': 'user', 'content': content}],
             'max_tokens': max_tokens,
-            'temperature': 0.0,
+            **sampling_kwargs(self.body.temperature),
         }
         if json_mode:
             payload['response_format'] = {'type': 'json_object'}
@@ -227,10 +236,10 @@ class _Probe:
             'POST',
             '/chat/completions',
             timeout=self.image_timeout,
-            payload=self._chat(content, max_tokens=64, json_mode=True),
+            payload=self._chat(content, max_tokens=64, json_mode=self.body.json_mode != 'off'),
         )
-        self.result['json_mode_supported'] = True
-        if resp.status_code == 400:
+        self.result['json_mode_supported'] = self.body.json_mode != 'off'
+        if resp.status_code == 400 and self.body.json_mode == 'auto':
             text = resp.text.lower()
             if 'response_format' in text or 'json_object' in text:
                 self.result['json_mode_supported'] = False
@@ -274,7 +283,7 @@ class _Probe:
             self.issue(
                 'vlm_vision_answer_wrong',
                 'warning',
-                message='The endpoint accepted an image but did not name its colour.',
+                message='The endpoint accepted an image but did not name its color.',
             )
 
     async def many_images(self) -> None:
@@ -324,10 +333,9 @@ async def probe_endpoint(
     own and is used as given."""
     from src.services.labeling.vlm_factory import VlmEndpointDeniedError, vet_endpoint_body
 
-    global _ACTIVE_PROBES  # noqa: PLW0603 - per-process concurrency cap
-    if _ACTIVE_PROBES >= MAX_CONCURRENT_PROBES:
+    if _SLOTS.active >= MAX_CONCURRENT_PROBES:
         raise ProbeBusyError
-    _ACTIVE_PROBES += 1
+    _SLOTS.active += 1
     started = time.monotonic()
     owned = client is None
     http = client
@@ -348,7 +356,7 @@ async def probe_endpoint(
         except _Stop:
             pass
     finally:
-        _ACTIVE_PROBES -= 1
+        _SLOTS.active -= 1
         if owned and http is not None:
             await http.aclose()
     total_ms = round((time.monotonic() - started) * 1000, 1)

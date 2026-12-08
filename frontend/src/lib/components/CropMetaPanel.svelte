@@ -9,7 +9,9 @@
   import OpenVocabProvenanceRows from './provenance/OpenVocabProvenanceRows.svelte';
   import EmbeddingRows from './provenance/EmbeddingRows.svelte';
   import ReprocessControl from './datasets/ReprocessControl.svelte';
-  import AssistButton from './assistRun/AssistButton.svelte';
+  import AssistRunDialog from './assistRun/AssistRunDialog.svelte';
+  import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import { AssistRunController } from '$lib/assistRun/assistRunController.svelte';
   import AssistSuggestions from './assistRun/AssistSuggestions.svelte';
   import CropMetaSlots from '$components/cropMeta/CropMetaSlots.svelte';
   import CropItemText from '$components/cropMeta/CropItemText.svelte';
@@ -22,21 +24,21 @@
   import { classSourcesStore } from '$stores/classSources.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import { humanizeId } from '$lib/humanizeId';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   interface Props {
     crop: Crop;
-    /** Embedded under /review's own item panel, which already shows the
-     *  class, label source, detector score and VLM confidence directly
-     *  above — hide those rows here instead of repeating them (visual
-     *  audit 2026-09-24, R11). */
+    /** Beside the Review pane, which already shows the class, label source, scores, VLM answer,
+     *  assist suggestions and the source image: leave those out here, so each fact shows once. */
     embedded?: boolean;
     /** The served post-write crop after a Reprocess, for the host to
      *  adopt in place of `crop`. */
     onreprocessed?: (crop: Crop) => void;
+    /** A sibling thumbnail was clicked: the host opens that item. */
+    onopencrop?: (crop: Crop) => void;
   }
 
-  let { crop, embedded = false, onreprocessed }: Props = $props();
+  let { crop, embedded = false, onreprocessed, onopencrop }: Props = $props();
 
   // An assist run may have written suggestions on this crop; adopt the served item.
   async function adoptAfterAssist(): Promise<void> {
@@ -66,59 +68,83 @@
         : '',
   );
 
+  // Assist and Reprocess are rare: one More menu holds them, each with its own dialog.
+  const assist = new AssistRunController();
+  let reprocess = $state<ReturnType<typeof ReprocessControl> | null>(null);
+  const moreItems = $derived<MenuItem[]>([
+    {
+      id: 'assist',
+      label: 'Assist…',
+      onselect: () =>
+        assist.open({
+          title: 'This crop',
+          selected: { kind: 'crops', crop_ids: [crop.id] },
+        }),
+    },
+    ...(reprocess?.isAvailable() === true
+      ? [
+          {
+            id: 'reprocess',
+            label: 'Reprocess…',
+            onselect: () => void reprocess?.openFlow(),
+          },
+        ]
+      : []),
+  ]);
+
   // History and source image context: lazy, fetched once per crop.id,
   // never blocking the rest of the panel from rendering.
-  const loader = createCropMetaLoader(() => crop.id);
+  const loader = createCropMetaLoader(() => crop);
 </script>
 
 {#if crop.class_excluded}
   <div
-    class="mb-3 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-200"
+    class="mb-3 rounded border border-warn/40 bg-warn/10 px-2 py-1.5 text-meta text-warn-text"
   >
     <span class="font-medium">Ignored</span>
     {#if crop.excluded_reason}
-      <span class="ml-1 text-amber-300/80">({crop.excluded_reason})</span>
+      <span class="ml-1 text-warn-text">({crop.excluded_reason})</span>
     {/if}
     {#if crop.excluded_at}
-      <span class="ml-1 font-mono text-amber-300/60" title={crop.excluded_at}
-        >{formatTimestamp(crop.excluded_at)}</span
-      >
+      <span class="ml-1 text-warn-text tabular-nums" title={crop.excluded_at}>
+        {formatInstant(crop.excluded_at)}
+      </span>
     {/if}
   </div>
 {/if}
 
-<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-meta">
   {#if !embedded}
-    <dt class="text-zinc-500">Class</dt>
-    <dd class="text-zinc-200">
+    <dt class="text-fg-3">Class</dt>
+    <dd class="text-fg-1">
       <!-- R6 (visual audit 2026-09-24): a class-less crop read
          "Class (vlm_new_class_pending)" with a blank name and a raw id. -->
       {#if crop.class_name}
         {crop.class_name}
       {:else}
-        <span class="italic text-zinc-500">no class yet</span>
+        <span class="italic text-fg-3">no class yet</span>
       {/if}
       {#if classSource}
-        <span class="ml-1 text-zinc-500" title={classSource}
-          >({classSourcesStore.labelFor(classSource)})</span
-        >
+        <span class="ml-1 text-fg-3" title={classSource}>
+          ({classSourcesStore.labelFor(classSource)})
+        </span>
       {/if}
     </dd>
 
-    <dt class="text-zinc-500">Label source</dt>
-    <dd class="text-zinc-200">
+    <dt class="text-fg-3">Label source</dt>
+    <dd class="text-fg-1">
       {crop.label_source ?? '—'}
       <ConfirmationChip source={crop.class_source} validated={crop.class_validated} />
       {#if crop.class_validated}
         <span
-          class="ml-1 rounded border border-green-500/40 bg-green-500/15 px-1 text-[10px] text-green-200"
+          class="ml-1 rounded border border-success/40 bg-success/15 px-1 text-caption text-success-text"
         >
           validated
         </span>
       {/if}
     </dd>
 
-    <!-- DQ-M8 (docs/design/data-quality-pass-2026-09-24.md): `label_confidence`
+    <!-- DQ-M8: `label_confidence`
        (wire `confidence`) is the classifier-detector score on EVERY row,
        including ones the VLM labeled — never the VLM's own confidence.
        Calling it plain "Confidence" next to a VLM-sourced label reads as
@@ -127,17 +153,17 @@
        whenever the class came from the VLM, and show the VLM's own
        categorical confidence (`vlm_confidence`, served separately) as
        its own row instead of folding it in as a same-row detail. -->
-    <dt class="text-zinc-500">{isVlmSourced ? 'Detector score' : 'Confidence'}</dt>
-    <dd class="font-mono">{pct(crop.label_confidence)}</dd>
+    <dt class="text-fg-3">{isVlmSourced ? 'Detector score' : 'Confidence'}</dt>
+    <dd class="tabular-nums">{pct(crop.label_confidence)}</dd>
 
     {#if isVlmSourced && crop.detector_class_name}
-      <dt class="text-zinc-500">Detector class</dt>
-      <dd class="text-zinc-200"><DetectorClass {crop} bare /></dd>
+      <dt class="text-fg-3">Detector class</dt>
+      <dd class="text-fg-1"><DetectorClass {crop} bare /></dd>
     {/if}
 
     {#if vlmConf}
-      <dt class="text-zinc-500">VLM confidence</dt>
-      <dd class="font-mono text-zinc-200">{vlmConf}</dd>
+      <dt class="text-fg-3">VLM confidence</dt>
+      <dd class="text-fg-1 tabular-nums">{vlmConf}</dd>
     {/if}
   {/if}
 
@@ -155,53 +181,71 @@
        number, or the classifier's own score) — distinct from
        `label_confidence` above, which is always the detector score. Null
        for human labels, so this row is omitted then. -->
-  {#if crop.class_confidence != null}
-    <dt class="text-zinc-500">Label confidence</dt>
-    <dd class="font-mono text-zinc-200">
+  {#if !embedded && crop.class_confidence != null}
+    <dt class="text-fg-3">Label confidence</dt>
+    <dd class="text-fg-1 tabular-nums">
       {classConfidenceSourceLabel}
       {pct(crop.class_confidence)}
     </dd>
   {/if}
 
-  {#if crop.vlm_raw_class}
-    <dt class="text-zinc-500">VLM said</dt>
-    <dd class="text-zinc-300">{crop.vlm_raw_class}</dd>
+  {#if !embedded && crop.vlm_raw_class}
+    <dt class="text-fg-3">VLM said</dt>
+    <dd class="text-fg-2">{crop.vlm_raw_class}</dd>
   {/if}
 
-  {#if crop.assist}
-    <dt class="text-zinc-500">Assist</dt>
+  {#if !embedded && crop.assist}
+    <dt class="text-fg-3">Assist</dt>
     <dd data-testid="meta-assist">
       <AssistSuggestions assist={crop.assist} className={crop.class_name} />
     </dd>
   {/if}
 
-  {#if crop.vlm_class_empty_reason}
-    <dt class="text-zinc-500">VLM empty reason</dt>
-    <dd class="text-orange-300" title={crop.vlm_class_empty_reason}>
+  {#if !embedded && crop.vlm_class_empty_reason}
+    <dt class="text-fg-3">VLM empty reason</dt>
+    <dd class="text-warn-text" title={crop.vlm_class_empty_reason}>
       {humanizeId(crop.vlm_class_empty_reason)}
     </dd>
   {/if}
 
   {#if crop.vlm_suggested_class_id != null}
-    <dt class="text-zinc-500">VLM proposed</dt>
-    <dd class="text-yellow-200">
+    <dt class="text-fg-3">VLM proposed</dt>
+    <dd class="text-warn-text">
       {crop.vlm_suggested_class_name ?? '—'}
       {#if crop.vlm_confidence}
-        <span class="ml-1 font-mono text-yellow-400/70">{crop.vlm_confidence}</span>
+        <span class="ml-1 text-warn-text tabular-nums">{crop.vlm_confidence}</span>
       {/if}
     </dd>
   {/if}
 
-  <dt class="text-zinc-500">Cluster</dt>
-  <dd class="font-mono text-zinc-200">
-    #{crop.cluster_id ?? '—'}
-    {#if crop.similarity_to_centroid != null}
-      <span class="ml-1 text-zinc-500">sim {pct(crop.similarity_to_centroid)}</span>
+  <dt class="text-fg-3">Cluster</dt>
+  <dd class="text-fg-1 tabular-nums">
+    {#if crop.cluster}
+      <code title={crop.cluster.uid ?? crop.cluster.partition_id}>
+        {crop.cluster.uid ? crop.cluster.uid.slice(0, 8) : (crop.cluster.state ?? '—')}
+      </code>
+      {#if crop.cluster.state && crop.cluster.uid}
+        <span class="ml-1 text-fg-3">{crop.cluster.state}</span>
+      {/if}
+      {#if crop.cluster.score != null}
+        <span class="ml-1 text-fg-3">score {pct(crop.cluster.score)}</span>
+      {/if}
+    {:else}
+      —
     {/if}
   </dd>
 
+  {#if crop.near_dup_group_id}
+    <dt class="text-fg-3">Near-duplicates</dt>
+    <dd class="text-fg-1 tabular-nums" data-testid="meta-near-dup">
+      {crop.near_dup_group_size ?? '?'} in group{crop.near_dup_is_representative
+        ? ', representative'
+        : ''}
+    </dd>
+  {/if}
+
   {#if crop.class_detector}
-    <dt class="text-zinc-500">Class detector</dt>
+    <dt class="text-fg-3">Class detector</dt>
     <dd>
       <ProvenanceChip
         detector={crop.class_detector}
@@ -211,38 +255,34 @@
   {/if}
 
   {#if crop.class_labeled_at}
-    <dt class="text-zinc-500">Labeled at</dt>
+    <dt class="text-fg-3">Labeled at</dt>
     <!-- p6 (2026-09-24 interactive pass): the ISO timestamp has no
          whitespace to wrap on, so it overflowed the fixed-width panel and
          got visually clipped ("…+00:0") instead of wrapping. -->
-    <dd class="font-mono text-zinc-400" title={crop.class_labeled_at}>
-      {formatTimestamp(crop.class_labeled_at)}
+    <dd class="text-fg-2 tabular-nums" title={crop.class_labeled_at}>
+      {formatInstant(crop.class_labeled_at)}
     </dd>
   {/if}
 
   {#if crop.class_labeler}
-    <dt class="text-zinc-500">Labeler</dt>
-    <dd class="text-zinc-300">{crop.class_labeler}</dd>
+    <dt class="text-fg-3">Labeler</dt>
+    <dd class="text-fg-2">{crop.class_labeler}</dd>
   {/if}
 </dl>
 
-<!-- Reprocess: absent unless the backend serves it. -->
-<div class="mt-2 flex flex-wrap items-center gap-2">
-  <AssistButton
-    opener={{
-      title: 'This crop',
-      selected: { kind: 'crops', crop_ids: [crop.id] },
-    }}
-    onclosed={() => void adoptAfterAssist()}
-  />
-  <ReprocessControl
-    target={{ kind: 'crop', cropId: crop.id }}
-    onadopt={(crops) => {
-      const updated = crops.find((c) => c.id === crop.id);
-      if (updated) onreprocessed?.(updated);
-    }}
-  />
+<div class="mt-2 flex items-center gap-2">
+  <Menu label="More" items={moreItems} triggerTestid="crop-meta-more" />
 </div>
+<AssistRunDialog ctl={assist} onclosed={() => void adoptAfterAssist()} />
+<ReprocessControl
+  bind:this={reprocess}
+  hideButton
+  target={{ kind: 'crop', cropId: crop.id }}
+  onadopt={(crops) => {
+    const updated = crops.find((c) => c.id === crop.id);
+    if (updated) onreprocessed?.(updated);
+  }}
+/>
 
 <CropMetaSlots {crop} />
 
@@ -254,4 +294,4 @@
   historyLoading={loader.historyLoading}
 />
 
-<CropSourceContext {crop} {loader} />
+<CropSourceContext {crop} {loader} {onopencrop} showImage={!embedded} />

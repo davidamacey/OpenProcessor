@@ -2,9 +2,8 @@
 sec 4.5; per-project; the VLM endpoint is part of the swap).
 
 :func:`build_runtime` is the extracted build block that used to live
-inline in ``runner.py``: given a Triton
-pool, an already-resolved ``(profile, pack)`` pair and the worker's CLI
-args, it builds every heavy-IO object one profile activation needs
+inline in ``runner.py``: given an already-resolved ``(profile, pack)``
+pair and the worker's CLI args, it builds every heavy-IO object one profile activation needs
 (detector, segmenter, OCR recognizer, text rules, VLM) and returns them
 as one immutable :class:`RegionRuntime`.
 
@@ -133,7 +132,6 @@ def applied_config_revision(
 
 
 async def build_runtime(
-    pool: Any,
     profile: DetectionProfile,
     pack: PromptPack,
     args: argparse.Namespace,
@@ -151,7 +149,7 @@ async def build_runtime(
     Extracted, byte-for-byte, from the build block ``runner.py`` used to
     run inline at module-startup time so it can be re-run at a
     quiesce point without duplicating the construction logic. Never
-    touches OpenSearch or the OS-level pause sentinel -- those stay in
+    touches the record store or the GPU-claim pause -- those stay in
     ``runner.py``'s own startup path.
 
     The heavy-IO constructors are passed in by the caller rather
@@ -165,13 +163,13 @@ async def build_runtime(
     here would silently bypass those patches.
     """
     from src.core.logging import get_logger as _get_logger
-    from src.services.detection.region_text import validate_text_reader
+    from src.domain.text_consensus import validate_text_reader
     from src.services.detection.region_text_rules import region_text_rules
 
     _logger = _get_logger('curation_worker')
 
-    detector = region_detector_cls(pool, profile)
-    ocr_recognizer = ocr_recognizer_cls(pool, profile)
+    detector = region_detector_cls(profile)
+    ocr_recognizer = ocr_recognizer_cls(profile)
 
     segmenter_url = getattr(args, 'segmenter_url', '') or ''
     if segmenter_url and not profile.segmenter_text_prompt:
@@ -194,7 +192,7 @@ async def build_runtime(
     from src.config import get_curation_config
 
     _cfg = get_curation_config()
-    item_text_enabled = _cfg.item_text_enabled and bool(profile.ocr_pipeline_model)
+    item_text_enabled = _cfg.item_text_enabled and profile.reads_text
     item_text_min_conf = _cfg.item_text_min_confidence
     vlm = build_vlm(vlm_endpoint, pack) if vlm_endpoint is not None else None
     vlm_available = vlm is not None
@@ -276,8 +274,6 @@ async def quiesce_and_swap(
     slug: str,
     store: ConfigStore,
     registry: ConfigStore,
-    opensearch: Any,
-    pool: Any,
     args: argparse.Namespace,
     want: Want,
     get_active_profile: Any,
@@ -312,7 +308,7 @@ async def quiesce_and_swap(
     from src.services.curation.region_class import ensure_region_class
 
     try:
-        await ensure_region_class(opensearch)
+        await ensure_region_class()
     except Exception as exc:
         logger.warning('region_class_seed_failed', project=slug, error=str(exc))
     new_pack = get_active_pack()
@@ -325,7 +321,6 @@ async def quiesce_and_swap(
     profile_ref, pack_ref, _vlm_ref, _marker = want
     old = holder.get(slug)
     new_runtime = await build_runtime(
-        pool,
         new_profile,
         new_pack,
         args,
@@ -358,10 +353,8 @@ async def maybe_hot_reload(
     *,
     store: ConfigStore,
     registry: ConfigStore,
-    opensearch: Any,
     holder: RuntimeHolder,
     slug: str,
-    pool: Any,
     args: argparse.Namespace,
     queues: list[asyncio.Queue[Any]],
     get_active_profile: Any,
@@ -389,8 +382,8 @@ async def maybe_hot_reload(
     ``slug``, or ``None`` if none has ever been built and the store has
     no active profile either (nothing to run yet).
     """
-    await store.refresh(opensearch)
-    await registry.refresh(opensearch)
+    await store.refresh()
+    await registry.refresh()
     want = current_want(store, registry)
     last = holder.get_synced_refs(slug)
     if last is not None and want == last:
@@ -402,8 +395,6 @@ async def maybe_hot_reload(
         slug=slug,
         store=store,
         registry=registry,
-        opensearch=opensearch,
-        pool=pool,
         args=args,
         want=want,
         get_active_profile=get_active_profile,
@@ -421,33 +412,9 @@ async def maybe_hot_reload(
     return new_runtime
 
 
-async def upsert_project_runtime_doc(
-    client: Any,
-    *,
-    index: str,
-    hostname: str,
-    project: str,
-    runtime: RegionRuntime,
-    config_revision: int,
-) -> None:
-    """Write ``runtime:detection_worker:<hostname>`` for ``project``'s
-    configs index -- ``GET /region_profiles/active`` lists these under
-    ``applied`` (sec 4.5)."""
-    from src.services.config_store.index import upsert_runtime_doc
+async def report_applied_config(*, hostname: str, config_revision: int) -> None:
+    """Record that this worker applied ``config_revision`` of the bound project in
+    ``config_runtime_reports``: ``GET /region_profiles/active`` lists these under ``applied``."""
+    from src.services.config_store.documents import report_runtime
 
-    await upsert_runtime_doc(
-        client,
-        index,
-        process='detection_worker',
-        hostname=hostname,
-        fields={
-            'project': project,
-            'applied_config_revision': config_revision,
-            'profile': runtime.profile_ref[0],
-            'profile_revision': runtime.profile_ref[1],
-            'pack': runtime.pack_ref[0],
-            'pack_revision': runtime.pack_ref[1],
-            'vlm': runtime.vlm_endpoint.name if runtime.vlm_endpoint else None,
-            'vlm_revision': runtime.vlm_endpoint.revision if runtime.vlm_endpoint else None,
-        },
-    )
+    await report_runtime(process='detection_worker', host=hostname, config_epoch=config_revision)

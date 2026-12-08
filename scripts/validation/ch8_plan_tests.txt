@@ -1,0 +1,6 @@
+tests/db/test_calendar_album_plans.py
+tests/db/test_entity_words_plans.py
+tests/db/test_exposure_plans.py
+tests/db/test_memories8_plans.py
+tests/db/test_memory_facts_plans.py
+tests/db/test_tradition_plans.py

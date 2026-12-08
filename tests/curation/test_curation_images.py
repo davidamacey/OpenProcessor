@@ -19,15 +19,13 @@ import asyncio
 # doesn't trigger ``src.services.__init__`` (which pulls Triton client
 # deps that aren't installed in slim test environments).
 import importlib.util as _ilu
-import io
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from PIL import Image
 
-from src.config import CurationConfig, get_curation_config, get_region_fields
+from src.config import CurationConfig, get_curation_config
 from src.core.exceptions import RequestRejectedError
 
 
@@ -70,11 +68,6 @@ def _ensure_sample_image() -> Path:
 @pytest.fixture(scope='module')
 def sample_image() -> Path:
     return _ensure_sample_image()
-
-
-@pytest.fixture
-def fresh_cache() -> svc.ThumbnailCache:
-    return svc.ThumbnailCache(maxsize=8)
 
 
 # =============================================================================
@@ -206,124 +199,8 @@ def test_resolve_crop_root_uses_module_default_when_no_config_passed() -> None:
 
 
 # =============================================================================
-# Thumbnail cache hit/miss
-# =============================================================================
-
-
-def test_thumbnail_cache_miss_then_hit(sample_image: Path, fresh_cache: svc.ThumbnailCache) -> None:
-    bbox = (0.25, 0.25, 0.5, 0.5)
-    info = fresh_cache.cache_info()
-    assert info == {'hits': 0, 'misses': 0, 'current_size': 0, 'max_size': 8}
-
-    first = fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    assert first.startswith(b'\xff\xd8'), 'must be JPEG magic bytes'
-    info1 = fresh_cache.cache_info()
-    assert info1['misses'] == 1
-    assert info1['hits'] == 0
-    assert info1['current_size'] == 1
-
-    second = fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    assert second is first  # exact bytes returned from cache
-    info2 = fresh_cache.cache_info()
-    assert info2['hits'] == 1
-    assert info2['misses'] == 1
-
-
-def test_thumbnail_cache_distinguishes_size(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    bbox = (0.25, 0.25, 0.5, 0.5)
-    fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    fresh_cache.get_or_compute(sample_image, bbox, size=128)
-    info = fresh_cache.cache_info()
-    assert info['misses'] == 2
-    assert info['current_size'] == 2
-
-
-def test_thumbnail_cache_distinguishes_bbox(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    fresh_cache.get_or_compute(sample_image, (0.0, 0.0, 0.5, 0.5), size=64)
-    fresh_cache.get_or_compute(sample_image, (0.5, 0.5, 1.0, 1.0), size=64)
-    info = fresh_cache.cache_info()
-    assert info['misses'] == 2
-    assert info['current_size'] == 2
-
-
-def test_thumbnail_cache_lru_eviction(sample_image: Path) -> None:
-    cache = svc.ThumbnailCache(maxsize=3)
-    for i in range(5):
-        cache.get_or_compute(sample_image, (0.0, 0.0, 0.1 + 0.05 * i, 0.5))
-    info = cache.cache_info()
-    assert info['current_size'] == 3
-    assert info['misses'] == 5
-
-
-def test_thumbnail_cache_rejects_bad_bbox_length(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    with pytest.raises(ValueError, match='4 elements'):
-        fresh_cache.get_or_compute(sample_image, (0.0, 0.0, 1.0))  # type: ignore[arg-type]
-
-
-def test_thumbnail_cache_rejects_zero_area_bbox(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    with pytest.raises(ValueError, match=r'.'):
-        fresh_cache.get_or_compute(sample_image, (0.5, 0.5, 0.5, 0.5))
-
-
-def test_thumbnail_cache_uses_pil_correctly(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    """Mock-based check that the PIL pipeline is invoked once per miss."""
-    real_open = Image.open
-    call_count = {'n': 0}
-
-    def counting_open(*args: object, **kwargs: object) -> Image.Image:
-        call_count['n'] += 1
-        return real_open(*args, **kwargs)
-
-    with patch.object(Image, 'open', side_effect=counting_open):
-        fresh_cache.get_or_compute(sample_image, (0.1, 0.1, 0.6, 0.6))
-        fresh_cache.get_or_compute(sample_image, (0.1, 0.1, 0.6, 0.6))  # hit
-        fresh_cache.get_or_compute(sample_image, (0.2, 0.2, 0.7, 0.7))  # miss
-
-    assert call_count['n'] == 2  # one per unique bbox
-
-
-# =============================================================================
 # K6: served images are the clean source render, never an overlay
 # =============================================================================
-
-
-def test_render_source_image_returns_jpeg(sample_image: Path) -> None:
-    jpeg = asyncio.run(svc.render_source_image(sample_image))
-    assert jpeg.startswith(b'\xff\xd8'), 'must be JPEG magic bytes'
-    assert jpeg.endswith(b'\xff\xd9'), 'must be JPEG end-of-image marker'
-
-
-def test_render_source_image_is_pixel_identical_to_a_clean_manual_render(
-    sample_image: Path,
-) -> None:
-    """K6: `render_source_image` must never draw a box/label — its output
-    must be pixel-identical to the same EXIF-transpose+RGB-convert+encode
-    pipeline applied with no drawing step at all."""
-    from PIL import Image, ImageOps
-
-    jpeg = asyncio.run(svc.render_source_image(sample_image))
-    got = Image.open(io.BytesIO(jpeg))
-
-    with Image.open(sample_image) as src:
-        expected_img = ImageOps.exif_transpose(src)
-        if expected_img.mode != 'RGB':
-            expected_img = expected_img.convert('RGB')
-        buf = io.BytesIO()
-        expected_img.save(buf, format='JPEG', quality=88)
-        expected = Image.open(io.BytesIO(buf.getvalue()))
-
-    assert got.size == expected.size
-    assert list(got.getdata()) == list(expected.getdata())
 
 
 def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
@@ -341,92 +218,69 @@ def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
         assert not hasattr(svc, name), f'{name} should have been removed (K6)'
 
 
-def test_render_source_image_downscales_with_max_dim(sample_image: Path) -> None:
-    jpeg = asyncio.run(svc.render_source_image(sample_image, max_dim=8))
-    from PIL import Image
-
-    img = Image.open(io.BytesIO(jpeg))
-    assert max(img.size) <= 8
-
-
 # =============================================================================
-# _fetch_crop with mocked OpenSearch
+# The photo and the item's box come from the record
 # =============================================================================
 
 
-class _FakeOSClient:
-    def __init__(self, source: dict | None = None, raise_not_found: bool = False) -> None:
-        self._source = source
-        self._raise_not_found = raise_not_found
-        self.last_call: dict | None = None
+def _source(**over: Any) -> Any:
+    from src.db.repos.photo_reads import PhotoSource
 
-    async def get(
-        self,
-        index: str,
-        id: str,  # noqa: A002 - test stub mirrors OpenSearch signature
-        _source_includes: list[str] | None = None,
-    ) -> dict:
-        self.last_call = {'index': index, 'id': id, '_source_includes': _source_includes}
-        if self._raise_not_found:
-            err = Exception(f'NotFoundError: no such crop {id}')
-            raise err
-        return {'_source': self._source}
+    base: dict[str, Any] = {
+        'photo_key': 1,
+        'image_id': 'ab' * 16,
+        'storage_key': 'source/source_root/a.jpg',
+        'size_bytes': 7,
+        'imohash': 'cd' * 16,
+        'content_sha256': 'ef' * 32,
+        'width': 40,
+        'height': 30,
+    }
+    return PhotoSource(**(base | over))
 
 
-def test_fetch_crop_returns_source() -> None:
-    src = {'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
-    client = _FakeOSClient(source=src)
-    result = asyncio.run(svc._fetch_crop('crop_1', client))
-    assert result == src
+def test_a_photo_row_with_its_hashes_reaches_the_renderer_with_its_content(
+    photo_front: Any,
+) -> None:
+    photo = svc.derived_photo(_source())
+    assert photo.storage_key == 'source/source_root/a.jpg'
+    assert photo.content is not None
+    assert (photo.content.size, photo.content.imohash) == (7, 'cd' * 16)
+    assert photo.image_path.endswith('/a.jpg')
 
 
-def test_fetch_crop_404_when_missing() -> None:
-    client = _FakeOSClient(raise_not_found=True)
+def test_a_photo_row_not_hashed_yet_carries_no_content(photo_front: Any) -> None:
+    assert svc.derived_photo(_source(content_sha256=None)).content is None
+
+
+def test_a_key_no_root_serves_is_a_404(photo_front: Any) -> None:
     with pytest.raises(RequestRejectedError) as exc:
-        asyncio.run(svc._fetch_crop('crop_404', client))
+        svc.derived_photo(_source(storage_key='source/no_such_root/a.jpg'))
     assert exc.value.status_code == 404
 
 
-def test_fetch_crop_500_when_no_source() -> None:
-    client = _FakeOSClient(source=None)
+def test_a_photo_in_a_bucket_has_its_key_for_a_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bucket object has no local path: the key names it (the route asks the store, the front sends it)."""
+    from src.clients.storage.s3 import NoLocalPathError
+
+    class _Bucket:
+        def local_path_for(self, key: str) -> Any:
+            raise NoLocalPathError(key)
+
+    monkeypatch.setattr(svc, 'build_rooted_store', lambda _paths: _Bucket())
+    monkeypatch.setattr(svc, 'storage_root_paths', lambda: None)
+    key = f'store/projects/3/originals/ab/{"ab" * 32}'
+    photo = svc.derived_photo(_source(storage_key=key))
+    assert (photo.storage_key, photo.image_path) == (key, key)
+
+
+@pytest.mark.parametrize('lookup', ['find_photo', 'find_crop'])
+def test_an_id_that_is_not_a_wire_id_is_a_404_before_any_query(lookup: str) -> None:
+    import uuid
+
     with pytest.raises(RequestRejectedError) as exc:
-        asyncio.run(svc._fetch_crop('crop_x', client))
+        asyncio.run(getattr(svc, lookup)(None, uuid.UUID(int=1), 'item-1'))
     assert exc.value.status_code == 404
-
-
-def test_fetch_crop_uses_configured_items_index() -> None:
-    """A hardcoded legacy items-index name must not exist here — the
-    index name always comes from CurationConfig."""
-    seen: dict[str, str] = {}
-
-    class _RecordingOS:
-        async def get(self, index: str, id: str, **kwargs: object) -> dict:  # noqa: A002, ARG002
-            seen['index'] = index
-            return {'_source': {'image_path': 'x.jpg'}}
-
-    cfg = CurationConfig(items_index='custom_items_index')
-    asyncio.run(svc._fetch_crop('crop_1', _RecordingOS(), config=cfg))
-    assert seen['index'] == 'custom_items_index'
-
-
-def test_fetch_crop_uses_source_includes_covering_every_caller_field() -> None:
-    """No embeddings/history round-trip — only the fields any
-    ``crops_router`` route actually reads off the returned doc."""
-    src = {'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
-    client = _FakeOSClient(source=src)
-    asyncio.run(svc._fetch_crop('crop_1', client))
-    assert client.last_call is not None
-    includes = client.last_call['_source_includes']
-    assert includes is not None
-    # image_path: all three crops_router routes.
-    # bbox_norm: crop_thumbnail.
-    # region box list: crop_region_thumbnail (renders one box by id).
-    # K6: crop_full_image no longer reads bbox_norm/class_name/region bbox
-    # (it only resolves image_path and serves the clean source) so
-    # class_name is deliberately NOT in this list any more.
-    for field in ('image_path', 'bbox_norm', get_region_fields().boxes):
-        assert field in includes, f'{field!r} missing from _source_includes: {includes}'
-    assert 'class_name' not in includes
 
 
 if __name__ == '__main__':

@@ -6,10 +6,14 @@ where things live, and the commands and rules that matter.
 ## IMPORTANT: Read the project vision first
 
 Before making design decisions or judgment calls, read
-[`docs/VISION_AND_GOALS.md`](docs/VISION_AND_GOALS.md): what OpenProcessor is
-for, the v0.6.0 feature scope, and the standards the code is held to (no dead
-code, no compatibility shims, fail-closed isolation, class identity by name
-never index, review depth matched to real risk).
+[`docs/VISION_AND_GOALS.md`](docs/VISION_AND_GOALS.md): the user's job the app
+serves (an existing detector finds the objects; the user labels them in their own
+classes, cluster by cluster, then trains a model), the release scope and where
+the next release stands, and the standards the code is held to (no dead code, no
+compatibility shims, fail-closed isolation, class identity by name never index,
+review depth matched to real risk). For the work still to do, read the plan of
+the next release,
+[`docs/design/v080_rust/00_plan.md`](docs/design/v080_rust/00_plan.md).
 
 ## IMPORTANT: Python Environment
 
@@ -29,18 +33,20 @@ never index, review depth matched to real risk).
 Create the venv with `python3 -m venv .venv`, then install CPU torch and
 `requirements-test.txt` exactly as CONTRIBUTING.md shows. Do not add
 `requirements.txt` (its `faiss-gpu-cu12` breaks `faiss-cpu`). The offline suite needs no Docker
-and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'`.
+and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'`.
 
 ## Project overview
 
 OpenProcessor is a backend for computer-vision dataset curation and training
-with a fast inference API on NVIDIA Triton underneath. The API runs on FastAPI
-at port 4603.
+with a fast inference API on NVIDIA Triton underneath. Port 4603 is the Rust
+front (`api`, `native/op_server`): it answers `/live` and `/metrics/front` and
+forwards every other request to the FastAPI app (`api-py`, not published).
 
-- **Inference API** (`/detect`, `/faces`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`): YOLO11 and
-  YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP embeddings, PP-OCRv5.
-  Also served under `/v1`.
+- **Inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`,
+  `/ingest`, `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`,
+  `/jobs`): YOLO11 and YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP
+  embeddings, PP-OCRv6. All but `/health` and `/jobs` are also served under
+  `/v1`.
 - **Curation subsystem** (`/curation`, no `/v1` twin): isolated projects,
   ingest, a region stage producing one or many boxes per item, VLM labeling,
   review, dataset import, combine, export, training and promotion. Cropwright
@@ -54,16 +60,21 @@ at port 4603.
 | `src/core/` | App-wide plumbing: CORS, dependencies, error handlers, logging, metrics, request origin, upload limits |
 | `src/routers/` | Core routers; `src/routers/curation/` holds the curation routers (thin HTTP adapters) |
 | `src/services/` | Logic with no FastAPI dependency: `curation/`, `config_store/`, `projects/`, `labeling/` (VLM), `detection/`, `training/` |
-| `src/clients/` | Triton, OpenSearch (`curation_opensearch/` has the index bodies, class registry and mapping migrations), OCC helpers (`occ*.py`, the lock rule in `occ_locks.py`), PE encoder |
-| `src/config/` | `CurationConfig`, `RegionFields`, `DetectionProfile`, `RegionStatus`, project records and context, retired-env guard |
+| `src/clients/` | Triton, the frame engine, the object store (`storage/`), the task queue, ExifTool, the PE encoder |
+| `src/db/` | PostgreSQL control plane: SQLAlchemy models, Alembic migrations (`migrations/versions/`), repositories (`repos/`), the session helpers `project_tx` and `deployment_tx` (`session.py`) |
+| `src/tasks/` | Celery app, the task modules (one per job family), the beat schedule and the reaper; routes for them are in `src/config/task_routes/` |
+| `src/config/` | `CurationConfig`, `DetectionProfile`, `RegionStatus`, project records and context, job kinds, task routes, retired-env guard |
 | `src/domain/` | Pure rules and field vocabularies shared by clients and services (`region_boxes`, `history`, `embedding_state`, `item_text`, `audit_math`, `ingest_class_sources`); imports only `config` and `utils` |
 | `src/schemas/` | Wire models (`curation/`, `bakeoff/`, `embed`, `ingest`, ...); routers and services import them, they import neither |
+| `native/` | Rust workspace of the native frame engine: `gpu_frame` (general GPU parts), `frame_engine` (product part); `frame_engine/kernels/*.cu` is the one copy of the CUDA kernel sources, read by this Rust engine. Gates: `cargo fmt/clippy/test/deny` hooks scoped to `^native/`, CI job `native` |
+| `native/` server crates | The backend in Rust (plan `docs/design/v070_rebuild/18a_backend_rust_port_slices.md`), built slice by slice: `op_config` (the `Env` settings helper, `retired`: the refusal of the variables in `contracts/json/retired_env.json`, the TLS provider install), `op_local_file` (the key rule, the canonical-prefix resolve and the content claim the server and the frame engine share), `op_storage` (the object store over local disk and S3, the derived-file cache), `op_media` (the ExifTool reader), `op_engine_client` (calls to the frame engine and the model server), `op_db` (the PostgreSQL client), `op_jobs` (the job runner on PostgreSQL), `op_ingest` (the upload receiver, not mounted in the front yet), `op_api` (the front on the API port: owned routes in `routes.rs`, `middleware`, `cors`, `errors`, `health`, `metrics`, `forward` to the Python API, `serve`), `op_server` (binary `op-server`: roles `api` and `health`), `op_upload_loadgen`. Allowed dependencies between crates: `CRATE_DEPENDENCIES` in `scripts/codegen/check_layering.py` (`--crates`) |
+| `frontend/` | Cropwright, the Svelte 5 web app (the photo library and the project screens); built into the `cropwright` image |
 | `scripts/curation/` | Worker entry points, ingest walkers, import client, backfills, `bakeoff/` |
 | `scripts/` | `setup.sh`, `lib/` (shell libraries, VLM catalog reader), `release/`, `codegen/`, `datasets/`, `docs/`, `examples/`, `bench/`, `research/`, `validation/` |
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
 | `models/` | Triton model repository (`config.pbtxt` per model; `.plan` engines are built, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
-| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), `hardened/`, plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image; the root `Dockerfile` holds the `api`, `export` and `evaluator` targets |
+| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image and copies `docker/triton/start.sh`, which turns `OP_TRITON_PRELOAD` into `--load-model` flags; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
@@ -75,39 +86,59 @@ at port 4603.
 source mounts. `docker-compose.dev.yml` adds local builds and hot-reload mounts
 for a checkout. The Makefile, `scripts/setup.sh` and the `openprocessor` CLI
 add the dev overlay automatically when `src/main.py` exists next to the compose
-file. `docker-compose.gpu-arbiter.yml` is an opt-in overlay that mounts the
-Docker socket (read its header first).
+file. `docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the
+one-process `gpu-arbiter-worker`, the only service that mounts the Docker
+socket (read its header first). `docker-compose.pgbouncer.yml` is an opt-in
+connection pooler for PostgreSQL.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
 | `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | TensorRT models, explicit model control |
-| `api` | none | 4603 | FastAPI, all routes |
-| `opensearch` | none | 4607 | k-NN store and the curation datastore |
-| `curation-detection-worker`, `curation-vlm-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `curation-cluster-refresh` | `curation` | | Region cascade, VLM loop, auto-label driver, cluster-sampled auto-label loop, clustering refresh |
+| `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame, calling the Triton models as a client (`native/frame_engine/`); must share Triton's card (`FRAME_ENGINE_GPU_ID`); ingest answers 503 `engine_unavailable` while it is down |
+| `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`native/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its engines on first start |
+| `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
+| `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
+| `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
+| `db-migrate` | none | | One-shot: Alembic upgrade; `api` and every worker wait for it |
+| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
+| `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
+| `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | `curation` | | Celery workers for the `autolabel`, `assist_loop` and `cluster` queues |
 | `model-export` | `setup` | | One-shot engine-build toolchain (TensorRT, ModelOpt, export scripts, model-repo seed); `models install`, `export` and the `make` export targets run it; never started by `up` |
-| `model-export-worker` | `export` | | Runs the engine builds the API queues for `POST /models/upload` and `POST /models/{model_name}/export` (job files under `/jobs/model_export`); the routes answer 503 while it is down |
-| `curation-evaluator` | `evaluator` | | Bake-off runner, on demand (`./openprocessor curation up curation-evaluator`) |
+| `model-export-worker` | `export` | | Celery worker (queue `gpu_export`) that builds the engines the API queues for `POST /models/upload` and `POST /models/{model_name}/export`; the routes answer 503 while it is down |
+| `curation-evaluator` | `evaluator` | | Bake-off runner (queue `gpu_eval`), on demand (`./openprocessor curation up curation-evaluator`) |
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt |
 | `vlm` | `vlm` | 4612 | Local vLLM serving a catalog model |
-| `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs through a file protocol, tracking |
-| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, OpenSearch Dashboards | `monitoring` | 4604, 4605, 4606, 4610, 4608 | Opt in: `make up-monitoring` |
-| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
+| `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
+| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in: `make up-monitoring` |
+| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), https when a certificate is mounted |
+| `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
+| `s3-local` (with `s3-local-init`, `s3-local-setup`) | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: the local S3 server that holds the product's own files |
 | `triton-sdk` | `benchmark` | | Benchmark client |
+
+**Tiers.** The installer's `--tiers` (`OP_TIERS`, written to `.env`) picks the compose profiles. The photo
+library alone is `core,cropwright,render` (no `curation`, `vlm`, `segmenter`, `trainer`; `cropwright` and
+`render` imply `core` only); `curation,vlm,trainer` added by a second installer run turn the project side on
+with no re-ingest. With the project tiers off a workspace create answers 409 `project_tiers_off`. Model
+downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (`--model-cache DIR`, default
+`./cache`); engines (`./models`) and data stay per install. See "Library, projects, or both" in
+[INSTALLATION.md](INSTALLATION.md#library-projects-or-both).
 
 GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`,
 `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`, `VLM_GPU_ID`); the compose files pin no
 GPU. The compose project name is `COMPOSE_PROJECT_NAME` (default
 `openprocessor`). From a git worktree always pass `-p <name>` so you do not
-act on a live stack with the default name.
+act on a live stack with the default name. A worktree has no `secrets/`, so Docker would create
+root-owned empty folders there: set `OP_SECRETS_DIR` to the main checkout's `secrets` folder
+(every compose secret mount reads it; default `./secrets`).
 
 ## Commands
 
 ```bash
-make up                  # core stack (Triton + API + OpenSearch)
+make up                  # core stack (Triton + API + PostgreSQL)
 make up-monitoring       # core plus monitoring
 make down
-make logs-api            # also logs-triton, logs-opensearch
-make restart-api         # route/endpoint changes need an API restart
+make logs-api            # the front and the Python API; also logs-triton
+make restart-api         # restarts api-py; route/endpoint changes need it
 make status              # health of all services
 make curation-up         # start the curation workers
 make test                # pytest suite
@@ -121,16 +152,16 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `./scripts/openprocessor.sh`) and in an installed directory. Subcommands:
 `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`,
 `health`, `models [status|install [--only GROUP]|repair]`, `export`,
-`download`, `profile`, `test`, `curation [up|down|logs|status|migrate-registry]`, `faces purge [--dry-run|--yes]`,
-`clean`, `update`, `sample coco [--full]`, `config show`, `cropwright password`, `gpu plan`,
-`vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`,
+`download`, `profile`, `test`, `curation [up|down|logs|status]`, `network [status|lan [--address IPV4] [--url URL]|local]`, `backup init|now|list|verify|restore|target|recovery-sheet|maintenance`, `faces purge [--dry-run|--yes]`,
+`ocr purge [--dry-run|--yes]`, `user list|disable|enable|setup-link|reset-link|service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
+`vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`, `quarantine on|off|status`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`
 and `setup` need a checkout. Benchmarks run through the `make bench-*`
 targets and Triton's `perf_analyzer`. Details:
 [INSTALLATION.md](INSTALLATION.md#the-openprocessor-cli).
 
-Python source is mounted into `api` in a checkout, so most edits are live;
-restart `api` after route changes. Rebuild images only when a Dockerfile or
+Python source is mounted into `api-py` in a checkout, so most edits are live;
+restart `api-py` after route changes. Rebuild images only when a Dockerfile or
 `requirements.txt` changes.
 
 ## Core API shape
@@ -163,32 +194,60 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 ## Curation subsystem: rules that matter when editing
 
 - **Projects.** Every curation route is `/curation/projects/{project}/...`.
-  A project owns its OpenSearch indexes
-  (`{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`), directories and class registry.
-  Code reads names through the bound project (`src/config/project_context.py`),
-  never through a constant. The OpenSearch guard
-  (`src/services/projects/guard.py`) refuses any request that reaches an index
-  the bound project does not own. Construct OpenSearch clients only through
-  the factory and `make_script_opensearch`. A script binds a project with
+  A project owns its rows in the record store (PostgreSQL), its directories and
+  its class registry; it owns no search index. Code reads names through the
+  bound project (`src/config/project_context.py`), never through a constant.
+  A script binds a project with
   `--project` (default `$OP_CURATION_PROJECT`, else `default`).
 - **Regions are lists.** `region_boxes` is a nested list per item; one region
   is a list of one. Box elements have fixed keys (`box_id`, `bbox_norm`, `state`,
   `score`, `detector`, `text*`, `cluster_*`). Writes go through
-  `src/domain/region_boxes.py` and the OCC helpers. Per-box vectors
-  live in the sibling `region_box_embeddings`. `tests/test_no_legacy_region_scalars.py`
+  `src/domain/region_boxes.py` and the claim log. Per-box vectors
+  live in the vector tables. `tests/test_no_legacy_region_scalars.py`
   guards against single-box scalar fields.
 - **Lock rule.** Automated writers never overwrite a human- or
-  import-validated class or box, or an item in the frozen test holdout
-  (`src/clients/occ_locks.py`). Use the OCC read/merge/write helpers, not a
-  blind update.
-- **Singleton jobs.** The cross-process claim is the OpenSearch job lease
-  (`src/clients/job_lease.py`, kept alive by `services/curation/lease_heartbeat.py`), never a
-  file lock: `scripts/codegen/check_file_locks.py` ratchets the few that remain.
+  import-validated class or box, or an item in the frozen test holdout: a
+  person's decision is a claim and a machine write is a machine result, so the
+  fold keeps the claim (`src/domain/fold_locks.py`; the SQL twin for re-runs is
+  `src/db/queries/rerun_locks.py`). Write through the record's repositories, not a blind
+  update.
+- **A folder file edited in place is the same photo.** Ingest refreshes the present
+  photo at the file's key (same `photo_key` and `image_id`, derived data computed
+  again) when the file shows an edit; bit rot, a video and two photos on one key are
+  refused. Rules in `src/domain/photo_refresh.py`, plan in
+  `docs/design/changed_file_same_photo_plan.md`; `scripts/curation/repair_same_path_photos.py`
+  repairs legacy duplicates.
+- **Jobs and Celery.** A job is a row in the `jobs` table (`src/db/repos/jobs.py`)
+  run by a Celery worker; the cross-process claim is the fenced claim of that row
+  or a Postgres advisory lock (`src/config/advisory_locks.py`), never a file lock:
+  `scripts/codegen/check_file_locks.py` fails on any. Rules for a task:
+  routes live in `src/config/task_routes/` and a task decorator never sets `queue=`;
+  no I/O in `worker_process_init`; never call `revoke` (cancel and pause are database
+  writes that a worker reads when it claims a message); restart the worker after a
+  task edit (it keeps the old module); one Alembic head
+  (`tests/db/test_migrations.py`); every project query runs inside `project_tx`, which
+  sets the row-level-security scope.
+- **Everything is in PostgreSQL.** Projects, classes, config documents and
+  activations, settings, events, jobs, embedding spaces, cluster partitions,
+  near-duplicate groups, the auto-label loop record, items, vectors and
+  recognised text are rows. There is no search service. Tables and indexes are
+  created and migrated once, by `db-migrate`.
+- **Embedding spaces and cluster partitions.** A vector field is named by the
+  space registry (`embedding_spaces`), never by a constant. A cluster is a record
+  of a versioned partition made by an assigner and carries a stable `cluster_uid`;
+  an item or box reads its cluster through the active partition, and a human
+  review state on a cluster is never overwritten by a new run.
 - **Class identity is the name.** Never carry a raw class index across a
   boundary (import, combine, export, train, promote, model sharing).
 - **Config store.** Prompt packs, region profiles and the VLM activation are
   revisioned documents (`src/services/config_store/`). The VLM endpoint
   registry is deployment-wide; activation is per project.
+- **Frame engine.** Ingest sends each photo to `frame-engine`, which decodes it once;
+  the API never decodes an ingest photo and has no fallback decode. Each photo moves
+  on its own to its write, in at most three commit groups; a photo is stored whole or not at
+  all; transient failures (`engine_unavailable`, `database_busy`) use no bulk-run attempt.
+  A loaded Triton model is unloaded, awaited and then loaded, never reloaded in place.
+  Flow, tests and rules: `docs-site/docs/architecture/frame-engine-and-ingest.mdx`.
 - **Wire contract.** One serializer (`src/services/curation/wire.py`) maps
   storage to the fixed wire names. After changing a route or model run
   `make contracts` and commit `contracts/` in the same commit; a pre-commit
@@ -223,7 +282,8 @@ are still checked.
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'   # offline suite
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
+.venv/bin/python -m pytest tests/native/ -q --no-cov -m native   # needs the built native engine binary (no GPU)
 .venv/bin/python tests/test_full_system.py                     # needs the running stack
 .venv/bin/python tests/validate_visual_results.py              # annotated images in test_results/
 ```
@@ -236,21 +296,24 @@ a browser; type checks do not prove a feature works.
 ## Configuration
 
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
-block lists the keys the curation tiers need. Index names are not
-configurable: they come from the project. Ports: API 4603, Triton 4600-4602,
-Prometheus 4604, Grafana 4605, Loki 4606, OpenSearch 4607, Dashboards 4608,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, Cropwright 5184. Set `OP_BIND_ADDRESS` to
+block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
+Prometheus 4604, Grafana 4605, Loki 4606,
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
-The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).
+Every route except the public ones (probes, docs assets, sign-in) needs a signed-in account
+or an API key; see `src/core/auth.py` and `src/routers/_access.py`. This is not hardening for
+the open internet: do not expose the API. See [SECURITY.md](SECURITY.md).
 
 ## Key documents
 
 - [README.md](README.md), [INSTALLATION.md](INSTALLATION.md)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data model, topology
-- [docs/design/v070_rebuild/00_master_plan.md](docs/design/v070_rebuild/00_master_plan.md): the backend rebuild plans for the next release, in order (start here; plans, not current behaviour)
+- [docs/VISION_AND_GOALS.md](docs/VISION_AND_GOALS.md): what the project is for, what 0.7.0 delivered, the standards
+- [docs/design/v080_rust/00_plan.md](docs/design/v080_rust/00_plan.md): the plan of the next release, the native Rust media backend (plans, not current behaviour)
+- [docs/design/README.md](docs/design/README.md): index of the design docs; the 0.7.0 rebuild plans are in `docs/design/v070_rebuild/`
+- [docs/releases/RELEASE_CHECKLIST.md](docs/releases/RELEASE_CHECKLIST.md): how a release is cut, with the local CI parity commands
 - [docs/CURATION.md](docs/CURATION.md): curation user guide
 - [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md): routes and wire models
-- [docs/opensearch_schema_design.md](docs/opensearch_schema_design.md): index schemas
 - [contracts/README.md](contracts/README.md): generated contracts
 - [ATTRIBUTION.md](ATTRIBUTION.md): third-party licensing

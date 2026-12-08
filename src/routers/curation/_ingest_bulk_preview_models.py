@@ -6,7 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.routers.curation._ingest_sources_models import S3Location
+from src.routers.curation._ingest_sources_models import S3Location, require_exactly_one_source
 
 
 class BulkPreviewRequest(BaseModel):
@@ -23,9 +23,7 @@ class BulkPreviewRequest(BaseModel):
 
     @model_validator(mode='after')
     def _exactly_one_source(self) -> Self:
-        chosen = [self.folder, self.manifest, self.s3, self.source_id]
-        if sum(x is not None for x in chosen) != 1:
-            raise ValueError('send exactly one of folder, manifest, s3 and source_id')
+        require_exactly_one_source(self.folder, self.manifest, self.s3, self.source_id)
         return self
 
 
@@ -40,9 +38,6 @@ class PreviewMegapixelsWire(BaseModel):
     unreadable: int
     # Bucket label ("<1", "1-3", "3-8", "8-16", "16-24", "24+" megapixels) to sampled count.
     histogram: dict[str, int]
-    # The GPU-decode gate (OP_INGEST_GPU_MIN_MEGAPIXELS) the share is measured against.
-    gate_megapixels: float
-    share_at_or_above_gate: float | None = None
 
 
 class PreviewEstimateWire(BaseModel):
@@ -52,7 +47,6 @@ class PreviewEstimateWire(BaseModel):
     duration_s_min: float
     duration_s_max: float
     vectors: float
-    opensearch_bytes: int
 
 
 class BulkPreview(BaseModel):
@@ -76,11 +70,10 @@ class BulkPreview(BaseModel):
     missing: int
     outside_roots: int
     unreadable_files: int
-    gpu_decode: bool
 
 
 class PreviewRateWire(BaseModel):
-    route: Literal['cpu_small', 'cpu_large', 'gpu_large']
+    route: Literal['cpu_small', 'gpu_large']
     images_per_s: float
     source_section: str
     measured_on: str
@@ -100,9 +93,6 @@ class BulkPreviewConfig(BaseModel):
     max_files: int
     max_seconds: float
     header_sample: int
-    gpu_decode: bool
-    gpu_min_megapixels: float
     rates: list[PreviewRateWire]
     embeddings_per_image: PreviewMeasuredWire
-    opensearch_bytes_per_image: PreviewMeasuredWire
     source_document: str

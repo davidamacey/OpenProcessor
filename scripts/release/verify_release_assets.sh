@@ -24,7 +24,7 @@ ref="${1:-v$(cat "${src}/VERSION")}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-ALLOW_UNPINNED_LOCK=1 "${src}/scripts/release/build_deploy_bundle.sh" "$ref" "$src" "${tmp}/rel" >/dev/null
+ALLOW_UNPINNED_LOCK=1 "${src}/scripts/release/build_deploy_bundle.sh" "$ref" "$src" "${tmp}/rel" > /dev/null
 
 install_dry_run() {
     local assets="$1"
@@ -34,11 +34,13 @@ install_dry_run() {
         --dir "${tmp}/inst" --project "opverify-$$" --skip-models --no-start 2>&1
 }
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2; exit 1
+}
 
 out="$(install_dry_run "${tmp}/rel" || true)"
-grep -q "release ${ref} downloaded and verified" <<<"$out" \
-    || fail "untouched assets were not verified: $(tail -n 5 <<<"$out")"
+grep -q "release ${ref} downloaded and verified" <<< "$out" \
+    || fail "untouched assets were not verified: $(tail -n 5 <<< "$out")"
 echo "ok: untouched assets pass checksum verification"
 
 cp -r "${tmp}/rel" "${tmp}/bad_tar"
@@ -46,7 +48,7 @@ printf 'x' >> "${tmp}/bad_tar/openprocessor-deploy-${ref}.tar.gz"
 rc=0
 out="$(install_dry_run "${tmp}/bad_tar")" || rc=$?
 [[ "$rc" == 7 ]] || fail "tampered tarball exited ${rc}, want 7"
-grep -q "verified" <<<"$out" && fail "tampered tarball was reported verified"
+grep -q "verified" <<< "$out" && fail "tampered tarball was reported verified"
 echo "ok: tampered tarball refused (exit 7)"
 
 cp -r "${tmp}/rel" "${tmp}/bad_script"

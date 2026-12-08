@@ -18,6 +18,7 @@ from scripts.curation.worker.pipeline import (
     _drain_chunk,
     _should_classify,
 )
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.state import (
     RegionProfileNotConfiguredError,
     _ItemTask,
@@ -99,7 +100,7 @@ async def _process_chunk(ctx: PipelineContext, consumer_id: int, chunk: list[_It
         )
         await _release(ctx, chunk)
         return
-    class_names, name_to_id = await bound_class_catalog(ctx.opensearch)
+    class_names, name_to_id = await bound_class_catalog()
     registry_loaded = bool(class_names)
 
     combined_crops, bad_indices = _combined_crops(chunk, registry_loaded=registry_loaded)
@@ -222,7 +223,7 @@ def combined_slot_meta(rt: Any) -> RunMeta | None:
         return None
     name, revision = rt.pack_ref
     return RunMeta(
-        run_id=f'rw_{uuid.uuid4().hex[:12]}',
+        run_id=str(uuid.uuid4()),
         created_at=now_iso(),
         vlm_endpoint=identity.endpoint_ref,
         vlm_model=identity.model,
@@ -261,6 +262,7 @@ async def _resolve_task(
         if entry not in t.detection_trace:
             t.detection_trace.append(entry)
 
+    slot_meta = combined_slot_meta(rt)
     resolve = partial(
         resolve_combined_reply,
         t.candidates,
@@ -270,11 +272,11 @@ async def _resolve_task(
         effective_class_names=effective_class_names,
         name_to_id=name_to_id,
         vlm_model=rt.vlm_model,
-        slot_meta=combined_slot_meta(rt),
+        slot_meta=slot_meta,
         profile=rt.profile,
         rules=rt.text_rules,
         ocr=rt.ocr_recognizer,
-        crop_jpeg=t.crop_jpeg,
+        cuts=cuts_of(t),
         crop_id=t.crop_id,
     )
     resolution = await resolve()
@@ -324,4 +326,7 @@ async def _resolve_task(
     t.detection_trace.extend(resolution.trace)
     assert resolution.status is not None
     t.update_doc = _box_list_doc(t, resolution.boxes, resolution.status, extra=resolution.extra)
+    t.opinion_row = resolution.opinion
+    t.assist_row = resolution.assist
+    t.assist_meta = slot_meta if resolution.assist is not None else None
     await ctx.out_q.put(t)

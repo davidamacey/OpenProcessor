@@ -1,6 +1,6 @@
-"""Global, project-less ``{api_prefix}/health`` and ``{api_prefix}/events``
-(review delta 1), for screens outside any project (the project list, the
-create form, the combine wizard).
+"""Global, project-less ``{api_prefix}/health``, ``{api_prefix}/system/status`` and
+``{api_prefix}/events`` (review delta 1), for screens outside any project (the project list, the
+create form, the combine wizard) and the System status page.
 
 Registered on the projects ``global_router``: they answer with nothing
 bound. The project's own ``/health`` and ``/events`` live under
@@ -10,20 +10,23 @@ bound. The project's own ``/health`` and ``/events`` live under
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import Query
-from fastapi.responses import StreamingResponse  # noqa: TC002 - resolved at runtime
-from pydantic import BaseModel, Field
+from fastapi import Header, Query
+from fastapi.sse import EventSourceResponse
+from pydantic import BaseModel
 
 from src.config import get_settings
-from src.core.dependencies import AsyncTritonDep  # noqa: TC001  # FastAPI resolves the annotation at runtime
-from src.routers.curation.events import sse_response
-from src.routers.curation.health import triton_status, vlm_status
+from src.core.dependencies import AsyncTritonDep
+from src.routers.curation._event_streams import GlobalSubscriptionDep, StreamGuardDep, to_sse
+from src.routers.curation.health import database_reachable, triton_status, vlm_status
 from src.routers.curation.projects import global_router
-from src.services.curation.event_hub import GLOBAL_STREAM, get_event_hub
-from src.services.projects.guard import make_curation_opensearch
+from src.routers.health import readiness_payload
+from src.schemas.curation.system_status import SystemStatus
+from src.services.events.sse import event_stream
+from src.services.projects.membership import acting_person
 from src.services.resource_links import service_url
+from src.services.system_status import system_status
 
 
 class GlobalHealthResponse(BaseModel):
@@ -33,34 +36,23 @@ class GlobalHealthResponse(BaseModel):
 
     status: Literal['ok', 'degraded', 'down']
     triton: dict[str, Any]
-    opensearch: dict[str, Any] = Field(description='``{reachable, detail?}``; no index facts.')
     vlm: dict[str, Any]
     mlflow_public_url: str | None = None
     version: str
     api_version: str
 
 
-async def _opensearch_reachable() -> dict[str, Any]:
-    status: dict[str, Any] = {'reachable': False}
-    try:
-        client = await make_curation_opensearch()
-        status['reachable'] = bool(await client.ping())
-    except Exception as exc:
-        status['detail'] = str(exc)
-    return status
-
-
 @global_router.get('/health', response_model=GlobalHealthResponse)
 async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
-    """Deployment health: Triton, OpenSearch reachability, VLM, versions."""
+    """Deployment health: Triton, VLM, versions; ``down`` when the database does not answer."""
     triton = await triton_status(triton_pool)
-    opensearch = await _opensearch_reachable()
+    database_up = await database_reachable()
     vlm = await vlm_status(scoped=False)
 
     overall: Literal['ok', 'degraded', 'down']
-    if triton['reachable'] and opensearch['reachable']:
+    if triton['reachable'] and database_up:
         overall = 'ok' if vlm['reachable'] else 'degraded'
-    elif opensearch['reachable']:
+    elif database_up:
         overall = 'degraded'
     else:
         overall = 'down'
@@ -68,7 +60,6 @@ async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
     return GlobalHealthResponse(
         status=overall,
         triton=triton,
-        opensearch=opensearch,
         vlm=vlm,
         mlflow_public_url=service_url('mlflow'),
         version=get_settings().api_version,
@@ -76,15 +67,35 @@ async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
     )
 
 
-@global_router.get('/events')
+@global_router.get('/system/status', response_model=SystemStatus)
+async def global_system_status() -> SystemStatus:
+    """The API, the services readiness judges (database, task queue, inference server, library
+    store, models, faces and disk space) and the labeling model, one row each with one word for a
+    healthy state and what each probe said. Always 200: a service that is down is a row with `ok`
+    false (`GET /ready` answers 503 for the same state)."""
+    _code, payload = await readiness_payload()
+    return system_status(payload, await vlm_status(scoped=False))
+
+
+@global_router.get('/events', response_class=EventSourceResponse)
 async def global_events(
+    sub: GlobalSubscriptionDep,
+    guard: StreamGuardDep,
     topic: str | None = Query(default=None, description='Optional topic filter.'),
-) -> StreamingResponse:
+    last_event_id: Annotated[
+        str | None,
+        Header(description='Resume point: the `id` of the last event the client received.'),
+    ] = None,
+) -> Any:
     """SSE stream of global events only (``project: null``): project
-    lifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``).
+    lifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about
+    the projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends
+    when the person's session or key stops standing.
     A ``combine.*`` event names the project it builds in ``target``. No
     project's own events are ever delivered here; a project's config
-    changes (``config.changed``) ride that project's own stream."""
-    hub = get_event_hub()
-    sub = await hub.subscribe(project=GLOBAL_STREAM, topic=topic)
-    return sse_response(hub, sub)
+    changes (``config.changed``) ride that project's own stream. Frames carry
+    ``id`` and resume through ``Last-Event-ID`` like the project stream."""
+    async for frame in event_stream(
+        sub, last_event_id, topic=topic, person=acting_person(), guard=guard
+    ):
+        yield to_sse(frame)

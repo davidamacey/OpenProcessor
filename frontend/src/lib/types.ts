@@ -7,9 +7,10 @@
  * server-side schema bump won't break the app.
  */
 
+import type { ClusterRef } from '$contracts/ts/itemWire';
 import type { SlotData, SlotKey } from '$lib/annotations/types';
-import type { EmbeddingState, ItemFilterQuery } from '$lib/types_itemFilter';
-import type { ReprocessRequest } from '$lib/types_import';
+import type { ItemFilterQuery } from '$lib/types_itemFilter';
+import type { ItemProvenanceFields } from '$lib/types_itemProvenance';
 import type { ItemAssist } from '$lib/types_assist';
 import type {
   ClusterListFilter,
@@ -41,13 +42,16 @@ export interface ItemTextLine {
   rel_height: number | null;
 }
 
-export interface Crop {
+export interface Crop extends ItemProvenanceFields {
   id: string;
-  source_image_path: string;
   /** The source image's id (wire `image_id`); undefined on a legacy item
    *  that serves none. Targets an image Reprocess. */
   image_id?: string;
   source_image_sha256?: string;
+  /** The served thumbnail of the item, with its `c` cache key; the picture is this URL plus a `size`. */
+  thumbnail_url?: string;
+  /** The served preview of the item (the box with its surroundings), with its `c` cache key; the picture is this URL plus a `pad`. */
+  preview_url?: string;
   bbox_norm: BBoxNorm;
   class_id: number | null;
   class_name: string | null;
@@ -102,26 +106,9 @@ export interface Crop {
   vlm_suggested_class_name?: string | null;
   /** The VLM's categorical confidence: `high` | `medium` | `low`. */
   vlm_confidence?: string | null;
-  /** Cluster + similarity-to-centroid (0..1), served verbatim as
-   *  `cluster_similarity` — no client 1−cosine-distance computation. */
-  cluster_id: number | null;
-  similarity_to_centroid: number | null;
-  /** Distance to this crop's cluster centroid, null when the item has
-   *  left the cluster it's measured against (dq-queues cutover). */
-  cluster_distance?: number | null;
-  /** Nearest cluster centroid id, only meaningful together with
-   *  cluster_distance/similarity_to_centroid/cluster_is_core. */
-  cluster_nearest_id?: number | null;
-  /** Server-computed: this crop's `cluster_similarity` is at/above the
-   *  cluster response's `core_similarity_min`. Null when the backend
-   *  hasn't computed a similarity for this crop yet. Drives the
-   *  cluster-detail "core" cut line — never a client-side 0.75 constant. */
-  cluster_is_core?: boolean | null;
-  /** AHC sub-cluster id (string, e.g. "47a"), populated only after
-   *  refine ran. Cleared by the backend whenever cluster_id changes
-   *  (move / batch_label / class_merge / residual recluster) — the
-   *  subid is meaningful only inside its origin cluster. */
-  cluster_subid: string | null;
+  /** The item's cluster in the serving partition, served verbatim (uid, state, score,
+   *  margin, who assigned it); null when it has none. */
+  cluster: ClusterRef | null;
   /** Per-slot capability data, keyed by SlotKey, produced by mapRawCrop
    *  via mapCropSlots(). Only slots with actual evidence on the row
    *  appear (slotIsPresent). Optional because many test fixtures
@@ -144,10 +131,14 @@ export interface Crop {
    *  `ReviewItem`. */
   proposed_class_id: number | null;
   proposed_class_name: string | null;
+  /** The one name to show for the item, and where the server took it from: its class, the
+   *  proposed class, the detector's own label, or `none` (empty name). */
+  display_name: string;
+  display_name_kind: 'class' | 'proposed' | 'detector' | 'none';
   test_holdout: boolean;
   // -- Exclude / Ignore (G7) ----------------------------------------------
   /** True when the crop is in the excluded/"Ignored" bucket
-   *  (`cluster_id=-2`) — set by `POST /crops/batch_exclude`, cleared by
+   *  (the item keeps its cluster) — set by `POST /crops/batch_exclude`, cleared by
    *  `POST /crops/batch_unexclude`. */
   class_excluded?: boolean;
   /** Free-text tag recorded at exclude time (`'ignore'`, `'blurry'`, …). */
@@ -168,15 +159,19 @@ export interface Crop {
   /** Crop/full Laplacian ratio (higher = clearer).
    *  Drives the clarity slider. */
   blur_lap_ratio?: number | null;
+  /** The served word for the clarity score (the thresholds are the backend's). */
+  clarity_label?: 'soft' | 'clear' | 'sharp' | null;
+  /** The served size rank in its photo: "largest", "2nd", … */
+  rank_label?: string | null;
   /** Raw detector confidence (recorded even below the 0.75 floor). */
   classifier_raw_confidence?: number | null;
   /** Coarse COCO class hint for coco_yolo11_proposal blind spots. */
   proposal_name?: string | null;
   // -- Curation scores (Phase 3 review-queue strategies, 2026-09) --------
   // Provenance quad mirroring the region_detector/region_detector_version
-  // pattern (docs/curation-strategy-plan-2026-09.md §4). `mistakenness`
+  // pattern (curation strategy plan §4). `mistakenness`
   // is the only curation score that cleared the full validation gate as
-  // of OpenProcessor docs/design/curation_scores.md — representativeness/
+  // of OpenProcessor docs/research/curation_scores.md — representativeness/
   // atypicality/uncertainty_entropy are pre-existing fields (cluster
   // distance, probe entropy) exposed as named sorts, not new score
   // fields, so they don't need their own Crop fields. Everything else
@@ -214,27 +209,16 @@ export interface Crop {
   /** Suggestions from the newest assist run (attributes, the VLM's class
    *  answer). Never a label: a locked item carries them too. */
   assist?: ItemAssist | null;
-  /** a human-locked label the pipeline must not overwrite. */
-  label_locked?: boolean;
-  /** ids of the dataset imports that carried this item. */
-  import_ids?: string[];
-  dataset_split?: string | null;
-  imported_at?: string | null;
-  proposed_by_import?: string | null;
-  on_negative_frame?: boolean;
-  import_standalone_region?: boolean;
-  proposal_chain?: string[];
-  /** P4: where a combined item came from (null on a non-combined one). */
-  origin_project?: string | null;
-  origin_item_id?: string | null;
-  origin_image_id?: string | null;
-  origin_split?: string | null;
-  combine_conflict?: boolean;
-  combine_conflict_origins?: string[];
-  combine_merged_origins?: string[];
-  /** v0.4.0: whether the item has a vector; `null` on an item written
-   *  before the field existed. */
-  embedding_state?: EmbeddingState | null;
+  /** How often a person has moved or resized this item's box; the editor sends it back so a
+   *  stale edit is a 409 instead of an overwrite. */
+  geometry_revision: number;
+  geometry_source: 'detector' | 'human' | 'import';
+  /** A person set this box, so the pipeline must not move it. */
+  geometry_locked: boolean;
+  /** The served words for what locks this box; null when nothing does. */
+  lock_label: string | null;
+  /** Near-duplicate group of the item: the lineage id; null for an item in no group. */
+  near_dup_group_id?: string | null;
   /** v0.4.0 open vocabulary: the prompt, set and set revision that found
    *  this item, its image-normalised mask outline, and why the region
    *  gate skipped it. `null` when not served. */
@@ -246,20 +230,14 @@ export interface Crop {
   updated_at: string;
 }
 
-/** Class clusters mirror class_id (0..80); candidate clusters land at
- *  10000+ from the residual AHC pass; unassigned is < 0. The region view
- *  also emits "false_positive" for the permanent FP bucket (-100). The
- *  backend derives this from cluster_id; the frontend NEVER recomputes it. */
-export type ClusterKind = 'class' | 'candidate' | 'unassigned' | 'false_positive';
-
-/** Backend's purity banding (`purity_thresholds`: pure_min 0.85 / mixed_min
- *  0.6) — served per cluster, never recomputed against a client constant. */
-export type PurityTier = 'pure' | 'mixed' | 'noisy';
+export type ClusterNameKind = 'class' | 'detector' | 'none';
 
 export interface Cluster {
-  id: number;
-  /** Backend-derived: "class" | "candidate" | "unassigned". */
-  cluster_kind: ClusterKind;
+  /** The cluster's identity in the serving partition (`cluster_uid`). */
+  uid: string;
+  /** The number the serving partition gave the cluster (`display_no`); null or
+   *  absent when none names it. */
+  display_no?: number | null;
   /** Items with >=1 box in the cluster. For a region cluster, this
    *  is DISTINCT from `box_count` below — an item can have more than one
    *  box in the same cluster. */
@@ -270,33 +248,23 @@ export interface Cluster {
   box_count?: number | null;
   /** class_validated=true count. */
   validated_count: number;
-  dominant_class_id: number | null;
   dominant_class_name: string | null;
+  /** The one name a page shows for the cluster (served): its dominant class, else the
+   *  detector's most common class, else empty. */
+  display_name: string;
+  /** Where `display_name` came from (served). */
+  display_name_kind: ClusterNameKind;
+  /** How many near-duplicate groups the members belong to (served); 0 when none. */
+  near_dup_group_count: number;
   /** Served `label_agreement` — the dominant class's share of the
-   *  LABELLED members. Not the geometry `purity`. */
+   *  LABELLED members. */
   dominant_pct: number | null;
   /** Served member counts behind `dominant_pct` (cluster-scoped, include
    *  any test-holdout members). */
   dominant_count?: number | null;
   labelled_count?: number | null;
-  /** DQ-M2 fix (dq-queues cutover, 2026-09-24): nearest-centroid geometry
-   *  purity — the share of `purity_n` measured members whose nearest
-   *  cluster centroid is this cluster's own. Independent of labels, so a
-   *  class cluster is no longer 1.0 by construction. 0..1, null when no
-   *  member has been measured. */
-  purity: number | null;
-  /** How many members `purity` was measured over — show alongside
-   *  `purity` (it's noisy at low n). */
-  purity_n?: number | null;
-  /** Always `'nearest_centroid'` today — served, never hardcoded. */
-  purity_basis?: string | null;
-  /** Server-banded purity — drives the card's pure/mixed/noisy badge and
-   *  border color. Null only for the client-only "cluster card lookup
-   *  failed" stub in `getCluster`. */
-  purity_tier: PurityTier | null;
   /** Served `label_agreement`: the top class's share of the labelled
-   *  members. What the UI reads for label quality; `purity` stays
-   *  geometry-only. */
+   *  members. What the UI reads for label quality. */
   label_agreement?: number | null;
   /** The detector's most common class among the members, and its share of
    *  the members that have a detector class. */
@@ -305,110 +273,53 @@ export interface Cluster {
   /** Mean detector confidence over the members that have one. */
   detector_conf_mean?: number | null;
   validation_state?: ValidationState;
-  /** Members each review tab would show for this cluster, by tab id. */
+  /** Members each review tab would show for this cluster, by tab id. A tab the store has not
+   *  counted for this cluster is absent, never 0. */
   review_counts?: Record<string, number>;
-  /** `review_counts.all`: the review queue size for this cluster. */
+  /** The review queue sort key of a served cluster card: the live objects no person confirmed
+   *  yet (not validated). Absent on a region cluster card, which has no review queue. */
   needs_review_count?: number;
   /** Quality flag ids; labels and descriptions are the response's
    *  `flag_vocabulary`. */
   flags?: string[];
   /** Share of this cluster's members that carry any label at all. */
   labelled_share?: number | null;
-  /** Server's auto-promote eligibility for this cluster (purity +
-   *  member-count + labelled-share gate — `purity_thresholds` on the
-   *  `{API_PREFIX}/clusters` response). */
-  promotable: boolean;
-  /** `{API_PREFIX}/clusters`' `core_similarity_min` (0.75), copied onto every
-   *  cluster in that response so a consumer doesn't need the raw list
-   *  response's top-level field. Null when the lookup that would have
-   *  supplied it failed (see `getCluster`'s stub). */
-  core_similarity_min: number | null;
   /** True when no member has a class_name — pure candidate. */
   is_unlabeled: boolean;
   representative_crop_ids: string[]; // up to 4
-  // Optional explicit thumbnail URLs (one per representative_crop_ids
-  // entry, same order). Used by the synthetic region card so its
-  // tiles show region close-ups (API_PREFIX-relative /crops/{id}/region_thumbnail) rather
-  // than the default item-crop thumbnail. Regular clusters leave
-  // this undefined; the grid then falls back to getThumbUrl().
-  representative_thumb_urls?: string[];
-  has_subclusters: boolean;
-  /** Distinct cluster_subid count from the backend. */
-  n_subclusters: number;
-  /** The cluster's sub-cluster ids (e.g. "47a"), sorted, served by the backend;
-   *  the sub-cluster tabs are exactly these. */
-  subcluster_ids: string[];
-  centroid_sha?: string;
+  /** The served thumbnail of each representative (same order, with its `c` cache key): the
+   *  item crop of a cluster card, the region close-up of the synthetic region card. */
+  representative_thumb_urls: string[];
   updated_at: string | null;
-  /** Set only on the client-built region inventory entry pinned
-   *  atop `/clusters` (M4, docs/design/interactive-pass-2026-09-24.md) —
-   *  it is not a real cluster (no purity, no cluster_kind), so the grid
-   *  must not draw a pure/mixed/noisy badge for it or key it against a
-   *  real cluster id. Absent (not false) on every server-served Cluster. */
-  isSlotCard?: boolean;
-  /** The slot's served display name (e.g. its tab label), set only on
-   *  that inventory entry (F8 D7): the card is titled by it, not by the
-   *  raw class id. */
-  slotDisplayName?: string;
 }
 
+/** Items the default list views hide, served on the item list pages. */
+export interface HiddenCounts {
+  test_holdout: number;
+  excluded: number;
+  /** The counts above are lower bounds: they stopped at the cap or did not finish in time. */
+  capped: boolean;
+}
+
+/** A page of a search result (`GET /search/*`), numbered. */
 export interface PaginatedResponse<T> {
   items: T[];
   total: number;
   page: number;
   page_size: number;
-  /** Set by `{API_PREFIX}/review/{tab}` when the requested `?sort=` couldn't be
-   *  honored (e.g. the field isn't backfilled yet) and the server fell
-   *  back to the default ordering. Rendered as an inline note, never a
-   *  toast — this isn't an error, just a degraded request. Absent on
-   *  every other endpoint and on a request that didn't ask for a sort. */
-  sort_fallback_reason?: string | null;
-  /** The sort id `{API_PREFIX}/review/{tab}` actually used — the tab's own
-   *  default when no `?sort=` was sent, or the requested id when it was
-   *  honored. Shown in the StrategyBar summary chip so the operator can
-   *  see what's actually ordering the queue, not just what they last
-   *  picked. Absent on endpoints that don't
-   *  report it. */
-  sort_applied?: string | null;
-  /** Set by `{API_PREFIX}/review/{tab}` when `total === 0` — the server's
-   *  own explanation for why this queue is empty right now (e.g. "no
-   *  probe predictions — run a probe"), distinct from and more direct
-   *  than `sort_fallback_reason` (OpenProcessor #36 item 9). Absent when
-   *  the queue isn't empty. */
-  empty_reason?: string | null;
-  /** Provenance for a pool-scale overlay ordering (curation-strategy plan
-   *  Phase 4 — currently only `{API_PREFIX}/crops?order=diverse`): which
-   *  overlay/version produced this selection, and how large the pool it
-   *  drew from was. `n_pool` lets the UI note when diverse selection is
-   *  sampling a much larger cohort than what's on screen, rather than
-   *  silently truncating. All three are optional/tolerant — absent on
-   *  every other order value and on any backend that hasn't shipped this
-   *  yet (Phase 0/3 backend, or `OP_SELECT_DIVERSE_ENABLED` off). */
-  order_method?: string | null;
-  order_version?: string | null;
-  n_pool?: number | null;
-  /** m7 (2026-09-24 interactive pass): `{API_PREFIX}/clusters`' own
-   *  `purity_thresholds` — the border-color legend on `/clusters` used
-   *  to hardcode "≥80% / ≥60% / <60%", which drifted from the server's
-   *  real `pure_min`/`mixed_min` (0.85/0.6). Absent on every other
-   *  endpoint. */
-  purity_thresholds?: { pure_min: number; mixed_min: number } | null;
-  /** v0.4.0 `GET {API_PREFIX}/crops`: matching items with no vector (null
-   *  when the route did not compute it). Absent on every other endpoint. */
-  n_unembedded?: number | null;
-  /** v0.4.0 ordered `GET /crops` views: the request that would embed the
-   *  unembedded items, sent only when `n_unembedded` is > 0. */
-  suggested_reprocess?: ReprocessRequest | null;
-  /** v0.4.0 `GET {API_PREFIX}/search/text`: items in the search scope a
-   *  semantic search cannot reach because they have no vector. */
+  /** The space key searched, and the extra keys fused in by reciprocal rank fusion. */
+  space?: string;
+  fuse?: string[];
+  /** Items in the search scope a semantic search cannot reach because they have no vector. */
   unembedded_in_scope?: number | null;
+  /** `GET /search/similar` only: the source crop's served thumbnail, with its `c` cache key. */
+  source_thumbnail_url?: string;
 }
 
 /** `GET {API_PREFIX}/crops` query: the shared item filter
  *  (`ItemFilterQuery`: class names, confidence and area bands, `max_rank`,
  *  origin, embedding and review state) plus this route's own keys. */
 export interface CropFilter extends ItemFilterQuery {
-  cluster_id?: number | null;
   label_source?: LabelSource;
   /** Original label source (where the class came from). Matches the
    *  {API_PREFIX}/crops?class_source= query param. */
@@ -417,8 +328,18 @@ export interface CropFilter extends ItemFilterQuery {
   /** `GET {API_PREFIX}/crops?source=`: filter by ingest source tag. */
   source?: string;
   sort?: string;
+  /** The detector's own class (repeatable), a confidence band (`detector_conf_min`
+   *  inclusive, `detector_conf_max` exclusive) and a review tab id. */
+  detector_class_name?: string[];
+  detector_conf_min?: number | null;
+  detector_conf_max?: number | null;
+  review_tab?: string | null;
+  /** `GET /crops` computed order: `outliers`, `core_first` or `diverse`. */
+  order?: string;
+  /** `order=diverse` only: rank just the first k picks. */
+  k?: number;
   limit?: number;
-  page?: number;
+  cursor?: string;
   // -- Primary-subject filters -------------------------------------------
   /** Clarity slider: keep crops with blur_lap_ratio >= this (null-safe). */
   min_blur_ratio?: number | null;
@@ -452,8 +373,12 @@ export interface CropHistoryEntry {
   class_labeler?: string | null;
   class_labeled_at?: string | null;
   class_validated?: boolean | null;
-  cluster_id?: number | null;
-  cluster_subid?: string | null;
+  cluster_partition_id?: string | null;
+  cluster_uid?: string | null;
+  cluster_state?: string | null;
+  cluster_score?: number | null;
+  cluster_margin?: number | null;
+  cluster_assigned_by?: string | null;
   review_dismissed_at?: string | null;
   review_dismissed_by?: string | null;
 }
@@ -463,28 +388,16 @@ export interface CropHistoryResponse {
   entries: CropHistoryEntry[];
 }
 
-/** `GET {API_PREFIX}/crops/{id}/image` — the shared source image plus every
- *  item cropped from it (siblings, including the requested crop itself). */
-export interface CropImageMeta {
-  image_id: string;
-  image_path: string;
-  width: number | null;
-  height: number | null;
-  source: string | null;
-  indexed_at: string | null;
-}
-
-export interface CropContextResponse {
-  image: CropImageMeta;
-  items: Crop[];
-}
+/** A box to draw over an image, in image coordinates, with the label and tone the
+ *  backend decided (`BoxView`). */
+export type BoxTone = 'validated' | 'machine' | 'unlabeled' | 'holdout' | 'rejected';
 
 export interface ClusterFilter
   extends
     Omit<ItemFilterQuery, 'open_vocab_set' | 'source_prompt'>,
     Partial<ClusterListFilter> {
-  /** Restrict to exactly one cluster (its own card). */
-  cluster_id?: number | null;
+  /** The Workspace queue the list is scoped to, as every other view's `review_tab`. */
+  review_tab?: string | null;
   /** Representative crops per card. `0` skips them; the representatives
    *  window (`offset`/`limit`) rejects 0 (the contract's minimum is 1). */
   per_cluster?: number;
@@ -504,22 +417,6 @@ export interface ClusterFilter
   representatives_limit?: number;
 }
 
-export interface BulkLabelConflict {
-  crop_id: string;
-  current_source: string | null;
-}
-
-export interface BulkLabelResult {
-  // Matches the FastAPI handler at src/routers/curation/crops.py:
-  //   batch_label_crops -> { updated: int, updated_ids: [...], conflicts: [...], op_id }.
-  // `move` (POST {API_PREFIX}/crops/move) returns the same shape.
-  updated: number;
-  updated_ids: string[];
-  conflicts: BulkLabelConflict[];
-  /** Label-operation id recorded for undo; null when nothing was written. */
-  op_id: string | null;
-}
-
 /** `POST {API_PREFIX}/crops/label/undo_batch` response — batch form of
  *  `undoCropLabel`. Each crop is restored independently to its own state
  *  before its most recent human class write; `items` carries only the
@@ -528,7 +425,6 @@ export interface CropUndoBatchResult {
   items: Crop[];
   undone: number;
   nothing_to_undo: string[];
-  conflicts: string[];
   not_found: string[];
 }
 
@@ -543,6 +439,8 @@ export interface ToastMessage {
   kind: 'info' | 'success' | 'warn' | 'error';
   text: string;
   ttl_ms?: number;
+  /** One follow-up the toast offers (Undo), run once and the toast closes. */
+  action?: { label: string; run: () => void };
 }
 
 export interface KeyboardShortcut {
@@ -561,7 +459,7 @@ export interface UndoEntry {
   at: number;
   /**
    * Which backend undo route this entry reverses (M6,
-   * docs/design/interactive-pass-2026-09-24.md). Defaults to `'label'`
+   * interactive pass). Defaults to `'label'`
    * when absent (every entry pushed before this field existed). Kept as
    * ONE ring buffer with a kind tag, not a separate region/vlm_dismiss
    * stack, so Z on `/clusters/[id]` — where a label write and a
@@ -573,5 +471,12 @@ export interface UndoEntry {
    * thing on purpose: it's bound to its own `X`/`U` keys, never `Z`, so
    * there's no ordering question to get right by sharing a stack.
    */
-  kind?: 'label' | 'region' | 'vlm_dismiss' | 'exclude' | 'unexclude';
+  kind?: 'label' | 'label_op' | 'region' | 'vlm_dismiss' | 'probe_dismiss';
+  /** `kind: 'label_op'`: the recorded operation Z undoes by id
+   *  (`POST /label_ops/{op_id}/undo`, queued as a job). */
+  op_id?: string;
 }
+
+/** What a project is for: labelling and training (`workspace`) or a photo library
+ *  (`library`). Served on the project summary. */
+export type ProjectKind = 'workspace' | 'library';

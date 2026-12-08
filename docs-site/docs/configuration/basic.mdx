@@ -40,16 +40,16 @@ configuration changed. For one service, run
 | Layer | Holds | Edited with |
 |---|---|---|
 | `.env` (this page and [Advanced](./advanced.mdx)) | Ports, GPU ids, model names, source mounts, limits, the paths projects are created under | A text editor, then recreate the container |
-| Project record | A project's OpenSearch index names, class registry, export root, upload root, bake-off roots and job directories. Fixed when the project is created | `POST /curation/projects` |
-| Project config store (a `configs` index per project) | Prompt packs, region profiles, the active VLM endpoint, the keymap, strategy defaults, with revisions and rollback | `/curation/projects/{project}/prompt_packs`, `/region_profiles`, `/vlm/endpoints`, `/keymap`, `/settings` |
-| Global config store (`op_global_configs`) | The VLM endpoint registry, shared by every project | `/curation/vlm/endpoints` |
+| Project record | A project's class registry, export root, upload root, bake-off roots and job directories. Fixed when the project is created | `POST /curation/projects` |
+| Project config store (PostgreSQL tables) | Prompt packs, region profiles, the active VLM endpoint, the keymap, strategy defaults, with revisions and rollback | `/curation/projects/{project}/prompt_packs`, `/region_profiles`, `/vlm/endpoints`, `/keymap`, `/settings` |
+| Global config store (deployment-wide documents in PostgreSQL) | The VLM endpoint registry, shared by every project | `/curation/vlm/endpoints` |
 
 A project's paths are resolved once, at creation, from the variables in
 [Projects](./advanced.mdx#projects) and stored in its record. Changing
 those variables later does not move an existing project. There are no
 environment variables for individual index names, the class registry file,
-the export root or the upload root: every project owns
-`{OP_PROJECT_INDEX_PREFIX}{slug}__{role}` indexes and its own directories.
+the export root or the upload root: a project's data is rows in the
+record store, and it owns its own directories.
 Details are on [Projects](../guides/projects.mdx) and
 [Settings and config store](../guides/settings-and-config.mdx).
 
@@ -58,25 +58,22 @@ Details are on [Projects](../guides/projects.mdx) and
 The installer and `scripts/setup.sh` write these keys from the selected GPU
 profile (`minimal`, `small`, `standard` or `full`; see [GPU sizing](../deployment/gpu-sizing.mdx)).
 The profile is applied **when it is chosen**: it sets the Triton model
-instance counts and batch size in the model configs, and decides whether GPU
-decode is on (`OP_INGEST_GPU_DECODE`, the one profile-driven key the app
-acts on). The API runs 32 uvicorn workers and every service that sets
+instance counts and batch size in the model configs, and sets the frame engine's
+sizes. The API runs 32 uvicorn workers and every service that sets
 `shm_size` uses `8g`, whatever the profile.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `GPU_PROFILE` | `standard` | `minimal` (under 12 GB), `small` (12-15 GB), `standard` (16-39 GB), `full` (40 GB+). Read by `./openprocessor gpu plan` and the model setup, not by compose |
 | `GPU_ID` | `0` | GPU the setup scripts measure for the profile |
-| `OP_INGEST_GPU_DECODE` | `1` for `full`, `0` for `minimal` and `standard` | Decode large photos on the GPU; costs about 8.5 GB more VRAM on the Triton card per `gpu_image_prep` instance (every profile runs one) |
-| `OP_TRT_BUILD_TARGET` / `OP_TRT_WORKSPACE_GB` | unset (`small` is implied by `GPU_PROFILE=small`) | TensorRT engine build target and workspace; see [12 GB cards](../deployment/gpu-sizing.mdx#12-gb-cards) |
-| `OPENSEARCH_HEAP` | `2g` in `env.template` | OpenSearch JVM heap. The installer sets it to half of host RAM, between 2 and 30 GB, and never overwrites a value you set. Raise it for more projects: about 1 GB per 20 shards |
+| `OP_TRT_BUILD_TARGET` / `OP_TRT_WORKSPACE_GB` | unset (`small` is implied by `GPU_PROFILE=minimal` or `small`) | TensorRT engine build target and workspace; see [12 GB cards](../deployment/gpu-sizing.mdx#12-gb-cards) |
 
 Choose the profile at install time: pass `--profile NAME` to the installer,
 or run `scripts/setup.sh --profile=NAME --force` in a checkout (`--force`
-rewrites `.env`, keeping your `OPENSEARCH_HEAP`). Then check the result with
+rewrites `.env`, keeping your settings). Then check the result with
 `./openprocessor gpu plan`. In a checkout, `./openprocessor profile <name>`
 switches an existing install: it rewrites the Triton configs and sets
-`GPU_PROFILE` and `OP_INGEST_GPU_DECODE` in `.env`.
+`GPU_PROFILE` and the frame engine's sizes in `.env`.
 
 ## GPU ids
 
@@ -86,9 +83,11 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 | Variable | Default | Service |
 |---|---|---|
 | `TRITON_GPU_ID` | `0` (a comma list such as `0,2` also runs the PE image encoder on the other cards) | `triton-server` |
+| `FRAME_ENGINE_GPU_ID` | `TRITON_GPU_ID` | `frame-engine` (GPU decode and prep; keep it on Triton's card) |
 | `API_GPU_ID` | `0` | `api` (torch fallbacks, CUDA-side preprocessing) |
 | `EVALUATOR_GPU_ID` | `0` | `curation-evaluator` |
 | `SEGMENTER_GPU_ID` | `0` | `segmenter` |
+| `MEDIA_GPU_ID` | `0` | `media-transcode-worker` (video transcode), `media-remux-worker` (storyboard key frames on NVDEC) and `library-render` (slideshow renders); 0 or 2 on the development host |
 | `VLM_GPU_ID` | `0` | `vlm` |
 | `OP_TRAIN_GPU_ORDER` | `0` | `curation-trainer` (drives both its `device_ids` and its host-to-local id mapping) |
 
@@ -98,15 +97,16 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 |---|---|---|
 | `API_PORT` | `4603` | API (all endpoints) |
 | `TRITON_HTTP_PORT` / `TRITON_GRPC_PORT` / `TRITON_METRICS_PORT` | `4600` / `4601` / `4602` | Triton |
-| `OPENSEARCH_PORT` | `4607` | OpenSearch REST |
-| `OPENSEARCH_DASHBOARDS_PORT` | `4608` | OpenSearch Dashboards (monitoring profile) |
 | `PROMETHEUS_PORT` / `GRAFANA_PORT` / `LOKI_PORT` | `4604` / `4605` / `4606` | Monitoring profile |
 | `DCGM_PORT` | `4610` | DCGM GPU metrics |
 | `MLFLOW_PORT` | `4609` | MLflow (training profile) |
 | `SEGMENTER_PORT` | `4611` | Segmenter (segmenter profile) |
 | `VLM_PORT` | `4612` | In-compose VLM (vlm profile) |
-| `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. The API has no authentication, so set `0.0.0.0` (or a non-loopback address) only behind a reverse proxy that does; see [Security](../deployment/security.mdx) |
-| `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus, OpenSearch Dashboards and MLflow, so LAN browsers can follow the resource links without exposing OpenSearch, Triton, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
+| `FRAME_ENGINE_METRICS_PORT` | `4613` | The frame engine's Prometheus metrics (its gRPC front is internal) |
+| `FLOWER_PORT` | `4615` | Flower, the Celery monitor (monitoring profile) |
+| `DOCS_PORT` | `4616` | The local docs site (`docker-compose.docs.yml` overlay) |
+| `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. Sign-in is not hardening for the open internet, so set `0.0.0.0` (or a non-loopback address) only on a trusted network or behind a reverse proxy with authentication and TLS; see [Security](../deployment/security.mdx) |
+| `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus and MLflow, so LAN browsers can follow the resource links without exposing Triton, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
 
 ## Stack isolation
 
@@ -144,7 +144,8 @@ curation deployment actually sets:
 | `OP_INGEST_PRIMARY_DETECTOR_MODEL` | **Required for ingest** (it `503`s without one): the Triton end2end model that proposes items, e.g. `yolov11_small_trt_end2end` |
 | `OP_INGEST_PRIMARY_CLASS_IDS` | Retired and ignored with a warning. Narrow ingest per project with the ingest policy instead |
 | `OP_INGEST_PRIMARY_ASSIGNS_CLASS` | `false` (default): detections are unlabeled proposals. `true` only if the detector was trained on your class registry |
-| `OP_SOURCE_ROOT_HOST` | Host directory mounted read-only at `/data/source` in four services: `api`, `curation-detection-worker`, `curation-auto-label-worker` and `curation-assist-loop-worker`. A source checkout defaults to `./data/source`; the installer writes `./data`. Without the worker mounts thumbnails 404 and the VLM stage labels nothing. Recreate all four after changing it with `./openprocessor start` (or `make up && make curation-up` in a checkout); `./openprocessor restart` does not re-read `.env`. Paths you pass to ingest are container paths under `/data/source`; more roots: [Ingest a large folder](../guides/ingest-large-folder.mdx#3-more-than-one-share-op_source_path_aliases) |
+| `OP_SOURCE_ROOT_HOST` | Host directory mounted read-only at `/data/source` in four services: `api`, `curation-detection-worker`, `curation-auto-label-worker` and `curation-assist-loop-worker`. A source checkout defaults to `./data/source`; the installer writes `./data`. Without the worker mounts thumbnails 404 and the VLM stage labels nothing. Recreate all four after changing it with `./openprocessor start` (or `make up && make curation-up` in a checkout); `./openprocessor restart` does not re-read `.env`. Paths you pass to ingest are container paths under `/data/source`; more roots: [Ingest a large folder](../guides/ingest-large-folder.mdx#a-second-share) |
+| `OP_MODEL_CACHE_DIR` | One host folder for the downloaded model files: the Hugging Face hub cache (`<dir>/huggingface`), the vLLM cache (`<dir>/vllm`) and the source weights (`<dir>/pytorch_models`). Default `./cache`. Installs that name the same folder share one copy, and it can be on a NAS; the built engines (`./models`) and the data stay per install. The installer sets it with `--model-cache DIR`; see [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both) |
 | `OP_VLM_URL`, `OP_VLM_MODEL`, `OP_VLM_API_KEY` | An OpenAI-compatible `/v1/chat/completions` endpoint. This defines the built-in `env` VLM endpoint, which a project uses only after it activates it; `OP_VLM_MODEL` is required whenever `OP_VLM_URL` is set. More endpoints are registered through the API; see [VLM selection](../guides/vlm-selection.mdx) |
 | `OP_SEGMENTER_URL` | e.g. `http://segmenter:8000`; empty makes the cascade's segmenter leg a clean no-op |
 | `HF_TOKEN` | Needed by the segmenter (gated SAM 3 weights) and for gated VLM weights |

@@ -5,19 +5,14 @@ crops it held, reports why, and resumes once the endpoint answers again."""
 from __future__ import annotations
 
 import asyncio
-import io
-import json
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from _registry_doc_fake import InMemoryRegistry
-from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.vlm_record_world import VlmWorld, item
 from scripts.curation import vlm_cli, vlm_worker
-from src.config.curation_accessors import base_curation_config
 from src.services.curation.worker_liveness import check_heartbeat, write_heartbeat
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -28,43 +23,19 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-ITEMS = base_curation_config().items_index
-
-
-def _item(crop_id: str) -> dict[str, Any]:
-    return {
-        'crop_id': crop_id,
-        'image_path': f'/data/{crop_id}.jpg',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_source': 'item_proposal',
-        'class_validated': False,
-    }
+pytestmark = pytest.mark.usefixtures('vlm_service_key')
+ITEMS = 'items'
 
 
 async def _call_route(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: dict[str, str | None]
-) -> tuple[Any, QueryFakeOpenSearch]:
+    monkeypatch: pytest.MonkeyPatch, failures: dict[str, str | None]
+) -> tuple[Any, VlmWorld]:
     """Run the route; ``failures[crop]`` is ``'request_failed'`` or ``None`` (answered)."""
-    import src.routers.curation.vlm as vlm_mod
-    from src.routers.curation.vlm import VlmLabelBatchRequest
+    from src.services.curation.vlm_batch import run_label_batch
 
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    for cid in failures:
-        (tmp_path / 'default').mkdir(exist_ok=True)
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    async def _no_pack(_os: Any) -> None:
-        return None
-
-    monkeypatch.setattr(vlm_mod, '_default_pack_name', _no_pack)
-    fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in failures}})
+    world = VlmWorld({cid: item() for cid in failures})
+    world.registry.add('widget')
+    world.install(monkeypatch)
 
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
@@ -83,42 +54,29 @@ async def _call_route(
                 for c in crops
             ]
 
-    monkeypatch.setattr(vlm_mod, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
-    try:
-        result = await vlm_mod.vlm_label_batch(VlmLabelBatchRequest(crop_ids=list(failures)), fake)
-    except Exception as exc:
-        return exc, fake
-    return result, fake
+    return await run_label_batch(_Labeler(), list(failures)), world
 
 
 @pytest.mark.usefixtures('vlm_env_active')
 @pytest.mark.asyncio
 async def test_label_batch_is_503_vlm_unreachable_when_no_crop_got_an_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from fastapi import HTTPException
-
-    exc, fake = await _call_route(
-        tmp_path, monkeypatch, {'c1': 'request_failed', 'c2': 'request_failed'}
-    )
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == 503
-    assert exc.detail['error'] == 'vlm_unreachable'
+    result, world = await _call_route(monkeypatch, {'c1': 'request_failed', 'c2': 'request_failed'})
+    assert result['vlm_unreachable'] is True
     # Nothing was written: the crops stay pending, not failed.
-    assert all(
-        'class_source' in d and d['class_source'] == 'item_proposal'
-        for d in fake.docs(ITEMS).values()
-    )
+    assert world.written == {}
 
 
 @pytest.mark.usefixtures('vlm_env_active')
 @pytest.mark.asyncio
 async def test_label_batch_with_some_answers_is_still_a_200(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    result, _ = await _call_route(tmp_path, monkeypatch, {'c1': 'request_failed', 'c2': None})
+    result, world = await _call_route(monkeypatch, {'c1': 'request_failed', 'c2': None})
     assert result['predicted'] == 2
     assert result['updated'] == 1
+    assert list(world.written) == ['c2']
 
 
 # ---- worker ---------------------------------------------------------------
@@ -130,6 +88,7 @@ class _Env:
         self.labelled: list[list[str]] = []
         self.outage_calls = 2
         self.fetch_exclude: list[list[str]] = []
+        self.cursor_seen: list[int] = []
         self.sleeps: list[float] = []
         self.stall_seen: list[str | None] = []
         self.stall_fn: Any = None
@@ -137,13 +96,13 @@ class _Env:
         m = monkeypatch
         m.setattr(vlm_worker, 'curation_api_prefix', lambda: '/curation')
         m.setattr(vlm_worker, 'script_project_registry', lambda *_a, **_k: object())
-        m.setattr(vlm_worker, 'make_script_opensearch', lambda *_a, **_k: self)
         m.setattr(vlm_worker, 'projects_with_active_vlm', self._projects)
         m.setattr(vlm_worker, 'fetch_pending_ids', self._fetch)
         m.setattr(vlm_worker, 'label_batch', self._label)
         m.setattr(vlm_worker, 'heartbeat_loop', self._heartbeat)
         m.setattr(vlm_worker, 'project_has_item_classes', self._has_classes)
         m.setattr(vlm_worker, 'bind_project', lambda _r: __import__('contextlib').nullcontext())
+        m.setattr(vlm_worker, 'vlm_paused', self._vlm_paused)
         real_sleep = asyncio.sleep
 
         async def _sleep(seconds: float) -> None:
@@ -155,18 +114,17 @@ class _Env:
 
         m.setattr(vlm_worker.asyncio, 'sleep', _sleep)
 
-    async def close(self) -> None:
-        return None
-
-    async def _has_classes(self, _os: Any, _record: Any) -> bool:
+    async def _has_classes(self, _record: Any) -> bool:
         return True
 
     async def _projects(self, *_a: Any) -> list[Any]:
         return [SimpleNamespace(slug='alpha')]
 
-    async def _fetch(self, _os: Any, **kw: Any) -> list[str]:
+    async def _fetch(self, **kw: Any) -> list[str]:
         self.fetch_exclude.append(list(kw['exclude_ids']))
-        # Like OpenSearch: the crops are pending until a call labels them.
+        self.cursor_seen.append(kw['cursor'].after)
+        kw['cursor'].after = 99  # a poll that returns crops moves the cursor past them
+        # Like the record: the crops are pending until a call labels them.
         return [] if self.done or set(kw['exclude_ids']) else ['c1', 'c2']
 
     async def _label(self, _c: Any, *, crop_ids: Any, **_k: Any) -> dict[str, Any]:
@@ -182,13 +140,16 @@ class _Env:
     async def _heartbeat(self, _name: str, _status: Any, _stop: Any, stall_fn: Any = None) -> None:
         self.stall_fn = stall_fn
 
+    async def _vlm_paused(self) -> bool:
+        return False
+
 
 def _args() -> Any:
     return vlm_cli.parse_args(
         [
-            '--api', 'http://api.test', '--opensearch', 'http://os.test',
+            '--api', 'http://api.test',
             '--vlm-batch-size', '2', '--concurrency', '1', '--poll-interval', '0.5',
-            '--pause-sentinel', '', '--idle-stop-after', '6',
+            '--idle-stop-after', '6',
         ]
     )  # fmt: skip
 
@@ -220,6 +181,18 @@ async def test_worker_backs_off_releases_and_resumes_when_the_endpoint_returns(
 
 
 @pytest.mark.asyncio
+async def test_a_chunk_released_unlabelled_makes_the_next_poll_start_from_the_first_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = _Env(monkeypatch)
+    await asyncio.wait_for(vlm_worker.run(_args()), 10)
+    # the first poll, and the polls after each of the two chunks the endpoint refused (released, so
+    # behind the cursor), start at 0; a poll after the labelled chunk keeps the cursor it moved
+    assert env.cursor_seen.count(0) >= 3
+    assert env.cursor_seen[-1] == 99
+
+
+@pytest.mark.asyncio
 async def test_worker_backs_off_when_the_api_itself_is_unreachable(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -234,17 +207,49 @@ async def test_worker_backs_off_when_the_api_itself_is_unreachable(
     assert 'processed=2 updated=2 chunks=1' in out
 
 
-@pytest.mark.asyncio
-async def test_label_batch_client_maps_503_vlm_unreachable() -> None:
-    def _handler(_req: httpx.Request) -> httpx.Response:
-        body = {'detail': {'error': 'vlm_unreachable', 'message': 'no route to host'}}
-        return httpx.Response(503, content=json.dumps(body))
+def _job_api(*, statuses: list[str], result: dict | None = None, error: str | None = None):
+    """A mock API: POST queues job j1, GET walks ``statuses`` then repeats the last."""
+    polls = iter(statuses)
+    last = {'status': statuses[-1]}
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
-        result = await vlm_worker.label_batch(
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'POST':
+            return httpx.Response(202, json={'job_id': 'j1', 'status': 'queued'})
+        status = next(polls, last['status'])
+        return httpx.Response(
+            200, json={'id': 'j1', 'status': status, 'result': result, 'error_message': error}
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def _poll(transport: httpx.MockTransport) -> dict:
+    async with httpx.AsyncClient(transport=transport) as client:
+        return await vlm_worker.label_batch(
             client, api='http://api.test', api_prefix='/curation', slug='alpha', crop_ids=['c1']
         )
-    assert result == {'vlm_unreachable': True, 'message': 'no route to host'}
+
+
+@pytest.mark.asyncio
+async def test_label_batch_client_polls_the_job_and_returns_its_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(vlm_worker, '_POLL_S', 0.0)
+    result = {'vlm_unreachable': True, 'message': 'no route to host'}
+    got = await _poll(_job_api(statuses=['queued', 'running', 'completed'], result=result))
+    assert got == result
+
+
+@pytest.mark.asyncio
+async def test_label_batch_client_raises_for_a_failed_job_and_on_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(vlm_worker, '_POLL_S', 0.0)
+    with pytest.raises(RuntimeError, match='boom'):
+        await _poll(_job_api(statuses=['running', 'failed'], error='boom'))
+    monkeypatch.setattr(vlm_worker, '_JOB_TIMEOUT_S', 0.0)
+    with pytest.raises(TimeoutError):
+        await _poll(_job_api(statuses=['running']))
 
 
 def test_heartbeat_serves_the_stall_reason_and_stays_healthy(

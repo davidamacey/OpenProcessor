@@ -5,9 +5,11 @@ Split out of ``delete.py``.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.core.logging import get_logger
+from src.services.training import model_registry
 from src.services.training.model_classes import owned_model_names
 
 
@@ -18,23 +20,44 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-async def _shared_model_users(record: ProjectRecord) -> list[str]:
-    """§5.5 in_use guard: which of this project's own promoted models
-    have opted into cross-project sharing (``PUT /models/{name}/sharing``,
-    ``promote.json.shared``)? A strict subset of :func:`owned_model_names` --
-    used ONLY to decide the ``in_use`` refusal (bypassable with
-    ``force=True``), never to decide whether unload runs (see
-    :func:`_unload_owned_models`, which unloads every owned model,
-    shared or not).
+@dataclass(frozen=True)
+class SharedModel:
+    """One of the project's own live models that is shared with other projects."""
 
-    A project with any shared model is refused unless ``force=True``:
-    "opted into sharing" is itself evidence someone may depend on it.
-    :func:`~src.services.config_store.project_usage.model_dependents` names the projects that actually depend on
-    one today (their ACTIVE detection profile names the model).
+    name: str
+    trained: bool
+    """Trained in this project (``origin = 'trained'``): ``force`` does not pass it."""
+    consumers: tuple[str, ...]
+
+
+def trained_share_message(model: SharedModel) -> str:
+    """The refusal for a model trained in this project that other projects use."""
+    return (
+        f'The model "{model.name}" was trained in this project and is shared with '
+        f'{", ".join(model.consumers)}. Stop sharing it first.'
+    )
+
+
+async def _shared_model_users(record: ProjectRecord) -> list[SharedModel]:
+    """§5.5 in_use guard: which of this project's own promoted models are shared with other
+    projects (``PUT /models/{name}/sharing``, ``model_shares`` rows)? One read
+    (:func:`~src.services.training.model_registry.owned_shares`). A strict subset of
+    :func:`owned_model_names`, used ONLY to decide the ``in_use`` refusal, never whether unload runs
+    (see :func:`_unload_owned_models`, which unloads every owned model, shared or not).
+
+    A shared model is refused unless ``force=True``, and a trained one is refused even with it:
+    other projects may depend on it, and the project's media is what it was trained on.
+    :func:`~src.services.config_store.project_usage.model_dependents` names the projects whose
+    ACTIVE detection profile uses one today.
     """
-    from src.services.training.model_classes import is_model_shared
-
-    return [name for name in owned_model_names(record.slug) if is_model_shared(name)]
+    return [
+        SharedModel(
+            name=live.promotion.triton_model_name,
+            trained=live.model.origin == 'trained',
+            consumers=tuple(consumers),
+        )
+        for live, consumers in await model_registry.owned_shares(record.slug)
+    ]
 
 
 async def _unload_owned_models(record: ProjectRecord) -> list[str]:
@@ -49,14 +72,14 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
     up on delete; ``force`` only bypasses the upfront ``in_use`` 409 for
     the shared subset, never whether this step runs.
 
-    Mirrors :func:`_delete_indexes`: collects (never swallows) failures
-    so the caller can leave the record retryable instead of tombstoning
-    a project some of whose models are still live in Triton."""
+    Collects (never swallows) failures so the caller can leave the
+    record retryable instead of tombstoning a project some of whose
+    models are still live in Triton."""
     from src.services.training.promote_errors import ModelNotPromotedError
     from src.services.training.triton_promote import unload_triton_model
 
     failed: list[str] = []
-    for name in owned_model_names(record.slug):
+    for name in await owned_model_names(record.slug):
         try:
             await unload_triton_model(name)
         except ModelNotPromotedError:

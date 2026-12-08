@@ -19,10 +19,10 @@ unresolvable / the scan's filter is a no-op) and pass after the fix.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, rows_from_docs
 
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
@@ -34,23 +34,14 @@ from src.services.training.preflight_scan import scan_export_labels
 pytestmark = pytest.mark.integration
 
 
-class _FakeOpenSearch:
-    def __init__(self, docs: list[dict[str, Any]]) -> None:
-        self._docs = docs
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:  # noqa: ARG002
-        hits = [{'_id': d['crop_id'], '_source': d} for d in self._docs]
-        return {'_scroll_id': 'scroll-1', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:  # noqa: ARG002
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:  # noqa: ARG002
-        return None
+pytest_plugins = ['_records_world']
 
 
+# the export's retention prune and item space are read from PostgreSQL
+@pytest.mark.db
+@pytest.mark.usefixtures('world')
 @pytest.mark.asyncio
-async def test_include_classes_filter_actually_applies_to_a_real_export(tmp_path):
+async def test_include_classes_filter_actually_applies_to_a_real_export(export_store):
     reg = InMemoryRegistry()
     car_id = reg.add('car')
     truck_id = reg.add('truck')
@@ -71,8 +62,10 @@ async def test_include_classes_filter_actually_applies_to_a_real_export(tmp_path
         for i in range(10)
     ]
 
-    cfg = CurationConfig(export_root=tmp_path / 'exports')
-    service = GenericYoloExportService(_FakeOpenSearch(docs), config=cfg, registry=reg)
+    # The export folder is a key in the store the ``export_store`` fixture points OP_STORAGE_URL at.
+    service = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=CurationConfig(), registry=reg
+    )
     result = await service.export_dataset(seed=42)
     export_dir = Path(result.export_dir)
 

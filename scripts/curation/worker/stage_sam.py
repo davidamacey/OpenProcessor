@@ -17,6 +17,7 @@ from scripts.curation.worker.pipeline import (
     _select_candidates,
     _sync_singular_candidate,
 )
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.region_text_stage import _box_with_resolved_text, apply_region_text
 from scripts.curation.worker.state import _ItemTask, bind_task_project, unreadable_crop_update
 from scripts.curation.worker.verify import (
@@ -26,7 +27,6 @@ from scripts.curation.worker.verify import (
     item_verification_fields,
 )
 from scripts.curation.worker.verify_choice import dispatch_verification, effective_verify
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_SEGMENTER, CANDIDATE_SEGMENTER_TEXT_HINT
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
@@ -106,7 +106,6 @@ async def _leave_pending_segmenter_down(
 async def _route_item(ctx: PipelineContext, consumer_id: int, t: _ItemTask) -> None:
     """One task through the segmenter pass. Every path ends with exactly one
     ``sam_q.task_done()``, whichever queue (or release) the task leaves by."""
-    F = get_region_fields()
     rt = ctx.rt_for(t)
     if t.crop_jpeg is None:
         t.update_doc = unreadable_crop_update(t)
@@ -124,7 +123,7 @@ async def _route_item(ctx: PipelineContext, consumer_id: int, t: _ItemTask) -> N
             t,
             [],
             RegionStatus.NO_REGION_BOX,
-            extra={F.gate_skip: gate_verdict.label},
+            extra={'region_gate_skip': gate_verdict.label},
         )
         await ctx.out_q.put(t)
         ctx.sam_q.task_done()
@@ -205,7 +204,6 @@ async def _queue_for_verification(ctx: PipelineContext, rt: Any, t: _ItemTask) -
 async def _route_hits(
     ctx: PipelineContext, rt: Any, t: _ItemTask, sam_selected: list[TaskBoxInput]
 ) -> None:
-    F = get_region_fields()
     # High-conf-skip: bypass VLM verify entirely, but only
     # when there is exactly ONE candidate to auto-accept
     # -- with N>1 candidates the VLM is the adjudicator
@@ -233,7 +231,7 @@ async def _route_hits(
         await apply_region_text(
             text_doc,
             ocr=rt.ocr_recognizer,
-            crop_jpeg=t.crop_jpeg,
+            cuts=cuts_of(t),
             region_in_crop=top.bbox_in_crop,
             profile=rt.profile,
             crop_id=t.crop_id,
@@ -251,7 +249,7 @@ async def _route_hits(
             [box],
             RegionStatus.DETECTED,
             extra={
-                F.skip_verify: True,
+                'region_skip_verify': True,
                 **item_verification_fields(verified=False, verifier=None),
             },
         )
@@ -282,11 +280,7 @@ async def _text_hint_pass(
     if t.item_ocr_lines is not None:
         ocr_regions = rt.ocr_recognizer.regions_from_lines(t.item_ocr_lines)
     else:
-        try:
-            ocr_regions = await rt.ocr_recognizer.detect_regions(crop_jpeg)
-        except Exception as exc:
-            logger.warning('text_hint_ocr_failed', crop_id=t.crop_id, error=str(exc))
-            ocr_regions = []
+        ocr_regions = await rt.ocr_recognizer.detect_regions(crop_jpeg)
     ocr_pick = rt.ocr_recognizer.pick_best_text_region(ocr_regions) if ocr_regions else None
     if ocr_pick is None:
         if ocr_regions:
@@ -297,7 +291,7 @@ async def _text_hint_pass(
     t.detection_trace.append(f'{rt.profile.ocr_rec_model}:text_hint:hit')
     try:
         sub_cand, _sub_box = await _resegment_from_text_hint(
-            crop_jpeg, ocr_pick.bbox_norm, rt.segmenter
+            cuts_of(t), ocr_pick.bbox_norm, rt.segmenter
         )
     except SegmenterUnavailable as exc:
         await _leave_pending_segmenter_down(ctx, consumer_id, t, exc)
@@ -318,7 +312,6 @@ async def _text_hint_pass(
         )
     ]
     _sync_singular_candidate(t)
-    t.candidate_text = ocr_pick.text
     await _queue_for_verification(ctx, rt, t)
     ctx.sam_q.task_done()
     return True

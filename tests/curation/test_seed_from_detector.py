@@ -6,7 +6,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -34,13 +34,12 @@ def client(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     fake = AsyncMock()
     fake.get.side_effect = RuntimeError('404 not_found')  # no settings document
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as c:
         yield c
 
@@ -124,16 +123,6 @@ def test_no_detector_configured_is_503(client: TestClient, monkeypatch: pytest.M
     assert r.status_code == 503
     assert r.json()['detail']['error'] == 'detector_unavailable'
     assert r.json()['detail']['message']
-
-
-def test_seeding_never_touches_items(
-    client: TestClient, registry: InMemoryRegistry, labels_file: None
-) -> None:
-    from src.routers.curation import _raw_opensearch_dep
-
-    fake = client.app.dependency_overrides[_raw_opensearch_dep]()
-    client.post(URL, json={'dry_run': False})
-    assert [c for c in fake.method_calls if c[0] != 'get'] == []
 
 
 def test_detector_block_in_ingest_config(client: TestClient, labels_file: None) -> None:

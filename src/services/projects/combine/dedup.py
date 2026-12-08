@@ -1,5 +1,5 @@
-"""Cross-source dedup rules of a combine (projects plan section 6): which
-images are the same file, and what happens to the boxes of a duplicate.
+"""Cross-source merge rules of a combine (projects plan section 6): what happens to the boxes of
+a duplicate photo (the same content, found by its SHA-256).
 
 Pure and shared: the preview counts what :func:`decide_merges` would do and
 the executor does it, so the two cannot drift.
@@ -7,12 +7,10 @@ the executor does it, so the two cannot drift.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from src.clients.occ_locks import is_human_marker
+from src.domain.fold_locks import is_human_marker
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 from src.services.detection.geometry import iou
 
@@ -20,18 +18,7 @@ from src.services.detection.geometry import iou
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-_HASH_BLOCK = 1024 * 1024
 UNCLASSED_RANK = 9
-
-
-@dataclass(frozen=True)
-class Fingerprint:
-    """One included source image: where it came from and what it is."""
-
-    source_index: int
-    image_id: str
-    imohash: str
-    path: str
 
 
 def trust_rank(item: dict[str, object]) -> int:
@@ -47,58 +34,6 @@ def trust_rank(item: dict[str, object]) -> int:
     if any('vlm' in str(m).lower() for m in markers if m):
         return 2
     return 3
-
-
-def file_sha256(path: str) -> str | None:
-    """Full-bytes sha256, or ``None`` when the file cannot be read."""
-    digest = hashlib.sha256()
-    try:
-        with Path(path).open('rb') as fh:
-            while block := fh.read(_HASH_BLOCK):
-                digest.update(block)
-    except OSError:
-        return None
-    return digest.hexdigest()
-
-
-def find_duplicates(
-    fingerprints: Sequence[Fingerprint],
-) -> dict[tuple[int, str], tuple[int, str]]:
-    """``{(source_index, image_id): (priority source_index, image_id)}`` for
-    every image that is a byte-identical copy of one from an earlier source.
-
-    Candidates share an ``imohash`` (which samples the file); each is
-    confirmed by a full sha256, computed only for candidates. An unreadable
-    file is never called a duplicate.
-    """
-    by_hash: dict[str, list[Fingerprint]] = {}
-    for fp in fingerprints:
-        if fp.imohash:
-            by_hash.setdefault(fp.imohash, []).append(fp)
-    out: dict[tuple[int, str], tuple[int, str]] = {}
-    for group in by_hash.values():
-        if len({m.source_index for m in group}) < 2:
-            continue
-        members = sorted(group, key=lambda m: (m.source_index, m.image_id))
-        sha = {m.image_id: file_sha256(m.path) for m in members}
-        for i, member in enumerate(members):
-            digest = sha[member.image_id]
-            if digest is None:
-                continue
-            priority = next(
-                (
-                    p
-                    for p in members[:i]
-                    if p.source_index != member.source_index and sha[p.image_id] == digest
-                ),
-                None,
-            )
-            if priority is not None:
-                out[(member.source_index, member.image_id)] = (
-                    priority.source_index,
-                    priority.image_id,
-                )
-    return out
 
 
 @dataclass(frozen=True)
@@ -162,11 +97,8 @@ def decide_merges(
 
 __all__ = [
     'UNCLASSED_RANK',
-    'Fingerprint',
     'MergeDecision',
     'Probe',
     'decide_merges',
-    'file_sha256',
-    'find_duplicates',
     'trust_rank',
 ]

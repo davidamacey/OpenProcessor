@@ -2,8 +2,7 @@
 
 The buffalo_l ``arcface_w600k_r50.onnx`` checkpoint's raw graph keeps
 whatever tensor names its PyTorch tracer happened to emit ('input.1' /
-'683'), but ``models/arcface_w600k_r50/config.pbtxt`` and the clients
-(``src/clients/triton_client.py``, ``fast_face_client.py``) hardcode
+'683'), but ``models/arcface_w600k_r50/config.pbtxt`` hardcodes
 'input'/'output'. Before this fix Triton rejected every inference call:
 "unexpected inference input 'input', allowed inputs are: input.1".
 
@@ -26,7 +25,7 @@ EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import export_face_recognition as arcface_export  # noqa: E402
+import export_face_recognition as arcface_export
 
 
 def _write_stub_graph(

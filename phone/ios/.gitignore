@@ -1,0 +1,7 @@
+Generated/
+Cropwright.xcodeproj/
+.derived/
+.results/
+*.xcresult
+DerivedData/
+Local.xcconfig

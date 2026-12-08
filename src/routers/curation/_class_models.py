@@ -7,19 +7,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.services.curation.class_sources import HumanLabelSource
+from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP
 
 
 class ClassEntry(BaseModel):
     class_id: int
     class_name: str
+    display_name: str = Field(description='The name to show; `class_name` is the id.')
     group: str = ''
     sample_count: int = 0
     validated_count: int = 0
-    # FAISS-cluster bucket size: crops whose cluster_id == this class_id.
-    # Includes unlabeled candidates that landed near the cluster — i.e.
-    # everything visible on /clusters/{id}. The sidebar chip shows this
-    # so the operator's eyes match what they'll see when they click in.
-    cluster_size: int = 0
     deprecated: bool = False
     # Set when this class was merged into another via POST /classes/merge
     # (RegistryClassEntry.merged_into) -- the target class_id, or None for
@@ -40,7 +37,7 @@ class ClassEntry(BaseModel):
     # region_class_name (DetectionProfile.region_class_name) -- i.e. this
     # "class" is really a sub-bbox slot on parent items, not a class item
     # crops get primarily labeled into. Region classes must not have their
-    # sample_count/validated_count/cluster_size inflated with the region
+    # sample_count/validated_count inflated with the region
     # inventory total -- those fields stay real item counts (usually the
     # rare mis-labels). Callers (e.g. the /train class picker) that must
     # only offer item classes should filter on kind == 'item'.
@@ -68,7 +65,8 @@ CLASS_NAME_PATTERN = r'^[a-z0-9_]+$'
 
 
 class ClassCreateRequest(BaseModel):
-    name: str = Field(pattern=CLASS_NAME_PATTERN)
+    # A display name; the handler stores its slug.
+    name: str
     group: str = 'unknown'
     notes: str = ''
     # Optional; same rules as on update (one char, not reserved, unique).
@@ -110,11 +108,6 @@ class ResolveNewClassRequest(BaseModel):
     label_source: HumanLabelSource = 'new_class_proposal'
 
 
-class ResolveConflict(BaseModel):
-    crop_id: str
-    current_source: str | None = None
-
-
 class ResolveNewClassResponse(BaseModel):
     class_id: int | None
     class_name: str
@@ -124,7 +117,6 @@ class ResolveNewClassResponse(BaseModel):
     matched_ids: list[str] = Field(default_factory=list)
     updated: int
     updated_ids: list[str] = Field(default_factory=list)
-    conflicts: list[ResolveConflict] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
 
 
@@ -139,7 +131,7 @@ class SeedFromDetectorRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     names: list[str] | None = None
-    group: str = 'detector'
+    group: str = DETECTOR_CLASS_GROUP
     dry_run: bool = True
 
 

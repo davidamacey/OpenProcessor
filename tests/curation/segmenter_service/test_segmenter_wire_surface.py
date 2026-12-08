@@ -134,6 +134,7 @@ class TestWireSurface:
             loaded = (await http.get('/health')).json()
         assert loaded == {
             'status': 'healthy',
+            'reason': None,
             'model': 'sam3',
             'device': sam3_backend.device_name(),
             'loaded': True,
@@ -182,7 +183,7 @@ class TestMinScoreAndCandidateCap:
                 out['scores'] = [out['scores'][i] for i in keep]
             return out
 
-        many._forward_grounding = _thresholded_forward  # type: ignore[method-assign]
+        many._forward_grounding = _thresholded_forward
         assert many.confidence_threshold is None
 
         previous = segmenter._pool

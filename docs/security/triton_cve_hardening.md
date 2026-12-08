@@ -52,33 +52,22 @@ CVEs/month to *any* bugfix, and scanners map them onto `linux-libc-dev`. NVIDIA 
 same for its GPU Operator images ("known high CVEs from base images, not in libraries the
 software uses").
 
-## 4. Can the base-image CVEs be fixed *properly*? — Yes. Three stackable tiers.
+## 4. Can the base-image CVEs be fixed *properly*? — Yes. Three stackable tiers
 
 **Tier 1 — Patch (proper fix).** `apt-get update && apt-get upgrade` pulls the available
 `noble-security` fixes, including `linux-libc-dev`, `curl`, `libgnutls30`, `perl`, `systemd`.
-`pip install -U starlette` (≥1.3.1, needs a matching `fastapi` ≥0.139 or the pin breaks). This is
-already applied in this repo's production [`Dockerfile.triton`](../../Dockerfile.triton).
+This repo's production [`Dockerfile.triton`](../../Dockerfile.triton) does it on every release
+build, with every NVIDIA-maintained package (CUDA, cuDNN, NCCL, TensorRT, DCGM) held, so only
+Ubuntu's own packages move.
 
 **Tier 2 — Remove the attack surface (biggest lever).** `linux-libc-dev` is only a **build-time**
 dependency (`libc6-dev → build-essential`, g++, clang, cuda-nvcc). A runtime image doesn't need
-it. Purge the compiler toolchain in the final stage → **all 16 CRITICAL + ~200 HIGH kernel-header
-findings disappear from the scan** because the package is gone. This is the single most effective
-action for a "zero HIGH/CRITICAL" gate — **not yet applied to the production Dockerfile** (it
-changes the build surface more invasively than Tier 1); see
-[`docker/hardened/triton/Dockerfile`](../../docker/hardened/triton/Dockerfile) for a verified,
-opt-in build that does this. Also remove the Nsight Systems/Compute profilers (~600MB dev-only
-tooling whose bundled Go binaries carry the remaining HIGH CVEs) — this part *is* already applied
-in the production Dockerfile (together with the `starlette`, `anyio` and `certifi` raises).
-
-```dockerfile
-RUN apt-get update && apt-get -y upgrade \
- && apt-get -y purge build-essential linux-libc-dev libc6-dev g++ g++-13 cpp-13 clang clang-18 \
-      cuda-nvcc-* cuda-crt-* 2>/dev/null || true \
- && apt-get -y autoremove --purge \
- && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir --upgrade "starlette>=1.3.1"
-USER triton-server
-```
+it, and removing the package removes its kernel-header findings from the scan instead of waiving
+them. `Dockerfile.triton` is composed the way NVIDIA documents in
+[Customize Triton Container](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/customization_guide/compose.html):
+the CUDA DL inference-runtime base plus the server core and the TensorRT backend only. It installs
+no compiler, no Python (so no `starlette`, `anyio` or `certifi`), no Nsight profilers and no
+`trtexec`; its size and its scan counts are checked at every release build.
 
 **Tier 3 — VEX the irreducible tail.** A handful of kernel CVEs may have **no fix from Ubuntu yet**
 (Trivy `fix=` empty) — impossible for anyone to patch. If Tier 2 didn't already remove the
@@ -95,9 +84,9 @@ host kernel), loaded into the scan gate as a `.trivyignore` / OpenVEX doc.
 ## 5. Scan-gate checklist
 
 1. **Upgrade Triton ≥ 26.06** (kills 23310/23311/23317 + all Aug/Dec-2025 app CVEs).
-2. Build from `-py3-min` or purge the build toolchain from `-py3` in the final stage (removes
-   kernel-header CVEs) — see `docker/hardened/triton/Dockerfile` for the verified 0/0 build.
-3. `pip -U starlette` (≥1.3.1).
+2. Build from the CUDA DL inference-runtime base with only the TensorRT backend copied (removes
+   the compiler toolchain and its kernel-header CVEs, and the Python packages) — see `Dockerfile.triton`.
+3. (Was `pip -U starlette`: the composed image carries no Python.)
 4. **Host:** Container Toolkit ≥ 1.17.8 + current GPU driver.
 5. **VEX** any residual unpatchable kernel-header CVEs (`vulnerable_code_not_present`); load as
    `.trivyignore`/OpenVEX with analyst sign-off.
@@ -120,6 +109,7 @@ reach the port. See [SECURITY.md](../../SECURITY.md).
 ---
 
 ### Sources
+
 - NVIDIA Triton Security Bulletin — August 2025 (23310/23311/23317, fixed 25.07): https://nvidia.custhelp.com/app/answers/detail/a_id/5687
 - NVIDIA Triton Security Bulletin — December 2025 (33201/33211, fixed 25.10): https://nvidia.custhelp.com/app/answers/detail/a_id/5734
 - Wiz — CVE-2025-23319 Triton takeover chain: https://www.wiz.io/blog/nvidia-triton-cve-2025-23319-vuln-chain-to-ai-server

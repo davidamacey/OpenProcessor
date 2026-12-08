@@ -12,59 +12,186 @@ title: Deployment and GPU sizing
 | GPU | NVIDIA, 8 GB+ VRAM, Ampere or newer | A100 / A6000 / RTX 4090 class, 16 GB+ |
 | RAM | 16 GB | 64 GB |
 | CPU | 16 cores | 48+ cores |
-| Storage | | NVMe SSD for image storage |
+| Storage | SSD for the database, search and queue data (`OP_DATA_DIR`) | NVMe SSD for image storage and the data |
 | Software | Docker with the NVIDIA Container Toolkit | |
+
+## Footprint
+
+The installer also chooses a **footprint**, the host-wide size of the install: `tiny`, `small` or `standard`
+(`--footprint auto|tiny|small|standard`, default `auto`). It reads the RAM Docker gets and the free VRAM of the
+Triton card and picks the largest footprint the host holds; it exits with code 4 and names the short resource when
+even `tiny` does not fit.
+
+| Footprint | RAM for Docker | Free VRAM | GPU profile | Layout |
+|---|---|---|---|---|
+| `tiny` | 7 GiB | 3.2 GiB | `micro` | two merged workers, models loaded on demand, staged ingest |
+| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GB free), `small` (12 GB or more) | two merged workers, models loaded on demand |
+| `standard` | 28 GiB | 8 GiB | by the free VRAM, below | one container per queue |
+
+A bigger card does not raise the profile of `tiny` or `small`: the RAM is the limit. `./openprocessor footprint`
+shows the choice and `./openprocessor footprint set` changes it. The numbers are proposals until the measurement
+wave. Details: [Footprint](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#footprint-tiny-small-or-standard).
 
 ## GPU profiles
 
-A profile (`minimal`, `small`, `standard` or `full`) is a set of **Triton model settings**. It
+A profile (`micro`, `minimal`, `small`, `standard` or `full`) is a set of **Triton model settings**. It
 does not choose which models exist. `scripts/setup.sh` and the installer detect your
-GPU and pick one from its VRAM.
+GPU and pick one from the **free** VRAM of the Triton card. OCR is installed on every profile. The
+library's image encoder is chosen with `--encoder pe|mobileclip|both`: PE-Core where it fits next to the
+profile's models, else MobileCLIP2-S2 (Apple's research license; the option is your acceptance). The plan
+the installer prints names it on its `ENC` line and counts the memory of each installed encoder on a `MEM`
+line; PE-Core is installed with the `curation` tier or as the library encoder. Which tiers fit is in
+[Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both).
 
-| Profile | VRAM | Example GPUs | Triton instances per model | Max batch | `ocr_pipeline` instances | GPU decode written to `.env` |
-|---|---|---|---|---|---|---|
-| `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | 1 | `OP_INGEST_GPU_DECODE=0` |
-| `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | 1 | `0` |
-| `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | 2 | `0` |
-| `full` | 40 GB+ | A6000, A100 | 4 | 64 | 4 | `1` |
+| Profile | Free VRAM | Example GPUs | Triton instances per model | Max batch | Frame engine sizes written to `.env` |
+|---|---|---|---|---|---|
+| `micro` | 4-6 GB (the `tiny` footprint) | RTX 3050 Ti 4 GB, RTX 2060 6 GB | 1 | 4 | smallest |
+| `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | smallest |
+| `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | smallest |
+| `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | smallest |
+| `full` | 40 GB+ | A6000, A100 | 4 | 64 | working |
+
+`micro` is the GPU profile of the `tiny` footprint: it builds every engine with a 1 GB workspace and a max batch of
+4, keeps one instance of each model and the engine's smallest sizes. Its peak on a card held to 3.2 GiB free is
+measured in the test wave, and until then a 4 GB card is best effort.
+
+### Staged ingest on the `tiny` footprint
+
+On a card this small the detector, the library encoder, the faces and the text do not all fit in memory at
+once. A library on the `tiny` footprint therefore ingests **staged** (`OP_STAGED_INGEST=true`, the footprint's
+default): the photo is stored with its objects and its library vector, so it is findable at once, and its faces and
+text wait. The photo's face and text analysis are marked `pending`, and a follow-up reads them with the `faces` and
+`ocr` scopes of the [reprocess](../guides/reprocess.mdx), one pass at a time, loading only the models that pass
+needs. The follow-up starts when an ingest batch ends, and a periodic check starts it again for any `pending` rows left
+behind. Set `OP_STAGED_INGEST=false` to read everything in the ingest (a card that fits all models, which only a
+measurement grants). The other footprints ingest as before.
 
 The installer picks `full` only when the Triton card has **40 GB or more free**: the profile's
-models take 17,408 MiB and its `gpu_image_prep` instance takes 8,704 MiB more, 26,112 MiB
-in all. A 24 or 32 GB Triton card gets `standard` with the GPU decode off (the Triton models
-alone take 12,288 MiB). **Measured on an RTX A6000, Triton holds 36.5 GB with the default load
-list, not 17.4 GB**, so two `gpu_image_prep` instances do not fit a 48 GB card next to it (photos
-fall back to the CPU decode, counted as `cpu_gpu_memory`), and `full` therefore runs one (38.9 img/s).
-Set `OP_LOAD_PROFILE=ingest` to preload only what ingest calls, free 27.7 GB and run two (48.3 img/s)
+models take 17,408 MiB and the frame engine (the decode and every model call, on the same card)
+about 6 GB more at its working sizes. A 24 or 32 GB Triton card gets `standard` (the Triton models
+alone take 12,288 MiB). **Every photo of an ingest goes through the frame engine on every profile**;
+there is no host decode and no off switch. Below `full` the installer writes the engine's smallest
+sizes, which keep one decode lane and one worker: region 64 MiB, frame budget 630 MiB, pool cap
+727 MiB. The installer writes the engine's sizes for the profile into `.env`
+(`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
+`OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
+
+**Why those smallest sizes.** They are the engine's own memory rules for one photo of 100 megapixels,
+the largest frame the engine holds (`OP_FRAME_ENGINE_MAX_MEGAPIXELS`, default 100; a larger one is
+decoded reduced on the host to fit, and only a photo past 2^30 pixels is refused `huge`), with every branch. A profile therefore never refuses a photo the engine would decode: a 50 MP
+photo on a 282 MiB pool, the earlier smallest size, ran out of device memory. The frame budget has to hold that
+photo's decoded frame and the resample scratch of its widest output (`rows` times the widest
+output times 12 bytes; 1,600 pixels, the largest stored rendition): 600 MB, or 572.2 MiB, for a
+square 100 MP photo, the worst shape. With the 10 percent headroom the lane rule uses that is 630 MiB.
+The pool cap holds the budget, the color tables outside it (2 of 48 MiB, below) and the engine's
+weight sets (about 0.2 MiB, counted as 1): 630 + 96 + 1 = 727 MiB. A photo whose frame needs more than the
+budget is refused as `over_budget` and fails alone with that reason; so is a photo the card refuses
+while it holds the whole budget (waiting cannot help it). A card that is only busy with other photos
+answers `gpu_memory`, which a bulk run retries later. Smaller sizes than these (282 MiB, the earlier
+smallest, held a 26 MP photo) failed the bigger photos of a library.
+
+**Why a 64 MiB region.** Every model input is a slice of the region, and with one worker one photo
+may use all of it. A photo's first round of inputs is written by one decode, so the region must hold
+them together: for the largest plan the product sends that is 4 detectors at 2,048 pixels, the
+336-pixel frame encoder, the 640-pixel face detector and the text detector at 1,920 x 1,920, 62,958,336
+bytes (60.0 MiB). The photo's size changes nothing else: every input is resized to a fixed size, and
+the text detector's side stops at 1,920. Later inputs (32 crops at 336 pixels, 10.3 MiB at most) go
+out one chunk at a time. A photo whose inputs do not fit the region even with the region to itself is
+refused at once as `over_budget`; one that only waits for other photos' inputs answers a retryable
+overload after `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`. The earlier 16 MiB region refused, after a wait,
+plans with several detectors and a large photo with text.
+
+The frame engine is a core service, so it runs on `minimal` too, where the models take the whole
+8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 2026 MiB on the card: 1,024 MiB for its CUDA
+context (a planning figure), 64 MiB region, 727 MiB pool cap and 211 MiB for one decode lane's
+nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 2 GB over** its 8 GB model budget, and an
+8 GB card (under 8,192 MiB usable) does not hold the models and the engine together; it needs
+10,218 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
+20 MP, 0 failed) the engine at the earlier, smaller sizes took **312 MiB idle and 730 MiB at its peak** (70 photos up to 20 MP;
+a larger photo raises the peak), so with the 48 MiB the region has grown since, `minimal`
+needs about 8,970 MiB (about 9 GB): an 8 GB card is not supported for now. The 8,192 MiB of the models
+is the installer's planning figure, not a measurement; it is measured when the model lineup changes.
+`./openprocessor gpu plan` shows the engine's share.
+
+A photo tagged with a wide-gamut color profile (Display P3, Adobe RGB) is converted to sRGB on
+the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
+at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
+pool and outside the frame budget). The idle engine holds none.
+**Measured on an RTX A6000, Triton holds 36.5 GB with the default load list, not 17.4 GB**; set
+`OP_TRITON_PRELOAD` to the models ingest calls (and `OP_TRITON_ON_DEMAND=true`) to preload only those and free 27.7 GB
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
 
+**Decode lanes and memory.** Each decode lane keeps nvJPEG buffers that grow to the largest photo it
+has decoded, outside `OP_FRAME_ENGINE_POOL_MIB`. Measured on an RTX A6000 with 24 lanes and a largest
+photo of 26 MP: 211 MiB per lane, 8.1 MiB per megapixel. The native engine therefore starts with the
+fewer of the CPU cores and the lanes that fit in the card's free memory after its region and pool cap,
+less 10 percent; it logs both numbers and warns when not even one lane fits. For example, a card with
+5.6 GB free after the engine's region and pool fits 28 lanes of 26 MP photos, 18 of 40 MP photos (the
+40 MP figure is arithmetic, not measured). Photos of COCO and 20 MP size are not measured yet. A value
+in `OP_FRAME_ENGINE_LANES` is used as it is. The `full` profile writes 16 lanes; the others write 1
+because their engine runs at the smallest sizes (`tests/test_frame_engine_profile_sizes.py` keeps
+the files equal to the arithmetic).
+
+The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`:
+1.2 GB in Triton at their one instance each, which is what they ship (2.4 GB at two; measured on an RTX A6000; their
+profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). The plate
+detector and reader and the MobileCLIP text tower also ship one instance. The installer keeps these five at one
+whatever the GPU profile says; the whole `small` stack has not been measured.
+
+### Each model alone
+
+Measured on an RTX A6000 (2026-11-27, `standard` profile, one instance each): every model was unloaded,
+then each one loaded alone and the Triton process read through NVML. Triton with no model holds 390 MiB.
+
+| Model | Engine file | Batch up to | GPU MiB alone |
+|---|---|---|---|
+| `yolov11_small_trt_end2end` (detector) | 28 MB | 32 | 2,470 |
+| `scrfd_10g_bnkps` / `_uint8` (faces) | 9 MB | 64 | 1,738 / 1,508 |
+| `mobileclip2_s2_image_encoder` | 75 MB | 32 | 1,654 |
+| `paddleocr_rec_trt_uint8` | 24 MB | 16 | 1,550 |
+| `pe_image_encoder` | 644 MB | 32 | 952 |
+| `paddleocr_det_trt_uint8` | 12 MB | 1 | 862 |
+| `pe_crop_encoder` | 645 MB | 32 | 750 |
+| `mobileclip2_s2_text_encoder` | 255 MB | 32 | 746 |
+| `pe_text_encoder` | 714 MB | 32 | 726 |
+| `arcface_w600k_r50` / `_uint8` | 88 MB | 128 | 714 / 700 |
+
+The engine file is not the card memory. A model's share is its weights plus the working memory
+TensorRT reserves for the largest batch of its optimization profile, and that working memory grows with
+the input size and the batch. MobileCLIP2-S2's image tower has few weights (75 MB) but keeps
+high-resolution feature maps in its early convolution stages at batch 32, so it takes more than PE's
+644 MB ViT. Each "alone" figure also holds that model's own share of the TensorRT runtime, so the sum
+of the column is more than all models take when loaded together. Unloading one model from a full
+server frees less than its "alone" figure, because the runtime stays loaded for the others. A smaller
+batch profile is the lever for a tight card, at some throughput cost; no change is planned without a
+measured reason.
+
 The values are in `config_templates/profiles/*.json`. We have not measured a throughput
-figure per profile; the measured rows are in [Measured performance](#measured-performance)
-below and in `docs/PERFORMANCE.md`, and they come from one RTX A6000.
+figure per profile; the measured rows are on [Measured performance](../reference/performance.mdx).
 
 What a profile changes, and what it does not:
 
 - **It rewrites `models/<name>/config.pbtxt`** for the YOLO, SCRFD, ArcFace, MobileCLIP and
-  PaddleOCR models and `ocr_pipeline`: instance count, batch sizes and the GPU id
+  PaddleOCR models: instance count, batch sizes and the GPU id
   (`gpus: [ 0 ]`). These are tracked files, so switching a profile in a checkout shows up
   in `git status`. The PE encoders are not touched. Triton reads them when it starts.
-- **It writes `GPU_PROFILE` and `OP_INGEST_GPU_DECODE` to `.env`**: the installer and
-  `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup, and the API reads
-  `OP_INGEST_GPU_DECODE`.
-- **It does not change the model list.** The Triton load list is fixed in
-  `docker-compose.yml` (the opt-in `OP_LOAD_PROFILE=ingest` replaces it, see above). A model that was never exported stays unloaded and the server
+- **It writes `GPU_PROFILE` and the frame engine's sizes to `.env`**: the installer and
+  `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup,.
+- **It does not change the model list.** The Triton load list is the default of `OP_TRITON_PRELOAD` in
+  `docker-compose.yml`; setting `OP_TRITON_PRELOAD` in `.env` replaces it, see above. A model that was never exported stays unloaded and the server
   keeps running (`--exit-on-error=false`). `scripts/setup.sh --profile=minimal` exports the
   essential models only, with no OCR.
 - **It does not set the API worker count or `shm_size`.** The API runs 32 uvicorn workers and
   every service has `shm_size: 8g` in `docker-compose.yml`, whatever the profile says. To
   change either, put the change in `docker-compose.local.yml`, which `./openprocessor` and
   `make` load after the stock files (see
-  [Ingest a large folder](../guides/ingest-large-folder.mdx#3-more-than-one-share-op_source_path_aliases)).
+  [Ingest a large folder](../guides/ingest-large-folder.mdx#a-second-share)).
 
 ### Switching profile later
 
 `./openprocessor profile <name>` needs a checkout. It regenerates the Triton configs and sets
-`GPU_PROFILE` and `OP_INGEST_GPU_DECODE` in the existing `.env`, leaving the other lines alone:
+`GPU_PROFILE` and the frame engine's sizes in the existing `.env`, leaving the other lines alone:
 
 ```bash
 ./openprocessor profile standard      # rewrites models/*/config.pbtxt, updates .env
@@ -91,8 +218,10 @@ models, bringing the core loadout to roughly **16-17 GB**.
 | `scrfd_10g_bnkps` | 4, now 1 | 6.8 GB, now ~1.7 GB | Face detection |
 | `mobileclip2_s2_image_encoder` | 2, now 1 | 3.4 GB, now ~1.7 GB | FP32 build |
 | `arcface_w600k_r50` | 4, now 1 | 2.75 GB, now ~0.7 GB | Face embeddings |
+| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | 1 | plans 9.1 MiB and 84.1 MiB | The frame engine's uint8 builds of the two face models, the only face models Triton loads at start and the installer loads and requires; the FP32 pair is built but loads on demand (`make load-face-models`), and faces off drops the uint8 pair too |
 | `mobileclip2_s2_text_encoder` | 1 | 0.7 GB | |
 | YOLO11 / PE / OCR (remaining core models) | as shipped | ~11.65 GB combined | No per-model breakdown measured yet |
+| `pe_crop_encoder` | 1 per listed card | about 0.75 GB (750 MiB measured on the model server, planned at 768 MiB; with `PE_CROP_SIZE=336` it is planned at 1,024 MiB, an upper estimate; see plan 13b sections 7 and 9) | The crop vectors; part of the "PE" share above on the primary card, and planned beside the frame encoder on every other `TRITON_GPU_ID` card |
 | `pe_text_encoder` | 1, `KIND_CPU` | 0 GB | Host RAM only |
 
 Raise instance counts in `config.pbtxt` (or re-export) on a card with
@@ -173,13 +302,32 @@ spread the load:
 | Variable | Service |
 |---|---|
 | `TRITON_GPU_ID` | `triton-server` |
+| `FRAME_ENGINE_GPU_ID` | `frame-engine` (unset: Triton's card; it must share Triton's card, its inputs reach Triton through CUDA shared memory) |
 | `API_GPU_ID` | `api` |
 | `EVALUATOR_GPU_ID` | `curation-evaluator` |
 | `SEGMENTER_GPU_ID` | `segmenter` |
+| `MEDIA_GPU_ID` | `media-transcode-worker`, `library-render` |
 | `VLM_GPU_ID` | `vlm` |
 | `OP_TRAIN_GPU_ORDER` | `curation-trainer` |
 
-All default to `0`. Set each explicitly: `.env` values are not
+The transcode worker prepares library videos a browser cannot play. Its decoder (NVDEC), the CUDA tone map
+and the encoder (NVENC) use the card's memory beside the TensorRT engines when it is Triton's card, and a
+4K tone-mapped session takes gigabytes. Give the media worker its own card where there is one; on a host
+with one card it shares that card's memory with everything else.
+
+Every video the product decodes or encodes uses the card (the transcode worker and the remux worker, which
+runs the storyboard job, both hold `MEDIA_GPU_ID`): NVDEC for decoding, NVENC for encoding (the HLS
+version, the hover preview, the analysis copy, a saved clip, the storyboard's key frames and a memory's clips).
+The CPU does it only when the card cannot: the worker has no proven NVDEC or NVENC, the stream is one the card
+does not decode (ProRes, 4:2:2), or the encoder would not open. Each such run is recorded in the job's result
+(`decoder`, `encoder`, `decoder_fallback`, `encoder_fallback`), written to the log and counted in
+`op_media_cpu_fallback_total{stage,reason}`.
+
+The optional render service (`library-render`, compose profile `render`) turns a memory's slideshow into a
+video. It encodes with NVENC on the media card when its own start-up test proved the card can, and with
+libx264 on the CPU otherwise; it runs one render at a time.
+
+All default to `0` except `FRAME_ENGINE_GPU_ID`, which follows `TRITON_GPU_ID`. Set each explicitly: `.env` values are not
 shell-expanded, so one can't reference another. The trainer accepts a
 single id from the variable; a multi-GPU trainer (`OP_TRAIN_GPU_ORDER=0,2`)
 also needs a `docker-compose.local.yml` listing the same `device_ids` in the
@@ -199,19 +347,5 @@ OP_GPU_ALLOWED_IDS=0
 
 ## Measured performance
 
-Single-request latency from the README (one GPU):
-
-| Operation | Time | Throughput |
-|---|---|---|
-| Object detection | 140-170 ms | ~6-7 RPS |
-| Face detection | 100-150 ms | ~7-10 RPS |
-| Face recognition | 105-130 ms | ~8-9 RPS |
-| Image embedding (CLIP) | 6-8 ms | ~120 RPS |
-| Text embedding (CLIP) | 5-17 ms | ~60-200 RPS |
-| OCR | 170-350 ms | ~3-6 RPS |
-| Full analyze | 280-430 ms | ~2-3 RPS |
-| Single-image ingest | 750-950 ms | ~1-1.3 RPS |
-| Batch ingest (50 images) | 7.3 s total | ~6.8 images/s |
-
-Batching gives roughly 2-3x the throughput of sequential single-image
-calls. The planned throughput work is on the [Roadmap](/roadmap).
+Speed numbers, with their conditions, are on [Measured performance](../reference/performance.mdx).
+The planned throughput work is on the [Roadmap](/roadmap).

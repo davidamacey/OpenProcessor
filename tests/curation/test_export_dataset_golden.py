@@ -18,10 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource, negative_rows_from_docs, rows_from_docs
 
 from curation.export_fakes import make_registry
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
+from src.services.curation.export_support import export_path, exports_key
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'export_dataset.json'
@@ -47,7 +49,6 @@ def _items() -> list[dict[str, Any]]:
         _item(2, 'img-1', 2),  # unregistered class on an exported frame -> unlabeled
         _item(3, 'img-2', 1, dataset_split='val'),
         _item(4, 'img-3', 2),  # only an unregistered class -> dropped
-        {**_item(5, 'img-4', 0), 'image_id': ''},  # skipped: no image id
         {**_item(6, 'img-5', 0), 'bbox_norm': None},  # skipped: no usable box
     ]
     items.extend(
@@ -83,24 +84,6 @@ def _negatives() -> list[dict[str, Any]]:
     ]
 
 
-class _IndexFake:
-    """Serves one page per search, picked by index; no scroll continuation."""
-
-    def __init__(self, by_index: dict[str, list[dict[str, Any]]]) -> None:
-        self.by_index = by_index
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:  # noqa: ARG002
-        docs = self.by_index.get(index, [])
-        hits = [{'_id': d.get('crop_id') or d.get('image_id', ''), '_source': d} for d in docs]
-        return {'_scroll_id': 's', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:  # noqa: ARG002
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:  # noqa: ARG002
-        return None
-
-
 CASES: dict[str, dict[str, Any]] = {
     'defaults': {'version_tag': 'golden', 'seed': 11},
     'capped_fully_labeled_recompute': {
@@ -114,39 +97,45 @@ CASES: dict[str, dict[str, Any]] = {
 }
 
 
-def _normalize(value: Any, export_dir: str) -> Any:
+def _normalize(value: Any, export_dir: str, dataset_dir: str = '') -> Any:
     if isinstance(value, dict):
         return {
-            k: ('<time>' if k in VOLATILE else _normalize(v, export_dir)) for k, v in value.items()
+            k: ('<time>' if k in VOLATILE else _normalize(v, export_dir, dataset_dir))
+            for k, v in value.items()
         }
     if isinstance(value, list):
-        return [_normalize(v, export_dir) for v in value]
+        return [_normalize(v, export_dir, dataset_dir) for v in value]
     if isinstance(value, str):
-        return value.replace(export_dir, '<TMP>')
+        # The dataset folder is in the store now; the golden file still names it <TMP>/dataset.
+        if not dataset_dir:
+            return value.replace(export_dir, '<TMP>')
+        exports = str(export_path(exports_key()))
+        return value.replace(dataset_dir, '<TMP>/dataset').replace(exports, '<TMP>/exports')
     return value
 
 
 async def _run(tmp_path: Path, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
-    cfg = CurationConfig(export_root=tmp_path / name / 'exports')
-    fake = _IndexFake({cfg.items_index: _items(), cfg.images_index: _negatives()})
+    # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
+    cfg = CurationConfig(export_root=tmp_path / name / 'exports', export_keep_last=0)
+    source = FakeExportSource(rows_from_docs(_items()), negative_rows_from_docs(_negatives()))
     service = GenericYoloExportService(
-        fake, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])
+        source, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])
     )
-    out_dir = tmp_path / name / 'dataset'
-    result = await service.export_dataset(export_dir=out_dir, copy_images=False, **kwargs)
+    out_dir = export_path(exports_key(name))
+    result = await service.export_dataset(export_name=name, copy_images=False, **kwargs)
     export_dir = str(tmp_path / name)
     files = {
-        str(p.relative_to(out_dir)): _normalize(p.read_text(), export_dir)
+        str(p.relative_to(out_dir)): _normalize(p.read_text(), export_dir, str(out_dir))
         for p in sorted(out_dir.rglob('*'))
         if p.is_file()
     }
     for fname in ('manifest.json', 'class_registry.json'):
-        files[fname] = _normalize(json.loads(files[fname]), export_dir)
+        files[fname] = _normalize(json.loads(files[fname]), export_dir, str(out_dir))
     return {
         'files': files,
-        'result': _normalize(dataclasses.asdict(result), export_dir),
+        'result': _normalize(dataclasses.asdict(result), export_dir, str(out_dir)),
         'current_link_target': _normalize(
-            str(Path(cfg.export_root / 'current').resolve()), export_dir
+            str(export_path(exports_key('current')).resolve()), export_dir, str(out_dir)
         ),
     }
 
@@ -171,7 +160,7 @@ async def test_the_golden_corpus_reaches_the_interesting_export_paths(
     monkeypatch.setenv('OP_BUILD_SHA', 'golden-sha')
     default = (await _run(tmp_path, 'a', CASES['defaults']))['files']['manifest.json']
     assert default['dropped_unregistered_class_ids'] == {'2': 2}
-    assert default['skipped_items'] == {'no_image_id': 1, 'no_usable_box_or_class': 1}
+    assert default['skipped_items'] == {'no_image_id': 0, 'no_usable_box_or_class': 1}
     assert default['unlabeled_items_on_exported_images'] == 1
     assert default['negative_images'] == 2
     assert default['negative_frames_skipped_partial'] == 1
@@ -183,3 +172,6 @@ async def test_the_golden_corpus_reaches_the_interesting_export_paths(
     assert capped['sampling_mode'] == 'stratified_even'
     assert capped['images_dropped_not_fully_labeled'] == 1
     assert capped['negative_images'] == 0
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

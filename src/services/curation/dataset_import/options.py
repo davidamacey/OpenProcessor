@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.curation.exports import ExportSourceRef
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 
 
@@ -38,11 +39,22 @@ class CocoAnnotationFileSpec(BaseModel):
 
 
 class DatasetSource(BaseModel):
+    """Where the dataset is: a server ``path``, or an ``export`` of a project of this deployment
+    named by ``{project, profile_name, export_name}`` (the server resolves its folder)."""
+
     model_config = ConfigDict(extra='forbid')
 
-    path: str
+    path: str | None = None
+    export: ExportSourceRef | None = None
     format: SourceFormat = 'auto'
     coco_annotations: list[CocoAnnotationFileSpec] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def _exactly_one_location(self) -> DatasetSource:
+        if (self.path is None) == (self.export is None):
+            msg = "a dataset source names exactly one of 'path' and 'export'"
+            raise ValueError(msg)
+        return self
 
 
 class DatasetImportOptions(BaseModel):

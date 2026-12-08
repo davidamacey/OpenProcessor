@@ -58,6 +58,8 @@ const CASES: [string, string[]][] = [
       catalog_id: true,
       allow_external: true,
       json_mode: true,
+      provider: true,
+      temperature: true,
       max_images_per_call: true,
       open_images_per_call: true,
       requests_per_second: true,
@@ -82,6 +84,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointSummary',
     keys({
       name: true,
+      display_name: true,
       source: true,
       read_only: true,
       revision: true,
@@ -89,11 +92,13 @@ const CASES: [string, string[]][] = [
       description: true,
       base_url: true,
       model: true,
+      model_label: true,
       catalog_id: true,
       locality: true,
       sends_images_externally: true,
       warning: true,
       api_key_ref: true,
+      api_key_label: true,
       api_key_present: true,
       status: true,
       last_probe_at: true,
@@ -135,7 +140,7 @@ const CASES: [string, string[]][] = [
   ],
   [
     'VlmEndpointSchema',
-    keys({ fields: true, groups: true } satisfies Record<
+    keys({ fields: true, groups: true, provider_defaults: true } satisfies Record<
       keyof T.VlmEndpointSchema,
       true
     >),
@@ -144,6 +149,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointDoc',
     keys({
       name: true,
+      display_name: true,
       source: true,
       read_only: true,
       revision: true,
@@ -155,6 +161,7 @@ const CASES: [string, string[]][] = [
       updated_by: true,
       cloned_from: true,
       validation: true,
+      api_key_label: true,
       api_key_present: true,
       locality: true,
       sends_images_externally: true,
@@ -272,6 +279,7 @@ const CASES: [string, string[]][] = [
     'VlmLocalServed',
     keys({
       model: true,
+      model_label: true,
       root: true,
       catalog_id: true,
       max_model_len: true,
@@ -340,6 +348,7 @@ const CASES: [string, string[]][] = [
     'VlmEndpointEntry',
     keys({
       name: true,
+      display_name: true,
       source: true,
       model: true,
       resolved_model: true,
@@ -358,6 +367,7 @@ const CASES: [string, string[]][] = [
       label: true,
       scope: true,
       current: true,
+      current_label: true,
       dims: true,
       choices: true,
       settable: true,

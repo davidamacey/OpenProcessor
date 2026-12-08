@@ -29,13 +29,13 @@ describe('single-class export wiring', () => {
   it("POSTs to the spec's buildPath with the slot's profile fields plus the options", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(ok({ export_dir: '/x', dataset_sha: 'abc' }));
+      .mockResolvedValue(ok({ profile_name: 'p', export_name: 'x', dataset_sha: 'abc' }));
     vi.stubGlobal('fetch', fetchMock);
 
     await exportSingleClass(spec, {
       image_mode: 'item_crop',
       img_max_side: 640,
-      dedup_threshold: null,
+      collapse_near_duplicates: false,
       max_positive_images: undefined,
     });
 
@@ -49,7 +49,7 @@ describe('single-class export wiring', () => {
       class_ids: [],
       image_mode: 'item_crop',
       img_max_side: 640,
-      dedup_threshold: null,
+      collapse_near_duplicates: false,
     });
   });
 

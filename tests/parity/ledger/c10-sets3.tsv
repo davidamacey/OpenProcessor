@@ -1,0 +1,4 @@
+# Lane c10-sets3 (chapter 10): two guard tests of the sentence sets' town keys renamed when three towns became regions.
+tests/research_scripts/test_sentence_set_place_keys.py::test_a_town_key_is_a_locality_key_and_the_geonames_one_where_the_library_holds_the_town	gone: renamed test_a_town_is_the_geonames_key_the_product_builds_or_the_region_it_serves_for_the_name in the same file (a town the library lacks is a region key)
+tests/research_scripts/test_sentence_set_place_keys.py::test_every_town_of_the_vocabulary_is_checked_or_listed_as_not_in_the_library	gone: renamed test_every_place_of_the_vocabulary_is_checked_once in the same file (the unlisted names are regions now)
+tests/research_scripts/test_sentence_set_place_keys.py::test_a_town_is_the_geonames_key_the_product_builds_or_the_region_it_serves_for_the_name	gone: renamed test_a_place_is_the_key_the_product_serves_for_its_name in the same file (it checks regions and countries too)

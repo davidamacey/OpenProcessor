@@ -1,43 +1,52 @@
 # =============================================================================
-# Throwaway MinIO for trying S3 and watched-source ingest (#264). An OVERLAY:
+# Throwaway S3 server (Silo, the maintained MinIO fork; service name `minio`) for trying S3 and watched-source ingest (#264). An OVERLAY:
 # add it to the compose files of a stack you may write to, never to a live
 # deployment's default project name.
 #
-#   docker compose -p <name> -f docker-compose.yml [-f docker-compose.dev.yml] \
-#     -f docker/test/compose.s3.yml --profile s3test up -d minio
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.s3.yml \
+#     --profile s3test up -d minio
 #   ... run the checks ...
-#   docker compose -p <name> -f docker-compose.yml [-f docker-compose.dev.yml] \
-#     -f docker/test/compose.s3.yml --profile s3test rm -sfv minio
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.s3.yml \
+#     --profile s3test rm -sfv minio
 #   docker volume rm <name>_s3test_data
 #
 # S3TEST_PORT (default 5392) and S3TEST_BUCKET (default op-s3-test, the api
 # allow-list) are read by compose only. Teardown steps: the ingest sources guide.
 #
-# * MinIO joins the stack network (triton_net), so the api reaches it as
-#   http://minio:9000 and MinIO reaches the webhook at http://api:8000.
+# * MinIO joins the stack network (verify_net), so front (the Rust front, which reads S3 objects), api
+#   (the Python API, which lists and checks them) and jobs-worker (which runs a bulk ingest) reach it as http://minio:9000, and MinIO reaches the
+#   webhook at http://front:8000.
 # * The only published port is on 127.0.0.1.
-# * Credentials are NOT in this file: both services read
-#   artifacts_local/minio-live.env (gitignored; keys MINIO_ROOT_USER,
-#   MINIO_ROOT_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY). Create it
-#   with random values before the first start.
+# * The credentials are fixed throwaway values of this disposable stack, like the harness's own
+#   database secrets (verify-data-init in compose.yml): no file to create, and
+#   tests/live/test_live_s3_sources.py knows them. Never use them anywhere else.
 # * The data lives in the named volume s3test_data (removed by the line above).
-# * Only the api container learns the endpoint and the allow-list, as
+# * Only the api, front and jobs-worker containers learn the endpoint and the allow-list, as
 #   OP_S3_* literals here (no .env edit). The allow-list is the one test bucket.
 # =============================================================================
+x-s3-client: &s3-client
+  environment:
+    - AWS_ACCESS_KEY_ID=verify-s3-access
+    - AWS_SECRET_ACCESS_KEY=verify-s3-secret
+    - OP_S3_ALLOWED=${S3TEST_BUCKET:-op-s3-test}
+    - OP_S3_ENDPOINT_URL=http://minio:9000
+    - OP_S3_REGION=us-east-1
+    - OP_S3_PATH_STYLE=1
+
 services:
   minio:
     profiles: ['s3test']
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-minio
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server /data
-    env_file:
-      - artifacts_local/minio-live.env
+    environment:
+      - MINIO_ROOT_USER=verify-s3-access
+      - MINIO_ROOT_PASSWORD=verify-s3-secret
     ports:
       - '127.0.0.1:${S3TEST_PORT:-5392}:9000'
     volumes:
       - s3test_data:/data
     networks:
-      - triton_net
+      - verify_net
     healthcheck:
       test: ['CMD', 'curl', '-fs', 'http://localhost:9000/minio/health/live']
       interval: 5s
@@ -45,13 +54,14 @@ services:
       retries: 12
 
   api:
-    env_file:
-      - artifacts_local/minio-live.env
-    environment:
-      - OP_S3_ALLOWED=${S3TEST_BUCKET:-op-s3-test}
-      - OP_S3_ENDPOINT_URL=http://minio:9000
-      - OP_S3_REGION=us-east-1
-      - OP_S3_PATH_STYLE=1
+    <<: *s3-client
+
+  front:
+    <<: *s3-client
+
+  # A bulk run over a bucket prefix executes in the jobs worker, which fetches the objects.
+  jobs-worker:
+    <<: *s3-client
 
 volumes:
   s3test_data:

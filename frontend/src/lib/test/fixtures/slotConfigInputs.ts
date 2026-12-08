@@ -34,7 +34,6 @@ export function fullSlot(): Record<string, unknown> {
         scoreField: 'tag_score',
         visibleField: 'tag_visible',
         thumbnail: {
-          path: '/crops/{cropId}/region_thumbnail?box_id={boxId}&size={size}',
           aspect: '1 / 1',
           defaultSize: 160,
         },

@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from installer_harness import Shimmed
 
 
+# A published bind needs the address people open (OP_PUBLIC_URL); the tests that are about something else give one.
+PUBLIC_URL = 'https://photos.example.test:5184'
+
+
 # --- bind / external consent ---------------------------------------------------------
 
 
@@ -22,7 +26,7 @@ def test_public_bind_unattended_needs_explicit_consent(shimmed: Shimmed) -> None
     result = dry(shimmed, '--bind', '0.0.0.0')
     assert result.returncode == 9
     assert 'OP_ALLOW_PUBLIC_BIND=1' in result.stderr
-    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1')
+    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1', OP_PUBLIC_URL=PUBLIC_URL)
     assert ok.returncode == 0, ok.stderr
     assert env_file(shimmed)['OP_BIND_ADDRESS'] == '0.0.0.0'
 
@@ -99,55 +103,31 @@ def test_cropwright_is_reachable_from_the_lan_by_default_with_a_warning(shimmed:
     assert not (shimmed.root / 'inst' / 'cropwright').exists()
     # The backend stays on loopback; only Cropwright is on the LAN.
     assert env_file(shimmed)['OP_BIND_ADDRESS'] == '127.0.0.1'
-    assert 'behind one shared basic-auth login' in result.stderr
-    assert 'never port-forward' in result.stderr
-    assert 'secrets/cropwright/password' in result.stdout
-    assert './openprocessor cropwright password' in result.stdout
+    assert 'sign in with an account' in result.stderr
+    assert 'port-forward' in result.stderr
     dry_run = dry(shimmed, tiers='cropwright')
     assert dry_run.returncode == 0, dry_run.stderr
     assert not [ln for ln in dry_run.stdout.splitlines() if f'-p {PROJECT}-cw' in ln]
 
 
-def test_lan_cropwright_gets_a_basic_auth_login_that_is_never_printed(shimmed: Shimmed) -> None:
+def test_no_basic_auth_login_is_made_or_named(shimmed: Shimmed) -> None:
     result = configure(shimmed, tiers='cropwright')
     assert result.returncode == 0, result.stderr
     inst = shimmed.root / 'inst'
-    env = env_file(shimmed)
-    assert env['OP_CROPWRIGHT_BASIC_AUTH'] == 'true'
-    assert env['OP_CROPWRIGHT_BASIC_AUTH_FILE'] == './secrets/cropwright/htpasswd'
-    secrets = inst / 'secrets' / 'cropwright'
-    password = (secrets / 'password').read_text()
-    assert len(password) == 24
-    assert stat.S_IMODE((secrets / 'password').stat().st_mode) == 0o600
-    assert stat.S_IMODE(secrets.stat().st_mode) == 0o700
-    assert (secrets / 'htpasswd').read_text().startswith('cropwright:$apr1$')
-    assert 'secrets/cropwright/password' in result.stdout
-    for text in (
-        _cw_env(shimmed),
-        result.stdout,
-        result.stderr,
-        (inst / '.install' / 'install.log').read_text(),
-        shimmed.log.read_text(),
-    ):
-        assert password not in text
-    # A re-run keeps the login instead of rotating it.
-    assert configure(shimmed, tiers='cropwright').returncode == 0
-    assert (secrets / 'password').read_text() == password
+    assert not (inst / 'secrets' / 'cropwright').exists()
+    for text in (_cw_env(shimmed), result.stdout, result.stderr):
+        assert 'BASIC_AUTH' not in text
+        assert 'htpasswd' not in text
 
 
-def test_basic_auth_can_be_turned_off_and_is_off_for_local_only(shimmed: Shimmed) -> None:
-    off = configure(shimmed, tiers='cropwright', OP_CROPWRIGHT_BASIC_AUTH='false')
-    assert off.returncode == 0, off.stderr
-    assert env_file(shimmed)['OP_CROPWRIGHT_BASIC_AUTH'] == 'false'
-    assert not (shimmed.root / 'inst' / 'secrets' / 'cropwright').exists()
-    assert 'reachable from your LAN and has NO login' in off.stderr
-
-
-def test_local_only_has_no_basic_auth(shimmed: Shimmed) -> None:
-    result = configure(shimmed, '--local-only', tiers='cropwright')
+def test_a_lan_install_says_where_the_phone_code_is_and_no_longer_asks_for_ca_pem_by_hand(
+    shimmed: Shimmed,
+) -> None:
+    result = configure(shimmed, tiers='cropwright')
     assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OP_CROPWRIGHT_BASIC_AUTH'] == 'false'
-    assert not (shimmed.root / 'inst' / 'secrets' / 'cropwright').exists()
+    assert 'Phones > Connect a phone' in result.stdout
+    assert 'scan the code with the Cropwright app' in result.stdout
+    assert 'copy' not in (result.stdout + result.stderr).lower().split('ca.pem')[0][-60:]
 
 
 def test_local_only_keeps_cropwright_on_this_computer(shimmed: Shimmed) -> None:
@@ -169,7 +149,7 @@ def test_cropwright_compose_that_ignores_the_bind_is_refused(shimmed: Shimmed) -
     shimmed.flag('cw_ignores_bind')
     result = configure(shimmed, '--local-only', tiers='cropwright')
     assert result.returncode == 7
-    assert 'must honour OP_CROPWRIGHT_BIND_ADDRESS' in result.stderr
+    assert 'must honor OP_CROPWRIGHT_BIND_ADDRESS' in result.stderr
 
 
 def test_summary_security_line_excepts_a_lan_cropwright(shimmed: Shimmed) -> None:
@@ -193,16 +173,28 @@ def test_summary_security_line_is_plain_when_everything_is_local(shimmed: Shimme
 def test_specific_bind_address_also_applies_to_cropwright(shimmed: Shimmed) -> None:
     # Review s2: --bind 192.0.2.10 must not leave Cropwright on 0.0.0.0.
     result = configure(
-        shimmed, '--bind', '192.0.2.10', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1'
+        shimmed,
+        '--bind',
+        '192.0.2.10',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
     )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=192.0.2.10' in _cw_env(shimmed)
     assert 'Cropwright on your LAN: http://192.0.2.10:' in result.stdout
-    assert 'behind one shared basic-auth login' in result.stderr
+    assert 'sign in with an account' in result.stderr
 
 
 def test_rerun_without_bind_keeps_a_specific_cropwright_bind(shimmed: Shimmed) -> None:
-    first = configure(shimmed, '--bind', '192.0.2.10', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1')
+    first = configure(
+        shimmed,
+        '--bind',
+        '192.0.2.10',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
+    )
     assert first.returncode == 0, first.stderr
     again = configure(shimmed, tiers='cropwright')
     assert again.returncode == 0, again.stderr
@@ -217,12 +209,53 @@ def test_local_only_wins_over_a_specific_bind_for_cropwright(shimmed: Shimmed) -
         '--local-only',
         tiers='cropwright',
         OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
     )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=127.0.0.1' in _cw_env(shimmed)
 
 
 def test_wildcard_bind_keeps_cropwright_on_every_interface(shimmed: Shimmed) -> None:
-    result = configure(shimmed, '--bind', '0.0.0.0', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1')
+    result = configure(
+        shimmed,
+        '--bind',
+        '0.0.0.0',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
+    )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0' in _cw_env(shimmed)
+
+
+# --- share links: the consent and the summary say who can open a link ------------------
+
+LINK_SENTENCE = (
+    'Anyone who holds a share link you make can open it from wherever this address is reachable.'
+)
+
+
+def test_the_publish_consent_says_a_link_works_for_anyone_who_holds_it(shimmed: Shimmed) -> None:
+    refused = dry(shimmed, '--bind', '0.0.0.0')
+    assert refused.returncode == 9
+    assert LINK_SENTENCE in refused.stderr
+    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1', OP_PUBLIC_URL=PUBLIC_URL)
+    assert ok.returncode == 0, ok.stderr
+    assert LINK_SENTENCE in ok.stderr
+
+
+def test_a_loopback_install_does_not_ask_about_links(shimmed: Shimmed) -> None:
+    result = configure(shimmed, '--local-only')
+    assert result.returncode == 0, result.stderr
+    assert LINK_SENTENCE not in result.stderr + result.stdout
+
+
+def test_the_summary_names_the_public_address_links_are_built_from(shimmed: Shimmed) -> None:
+    first = configure(shimmed, '--local-only')
+    assert first.returncode == 0, first.stderr
+    assert 'Share links' not in first.stdout
+    with (shimmed.root / 'inst' / '.env').open('a') as handle:
+        handle.write('OP_PUBLIC_URL=https://photos.example.test:5184\n')
+    again = configure(shimmed, '--local-only')
+    assert again.returncode == 0, again.stderr
+    assert 'Share links https://photos.example.test:5184' in again.stdout

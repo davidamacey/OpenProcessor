@@ -1,11 +1,12 @@
 /**
  * The auto-label loop (`{prefix}/assist/loops`): start (a dry run by default),
- * list, read, the node table and a node's members, cancel, resume and rollback.
+ * list, read, the node table and a node's members, cancel, pause, resume, the budget edit and rollback.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   AssistLoopRequest,
   AssistLoopState,
+  LoopBudgetLimit,
   LoopMembersPage,
   LoopNodePage,
   LoopRollbackResponse,
@@ -46,14 +47,19 @@ export function getAssistLoop(
 
 export function listLoopNodes(
   loopId: string,
-  opts: { level?: number; decision?: string; after?: string | null; limit?: number } = {},
+  opts: {
+    level?: number;
+    decision?: string;
+    cursor?: string | null;
+    limit?: number;
+  } = {},
   signal?: AbortSignal,
 ): Promise<LoopNodePage> {
   return apiFetch<LoopNodePage>(
     `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/nodes${qs({
       level: opts.level,
       decision: opts.decision,
-      after: opts.after,
+      cursor: opts.cursor,
       limit: opts.limit,
     })}`,
     {},
@@ -64,13 +70,13 @@ export function listLoopNodes(
 export function listLoopNodeMembers(
   loopId: string,
   nodePath: string,
-  opts: { after?: string | null; limit?: number } = {},
+  opts: { cursor?: string | null; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<LoopMembersPage> {
   return apiFetch<LoopMembersPage>(
     `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/nodes/${encodeURIComponent(nodePath)}/members${qs(
       {
-        after: opts.after,
+        cursor: opts.cursor,
         limit: opts.limit,
       },
     )}`,
@@ -83,6 +89,23 @@ export function cancelAssistLoop(loopId: string): Promise<AssistLoopState> {
   return apiFetch<AssistLoopState>(
     `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/cancel`,
     { method: 'POST' },
+  );
+}
+
+export function pauseAssistLoop(loopId: string): Promise<AssistLoopState> {
+  return apiFetch<AssistLoopState>(
+    `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/pause`,
+    { method: 'POST' },
+  );
+}
+
+export function editAssistLoopBudget(
+  loopId: string,
+  limits: LoopBudgetLimit[],
+): Promise<AssistLoopState> {
+  return apiFetch<AssistLoopState>(
+    `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/budget`,
+    { method: 'PATCH', body: JSON.stringify({ limits }) },
   );
 }
 

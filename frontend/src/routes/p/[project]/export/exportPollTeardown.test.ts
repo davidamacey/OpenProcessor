@@ -21,7 +21,7 @@ async function flushMicrotasks(): Promise<void> {
   await new Promise((r) => setTimeout(r, 0));
 }
 
-const RUNNING = { status: 'running', last_run: null, export_dir: null };
+const RUNNING = { status: 'running', last_run: null, export_name: null };
 
 let target: HTMLDivElement | undefined;
 

@@ -9,11 +9,9 @@ from __future__ import annotations
 import dataclasses
 import os
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from scripts.curation.worker.cascade import _source_to_crop
 from scripts.curation.worker.state import region_profile
-from src.config import get_region_fields
 from src.config.region_rejection import (
     REJECT_REASON_NO_VERDICT,
     REJECT_REASON_SANITY_PREFIX,
@@ -28,12 +26,11 @@ from src.domain.region_boxes import (
     is_human_owned,
     new_box_placeholder,
 )
-from src.services.curation.assist.slot_write import build_slot
-from src.services.curation.vlm_class_attempt import (
-    class_attempt_fields,
-    empty_answer_reason_for_index,
+from src.services.curation.vlm_rows import assist_answer_row, combined_opinion
+from src.services.detection.cascade_detect.sanity import (
+    is_plausible_region_bbox,
+    source_norm_to_crop_norm,
 )
-from src.services.detection.cascade_detect.sanity import class_provenance, is_plausible_region_bbox
 from src.utils.timeutil import now_iso
 
 
@@ -103,114 +100,52 @@ def _bbox_shape_is_plausible(
     return area >= (profile or region_profile()).auto_confirm_area_frac[0]
 
 
+class CombinedParts(NamedTuple):
+    """What one combined reply writes besides its boxes."""
+
+    update: dict[str, Any]
+    """The region fields of the item document (``region_visible``, ``updated_at``)."""
+    opinion: dict[str, Any] | None
+    """The VLM's class opinion row; ``None`` when the call did not ask the class."""
+    assist: dict[str, Any] | None
+    """The item's ``assist_answers`` row; ``None`` without a run or without attributes."""
+
+
 def _combined_class_update(
     reply: VlmCombinedReply,
     class_names: list[str] | None,
     *,
-    vlm_model: str | None,
     now: str | None = None,
     name_to_id: dict[str, int] | None = None,
     slot_meta: RunMeta | None = None,
-) -> dict[str, Any]:
-    """Build the class-side update dict from a combined VLM reply.
+) -> CombinedParts:
+    """The parts of a combined VLM reply other than its boxes.
 
-    ``vlm_model`` is the resolved model of the endpoint that produced
-    ``reply`` (the runtime's ``vlm_identity.model``): it is the class
-    ``detector`` / ``labeler`` provenance, so a hot switch never leaves a
-    stale process-wide model id on a write.
+    ``update`` always carries ``region_visible`` and ``updated_at``: the region answer lands whether
+    or not a class was asked. ``opinion`` is the class answer as a ``class_opinions`` row
+    (:func:`~src.services.curation.vlm_rows.combined_opinion`): matched by the reply's index into
+    ``class_names`` (the registry id comes from ``name_to_id``, not from the index), unmatched when
+    the reply named a label outside the catalog, empty (with its reason) when it named none. It is
+    only an opinion: a person's class is never undone by it (15a 4.2). ``None`` when the caller
+    already has a trusted class and asked ``classify=False`` (``class_names`` empty).
 
-    Always-applicable fields (region_visible/vlm_verify_completed_at)
-    are written regardless of whether a class was resolved. ``class_id`` /
-    ``class_name`` only land when the reply contains a usable index into
-    ``class_names``. A reply that *named* a label outside the catalog
-    (``reply.class_raw``) marks the row ``vlm_unmatched`` with that label
-    in ``vlm_raw_class`` so the curator queue can grow the registry. A
-    reply with no class at all (``null`` / ``-1`` / out-of-range index)
-    leaves every class field untouched and only records the attempt
-    (:mod:`src.services.curation.vlm_class_attempt`).
-
-    ``name_to_id`` is the registry's authoritative class_name -> class_id
-    map. The reply's ``class_id`` is the *index* into ``class_names``
-    (which is built filtering out deprecated entries), NOT a registry
-    class_id. Looking the resolved name back up in the registry gives
-    us the real class_id — without this remap, a stale index would land
-    on the wrong class.
-
-    Pass ``class_names=None`` (or an empty list) when the caller already
-    has a trusted class label and the reply was generated with
-    ``classify=False``; only the region_visible field is
-    persisted in that case so the class column is preserved.
+    ``assist`` is the item's suggestions row, written when ``slot_meta`` names the run and the reply
+    answered attributes.
     """
-    update: dict[str, Any] = {}
-    ts = now or now_iso()
-    names = class_names or []
-    if names and reply.class_id is not None and reply.class_id >= 0 and reply.class_id < len(names):
-        cname = names[reply.class_id]
-        # Resolve to the registry's authoritative class_id; fall back to
-        # the index only if the name isn't in the registry (shouldn't
-        # happen when names is built from reg.classes).
-        cid = (name_to_id or {}).get(cname, int(reply.class_id))
-        if vlm_model is None:
-            msg = 'a class was resolved from a VLM reply but the answering model is unknown'
-            raise ValueError(msg)
-        update.update(
-            {
-                'class_id': cid,
-                'class_name': cname,
-                'class_source': 'vlm',
-                # Clearing label_source/class_validated: when this write
-                # overwrites a prior class_source (e.g. a stale
-                # 'item_model'/'cluster_majority_agreement' cohort), a
-                # stale label_source='human'/class_validated=true would
-                # otherwise persist and the doc would look like real
-                # human ground truth even though the VLM now owns the
-                # class.
-                'label_source': 'vlm',
-                'class_validated': False,
-                'cluster_id': cid,
-                'vlm_confidence': reply.class_confidence or 'low',
-                'vlm_raw_label': cname,
-                **class_provenance(
-                    detector=vlm_model,
-                    detector_version='1',
-                    labeler=vlm_model,
-                    labeled_at=ts,
-                ),
-            }
-        )
-        update.update(class_attempt_fields(ts))
-    elif names and reply.class_raw:
-        update.update(
-            {
-                'class_source': 'vlm_unmatched',
-                'label_source': 'vlm',
-                'class_validated': False,
-                'vlm_confidence': reply.class_confidence or 'low',
-                'vlm_raw_class': reply.class_raw,
-                'vlm_raw_label': reply.class_raw,
-                **class_attempt_fields(ts),
-            }
-        )
-    elif names:
-        update.update(
-            class_attempt_fields(ts, empty_answer_reason_for_index(reply.class_id, len(names)))
-        )
-    # else: caller asked the VLM to SKIP classification — leave the
-    # existing class fields untouched.
+    opinion = combined_opinion(reply, class_names, name_to_id or {})
+    assist = None
     if slot_meta is not None and reply.attributes:
-        # The item's suggestions slot (apart from the class); `build_slot` sets every key.
-        update['assist'] = build_slot(
+        assist = assist_answer_row(
             slot_meta,
-            class_name=update.get('class_name'),
+            class_name=opinion['class_name'] if opinion else None,
             class_confidence=reply.class_confidence,
             attributes=reply.attributes,
         )
-    update[get_region_fields().visible] = bool(reply.region_visible)
-    update['updated_at'] = ts
-    # Marker: class + region resolved in one VLM call. Downstream
-    # pipeline stages read this to skip a redundant class call.
-    update['vlm_verify_completed_at'] = ts
-    return update
+    update = {
+        'region_visible': bool(reply.region_visible),
+        'updated_at': now or now_iso(),
+    }
+    return CombinedParts(update, opinion, assist)
 
 
 async def _auto_confirm_or_pending(
@@ -222,7 +157,7 @@ async def _auto_confirm_or_pending(
 ) -> bool:
     """Decide whether the worker's auto-confirm policy accepts the box.
 
-    The verdict is recorded as ``RegionFields.auto_confirmed`` -- never as
+    The verdict is recorded as ``region_auto_confirmed`` -- never as
     human validation -- so an auto-confirmed region is accepted
     (``detected``) yet still reviewable in the human region queue.
 
@@ -293,7 +228,7 @@ def task_box_from_stored(
     single-scalar fields.
     """
     return TaskBoxInput(
-        bbox_in_crop=_source_to_crop(box.bbox_norm, item_bbox_norm),
+        bbox_in_crop=source_norm_to_crop_norm(box.bbox_norm, item_bbox_norm),
         bbox_in_source=box.bbox_norm,
         score=box.score or 0.0,
         detector=box.detector or 'human',
@@ -427,7 +362,7 @@ def verdicts_to_boxes(
 # Item-level verification fields for a box-list write.
 # =============================================================================
 #
-# Earlier, every combined-verify write set RegionFields.verified/verifier/
+# Earlier, every combined-verify write set region_verified/verifier/
 # verifier_version/verified_at/validated/auto_confirmed at the item level
 # (_region_write_doc above). The box-list write dropped these
 # entirely -- readers that still filter/sort on them (regions.py's
@@ -455,21 +390,20 @@ def item_verification_fields(
     fields for a box-list write.
 
     ``validated`` is always ``False`` here -- the worker never validates a
-    region, only a human does (``RegionFields.validated`` semantics,
+    region, only a human does (``region_validated`` semantics,
     unchanged). ``verifier``/``verifier_version`` are cleared
     (``None``) when ``verified`` is False, mirroring the earlier
     ``_region_write_doc`` behaviour.
     """
-    F = get_region_fields()
     doc: dict[str, Any] = {
-        F.validated: False,
-        F.auto_confirmed: auto_confirmed,
-        F.verified: verified,
-        F.verifier: verifier if verified else None,
-        F.verifier_version: '1' if verified else None,
+        'region_validated': False,
+        'region_auto_confirmed': auto_confirmed,
+        'region_verified': verified,
+        'region_verifier': verifier if verified else None,
+        'region_verifier_version': '1' if verified else None,
     }
     if verified:
-        doc[F.verified_at] = now or now_iso()
+        doc['region_verified_at'] = now or now_iso()
     return doc
 
 

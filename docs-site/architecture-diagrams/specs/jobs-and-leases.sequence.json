@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Jobs and leases: start, claim, heartbeat, fence, reap",
+    "viewBox": [
+      1060,
+      1000
+    ],
+    "column_fit": "spread",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "jobs-and-leases.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "Client",
+      "sublabel": "Idempotency-Key"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "api-py",
+      "sublabel": "start_job",
+      "sources": [
+        {
+          "path": "src/services/jobs/service.py",
+          "line": 210
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "jobs row",
+      "sources": [
+        {
+          "path": "src/db/repos/jobs.py",
+          "line": 388
+        }
+      ]
+    },
+    {
+      "id": "valkey",
+      "type": "messagebus",
+      "label": "Valkey",
+      "sublabel": "job id only",
+      "sources": [
+        {
+          "path": "src/clients/task_queue.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Worker",
+      "sublabel": "run_job",
+      "sources": [
+        {
+          "path": "src/tasks/runtime/job_task.py",
+          "line": 98
+        }
+      ]
+    },
+    {
+      "id": "hb",
+      "type": "backend",
+      "label": "Heartbeat",
+      "sublabel": "own thread",
+      "sources": [
+        {
+          "path": "src/tasks/runtime/heartbeat.py",
+          "line": 42
+        }
+      ]
+    },
+    {
+      "id": "reaper",
+      "type": "backend",
+      "label": "Reaper",
+      "sublabel": "beat, every 30 s",
+      "sources": [
+        {
+          "path": "src/services/jobs/reaper.py",
+          "line": 304
+        },
+        {
+          "path": "src/tasks/beat_lock.py",
+          "line": 1
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 160,
+      "to": 366,
+      "label": "Start"
+    },
+    {
+      "from": 388,
+      "to": 684,
+      "label": "Run under a lease"
+    },
+    {
+      "from": 706,
+      "to": 892,
+      "label": "Recover"
+    }
+  ],
+  "messages": [
+    {
+      "from": "client",
+      "to": "api",
+      "y": 180,
+      "label": "POST starts a job",
+      "variant": "emphasis"
+    },
+    {
+      "from": "api",
+      "to": "pg",
+      "y": 222,
+      "label": "INSERT queued (savepoint)",
+      "variant": "emphasis"
+    },
+    {
+      "from": "api",
+      "to": "pg",
+      "y": 264,
+      "label": "COMMIT",
+      "variant": "default"
+    },
+    {
+      "from": "api",
+      "to": "valkey",
+      "y": 306,
+      "label": "send job id after commit",
+      "variant": "dashed"
+    },
+    {
+      "from": "api",
+      "to": "client",
+      "y": 348,
+      "label": "202 + job_id",
+      "variant": "return"
+    },
+    {
+      "from": "valkey",
+      "to": "worker",
+      "y": 410,
+      "label": "deliver id",
+      "variant": "dashed"
+    },
+    {
+      "from": "worker",
+      "to": "pg",
+      "y": 452,
+      "label": "claim: queued to running, token + 1",
+      "variant": "emphasis"
+    },
+    {
+      "from": "worker",
+      "to": "hb",
+      "y": 494,
+      "label": "start heartbeat thread",
+      "variant": "default"
+    },
+    {
+      "from": "hb",
+      "to": "pg",
+      "y": 536,
+      "label": "renew lease every 15 s, fenced",
+      "variant": "emphasis"
+    },
+    {
+      "from": "pg",
+      "to": "hb",
+      "y": 578,
+      "label": "cancel or pause requests",
+      "variant": "return"
+    },
+    {
+      "from": "worker",
+      "to": "pg",
+      "y": 620,
+      "label": "progress, checkpoint",
+      "variant": "default"
+    },
+    {
+      "from": "worker",
+      "to": "pg",
+      "y": 662,
+      "label": "fenced terminal write",
+      "variant": "emphasis"
+    },
+    {
+      "from": "reaper",
+      "to": "pg",
+      "y": 744,
+      "label": "lease expired: running to interrupted",
+      "variant": "security"
+    },
+    {
+      "from": "reaper",
+      "to": "pg",
+      "y": 786,
+      "label": "auto_resume: requeue",
+      "variant": "default"
+    },
+    {
+      "from": "reaper",
+      "to": "valkey",
+      "y": 828,
+      "label": "send id again",
+      "variant": "dashed"
+    },
+    {
+      "from": "valkey",
+      "to": "worker",
+      "y": 870,
+      "label": "redeliver; new token",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "The row is the truth",
+      "items": [
+        "The message carries only the id; a duplicate or stale one claims nothing",
+        "Cancel and pause are database writes; there is no Celery revoke"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Fencing",
+      "items": [
+        "Every write names the token; a holder that lost the lease writes zero rows",
+        "may_write() is false 30 s before the lease ends"
+      ]
+    }
+  ]
+}

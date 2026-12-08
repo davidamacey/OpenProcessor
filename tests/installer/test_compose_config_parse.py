@@ -53,8 +53,11 @@ def real_config(tmp_path: Path) -> str:
 
 
 def parse(fn: str, text: str) -> list[str]:
+    # the config is on stdin: one argument of a command is capped at 128 KiB (MAX_ARG_STRLEN), and the real
+    # config of this stack is about that size. A function's argument inside bash has no such cap.
     result = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {fn} "$1"', '_', text],
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {fn} "$(cat)"'],
+        input=text,
         check=True,
         capture_output=True,
         text=True,
@@ -65,7 +68,9 @@ def parse(fn: str, text: str) -> list[str]:
 def test_container_names_match_the_real_config(tmp_path: Path) -> None:
     text = real_config(tmp_path)
     cfg = json.loads(text)
-    expected = sorted(s['container_name'] for s in cfg['services'].values())
+    expected = sorted(
+        s['container_name'] for s in cfg['services'].values() if 'container_name' in s
+    )
     assert sorted(parse('compose_config_container_names', text)) == expected
     assert all(n.startswith('opinst-test-') for n in expected)
 
@@ -76,4 +81,17 @@ def test_network_names_match_the_real_config(tmp_path: Path) -> None:
     assert parse('compose_config_network_names', text) == [
         n['name'] for n in cfg['networks'].values()
     ]
+    assert parse('compose_config_network_names', text) == ['opinst-test_triton_net']
+
+
+def test_an_external_network_is_not_one_this_stack_creates() -> None:
+    """A local overlay may attach a service to another project's network (the s3local test bucket);
+    Compose marks it `external`, and the key order inside a network is not stable."""
+    text = (
+        '{\n  "networks": {\n'
+        '    "s3gate": {\n      "name": "other_triton_net",\n      "ipam": {},\n      "external": true\n    },\n'
+        '    "triton_net": {\n      "name": "opinst-test_triton_net",\n      "ipam": {}\n    },\n'
+        '    "joined": {\n      "external": true,\n      "name": "joined_net"\n    }\n'
+        '  },\n  "services": {}\n}\n'
+    )
     assert parse('compose_config_network_names', text) == ['opinst-test_triton_net']

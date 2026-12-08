@@ -26,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from onnx_cache import reuse_or_build
 from torch import nn
 from trt_build_settings import max_batch, workspace_bytes
 
@@ -332,16 +333,8 @@ def convert_to_tensorrt(
 
     except ImportError:
         print('\n  ⚠ TensorRT not available')
-        print('  Use Triton container:')
-        print('    docker compose exec triton-server trtexec \\')
-        print(f'      --onnx={onnx_path} \\')
-        print(f'      --saveEngine={plan_path} \\')
-        # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
-        # The text encoder stays FP32 by design (see module docstring), so
-        # this fallback command needs no precision flag at all.
-        print(f'      --minShapes=text_tokens:1x{CONTEXT_LENGTH} \\')
-        print(f'      --optShapes=text_tokens:8x{CONTEXT_LENGTH} \\')
-        print(f'      --maxShapes=text_tokens:{max_batch_size}x{CONTEXT_LENGTH}')
+        print('  Run this export in the export image (./openprocessor export): the Triton')
+        print('  image carries no trtexec.')
         return None
 
 
@@ -358,7 +351,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--max-batch-size',
         type=int,
-        default=max_batch('mobileclip2_s2_text_encoder', 64),
+        default=max_batch('mobileclip2_s2_text_encoder'),
         help='Maximum batch size for TensorRT',
     )
     return parser.parse_args()
@@ -391,7 +384,14 @@ def main() -> None:
     model = load_mobileclip_model(model_name, checkpoint_path)
 
     # Export to ONNX
-    onnx_path, encoder = export_to_onnx(model, onnx_output)
+    encoder = MobileCLIPTextEncoder(model)
+    encoder.eval()
+    onnx_path = reuse_or_build(
+        Path(onnx_output),
+        lambda: export_to_onnx(model, onnx_output),
+        inputs=[Path(checkpoint_path)],
+        params=f'mobileclip text encoder {model_name} opset {ONNX_OPSET_VERSION} context {CONTEXT_LENGTH}',
+    )
 
     # Validate
     validate_onnx(encoder, onnx_path)

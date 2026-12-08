@@ -7,13 +7,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 from _curation_app import mount_curation_routers
-from _registry_doc_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._cropwright_action_ids import CROPWRIGHT_ACTION_IDS
-from curation._fake_config_opensearch import FakeConfigOpenSearch
+from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
 from src.services.curation.keymap import (
     combo_grammar_error,
     effective_keys,
@@ -21,9 +21,6 @@ from src.services.curation.keymap import (
     reserved_hotkeys,
 )
 from src.services.curation.keymap_validator import validate_keymap
-
-
-LEGACY_RESERVED_HOTKEY_LETTERS = frozenset('gndzxuam/feb')
 
 
 # --------------------------------------------------------------- registry
@@ -51,7 +48,8 @@ def test_registry_covers_every_action_id_cropwright_references() -> None:
 def test_active_set_transitive_closure() -> None:
     registry = load_registry()
     active = registry.active_set('review.queue')
-    assert active == {'review.queue', 'review', 'global'}
+    # Review is a Workspace view: the Workspace keys are live in it.
+    assert active == {'review.queue', 'review', 'workspace', 'global'}
     assert 'box_edit' not in active
 
 
@@ -90,7 +88,7 @@ def test_validator_rejects_duplicate_combo_in_one_action() -> None:
 
 def test_validator_warns_focus_key() -> None:
     report, _, _, _issues = validate_keymap(
-        {'cluster.select_all': ['tab']}, project='default', classes=[], previous_overrides={}
+        {'workspace.select_all': ['tab']}, project='default', classes=[], previous_overrides={}
     )
     assert report.ok
     assert any(w.code == 'keymap_focus_key' for w in report.warnings)
@@ -109,7 +107,7 @@ def test_validator_warns_focus_key() -> None:
 
 def test_derived_default_equals_legacy_set_plus_box_keys_and_overlay() -> None:
     """The derived default = the legacy hardcoded set UNION {y, r, backtick}."""
-    assert set(reserved_hotkeys({})) == LEGACY_RESERVED_HOTKEY_LETTERS | {'y', 'r', '`'}
+    assert set(reserved_hotkeys({})) == DEFAULT_RESERVED_HOTKEYS
 
 
 def test_moving_an_override_leaves_shared_letter_reserved_and_adds_new_one() -> None:
@@ -288,20 +286,15 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 
 @pytest.fixture
-def fake_os() -> FakeConfigOpenSearch:
-    return FakeConfigOpenSearch()
-
-
-@pytest.fixture
-def client(
-    registry: InMemoryRegistry, fake_os: FakeConfigOpenSearch, monkeypatch: pytest.MonkeyPatch
-):
+def client(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from _class_registry_fake import serve_class_counts
+
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    serve_class_counts(app, monkeypatch, lambda: (0, 0, 0))
     with TestClient(app) as c:
         yield c
 
@@ -318,7 +311,7 @@ def test_get_keymap_no_doc_serves_defaults(client: TestClient) -> None:
     assert body['is_default'] is True
     assert body['revision'] == 0
     assert body['overrides'] == {}
-    assert set(body['reserved_hotkeys']) == LEGACY_RESERVED_HOTKEY_LETTERS | {'y', 'r', '`'}
+    assert set(body['reserved_hotkeys']) == DEFAULT_RESERVED_HOTKEYS
     action_ids = {a['id'] for a in body['actions']}
     assert 'review.region.accept_box' in action_ids
     assert 'box_edit.next_box' in action_ids
@@ -433,7 +426,7 @@ def test_reset_specific_action_then_reset_all(client: TestClient) -> None:
 
 def test_classes_route_serves_derived_reserved_hotkeys(client: TestClient) -> None:
     body = client.get(f'{PREFIX}/classes').json()
-    assert set(body['reserved_hotkeys']) == LEGACY_RESERVED_HOTKEY_LETTERS | {'y', 'r', '`'}
+    assert set(body['reserved_hotkeys']) == DEFAULT_RESERVED_HOTKEYS
 
 
 def test_class_put_rejects_reserved_hotkey_as_config_error_detail(client: TestClient) -> None:
@@ -463,34 +456,20 @@ def test_class_put_rejects_taken_hotkey_as_config_error_detail(
 
 
 def test_config_changed_event_published_once_on_put(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, captured_events: list[dict]
 ) -> None:
-    from src.services.curation import event_hub
-
-    monkeypatch.setenv('OP_EVENT_BUS', 'process')
-    event_hub._HUB = None
-
-    async def _run() -> None:
-        hub = event_hub.get_event_hub()
-        sub = await hub.subscribe(project='default')
-        client.put(
-            f'{PREFIX}/keymap',
-            json={'expected_revision': 0, 'overrides': {'cluster.ignore': ['k']}},
-        )
-        event = sub.queue.get_nowait()
-        assert event['type'] == 'config.changed'
-        assert event['axis'] == 'keymap'
-        assert event['project'] == 'default'
-        assert sub.queue.empty()
-
-    import asyncio
-
-    asyncio.run(_run())
-    event_hub._HUB = None
+    client.put(
+        f'{PREFIX}/keymap',
+        json={'expected_revision': 0, 'overrides': {'cluster.ignore': ['k']}},
+    )
+    (event,) = captured_events
+    assert event['type'] == 'config.changed'
+    assert event['axis'] == 'keymap'
+    assert event['project'] == 'default'
 
 
 def test_keymap_save_failure_is_a_500_and_the_class_hotkey_survives(
-    registry: InMemoryRegistry, fake_os: FakeConfigOpenSearch, monkeypatch: pytest.MonkeyPatch
+    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unbind runs before the save; a non-conflict failure of the save
     must roll the unbind back instead of leaving the hotkey cleared."""
@@ -504,11 +483,10 @@ def test_keymap_save_failure_is_a_500_and_the_class_hotkey_survives(
 
     monkeypatch.setattr('src.routers.curation.keymap.save_keymap_doc', _boom)
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.put(
             f'{PREFIX}/keymap',

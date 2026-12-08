@@ -24,6 +24,11 @@ and goes to review instead.
 
 A decision is one labeler answer or one review. Every item is decided at most once: it is asked
 (sampled in some node), reviewed (a review leaf, or held back), or labelled for free.
+
+A pool that grows is labelled in rounds. ``run_loop`` takes the answers a person already gave
+(``prior``: reused by every node that holds the item, never paid for again) and the items that
+already carry a label (``fixed``: members of their cluster for the size of the gate, but never
+drawn, reviewed or relabelled). Items whose cluster code is negative are not in the pool yet.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ from scripts.research.cluster_diag import gate_sim as gs
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
     from numpy.typing import NDArray
 
@@ -189,12 +194,17 @@ class _Loop:
         guard: bool,
         noise: float,
         registry: frozenset[str] | None,
+        prior: Mapping[int, str],
+        fixed: Collection[int],
     ) -> None:
         self.t = np.asarray(truth).astype(str)
         self.classes = sorted(set(self.t.tolist()))
         self.vectors, self.splitter, self.seed = vectors, splitter, seed
         self.guard, self.noise, self.registry = guard, noise, registry
         self.run = Run()
+        self.answers: dict[int, str] = dict(prior)
+        self.fixed = frozenset(fixed)
+        self.growing = bool(self.fixed or self.answers)
 
     def answer(self, i: int) -> str:
         if self.noise > 0:
@@ -206,10 +216,10 @@ class _Loop:
 
     def ask(self, ids: Iterable[int]) -> None:
         for i in ids:
-            self.run.asked[int(i)] = self.answer(int(i))
+            self.run.asked[int(i)] = self.answers[int(i)] = self.answer(int(i))
 
     def draw(self, members: Ints, count: int, path: str, tag: str) -> Ints:
-        free = np.asarray([i for i in members.tolist() if i not in self.run.asked], dtype=np.int64)
+        free = self.pending_of(members)
         count = min(max(count, 0), len(free))
         if count == 0:
             return np.empty(0, dtype=np.int64)
@@ -217,10 +227,10 @@ class _Loop:
         return np.sort(rng.choice(free, size=count, replace=False))
 
     def sampled_of(self, members: Ints) -> Ints:
-        return np.asarray([i for i in members.tolist() if i in self.run.asked], dtype=np.int64)
+        return np.asarray([i for i in members.tolist() if i in self.answers], dtype=np.int64)
 
     def look(self, members: Ints) -> Look:
-        answers = [self.run.asked[i] for i in self.sampled_of(members).tolist()]
+        answers = [self.answers[i] for i in self.sampled_of(members).tolist()]
         return judge(answers, len(members), self.registry)
 
     def evaluate(self, members: Ints, path: str) -> Look:
@@ -235,23 +245,33 @@ class _Loop:
 
     def propagate(self, members: Ints, top: str) -> None:
         sample = self.sampled_of(members)
-        rest = np.setdiff1d(members, sample)
+        rest = self.pending_of(members)
         held = (
             held_back(self.vectors, members, sample, GUARD_PERCENTILE) if self.guard else rest[:0]
         )
+        held = np.intersect1d(held, rest)
         for i in held.tolist():
             self.run.held[i] = top
             self.run.review.add(i)
         for i in np.setdiff1d(rest, held).tolist():
             self.run.propagated[i] = top
 
+    def pending_of(self, members: Ints) -> Ints:
+        """Members nobody has answered and no earlier round labelled."""
+        return np.asarray(
+            [i for i in members.tolist() if i not in self.answers and i not in self.fixed],
+            dtype=np.int64,
+        )
+
     def node(self, members: Ints, path: str, level: int) -> None:
+        if self.growing and not len(self.pending_of(members)):
+            return
         verdict = self.evaluate(members, path)
         if verdict.passed:
             _bump(self.run, 'pass')
             self.propagate(members, verdict.top)
             return
-        unasked = np.setdiff1d(members, self.sampled_of(members))
+        unasked = self.pending_of(members)
         kids: list[Ints] = []
         if level >= MAX_DEPTH:
             kind = 'review_leaf'
@@ -279,11 +299,23 @@ def run_loop(
     guard: bool = False,
     noise: float = 0.0,
     registry: frozenset[str] | None = None,
+    prior: Mapping[int, str] | None = None,
+    fixed: Collection[int] = (),
 ) -> Run:
-    """The loop over every root cluster of ``codes`` (one code per pool item)."""
-    loop = _Loop(truth, vectors, splitter, seed=seed, guard=guard, noise=noise, registry=registry)
+    """The loop over every root cluster of ``codes`` (one code per pool item; negative = not in the pool)."""
+    loop = _Loop(
+        truth,
+        vectors,
+        splitter,
+        seed=seed,
+        guard=guard,
+        noise=noise,
+        registry=registry,
+        prior=prior or {},
+        fixed=fixed,
+    )
     codes = np.asarray(codes)
-    for code in sorted(set(codes.tolist())):
+    for code in sorted(c for c in set(codes.tolist()) if c >= 0):
         loop.node(np.nonzero(codes == code)[0].astype(np.int64), f'r{code}', 0)
     return loop.run
 

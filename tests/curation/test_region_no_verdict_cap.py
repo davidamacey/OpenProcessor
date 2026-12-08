@@ -17,20 +17,19 @@ retrying and never becomes a terminal write.
 
 from __future__ import annotations
 
-import copy
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item, _profile
+from curation.record_stand_in import ItemWrite, RecordStandIn
+from curation.region_cascade_helpers import _drive_worker, _item, _profile
 from scripts.curation.worker.no_verdict import (
     DEFAULT_MAX_NO_VERDICT_ATTEMPTS,
     NoVerdictCounter,
     max_no_verdict_attempts,
 )
-from src.config import get_region_fields
 from src.config.region_rejection import (
     REJECT_REASON_NO_VERDICT,
     REJECT_REASON_SANITY_PREFIX,
@@ -90,7 +89,7 @@ def _scripted(*answers: Any) -> Any:
 async def _run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    fake_os: _FakeOpenSearch,
+    record: RecordStandIn,
     *,
     combined: Any = None,
     visible: Any = None,
@@ -100,7 +99,7 @@ async def _run(
     return await _drive_worker(
         tmp_path,
         monkeypatch,
-        fake_os=fake_os,
+        record=record,
         primary=primary,
         segmenter=SEG_BOX,
         reply=_reply(True),
@@ -110,23 +109,22 @@ async def _run(
     )
 
 
-def _assert_no_verdict_reject(doc: dict[str, Any]) -> None:
-    F = get_region_fields()
-    assert doc[F.status] == 'verify_rejected'
-    box = doc[F.boxes][0]
+def _assert_no_verdict_reject(write: ItemWrite) -> None:
+    assert write.status == 'verify_rejected'
+    box = write.boxes[0]
     assert box['rejection_reason'] == REJECT_REASON_NO_VERDICT
     assert box['state'] == 'rejected'
-    # No verdict was given: null, never false.
-    assert box['bbox_correct'] is None
     # The box is kept as a reviewable candidate (with its geometry), never
-    # accepted.
-    assert box['bbox_norm'] is not None
+    # accepted. (No verdict was given: the record has no bbox_correct column,
+    # the rejection reason is what tells "no verdict" from "verifier said no".)
+    assert box['bbox'] is not None
     assert box['detector'] == _profile().detector_model
     det = _profile().detector_model
-    assert f'{det}:combined_verify_reject:{REJECT_REASON_NO_VERDICT}' in doc[F.detector_chain]
+    chain = write.result['detector_chain']
+    assert f'{det}:combined_verify_reject:{REJECT_REASON_NO_VERDICT}' in chain
     # R-M4: the cap-reached write rejects every candidate -- never
     # `verified=True` just because a reply was eventually received.
-    assert doc[F.verified] is False
+    assert write.result['verified'] is False
 
 
 class TestCombinedNoVerdictIsCapped:
@@ -135,53 +133,50 @@ class TestCombinedNoVerdictIsCapped:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        mocks = await _run(tmp_path, monkeypatch, fake_os, combined=_scripted(_reply(None)))
-        F = get_region_fields()
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _run(tmp_path, monkeypatch, record, combined=_scripted(_reply(None)))
         assert mocks['vlm'].label_combined_batch.await_count == DEFAULT_MAX_NO_VERDICT_ATTEMPTS
-        assert len(fake_os.writes) == 1
-        doc = fake_os.writes[0][1]
-        _assert_no_verdict_reject(doc)
-        # The reply's class side still lands (the VLM did answer it).
-        assert doc[F.visible] is True
-        assert 'vlm_item_make' not in doc
-        assert fake_os.live['c1'][F.status] == 'verify_rejected'
+        assert len(record.writes) == 1
+        write = record.writes[0]
+        _assert_no_verdict_reject(write)
+        # The reply's class side still lands (the VLM did answer it) ...
+        assert write.result['visible'] is True
+        # ... but its make is not stored: no verdict, no class opinion.
+        assert 'Chevrolet' not in str(write.rows)
+        assert record.status('c1') == 'verify_rejected'
 
     @pytest.mark.asyncio
     async def test_cap_is_configurable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv(ENV, '5')
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        mocks = await _run(tmp_path, monkeypatch, fake_os, combined=_scripted(_reply(None)))
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _run(tmp_path, monkeypatch, record, combined=_scripted(_reply(None)))
         assert mocks['vlm'].label_combined_batch.await_count == 5
-        _assert_no_verdict_reject(fake_os.writes[0][1])
+        _assert_no_verdict_reject(record.writes[0])
 
     @pytest.mark.asyncio
     async def test_parse_failure_is_capped_the_same_way(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        mocks = await _run(tmp_path, monkeypatch, fake_os, combined=_scripted('parse'))
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _run(tmp_path, monkeypatch, record, combined=_scripted('parse'))
         assert mocks['vlm'].label_combined_batch.await_count == DEFAULT_MAX_NO_VERDICT_ATTEMPTS
-        assert len(fake_os.writes) == 1
-        doc = fake_os.writes[0][1]
-        _assert_no_verdict_reject(doc)
-        # No reply, so no class side.
-        assert 'vlm_verify_completed_at' not in doc
+        assert len(record.writes) == 1
+        _assert_no_verdict_reject(record.writes[0])
 
     @pytest.mark.asyncio
     async def test_null_verdicts_and_parse_failures_share_one_count(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _run(
-            tmp_path, monkeypatch, fake_os, combined=_scripted(_reply(None), 'parse', _reply(None))
+            tmp_path, monkeypatch, record, combined=_scripted(_reply(None), 'parse', _reply(None))
         )
         assert mocks['vlm'].label_combined_batch.await_count == 3
-        _assert_no_verdict_reject(fake_os.writes[0][1])
+        _assert_no_verdict_reject(record.writes[0])
 
     @pytest.mark.asyncio
     async def test_real_verdict_before_the_cap_writes_normally_and_clears_the_count(
@@ -191,35 +186,28 @@ class TestCombinedNoVerdictIsCapped:
         starts from zero: three more null verdicts are needed to cap it
         (a stale count of 2 would cap it after one)."""
         monkeypatch.delenv(ENV, raising=False)
-        F = get_region_fields()
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
 
         def requeue(n: int) -> None:
             if n == 1:
-                fake_os.live['c1'][F.status] = 'pending_detection'
                 # a real requeue-to-scratch (region_requeue.apply_requeue
-                # with clear_detection=True) drops this pass's machine box
-                # so the next fresh-detection pass merges onto an empty
-                # list -- a bare status flip that left the accepted box in
-                # place would make the worker's own merge-not-replace fix
-                # (r1) keep re-deriving `detected` from it forever.
-                fake_os.live['c1'][F.boxes] = []
-                fake_os.live['c1'][F.count] = 0
-                fake_os.live['c1'][F.rejected_count] = 0
-                fake_os.searchable = copy.deepcopy(fake_os.live)
+                # with clear_detection=True) drops this pass's machine box:
+                # a bare status flip that left the accepted box in place
+                # would keep re-deriving `detected` from it forever.
+                record.reset('c1', 'pending_detection')
 
         mocks = await _run(
             tmp_path,
             monkeypatch,
-            fake_os,
+            record,
             combined=_scripted(_reply(None), _reply(None), _reply(True), _reply(None)),
             until_writes=2,
             on_write=requeue,
         )
-        assert fake_os.writes[0][1][F.status] == 'detected'
-        assert fake_os.writes[0][1][F.boxes][0]['rejection_reason'] is None
-        assert len(fake_os.writes) == 2
-        _assert_no_verdict_reject(fake_os.writes[1][1])
+        assert record.writes[0].status == 'detected'
+        assert record.writes[0].boxes[0]['rejection_reason'] is None
+        assert len(record.writes) == 2
+        _assert_no_verdict_reject(record.writes[1])
         assert mocks['vlm'].label_combined_batch.await_count == 3 + 3
 
     @pytest.mark.asyncio
@@ -227,25 +215,30 @@ class TestCombinedNoVerdictIsCapped:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        await _run(tmp_path, monkeypatch, fake_os, combined=_scripted(_reply(None), _reply(False)))
-        F = get_region_fields()
-        doc = fake_os.writes[0][1]
-        box = doc[F.boxes][0]
+        record = RecordStandIn({'c1': _item()})
+        await _run(tmp_path, monkeypatch, record, combined=_scripted(_reply(None), _reply(False)))
+        box = record.writes[0].boxes[0]
         assert box['rejection_reason'] == REJECT_REASON_VERIFIER
-        assert box['bbox_correct'] is False
+        assert box['state'] == 'rejected'
 
     @pytest.mark.asyncio
     async def test_transport_failure_keeps_retrying_and_never_writes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        mocks = await _run(tmp_path, monkeypatch, fake_os, combined=_scripted('transport'))
-        F = get_region_fields()
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _run(
+            tmp_path,
+            monkeypatch,
+            record,
+            combined=_scripted('transport'),
+            until=lambda m: (
+                m['vlm'].label_combined_batch.await_count > DEFAULT_MAX_NO_VERDICT_ATTEMPTS
+            ),
+        )
         assert mocks['vlm'].label_combined_batch.await_count > DEFAULT_MAX_NO_VERDICT_ATTEMPTS
-        assert fake_os.writes == []
-        assert fake_os.live['c1'][F.status] == 'pending_detection'
+        assert record.writes == []
+        assert record.status('c1') == 'pending_detection'
 
     @pytest.mark.asyncio
     async def test_transport_failures_do_not_count_toward_the_cap(
@@ -254,17 +247,17 @@ class TestCombinedNoVerdictIsCapped:
         """null, outage x3, null -> still pending after the outage; the cap
         is reached only by the third no-verdict reply."""
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _run(
             tmp_path,
             monkeypatch,
-            fake_os,
+            record,
             combined=_scripted(
                 _reply(None), 'transport', 'transport', 'transport', _reply(None), _reply(None)
             ),
         )
         assert mocks['vlm'].label_combined_batch.await_count == 6
-        _assert_no_verdict_reject(fake_os.writes[0][1])
+        _assert_no_verdict_reject(record.writes[0])
 
 
 class TestVisibilityNoVerdictIsCapped:
@@ -273,22 +266,21 @@ class TestVisibilityNoVerdictIsCapped:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(ENV, raising=False)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _run(
             tmp_path,
             monkeypatch,
-            fake_os,
+            record,
             primary=None,
             combined=_scripted(_reply(True)),
             visible=lambda _crops, **_kw: {},
         )
-        F = get_region_fields()
         assert mocks['vlm'].region_visible_batch.await_count == DEFAULT_MAX_NO_VERDICT_ATTEMPTS
         mocks['seg'].segment_multi.assert_awaited_once()
-        doc = fake_os.writes[0][1]
-        assert doc[F.status] == 'detected'
-        assert 'vlm_visible:no_verdict' in doc[F.detector_chain]
-        assert 'vlm_visible:no' not in doc[F.detector_chain]
+        write = record.writes[0]
+        assert write.status == 'detected'
+        assert 'vlm_visible:no_verdict' in write.result['detector_chain']
+        assert 'vlm_visible:no' not in write.result['detector_chain']
 
     @pytest.mark.asyncio
     async def test_real_visibility_verdict_before_the_cap_is_honoured(
@@ -301,17 +293,16 @@ class TestVisibilityNoVerdictIsCapped:
             calls['n'] += 1
             return {} if calls['n'] == 1 else {c.crop_id: False for c in crops}
 
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
-        mocks = await _run(tmp_path, monkeypatch, fake_os, primary=None, visible=visible)
-        F = get_region_fields()
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _run(tmp_path, monkeypatch, record, primary=None, visible=visible)
         assert mocks['vlm'].region_visible_batch.await_count == 2
         mocks['seg'].segment_multi.assert_not_awaited()
-        assert fake_os.writes[0][1][F.status] == 'no_region_visible'
+        assert record.writes[0].status == 'no_region_visible'
 
 
 class TestLabelerSeparatesTransportFromNoVerdict:
     def _labeler(self) -> VlmLabeler:
-        lab = VlmLabeler(base_url='http://vlm.invalid/v1')
+        lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         lab._post_chat = AsyncMock(side_effect=httpx.ConnectError('boom'))  # type: ignore[method-assign]
         return lab
 
@@ -330,7 +321,7 @@ class TestLabelerSeparatesTransportFromNoVerdict:
 
     @pytest.mark.asyncio
     async def test_unparseable_reply_is_still_none(self) -> None:
-        lab = VlmLabeler(base_url='http://vlm.invalid/v1')
+        lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         lab._post_chat = AsyncMock(  # type: ignore[method-assign]
             return_value={'choices': [{'message': {'content': 'no json'}}]}
         )
@@ -391,10 +382,7 @@ class TestRejectionReasonVocabulary:
         app = FastAPI()
         from _curation_app import mount_curation_routers
 
-        from src.routers.curation import _raw_opensearch_dep
-
         mount_curation_routers(app, curation_router)
-        app.dependency_overrides[_raw_opensearch_dep] = lambda: None
         with TestClient(app) as client:
             body = client.get('/curation/projects/default/regions/vocabulary').json()
         assert body['rejection_reasons'] == rejection_reason_catalog()
@@ -410,7 +398,7 @@ class TestRejectionReasonVocabulary:
 
         t = _ItemTask(
             crop_id='c1',
-            image_path='',
+            storage_key='',
             item_bbox_norm=(0.1, 0.1, 0.9, 0.9),
             region_status='pending_detection',
             class_name='sedan',

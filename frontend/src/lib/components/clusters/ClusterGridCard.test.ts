@@ -14,14 +14,21 @@ import type { Cluster } from '$lib/types';
 let instance: ReturnType<typeof mount> | null = null;
 let target: HTMLDivElement;
 
-function render(): HTMLElement {
+function render(over: Record<string, unknown> = {}): HTMLElement {
   target = document.createElement('div');
   document.body.appendChild(target);
   const c = {
-    id: 7,
+    uid: '0b9f9a38-0000-4000-8000-000000000007',
     size: 3,
-    purity_tier: 'pure',
     representative_crop_ids: ['a', 'b'],
+    representative_thumb_urls: [
+      '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
+      '/p/crops/b/thumbnail?v=2&c=aaaaaaaaaaaa',
+    ],
+    display_no: 4,
+    display_name: '',
+    display_name_kind: 'none',
+    ...over,
   } as unknown as Cluster;
   instance = mount(ClusterGridCard, { target, props: { c, flagVocabulary: [] } });
   flushSync();
@@ -35,6 +42,17 @@ afterEach(() => {
 });
 
 describe('ClusterGridCard thumbnails', () => {
+  it('show the served url with its cache key and a size, never one built from the id', () => {
+    const srcs = [...render().querySelectorAll('img')].map(
+      (i) => new URL(i.src, 'http://x'),
+    );
+    expect(srcs.map((u) => u.pathname.split('/').slice(-2, -1)[0])).toEqual(['a', 'b']);
+    for (const u of srcs) {
+      expect(u.searchParams.get('c')).toBe('aaaaaaaaaaaa');
+      expect(u.searchParams.get('size')).toBe('160');
+    }
+  });
+
   it('are decorative: empty alt, never the literal word "thumb"', () => {
     const imgs = [...render().querySelectorAll('img')];
     expect(imgs).toHaveLength(2);
@@ -45,5 +63,39 @@ describe('ClusterGridCard thumbnails', () => {
     const img = render().querySelector('img') as HTMLImageElement;
     img.dispatchEvent(new Event('error'));
     expect(img.style.opacity).toBe('0.2');
+  });
+});
+
+describe('ClusterGridCard name', () => {
+  const name = (el: HTMLElement) => el.querySelector('[data-testid="cluster-name"]');
+
+  it("shows the served detector name and says in words that it is the detector's", () => {
+    const el = render({ display_name: 'bus', display_name_kind: 'detector' });
+    expect(name(el)?.textContent).toBe('bus');
+    expect(el.textContent).toContain('from the detector');
+    expect(el.textContent).not.toContain('needs a label');
+  });
+
+  it('shows a class name without that note', () => {
+    const el = render({ display_name: 'dog', display_name_kind: 'class' });
+    expect(name(el)?.textContent).toBe('dog');
+    expect(el.textContent).not.toContain("detector's");
+  });
+
+  it('keeps "Unlabeled #n, needs label" when no name was served', () => {
+    const el = render();
+    expect(name(el)).toBeNull();
+    expect(el.textContent).toContain('Unlabeled #4');
+    expect(el.textContent).toContain('needs a label');
+  });
+});
+
+describe('ClusterGridCard duplicates', () => {
+  it('keeps the duplicate-group count in the hover text, not as a chip', () => {
+    const hover = (el: HTMLElement) => el.querySelector('button')!.getAttribute('title');
+    expect(hover(render({ near_dup_group_count: 3 }))).toContain('3 duplicate groups');
+    expect(hover(render({ near_dup_group_count: 1 }))).toContain('1 duplicate group');
+    expect(hover(render({ near_dup_group_count: 0 }))).not.toContain('duplicate group');
+    expect(render({ near_dup_group_count: 3 }).textContent).not.toContain('duplicate');
   });
 });

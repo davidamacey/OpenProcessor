@@ -232,11 +232,11 @@ def test_region_verify_checks_capacity_before_decoding_any_box(stack, crop, monk
 
     decoded: list[str] = []
 
-    def spy(*_a: Any, **_k: Any) -> bytes:
+    async def spy(*_a: Any, **_k: Any) -> dict[str, bytes]:
         decoded.append('x')
-        return b''
+        return {}
 
-    monkeypatch.setattr(run_mod, 'load_region_jpeg', spy)
+    monkeypatch.setattr(run_mod, 'vlm_crop_jpegs', spy)
     boxes = [
         {
             'box_id': f'b{i}',

@@ -9,7 +9,6 @@ and all datasets into a model x dataset ``matrix.json``, and keeps a
 ``status.json`` the API serves to the UI.
 
 Modes:
-    --watch /eval_jobs   poll for ``*.job.json`` (same protocol as the training job runner)
     --job <file>         run one job spec and exit
 
 Job spec v2 (written by the API)::
@@ -23,6 +22,8 @@ Job spec v2 (written by the API)::
             {
                 'id': 'export:20260924T233203Z',
                 'dir_name': 'export__20260924T233203Z',
+                # A folder store names the folder; a bucket names 'store_key' instead and the
+                # evaluator downloads the export into its own scratch folder (export_download.py).
                 'path': '/exports/20260924T233203Z',
                 'test_label_sha': '<16 hex>',  # verified before scoring
                 'frozen_test_sha': '<16 hex>',
@@ -60,18 +61,24 @@ import json
 import os
 import subprocess
 import sys
-import threading
-import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from src.clients.s3_client import ObjectStoreError
 
 from . import quant_stage
 from .compare import build_comparison, build_matrix, to_markdown
+from .export_download import local_exports
 from .freeze import test_sha
-from .profile import resolve_profile
+from .profile import BakeoffProfile, resolve_profile
 from .quant_stage import COREML_UNAVAILABLE
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 SCHEMA_VERSION = 2
@@ -224,27 +231,66 @@ def _check_test_splits(
     return valid
 
 
-def run_job(spec: dict[str, Any]) -> dict[str, Any]:
-    """Execute one job spec v2; return (and write) its final status."""
-    job_id = str(spec.get('job_id') or datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ'))
-    out_dir = Path(spec.get('out_dir') or f'/data/bakeoff/{job_id}')
-    if spec.get('schema_version') != SCHEMA_VERSION:
-        return _error_status(
-            job_id,
-            out_dir,
-            f'unsupported bake-off job spec (schema_version != {SCHEMA_VERSION}); '
-            're-submit it through POST /bakeoff/run',
-        )
-    job_profile = spec.get('profile')
-    try:
-        profile = resolve_profile(job_profile)
-    except ValueError as exc:
-        return _error_status(job_id, out_dir, str(exc))
+def _score_grid(
+    valid: list[dict[str, Any]],
+    models: list[dict[str, Any]],
+    out_dir: Path,
+    status: dict[str, Any],
+    model_failures: dict[str, list[dict[str, Any]]],
+    *,
+    done: int,
+    cancelled: Callable[[], bool],
+) -> bool:
+    """Score every (dataset, model) pair on the GPU pool; True when a cancel stopped it early.
 
-    datasets: list[dict[str, Any]] = list(spec.get('datasets') or [])
-    raw_models: list[dict[str, Any]] = list(spec.get('models') or [])
-    quant = spec.get('quantize') or {}
-    failed: list[dict[str, Any]] = []
+    Each task is pinned to one GPU (round-robin); tiny detectors plus parallel image I/O turn a
+    long sequential sweep into a saturated one. At most ``_CONCURRENCY`` pairs are in flight and
+    ``cancelled`` is polled before each submit, so a cancel leaves the rest of the grid unscored.
+    """
+    gpus = itertools.cycle(_GPUS)
+    grid = iter([(ds, model) for ds in valid for model in models])
+    total = status['progress']['total']
+    stopped = False
+    with ThreadPoolExecutor(max_workers=_CONCURRENCY) as pool:
+        running: dict[Future[tuple[str, bool, str | None]], str] = {}
+        while True:
+            while not stopped and len(running) < _CONCURRENCY:
+                if cancelled():
+                    stopped = True
+                    break
+                pair = next(grid, None)
+                if pair is None:
+                    break
+                ds, model = pair
+                task = pool.submit(
+                    _run_task, Path(ds['path']), out_dir / ds['dir_name'], ds['id'], model,
+                    next(gpus),
+                )  # fmt: skip
+                running[task] = ds['id']
+            if not running:
+                return stopped
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for fut in finished:
+                ds_id = running.pop(fut)
+                key, ok, err = fut.result()
+                if ok:
+                    status['completed'].append({'dataset': ds_id, 'model': key})
+                else:
+                    status['failed'].append(_failure(str(err), dataset=ds_id, model=key))
+                    model_failures[ds_id].append({'model': key, 'error': err})
+                done += 1
+                status['progress'] = {'done': done, 'total': total}
+                _write_json(out_dir / 'status.json', status)
+
+
+def _add_quantized_variants(
+    quant: dict[str, Any],
+    datasets: list[dict[str, Any]],
+    out_dir: Path,
+    raw_models: list[dict[str, Any]],
+    failed: list[dict[str, Any]],
+) -> None:
+    """Append the job's quantized variants to ``raw_models`` and record stage failures."""
     # Optional: export the trained model to portable ONNX first, then score those
     # quantized variants in this same job (seamless export -> benchmark -> matrix).
     if quant:
@@ -267,6 +313,93 @@ def run_job(spec: dict[str, Any]) -> dict[str, Any]:
             raw_models += variants
     if quant.get('coreml'):
         failed.append(_failure(COREML_UNAVAILABLE, stage='coreml'))
+
+
+def _aggregate_comparisons(
+    valid: list[dict[str, Any]],
+    out_dir: Path,
+    profile: BakeoffProfile,
+    job_id: str,
+    model_failures: dict[str, list[dict[str, Any]]],
+) -> dict[str, dict[str, Any]]:
+    """Aggregate each dataset's per-model reports into its comparison."""
+    thresholds = {
+        'conf_floor': profile.conf_floor,
+        'nms_iou': profile.nms_iou,
+        'op_conf': profile.op_conf,
+        'op_iou': profile.op_iou,
+    }
+    per_dataset: dict[str, dict[str, Any]] = {}
+    for ds in valid:
+        ds_out = out_dir / ds['dir_name']
+        ds_out.mkdir(parents=True, exist_ok=True)
+        comp = build_comparison(
+            ds_out,
+            rank_by=profile.rank_metric,
+            dataset_meta={
+                'id': ds['id'],
+                'frozen_test_sha': ds.get('frozen_test_sha'),
+                'test_label_sha': ds.get('test_label_sha'),
+            },
+            job_id=job_id,
+            profile=profile.name,
+            thresholds=thresholds,
+            failed=model_failures[ds['id']],
+        )
+        _write_json(ds_out / 'comparison.json', comp)
+        (ds_out / 'comparison.md').write_text(to_markdown(comp), encoding='utf-8')
+        per_dataset[ds['id']] = comp
+    return per_dataset
+
+
+def run_job(spec: dict[str, Any], cancelled: Callable[[], bool] = lambda: False) -> dict[str, Any]:
+    """Execute one job spec v2; return (and write) its final status.
+
+    ``cancelled`` is polled between pairs: once it answers true no further pair is submitted, the
+    pairs already running finish, and the job ends in the ``cancelled`` state without aggregating
+    a comparison over a partial grid.
+    """
+    job_id = str(spec.get('job_id') or datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ'))
+    out_dir = Path(spec.get('out_dir') or f'/data/bakeoff/{job_id}')
+    if spec.get('schema_version') != SCHEMA_VERSION:
+        return _error_status(
+            job_id,
+            out_dir,
+            f'unsupported bake-off job spec (schema_version != {SCHEMA_VERSION}); '
+            're-submit it through POST /bakeoff/run',
+        )
+    job_profile = spec.get('profile')
+    try:
+        profile = resolve_profile(job_profile)
+    except ValueError as exc:
+        return _error_status(job_id, out_dir, str(exc))
+
+    datasets: list[dict[str, Any]] = list(spec.get('datasets') or [])
+    quant = spec.get('quantize') or {}
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(local_exports(job_id, datasets, quant))
+        except (OSError, ObjectStoreError) as exc:
+            return _error_status(
+                job_id, out_dir, f'could not fetch the exports from the store: {exc}'
+            )
+        return _score_job(spec, job_id, out_dir, profile, datasets, quant, cancelled)
+
+
+def _score_job(
+    spec: dict[str, Any],
+    job_id: str,
+    out_dir: Path,
+    profile: BakeoffProfile,
+    datasets: list[dict[str, Any]],
+    quant: dict[str, Any],
+    cancelled: Callable[[], bool],
+) -> dict[str, Any]:
+    """Score the job's models on its datasets (every dataset already a local folder)."""
+    job_profile = spec.get('profile')
+    raw_models: list[dict[str, Any]] = list(spec.get('models') or [])
+    failed: list[dict[str, Any]] = []
+    _add_quantized_variants(quant, datasets, out_dir, raw_models, failed)
     if job_profile:
         raw_models = [{**m, 'profile': job_profile} for m in raw_models]
     models = _expand_modes(raw_models)
@@ -307,65 +440,14 @@ def run_job(spec: dict[str, Any]) -> dict[str, Any]:
     if not valid:
         return finish('error', 'no dataset could be scored: ' + failed[-1]['error'])
 
-    # Run the (dataset x model) grid in parallel across the GPU pool. Each task
-    # is pinned to one GPU (round-robin); tiny detectors + parallel image I/O
-    # turn a long sequential sweep into a saturated one.
-    gpus = itertools.cycle(_GPUS)
-    lock = threading.Lock()
     model_failures: dict[str, list[dict[str, Any]]] = {d['id']: [] for d in valid}
-    with ThreadPoolExecutor(max_workers=_CONCURRENCY) as pool:
-        futs = {
-            pool.submit(
-                _run_task,
-                Path(ds['path']),
-                out_dir / ds['dir_name'],
-                ds['id'],
-                model,
-                next(gpus),
-            ): ds['id']
-            for ds in valid
-            for model in models
-        }
-        for fut in as_completed(futs):
-            ds_id = futs[fut]
-            key, ok, err = fut.result()
-            with lock:
-                if ok:
-                    status['completed'].append({'dataset': ds_id, 'model': key})
-                else:
-                    status['failed'].append(_failure(str(err), dataset=ds_id, model=key))
-                    model_failures[ds_id].append({'model': key, 'error': err})
-                done += 1
-                status['progress'] = {'done': done, 'total': total}
-                _write_json(out_dir / 'status.json', status)
+    stopped = _score_grid(
+        valid, models, out_dir, status, model_failures, done=done, cancelled=cancelled
+    )
+    if stopped:
+        return finish('cancelled')
 
-    # Aggregate each dataset's per-model reports into its comparison.
-    thresholds = {
-        'conf_floor': profile.conf_floor,
-        'nms_iou': profile.nms_iou,
-        'op_conf': profile.op_conf,
-        'op_iou': profile.op_iou,
-    }
-    per_dataset: dict[str, dict[str, Any]] = {}
-    for ds in valid:
-        ds_out = out_dir / ds['dir_name']
-        ds_out.mkdir(parents=True, exist_ok=True)
-        comp = build_comparison(
-            ds_out,
-            rank_by=profile.rank_metric,
-            dataset_meta={
-                'id': ds['id'],
-                'frozen_test_sha': ds.get('frozen_test_sha'),
-                'test_label_sha': ds.get('test_label_sha'),
-            },
-            job_id=job_id,
-            profile=profile.name,
-            thresholds=thresholds,
-            failed=model_failures[ds['id']],
-        )
-        _write_json(ds_out / 'comparison.json', comp)
-        (ds_out / 'comparison.md').write_text(to_markdown(comp), encoding='utf-8')
-        per_dataset[ds['id']] = comp
+    per_dataset = _aggregate_comparisons(valid, out_dir, profile, job_id, model_failures)
 
     matrix = build_matrix(datasets, per_dataset, job_id=job_id, rank_by=profile.rank_metric)
     _write_json(out_dir / 'matrix.json', matrix)
@@ -381,59 +463,14 @@ def run_job(spec: dict[str, Any]) -> dict[str, Any]:
     return finish('done')
 
 
-def _pending_job_files(jobs_dir: Path) -> list[Path]:
-    """``*.job.json`` in ``jobs_dir`` plus every project's own bake-off job
-    dir (the project-isolation design §5.3).
-
-    The API writes every project's jobs, ``default`` included, to
-    ``<state_dir>/projects/<slug>/bakeoff_jobs``
-    (``src.config.projects.resources_for_new``). Those are found as
-    ``jobs_dir.parent / 'projects' / '*' / 'bakeoff_jobs'``, so the
-    evaluator's ``--watch`` dir must be ``<OP_STATE_DIR>/bakeoff_jobs`` on
-    the same path as the API's state dir (the evaluator image watches
-    ``/var/lib/openprocessor/bakeoff_jobs``, matching the default
-    ``OP_STATE_DIR``). A different watch dir finds no project's jobs.
-    Sorted by mtime across all dirs so one project's queue can't starve
-    another's (FIFO, one job at a time, matching the trainer's
-    cross-project fairness)."""
-    candidates = list(jobs_dir.glob('*.job.json')) + list(
-        (jobs_dir.parent / 'projects').glob('*/bakeoff_jobs/*.job.json')
-    )
-    return sorted(candidates, key=lambda p: p.stat().st_mtime)
-
-
-def _watch(jobs_dir: Path, poll: float) -> int:
-    jobs_dir.mkdir(parents=True, exist_ok=True)
-    done_dir = jobs_dir / 'done'
-    done_dir.mkdir(exist_ok=True)
-    print(f'bakeoff_runner watching {jobs_dir} (poll {poll}s)', flush=True)
-    while True:
-        for job_file in _pending_job_files(jobs_dir):
-            job_done_dir = job_file.parent / 'done'
-            try:
-                spec = json.loads(job_file.read_text(encoding='utf-8'))
-                print(f'running job {job_file.name}', flush=True)
-                run_job(spec)
-            except Exception as exc:  # keep the watcher alive on a bad job
-                print(f'job {job_file.name} failed: {exc}', flush=True)
-            job_done_dir.mkdir(exist_ok=True)
-            job_file.rename(job_done_dir / job_file.name)
-        time.sleep(poll)
-
-
 def main() -> int:
     # The evaluator image ships src/ next to scripts/ (PYTHONPATH=/app).
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
     p = argparse.ArgumentParser(description='Bake-off job runner (evaluator container).')
-    g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument('--watch', type=Path, help='Watch a dir for *.job.json')
-    g.add_argument('--job', type=Path, help='Run a single job spec and exit')
-    p.add_argument('--poll', type=float, default=5.0)
+    p.add_argument('--job', type=Path, required=True, help='Run a single job spec and exit')
     args = p.parse_args()
-    if args.watch:
-        return _watch(args.watch, args.poll)
     spec = json.loads(args.job.read_text(encoding='utf-8'))
     status = run_job(spec)
     print(json.dumps(status, indent=2))

@@ -1,0 +1,67 @@
+# Lane D3 (chapter 1): the plain inference routes call the frame engine; the Python decode, client and OCR-service paths their tests drove are gone.
+tests/test_analyze_routes.py::test_batch_a_failed_crop_batch_does_not_fail_the_image	gone: the crop vectors come from the one engine call, so there is no separate crop batch to fail or skip
+tests/test_analyze_routes.py::test_batch_a_failed_face_stage_lists_the_image_as_failed	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_analyze_routes.py::test_batch_all_images_failing_is_all_failed	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_an_empty_file_is_a_failure_entry	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_an_image_failing_while_parsing_full_results_still_counts_in_the_totals	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_full_results_carry_detections_faces_ocr_and_embeddings	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_full_results_confidence_filters_detections_only	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_full_results_report_a_failed_ocr	python: tests/test_engine_routes.py::test_a_failed_text_branch_is_the_502_not_no_text
+tests/test_analyze_routes.py::test_batch_full_results_without_embedding_flags_make_no_clip_call	gone: the crop vectors come from the one engine call, so there is no separate crop batch to fail or skip
+tests/test_analyze_routes.py::test_batch_more_than_32_images_is_a_400	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_ocr_is_off_by_default	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_one_failing_image_is_listed_and_the_rest_continue	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_summary_counts_without_full_results	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_with_faces_off_never_runs_face_detection	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_analyze_routes.py::test_batch_with_no_images_is_an_empty_success	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_batch_without_faces_skips_face_parsing	python: tests/test_engine_routes.py::test_analyze_batch_counts_and_full_results
+tests/test_analyze_routes.py::test_single_a_face_stage_that_ran_has_no_faces_error	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_analyze_routes.py::test_single_a_failed_crop_batch_leaves_detections_without_embeddings	gone: the crop vectors come from the one engine call, so there is no separate crop batch to fail or skip
+tests/test_analyze_routes.py::test_single_a_failed_face_stage_is_reported_and_keeps_the_other_stages	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_analyze_routes.py::test_single_a_failed_ocr_is_reported_not_hidden	python: tests/test_engine_routes.py::test_a_failed_text_branch_is_the_502_not_no_text
+tests/test_analyze_routes.py::test_single_confidence_params_reach_the_filters	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_default_reports_filtered_detections_faces_ocr_and_timing	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_embeddings_use_one_crop_batch_with_zero_rows_for_empty_boxes	gone: the crop vectors come from the one engine call, so there is no separate crop batch to fail or skip
+tests/test_analyze_routes.py::test_single_empty_upload_is_a_400	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_ocr_disabled_never_calls_ocr	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_retry_exhaustion_passes_through_to_the_triton_handler	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_analyze_routes.py::test_single_unexpected_failure_is_a_500_without_the_cause	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_unknown_image_size_omits_image	python: tests/test_engine_routes.py::test_analyze_default_runs_no_encoder_and_names_none
+tests/test_analyze_routes.py::test_single_with_faces_off_never_runs_face_detection	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_analyze_routes.py::test_single_without_detections_skips_the_crop_batch	gone: the crop vectors come from the one engine call, so there is no separate crop batch to fail or skip
+tests/test_face_inference_errors.py::test_a_bug_in_the_face_client_is_not_reported_as_an_outage	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_face_inference_errors.py::test_a_failed_triton_call_raises_a_typed_upstream_error	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_face_inference_errors.py::test_an_undecodable_image_is_a_400	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_face_inference_errors.py::test_the_face_routes_map_the_typed_errors	python: tests/test_engine_routes.py::test_a_failed_face_branch_is_reported_and_keeps_the_other_stages
+tests/test_format_detections_model_scoped.py::TestInferenceServiceThreadsModelNameThrough::test_detect_passes_its_model_name_to_format_detections	python: tests/test_engine_routes.py::test_detect_maps_the_engine_rows_to_normalized_boxes
+tests/test_ocr_failure_status.py::test_analyze_ocr_helper_reports_a_failed_result_and_not_an_empty_one	python: tests/test_engine_routes.py::test_a_failed_text_branch_is_the_502_not_no_text
+tests/test_ocr_failure_status.py::test_predict_is_422_for_an_undecodable_image	python: tests/test_engine_routes.py::test_ocr_of_an_undecodable_photo_is_the_422
+tests/test_ocr_failure_status.py::test_predict_is_502_when_inference_fails	python: tests/test_engine_routes.py::test_a_failed_text_branch_is_the_502_not_no_text
+tests/test_ocr_failure_status.py::test_predict_with_no_text_is_still_a_success	python: tests/test_engine_routes.py::test_a_failed_text_branch_is_the_502_not_no_text
+tests/test_ocr_orientation.py::TestAlpha::test_transparent_png_composites_white_and_is_oriented	gone: the engine decodes and orients the photo; its own tests pin the orientation, and the route no longer decodes
+tests/test_ocr_orientation.py::TestAlpha::test_transparent_png_without_rotation_still_composites_white	gone: the engine decodes and orients the photo; its own tests pin the orientation, and the route no longer decodes
+tests/test_ocr_orientation.py::TestOrientedFrame::test_orientation_1_is_the_plain_decode	gone: the engine decodes and orients the photo; its own tests pin the orientation, and the route no longer decodes
+tests/test_ocr_orientation.py::TestOrientedFrame::test_orientation_6_pixels_match_the_reported_image_size	gone: the engine decodes and orients the photo; its own tests pin the orientation, and the route no longer decodes
+tests/test_ocr_rec_failure_sentinel.py::test_extract_text_filters_out_none_rec_score_even_under_negative_threshold	gone: the engine text branch has no per-line recognition failure (a failure fails the branch: the 502), so there is no sentinel to sanitise
+tests/test_ocr_rec_failure_sentinel.py::test_extract_text_unfiltered_still_serves_none_not_negative_one	gone: the engine text branch has no per-line recognition failure (a failure fails the branch: the 502), so there is no sentinel to sanitise
+tests/test_ocr_rec_failure_sentinel.py::test_no_response_field_in_ocr_predict_can_be_negative	gone: the engine text branch has no per-line recognition failure (a failure fails the branch: the 502), so there is no sentinel to sanitise
+tests/test_ocr_rec_failure_sentinel.py::test_ocr_predict_serves_null_rec_score_with_reason	gone: the engine text branch has no per-line recognition failure (a failure fails the branch: the 502), so there is no sentinel to sanitise
+tests/test_oriented_decode_callers.py::test_analyze_crops_are_cut_from_the_upright_frame	gone: the analyze crops are cut by the engine from the oriented frame, not by a Python helper
+tests/test_triton_unavailable_503.py::test_analyze_returns_503_when_triton_unavailable	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_triton_unavailable_503.py::test_detect_returns_503_when_triton_unavailable	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_triton_unavailable_503.py::test_embed_image_returns_503_when_triton_unavailable	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_triton_unavailable_503.py::test_faces_detect_returns_503_when_triton_unavailable	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_triton_unavailable_503.py::test_ocr_predict_returns_503_when_triton_unavailable	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_triton_unavailable_503.py::test_triton_unavailable_is_not_the_generic_500	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
+tests/test_visual_search_face_lengths.py::test_detect_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
+tests/test_visual_search_face_lengths.py::test_recognize_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
+tests/curation/test_search_image.py::test_box_crops_before_encoding	python: tests/curation/test_search_image.py::test_a_box_goes_to_the_engine_as_the_boxes_input
+tests/curation/test_search_image.py::test_encoder_failure_is_503_never_an_empty_200	python: tests/curation/test_search_image.py::test_a_busy_engine_is_503_never_an_empty_200
+tests/curation/test_search_image.py::test_exif_orientation_is_applied_before_the_crop	rust: native/frame_engine/src/kernels_tests.rs::every_exif_orientation_moves_the_pixels_as_the_python_engine_does
+tests/curation/test_search_image.py::test_happy_path_encodes_once_as_a_crop_and_returns_the_text_shape	python: tests/curation/test_search_image.py::test_happy_path_sends_the_engine_one_call_with_the_pe_crop_plan
+tests/curation/test_search_image.py::test_missing_encoder_is_503	gone: the route has no host encoder to be missing; an engine that cannot answer is the 503 of test_a_busy_engine_is_503_never_an_empty_200
+tests/curation/test_search_image.py::test_oversize_bytes_are_413_before_any_decode	python: tests/curation/test_search_image.py::test_oversize_bytes_are_413_before_the_engine_is_asked
+tests/curation/test_search_image.py::test_referenced_image_is_read_from_the_project_and_boxed	python: tests/curation/test_search_image.py::test_referenced_image_goes_to_the_engine_as_a_file_and_boxed
+tests/curation/test_search_image.py::test_rgba_and_grayscale_become_three_channels	rust: native/frame_engine/src/host/modes.rs::alpha_is_dropped_not_composited
+tests/curation/test_search_image.py::test_too_many_pixels_are_413_before_full_decode	python: tests/curation/test_search_image.py::test_a_picture_the_engine_calls_too_large_is_413
+tests/test_faces_disabled_routes.py::test_face_client_factory_refuses_when_off	gone: the sync face client factory is deleted with the face client; the engine plan refuses face branches with faces_disabled (processing_plan.resolve)

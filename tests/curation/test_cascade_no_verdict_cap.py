@@ -17,16 +17,15 @@ transport failure is no reply at all -- retried, never counted (see
 
 from __future__ import annotations
 
-import io
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from PIL import Image
+from _image_helpers import make_jpeg
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item
-from src.config import get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker, _item
 from src.config.region_rejection import REJECT_REASON_NO_VERDICT
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -50,9 +49,7 @@ def _default_cap(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _jpeg() -> bytes:
-    buf = io.BytesIO()
-    Image.new('RGB', (320, 240), (50, 80, 120)).save(buf, format='JPEG')
-    return buf.getvalue()
+    return make_jpeg()
 
 
 def _no_verdict_reply() -> VlmCombinedReply:
@@ -75,23 +72,20 @@ class TestCombinedNoVerdictIsCapped:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv(ENV, '2')
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_no_verdict_reply(),
         )
-        F = get_region_fields()
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'verify_rejected'
-        assert doc[F.boxes][0]['rejection_reason'] == REJECT_REASON_NO_VERDICT
-        assert doc[F.boxes][0]['bbox_correct'] is None
+        write = record.writes_of('c1')[-1]
+        assert write.status == 'verify_rejected'
+        assert write.boxes[0]['rejection_reason'] == REJECT_REASON_NO_VERDICT
         # The reply's class side lands with it.
-        assert doc[F.visible] is True
-        assert 'vlm_verify_completed_at' in doc
+        assert write.result['visible'] is True
         assert mocks['vlm'].label_combined_batch.await_count >= 2
 
     @pytest.mark.asyncio
@@ -106,28 +100,27 @@ class TestCombinedNoVerdictIsCapped:
 
             raise CombinedTransportError(msg)
 
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_no_verdict_reply(),
             combined_side_effect=_always_fails,
             until_writes=0,
         )
-        F = get_region_fields()
         # No write at all -- a transport failure is retried forever, never
         # counted toward the cap, never parked.
-        assert fake_os.writes == []
-        assert fake_os.live['c1'][F.status] == 'pending_detection'
+        assert record.writes == []
+        assert record.status('c1') == 'pending_detection'
         assert mocks['vlm'].label_combined_batch.await_count >= 2
 
 
 class TestVerifyPlateTransportSignal:
     def _labeler(self) -> VlmLabeler:
-        lab = VlmLabeler(base_url='http://vlm.invalid/v1')
+        lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         lab._post_chat = AsyncMock(side_effect=httpx.ConnectError('down'))  # type: ignore[method-assign]
         return lab
 
@@ -146,7 +139,7 @@ class TestVerifyPlateTransportSignal:
 
     @pytest.mark.asyncio
     async def test_unparseable_reply_is_no_verdict_even_with_opt_in(self) -> None:
-        lab = VlmLabeler(base_url='http://vlm.invalid/v1')
+        lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         lab._post_chat = AsyncMock(  # type: ignore[method-assign]
             return_value={'choices': [{'message': {'content': 'not json'}}]}
         )

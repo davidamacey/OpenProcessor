@@ -1,0 +1,1 @@
+tests/storage/test_reindex_relist_index_offline.py::test_the_revision_follows_the_video_start_offset_and_is_the_head	gone: schema 0063 is the head now; renamed test_the_revision_follows_the_video_start_offset_and_the_chain_floor_follows_it

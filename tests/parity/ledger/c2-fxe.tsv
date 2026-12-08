@@ -1,0 +1,2 @@
+# Lane FXe (chapter 2): the first-request guard test reads OpenSearch through a route that still does, under a name that says so.
+tests/projects/test_guard_installed_at_construction.py::test_first_thumbnail_request_on_a_fresh_app_is_guarded	gone: the search service and its project guard are deleted with their tests; the same facts are held by PostgreSQL row-level security (lane K3a)

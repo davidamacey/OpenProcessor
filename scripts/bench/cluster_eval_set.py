@@ -44,10 +44,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.bench.parity_metrics import box_iou
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.cluster_eval_selection import LOW_RES_PX, SIMILAR
+from scripts.lib import api_auth
 
 
 PAGE_SIZE = 500
@@ -59,23 +59,22 @@ class EvalSetError(Exception):
 
 
 def fetch_crops(client: httpx.Client, base: str) -> Iterator[dict[str, Any]]:
-    page = 1
+    cursor: str | None = None
     while True:
-        resp = client.get(
-            f'{base}/crops',
-            params={
-                'page': page,
-                'page_size': PAGE_SIZE,
-                'include_test': 'true',
-                'include_excluded': 'true',
-            },
-        )
+        params: dict[str, Any] = {
+            'limit': PAGE_SIZE,
+            'include_test': 'true',
+            'include_excluded': 'true',
+        }
+        if cursor is not None:
+            params['cursor'] = cursor
+        resp = client.get(f'{base}/crops', params=params)
         resp.raise_for_status()
         body = resp.json()
         yield from body['crops']
-        if page * PAGE_SIZE >= int(body['total']):
+        cursor = body['next_cursor']
+        if cursor is None:
             return
-        page += 1
 
 
 def load_coco(path: Path) -> dict[str, Any]:
@@ -207,7 +206,11 @@ def build(
 
 def cmd_build(args: argparse.Namespace, *, transport: httpx.BaseTransport | None = None) -> int:
     base = scoped_url(args.api.rstrip('/'), curation_api_prefix(), args.project, '')
-    with httpx.Client(timeout=httpx.Timeout(120.0), transport=transport) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api, args),
+        timeout=httpx.Timeout(120.0),
+        transport=transport,
+    ) as client:
         crops = list(fetch_crops(client, base))
     pin = json.loads(Path(args.eval_manifest).read_text()) if args.eval_manifest else None
     labels, partition, manifest = build(
@@ -234,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest='command', required=True)
     b = sub.add_parser('build', help='write labels, partition and manifest for one project')
     b.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(b)
     b.add_argument('--project', required=True)
     b.add_argument('--coco-gt', required=True)
     b.add_argument('--out-dir', required=True)

@@ -130,7 +130,6 @@ describe('SlotBboxEditor resolves its keys through the keymap', () => {
   function crop(): Crop {
     return {
       id: 'c1',
-      source_image_path: '/img.jpg',
       bbox_norm: { cx: 0.5, cy: 0.5, w: 1, h: 1 },
       class_id: 3,
       class_name: 'widget_a',

@@ -1,0 +1,2 @@
+# Lane EK11 (chapter 11): the account bar no longer demands an exact +1 audit row; a restore that ended no session adds none.
+tests/scripts/test_backup_eval_run7.py::test_no_audit_row_written_by_the_restore_fails_the_account_bar	gone: the audit row is written only when a session existed; test_a_restore_that_ended_no_session_adds_no_audit_row_and_passes proves it

@@ -1,0 +1,133 @@
+//! What the stub answers for several detectors and for the branch `region` (see the module
+//! documentation of [`super`]).
+
+use super::{PipelineError, Tensor};
+use crate::branches::detect::{self, Detections};
+use crate::geometry::letterbox_geometry;
+use crate::wire::EnginePlan;
+
+/// What the stub's detectors found: the main detector's detections, and each later detector's
+/// own (the same boxes under that detector's letterbox, so two detectors give two boxes each).
+pub(super) struct Found {
+    pub(super) main: Detections,
+    pub(super) later: Vec<Detections>,
+}
+
+impl Found {
+    pub(super) fn new(
+        plan: &EnginePlan,
+        main: Detections,
+        frame: (u32, u32),
+    ) -> Result<Self, PipelineError> {
+        let later = plan
+            .more_detectors
+            .iter()
+            .map(|spec| relocated(&main, frame, spec.input_size))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { main, later })
+    }
+
+    fn parts(&self) -> Vec<&Detections> {
+        std::iter::once(&self.main).chain(&self.later).collect()
+    }
+
+    /// Float frame boxes of every kept box, the main detector's first.
+    pub(super) fn frame_boxes(&self) -> Vec<[f64; 4]> {
+        self.parts()
+            .into_iter()
+            .flat_map(Detections::frame_boxes)
+            .collect()
+    }
+}
+
+/// `main`'s boxes as a detector with another `input_size` letterboxes them.
+fn relocated(
+    main: &Detections,
+    (w, h): (u32, u32),
+    input_size: u32,
+) -> Result<Detections, PipelineError> {
+    let lb = letterbox_geometry(i64::from(w), i64::from(h), i64::from(input_size))
+        .map_err(|e| PipelineError::Engine(format!("stub letterbox: {e}")))?;
+    let canvas = |[x1, y1, x2, y2]: [i64; 4]| {
+        [
+            x1 as f64 * lb.scale + lb.pad_w,
+            y1 as f64 * lb.scale + lb.pad_h,
+            x2 as f64 * lb.scale + lb.pad_w,
+            y2 as f64 * lb.scale + lb.pad_h,
+        ]
+        .map(|v| v as f32)
+    };
+    Ok(Detections {
+        boxes: main.rects.iter().copied().map(canvas).collect(),
+        scores: main.scores.clone(),
+        classes: main.classes.clone(),
+        rects: main.rects.clone(),
+        letterbox: lb,
+    })
+}
+
+pub(super) fn detect_tensor(name: &str, found: &Found, frame: (u32, u32)) -> Option<Tensor> {
+    let later: Vec<detect::LaterResult> = found.later.iter().cloned().map(Ok).collect();
+    if let Some((_, t)) = detect::outputs(&found.main, &later)
+        .into_iter()
+        .find(|(n, _)| *n == name)
+    {
+        return Some(t);
+    }
+    if name != "blur_sums" {
+        return None;
+    }
+    blur_tensor(
+        detect::blur_rects_of(&found.parts(), frame.0, frame.1),
+        frame,
+    )
+}
+
+/// `blur_sums` over `(summed, clamped)` rectangles, each summed as the stub's flat photo does.
+fn blur_tensor(
+    (summed, clamped): (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>),
+    frame: (u32, u32),
+) -> Option<Tensor> {
+    let sums: Vec<[i64; 2]> = summed
+        .iter()
+        .map(|[x1, y1, x2, y2]| super::sums_of((x2 - x1) * (y2 - y1)))
+        .collect();
+    detect::blur_sums(frame.0, frame.1, &clamped, &sums).ok()
+}
+
+/// `blur_sums` of the request's given boxes: the frame's row, then one per box, from the
+/// rectangles `stored_box_rects` made.
+pub(super) fn given_blur_tensor(
+    name: &str,
+    rects: &[[i64; 4]],
+    frame: (u32, u32),
+) -> Option<Tensor> {
+    if name != "blur_sums" {
+        return None;
+    }
+    blur_tensor(detect::blur_rects_given(rects, frame.0, frame.1), frame)
+}
+
+/// The answers of the branch `region`: one box inside each given box, the same for every one.
+pub(super) fn region_tensor(name: &str, given: usize) -> Option<Tensor> {
+    let n = i64::try_from(given).ok()?;
+    Some(match name {
+        "region_boxes" => Tensor::Fp64 {
+            shape: vec![n, 4],
+            data: [0.1, 0.1, 0.9, 0.9].repeat(given),
+        },
+        "region_scores" => Tensor::Fp64 {
+            shape: vec![n],
+            data: vec![0.9; given],
+        },
+        "region_classes" => Tensor::Int32 {
+            shape: vec![n],
+            data: vec![0; given],
+        },
+        "region_counts" => Tensor::Int32 {
+            shape: vec![n],
+            data: vec![1; given],
+        },
+        _ => return None,
+    })
+}

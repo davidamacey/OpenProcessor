@@ -44,7 +44,7 @@ Each registered VLM endpoint is its own row, with its resolved model, an
 **active** chip, and a link to [VLM models](./vlm-models.md) when the
 registry is available.
 
-<Screenshot name="cropwright/models-1600.png" alt="Cropwright Model registry page" caption="Models — live status of every inference service" />
+<Screenshot name="app/workspace-models-1440.webp" alt="Cropwright Model registry page" caption="Models — live status of every inference service" />
 
 <Screenshot name="cropwright/models-sharing-1600.png" alt="Models page showing the owner's model shared with other projects" caption="Models — a model shared with other projects, with Stop sharing" />
 

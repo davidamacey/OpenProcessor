@@ -1,13 +1,13 @@
 #!/bin/bash
 # =============================================================================
-# PP-OCRv5 Model Export Script for Triton Inference Server
+# PP-OCRv6 Model Export Script for Triton Inference Server
 # =============================================================================
 #
-# This script automates the full export pipeline for PP-OCRv5 OCR models:
+# This script automates the full export pipeline for PP-OCRv6 OCR models:
 # 1. Download ONNX models (detection + recognition)
-# 2. Convert to TensorRT engines with optimal settings
-# 3. Setup dictionary files
-# 4. Restart Triton to load new models
+# 2. Build the TensorRT engines the frame engine runs (paddleocr_det_trt_uint8 and
+#    paddleocr_rec_trt_uint8; export/export_paddleocr_det.py and export_paddleocr_rec.py write
+#    their config.pbtxt)
 #
 # Usage:
 #   ./scripts/export_paddleocr.sh [command]
@@ -19,6 +19,7 @@
 #   det        - Export detection model only
 #   rec        - Export recognition model only
 #   restart    - Restart Triton server
+#   reload     - Reload the OCR models without a restart
 #   test       - Run OCR test
 #   clean      - Remove all OCR model files
 #   status     - Check model status
@@ -29,9 +30,9 @@
 #
 # =============================================================================
 
-# Paths, shapes and ports are read by the sourced lib/paddleocr_*.sh functions.
+# Paths and ports are read by the sourced lib/paddleocr_*.sh functions.
 # shellcheck disable=SC2034
-set -eo pipefail  # Exit on error; propagate pipe failures
+set -eo pipefail # Exit on error; propagate pipe failures
 
 # Colors for output
 RED='\033[0;31m'
@@ -44,7 +45,6 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 MODELS_DIR="$PROJECT_DIR/models"
-PYTORCH_MODELS_DIR="$PROJECT_DIR/pytorch_models/paddleocr"
 
 # shellcheck source=lib/ports.sh
 source "${SCRIPT_DIR}/lib/ports.sh"
@@ -56,32 +56,11 @@ API_PORT="$(env_port API_PORT 4603)"
 TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
 
 # Model paths
-DET_ONNX_NAME="ppocr_det_v5_mobile.onnx"
-REC_ONNX_NAME="ppocr_rec_v5_mobile.onnx"
-DET_PLAN="$MODELS_DIR/paddleocr_det_trt/1/model.plan"
-REC_PLAN="$MODELS_DIR/paddleocr_rec_trt/1/model.plan"
-DICT_FILE="$MODELS_DIR/paddleocr_rec_trt/ppocrv5_dict.txt"
-
-# TensorRT configuration
-# Workspace per model: trt_workspace_gb (scripts/lib/trt_settings.sh), used with the
-# --memPoolSize=workspace:<N>G syntax (not --workspace)
-TRT_FP16=""   # trtexec --fp16 was removed in TensorRT 11 (strongly-typed builds follow the ONNX dtypes)
-
-# Detection model shapes (H,W are multiples of 32, max 960)
-DET_MIN_SHAPES="x:1x3x32x32"
-DET_OPT_SHAPES="x:1x3x736x736"
-DET_MAX_SHAPES="x:4x3x960x960"
-
-# Recognition model shapes (height=48, width=48-2048 dynamic)
-# NOTE: min width=48 (not 8) matches the export_paddleocr_rec.py working config
-REC_MIN_SHAPES="x:1x3x48x48"
-REC_OPT_SHAPES="x:32x3x48x320"
-REC_MAX_SHAPES="x:64x3x48x2048"
+DET_PLAN="$MODELS_DIR/paddleocr_det_trt_uint8/1/model.plan"
+REC_PLAN="$MODELS_DIR/paddleocr_rec_trt_uint8/1/model.plan"
 
 # shellcheck source=lib/paddleocr_export.sh
 source "${SCRIPT_DIR}/lib/paddleocr_export.sh"
-# shellcheck source=lib/paddleocr_config.sh
-source "${SCRIPT_DIR}/lib/paddleocr_config.sh"
 # shellcheck source=lib/paddleocr_ops.sh
 source "${SCRIPT_DIR}/lib/paddleocr_ops.sh"
 
@@ -92,30 +71,17 @@ source "${SCRIPT_DIR}/lib/paddleocr_ops.sh"
 run_full_pipeline() {
     echo ""
     echo "=========================================="
-    echo "PP-OCRv5 Full Export Pipeline"
+    echo "PP-OCRv6 Full Export Pipeline"
     echo "=========================================="
     echo ""
 
-    # 1. Download detection ONNX + generate English recognition ONNX
-    log_info "Step 1/5: Downloading/generating ONNX models..."
+    # 1. Download the detection and recognition ONNX
+    log_info "Step 1/2: Downloading ONNX models..."
     download_models || return 1
 
-    # 2. Setup dictionary
-    log_info "Step 2/5: Setting up dictionary..."
-    setup_dictionary
-
-    # 3. Export to TensorRT (uses docker compose run, no running Triton needed)
-    log_info "Step 3/5: Exporting to TensorRT..."
+    # 2. Export to TensorRT (uses docker compose run, no running Triton needed)
+    log_info "Step 2/2: Exporting to TensorRT..."
     export_all_trt || return 1
-
-    # 4. Create configs
-    log_info "Step 4/5: Creating Triton configs..."
-    create_configs
-
-    # 5. Cleanup temporary ONNX files from models dir
-    log_info "Step 5/5: Cleaning up..."
-    rm -f "$MODELS_DIR/$DET_ONNX_NAME"
-    rm -f "$MODELS_DIR/$REC_ONNX_NAME"
 
     echo ""
     log_success "Export pipeline complete!"
@@ -127,7 +93,7 @@ run_full_pipeline() {
 # =============================================================================
 
 show_help() {
-    echo "PP-OCRv5 Model Export Script"
+    echo "PP-OCRv6 Model Export Script"
     echo ""
     echo "Usage: $0 [command]"
     echo ""
@@ -137,8 +103,6 @@ show_help() {
     echo "  trt        Convert ONNX to TensorRT only"
     echo "  det        Export detection model only"
     echo "  rec        Export recognition model only"
-    echo "  config     Create Triton configs only"
-    echo "  dict       Setup dictionary file only"
     echo "  restart    Restart Triton server"
     echo "  reload     Reload OCR models without restart"
     echo "  test       Run OCR test"
@@ -147,7 +111,7 @@ show_help() {
     echo "  help       Show this help"
     echo ""
     echo "Examples:"
-    echo "  $0 all           # Full pipeline: download + TRT + configs + restart"
+    echo "  $0 all           # Full pipeline: download + TRT"
     echo "  $0 trt           # Convert existing ONNX to TensorRT"
     echo "  $0 det           # Export detection model only"
     echo "  $0 status        # Check current status"
@@ -175,12 +139,6 @@ main() {
             unload_models_for_memory
             export_recognition
             ;;
-        config)
-            create_configs
-            ;;
-        dict)
-            setup_dictionary
-            ;;
         restart)
             restart_triton
             ;;
@@ -196,7 +154,7 @@ main() {
         clean)
             clean_all
             ;;
-        help|--help|-h)
+        help | --help | -h)
             show_help
             ;;
         *)

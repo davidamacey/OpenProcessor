@@ -1,122 +1,97 @@
-"""``GET /crops`` import filters: ``import_id``, ``dataset_split``,
-``label_source``, ``on_negative_frame``, ``proposed_by_import``."""
+"""``GET /crops`` import filters: ``import_id``, ``dataset_split``, ``label_source``,
+``on_negative_frame``, ``proposed_by_import``.
+
+The route hands each one to the list service as a field of the item filter; what a field matches is
+stated in ``tests/storage/test_item_filter_rules.py`` and run against rows in the database tests.
+"""
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
-
-
-ITEMS = base_curation_config().items_index
-URL = '/curation/projects/default/crops'
+from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
+from src.db.repos.item_records import DetectionRecord
+from src.domain.list_totals import Total
+from src.services.curation.crop_listing import CropPage
 
 
-def _item(crop_id: str, **over: Any) -> dict[str, Any]:
-    doc: dict[str, Any] = {
-        'crop_id': crop_id,
-        'image_id': f'img-{crop_id}',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_source': 'external_label',
-        'label_source': 'import',
-        'import_ids': ['imp1'],
-        'dataset_split': 'train',
-        'updated_at': '2026-10-01T00:00:00+00:00',
-    }
-    doc.update(over)
-    return doc
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
-
-SEEDED = {
-    'lab_train': _item('lab_train'),
-    'lab_val': _item('lab_val', dataset_split='val', import_ids=['imp2']),
-    'prop': _item(
-        'prop',
-        class_source='item_proposal',
-        label_source='item_proposal',
-        import_ids=[],
-        dataset_split=None,
-        proposed_by_import='imp1',
-    ),
-    'prop_neg': _item(
-        'prop_neg',
-        class_source='item_proposal',
-        label_source='item_proposal',
-        import_ids=[],
-        dataset_split=None,
-        proposed_by_import='imp2',
-        on_negative_frame=True,
-    ),
-    'plain': _item(
-        'plain', class_source='human', label_source='human', import_ids=[], dataset_split=None
-    ),
-}
+URL = f'{BASE}/crops'
+IMPORT = uuid.UUID(int=500)
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from _curation_app import mount_curation_routers
-
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    async def _noop(*_a: Any, **_k: Any) -> None:
-        return None
-
-    monkeypatch.setattr('src.services.curation.index_bootstrap.ensure_indexes', _noop)
-    fake = QueryFakeOpenSearch({ITEMS: dict(SEEDED)})
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    with TestClient(app) as c:
-        yield c
+def script() -> Scripted:
+    return Scripted()
 
 
-def _ids(client: TestClient, **params: Any) -> set[str]:
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
+    return scripted_client(monkeypatch, script)
+
+
+def _asked(client: TestClient, script: Scripted, **params: Any) -> Any:
     r = client.get(URL, params=params)
     assert r.status_code == 200, r.text
-    return {c['crop_id'] for c in r.json()['crops']}
+    return script.page_calls[-1]['filter']
 
 
-def test_import_id_matches_labels_and_proposals_of_that_import(client: TestClient) -> None:
-    assert _ids(client, import_id='imp1') == {'lab_train', 'prop'}
-    assert _ids(client, import_id='imp2') == {'lab_val', 'prop_neg'}
-    assert _ids(client, import_id='nope') == set()
+def test_each_import_param_reaches_the_service_as_its_filter_field(
+    client: TestClient, script: Scripted
+) -> None:
+    assert _asked(client, script, import_id=str(IMPORT)).import_id == str(IMPORT)
+    assert _asked(client, script, dataset_split='val').dataset_split == 'val'
+    assert _asked(client, script, label_source='import').label_source == 'import'
 
 
-def test_dataset_split(client: TestClient) -> None:
-    assert _ids(client, dataset_split='val') == {'lab_val'}
-    assert _ids(client, dataset_split='train') == {'lab_train'}
+@pytest.mark.parametrize('wanted', [True, False])
+def test_the_two_way_flags_reach_the_service_in_both_directions(
+    client: TestClient, script: Scripted, wanted: bool
+) -> None:
+    assert _asked(client, script, on_negative_frame=wanted).on_negative_frame is wanted
+    assert _asked(client, script, proposed_by_import=wanted).proposed_by_import is wanted
 
 
-def test_label_source(client: TestClient) -> None:
-    assert _ids(client, label_source='import') == {'lab_train', 'lab_val'}
+def test_a_param_left_out_is_not_a_constraint(client: TestClient, script: Scripted) -> None:
+    f = _asked(client, script)
+    assert f.is_empty()
+    assert f.on_negative_frame is None
+    assert f.proposed_by_import is None
 
 
-def test_on_negative_frame_both_directions(client: TestClient) -> None:
-    assert _ids(client, on_negative_frame=True) == {'prop_neg'}
-    assert 'prop_neg' not in _ids(client, on_negative_frame=False)
-    assert len(_ids(client, on_negative_frame=False)) == 4
+def test_filters_combine_in_one_filter(client: TestClient, script: Scripted) -> None:
+    f = _asked(
+        client,
+        script,
+        import_id=str(IMPORT),
+        on_negative_frame=True,
+        proposed_by_import=True,
+    )
+    assert (f.import_id, f.on_negative_frame, f.proposed_by_import) == (str(IMPORT), True, True)
 
 
-def test_proposed_by_import_both_directions(client: TestClient) -> None:
-    assert _ids(client, proposed_by_import=True) == {'prop', 'prop_neg'}
-    assert _ids(client, proposed_by_import=False) == {'lab_train', 'lab_val', 'plain'}
-
-
-def test_filters_combine(client: TestClient) -> None:
-    assert _ids(client, import_id='imp1', proposed_by_import=True) == {'prop'}
-    assert _ids(client, import_id='imp2', on_negative_frame=True, proposed_by_import=True) == {
-        'prop_neg'
-    }
-
-
-def test_the_wire_item_carries_the_import_fields(client: TestClient) -> None:
-    crops = client.get(URL, params={'import_id': 'imp2', 'on_negative_frame': True}).json()['crops']
-    (item,) = crops
-    assert item['proposed_by_import'] == 'imp2'
-    assert item['on_negative_frame'] is True
+def test_the_wire_item_carries_the_import_fields(client: TestClient, script: Scripted) -> None:
+    detection = DetectionRecord(
+        analyser_id=1, bbox=[0.1, 0.1, 0.5, 0.5], class_name=None, class_id=None, confidence=None,
+        proposal_name=None, blur_lap_var=None, blur_lap_ratio=None, blur_full_var=None,
+        prompt=None, mask_polygon=None, import_id=IMPORT,
+    )  # fmt: skip
+    item = replace(
+        record(1, import_ids=[IMPORT]),
+        detections=(detection,),
+        dataset_split='val',
+        on_negative_frame=True,
+    )
+    other = record(2)
+    script.page = CropPage([item, other], None, counts(Total.exact(2)))
+    served, plain = client.get(URL, params={'import_id': str(IMPORT)}).json()['crops']
+    assert served['proposed_by_import'] == str(IMPORT)
+    assert served['import_ids'] == [str(IMPORT)]
+    assert (served['dataset_split'], served['on_negative_frame']) == ('val', True)
+    assert (plain['dataset_split'], plain['on_negative_frame']) == (None, False)

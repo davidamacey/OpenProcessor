@@ -1,0 +1,3 @@
+// Your Apple team id: ten letters and digits, shown in Xcode under Settings > Accounts > your team, and on
+// https://developer.apple.com/account under Membership details. A free Apple Account has a "Personal Team".
+OP_DEVELOPMENT_TEAM = ABCDE12345

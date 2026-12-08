@@ -1,65 +1,54 @@
 """The loop's pinned partition: what the roots are, who is in them, and the snapshot.
 
-The partition is read through :class:`PartitionReader`; :class:`ClusterFieldPartition` is
-the only implementation and the only reader of ``cluster_id`` in the loop. A versioned
-partition (stable cluster identities) implements the same two calls, so the driver, the
-gate and the writer do not change.
+The loop's clusters are the serving partition's (research clustering plan 7.2). A root is one
+cluster of the partition the run pinned: named by its stable ``cluster_uid`` and, in node paths and
+on the wire, by the ``display_no`` the cluster cards show (``r<display_no>``; the number names a
+cluster only within one partition, which is why the run pins the partition id). The partition
+and its cluster list are read from PostgreSQL, where a partition is immutable once ready; the
+members and their class state are read from the record (``cluster_memberships`` of the pinned
+partition joined to ``item_state``, :mod:`src.db.repos.loop_partition_reads`). Only ``assigned``
+members are in a root: a ``review`` member never propagates.
 
-At start every root's members are snapshotted into the job directory with the lock-rule
-state and class-state token each had: the loop works on that pinned set, never on what the
-cluster field says later. ``root_of`` is how it notices an item that has since moved.
+At start every root's members are snapshotted behind the storage seam with the lock-rule state
+each had: the loop works on that pinned set, never on what the items say later. ``root_of`` is how it notices an item that has since moved to another cluster or been
+re-projected by another partition.
 """
 
 from __future__ import annotations
 
-import json
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from src.clients.curation_opensearch.crops import mget_crops
-from src.clients.occ import is_locked_class
-from src.config.curation_accessors import items_index
-from src.domain.loop_tree import parse_path, root_path
+from src.db.repos import loop_partition_reads as reads
+from src.db.repos.items import item_keys_by_crop_id
+from src.domain.loop_tree import root_path
+from src.services.clustering.assign import serving_partition_id
 from src.services.curation.assist.scope import membership_digest
-from src.services.curation.class_write_guard import (
-    CLASS_GUARD_SOURCE_FIELDS,
-    class_state_token,
-    class_write_locked,
-)
-from src.services.curation.cluster_ids import RESIDUAL_CLUSTER_ID_OFFSET
-from src.services.curation.reprocess_targets import scan_items
-from src.utils.atomic_write import atomic_write_json
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Mapping, Sequence
+    from contextlib import AbstractAsyncContextManager
 
-    from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 MemberStateName = Literal['eligible', 'locked', 'holdout', 'excluded']
-_PAGE = 500
-_ELIGIBLE: dict[str, Any] = {
-    'filter': {
-        'bool': {
-            'must_not': [
-                {'term': {'test_holdout': True}},
-                {'term': {'class_excluded': True}},
-                {'term': {'class_validated': True}},
-                {'wildcard': {'class_source': '*human*'}},
-            ]
-        }
-    }
-}
-"""The query form of :func:`member_state`'s ``eligible``: not frozen, not shelved, not validated
-by anyone and not a person's class (a validated import is ``class_validated``)."""
-_SNAPSHOT_DIR = 'members'
+type SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+"""Opens a session scoped to the run's project (the job's ``ctx.session``, or a route's
+``project_tx``)."""
+ASSIGNED = reads.ASSIGNED
+PINNED_KIND = 'serving_partition'
+
+
+class NoServingPartitionError(RuntimeError):
+    """The project serves no partition of the target: there are no clusters to work on."""
 
 
 @dataclass(frozen=True)
 class PartitionScope:
-    cluster_ids: Sequence[int] | None
-    """``None`` = every candidate cluster."""
+    cluster_uids: Sequence[str] | None
+    """``None`` = every cluster of the partition."""
     min_root_size: int
 
 
@@ -67,10 +56,15 @@ class PartitionScope:
 class RootSize:
     """A candidate root counted in the store, without reading its members."""
 
-    cluster_id: int
+    cluster_uid: str
+    display_no: int
     members: int
     eligible: int
     """Members the loop could ask about and write (the snapshot's ``eligible`` ones)."""
+
+    @property
+    def key(self) -> str:
+        return root_path(self.display_no)
 
 
 @dataclass(frozen=True)
@@ -80,8 +74,6 @@ class MemberState:
     """``eligible`` may be asked and written; the others never are (a locked member is
     ground truth for the veto)."""
     class_name: str | None
-    token: tuple[Any, ...]
-    """:func:`~src.services.curation.class_write_guard.class_state_token` at snapshot."""
     truth: bool
     """A class a person or a validated import set: ground truth for the veto. A class
     validated by an automated writer is locked but is not evidence."""
@@ -89,12 +81,16 @@ class MemberState:
 
 @dataclass(frozen=True)
 class RootRef:
-    key: str
-    cluster_id: int
+    display_no: int
+    cluster_uid: str
     version: str
     """Digest of the member ids: equal members, equal version."""
     members: list[MemberState]
     """Every member at snapshot time, sorted by id."""
+
+    @property
+    def key(self) -> str:
+        return root_path(self.display_no)
 
     @property
     def member_ids(self) -> list[str]:
@@ -105,181 +101,202 @@ class RootRef:
         return [m.crop_id for m in self.members if m.state == 'eligible']
 
 
-class PartitionReader(Protocol):
+class RootReader(Protocol):
+    async def pin(self) -> uuid.UUID:
+        """Pin the serving partition for this run; its id."""
+        ...
+
     async def survey(self, scope: PartitionScope) -> list[RootSize]:
         """The roots of ``scope`` with their sizes (what a plan shows); reads no members."""
         ...
 
-    async def roots(self, scope: PartitionScope) -> list[RootRef]: ...
+    async def snapshots(self, scope: PartitionScope) -> list[RootRef]: ...
 
     async def root_of(self, ids: Sequence[str]) -> dict[str, str]:
         """Root key each id belongs to now; an id in no root is absent."""
         ...
 
 
-def member_state(crop_id: str, source: dict[str, Any]) -> MemberState:
+@dataclass(frozen=True)
+class ClusterRoot:
+    """One cluster of a partition, as the loop sees a root."""
+
+    partition_id: uuid.UUID
+    cluster_uid: uuid.UUID
+    size: int
+    display_no: int
+
+
+def member_state(row: reads.MemberRow) -> MemberState:
+    """The member as the lock rule sees it: the holdout and the set-aside are never touched, a class
+    a person or a validated import set (or any writer validated) is locked, the rest is eligible."""
     state: MemberStateName
-    if source.get('test_holdout'):
+    if row.holdout:
         state = 'holdout'
-    elif source.get('class_excluded'):
+    elif row.excluded:
         state = 'excluded'
-    elif class_write_locked(source):
+    elif row.class_locked or row.class_validated:
         state = 'locked'
     else:
         state = 'eligible'
     return MemberState(
-        crop_id=crop_id,
+        crop_id=row.crop_id,
         state=state,
-        class_name=source.get('class_name') or None,
-        token=class_state_token(source),
-        truth=state == 'locked' and is_locked_class(source),
+        class_name=row.class_name or None,
+        truth=state == 'locked' and row.class_locked,
     )
 
 
-class ClusterFieldPartition:
-    """Roots are clusters named by the stored ``cluster_id``."""
+class PartitionReader:
+    """The loop's reader of the serving partition.
 
-    def __init__(self, opensearch: AsyncOpenSearch) -> None:
-        self._os = opensearch
+    A reader is bound to one project and target and, once :meth:`pin` has run (or a resumed
+    slice built it with :meth:`for_run`), to one partition: every later read is of that
+    partition, whatever the project serves by then.
+    """
+
+    def __init__(
+        self,
+        sessions: SessionFactory,
+        *,
+        project: uuid.UUID,
+        target: str = 'item',
+        partition_id: uuid.UUID | None = None,
+    ) -> None:
+        self._sessions = sessions
+        self._project = project
+        self._target = target
+        self.partition_id = partition_id
+        self._display: dict[str, int] | None = None
+
+    @classmethod
+    def for_run(
+        cls,
+        sessions: SessionFactory,
+        *,
+        project: uuid.UUID,
+        pinned: Mapping[str, Any],
+        target: str = 'item',
+    ) -> PartitionReader:
+        """The reader of a run: bound to the partition its first slice pinned, if it has run."""
+        found = (pinned.get('partition') or {}).get('partition_id')
+        return cls(
+            sessions,
+            project=project,
+            target=target,
+            partition_id=None if found is None else uuid.UUID(str(found)),
+        )
+
+    @staticmethod
+    async def roots(
+        session: AsyncSession,
+        *,
+        project: uuid.UUID,
+        target: str,
+        partition_id: uuid.UUID | None = None,
+    ) -> list[ClusterRoot]:
+        """The clusters of ``partition_id`` (default: the serving partition of ``target``, class
+        level), in display order."""
+        if partition_id is None:
+            partition_id = await serving_partition_id(session, project=project, target=target)
+        if partition_id is None:
+            return []
+        return [
+            ClusterRoot(partition_id, r.cluster_uid, r.size, r.display_no)
+            for r in await reads.partition_roots(session, partition_id)
+        ]
+
+    async def pin(self) -> uuid.UUID:
+        async with self._sessions() as session:
+            found = await serving_partition_id(session, project=self._project, target=self._target)
+        if found is None:
+            msg = f'the project serves no {self._target} partition: run clustering first'
+            raise NoServingPartitionError(msg)
+        self.partition_id = found
+        self._display = None
+        return found
+
+    def _pinned(self) -> uuid.UUID:
+        if self.partition_id is None:
+            msg = 'the reader has no pinned partition'
+            raise RuntimeError(msg)
+        return self.partition_id
+
+    async def _display_nos(self) -> dict[str, int]:
+        """Display number of each cluster uid of the pinned partition (immutable once ready,
+        so read once)."""
+        if self._display is None:
+            partition_id = self._pinned()
+            async with self._sessions() as session:
+                clusters = await self.roots(
+                    session, project=self._project, target=self._target, partition_id=partition_id
+                )
+            self._display = {str(c.cluster_uid): c.display_no for c in clusters}
+        return self._display
 
     async def survey(self, scope: PartitionScope) -> list[RootSize]:
-        if scope.cluster_ids is None:
-            query: dict[str, Any] = {'range': {'cluster_id': {'gte': RESIDUAL_CLUSTER_ID_OFFSET}}}
-        else:
-            query = {'terms': {'cluster_id': list(scope.cluster_ids)}}
-        sizes: list[RootSize] = []
-        after: dict[str, Any] | None = None
-        while True:
-            composite: dict[str, Any] = {
-                'size': _PAGE,
-                'sources': [{'cluster_id': {'terms': {'field': 'cluster_id'}}}],
-            }
-            if after is not None:
-                composite['after'] = after
-            resp = await self._os.search(
-                index=items_index(),
-                body={
-                    'size': 0,
-                    'query': query,
-                    'aggs': {'roots': {'composite': composite, 'aggs': {'eligible': _ELIGIBLE}}},
-                },
-            )
-            agg = resp['aggregations']['roots']
-            buckets = agg.get('buckets') or []
-            sizes.extend(
-                RootSize(
-                    int(b['key']['cluster_id']),
-                    int(b['doc_count']),
-                    int(b['eligible']['doc_count']),
-                )
-                for b in buckets
-            )
-            after = agg.get('after_key')
-            if not buckets or after is None:
-                return [s for s in sizes if s.members >= scope.min_root_size]
-
-    async def _snapshot(self, cluster_id: int) -> RootRef:
-        found = await scan_items(
-            self._os,
-            {'term': {'cluster_id': cluster_id}},
-            index=items_index(),
-            includes=[*CLASS_GUARD_SOURCE_FIELDS, 'test_holdout'],
+        display = await self._display_nos()
+        wanted = (
+            None
+            if scope.cluster_uids is None
+            else [uuid.UUID(u) for u in scope.cluster_uids if str(u) in display]
         )
-        members = sorted((member_state(cid, src) for cid, src in found), key=lambda m: m.crop_id)
+        if wanted is not None and not wanted:
+            return []
+        async with self._sessions() as session:
+            counts = await reads.survey_roots(
+                session, self._project, self._pinned(), cluster_uids=wanted
+            )
+        sizes = [
+            RootSize(str(c.cluster_uid), display[str(c.cluster_uid)], c.members, c.eligible)
+            for c in counts
+            if str(c.cluster_uid) in display
+        ]
+        return sorted(
+            (s for s in sizes if s.members >= scope.min_root_size), key=lambda s: s.display_no
+        )
+
+    async def _snapshot(self, size: RootSize) -> RootRef:
+        async with self._sessions() as session:
+            found = await reads.root_members(
+                session, self._project, self._pinned(), uuid.UUID(size.cluster_uid)
+            )
+        members = sorted((member_state(row) for row in found), key=lambda m: m.crop_id)
         return RootRef(
-            key=root_path(cluster_id),
-            cluster_id=cluster_id,
+            display_no=size.display_no,
+            cluster_uid=size.cluster_uid,
             version=membership_digest([m.crop_id for m in members]),
             members=members,
         )
 
-    async def roots(self, scope: PartitionScope) -> list[RootRef]:
-        return [await self._snapshot(size.cluster_id) for size in await self.survey(scope)]
+    async def snapshots(self, scope: PartitionScope) -> list[RootRef]:
+        return [await self._snapshot(size) for size in await self.survey(scope)]
 
     async def root_of(self, ids: Sequence[str]) -> dict[str, str]:
-        docs = await mget_crops(self._os, list(ids), source_includes=['cluster_id'])
-        out: dict[str, str] = {}
-        for crop_id, doc in docs.items():
-            cluster_id = (doc.get('_source') or {}).get('cluster_id')
-            if isinstance(cluster_id, int) and not isinstance(cluster_id, bool) and cluster_id >= 0:
-                out[crop_id] = root_path(cluster_id)
-        return out
-
-
-def _snapshot_file(job_dir: Path, key: str) -> Path:
-    _, indices = parse_path(key)
-    if indices:
-        msg = f'not a root path: {key!r}'
-        raise ValueError(msg)
-    return job_dir / _SNAPSHOT_DIR / f'{key}.json'
-
-
-def snapshot_line(root: RootRef) -> dict[str, Any]:
-    """The ``roots.jsonl`` entry that points at a root's snapshot file."""
-    return {
-        'root': root.key,
-        'cluster_id': root.cluster_id,
-        'n': len(root.members),
-        'digest': root.version,
-        'members_file': f'{_SNAPSHOT_DIR}/{root.key}.json',
-    }
-
-
-def write_snapshot(job_dir: Path, root: RootRef) -> dict[str, Any]:
-    """Persist ``root`` under ``job_dir`` (atomic rename: a snapshot is whole or absent)
-    and return its ``roots.jsonl`` entry."""
-    target = _snapshot_file(job_dir, root.key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    body = {
-        'root': root.key,
-        'cluster_id': root.cluster_id,
-        'version': root.version,
-        'members': [
-            {
-                'id': m.crop_id,
-                'state': m.state,
-                'class_name': m.class_name,
-                'token': list(m.token),
-                'truth': m.truth,
-            }
-            for m in root.members
-        ],
-    }
-    atomic_write_json(target, body, default=None)
-    return snapshot_line(root)
-
-
-def read_snapshot(job_dir: Path, key: str) -> RootRef:
-    """The snapshot of root ``key``; one that is missing or unreadable is an error, never
-    an empty root."""
-    target = _snapshot_file(job_dir, key)
-    try:
-        raw = json.loads(target.read_text(encoding='utf-8'))
-        return RootRef(
-            key=raw['root'],
-            cluster_id=int(raw['cluster_id']),
-            version=raw['version'],
-            members=[
-                MemberState(
-                    m['id'], m['state'], m['class_name'], tuple(m['token']), bool(m['truth'])
-                )
-                for m in raw['members']
-            ],
-        )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        msg = f'snapshot of {key} is missing or unreadable: {exc}'
-        raise ValueError(msg) from exc
+        partition_id = self._pinned()
+        display = await self._display_nos()
+        async with self._sessions() as session:
+            keys = await item_keys_by_crop_id(session, self._project, ids)
+            placed = await reads.member_roots(session, partition_id, list(keys.values()))
+        key_to_wire = {key: crop_id for crop_id, key in keys.items()}
+        return {
+            key_to_wire[key]: root_path(display[str(uid)])
+            for key, uid in placed.items()
+            if str(uid) in display
+        }
 
 
 __all__ = [
-    'ClusterFieldPartition',
+    'ASSIGNED',
+    'PINNED_KIND',
+    'ClusterRoot',
     'MemberState',
+    'NoServingPartitionError',
     'PartitionReader',
     'PartitionScope',
+    'RootReader',
     'RootRef',
     'RootSize',
+    'SessionFactory',
     'member_state',
-    'read_snapshot',
-    'snapshot_line',
-    'write_snapshot',
 ]

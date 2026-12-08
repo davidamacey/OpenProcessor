@@ -12,38 +12,58 @@ from typing import Annotated, Literal, TypedDict
 
 from pydantic import Field
 
+from src.schemas.curation.views import HiddenCounts, SortOption
+
 
 class ClusterRepresentative(TypedDict):
     crop_id: str
-    cluster_distance: float | None
+    cluster_score: Annotated[
+        float | None, Field(description='Similarity to the cluster; higher is closer.')
+    ]
     class_name: str | None
-    cluster_subid: str | None
+    thumbnail_url: Annotated[
+        str, Field(description="The item's served thumbnail, with its `c` cache key.")
+    ]
 
 
 class ClusterCard(TypedDict):
-    cluster_id: int
-    cluster_kind: Literal['class', 'candidate', 'unassigned']
+    cluster_uid: str
+    display_no: Annotated[
+        int | None,
+        Field(
+            description='The number the serving partition gave the cluster (r<display_no>); '
+            'null when no serving partition names it.'
+        ),
+    ]
     size: int
     validated_count: int
     labelled_count: int
-    dominant_class_id: int | None
     dominant_class_name: str | None
     dominant_count: int
-    purity: Annotated[
-        float | None,
-        Field(description='Share of measured members whose nearest centroid is their own cluster.'),
+    display_name: Annotated[
+        str,
+        Field(
+            description='The one name a page shows for the cluster: its dominant class, else the '
+            "detector's most common class, else empty. The same rule an item's `display_name` "
+            'follows.'
+        ),
     ]
-    purity_n: int
-    purity_basis: str
-    purity_tier: Literal['pure', 'mixed', 'noisy'] | None
+    display_name_kind: Annotated[
+        Literal['class', 'detector', 'none'],
+        Field(description='Where `display_name` came from.'),
+    ]
+    near_dup_group_count: Annotated[
+        int,
+        Field(
+            description='How many near-duplicate groups the members belong to; 0 when none of '
+            'them is in a group.'
+        ),
+    ]
     label_agreement: Annotated[
-        float | None, Field(description="The top class's share of the labelled members.")
+        float | None, Field(description="The top class's share of the labeled members.")
     ]
     labelled_share: float | None
-    promotable: bool
     is_unlabeled: bool
-    n_subclusters: int
-    subcluster_ids: list[str]
     updated_at: str | None
     representatives: list[ClusterRepresentative]
     detector_top_class: Annotated[
@@ -57,17 +77,24 @@ class ClusterCard(TypedDict):
     validation_state: Literal['none', 'partial', 'complete']
     review_counts: Annotated[
         dict[str, int],
-        Field(description='Members each review tab would show for this cluster, by tab id.'),
+        Field(
+            description=(
+                'Members each review tab would show for this cluster, by tab id. A tab the store '
+                'has not counted for this cluster is left out, never 0.'
+            )
+        ),
     ]
     needs_review_count: Annotated[
-        int, Field(description="review_counts['all']: the review queue sort key.")
+        int,
+        Field(
+            description=(
+                'The review queue sort key: the live objects in the cluster that no person '
+                'confirmed yet (not validated). An import-validated label counts as confirmed, '
+                'the same as the lock rule treats it.'
+            )
+        ),
     ]
     flags: Annotated[list[str], Field(description='Quality flag codes, see flag_vocabulary.')]
-
-
-class ClusterSortOption(TypedDict):
-    id: str
-    label: str
 
 
 class ClusterFlag(TypedDict):
@@ -76,11 +103,10 @@ class ClusterFlag(TypedDict):
     description: str
 
 
-class PurityThresholds(TypedDict):
-    pure_min: float
-    mixed_min: float
-    promote_min_members: int
-    promote_min_labelled_share: float
+class PendingPartition(TypedDict):
+    partition_id: str
+    clusters: int
+    items: int
 
 
 class ClusterListResponse(TypedDict):
@@ -88,23 +114,41 @@ class ClusterListResponse(TypedDict):
     total: Annotated[
         int, Field(description='Cards after the filters, before representatives paging.')
     ]
-    total_class_clusters: int
-    total_candidate_clusters: int
-    cluster_id_offset: int
-    purity_thresholds: PurityThresholds
-    core_similarity_min: float
     representatives_offset: int
     representatives_limit: int
     sort: Annotated[str, Field(description='The sort applied.')]
-    sort_options: list[ClusterSortOption]
+    sort_options: list[SortOption]
     flag_vocabulary: list[ClusterFlag]
     truncated: Annotated[
         bool,
         Field(
             description=(
-                'The aggregation returned max_clusters buckets, so the list may be '
+                'The read returned max_clusters clusters, so the list may be '
                 'incomplete: raise max_clusters or narrow the filters.'
             )
+        ),
+    ]
+    filling: Annotated[
+        bool,
+        Field(
+            description="The serving partition's summaries are still being written: no card is "
+            'served yet and every count is unknown, never a partial number.'
+        ),
+    ]
+    hidden: Annotated[
+        HiddenCounts,
+        Field(description='Items matching the filter that the cards leave out (holdout, ignored).'),
+    ]
+    empty_reason: Annotated[
+        Literal['no_partition', 'pending_activation', 'filling', 'filtered_empty'] | None,
+        Field(description='Why `items` is empty; null when cards are served.'),
+    ]
+    empty_message: Annotated[str | None, Field(description='The text to show for `empty_reason`.')]
+    pending_partition: Annotated[
+        PendingPartition | None,
+        Field(
+            description='The newest built partition not serving yet (newer than the serving one); '
+            'activate it with `PUT /clusters/activation`.'
         ),
     ]
 
@@ -112,6 +156,12 @@ class ClusterListResponse(TypedDict):
 class FacetCount(TypedDict):
     value: str
     count: int
+    label: Annotated[
+        str | None,
+        Field(
+            description='The served name to show for `value`; null when the value is its own name.'
+        ),
+    ]
 
 
 class ValidationCounts(TypedDict):
@@ -140,17 +190,31 @@ class ClusterFacets(TypedDict):
     ``detector_conf_min`` / ``detector_conf_max``.
     """
 
-    cluster_id: int
+    cluster_uid: str
     total: Annotated[
         int, Field(description='Members, without the test holdout and excluded items.')
     ]
     detector_classes: Annotated[list[FacetCount], Field(description='Top 20 by count.')]
     class_sources: list[FacetCount]
     validation: ValidationCounts
-    review_tabs: dict[str, int]
+    review_tabs: Annotated[
+        list[FacetCount],
+        Field(
+            description='One entry per review filter: `value` is the `review_tab` id, `label` its name.'
+        ),
+    ]
     detector_confidence: Annotated[
         list[ConfidenceBin], Field(description='Ten fixed bins of 0.1; members with a confidence.')
     ]
     detector_confidence_missing: Annotated[
         int, Field(description='Members with no detector confidence (in no bin).')
     ]
+
+
+class ClusterRepresentativesPage(TypedDict):
+    """``GET {P}/clusters/representatives``: one page of clusters, keyed by ``cluster_uid``."""
+
+    clusters: dict[str, list[ClusterRepresentative]]
+    count: int
+    offset: int
+    max_clusters: int

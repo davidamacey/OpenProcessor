@@ -1,0 +1,6 @@
+tests/db/test_memory_clip_plans.py
+tests/db/test_video_highlight_plans.py
+tests/db/test_video_moment_list_plans.py
+tests/db/test_video_plans.py
+tests/db/test_video_prepare_plans.py
+tests/db/test_video_object_search_plans.py

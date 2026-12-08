@@ -1,219 +1,152 @@
 """The loop never writes a class a person or an import owns, a validated class, a holdout
-item or an excluded item; one case per item class. An unvalidated import and a VLM-labeled
-item are machine labels and are written. Boxes are never touched.
-"""
+item or an excluded item; one case per item class. A machine label the propagated opinion
+outranks (a classifier's, a detector proposal) is written. A machine opinion ranked above it (the
+item's own VLM answer, an import suggestion, an open-vocabulary target, 15a section 4.2) or a
+clear that hid the loop's analyser keeps the class: that member is not written but counted as
+outranked, so the loop never counts a write nobody sees. The rule is the propagation builder's,
+run on the item as the fold shows it (a person's claim outranks the loop's opinion row besides)."""
 
 from __future__ import annotations
 
-import asyncio
-import copy
-from typing import TYPE_CHECKING, Any
+import uuid
+from typing import Any
 
 import pytest
 
-from curation.assist_loop_fakes import BOXES, ITEMS, FakeVlm, World, drive, make_world
-from src.domain.loop_stats import required_sample
-from src.domain.loop_tree import child_sample, root_path
-from src.services.curation.assist_loop.partition import ClusterFieldPartition
-from src.services.curation.assist_loop.propagate import propagate_node
+from curation.seen_fakes import BOX, REGISTRY, SETTINGS, T0, seen, seen_of
+from src.domain import claim_builders
+from src.domain.claim_payloads import HiddenOpinion
+from src.domain.claims import commit
+from src.domain.results import ClassOpinion, DetectionResult, ItemInputs, ItemRow
+from src.services.curation.assist_loop.propagate import Refused, _propagation_builder
 from src.services.curation.class_label import ItemLabel
-from src.services.curation.class_write_guard import class_state_token
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-pytestmark = pytest.mark.usefixtures('readable_crops')
-
-ROOT = 10001
+OP = '01a1b00f-8d37-77d2-a545-50e87fe15f52'
+LABEL = ItemLabel.propagated(class_id=4, class_name='car', run_id='alp1', writer='assist_loop:alp1')
 
 NEVER_WRITTEN: dict[str, dict[str, Any]] = {
     'human': {'class_source': 'human', 'class_validated': True},
     'human_move': {'class_source': 'human_move', 'class_validated': True},
     'vlm_human_confirmed': {'class_source': 'vlm_human_confirmed', 'class_validated': True},
-    'validated_import': {
-        'class_source': 'external_label',
-        'label_source': 'import',
-        'class_validated': True,
-    },
-    'auto_promoted': {
-        'class_source': 'cluster_majority_agreement',
-        'class_validated': True,
-    },
-    'holdout': {'class_source': 'vlm', 'test_holdout': True},
-    'excluded': {'class_source': 'vlm', 'class_excluded': True},
+    'validated_import': {'class_source': 'external_label', 'class_validated': True},
+    'holdout': {'class_source': 'vlm', 'holdout': True},
+    'excluded': {'class_source': 'vlm', 'excluded': True},
 }
 WRITTEN: dict[str, dict[str, Any]] = {
-    'suggested_import': {
-        'class_source': 'external_label',
-        'label_source': 'import',
-        'class_validated': False,
-    },
-    'vlm_labeled': {'class_source': 'vlm', 'label_source': 'vlm', 'class_validated': False},
+    'classifier_labeled': {'class_source': 'primary_model', 'class_validated': False},
+    'detector_proposal': {'class_source': 'primary_proposal', 'class_validated': False},
+}
+ANALYSER = 9
+
+
+def _builder(refused: Refused) -> Any:
+    return _propagation_builder(LABEL, OP, ANALYSER, refused, registry=REGISTRY, settings=SETTINGS)
+
+
+def _build(fields: dict[str, Any]) -> tuple[Any, set[str]]:
+    refused = Refused()
+    item = seen(class_id=7, class_name='truck', **fields)
+    act = _builder(refused)(item)
+    assert refused.outranked == set()
+    return act, refused.locked
+
+
+def _opinion(source: Any, **fields: Any) -> ClassOpinion:
+    return ClassOpinion(
+        source=source,
+        analyser_name=source,
+        outcome='matched',
+        created_at=T0,
+        class_name='person',
+        class_id_hint=7,
+        **fields,
+    )
+
+
+def _inputs(*opinions: ClassOpinion) -> ItemInputs:
+    return ItemInputs(
+        item=ItemRow(crop_id=f'{1:032x}', photo_key=7, created_at=T0),
+        frame=1,
+        detections=(
+            DetectionResult(
+                'detector', 'primary', '1', BOX, T0, class_name='car', confidence=0.9, analyser_id=1
+            ),
+        ),
+        opinions=opinions,
+    )
+
+
+OUTRANKING: dict[str, ClassOpinion] = {
+    'own_vlm_answer': _opinion('vlm', analyser_id=21),
+    'vlm_unmatched_answer': ClassOpinion(
+        source='vlm', analyser_name='vlm', outcome='unmatched', created_at=T0, analyser_id=21
+    ),
+    'import_suggestion': _opinion('import_suggestion', analyser_id=22, import_id='imp-1'),
+    'open_vocab_target': _opinion('open_vocab_target', analyser_id=23),
 }
 
 
-@pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    w = make_world(tmp_path, monkeypatch)
-    w.add_cluster(ROOT, {'car': 200}, prefix='free')
-    truck = w.class_id('truck')
-    for name, fields in {**NEVER_WRITTEN, **WRITTEN}.items():
-        w.add_item(name, ROOT, 'car', class_id=truck, class_name='truck', **fields)
-    return w
+@pytest.mark.parametrize('name', sorted(NEVER_WRITTEN))
+def test_no_locked_validated_holdout_or_excluded_item_is_ever_written(name: str) -> None:
+    act, locked = _build(NEVER_WRITTEN[name])
+    assert act.empty, f'{name} was written'
+    assert len(locked) == 1
 
 
-def test_no_locked_validated_holdout_or_excluded_item_is_ever_written(
-    world: World, tmp_path: Path
+@pytest.mark.parametrize('name', sorted(WRITTEN))
+def test_a_machine_label_the_propagated_opinion_outranks_is_written(name: str) -> None:
+    act, locked = _build(WRITTEN[name])
+    [write] = act.results
+    assert write.rows[0]['class_name'] == 'car'
+    assert write.rows[0]['op_id'] == uuid.UUID(OP)
+    assert locked == set()
+
+
+def test_a_propagation_never_writes_a_box() -> None:
+    act, _ = _build(WRITTEN['classifier_labeled'])
+    assert list(act.claims) == []
+    assert {w.table for w in act.results} == {'class_opinions'}
+
+
+def test_a_classifier_opinion_is_overwritten_by_the_propagation() -> None:
+    refused = Refused()
+    act = _builder(refused)(seen_of(_inputs(_opinion('classifier', analyser_id=24))))
+    assert not act.empty
+    assert refused == Refused()
+
+
+@pytest.mark.parametrize('name', sorted(OUTRANKING))
+def test_a_member_whose_own_higher_ranked_opinion_keeps_the_class_is_counted_not_written(
+    name: str,
 ) -> None:
-    before = copy.deepcopy(world.os.docs(ITEMS))
-    vlm = FakeVlm(world.truth)
+    refused = Refused()
+    item = seen_of(_inputs(OUTRANKING[name]))
+    act = _builder(refused)(item)
+    assert act.empty, f'{name}: the propagated opinion would never show'
+    assert refused.outranked == {item.view.crop_id}
+    assert refused.locked == set()
 
-    run = asyncio.run(drive(world, tmp_path / 'loop', vlm))
 
-    assert run.outcome.status == 'completed'
-    assert any(
-        world.doc(f'free-car-{i:04d}')['class_source'] == 'assist_propagated' for i in range(200)
+def test_a_clear_that_hid_the_loops_analyser_keeps_hiding_a_new_propagation() -> None:
+    """A person cleared an earlier loop's label: the clear lists the analyser's pair, so a later
+    loop's opinion from the same analyser stays hidden and is not counted as written."""
+    base = _inputs(_opinion('assist_propagated', analyser_id=ANALYSER, op_id=OP))
+    view = seen_of(base).view
+    drafts = claim_builders.clear_class(
+        view,
+        hidden=[HiddenOpinion(source='assist_propagated', analyser_id=ANALYSER)],
+        op_id='01a1b00f-8d37-77d2-a545-50e87fe15f53',
     )
-    for name in NEVER_WRITTEN:
-        assert world.doc(name) == before[name], f'{name} was written'
-        assert name not in vlm.asked, f'{name} was sent to the VLM'
-
-
-def test_an_unvalidated_import_and_a_vlm_label_are_machine_labels_and_are_written(
-    world: World, tmp_path: Path
-) -> None:
-    asyncio.run(drive(world, tmp_path / 'loop', FakeVlm(world.truth)))
-
-    for name in WRITTEN:
-        doc = world.doc(name)
-        assert doc['class_name'] == 'car', name
-        assert doc['class_source'] in ('assist_propagated', 'vlm'), name
-
-
-def test_boxes_are_never_touched(world: World, tmp_path: Path) -> None:
-    asyncio.run(drive(world, tmp_path / 'loop', FakeVlm(world.truth)))
-
-    for doc in world.os.docs(ITEMS).values():
-        assert doc['region_boxes'] == BOXES
-
-
-def test_a_human_relabel_after_the_snapshot_wins(world: World, tmp_path: Path) -> None:
-    vlm = FakeVlm(world.truth)
-    target = 'free-car-0199'
-
-    def human_relabels(_ids: list[str]) -> None:
-        doc = world.doc(target)
-        if target not in vlm.asked and doc['class_source'] == 'item_proposal':
-            doc.update(class_name='bus', class_id=world.class_id('bus'), class_source='human')
-            doc['class_validated'] = True
-
-    vlm.before_answer = human_relabels
-
-    asyncio.run(drive(world, tmp_path / 'loop', vlm))
-
-    doc = world.doc(target)
-    assert (doc['class_name'], doc['class_source']) == ('bus', 'human')
-
-
-@pytest.mark.parametrize(
-    'change',
-    [
-        {'class_excluded': True},
-        {'class_name': 'bus', 'class_source': 'vlm', 'label_source': 'vlm'},
-    ],
-    ids=['excluded', 'machine_relabel'],
-)
-def test_an_unlocked_change_after_the_snapshot_is_not_overwritten(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any]
-) -> None:
-    """Nothing locks the item, but its class state is not the one the node decided on."""
-    world = make_world(tmp_path, monkeypatch)
-    eligible = world.add_cluster(ROOT, {'car': 200}, prefix='free')
-    k1 = required_sample(len(eligible), 0.9, 0.025, 0)
-    sampled = set(child_sample([], sorted(eligible), k1, seed=0, path='r10001').draw)
-    target = next(c for c in sorted(eligible) if c not in sampled)
-    vlm = FakeVlm(world.truth)
-
-    def someone_changes_it(_ids: list[str]) -> None:
-        world.doc(target).update(change)
-
-    vlm.before_answer = someone_changes_it
-
-    run = asyncio.run(drive(world, tmp_path / 'loop', vlm, max_depth=0))
-
-    (propagated,) = [e for e in run.store.events() if e['event'] == 'propagated']
-    assert target not in propagated['written_ids']
-    assert propagated['skipped']['token_changed'] == 1
-    assert world.doc(target)['class_source'] != 'assist_propagated'
-
-
-def test_a_human_write_landing_between_read_and_write_wins(world: World) -> None:
-    """The OCC write re-reads after a conflict and finds the item locked."""
-    ids = [f'free-car-{i:04d}' for i in range(10)]
-    tokens = {cid: class_state_token(world.doc(cid)) for cid in ids}
-    racer = ids[3]
-    real_bulk = world.os.bulk
-    raced = False
-
-    async def bulk_with_race(*, body: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
-        nonlocal raced
-        if not raced:
-            raced = True
-            doc = world.doc(racer)
-            doc.update(class_name='bus', class_id=world.class_id('bus'), class_source='human')
-            world.os._bump(ITEMS, racer)
-        return await real_bulk(body=body, **kw)
-
-    world.os.bulk = bulk_with_race  # type: ignore[method-assign]
-    label = ItemLabel.propagated(
-        class_id=world.class_id('car'), class_name='car', run_id='alp1', writer='assist_loop:alp1'
+    cleared = ItemInputs(
+        item=base.item,
+        frame=base.frame,
+        detections=base.detections,
+        opinions=base.opinions,
+        claims=tuple(commit(d, claim_id=i + 1, at=T0) for i, d in enumerate(drafts)),
     )
-
-    result = asyncio.run(
-        propagate_node(
-            world.os,  # type: ignore[arg-type]
-            ClusterFieldPartition(world.os),  # type: ignore[arg-type]
-            root_key=root_path(ROOT),
-            eligible=ids,
-            answers={},
-            tokens=tokens,
-            label=label,
-        )
-    )
-
-    assert racer not in result.written_ids
-    assert result.skipped['locked'] == 1
-    assert world.doc(racer)['class_source'] == 'human'
-    assert all(world.doc(cid)['class_source'] == 'assist_propagated' for cid in ids if cid != racer)
-
-
-def test_propagation_writes_the_machine_kind_with_the_run_in_its_provenance(
-    world: World,
-) -> None:
-    ids = ['suggested_import', 'vlm_labeled', 'free-car-0000']
-    tokens = {cid: class_state_token(world.doc(cid)) for cid in ids}
-    label = ItemLabel.propagated(
-        class_id=world.class_id('car'), class_name='car', run_id='alp1', writer='assist_loop:alp1'
-    )
-
-    result = asyncio.run(
-        propagate_node(
-            world.os,  # type: ignore[arg-type]
-            ClusterFieldPartition(world.os),  # type: ignore[arg-type]
-            root_key=root_path(ROOT),
-            eligible=ids,
-            answers={},
-            tokens=tokens,
-            label=label,
-        )
-    )
-
-    assert sorted(result.written_ids) == sorted(ids)
-    for cid in ids:
-        doc = world.doc(cid)
-        assert doc['class_source'] == 'assist_propagated'
-        assert doc['class_validated'] is False
-        assert doc['class_detector_version'] == 'alp1'
-        assert doc['class_id_history'][-1]['writer'] == 'assist_loop:alp1'
-        assert doc['region_boxes'] == BOXES
+    refused = Refused()
+    item = seen_of(cleared)
+    act = _builder(refused)(item)
+    assert act.empty
+    assert refused.outranked == {item.view.crop_id}

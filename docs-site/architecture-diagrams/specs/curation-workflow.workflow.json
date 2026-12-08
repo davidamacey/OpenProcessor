@@ -1,0 +1,323 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Curation workflow: ingest, region, cluster, label, train, promote",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "curation-workflow.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "lanes": [
+    {
+      "id": "label",
+      "label": "Prepare and label"
+    },
+    {
+      "id": "ship",
+      "label": "Train and serve"
+    }
+  ],
+  "mainPath": [
+    "project",
+    "ingest",
+    "region",
+    "cluster",
+    "suggest",
+    "review"
+  ],
+  "nodes": [
+    {
+      "id": "project",
+      "lane": "label",
+      "col": 0,
+      "type": "frontend",
+      "label": "Project setup",
+      "sublabel": "profiles, packs, classes",
+      "sources": [
+        {
+          "path": "src/services/projects/lifecycle.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "lane": "label",
+      "col": 1,
+      "type": "backend",
+      "label": "Ingest or import",
+      "sublabel": "engine, items, vectors",
+      "sources": [
+        {
+          "path": "src/services/curation/ingest_index.py",
+          "line": 854
+        },
+        {
+          "path": "src/services/curation/dataset_import/chunk.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "region",
+      "lane": "label",
+      "col": 2,
+      "type": "backend",
+      "label": "Region cascade",
+      "sublabel": "detect, segment, verify",
+      "sources": [
+        {
+          "path": "scripts/curation/worker/runner.py",
+          "line": 138
+        },
+        {
+          "path": "src/config/region_state.py",
+          "line": 44
+        }
+      ]
+    },
+    {
+      "id": "cluster",
+      "lane": "label",
+      "col": 3,
+      "type": "backend",
+      "label": "Cluster",
+      "sublabel": "versioned partitions",
+      "sources": [
+        {
+          "path": "src/services/clustering/run.py",
+          "line": 1
+        },
+        {
+          "path": "src/services/periodic/cluster_refresh.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "suggest",
+      "lane": "label",
+      "col": 4,
+      "type": "backend",
+      "label": "VLM suggests",
+      "sublabel": "auto-label, assist loop",
+      "sources": [
+        {
+          "path": "src/services/curation/assist_loop/__init__.py",
+          "line": 1
+        },
+        {
+          "path": "src/services/labeling/vlm_client.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "lane": "label",
+      "col": 5,
+      "type": "frontend",
+      "label": "Review and label",
+      "sublabel": "a label is a claim",
+      "sources": [
+        {
+          "path": "src/services/curation/class_label.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "lane": "ship",
+      "col": 0,
+      "type": "backend",
+      "label": "Export dataset",
+      "sublabel": "split, holdout, manifest",
+      "sources": [
+        {
+          "path": "src/services/curation/export.py",
+          "line": 1
+        },
+        {
+          "path": "src/services/curation/holdout_freeze.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "train",
+      "lane": "ship",
+      "col": 1,
+      "type": "backend",
+      "label": "Train",
+      "sublabel": "queue gpu_train",
+      "tag": "Ultralytics",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2844
+        },
+        {
+          "path": "src/services/training/jobs.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "bakeoff",
+      "lane": "ship",
+      "col": 2,
+      "type": "backend",
+      "label": "Bake-off",
+      "sublabel": "queue gpu_eval",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2699
+        },
+        {
+          "path": "src/services/curation/bakeoff_jobs.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "promote",
+      "lane": "ship",
+      "col": 3,
+      "type": "security",
+      "label": "Promote",
+      "sublabel": "gate, TensorRT plan, load",
+      "tag": "mAP50 0.65",
+      "sources": [
+        {
+          "path": "src/services/training/promote_gate.py",
+          "line": 22
+        },
+        {
+          "path": "src/services/training/triton_promote.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "probe",
+      "lane": "ship",
+      "col": 4,
+      "type": "backend",
+      "label": "Probe predictions",
+      "sublabel": "queue gpu_probe",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2616
+        },
+        {
+          "path": "src/services/curation/probe_predictions.py",
+          "line": 1
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "c1",
+      "from": "project",
+      "to": "ingest",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c2",
+      "from": "ingest",
+      "to": "region",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c3",
+      "from": "region",
+      "to": "cluster",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c4",
+      "from": "cluster",
+      "to": "suggest",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c5",
+      "from": "suggest",
+      "to": "review",
+      "label": "proposals",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c7",
+      "from": "review",
+      "to": "export",
+      "label": "claims, class names",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c8",
+      "from": "export",
+      "to": "train",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c9",
+      "from": "train",
+      "to": "bakeoff",
+      "variant": "dashed"
+    },
+    {
+      "id": "c10",
+      "from": "bakeoff",
+      "to": "promote",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c11",
+      "from": "promote",
+      "to": "probe",
+      "label": "served model",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c12",
+      "from": "probe",
+      "to": "review",
+      "label": "predictions",
+      "variant": "dashed",
+      "role": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Lock rule",
+      "items": [
+        "Claims are read before machine results; an automated writer cannot overwrite a human label or the holdout"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Jobs, not calls",
+      "items": [
+        "Train, evaluate and promote are job rows on gpu_* queues; the API never calls the trainer"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Class identity",
+      "items": [
+        "A class crosses export, train and promote by name, never by index"
+      ]
+    }
+  ]
+}

@@ -19,7 +19,6 @@ from scripts.curation.worker.client import SegmenterUnavailable
 from scripts.curation.worker.no_verdict import NoVerdictCounter
 from scripts.curation.worker.pipeline import PipelineContext
 from scripts.curation.worker.state import _ItemTask
-from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 from src.services.detection.segmenter_gate import RUN, GateDecision
 
@@ -30,13 +29,13 @@ SEG = 'sam-x'
 def _task(crop_id: str = 'c1', *, jpeg: bytes | None = b'jpeg') -> _ItemTask:
     return _ItemTask(
         crop_id=crop_id,
-        image_path=f'/{crop_id}.jpg',
+        storage_key=f'/{crop_id}.jpg',
         item_bbox_norm=(0.1, 0.1, 0.9, 0.9),
         region_status='pending_detection',
         class_name='',
         request_id=f'req-{crop_id}',
         crop_jpeg=jpeg,
-        project=SimpleNamespace(slug='alpha'),  # type: ignore[arg-type]
+        project=SimpleNamespace(slug='alpha'),
     )
 
 
@@ -82,10 +81,8 @@ class Harness:
         self.ctx = PipelineContext(
             args=MagicMock(),
             stop_event=asyncio.Event(),
-            opensearch=MagicMock(),
-            sentinel=MagicMock(),
             started_at=0.0,
-            region_embed_pe=None,
+            region_embed_engine=None,
             project_registry=MagicMock(),
             fairness_scheduler=MagicMock(),
             runtime_holder=MagicMock(),
@@ -98,13 +95,13 @@ class Harness:
             in_flight_owner={},
             in_flight_lock=asyncio.Lock(),
             released_at={},
-            metrics=Counter(),  # type: ignore[arg-type]
+            metrics=Counter(),
             no_verdict_cap=3,
             visible_no_verdict=NoVerdictCounter(3),
             combined_no_verdict=NoVerdictCounter(3),
             crop_gate=self.gate,
         )
-        self.ctx.rt_for = lambda _t: self.rt  # type: ignore[method-assign]
+        self.ctx.rt_for = lambda _t: self.rt  # type: ignore[assignment]
         m = monkeypatch
         m.setattr(stage_sam, 'bind_task_project', lambda t: self.calls.append(('bind', t.crop_id)))
         m.setattr(stage_sam, 'is_region_stage_paused', lambda _p: self.paused)
@@ -179,9 +176,6 @@ def h(monkeypatch: pytest.MonkeyPatch) -> Harness:
     return Harness(monkeypatch)
 
 
-F = get_region_fields()
-
-
 @pytest.mark.asyncio
 async def test_unreadable_crop_is_written_as_failed(h: Harness) -> None:
     t = _task(jpeg=None)
@@ -213,7 +207,7 @@ async def test_gate_skip_writes_no_region_box_with_the_gate_label(h: Harness) ->
     assert t.update_doc == {
         'boxes': [],
         'status': RegionStatus.NO_REGION_BOX,
-        'extra': {F.gate_skip: 'tier3_hit_rate'},
+        'extra': {'region_gate_skip': 'tier3_hit_rate'},
     }
     h.segmenter.segment_multi.assert_not_awaited()
 
@@ -273,13 +267,13 @@ async def test_confident_single_hit_skips_the_vlm_and_writes_an_accepted_box(h: 
     assert box.state == 'accepted'
     assert box.score == 0.99
     assert box.detector == SEG
-    assert doc['extra'][F.skip_verify] is True
-    assert doc['extra'][F.verified] is False
-    assert doc['extra'][F.verifier] is None
+    assert doc['extra']['region_skip_verify'] is True
+    assert doc['extra']['region_verified'] is False
+    assert doc['extra']['region_verifier'] is None
     text_call = dict(h.calls)['apply_text']
     assert text_call['region_in_crop'] == (0.2, 0.2, 0.6, 0.5)
     assert text_call['vlm_available'] is True
-    assert text_call['crop_jpeg'] == b'jpeg'
+    assert text_call['cuts'].item_bbox_norm == t.item_bbox_norm
     h.gate.observe.assert_called_once()
     assert h.gate.observe.call_args.kwargs['hit'] is True
     h.sam_metric.labels.assert_called_once_with(outcome='hit')
@@ -366,20 +360,10 @@ async def test_text_hint_without_ocr_regions_is_a_miss(h: Harness) -> None:
 async def test_text_hint_prefers_stored_ocr_lines(h: Harness) -> None:
     h.rt.text_hint_on = True
     t = _task()
-    t.item_ocr_lines = [{'line': 1}]
+    t.item_ocr_lines = [{'line': 1}]  # type: ignore[list-item]
     await h.run(t)
     h.ocr.regions_from_lines.assert_called_once_with([{'line': 1}])
     h.ocr.detect_regions.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_text_hint_ocr_failure_counts_as_no_regions(h: Harness) -> None:
-    h.rt.text_hint_on = True
-    h.ocr.detect_regions = AsyncMock(side_effect=RuntimeError('ocr down'))
-    t = _task()
-    await h.run(t)
-    assert t.detection_trace == ['rec-x:text_hint:miss']
-    assert h.out() == [t]
 
 
 @pytest.mark.asyncio
@@ -425,8 +409,9 @@ async def test_text_hint_resegment_hit_builds_a_hinted_candidate(h: Harness) -> 
     assert cand.hint_text_confidence == 0.8
     # The crop box mapped into source coordinates through the item box.
     assert cand.bbox_in_source == pytest.approx((0.26, 0.26, 0.74, 0.58))
-    assert t.candidate_text == 'AB12'
-    assert dict(h.calls)['resegment'] == (b'jpeg', (0.4, 0.4, 0.6, 0.5))
+    cuts, hint = dict(h.calls)['resegment']
+    assert cuts is t.cuts
+    assert hint == (0.4, 0.4, 0.6, 0.5)
 
 
 @pytest.mark.asyncio

@@ -15,13 +15,17 @@ from typing import Literal
 
 
 DECODE_SECTION = 'Decode once and the GPU decode (#217)'
-STORAGE_SECTION = 'Storage per image and per vector'
 BASELINE_SECTION = '0.5.0 baseline (set A, public COCO, 2,000 images)'
+
+
+#: The size class the measured rates split on: the small rate is COCO frames (0.3 MP), the large
+#: rates are 12 to 24 MP photos; a sampled photo at or above this is priced at a large rate.
+LARGE_PHOTO_MEGAPIXELS = 3.0
 
 
 @dataclass(frozen=True)
 class Rate:
-    route: Literal['cpu_small', 'cpu_large', 'gpu_large']
+    route: Literal['cpu_small', 'gpu_large']
     images_per_s: float
     source_section: str
     measured_on: str
@@ -43,12 +47,6 @@ RATES: tuple[Rate, ...] = (
         'COCO frames (0.3 MP), CPU decode, detect + embed, /ingest/batch, 1 x A6000',
     ),
     Rate(
-        'cpu_large',
-        27.0,
-        DECODE_SECTION,
-        'Commons photos (12 to 24 MP), CPU decode, detect + embed, /ingest/batch, 1 x A6000',
-    ),
-    Rate(
         'gpu_large',
         35.0,
         DECODE_SECTION,
@@ -57,12 +55,6 @@ RATES: tuple[Rate, ...] = (
 )
 EMBEDDINGS_PER_IMAGE = Measured(
     7.4, 'embeddings per image', BASELINE_SECTION, 'COCO, policy all (detector + PE encoder)'
-)
-OPENSEARCH_BYTES_PER_IMAGE = Measured(
-    65298,
-    'bytes per image',
-    STORAGE_SECTION,
-    'COCO, policy all, /ingest/batch, merged until the size repeats (images + items indexes)',
 )
 
 
@@ -74,19 +66,18 @@ class Estimate:
     duration_s_min: float
     duration_s_max: float
     vectors: float
-    opensearch_bytes: int
 
 
-def estimate(*, files: int, share_large: float | None, gpu_decode: bool) -> Estimate:
+def estimate(*, files: int, share_large: float | None) -> Estimate:
     """Duration and footprint for ``files`` images. ``share_large`` is the sampled share
-    of images at or above the GPU-decode gate, or ``None`` when no sizes are known."""
+    of images at or above :data:`LARGE_PHOTO_MEGAPIXELS`, or ``None`` when no sizes are known."""
     rates = {r.route: r.images_per_s for r in RATES}
     if share_large is None:
         fastest, slowest = max(rates.values()), min(rates.values())
         basis: Literal['megapixel_sample', 'rate_range'] = 'rate_range'
         low, high = files / fastest, files / slowest
     else:
-        large_rate = rates['gpu_large'] if gpu_decode else rates['cpu_large']
+        large_rate = rates['gpu_large']
         large = files * share_large
         low = high = (files - large) / rates['cpu_small'] + large / large_rate
         basis = 'megapixel_sample'
@@ -95,5 +86,4 @@ def estimate(*, files: int, share_large: float | None, gpu_decode: bool) -> Esti
         duration_s_min=low,
         duration_s_max=high,
         vectors=files * EMBEDDINGS_PER_IMAGE.value,
-        opensearch_bytes=round(files * OPENSEARCH_BYTES_PER_IMAGE.value),
     )

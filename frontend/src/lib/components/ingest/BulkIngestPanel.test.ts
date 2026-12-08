@@ -82,6 +82,7 @@ describe('BulkIngestPanel', () => {
         elapsed_s: 5,
       }),
       stage_s: { embed: 40.2, batch_requests: 12.5 },
+      decode_routes: { gpu: 90, cpu_small: 8, cpu_corrupt: 2 },
     });
     const { ctl } = controller(run);
     await render(ctl);
@@ -91,9 +92,21 @@ describe('BulkIngestPanel', () => {
     expect(byId('bulk-eta')?.textContent).toContain('2m 05s');
     expect(byId('bulk-counts')?.textContent).toContain('100 of 400+ (still scanning)');
     expect(byId('bulk-stages')?.textContent).toContain('embed');
+    expect(byId('bulk-decode-routes')?.textContent).toMatch(
+      /gpu\s*90.*cpu_small\s*8.*cpu_corrupt\s*2/,
+    );
     expect(byId('bulk-cancel')).toBeTruthy();
     expect(byId('bulk-resume')).toBeNull();
     expect((byId('bulk-path') as HTMLInputElement).disabled).toBe(true);
+    ctl.stop();
+  });
+
+  it('says so when the stage timers could not be read, instead of showing nothing', async () => {
+    const { ctl } = controller(runFixture({ stage_s: {}, stage_s_unavailable: true }));
+    await render(ctl);
+    await vi.waitFor(() => expect(byId('bulk-run')).toBeTruthy());
+    expect(byId('bulk-stages')).toBeNull();
+    expect(byId('bulk-stages-unavailable')?.textContent).toContain('could not be read');
     ctl.stop();
   });
 
@@ -119,7 +132,7 @@ describe('BulkIngestPanel', () => {
     expect(byId('bulk-counts')?.textContent).not.toContain('still scanning');
   });
 
-  it('cancel button calls the controller; a requested cancel reads as cancelling', async () => {
+  it('cancel button calls the controller; a requested cancel reads as canceling', async () => {
     const { ctl, deps } = controller();
     await render(ctl);
     await vi.waitFor(() => expect(byId('bulk-cancel')).toBeTruthy());
@@ -129,6 +142,21 @@ describe('BulkIngestPanel', () => {
     flushSync();
     expect(byId('bulk-status')?.textContent).toContain('cancelling');
     expect((byId('bulk-cancel') as HTMLButtonElement).disabled).toBe(true);
+    ctl.stop();
+  });
+
+  it('warns with the unreadable count and sample paths, and stays quiet at zero', async () => {
+    const run = runFixture({
+      progress: progressFixture({
+        unreadable: 3,
+        unreadable_samples: ['a/dead.jpg', 'b/dead.png'],
+      }),
+    });
+    const { ctl } = controller(run);
+    await render(ctl);
+    await vi.waitFor(() => expect(byId('bulk-unreadable')).toBeTruthy());
+    expect(byId('bulk-unreadable')?.textContent).toContain('3 entries could not be read');
+    expect(byId('bulk-unreadable')?.textContent).toContain('a/dead.jpg');
     ctl.stop();
   });
 
@@ -218,11 +246,10 @@ describe('BulkIngestPanel preview', () => {
     await previewed();
     const t = byId('bulk-preview')?.textContent ?? '';
     expect(t).toContain('2000 files');
-    expect(t).toContain('797.3 MB');
+    expect(t).toContain('836.0 MB');
     expect(t).toContain('.jpg');
     expect(t).toContain('1990');
     expect(t).toContain('1m 09s');
-    expect(t).toContain('124.5 MB');
     expect(t).toContain('14800');
     expect(t).toContain('docs/PERFORMANCE.md');
     expect(t).toContain('Decode once and the GPU decode (#217)');
@@ -250,7 +277,6 @@ describe('BulkIngestPanel preview', () => {
         duration_s_min: 60,
         duration_s_max: 120,
         vectors: 100,
-        opensearch_bytes: 1000,
       },
     });
     expect(byId('bulk-preview')?.textContent).toContain('1m 00s to 2m 00s');

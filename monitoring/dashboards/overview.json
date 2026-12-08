@@ -115,7 +115,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "avg(up{job=~\"triton|api|dcgm|node\"})",
+          "expr": "avg(up{job=~\"triton|api|api-front|dcgm|node\"})",
           "legendFormat": "",
           "refId": "A",
           "instant": false
@@ -507,7 +507,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "up{job=~\"triton|api|dcgm|node|loki\"}",
+          "expr": "up{job=~\"triton|api|api-front|dcgm|node|loki\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1331,14 +1331,14 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Queue snapshots are sampled from OpenSearch every 30 s by the API. Worker series come from each worker's own heartbeat; a worker that is not running shows no data."
+        "content": "Queue snapshots are read from the project summaries every 30 s by the API. Worker series come from each worker's own heartbeat; a worker that is not running shows no data."
       },
       "transparent": true
     },
     {
       "type": "timeseries",
       "title": "Queue depth by queue",
-      "description": "Items waiting: segment = awaiting region detection, label = awaiting VLM verification, embed = vector deferred. Ingest is synchronous and has no queue.",
+      "description": "Items waiting: segment = awaiting region detection, label = awaiting VLM verification. Ingest is synchronous and has no queue.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -1390,68 +1390,8 @@
       "id": 29,
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 24,
         "x": 0,
-        "y": 61
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Oldest waiting item age",
-      "description": "Age of the longest-waiting item per queue (worst project). A rising line with a flat depth means stuck work.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "op_queue_oldest_item_age_seconds",
-          "legendFormat": "{{queue}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 30,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
         "y": 61
       }
     },
@@ -1573,126 +1513,6 @@
         "w": 12,
         "x": 12,
         "y": 69
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "OpenSearch shards by project",
-      "description": "Primaries x (1 + replicas) per project, all index roles. Shard count drives OpenSearch heap use.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum by (project) (op_opensearch_shards)",
-          "legendFormat": "{{project}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 33,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 73
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "OpenSearch store by project",
-      "description": "On-disk bytes per project, all index roles.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum by (project) (op_opensearch_store_bytes)",
-          "legendFormat": "{{project}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 34,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 73
       }
     }
   ]

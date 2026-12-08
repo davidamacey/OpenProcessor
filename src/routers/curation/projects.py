@@ -10,23 +10,24 @@ module.
 
 from __future__ import annotations
 
-import asyncio
-from typing import Annotated, Any
+import uuid
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from src.config import IndexRole
-from src.config.project_context import bind_project
 from src.config.projects import DEFAULT_SLUG
-from src.core.logging import get_logger
+from src.core.db_session import DbSessionDep
+from src.core.exceptions import RequestRejectedError
+from src.core.job_start_key import IdempotencyKeyHeader
 from src.routers.curation._api_error import api_error
-from src.routers.curation._project_deps import bind_path_project
-from src.routers.curation._project_views import (
-    capacity_wire,
-    list_membership,
-    resources_wire,
-    summarize,
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
+from src.routers.curation._project_deps import (
+    bind_path_project,
+    require_owned_slug,
+    require_project_member,
+    require_project_owner,
 )
+from src.routers.curation._project_views import encoder_mismatch, resources_wire, summarize
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.projects import (
     ArchiveRequest,
@@ -34,19 +35,29 @@ from src.schemas.curation.projects import (
     CreateProjectRequest,
     DeleteDryRunResponse,
     PatchProjectRequest,
-    ProjectCounts,
+    ProjectLabels,
     ProjectLifecycleResponse,
     ProjectLimits,
     ProjectRecordResponse,
     ProjectsResponse,
     ProjectStatsResponse,
 )
-from src.services.projects import lifecycle
-from src.services.projects.guard import make_curation_opensearch
+from src.schemas.jobs import JobView
+from src.services.curation.list_cursor import CursorError
+from src.services.projects import (
+    clone as clone_mod,
+    delete as delete_mod,
+    lifecycle,
+    listing as projects_listing,
+)
+from src.services.projects.membership import acting_person
+from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
+from src.services.projects.stats import project_counts, project_stats
 
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 # Every error here is api_error()'s typed body. A path slug is matched as
 # a plain string: a malformed slug names no project, so it is a 404
@@ -59,26 +70,15 @@ global_router = APIRouter(
     },
 )
 
-# m11: a strong reference for delete's fire-and-forget finish task, so it
-# is never garbage-collected mid-run (a documented asyncio caveat) --
-# discarded automatically once the task completes. P3F pass-3 MA1
-# probe 2: keyed by slug (not a bare set) so a re-DELETE issued while a
-# finish for the SAME slug is still running (the M4 retry path) never
-# schedules a second, redundant finish task racing the first one --
-# `delete_project_finish` itself also refuses a concurrent run for the
-# same slug (`delete._FINISH_IN_PROGRESS`), so this is belt-and-braces
-# against wasting a task, not the only guard.
-_BACKGROUND_DELETE_TASKS: dict[str, asyncio.Task[None]] = {}
 
-
-def _publish_lifecycle_event(event_type: str, record: Any, **extra: Any) -> None:
+async def _publish_lifecycle_event(event_type: str, record: Any, **extra: Any) -> None:
     """M5 step 9: every project.* lifecycle event on the global stream
     (never scoped -- these routes act *on* a project, not *within* one),
     so any open Cropwright tab (not just the one that made the request)
     learns about create/patch/archive/unarchive/delete."""
-    from src.services.curation.event_hub import publish_global_event
+    from src.services.events.publish import apublish_global_event
 
-    publish_global_event(
+    await apublish_global_event(
         event_type,
         target=record.slug,
         status=record.status,
@@ -87,90 +87,116 @@ def _publish_lifecycle_event(event_type: str, record: Any, **extra: Any) -> None
     )
 
 
-async def _fetch_counts(client: Any, snapshot: dict[str, Any]) -> dict[str, ProjectCounts]:
-    """Per project, under that project's own read-only binding: how many
-    images and items it holds (``_count``, which counts top-level documents --
-    ``_cat/indices`` ``docs.count`` also counts every nested region box and
-    box embedding, and skips what an idle shard has not refreshed yet) and
-    how many are validated (``null`` when it could not be counted, the same
-    rule ``/stats`` uses)."""
-    from src.services.projects.stats import embedded_count, index_count, validated_count
+async def require_clone_source(request: Request, body: CloneSettingsRequest) -> None:
+    """The settings a clone copies belong to a project the person owns: another person's project answers
+    404 ``project_not_found``, as one that does not exist."""
+    await require_owned_slug(request, body.from_)
 
-    result: dict[str, ProjectCounts] = {}
-    for slug, record in snapshot.items():
-        images_idx = record.resources.indexes[IndexRole.IMAGES]
-        items_idx = record.resources.indexes[IndexRole.ITEMS]
-        with bind_project(record, read_only=True):
-            images = await index_count(client, images_idx)
-            items = await index_count(client, items_idx)
-            validated = await validated_count(client, items_idx)
-            embedded = await embedded_count(client, items_idx)
-        result[slug] = ProjectCounts(
-            images=images, items=items, validated=validated, items_embedded=embedded
-        )
-    return result
+
+async def require_create_clone_source(request: Request, body: CreateProjectRequest) -> None:
+    """The same rule for ``clone_settings_from`` of a create."""
+    if body.clone_settings_from:
+        await require_owned_slug(request, body.clone_settings_from)
 
 
 @global_router.get('/projects', response_model=ProjectsResponse)
 async def list_projects(
+    session: DbSessionDep,
     include_archived: Annotated[bool, Query()] = False,
+    q: Annotated[
+        str | None,
+        Query(description='Case-insensitive substring of the slug or display name.'),
+    ] = None,
+    selectable: Annotated[
+        bool,
+        Query(
+            description='Only projects that can be opened (the picker); `total` counts the same set.'
+        ),
+    ] = False,
+    limit: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=projects_listing.MAX_LIMIT,
+            description='At most this many projects per page (default and maximum are served).',
+        ),
+    ] = None,
+    status: Annotated[
+        list[str] | None,
+        Query(
+            description='Only projects in one of these statuses (repeatable); `archived` lists archived ones. '
+            'An unknown value is `422 invalid_status`.'
+        ),
+    ] = None,
+    sort: Annotated[
+        str, Query(description='One of the served `sort_options` ids.')
+    ] = projects_listing.DEFAULT_SORT,
+    cursor: CursorQ = None,
 ) -> ProjectsResponse:
     registry = get_project_registry()
     await registry.ensure_fresh()
-    snapshot = dict(registry.snapshot())
-
-    listed = {
-        slug: record
-        for slug, record in snapshot.items()
-        if list_membership(record.status, include_archived=include_archived)
-    }
-
-    client: Any = None
-    counts: dict[str, ProjectCounts] = {}
     try:
-        client = await make_curation_opensearch()
-        counts = await _fetch_counts(client, listed)
-    except Exception as exc:
-        logger.warning('project_counts_unavailable', error=str(exc))
-    summaries = [
-        summarize(record, counts.get(slug, ProjectCounts()))
-        for slug, record in sorted(listed.items())
-    ]
-
-    capacity = None
+        statuses = projects_listing.listed_statuses(
+            include_archived=include_archived, selectable=selectable, status=status
+        )
+    except projects_listing.UnknownStatusError as exc:
+        raise api_error(422, 'invalid_status', str(exc)) from exc
     try:
-        from src.services.projects.capacity import capacity_status
+        order = projects_listing.sort_by_id(sort)
+        records, next_cursor, total = await projects_listing.fetch_page(
+            session,
+            statuses=statuses,
+            q=q,
+            sort=order,
+            cursor=cursor,
+            limit=limit,
+            member_of=acting_person(),
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
 
-        if client is not None:
-            capacity = capacity_wire(await capacity_status(client))
-    except Exception:
-        capacity = None
+    counts = await project_counts(session, records)
+    if order.id == projects_listing.ITEMS_SORT:
+        records = projects_listing.rank_by_items(records, counts, limit)
+    summaries = [summarize(r, counts[r.slug], await encoder_mismatch(r.slug)) for r in records]
 
-    retired = sorted(slug for slug, record in snapshot.items() if record.status == 'deleted')
+    retired = sorted(registry.retired_slugs())
     return ProjectsResponse(
         default_slug=DEFAULT_SLUG,
         projects=summaries,
-        capacity=capacity,
         limits=ProjectLimits(retired_slugs=retired),
         include_archived=include_archived,
+        total=total,
+        next_cursor=next_cursor,
+        sort=order.id,
+        sort_options=[{'id': o.id, 'label': o.label} for o in projects_listing.SORTS],
+        default_limit=projects_listing.DEFAULT_LIMIT,
+        max_limit=projects_listing.MAX_LIMIT,
+        sort_cap=projects_listing.ITEMS_SORT_CAP
+        if order.id == projects_listing.ITEMS_SORT
+        else None,
+        status_options=[
+            {'id': st, 'label': ProjectLabels().status[st]}
+            for st in projects_listing.FILTER_STATUSES
+        ],
     )
 
 
-@global_router.get('/projects/{project}', response_model=ProjectRecordResponse)
+@global_router.get(
+    '/projects/{project}',
+    response_model=ProjectRecordResponse,
+    dependencies=[Depends(require_project_member)],
+)
 async def get_project(
     project: str,
+    session: DbSessionDep,
 ) -> ProjectRecordResponse:
     record = await get_project_registry().lookup(project)
-    if record is None or record.status == 'deleted':
+    if record is None:
         raise api_error(404, 'project_not_found', f"no project named '{project}'", project=project)
 
-    counts = ProjectCounts()
-    try:
-        client = await make_curation_opensearch()
-        counts = (await _fetch_counts(client, {project: record})).get(project, counts)
-    except Exception as exc:
-        logger.warning('project_counts_unavailable', project=project, error=str(exc))
-    summary = summarize(record, counts)
+    counts = (await project_counts(session, [record]))[project]
+    summary = summarize(record, counts, await encoder_mismatch(project))
     return ProjectRecordResponse(
         **summary.model_dump(),
         resources=resources_wire(record.resources),
@@ -179,97 +205,155 @@ async def get_project(
 
 
 async def _summary_response(
+    session: AsyncSession,
     record: Any,
     warnings: list[dict[str, Any]] | None = None,
     keymap_clone_conflicts: list[dict[str, Any]] | None = None,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    counts = (await _fetch_counts(client, {record.slug: record})).get(record.slug, ProjectCounts())
+    counts = (await project_counts(session, [record]))[record.slug]
     return ProjectLifecycleResponse(
-        project=summarize(record, counts),
+        project=summarize(record, counts, await encoder_mismatch(record.slug)),
         warnings=warnings or [],
         keymap_clone_conflicts=keymap_clone_conflicts or [],
     )
 
 
-@global_router.post('/projects', response_model=ProjectLifecycleResponse, status_code=201)
-async def create_project(body: CreateProjectRequest) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    record, warnings = await lifecycle.create_project(
-        client,
+@global_router.post(
+    '/projects',
+    response_model=ProjectLifecycleResponse,
+    status_code=202,
+    dependencies=[Depends(require_create_clone_source)],
+    responses={
+        200: {'model': ProjectLifecycleResponse, 'description': 'Idempotent repeat of a create'},
+        409: {'model': ApiErrorResponse, 'description': 'Refused (see detail.error)'},
+    },
+)
+async def create_project(
+    body: CreateProjectRequest,
+    response: Response,
+    session: DbSessionDep,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> ProjectLifecycleResponse:
+    """Claim the slug and queue the create: **202** with the ``building`` record and the
+    ``project_create`` job in ``job_id``. The directories, vector tables and clone run in the job; the
+    project is ``active`` when it completes (``project.created`` on the global stream, or poll
+    ``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,
+    an unknown clone source and a taken slug are refused here, before any
+    write. A repeat with the same ``Idempotency-Key`` answers 200 with the first job."""
+    await lifecycle.validate_create(
+        slug=body.slug,
+        clone_settings_from=body.clone_settings_from,
+        clone_axes=body.clone_axes,
+        kind=body.kind,
+    )
+    started, row = await lifecycle.start_project_create(
+        session,
         slug=body.slug,
         display_name=body.display_name,
         description=body.description,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
+        idempotency_key=idempotency_key,
+        kind=body.kind,
     )
-    _publish_lifecycle_event('project.created', record)
-    return await _summary_response(record, warnings)
+    response.status_code = 202 if started.created else 200
+    record = record_from_row(row)
+    return ProjectLifecycleResponse(
+        project=summarize(
+            record,
+            (await project_counts(session, [record]))[record.slug],
+            await encoder_mismatch(record.slug),
+        ),
+        job_id=str(started.job.id),
+    )
 
 
-@global_router.patch('/projects/{project}', response_model=ProjectLifecycleResponse)
+@global_router.get('/jobs/{job_id}', response_model=JobView)
+async def get_deployment_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
+    """One deployment-level job (``project_create``, ``project_delete``), with its parameters: the
+    jobs that belong to no project, which the project-scoped ``/jobs/{job_id}`` cannot show.
+    404 ``job_not_found`` for a project's job and for a job another person started."""
+    from src.services.jobs.status import get_job
+
+    return await get_job(session, job_id, project=None, requested_by=acting_person())
+
+
+@global_router.patch(
+    '/projects/{project}',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def patch_project(
     project: str,
     body: PatchProjectRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
     record = await lifecycle.patch_project(
-        client,
         slug=project,
         display_name=body.display_name,
         description=body.description,
         expected_revision=body.expected_revision,
     )
-    _publish_lifecycle_event('project.updated', record)
-    return await _summary_response(record)
+    await _publish_lifecycle_event('project.updated', record)
+    return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/archive', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/archive',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def archive_project(
     project: str,
     body: ArchiveRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    record = await lifecycle.archive_project(
-        client, slug=project, expected_revision=body.expected_revision
-    )
-    _publish_lifecycle_event('project.archived', record)
-    return await _summary_response(record)
+    record = await lifecycle.archive_project(slug=project, expected_revision=body.expected_revision)
+    await _publish_lifecycle_event('project.archived', record)
+    return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/unarchive', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/unarchive',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner)],
+)
 async def unarchive_project(
     project: str,
     body: ArchiveRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
     record = await lifecycle.unarchive_project(
-        client, slug=project, expected_revision=body.expected_revision
+        slug=project, expected_revision=body.expected_revision
     )
-    _publish_lifecycle_event('project.unarchived', record)
-    return await _summary_response(record)
+    await _publish_lifecycle_event('project.unarchived', record)
+    return await _summary_response(session, record)
 
 
-@global_router.post('/projects/{project}/clone_settings', response_model=ProjectLifecycleResponse)
+@global_router.post(
+    '/projects/{project}/clone_settings',
+    response_model=ProjectLifecycleResponse,
+    dependencies=[Depends(require_project_owner), Depends(require_clone_source)],
+)
 async def clone_settings_route(
     project: str,
     body: CloneSettingsRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    record, keymap_clone_conflicts = await lifecycle.clone_settings_into(
-        client,
+    record, keymap_clone_conflicts = await clone_mod.clone_settings_into(
         slug=project,
         from_slug=body.from_,
         axes=body.axes,
         expected_revision=body.expected_revision,
     )
-    _publish_lifecycle_event('project.updated', record)
-    return await _summary_response(record, keymap_clone_conflicts=keymap_clone_conflicts)
+    await _publish_lifecycle_event('project.updated', record)
+    return await _summary_response(session, record, keymap_clone_conflicts=keymap_clone_conflicts)
 
 
 @global_router.delete(
     '/projects/{project}',
     response_model=None,
+    dependencies=[Depends(require_project_owner)],
     responses={
         200: {'model': DeleteDryRunResponse, 'description': 'Dry run (writes nothing)'},
         202: {'model': ProjectLifecycleResponse, 'description': 'Delete accepted; finishing'},
@@ -278,68 +362,41 @@ async def clone_settings_route(
 async def delete_project(
     project: str,
     response: Response,
+    session: DbSessionDep,
     dry_run: Annotated[bool, Query()] = False,
     confirm: Annotated[str | None, Query()] = None,
     force: Annotated[bool, Query()] = False,
 ) -> DeleteDryRunResponse | ProjectLifecycleResponse:
     """Dry run (200, writes nothing) or a guarded delete. A real delete
     answers **202** with the ``deleting`` record (delta 10): the drain
-    wait, index/dir removal and tombstone run in the background so this
+    wait, file/dir removal and tombstone run in the background so this
     always returns well under a proxy read timeout, regardless of how
-    long the drain takes. Follow ``project.deleted`` on the global
-    stream, or poll ``GET /projects/{project}`` -> 404, to know when it
-    finished."""
-    client = await make_curation_opensearch()
+    long the drain takes. ``job_id`` names the ``project_delete`` job; follow
+    ``project.deleted`` on the global stream, or poll ``GET /projects/{project}``
+    -> 404, to know when it finished."""
     if dry_run:
-        report = await lifecycle.dry_run_delete(client, slug=project)
+        report = await delete_mod.dry_run_delete(slug=project)
         return DeleteDryRunResponse(**report)
-    record = await lifecycle.delete_project(client, slug=project, confirm=confirm, force=force)
-
-    async def _finish() -> None:
-        try:
-            finished = await lifecycle.delete_project_finish(client, slug=project)
-        except Exception as exc:
-            logger.error('project_delete_finish_failed', project=project, error=str(exc))
-        else:
-            # M5 step 9: the completion signal Cropwright polls for
-            # (docstring above; delta 10) -- published only once the
-            # tombstone write itself succeeded, never on a busy/failed
-            # retry (M3/M4 leave the record retryable with no event).
-            _publish_lifecycle_event(
-                'project.deleted',
-                finished.record,
-                mlflow_cleanup=finished.mlflow_cleanup.to_wire(),
-            )
-
-    # MA1 probe 2 / M11: only schedule a new finish task for this slug if
-    # none is already running -- a re-DELETE on an already-'deleting'
-    # record (the M4 retry path, just above) must not race a second
-    # finish against the first one's still-in-flight drain wait.
-    # M11 (unstarted background task with no strong reference can be
-    # GC'd mid-run): held on the router module so it survives until it
-    # completes, and discarded from the map once done (only if this
-    # exact task is still the one mapped -- a stale done-callback must
-    # never evict a newer task that replaced it).
-    existing_task = _BACKGROUND_DELETE_TASKS.get(project)
-    if existing_task is None or existing_task.done():
-        task = asyncio.create_task(_finish())
-        _BACKGROUND_DELETE_TASKS[project] = task
-
-        def _discard(finished_task: asyncio.Task[None], *, _slug: str = project) -> None:
-            if _BACKGROUND_DELETE_TASKS.get(_slug) is finished_task:
-                _BACKGROUND_DELETE_TASKS.pop(_slug, None)
-
-        task.add_done_callback(_discard)
+    record = await delete_mod.delete_project(slug=project, confirm=confirm, force=force)
+    # Starting is idempotent on the project row: a re-DELETE of a `deleting` project (the retry
+    # path) answers 202 and leaves the finish that is already queued or running to finish.
+    try:
+        started = await delete_mod.start_project_delete(session, project, force=force)
+        job_id: str | None = str(started.job.id)
+    except RequestRejectedError as exc:
+        if exc.detail.get('error') != 'job_busy':
+            raise
+        job_id = exc.detail.get('active_job_id')
     response.status_code = 202
-    return await _summary_response(record)
+    summary = await _summary_response(session, record)
+    summary.job_id = job_id
+    return summary
 
 
 @global_router.get('/projects/{project}/stats', response_model=ProjectStatsResponse)
 async def get_project_stats(
     _project_record: Annotated[Any, Depends(bind_path_project)],
+    session: DbSessionDep,
 ) -> ProjectStatsResponse:
-    from src.services.projects.stats import project_stats
-
-    client = await make_curation_opensearch()
-    stats = await project_stats(client)
+    stats = await project_stats(session)
     return ProjectStatsResponse(**stats)

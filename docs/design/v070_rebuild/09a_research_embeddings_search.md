@@ -5,9 +5,9 @@
 
 | Field | Value |
 |---|---|
-| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in [03d_stage4_job_families.md](03d_stage4_job_families.md) (W2.3a and W2.3b), [03b_stage2_control_data.md](03b_stage2_control_data.md), [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md), [05_b4_stateless_api.md](05_b4_stateless_api.md) and [06e_w5e_plate_text.md](06e_w5e_plate_text.md); one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
+| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in `03d_stage4_job_families.md` (W2.3a and W2.3b), `03b_stage2_control_data.md`, `03f_stage6_scheduler_scaleout.md`, `05_b4_stateless_api.md` and `06e_w5e_plate_text.md`; one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
 | Status | plan, research. Nothing here is implemented. Written 2026-11-04 against `origin/main` at `49731595`. Section 5 (the seams) is the only part meant for the v0.7.0 rebuild; every experiment runs after the v0.7.0 tag (MQ-9) except the docs-only registration EP-0 |
-| Depends on | the v0.7.0 foundation: PostgreSQL for control data, Celery and Valkey for every long job, a stateless API ([v070_rebuild/02_control_plane_database.md.md](02_control_plane_database.md), [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md)); OpenSearch keeps vectors and search (D-40); every service needs PostgreSQL, Valkey, OpenSearch and Triton (D-69); B5's decode-once path for any new image encoder |
+| Depends on | the v0.7.0 foundation: PostgreSQL for control data, Celery and Valkey for every long job, a stateless API (`v070_rebuild/02_control_plane_database.md.md`, [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md)); OpenSearch keeps vectors and search (D-40); every service needs PostgreSQL, Valkey, OpenSearch and Triton (D-69); B5's decode-once path for any new image encoder |
 | Issues | #347 (second encoder evaluation), #365 (encoder swap with a dual-field migration), #435 (frame target), #436 (`group_by=image`); results of closed #414 (search latency at 100k and 1M) and #402 (similar, image and box search) |
 | Absorbs | `docs/design/issue_plans/issue-347-plan.md` (deleted in this commit; its stages, gates, bars, traps and judgment calls are carried in sections 6 and 10). Keeps and references [embedding_model_eval_plan.md](../../research/embedding_model_eval_plan.md) (the model facts and sources for the #347 candidate, scenarios S1 to S7, the TensorRT ladder, the metrics schema) |
 | Owner rules applied | #347 (2026-10-29): a new encoder ships only as an optional encoder, off by default, never replacing PE-Core unless it proves better; text encoder CPU or GPU selectable. 2026-11-04: clean backend rewrite, research to best practice first, prototypes are simple local-venv GPU scripts on set P plus public image and vector datasets, plan first and run nothing |
@@ -353,7 +353,7 @@ rewrites another space's nested list (the same reason `region_box_embeddings` is
 `region_boxes` today, `bodies_core.py:212-218`). Cost: one more nested Lucene document per box and
 space; only optional spaces that target boxes pay it (J12).
 
-### 5.2 PostgreSQL tables (owner: [02a](02a_postgres_schema.md), new section "Embedding registry"; created in `0001_control_plane` by lane 1A of [03a](03a_stage1_foundation.md))
+### 5.2 PostgreSQL tables (owner: [02a](02a_postgres_schema.md), new section "Embedding registry"; created in `0001_control_plane` by lane 1A of `03a`)
 
 ```sql
 CREATE TABLE embedding_model_versions (           -- deployment-wide catalog; no project_id, no RLS
@@ -452,14 +452,14 @@ Rows written at creation and upgrade:
 | When | Rows | Owner |
 |---|---|---|
 | `db-migrate` (deployment) | `embedding_model_versions` for `pe_core_l14_336` v1 and `mobileclip2_s2` v1 from the shipped catalog `examples/embedding/catalog.tsv` (new, same reader shape as `examples/vlm/catalog.tsv`), weights refs and sha256 from the export scripts | lane ES-A |
-| project create (the create transaction of 02a section 2) | three `pe_core_l14_336_v1` spaces, all `primary` and `ready`: `item` (`pe_embedding`, state `embedding_state`), `box` (nested `region_box_embeddings`, leaf `embedding`; the per-box state stays derived from the box list as today), `frame` (images `pe_embedding`, no state field) | [03b](03b_stage2_control_data.md) lane 2A |
+| project create (the create transaction of 02a section 2) | three `pe_core_l14_336_v1` spaces, all `primary` and `ready`: `item` (`pe_embedding`, state `embedding_state`), `box` (nested `region_box_embeddings`, leaf `embedding`; the per-box state stays derived from the box list as today), `frame` (images `pe_embedding`, no state field) | `03b` lane 2A |
 | the one-step 0.6.0 upgrade | the same rows for every loaded project, `created_by = 'upgrade'`, `knn_method` read from each live index mapping (faiss for old projects, Lucene for new: the registry records what is there) | 03d lane 2E |
 
 The `box` space's `vector_field` for the upgraded PE space is the nested leaf `embedding` under
 `nested_path = 'region_box_embeddings'`; the unique constraint uses `vector_field` as written
 (`region_box_embeddings.embedding`).
 
-### 5.3 OpenSearch field naming and versioning (owner: lane ES-A for the builders; [opensearch_schema_design.md](../../opensearch_schema_design.md) documents it in lane ES-D)
+### 5.3 OpenSearch field naming and versioning (owner: lane ES-A for the builders; `docs/opensearch_schema_design.md` (deleted in 0.7.0) documents it in lane ES-D)
 
 | Rule | Detail |
 |---|---|
@@ -488,7 +488,7 @@ The `box` space's `vector_field` for the upgraded PE space is the nested leaf `e
   rest are dropped and their items marked `deferred` for that space; the preview warning
   `embedding_model_mismatch` compares space keys, not dimensions (replaces `warnings.py:42-60`).
 
-### 5.5 The re-index Celery job (owner: [03d](03d_stage4_job_families.md), new lane ES-B; kind row in [02b](02b_jobs_locking_events.md) section 2.1)
+### 5.5 The re-index Celery job (owner: `03d`, new lane ES-B; kind row in [02b](02b_jobs_locking_events.md) section 2.1)
 
 | Item | Value |
 |---|---|
@@ -499,7 +499,7 @@ The `box` space's `vector_field` for the upgraded PE space is the nested leaf `e
 | Cancel and pause | cooperative at batch boundaries (02b section 3.3); cancel leaves the space `building` with its partial field (re-startable as `backfill`) or, with `abandon=true`, `failed` and a `clear` run queued |
 | Idempotency | a re-run writes the same vector to the same field; the `Idempotency-Key` header of D-58 on the start route |
 | Verify | after the build, a sampled count `exists(vector_field)` equals `docs_done`; 200 random items re-encoded and compared (cosine >= 0.999) before `ready` |
-| Dependent artefacts | clustering, the IVF centroid store and the near-duplicate groups read the primary space only; the flip queues the cluster refresh and the near-dup re-score for that space (the clustering plan records `space_key` on every cluster run, section 11) |
+| Dependent artefacts | clustering, the IVF centroid store and the near-duplicate groups read the primary space only; the flip queues the cluster refresh and the near-dup re-score for that space, and for the frame space the library meanings build (the clustering plan records `space_key` on every cluster run, section 11) |
 
 Flip (`promote`): one transaction `UPDATE embedding_spaces SET role = CASE id WHEN :new THEN
 'primary' WHEN :old THEN 'optional' END, revision = revision + 1 WHERE project_id = :p AND id IN
@@ -851,17 +851,17 @@ indexes, Celery task routing, 02b) before coding and citing them in the commit.
 | File | Change |
 |---|---|
 | [v070_rebuild/02a_postgres_schema.md.md](02a_postgres_schema.md) | new section "Embedding registry" with the four tables of 5.2 and their RLS; `project_settings` gains `search jsonb NULL`; the creation-order note lists them after `jobs`; the immutability trigger on `embedding_model_versions` |
-| [v070_rebuild/02_control_plane_database.md.md](02_control_plane_database.md) | data-ownership table: PostgreSQL owns encoder identity, spaces and their status; OpenSearch keeps the vectors and per-item state fields; section 4.7 lists the registry-named vector fields |
+| `v070_rebuild/02_control_plane_database.md.md` | data-ownership table: PostgreSQL owns encoder identity, spaces and their status; OpenSearch keeps the vectors and per-item state fields; section 4.7 lists the registry-named vector fields |
 | [v070_rebuild/02b_jobs_locking_events.md.md](02b_jobs_locking_events.md) | kind table row `embedding_reindex` (queue `jobs`, exclusive group per space, auto-resume, 24 h) |
-| [v070_rebuild/03a_stage1_foundation.md.md](03a_stage1_foundation.md) | lane 1A creates the registry tables in `0001_control_plane` |
-| [v070_rebuild/03b_stage2_control_data.md.md](03b_stage2_control_data.md) | 2A: three default spaces in the create transaction; 2E: spaces per upgraded project with `knn_method` from the live mapping, and a test for each engine |
-| [v070_rebuild/03d_stage4_job_families.md.md](03d_stage4_job_families.md) | new lane ES-B (`b2/embedding-reindex`), merge after 4A (it reuses the reprocess decode path) |
-| [v070_rebuild/03f_stage6_scheduler_scaleout.md.md](03f_stage6_scheduler_scaleout.md) | new lane ES-C (`b2/embedding-readers`) in W2.4 beside 6A and 6B; 6D documents spaces |
-| [v070_rebuild/05_b4_stateless_api.md.md](05_b4_stateless_api.md) | lane 4B adds ES-E (in-process text backends deleted, two env vars retired); 4A-5's `_msearch` takes the space from the binding |
+| `v070_rebuild/03a_stage1_foundation.md.md` | lane 1A creates the registry tables in `0001_control_plane` |
+| `v070_rebuild/03b_stage2_control_data.md.md` | 2A: three default spaces in the create transaction; 2E: spaces per upgraded project with `knn_method` from the live mapping, and a test for each engine |
+| `v070_rebuild/03d_stage4_job_families.md.md` | new lane ES-B (`b2/embedding-reindex`), merge after 4A (it reuses the reprocess decode path) |
+| `v070_rebuild/03f_stage6_scheduler_scaleout.md.md` | new lane ES-C (`b2/embedding-readers`) in W2.4 beside 6A and 6B; 6D documents spaces |
+| `v070_rebuild/05_b4_stateless_api.md.md` | lane 4B adds ES-E (in-process text backends deleted, two env vars retired); 4A-5's `_msearch` takes the space from the binding |
 | [v070_rebuild/00_master_plan.md.md](00_master_plan.md) | the lane rows above in W2.1-W2.4 and W4; section 10 names this plan beside the GPU and clustering research plans |
 | [v070_rebuild/reference/decision_register.md.md](reference/decision_register.md) | register J1-J14 as decisions once answered; section 9 docs list gains the registry docs |
 | [v070_rebuild/reference/traceability.md.md](reference/traceability.md) | #347: research after the tag under this plan (EP-4); #365: seams in v0.7.0 (ES-A..ES-C), flip in v0.8.0 F9; #435: decided by EP-2; #436: v0.8.0 F2 with `space`; the deleted issue-347 plan mapped here |
-| [v070_rebuild/04_b3_ultralytics_one_version.md.md](04_b3_ultralytics_one_version.md) | GPU gate G7 (embeddings) records the PE engine parity into the catalog (`engine_parity_min_cos`); below 0.999 the catalog gets a new version instead of an in-place engine swap |
+| `v070_rebuild/04_b3_ultralytics_one_version.md.md` | GPU gate G7 (embeddings) records the PE engine parity into the catalog (`engine_parity_min_cos`); below 0.999 the catalog gets a new version instead of an in-place engine swap |
 | [v070_rebuild/reference/environment_and_setup.md.md](reference/environment_and_setup.md) | retire `OP_PE_TEXT_BACKEND` and `OP_PE_TEXT_ONNX_PATH` (ES-E) |
 | [09b_research_clustering.md](09b_research_clustering.md) | RQ-3b/E-4 and RQ-10/E-12 run here (EP-4, EP-2) and the clustering plan reads their verdicts; every cluster run and centroid store records the `space_key` it clustered; correct its retrieval pin from `coco_bench_2000.json` to `docs/benchmarks/retrieval_baseline/sample_ids.json` |
 | [10_v080_platform_breadth.md](10_v080_platform_breadth.md) | F9: the setting, mapping, migrate job and routes now exist from v0.7.0 (ES-A..ES-C); F9 becomes "register the winning model version, build, evaluate, flip", re-based on Celery and PostgreSQL (no lease), size M instead of XL; F2: `group_by` composes with `space`; Q-8 answered by J7 |

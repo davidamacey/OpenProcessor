@@ -78,9 +78,33 @@ def _pack_hash(pack: PromptPack) -> str:
     return hashlib.sha256(json.dumps(pack.to_dict(), sort_keys=True).encode()).hexdigest()[:12]
 
 
-def _cache_key(endpoint: VlmEndpoint, pack: PromptPack) -> tuple[Any, ...]:
+def _loop_ref() -> weakref.ref[asyncio.AbstractEventLoop] | None:
+    """A weak reference to the running loop, ``None`` for a caller with no loop (its labeler binds
+    on first use). A dead reference equals only itself, so a new loop never matches an old key."""
+    try:
+        return weakref.ref(asyncio.get_running_loop())
+    except RuntimeError:
+        return None
+
+
+def _drop_closed_loops() -> None:
+    """Forget the labelers of loops that are closed or gone: their clients cannot be used."""
+    for key in list(_LABELERS):
+        ref = key[0]
+        if ref is not None and ((loop := ref()) is None or loop.is_closed()):
+            del _LABELERS[key]
+
+
+def _cache_key(
+    endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None
+) -> tuple[Any, ...]:
     return (
+        # A labeler's HTTP client pools connections of the loop that first used it, so the cache
+        # is per loop: a Celery child runs every task in a loop of its own and must not be handed
+        # the previous task's labeler ("Event loop is closed").
+        _loop_ref(),
         endpoint.ref,
+        usage_source,
         endpoint.json_mode_on,
         endpoint.probe_marker,
         pack.name,
@@ -195,7 +219,7 @@ def _egress_check(endpoint: VlmEndpoint, pin: AddressPin | None) -> Callable[[],
     return check
 
 
-def _build(endpoint: VlmEndpoint, pack: PromptPack) -> VlmLabeler:
+def _build(endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None) -> VlmLabeler:
     body = endpoint.body
     is_env = endpoint.source == 'env'
     fresh, addresses = _prechecked(endpoint)
@@ -220,31 +244,40 @@ def _build(endpoint: VlmEndpoint, pack: PromptPack) -> VlmLabeler:
         pack=pack,
         hard_cap=body.max_images_per_call,
         json_mode=endpoint.json_mode_on,
+        temperature=body.temperature,
+        provider=body.provider,
         open_images_per_call=body.effective_open_images,
         identity=VlmIdentity(endpoint_ref=endpoint.ref, model=endpoint.model_id),
         egress_check=_egress_check(endpoint, pin),
         pin=pin,
+        usage_source=usage_source,
     )
 
 
-def labeler_for(endpoint: VlmEndpoint, pack: PromptPack) -> VlmLabeler:
-    """The cached labeler for ``(endpoint, pack)``; built on first use."""
-    key = _cache_key(endpoint, pack)
+def labeler_for(endpoint: VlmEndpoint, pack: PromptPack, *, usage_source: str | None) -> VlmLabeler:
+    """The cached labeler for ``(endpoint, pack, usage_source)``; built on first use.
+
+    ``usage_source`` names who the calls are recorded under in ``vlm_usage_hourly``
+    (``src.db.models.assist_loop.VLM_USAGE_SOURCES``); ``None`` records nothing (a probe)."""
+    _drop_closed_loops()
+    key = _cache_key(endpoint, pack, usage_source)
     cached = _LABELERS.get(key)
     if cached is not None:
         _LABELERS.move_to_end(key)
         return cached
-    labeler = _build(endpoint, pack)
+    labeler = _build(endpoint, pack, usage_source)
     _LABELERS[key] = labeler
     while len(_LABELERS) > _CACHE_MAX:
         _retire(_LABELERS.popitem(last=False)[1])
     return labeler
 
 
-def build_uncached_labeler(endpoint: VlmEndpoint, pack: PromptPack) -> VlmLabeler:
+def build_uncached_labeler(
+    endpoint: VlmEndpoint, pack: PromptPack, *, usage_source: str | None
+) -> VlmLabeler:
     """A labeler the caller owns and must ``aclose()`` (the worker's
     per-runtime labeler, whose lifetime is its runtime's)."""
-    return _build(endpoint, pack)
+    return _build(endpoint, pack, usage_source)
 
 
 def reset_labeler_cache() -> None:

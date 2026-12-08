@@ -28,11 +28,11 @@ EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import export_pe_text_encoder as text_export  # noqa: E402
-import pe_text_constants  # noqa: E402
-import pe_text_parity  # noqa: E402
-import pe_text_triton_config  # noqa: E402
-import pe_text_validate  # noqa: E402
+import export_pe_text_encoder as text_export
+import pe_text_constants
+import pe_text_parity
+import pe_text_triton_config
+import pe_text_validate
 
 
 # =============================================================================
@@ -59,14 +59,10 @@ class TestClientContract:
         assert pe_text_parity.trim_to_eot(tokens).shape == (3, 6)
         assert pe_text_constants.EOT_TOKEN_ID == 49407
 
-    def test_default_onnx_destination_is_the_client_default(self) -> None:
-        args = text_export.build_parser().parse_args([])
-        assert str(args.onnx_out) == text_backends.DEFAULT_PE_TEXT_ONNX_PATH
-
     def test_rendered_config_declares_the_client_tensors(self) -> None:
         out = pe_text_triton_config.render_config(pe_text_triton_config.PETextTritonConfig())
         assert f'name: "{text_backends.PE_TEXT_TRITON_MODEL}"' in out
-        assert 'platform: "onnxruntime_onnx"' in out
+        assert 'platform: "tensorrt_plan"' in out
         assert f'name: "{text_backends.PE_TEXT_INPUT}"' in out
         assert f'name: "{text_backends.PE_TEXT_OUTPUT}"' in out
         assert 'data_type: TYPE_INT64' in out
@@ -88,16 +84,9 @@ class TestClientContract:
 
 
 class TestRenderConfig:
-    def test_cpu_instances_by_default(self) -> None:
-        out = pe_text_triton_config.render_config(pe_text_triton_config.PETextTritonConfig())
-        assert 'kind: KIND_CPU' in out
-        assert 'gpus:' not in out
-
     def test_gpu_instances(self) -> None:
         out = pe_text_triton_config.render_config(
-            pe_text_triton_config.PETextTritonConfig(
-                kind='KIND_GPU', gpu_ids=(0, 2), instance_count=2
-            )
+            pe_text_triton_config.PETextTritonConfig(gpu_ids=(0, 2), instance_count=2)
         )
         assert 'kind: KIND_GPU' in out
         assert 'gpus: [ 0, 2 ]' in out
@@ -121,16 +110,15 @@ class TestRenderConfig:
             ('max_queue_delay_us', -1),
             ('model_name', ''),
             ('input_name', ''),
-            ('kind', 'KIND_TPU'),
         ],
     )
     def test_rejects_invalid_field(self, field: str, value: object) -> None:
         with pytest.raises(ValueError, match=field.split('_', maxsplit=1)[0]):
-            pe_text_triton_config.PETextTritonConfig(**{field: value})
+            pe_text_triton_config.PETextTritonConfig(**{field: value})  # type: ignore[arg-type]
 
     def test_gpu_kind_requires_gpu_ids(self) -> None:
         with pytest.raises(ValueError, match='gpu_ids'):
-            pe_text_triton_config.PETextTritonConfig(kind='KIND_GPU', gpu_ids=())
+            pe_text_triton_config.PETextTritonConfig(gpu_ids=())
 
 
 # =============================================================================
@@ -143,18 +131,16 @@ class TestCli:
         args = text_export.build_parser().parse_args([])
         assert args.install_triton is False
         assert args.config_only is False
-        assert args.kind == 'cpu'
         assert args.verify_checkpoint is True
         assert args.checkpoint_path is None
         assert args.parity_threshold == pe_text_constants.PARITY_MIN_COSINE == 0.9999
 
     def test_config_from_args(self) -> None:
         args = text_export.build_parser().parse_args(
-            ['--kind', 'gpu', '--gpus', '2', '--max-batch', '16', '--instance-count', '3']
+            ['--gpus', '2', '--max-batch', '16', '--instance-count', '3']
         )
         cfg = text_export.config_from_args(args)
-        assert (cfg.kind, cfg.gpu_ids, cfg.max_batch_size, cfg.instance_count) == (
-            'KIND_GPU',
+        assert (cfg.gpu_ids, cfg.max_batch_size, cfg.instance_count) == (
             (2,),
             16,
             3,
@@ -163,7 +149,13 @@ class TestCli:
     def test_config_only_writes_the_model_repo_entry(self, tmp_path: Path) -> None:
         assert text_export.main(['--config-only', '--models-dir', str(tmp_path)]) == 0
         body = (tmp_path / text_backends.PE_TEXT_TRITON_MODEL / 'config.pbtxt').read_text()
-        assert 'platform: "onnxruntime_onnx"' in body
+        assert 'platform: "tensorrt_plan"' in body
+
+    @pytest.mark.parametrize('flag', [['--platform', 'onnxruntime_onnx'], ['--kind', 'cpu']])
+    def test_the_onnx_runtime_serving_fallback_is_gone(self, flag: list[str]) -> None:
+        with pytest.raises(SystemExit) as exc:
+            text_export.build_parser().parse_args(flag)
+        assert exc.value.code == 2
 
     @pytest.mark.parametrize(
         'argv',
@@ -179,18 +171,6 @@ class TestCli:
     ) -> None:
         assert text_export.main([*argv, '--config-only', '--models-dir', str(tmp_path)]) == 2
         assert not (tmp_path / text_backends.PE_TEXT_TRITON_MODEL).exists()
-
-    def test_install_triton_copies_the_graph(self, tmp_path: Path) -> None:
-        onnx_file = tmp_path / 'text.onnx'
-        onnx_file.write_bytes(b'graph-bytes')
-        target = pe_text_triton_config.install_triton_model(
-            onnx_file, tmp_path / 'models', pe_text_triton_config.PETextTritonConfig()
-        )
-        assert (
-            target == tmp_path / 'models' / text_backends.PE_TEXT_TRITON_MODEL / '1' / 'model.onnx'
-        )
-        assert target.read_bytes() == b'graph-bytes'
-        assert (target.parent.parent / 'config.pbtxt').is_file()
 
 
 # =============================================================================

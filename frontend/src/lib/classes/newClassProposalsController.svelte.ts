@@ -18,8 +18,8 @@ import { undoStore } from '$stores/undo.svelte';
 export function createNewClassProposalsController() {
   // -- New-class proposals -------------------------------------------------
   //
-  // Aggregate view of the same cohort the `/review` "New Class Proposals"
-  // tab pages through one crop at a time — top VLM-proposed-but-unmatched
+  // Aggregate view of the same cohort the Review view's "New Class Proposals"
+  // queue pages through one crop at a time — top VLM-proposed-but-unmatched
   // terms with counts and a handful of sample crop ids each (GET
   // {API_PREFIX}/review/new_class_proposals/summary, rendered as thumbnails
   // only). The two actions per term — "Create class & assign" / "Map to
@@ -68,13 +68,12 @@ export function createNewClassProposalsController() {
    * every crop it touched, batched through `undo_batch` when there's
    * more than one id), and toast the served counts. Never a
    * client-computed count: `matched` only ever comes from the dry-run/
-   * real response, `updated`/`conflicts`/`skipped` only from the real
+   * real response, `updated`/`skipped` only from the real
    * resolve's response.
    */
   function reportResolve(res: ResolveNewClassResponse, verb: string): void {
     if (res.updated_ids.length > 0) undoStore.recordWrites(res.updated_ids);
     const parts = [`${res.updated} updated`];
-    if (res.conflicts.length > 0) parts.push(`${res.conflicts.length} conflict(s)`);
     if (res.skipped.length > 0) parts.push(`${res.skipped.length} skipped`);
     toastStore.success(`${verb} — ${parts.join(', ')}.`);
   }
@@ -96,7 +95,7 @@ export function createNewClassProposalsController() {
       };
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const ok = window.confirm(
-        `Create class "${name}" and assign ${preview.matched} crop(s) proposing "${term.label}"?`,
+        `Create class "${name}" and assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);
@@ -122,7 +121,7 @@ export function createNewClassProposalsController() {
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const cls = classesStore.byId(targetId);
       const ok = window.confirm(
-        `Assign ${preview.matched} crop(s) proposing "${term.label}" to "${cls?.name ?? targetId}"?`,
+        `Assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}" to "${cls?.display_name ?? targetId}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);
@@ -161,7 +160,7 @@ export function createNewClassProposalsController() {
       const preview = await resolveNewClassProposal(body, { dryRun: true });
       const cls = classesStore.byId(term.class_id);
       const ok = window.confirm(
-        `Assign ${preview.matched} crop(s) proposing "${term.label}" to "${cls?.name ?? term.class_id}"?`,
+        `Assign ${preview.matched} ${preview.matched === 1 ? 'object' : 'objects'} proposing "${term.label}" to "${cls?.display_name ?? term.class_id}"?`,
       );
       if (!ok) return;
       const res = await resolveNewClassProposal(body);

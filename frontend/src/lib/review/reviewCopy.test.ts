@@ -1,5 +1,5 @@
 /**
- * docs/design/visual-audit-2026-09-24.md R3 (empty queues gave no reason)
+ * visual audit R3 (empty queues gave no reason)
  * and R6 (raw ids in the deep-link toast / VLM empty reason).
  */
 import { describe, expect, it } from 'vitest';
@@ -111,54 +111,6 @@ describe('emptyQueueMessage: served empty_reason (#36 item 9)', () => {
     expect(m.link).toBeUndefined();
   });
 
-  describe('the imported tab (W10)', () => {
-    const imported = {
-      ...base,
-      emptyReason: null,
-      sortFallbackReason: null,
-      importedTab: true,
-      datasetsAvailable: true,
-      emptyState: {
-        has_probe_predictions: true,
-        has_item_scores: true,
-        has_imported_labels: false,
-      },
-    };
-
-    it('links to the import page when no import has written labels and W10 is served', () => {
-      expect(emptyQueueMessage(imported).link).toEqual({
-        href: '/datasets/import',
-        text: 'Import a labeled dataset',
-      });
-    });
-
-    it('no link once labels have been imported (a genuinely empty queue)', () => {
-      const m = emptyQueueMessage({
-        ...imported,
-        emptyState: { ...imported.emptyState, has_imported_labels: true },
-      });
-      expect(m.link).toBeUndefined();
-    });
-
-    it('no link when the import page is not served', () => {
-      expect(
-        emptyQueueMessage({ ...imported, datasetsAvailable: false }).link,
-      ).toBeUndefined();
-    });
-
-    it('no link when the flag is absent (an older backend)', () => {
-      const m = emptyQueueMessage({
-        ...imported,
-        emptyState: { has_probe_predictions: true, has_item_scores: true },
-      });
-      expect(m.link).toBeUndefined();
-    });
-
-    it('no link on any other tab, whatever the flag says', () => {
-      expect(emptyQueueMessage({ ...imported, importedTab: false }).link).toBeUndefined();
-    });
-  });
-
   it('no link when emptyState is absent (an older backend)', () => {
     const m = emptyQueueMessage({ ...base, emptyState: null });
     expect(m.link).toBeUndefined();
@@ -177,14 +129,14 @@ describe('vlmEmptyReasonText / humanizeId (R6)', () => {
   });
 });
 
-describe('queuePosition (F8 D6)', () => {
-  it('is the served rank + 1 for a crop located on a later page', () => {
-    // /locate: rank 67, page_size 30 -> page 3, index 7 within that page.
-    expect(queuePosition(3, 30, 7)).toBe(68);
+describe('queuePosition', () => {
+  it('is the served index + 1 for a crop located deep in the queue', () => {
+    // /locate: index 67, the buffer starts at the located item.
+    expect(queuePosition(67, 0)).toBe(68);
   });
 
-  it('is the cursor + 1 when the buffer starts at page 1', () => {
-    expect(queuePosition(1, 30, 0)).toBe(1);
-    expect(queuePosition(1, 30, 45)).toBe(46);
+  it('is the cursor + 1 when the buffer starts at the first row', () => {
+    expect(queuePosition(0, 0)).toBe(1);
+    expect(queuePosition(0, 45)).toBe(46);
   });
 });

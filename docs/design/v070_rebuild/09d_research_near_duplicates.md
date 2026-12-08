@@ -5,7 +5,7 @@
 
 | Field | Value |
 |---|---|
-| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in [03d_stage4_job_families.md](03d_stage4_job_families.md) (W2.3a and W2.3b), [03b_stage2_control_data.md](03b_stage2_control_data.md), [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md), [05_b4_stateless_api.md](05_b4_stateless_api.md) and [06e_w5e_plate_text.md](06e_w5e_plate_text.md); one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
+| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in `03d_stage4_job_families.md` (W2.3a and W2.3b), `03b_stage2_control_data.md`, `03f_stage6_scheduler_scaleout.md`, `05_b4_stateless_api.md` and `06e_w5e_plate_text.md`; one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
 | Status | **plan only**: nothing implemented, nothing run. Written 2026-11-04 on `research/near-dup` from `origin/main` at `497315954`; every `path:line` below is at that commit |
 | Scope | whole images and crops; burst and sequence duplicates; exact, perceptual and embedding duplicates; the grouping thresholds; group storage and versions; re-score staleness; holdout leakage; dedup at ingest versus as a batch job |
 | Issues | #416 (threshold research), #473 (stale fields, core batch race, holdout check), #346 (research tracker; its 2026-11 comment puts #416 on the ship track) |
@@ -42,8 +42,8 @@ answer; `imohash` is a sampled hash, not a content identity; the curation images
    plus the core global index as a third, deployment-scoped level `core`. Item-level groups are
    **derived from image-level groups** (the same object across near-duplicate frames), which
    replaces the IVF bucket scoping.
-2. **Evidence tiers as typed edges**: exact (SHA-256 of the bytes, enforced by a PostgreSQL unique
-   constraint at ingest, so concurrent batches cannot store a file twice), embedding (cosine in a
+2. **Evidence tiers as typed edges**: exact (`imohash` as the key, SHA-256 of the bytes only to confirm a
+   match, decided under a PostgreSQL advisory lock at ingest, so concurrent batches cannot store a file twice), embedding (cosine in a
    named space), and later perceptual (PDQ) and burst (EXIF time and camera) once the research
    shows they add recall at equal precision.
 3. **Groups are built by a single-writer Celery job per project and level** (Immich serializes its
@@ -130,7 +130,7 @@ near-duplicate step at high resolution.
 | **C8** | 2D-4: "the freeze checks near-duplicates of the held-out items (the items' near-duplicate group fields)" | the holdout cohort is human-validated, and the crop scorer never scores validated or held-out items (2.2), so **a held-out item never carries a group field**; a red test written against today's fields cannot turn green by reading them | 2D-4 moves to the near-duplicate lane, which groups every item (section 11) |
 | **C9** | `near_dup.py` docstring: "already validated at threshold 0.98 for whole-frame" | no validation record exists; `curation_scores.md` says precision was never executed | the defaults are hypotheses until 6.2 P1 |
 | **C10** | "near-duplicate photos of the same subject already land in the same or adjacent IVF bucket" (`near_dup.py:24-27`) | the clustering harness found 76 % of near-duplicate crop pairs split across clusters at about 8 crops per cluster (2.1) | the bucket scope is dropped (D3 in section 4) |
-| **C11** | `imohash` is the exact-duplicate key | it hashes 16 KiB samples plus the size; its README says not to use it for "file verification" or where "fixed-size files are manipulated" ([py-imohash](https://github.com/kalafut/py-imohash)) | SHA-256 of the bytes becomes the key (J6) |
+| **C11** | `imohash` is the exact-duplicate key | it hashes 16 KiB samples plus the size; its README says not to use it for "file verification" or where "fixed-size files are manipulated" ([py-imohash](https://github.com/kalafut/py-imohash)) | owner decision 2026-11-08 (J6): `imohash` stays the key, SHA-256 only confirms a match, so a collision keeps both files and no file is fully hashed unless its `imohash` is already stored |
 
 ---
 
@@ -303,9 +303,9 @@ spaces are PE and MobileCLIP; numbers do not transfer, C2).
 | D10 | A copy-specialised encoder (SSCD) as a third vector | 🟡 | best documented copy detector; but another Triton model, another decode-sized input (288 px), another vector field. Adopt only if P2 shows a large gain (stop rule 6.9) |
 | D11 | Burst grouping from EXIF capture time and camera | 🟡 candidate signal only | must also pass an embedding floor (the rule in [cluster_search_makemodel_plan.md](../cluster_search_makemodel_plan.md): "no single attribute decides a merge"); P3 |
 | D12 | Groups only as OpenSearch fields (today) | ❌ | no run, version, owner or history; stale fields; positional ids |
-| D13 | **Groups in PostgreSQL runs, OpenSearch as a projection** | ✅ | the control-plane rule: anything with a lifecycle goes to PostgreSQL ([02_control_plane_database.md](02_control_plane_database.md) section 3.1); the filter fields stay searchable |
+| D13 | **Groups in PostgreSQL runs, OpenSearch as a projection** | ✅ | the control-plane rule: anything with a lifecycle goes to PostgreSQL (`02_control_plane_database.md` section 3.1); the filter fields stay searchable |
 | D14 | **Two cuts per level (`dedup`, `leak`)** | ✅ | DINOv2's self versus relative dedup; FiftyOne's leaky splits |
-| D15 | Exact key: SHA-256 with a PostgreSQL unique constraint | ✅ (J6) | race-free across workers and replicas, which an index lookup is not (#358); a real content identity (C11) |
+| D15 | Exact key: `imohash` first, SHA-256 only to confirm, decided in one transaction under a PostgreSQL advisory lock | ✅ (J6, owner decision 2026-11-08) | race-free across workers and replicas, which an index lookup is not (#358); cheap (no full read for new content) and still a real content identity on a match (C11) |
 
 ---
 
@@ -320,17 +320,23 @@ only under `deployment` scope, as for `jobs`). One Alembic revision `near_duplic
 ### 5.1 PostgreSQL tables
 
 ```sql
--- Exact duplicates: one row per stored content. The insert is the duplicate check.
+-- Exact duplicates: one row per stored image. imohash is the key (not unique: two files can share
+-- it); content_sha256 is filled only when a second file with that imohash makes the comparison
+-- necessary. image_path is where the stored bytes are read from for that comparison.
 CREATE TABLE image_contents (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   project_id      uuid NULL REFERENCES projects(id) ON DELETE CASCADE,   -- NULL: the core global index
-  content_sha256  text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
+  imohash         text NOT NULL CHECK (imohash ~ '^[0-9a-f]{32}$'),
+  content_sha256  text NULL CHECK (content_sha256 IS NULL OR content_sha256 ~ '^[0-9a-f]{64}$'),
   image_id        text NOT NULL,
+  image_path      text NOT NULL,
   size_bytes      bigint NOT NULL CHECK (size_bytes >= 0),
   created_at      timestamptz NOT NULL DEFAULT now(),
-  UNIQUE NULLS NOT DISTINCT (project_id, content_sha256),
   UNIQUE NULLS NOT DISTINCT (project_id, image_id)
 );
+CREATE INDEX ix_image_contents_imohash ON image_contents (project_id, imohash);
+CREATE UNIQUE INDEX uq_image_contents_sha256 ON image_contents (project_id, content_sha256)
+  NULLS NOT DISTINCT WHERE content_sha256 IS NOT NULL;
 
 -- One grouping run of one level. Exactly one 'current' run per (project, level).
 CREATE TABLE near_dup_runs (
@@ -464,10 +470,16 @@ Rules:
   status = 'current'`, then `SET status = 'current'` on the new run, insert the
   `search_projection_tasks` row (kind `near_dup_run`, payload `{run_id, level}`), and the `events` row
   (`near_dup.run`). The partial unique indexes make two current runs impossible.
-- **Exact check at ingest**: `INSERT INTO image_contents ... ON CONFLICT DO NOTHING RETURNING id`; no
-  row means the content exists, and the existing `duplicate` answer is returned. The image delete
-  path deletes the row in the same code path that deletes the document. This replaces the
-  `imohash` lookup, so the concurrency fix of #358 becomes a constraint instead of a batch lookup.
+- **Exact check at ingest** (owner decision 2026-11-08, J6): one transaction under
+  `pg_advisory_xact_lock(hashtextextended('image_contents:<project>:<imohash>', 0))`. No row with
+  the `imohash`: insert `(imohash, NULL sha256, image_id, image_path, size)`; the bytes are never fully
+  hashed. A row exists: hash the new bytes, fill the SHA-256 of each row that has none from its stored
+  file, and an equal SHA-256 is a `duplicate` of that image. No equal SHA-256 is an `imohash`
+  collision: a new row with its SHA-256 set, an image id derived from the SHA-256 instead of the
+  `imohash`, a log line and `op_exact_key_imohash_collisions_total`. The image delete path deletes the
+  row in the same code path that deletes the document. A claim whose derived id changed since the
+  lookup (a collision stored in between) is refused and retried, never written under the other
+  image's id.
 - **Pending rows are written before the OpenSearch write** they describe (an extra pending row is
   harmless: the rescore is idempotent per member; a missing one is a silent stale group). Writers:
   curation ingest (`added`), reprocess and re-embed (`vector_changed`), the region stage when it
@@ -506,7 +518,7 @@ step, `parent_job_id` set). `item` level always runs after the `image` level of 
 | `near_dup_is_representative` | boolean | images, items | true for the `dedup` representative |
 | `near_dup_group_size` | integer | images, items | `dedup` member count |
 | `near_dup_run_id` | keyword | images, items | the run that wrote the fields |
-| `content_sha256` | keyword | images | the exact key (also in `image_contents`) |
+| `imohash` | keyword | images | the exact key (also in `image_contents`) |
 
 Writes: bulk-set the members' fields with the new `near_dup_run_id`, then `update_by_query` removes
 the five group fields from every document whose `near_dup_run_id` exists and differs from the current
@@ -518,8 +530,7 @@ a validated class or box.
 
 Deleted with no replacement (no shims): items `dup_group_id`, `dup_group_size`,
 `dup_is_representative`, `dup_threshold`, `dup_method`, `dup_scored_at`
-(`bodies_core.py:408-413`, `ensure_overlay_fields.py:239-257`); images `phash` (no writer) and
-`imohash` (J6). The core global index renames `duplicate_group_id`, `is_duplicate_primary`,
+(`bodies_core.py:408-413`, `ensure_overlay_fields.py:239-257`); images `phash` (no writer); `imohash` stays as the exact key (J6). The core global index renames `duplicate_group_id`, `is_duplicate_primary`,
 `duplicate_score` to `near_dup_group_id`, `near_dup_is_representative`, `near_dup_cosine_to_rep`
 (J15); the `/query/duplicates` wire shapes stay. Existing 0.6.0 indexes keep the old mappings
 (mappings cannot be dropped without a reindex); the 0.7.0 upgrade step clears their values with one
@@ -615,7 +626,7 @@ Core: `POST /ingest` stops grouping in the request. Its response's near-duplicat
 kNN candidates above the core cut (`near_duplicate_candidates`: id and cosine), and the group appears
 once `near_dup_core_group` has run (J7). `GET /query/duplicates` and its two siblings read the core
 run unchanged in shape. The `near_duplicate_threshold` form field on the three ingest routes goes
-(the cut is the code default; no per-request grouping), which [06d_b5_processing_plans.md](06d_b5_processing_plans.md)
+(the cut is the code default; no per-request grouping), which `06d_b5_processing_plans.md`
 Q1 already plans for the selection flags.
 
 ---
@@ -787,7 +798,9 @@ tier 2. P0: product-engine parity passes (PE median cosine 0.99992). P1 tier 1 c
 (single linkage) on every split; tier 2 through the live core route confirms **core 0.965 (score 0.9825)** on
 the point estimate (copy recall 0.905 against 0.563 at 0.98, no mixed group in 357) and does **not** confirm PE
 0.925 (JPEG q60 recall 0.896, bar 0.90). Lane ND-A therefore seeds `near_dup_profile` with core 0.965 (labelled
-"tier 2, point estimate") and keeps PE at 0.98; 0.92 for PE is a post-tag RW-4 run. Crop level, leak cut and `k`
+"tier 2, point estimate") and keeps PE at 0.98; 0.92 for PE is a post-tag RW-4 run. The seed is chosen by the
+project's frame encoder and a MobileCLIP project gets 0.96 (three samples, 0 mixed stacks:
+[research note](../../research/near_duplicate_detection.md) section 11). Crop level, leak cut and `k`
 stay at today's values. P2: no hash tier (PDQ costs 12.8 ms per 640 px image against a 1.4 ms allowance);
 SHA-256 at about 319 MB/s single thread. Tier 2 also showed that today's core route groups copies far worse than
 its own vectors allow (the stored group ties a q60 copy to its original 3 % of the time, exact grouping on the
@@ -800,7 +813,7 @@ grouping job replaces.
 
 ```
 ingest (curation or core)
-  -> SHA-256 of the bytes -> INSERT image_contents ON CONFLICT DO NOTHING   (exact: duplicate answered here)
+  -> imohash of the bytes -> locked lookup + INSERT image_contents (SHA-256 only on an imohash match: duplicate answered here)
   -> decode once -> vectors (PE frame, PE crops; MobileCLIP for core)
   -> INSERT near_dup_pending ('added')  -> OpenSearch document writes
 beat tick (per project and level with pending rows)
@@ -831,8 +844,8 @@ Deleted in the same change: `src/services/curation/item_scores/near_dup.py` and 
 oracle in `scripts/research/near_dup/group.py` reimplements nothing, it imports the domain function);
 `src/services/duplicate_detection/service.py::create_duplicate_group` and the in-request assignment
 in `ingest_single.py` and `ingest_batch.py`; the seven 0.99 literals; `OP_CROP_DUP_THRESHOLD` (into
-`src/config/retired_env.py`, `env.template:590` removed); `imohash` from `requirements.txt` and the
-pins if J6 is accepted.
+`src/config/retired_env.py`, `env.template:590` removed); `imohash` stays in `requirements.txt` and the
+pins (J6, owner decision 2026-11-08).
 
 ### 7.3 Behaviour that matters
 
@@ -875,7 +888,7 @@ pins if J6 is accepted.
 |---|---|---|---|---|---|
 | **ND-A** near-duplicate machinery | W2.3 (parallel with 4A-4F) | `b2/near-duplicates` | 7.2 paths; the `near_duplicates` Alembic revision; `src/clients/curation_opensearch/bodies_core.py` and `ensure_overlay_fields.py` (the near-duplicate mapping lines only); `semantic_search.py` and `review_request.py` (the filter fields only); `item_scores/near_dup.py` (deleted; taken from 4A); `frame_dedup.py`, `export_images.py`, `export_single_class.py`, `strategy_builders.py` (the dedup lines only); `env.template` and `retired_env.py` (append rules); `contracts/` | 2C (config store), 2D, 3A, 3B merged | ND-1 schema + RLS; ND-2 profile kind and seeding; ND-3 pending writers in curation ingest, reprocess, region stage, delete, import, combine; ND-4 score, group, rescore tasks; ND-5 projection sync and field deletion; ND-6 routes, wire, contracts; ND-7 export collapse (J8); ND-8 content key (J6) in the curation ingest; ND-9 retire `OP_CROP_DUP_THRESHOLD` (replaces 4A-6); ND-10 the upgrade-step field clear (handed to 2E's owner if 2E is still open, else in this lane) |
 | **ND-B** holdout guard | W2.3, after ND-A merged | `b2/near-dup-holdout` | `src/services/near_duplicates/holdout.py`; the freeze call sites in `holdout_freeze.py` and `holdout.py` (2D merged by then); the training-export gate call | ND-A | ND-B1 closure at freeze (replaces 2D-4); ND-B2 absorption at run flip; ND-B3 export and cohort gate; ND-B4 status route `stale_reasons` read by Cropwright |
-| **ND-C** core path | W4 (inside `b4/bulk-occ`, which rewrites `ingest_batch.py`) | the 4A lane of [05_b4_stateless_api.md](05_b4_stateless_api.md) | `src/services/visual_search/ingest_single.py`, `ingest_batch.py` (the grouping lines), `src/services/duplicate_detection/`, `src/routers/ingest/*.py` (the threshold fields), `src/routers/query_duplicates.py` (reads), the core index mapping | B3 head | ND-C1 core pending rows + `near_dup_core_group` (replaces 4A-4b's "batch-scoped step"); ND-C2 the ingest response candidates (J7); ND-C3 delete the literals, the Immich comment and the swallowed exception; ND-C4 core content key |
+| **ND-C** core path | W4 (inside `b4/bulk-occ`, which rewrites `ingest_batch.py`) | the 4A lane of `05_b4_stateless_api.md` | `src/services/visual_search/ingest_single.py`, `ingest_batch.py` (the grouping lines), `src/services/duplicate_detection/`, `src/routers/ingest/*.py` (the threshold fields), `src/routers/query_duplicates.py` (reads), the core index mapping | B3 head | ND-C1 core pending rows + `near_dup_core_group` (replaces 4A-4b's "batch-scoped step"); ND-C2 the ingest response candidates (J7); ND-C3 delete the literals, the Immich comment and the swallowed exception; ND-C4 core content key |
 | **ND-D** research | after the owner's go (J1) | `research/near-dup-protocol` | `scripts/research/near_dup/**`, `tests/research_scripts/test_near_dup_*.py`, `scripts/datasets/manifests/near_dup_5000.json`, `docs/research/near_duplicate_detection.md`, `docs/benchmarks/near_duplicate_detection/` | any | P0-P7 |
 | **ND-E** defaults and tiers from evidence | after ND-D results and the owner's yes | `feat/near-dup-defaults` | `src/domain/near_dup.py` defaults; the PDQ tier (edge kind, fields, ingest hash on the decoded frame, reusing the B5 resident frame) only on a P2 pass | ND-A, ND-D | change the seeded defaults (existing projects keep their active revision; a new revision is offered, not forced); add tiers |
 | docs | with each lane | in-lane | `docs/CURATION.md`, `docs/ARCHITECTURE.md`, `docs/opensearch_schema_design.md`, `docs-site/docs/api-reference/core.mdx`, `CHANGELOG.md` | | each lane documents its routes and fields in the same PR |
@@ -914,7 +927,7 @@ files only; the wave's single full sweep runs on the integration branch.
 | J3 | A separate looser `leak` cut (DINOv2 pattern) with its default equal to the dedup cut until P5? | yes | equal cuts are simpler but give the holdout no margin |
 | J4 | Freeze and training export refuse on stale near-duplicate state (409), rather than the freeze starting a rescore itself? | refuse; Cropwright offers the rescore button | one extra click versus a request-bound job wait |
 | J5 | After a freeze, move new near-duplicates of held-out items into the holdout automatically, or only exclude them from training? | move (audited) | the holdout keeps growing in burst-heavy projects; exclusion alone leaves items in limbo |
-| J6 | SHA-256 replaces `imohash` as the exact key, with the PostgreSQL unique constraint | yes; P6 reports the cost | a full read of every file; P2a counts real collisions |
+| J6 | ~~SHA-256 replaces `imohash` as the exact key~~ **Owner decision 2026-11-08: `imohash` first, SHA-256 only to confirm a match** (advisory lock, UNIQUE on the SHA-256 where set) | decided; P6 still reports the cost of the confirmation, P2a counts real collisions | a collision costs one full read of the stored file once; a new file is never fully read |
 | J7 | Core `/ingest` groups asynchronously (the response lists candidates; the group appears after the core job) | yes | a wire change for core clients; synchronous grouping under a lock serializes ingest |
 | J8 | Export: replace `dedup_threshold` with `collapse_near_duplicates` reading stored groups | yes | per-request cuts go away |
 | J9 | Perceptual tier: PDQ (if P2 passes), ImageHash pHash, or none; SSCD only on a large gain | PDQ on a pass, else none; SSCD only past its stop rule | another field and ingest step versus model independence |
@@ -931,7 +944,7 @@ files only; the wave's single full sweep runs on the integration branch.
 
 This commit edits only: this file (new), `docs/design/issue_plans/issue-416-plan.md` (deleted),
 `docs/design/README.md` (the index rows), and the one link in
-[v070_rebuild/05_b4_stateless_api.md.md](05_b4_stateless_api.md) task 4A-4b that pointed at the
+`v070_rebuild/05_b4_stateless_api.md.md` task 4A-4b that pointed at the
 deleted file (retargeted here so the link check passes). Everything else below is for the
 integration agent:
 
@@ -940,14 +953,14 @@ integration agent:
 | [v070_rebuild/00_master_plan.md.md](00_master_plan.md) W2.2, W2.3, W4 | W2.2: drop 2D-4 from lane 2D's fold-ins (moved, C8). W2.3: add lanes ND-A (`b2/near-duplicates`) and ND-B (`b2/near-dup-holdout`) with the ownership of section 8; `item_scores/near_dup.py` moves from 4A to ND-A; the #473 part a and part c fold-ins point at ND-A and ND-B. W4: 4A-4b becomes ND-C1-C4 inside `b4/bulk-occ`. Add J1 and J14 to the owner questions |
 | [v070_rebuild/reference/decision_register.md.md](reference/decision_register.md) section 6 | register J1-J15 when answered; MQ-5 gains "applied by ND-B (09d_research_near_duplicates.md section 5.4)"; section 10 scope lists ND-D and ND-E as after the tag unless J1 says otherwise |
 | [v070_rebuild/reference/traceability.md.md](reference/traceability.md) sections 2-3 | #416: "research plan `09d_research_near_duplicates.md` (ND-D, ND-E)"; #473: part a ND-A (ND-4, ND-5), part b ND-C1, part c ND-B1; F-5..F-8 rows re-pointed; a new F row for the content key (J6) as the structural fix of #358's batch lookup |
-| [v070_rebuild/03b_stage2_control_data.md.md](03b_stage2_control_data.md) lane 2D | remove 2D-4 and its test (moved to ND-B1, reason C8); 2D-1 notes that `holdout_freezes` gains three columns in the ND-A revision |
-| [v070_rebuild/03d_stage4_job_families.md.md](03d_stage4_job_families.md) lane 4A | remove `item_scores/near_dup.py` from 4A's ownership; 4A-6 becomes "retired by ND-9" (J14); 4A-7 becomes "superseded by ND-4/ND-5 (run-scoped groups, clear on projection)"; the `item_scores` kind loses the `near_dup` scorer |
-| [v070_rebuild/05_b4_stateless_api.md.md](05_b4_stateless_api.md) 4A-4b | rewrite as ND-C1: core ingest writes `near_dup_pending` rows; grouping by the `near_dup_core_group` job (single writer); red test `tests/visual_search/test_core_grouping_serialized.py` |
+| `v070_rebuild/03b_stage2_control_data.md.md` lane 2D | remove 2D-4 and its test (moved to ND-B1, reason C8); 2D-1 notes that `holdout_freezes` gains three columns in the ND-A revision |
+| `v070_rebuild/03d_stage4_job_families.md.md` lane 4A | remove `item_scores/near_dup.py` from 4A's ownership; 4A-6 becomes "retired by ND-9" (J14); 4A-7 becomes "superseded by ND-4/ND-5 (run-scoped groups, clear on projection)"; the `item_scores` kind loses the `near_dup` scorer |
+| `v070_rebuild/05_b4_stateless_api.md.md` 4A-4b | rewrite as ND-C1: core ingest writes `near_dup_pending` rows; grouping by the `near_dup_core_group` job (single writer); red test `tests/visual_search/test_core_grouping_serialized.py` |
 | [v070_rebuild/02a_postgres_schema.md.md](02a_postgres_schema.md) | a new section "Near-duplicates" with the tables of 5.1 (or a link here); the `config_documents.kind` and `config_activations.axis` CHECK lists and the axis pair of 5.5; `search_projection_tasks.kind` gains `near_dup_run`; `holdout_freezes` columns; section 9 retention row |
 | [v070_rebuild/02b_jobs_locking_events.md.md](02b_jobs_locking_events.md) section 2.1 | the five kind rows of 5.2; the beat schedule gains the `near_dup_rescore` tick, the weekly full build and the run pruning |
-| [v070_rebuild/02_control_plane_database.md.md](02_control_plane_database.md) sections 3.1, 3.2, 4.7 | rows: near-duplicate runs, groups, members, edges, decisions, pending, holdout moves -> PostgreSQL, the `near_dup_*` fields as search projection; the exact key `image_contents`; images lose `imohash` and `phash` |
-| [v070_rebuild/06d_b5_processing_plans.md.md](06d_b5_processing_plans.md) | the `near_duplicates` branch returns candidates, not groups (J7); Q1 includes the `near_duplicate_threshold` field |
-| [v070_rebuild/01_package_pins.md.md](01_package_pins.md) section 3.9 | add `scripts/research/near_dup/requirements.txt` with the pins of 6.2; if J6 passes, `imohash` leaves the product manifests; if J9 passes, `pdqhash==0.2.8` (MIT, bundles ThreatExchange PDQ under BSD) joins them in ND-E |
+| `v070_rebuild/02_control_plane_database.md.md` sections 3.1, 3.2, 4.7 | rows: near-duplicate runs, groups, members, edges, decisions, pending, holdout moves -> PostgreSQL, the `near_dup_*` fields as search projection; the exact key `image_contents`; images lose `phash` and keep `imohash` as the exact key (J6) |
+| `v070_rebuild/06d_b5_processing_plans.md.md` | the `near_duplicates` branch returns candidates, not groups (J7); Q1 includes the `near_duplicate_threshold` field |
+| [v070_rebuild/01_package_pins.md.md](01_package_pins.md) section 3.9 | add `scripts/research/near_dup/requirements.txt` with the pins of 6.2; `imohash` stays in the product manifests (J6, owner decision 2026-11-08); if J9 passes, `pdqhash==0.2.8` (MIT, bundles ThreatExchange PDQ under BSD) joins them in ND-E |
 | [09b_research_clustering.md](09b_research_clustering.md) | RQ-2, E-2, the RQ-2 rows of its method, data, bars and landing tables, and OQ-9 point here (absorbed as P1 and J10); RQ-6's near-duplicate must-link reads the `leak` groups |
 | [cluster_search_makemodel_plan.md](../cluster_search_makemodel_plan.md) signals table | "Near-duplicate group" row: fields become `near_dup_group_id`, `near_dup_is_representative` |
 | [v070_rebuild/reference/github_actions.md.md](reference/github_actions.md) | comment on #416 with this plan's path (the gist plan is superseded); comment on #473 with the re-cut placement |

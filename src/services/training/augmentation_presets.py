@@ -6,7 +6,7 @@ Both sides of the job-file protocol read this file:
   and ``/train/start``, before any GPU claim) and serves it on
   ``GET /train/augmentation_presets``;
 * the trainer image copies it flat next to ``augment.py``
-  (``docker/trainer/Dockerfile``), which builds ``PRESETS`` from these ids
+  (the ``trainer`` stage of the root ``Dockerfile``), which builds ``PRESETS`` from these ids
   and looks up a ``preset_<id>`` factory for each.
 
 Standard library only: the trainer image ships this single file without
@@ -41,7 +41,7 @@ AUGMENTATION_PRESETS: tuple[AugmentationPreset, ...] = (
         'balanced_default',
         'Balanced (default)',
         'Broad, mild coverage: small rotation and affine shifts, brightness, '
-        'contrast and colour jitter, occasional shadows.',
+        'contrast and color jitter, occasional shadows.',
     ),
     AugmentationPreset(
         'outdoor_scene',

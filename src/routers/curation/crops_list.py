@@ -2,94 +2,64 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Any
 
 from fastapi import HTTPException, Query
+from fastapi.responses import JSONResponse
 
-from src.routers._errors import server_error
-from src.routers.curation._common import (
-    CropsPageResponse,
-    ItemDoc,
-    OpenSearchDep,
-    guard_page_depth,
-    items_index,
-    router,
-)
-from src.routers.curation._item_filter_params import ItemFilterQuery  # noqa: TC001 - FastAPI
-from src.routers.curation._review_params import UnsetIfEmpty
-from src.services.curation.crop_browse import crops_page
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
+from src.domain.wire_ids import WireIdError, to_uuid
+from src.routers.curation._common import router
+from src.routers.curation._crop_params import CropBrowseQuery, resolved_crop_filter
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
+from src.routers.curation._item_filter_params import ItemFilterQuery
+from src.routers.curation._item_models import CropLocate, CropsPageResponse, ItemDoc
+from src.services.curation.crop_browse import crops_page, parse_crop_sort
 from src.services.curation.crop_listing import (
     MAX_IDS,
-    build_crop_list_query,
-    crop_list_body,
-    crops_by_ids,
+    crop_locate,
+    crop_page,
+    crop_records_by_ids,
+    hidden_wire,
 )
-from src.services.curation.crop_orders import ordered_crops_page
-from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
-from src.services.curation.index_bootstrap import ensure_indexes
-from src.services.curation.wire import item_source_excludes, serialize_item
+from src.services.curation.crop_orders import CORE_FIRST_SORT, ordered_crops_page
+from src.services.curation.list_cursor import CursorError
+from src.services.curation.list_locate import Absent
+from src.services.curation.wire import serialize_records
+from src.services.curation.wire_record import serialize_record_detail
+
+
+def _crop_uuid(wire_id: str) -> uuid.UUID:
+    try:
+        return to_uuid(wire_id)
+    except WireIdError as exc:
+        raise HTTPException(status_code=400, detail=f'{wire_id!r} is not a crop id') from exc
+
+
+def _not_moved(exc: FilterNotMovedError) -> HTTPException:
+    """The served sentence naming the family that has not moved."""
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+def _json(page: dict[str, Any]) -> JSONResponse:
+    """``page`` as the response body, encoded once. A plain ``dict`` return goes through
+    FastAPI's ``jsonable_encoder``, which cost about six times the item serializer per row on a
+    page of items that are already JSON types (https://fastapi.tiangolo.com/advanced/response-directly/)."""
+    return JSONResponse(page)
 
 
 @router.get('/crops', response_model=None, responses={200: {'model': CropsPageResponse}})
 async def list_crops(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
+    browse: CropBrowseQuery,
     # Annotated defaults (not `= Query(...)`) so direct Python callers such
     # as GET /classes/{id}/crops get real values, not FieldInfo objects.
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=500)] = 50,
-    limit: Annotated[
-        int | None, Query(ge=1, le=500, description='Alias for page_size; wins when both set.')
-    ] = None,
-    sort: Annotated[
-        str | None,
-        Query(
-            description=(
-                "'<field>[:asc|desc]', default 'updated_at:desc'. Fields: "
-                'updated_at, created_at, confidence, '
-                'crop_rank_in_image, crop_area_norm, blur_lap_ratio, cluster_distance, '
-                'mistakenness_score, uniqueness_score. Ignored by order=outliers|diverse.'
-            )
-        ),
-    ] = None,
-    cluster_id: int | None = None,
-    cluster_subid: Annotated[
-        str | None,
-        UnsetIfEmpty,
-        Query(description="One AHC sub-cluster of a cluster, e.g. '10000b'."),
-    ] = None,
-    label_source: str | None = None,
-    class_source: str | None = None,
-    label_validated: bool | None = None,
-    import_id: Annotated[
-        str | None,
-        Query(description='Items a dataset import labeled (`import_ids`) or proposed.'),
-    ] = None,
-    dataset_split: Annotated[
-        str | None,
-        UnsetIfEmpty,
-        Query(description='The split a dataset import filed the frame under.'),
-    ] = None,
-    on_negative_frame: Annotated[
-        bool | None,
-        UnsetIfEmpty,
-        Query(description='true = machine items on an imported reviewed-negative frame.'),
-    ] = None,
-    proposed_by_import: Annotated[
-        bool | None,
-        Query(description='true = items an import created from the detector; false = the rest.'),
-    ] = None,
-    source: Annotated[str | None, Query(description='Ingest source tag (wire `source`).')] = None,
-    open_vocab_set: Annotated[
-        str | None, Query(description='Items the full-image pass wrote for this prompt set.')
-    ] = None,
-    source_prompt: Annotated[
-        str | None, Query(description='Items the full-image pass found with this exact prompt.')
-    ] = None,
-    needs_new_class: bool | None = None,
-    review_dismissed: Annotated[
-        bool | None, Query(description='true = only items hidden from review.')
-    ] = None,
+    cursor: CursorQ = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     ids: Annotated[
         str | None,
         Query(
@@ -99,44 +69,12 @@ async def list_crops(
             )
         ),
     ] = None,
-    include_test: bool = False,
-    include_excluded: bool = False,
-    min_blur_ratio: Annotated[float | None, Query(ge=0.0)] = None,
-    classifier_conf_lt: Annotated[float | None, Query(ge=0.0, le=1.0)] = None,
-    item_text: Annotated[
-        str | None,
-        Query(
-            max_length=200,
-            description=(
-                'Text read on the item crop: every word must be a case-insensitive '
-                'prefix of a stored item text token.'
-            ),
-        ),
-    ] = None,
-    order: Annotated[
-        str,
-        Query(
-            description=(
-                "'outliers' ranks a cluster's members farthest-from-centroid first; "
-                "'core_first' nearest-first, with each item's cluster_distance / "
-                'cluster_similarity / cluster_is_core recomputed against the same live '
-                'centroid (both need cluster_id). '
-                "'diverse' ranks the matched pool by k-center-greedy coverage "
-                '(gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized '
-                'order value when the flag is off).'
-            )
-        ),
-    ] = 'default',
-    k: Annotated[
-        int | None,
-        Query(
-            ge=1,
-            le=DIVERSE_BROWSE_MAX_K,
-            description='order=diverse only: rank just the first k picks.',
-        ),
-    ] = None,
-) -> dict[str, Any]:
-    """Paginated crop browse with the standard filter set.
+) -> JSONResponse:
+    """Cursor-paged crop browse with the standard filter set.
+
+    ``next_cursor`` resumes the same sort; the page is as deep as the list. The computed orders
+    ``order=outliers`` and ``order=diverse`` rank the matched pool in memory and serve one bounded
+    page of at most ``limit`` items with ``next_cursor: null``; ``order=core_first`` pages by cursor.
 
     ``test_holdout=true`` rows are filtered out unless ``include_test``.
     ``class_excluded=true`` (human-ignored) rows are filtered out unless
@@ -150,96 +88,182 @@ async def list_crops(
     crops a classifier scored below the value (``confidence``) OR that have no classifier
     prediction at all (blind spots).
     """
-    await ensure_indexes(opensearch)
     if ids is not None:
         wanted = list(dict.fromkeys(i for i in (x.strip() for x in ids.split(',')) if i))
         if len(wanted) > MAX_IDS:
             raise HTTPException(status_code=400, detail=f'at most {MAX_IDS} ids per request')
-        found = await crops_by_ids(opensearch, wanted)
-        return crops_page(total=len(found), page=1, page_size=len(wanted), crops=found)
-    if limit is not None:
-        page_size = limit
-    guard_page_depth(page, page_size)
-    try:
-        listing = build_crop_list_query(
-            sort=sort,
-            item_filter_params=item_filter.model_dump(exclude_defaults=True),
-            route_params={
-                'cluster_id': cluster_id,
-                'cluster_subid': cluster_subid,
-                'label_source': label_source,
-                'class_source': class_source,
-                'label_validated': label_validated,
-                'import_id': import_id,
-                'dataset_split': dataset_split,
-                'on_negative_frame': on_negative_frame,
-                'proposed_by_import': proposed_by_import,
-                'source': source,
-                'needs_new_class': needs_new_class,
-                'review_dismissed': review_dismissed,
-                'min_blur_ratio': min_blur_ratio,
-                'classifier_conf_lt': classifier_conf_lt,
-                'item_text': item_text,
-                'open_vocab_set': open_vocab_set,
-                'source_prompt': source_prompt,
-            },
-            include_test=include_test,
-            include_excluded=include_excluded,
+        found = await crop_records_by_ids(
+            session, current_project_id(), [_crop_uuid(w) for w in wanted]
         )
+        return _json(
+            crops_page(
+                total=len(found),
+                next_cursor=None,
+                limit=len(wanted),
+                crops=serialize_records(found),
+                sort_applied='ids',
+            )
+        )
+    narrowed = not item_filter.is_empty()
+    include_excluded = browse.include_excluded or 'excluded' in item_filter.review_status
+    # The cluster view's cut line: the cluster's members, best-scored first, paged like any sort.
+    core_first = browse.order == 'core_first' and len(item_filter.cluster_uids) == 1
+    if browse.order != 'default' and not core_first:
+        ranked = await _computed_order(session, item_filter, browse, limit, include_excluded)
+        if ranked is not None:
+            return ranked
+    try:
+        sort_id = parse_crop_sort(CORE_FIRST_SORT if core_first else browse.sort)
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
+        page = await crop_page(
+            session,
+            current_project_id(),
+            wanted_filter,
+            sort_id=sort_id,
+            include_test=browse.include_test,
+            include_excluded=include_excluded,
+            cursor=cursor,
+            limit=limit,
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    except FilterNotMovedError as exc:
+        raise _not_moved(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    body = crop_list_body(listing, page=page, page_size=page_size)
-    try:
-        resp = await opensearch.search(index=items_index(), body=body)
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    total = (resp.get('hits') or {}).get('total', {}).get('value', 0)
-    # Computed orders (outliers / core_first / diverse) rank the matched
-    # pool; None falls through to the plain sort above.
-    ordered = await ordered_crops_page(
-        opensearch,
-        index=items_index(),
-        order=order,
-        query_clause=listing.query_clause,
-        cluster_id=cluster_id,
-        item_filter=listing.item_filter,
-        page=page,
-        page_size=page_size,
-        k=k,
-        n_pool=int(total),
-        fetch_items=crops_by_ids,
+    return _json(
+        crops_page(
+            total=page.counts.total.n,
+            total_capped=page.counts.total.capped,
+            total_unknown=page.counts.total.unknown,
+            next_cursor=page.next_cursor,
+            limit=limit,
+            crops=serialize_records(page.records),
+            sort_applied='core_first' if core_first else sort_id,
+            narrowed=narrowed,
+            hidden=page.counts.hidden_wire(),
+            method='core_first' if core_first else None,
+            n_pool=page.counts.total.n if core_first else None,
+            n_unembedded=0 if core_first else None,
+        )
     )
-    if ordered is not None:
-        return ordered
 
-    hits = (resp.get('hits') or {}).get('hits') or []
-    crops = [serialize_item(h.get('_source') or {}, h.get('_id', '')) for h in hits]
-    return crops_page(total=int(total), page=page, page_size=page_size, crops=crops)
+
+async def _computed_order(
+    session: DbSessionDep,
+    item_filter: Any,
+    browse: Any,
+    limit: int,
+    include_excluded: bool,
+) -> JSONResponse | None:
+    """``order=outliers|diverse`` rank the matched pool in memory from the record's vectors;
+    ``None`` from the ranker falls back to the plain sort."""
+    try:
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
+        ordered = await ordered_crops_page(
+            session,
+            project_id=current_project_id(),
+            include_test=browse.include_test,
+            include_excluded=include_excluded,
+            order=browse.order,
+            cluster_uid=str(item_filter.cluster_uids[0])
+            if len(item_filter.cluster_uids) == 1
+            else None,
+            item_filter=wanted_filter,
+            limit=limit,
+            k=browse.k,
+        )
+        if ordered is None:
+            return None
+        ordered['hidden'] = await hidden_wire(
+            session,
+            current_project_id(),
+            wanted_filter,
+            include_test=browse.include_test,
+            include_excluded=include_excluded,
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    except FilterNotMovedError as exc:
+        raise _not_moved(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _json(ordered)
+
+
+@router.get('/crops/locate', response_model=None, responses={200: {'model': CropLocate}})
+async def locate_crop(
+    session: DbSessionDep,
+    item_filter: ItemFilterQuery,
+    browse: CropBrowseQuery,
+    crop_id: Annotated[str, Query(description='The crop to find.')],
+) -> dict[str, Any]:
+    """Where ``crop_id`` sits in the list ``GET /crops`` serves for the same filters and sort.
+
+    ``index`` is the 0-based position, ``index_capped`` when more than 10,000 items come before
+    it; ``cursor_before`` starts a page at the crop (null for the first row) and ``cursor_after``
+    resumes right after it, so a deep link loads one page whatever the depth. Not in the list:
+    ``index`` and the cursors are null and ``reason`` is ``not_found`` (no such crop) or
+    ``filtered_out``. The computed orders have no stable position and answer 400.
+    """
+    if browse.order != 'default':
+        raise HTTPException(
+            status_code=400, detail=f'cannot locate a crop under order={browse.order}'
+        )
+    out: dict[str, Any] = {
+        'crop_id': crop_id,
+        'in_view': False,
+        'index': None,
+        'total': 0,
+        'total_capped': False,
+        'total_unknown': False,
+        'index_capped': False,
+        'cursor_before': None,
+        'cursor_after': None,
+        'reason': None,
+        'reason_message': None,
+    }
+    try:
+        sort_id = parse_crop_sort(browse.sort)
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
+        wanted = _crop_uuid(crop_id)
+        found = await crop_locate(
+            session,
+            current_project_id(),
+            wanted_filter,
+            sort_id=sort_id,
+            include_test=browse.include_test,
+            include_excluded=browse.include_excluded or 'excluded' in item_filter.review_status,
+            crop_id=wanted,
+        )
+    except FilterNotMovedError as exc:
+        raise _not_moved(exc) from exc
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    totals = found.total.as_wire()
+    if isinstance(found.where, Absent):
+        message = (
+            'No such crop.'
+            if found.where.reason == 'not_found'
+            else 'The crop is not in the current filtered view.'
+        )
+        return {**out, **totals, 'reason': found.where.reason, 'reason_message': message}
+    return {**out, 'in_view': True, **found.where.as_capped_wire()}
 
 
 @router.get('/crops/{crop_id}', response_model=None, responses={200: {'model': ItemDoc}})
-async def get_crop(
-    crop_id: str,
-    opensearch: OpenSearchDep,
-) -> dict[str, Any]:
-    """Return the authoritative item document by id.
+async def get_crop(crop_id: str, session: DbSessionDep) -> dict[str, Any]:
+    """Return the item by id, as stored now.
 
-    Used by the labeler's review-queue "Back" path so the operator sees
-    what was actually persisted (not a stale local snapshot). Same wire
-    item as ``GET /crops`` and ``GET /review/{tab}`` — never the raw
-    OpenSearch ``_source``, whose region keys follow ``RegionFields``
-    storage names.
+    Used by the labeler's review-queue "Back" path so the operator sees what was actually
+    persisted (not a stale local snapshot). Same wire item as ``GET /crops`` and
+    ``GET /review/{tab}``, with the whole capture block and the outlines of its boxes.
     """
-    try:
-        # Still excludes the 1024-d embedding vectors (matching
-        # every other item endpoint's behavior) -- but not
-        # class_id_history, since a single-item view may legitimately
-        # want it, unlike a paginated list.
-        resp = await opensearch.get(
-            index=items_index(), id=crop_id, _source_excludes=item_source_excludes()
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}: {exc}') from exc
-    src = (resp.get('_source') or {}) if isinstance(resp, dict) else {}
-    return serialize_item(src, crop_id)
+    found = await crop_records_by_ids(
+        session, current_project_id(), [_crop_uuid(crop_id)], with_masks=True
+    )
+    if not found:
+        raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}')
+    return serialize_record_detail(found[0])

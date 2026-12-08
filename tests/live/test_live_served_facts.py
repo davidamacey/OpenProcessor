@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from tests.live._gate import skip_unless_seeded
+
 
 pytestmark = pytest.mark.live
 
@@ -18,11 +20,8 @@ def test_export_status_serves_readiness(api_client: Any) -> None:
         assert body['blocking_reasons']
 
 
-def test_methods_serve_dedup_range_and_diverse_limits(api_client: Any) -> None:
+def test_methods_serve_diverse_limits(api_client: Any) -> None:
     entries = {s['id']: s for s in api_client.get('/methods').json()['strategies']}
-    for export in ('yolo', 'single_class'):
-        e = entries[export]
-        assert e['dedup_threshold_min'] <= e['dedup_threshold_default'] <= e['dedup_threshold_max']
     assert entries['diverse']['max_k'] >= 1
     assert entries['diverse']['select_max_k'] >= entries['diverse']['max_k']
 
@@ -41,7 +40,7 @@ def test_viz_projection_distinguishes_not_built_from_unavailable(api_client: Any
     if r.status_code == 200:
         assert 'points' in r.json()
     elif r.status_code == 400:
-        pytest.skip('projection disabled (OP_VIZ_PROJECTION_ENABLED unset)')
+        skip_unless_seeded('projection disabled (OP_VIZ_PROJECTION_ENABLED unset)')
     else:
         assert (r.status_code, r.json()['error']) in {
             (404, 'projection_not_built'),
@@ -50,7 +49,7 @@ def test_viz_projection_distinguishes_not_built_from_unavailable(api_client: Any
 
 
 def test_region_rows_carry_unique_row_keys(api_client: Any) -> None:
-    r = api_client.get('/regions', params={'page_size': 100})
+    r = api_client.get('/regions', params={'limit': 100})
     assert r.status_code == 200, r.text
     keys = [row['row_key'] for row in r.json()['items']]
     assert all(keys)

@@ -3,7 +3,7 @@
   /**
    * Shows `pending_detection`/`pending_verification`/`total_unfinished`
    * plus the BA-3 `drained` stability verdict and "last checked"
-   * (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md §A.2).
+   * (Ingest UI plan §A.2).
    * Polls at `config.regionDrainPollIntervalS` — BA-2's served
    * `region_drain.poll_interval_s` once `/ingest/config` is wired up by
    * the page, else the documented interim default (10s). Stops polling
@@ -15,16 +15,18 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import { getRegionDrain } from '$lib/api_ingest';
-  import { formatTime } from '$lib/format/time';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import RegionDrainDetails from '$lib/components/ingest/RegionDrainDetails.svelte';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     pollIntervalS?: number;
-    onUpdate?: (drain: RegionDrain | null, observedAt: number) => void;
+    /** The rail's one-line view; the full worklog is `RegionDrainDetails` on the Activity tab. */
+    compact?: boolean;
+    onUpdate?: (drain: IngestRegionDrainResponse | null, observedAt: number) => void;
   }
-  let { pollIntervalS = 10, onUpdate }: Props = $props();
+  let { pollIntervalS = 10, compact = false, onUpdate }: Props = $props();
 
-  let drain = $state<RegionDrain | null>(null);
+  let drain = $state<IngestRegionDrainResponse | null>(null);
   let error = $state<string | null>(null);
   let lastChecked = $state<number | null>(null);
   let intervalId: ReturnType<typeof setInterval> | undefined;
@@ -59,67 +61,27 @@
   });
 </script>
 
-<div>
-  <h3 class="mb-2 text-sm font-semibold text-zinc-200">Region detection worklog</h3>
-  {#if error}
-    <p class="text-xs text-red-300">Detection worklog unavailable (backend: {error})</p>
-  {:else if !drain}
-    <p class="text-xs text-zinc-500">Loading…</p>
-  {:else}
-    <div class="flex gap-4 text-xs">
-      <div>
-        <div class="text-zinc-500">Pending detection</div>
-        <div class="font-mono text-zinc-200">{drain.pending_detection}</div>
-      </div>
-      <div>
-        <div class="text-zinc-500">Pending verification</div>
-        <div class="font-mono text-zinc-200">{drain.pending_verification}</div>
-      </div>
-      <div>
-        <div class="text-zinc-500">Total unfinished</div>
-        <div
-          class="font-mono {drain.total_unfinished === 0
-            ? 'text-emerald-400'
-            : 'text-zinc-200'}"
-          data-testid="region-drain-total-unfinished"
+{#if compact}
+  <div data-testid="region-drain-compact">
+    <h3 class="mb-1 text-body font-semibold text-fg-1">Pending detection</h3>
+    {#if error}
+      <p class="text-meta text-danger-text">
+        Detection worklog unavailable (backend: {error})
+      </p>
+    {:else if !drain}
+      <p class="text-meta text-fg-3">Loading…</p>
+    {:else}
+      <p class="text-meta text-fg-2">
+        <span
+          class="text-title text-fg-1 tabular-nums"
+          data-testid="region-drain-pending"
         >
-          {drain.total_unfinished}
-        </div>
-      </div>
-      <div>
-        <div class="text-zinc-500">Drained</div>
-        <div
-          class="font-mono {drain.drained ? 'text-emerald-400' : 'text-zinc-200'}"
-          data-testid="region-drain-drained"
-        >
-          {drain.drained ? 'yes' : 'no'}
-        </div>
-      </div>
-    </div>
-    {#if drain.stall_reason}
-      <!-- V-1: why the worklog can't drain, served verbatim. -->
-      <p
-        class="mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200"
-        data-testid="region-drain-stall-reason"
-      >
-        Stalled: {drain.stall_reason}
+          {drain.pending_detection}
+        </span>
+        images waiting for the detector{drain.drained ? ' (drained)' : ''}
       </p>
     {/if}
-    {#if drain.region_dependencies && drain.region_dependencies.some((d) => !d.ready)}
-      <ul class="mt-2 space-y-0.5 text-[11px]" data-testid="region-drain-dependencies">
-        {#each drain.region_dependencies.filter((d) => !d.ready) as dep (dep.role + dep.model)}
-          <li class="text-zinc-400">
-            <span class="text-zinc-300">{dep.role}</span>
-            <span class="font-mono">{dep.model}</span>: not ready — {dep.detail}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <p class="mt-1 text-[11px] text-zinc-500">
-      Last checked: {formatTime(lastChecked)}
-      {#if drain.drained}
-        · stable for {Math.round(drain.stable_for_s)}s
-      {/if}
-    </p>
-  {/if}
-</div>
+  </div>
+{:else}
+  <RegionDrainDetails {drain} {error} {lastChecked} />
+{/if}

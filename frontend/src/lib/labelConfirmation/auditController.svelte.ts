@@ -1,19 +1,15 @@
 /**
- * `/audit`: draw a stratified sample of machine-labelled crops for a human
+ * The Quality audit tab (`/quality/audit`): draw a stratified sample of machine-labelled crops for a human
  * to label, then read the detector's and the VLM's measured precision
- * (`POST /audit/start`, `GET /audit/queue`, `GET /audit/report`), #119.
+ * (`POST /audit/start`, `GET /audit/report`), #119. The drawn sample is labelled in the
+Review view's `audit` queue.
  *
  * Thin: the sampling, the precision, the Wilson interval, the confusion
  * matrix and the `insufficient_sample` verdict are all served. Nothing here
  * counts, averages or decides whether a class is trustworthy.
  */
 import { detectorErrorLines } from '$lib/api_detector';
-import {
-  getAuditQueue,
-  getAuditReport,
-  startAudit,
-  type AuditQueuePage,
-} from '$lib/api_labelConfirmation';
+import { getAuditReport, startAudit } from '$lib/api_labelConfirmation';
 import type {
   AuditReport,
   AuditStartRequest,
@@ -22,29 +18,18 @@ import type {
 
 export interface AuditDeps {
   report: (minPerClass?: number | null, signal?: AbortSignal) => Promise<AuditReport>;
-  queue: (
-    page?: number,
-    pageSize?: number,
-    batchId?: string | null,
-    signal?: AbortSignal,
-  ) => Promise<AuditQueuePage>;
   start: (req: AuditStartRequest, signal?: AbortSignal) => Promise<AuditStartResponse>;
 }
 
 const DEFAULT_DEPS: AuditDeps = {
   report: getAuditReport,
-  queue: getAuditQueue,
   start: startAudit,
 };
-
-const AUDIT_PAGE_SIZE = 30;
 
 export class AuditController {
   loading = $state(true);
   loadError = $state<string | null>(null);
   report = $state<AuditReport | null>(null);
-  queue = $state<AuditQueuePage | null>(null);
-  queuePage = $state(1);
   /** Operator inputs; an empty one is not sent, so the server default applies. */
   sampleSize = $state<number | null>(null);
   minPerClass = $state<number | null>(null);
@@ -64,12 +49,7 @@ export class AuditController {
     this.loading = true;
     this.loadError = null;
     try {
-      const [report, queue] = await Promise.all([
-        this.#deps.report(this.minPerClass, signal),
-        this.#deps.queue(this.queuePage, AUDIT_PAGE_SIZE, null, signal),
-      ]);
-      this.report = report;
-      this.queue = queue;
+      this.report = await this.#deps.report(this.minPerClass, signal);
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return;
       this.loadError = detectorErrorLines(e).join(' ');
@@ -78,16 +58,7 @@ export class AuditController {
     }
   }
 
-  async goToPage(page: number): Promise<void> {
-    this.queuePage = page;
-    try {
-      this.queue = await this.#deps.queue(page, AUDIT_PAGE_SIZE, null);
-    } catch (e) {
-      this.loadError = detectorErrorLines(e).join(' ');
-    }
-  }
-
-  /** Draw a sample, then re-read the report and the first queue page. */
+  /** Draw a sample, then re-read the report. */
   async start(): Promise<boolean> {
     this.starting = true;
     this.startLines = [];
@@ -102,7 +73,6 @@ export class AuditController {
     } finally {
       this.starting = false;
     }
-    this.queuePage = 1;
     await this.load();
     return true;
   }

@@ -1,4 +1,4 @@
-"""Clone, import, bulk ingest and reprocess directory isolation between projects."""
+"""Clone and upload directory isolation between projects."""
 
 from __future__ import annotations
 
@@ -9,14 +9,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import SCOPED
+from curation.cross_project_leak._row_witness import changed_tables, scoped_tables, snapshot
 from curation.cross_project_leak._seeders import _stored_prompt_pack, _stored_region_profile
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
-def test_from_project_clone_reads_source_index_only_under_the_real_guard(
+pytestmark = pytest.mark.db
+
+
+def test_from_project_clone_only_reads_the_source_and_lands_in_the_target(
     leak_env: LeakEnv,
 ) -> None:
     """Isolation gap (b): the leak sweep's fixed
@@ -24,21 +28,16 @@ def test_from_project_clone_reads_source_index_only_under_the_real_guard(
     regression on either clone route's source bind was invisible to it
     (M1b in the review: dropping `read_only=True` left the whole 151-test
     pack/profile/leak/clone selection green). This drives `from_project`
-    through the real app + real `ProjectGuardedTransport`-backed transport
-    directly, and pins that the source project's `configs` index is only
-    ever read, never written, while the new pack/profile lands only in
-    the target.
+    through the real app and pins that the source project's rows are only
+    read, never written (a snapshot of every project-scoped table, before and
+    after), while the new pack/profile lands only in the target.
     """
     client = TestClient(leak_env.app, raise_server_exceptions=False)
-    from src.config.curation_roles import IndexRole
-
     _stored_prompt_pack(leak_env, 'alpha')
     _stored_region_profile(leak_env, 'alpha')
-    source_configs_index = leak_env.records['alpha'].resources.indexes[IndexRole.CONFIGS]
-    target_configs_index = leak_env.records['beta'].resources.indexes[IndexRole.CONFIGS]
-
-    writes_before = list(leak_env.transport.writes)
-
+    tables = scoped_tables(leak_env.pg_conninfo)
+    alpha_id = leak_env.records['alpha'].id
+    alpha_before = snapshot(leak_env.pg_app_conninfo, tables, alpha_id)
     r = client.post(
         f'{SCOPED.format(project="beta")}/prompt_packs/alpha-model/clone',
         json={'new_name': 'from-alpha-pack', 'from_project': 'alpha'},
@@ -51,98 +50,29 @@ def test_from_project_clone_reads_source_index_only_under_the_real_guard(
     )
     assert r2.status_code == 201, r2.text
 
-    new_writes = leak_env.transport.writes[len(writes_before) :]
-    assert source_configs_index not in new_writes, (
-        "from_project clone wrote to the SOURCE project's configs index -- "
-        'the read_only bind on the source is not being honored'
-    )
-    assert target_configs_index in new_writes, (
-        'from_project clone never wrote to the target -- the clone did not actually happen'
-    )
-
-    # The cloned docs must exist in the target, not the source.
-    target_docs = leak_env.transport.store.get(target_configs_index, {})
-    source_docs = leak_env.transport.store.get(source_configs_index, {})
-    assert 'pack:from-alpha-pack' in target_docs
-    assert 'pack:from-alpha-pack' not in source_docs
-    assert 'profile:from-alpha-profile' in target_docs
-    assert 'profile:from-alpha-profile' not in source_docs
+    assert changed_tables(alpha_before, snapshot(leak_env.pg_app_conninfo, tables, alpha_id)) == []
+    alpha = SCOPED.format(project='alpha')
+    beta = SCOPED.format(project='beta')
+    for kind, source_name, new_name in (
+        ('prompt_packs', 'alpha-model', 'from-alpha-pack'),
+        ('region_profiles', 'alpha-model', 'from-alpha-profile'),
+    ):
+        # the clone landed in the target only, and the source was only read
+        assert client.get(f'{beta}/{kind}/{new_name}').status_code == 200
+        assert client.get(f'{alpha}/{kind}/{new_name}').status_code == 404
+        source = client.get(f'{alpha}/{kind}/{source_name}')
+        assert source.status_code == 200
+        assert source.json()['revision'] == 1
 
 
-def test_import_state_of_alpha_is_invisible_to_beta_and_a_misplaced_dir_is_refused(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Imports, uploads and reprocess jobs are filesystem state the route
-    sweep cannot see leak. Each project's dir carries a ``.project`` marker."""
-    import shutil
-
-    from src.config.project_context import ProjectDirMismatchError, bind_project
-    from src.services.curation.dataset_import.store import (
-        ImportStore,
-        imports_root,
-        list_stores,
-        open_store,
-    )
-
-    monkeypatch.setenv('OP_DATASET_IMPORTS_DIR', str(leak_env.root / 'imports'))
-    import_id = 'imp_20260101T000000_0123abcd'
-    with bind_project(leak_env.records['alpha']):
-        ImportStore(imports_root() / import_id).job.write({'status': 'completed'})
-        assert open_store(import_id) is not None
-        alpha_dir = imports_root()
-        assert (alpha_dir / '.project').read_text() == 'alpha'
-    with bind_project(leak_env.records['beta']):
-        assert open_store(import_id) is None
-        assert list_stores() == []
-        beta_dir = imports_root()
-    assert beta_dir != alpha_dir
-    # alpha's directory copied under beta's path: refused, not served.
-    shutil.copytree(alpha_dir, beta_dir)
-    with bind_project(leak_env.records['beta']), pytest.raises(ProjectDirMismatchError):
-        open_store(import_id)
-
-
-def test_bulk_ingest_runs_of_alpha_are_invisible_to_beta_and_a_misplaced_dir_is_refused(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import shutil
-
-    from src.config.project_context import ProjectDirMismatchError, bind_project
-    from src.services.curation.bulk_ingest.store import (
-        BulkStore,
-        list_stores,
-        open_store,
-        runs_root,
-    )
-
-    monkeypatch.setenv('OP_BULK_INGEST_DIR', str(leak_env.root / 'bulk'))
-    run_id = 'bulk_20260101T000000_0123abcd'
-    with bind_project(leak_env.records['alpha']):
-        BulkStore(runs_root() / run_id).job.write({'status': 'completed'})
-        assert open_store(run_id) is not None
-        alpha_dir = runs_root()
-        assert (alpha_dir / '.project').read_text() == 'alpha'
-    with bind_project(leak_env.records['beta']):
-        assert open_store(run_id) is None
-        assert list_stores() == []
-        beta_dir = runs_root()
-    assert beta_dir != alpha_dir
-    shutil.copytree(alpha_dir, beta_dir)
-    with bind_project(leak_env.records['beta']), pytest.raises(ProjectDirMismatchError):
-        open_store(run_id)
-
-
-def test_reprocess_and_upload_dirs_are_marked_with_their_project(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_upload_dirs_are_marked_with_their_project(leak_env: LeakEnv) -> None:
     import io
     import zipfile
 
+    from curation.dataset_import.upload_support import receive_archive
     from src.config.project_context import ProjectDirMismatchError, bind_project
-    from src.services.curation import reprocess_job
-    from src.services.curation.dataset_import.upload import datasets_root, receive_archive
+    from src.services.curation.dataset_import.upload import datasets_root
 
-    monkeypatch.setenv('OP_REPROCESS_JOBS_DIR', str(leak_env.root / 'reprocess'))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as zf:
         zf.writestr('ds/data.yaml', 'names: [a]')
@@ -154,8 +84,6 @@ def test_reprocess_and_upload_dirs_are_marked_with_their_project(
         await receive_archive(body(), upload_root=record.resources.upload_root)
 
     with bind_project(leak_env.records['alpha']):
-        reprocess_job.jobs_root().mkdir(parents=True)
-        assert (reprocess_job.jobs_root() / '.project').read_text() == 'alpha'
         asyncio.run(upload(leak_env.records['alpha']))
         alpha_uploads = datasets_root(leak_env.records['alpha'].resources.upload_root)
         assert (alpha_uploads / '.project').read_text() == 'alpha'

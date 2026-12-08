@@ -7,23 +7,21 @@ ratchet.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import Query
 from pydantic import BaseModel
 
 from src.config.curation_accessors import get_curation_config
+from src.config.project_context import current_project_id
+from src.domain.account_words import ACCOUNT_REFUSALS
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, logger, router
+from src.routers.curation._common import logger, router
 from src.schemas.curation.config_common import ModelSharingUser
 from src.services.config_store.project_usage import active_detector_users
-from src.services.training.promote_json import SharingRevisionConflictError, update_sharing
-
-
-def _promote_json_path(model_name: str) -> Any:
-    from src.services.training.triton_repo import resolve_triton_models_dir
-
-    return resolve_triton_models_dir() / model_name / 'promote.json'
+from src.services.projects import membership
+from src.services.projects.registry import get_project_registry
+from src.services.training import model_registry
 
 
 class ModelSharingRequest(BaseModel):
@@ -80,7 +78,6 @@ class ModelSharingResponse(BaseModel):
 async def set_model_sharing(
     model_name: str,
     payload: ModelSharingRequest,
-    opensearch: OpenSearchDep,
     force: Annotated[
         bool,
         Query(description='Bypass the in-use refusal when unsharing (logged)'),
@@ -94,7 +91,7 @@ async def set_model_sharing(
     from src.services.training.promoted_models import project_owns_model
 
     project = get_curation_config().project_slug
-    if not project_owns_model(model_name):
+    if not await project_owns_model(model_name):
         raise api_error(
             404,
             'model_not_found',
@@ -105,7 +102,7 @@ async def set_model_sharing(
     # Unsharing while another project's active detector profile still
     # names this model would silently break that project's pipeline.
     try:
-        users = await active_detector_users(opensearch, model_name)
+        users = await active_detector_users(model_name)
     except Exception as exc:
         if not payload.shared and not force:
             raise api_error(
@@ -115,10 +112,20 @@ async def set_model_sharing(
             ) from exc
         logger.warning('model_users_unreadable', model_name=model_name, error=str(exc))
         users = []
+    # Only the acting person's own projects: another person's project that names a model of the same
+    # name is not theirs to be told about.
+    registry = get_project_registry()
+    await registry.ensure_fresh()
+    owned = await membership.owned_by_actor()
+    own_slugs = (
+        None
+        if owned is None
+        else {r.slug for r in registry.snapshot().values() if r.id is not None and r.id in owned}
+    )
     used_by = [
         ModelSharingUser(project=slug, profile=profile)
         for slug, profile in users
-        if slug != project
+        if slug != project and (own_slugs is None or slug in own_slugs)
     ]
     if not payload.shared and used_by and not force:
         raise api_error(
@@ -135,13 +142,23 @@ async def set_model_sharing(
             projects=[u.project for u in used_by],
         )
 
+    consumers = [
+        record.id
+        for record in registry.active_projects()
+        if record.id is not None
+        and record.slug != project
+        and (owned is None or record.id in owned)
+    ]
     try:
-        revision = await update_sharing(
-            _promote_json_path(model_name),
+        revision = await model_registry.set_sharing(
+            current_project_id(),
+            model_name,
             shared=payload.shared,
             expected_revision=payload.expected_revision,
+            consumers=consumers,
+            requested_by=project,
         )
-    except SharingRevisionConflictError as exc:
+    except model_registry.SharingRevisionConflictError as exc:
         raise api_error(
             409,
             'revision_conflict',
@@ -149,11 +166,18 @@ async def set_model_sharing(
             f'not {payload.expected_revision}',
             current_revision=exc.current_revision,
         ) from exc
-    except (OSError, ValueError) as exc:
+    except model_registry.ModelShareOtherOwnerError as exc:
+        raise api_error(
+            409,
+            'model_share_other_owner',
+            ACCOUNT_REFUSALS['model_share_other_owner'],
+            project=project,
+        ) from exc
+    except model_registry.ModelNotOwnedError as exc:
         raise api_error(
             404,
             'model_not_found',
-            f'{model_name!r} has no promote.json to share (not promoted through this pipeline)',
+            f'{model_name!r} has no live promotion to share (not promoted through this pipeline)',
             project=project,
         ) from exc
 

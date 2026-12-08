@@ -11,10 +11,10 @@ geometry (not an aggregate) to its class name at the combine hop.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from projects.combine.world import World, run_job
+from projects.combine.world import RecordWorld, run_job
 
 from integration.test_class_identity_e2e import (
     _row_to_bbox,
@@ -24,8 +24,8 @@ from integration.test_class_identity_e2e import (
     step_real_export,
     step_stub_train_manifest,
 )
-from src.clients.curation_opensearch.registry import get_class_registry
 from src.config.project_context import bind_project
+from src.services.classes.registry import get_class_registry
 from src.services.projects.combine import service
 
 
@@ -38,38 +38,45 @@ A_ORDER = ['truck', 'car']
 B_ORDER = ['car', 'truck', 'bus']
 A_BOXES = ['car 0.3 0.3 0.2 0.2', 'truck 0.7 0.7 0.2 0.2']
 B_BOXES = ['car 0.2 0.2 0.1 0.1', 'truck 0.5 0.5 0.1 0.1', 'bus 0.8 0.8 0.1 0.1']
+pytestmark = pytest.mark.db
+
 VALIDATED = {'class_validated': True, 'class_source': 'human', 'label_source': 'human'}
 
 
-def populate(world: World, slug: str, rows: list[str]) -> dict[tuple[float, ...], str]:
+async def populate(world: RecordWorld, slug: str, rows: list[str]) -> dict[tuple[float, ...], str]:
     expected: dict[tuple[float, ...], str] = {}
     specs = []
     for row in rows:
         name, bbox = _row_to_bbox(row)
         specs.append({'cls': name, 'bbox': list(bbox), **VALIDATED})
         expected[tuple(round(v, 6) for v in bbox)] = name
-    world.add_image(slug, items=specs)
+    await world.add_image(slug, items=specs)
     return expected
 
 
 @pytest.mark.asyncio
-async def test_class_identity_holds_through_a_combine(tmp_path: Path, monkeypatch) -> None:
-    world = World(tmp_path, monkeypatch)
-    world.project('proj-a', A_ORDER)
-    world.project('proj-b', B_ORDER)
+async def test_class_identity_holds_through_a_combine(
+    tmp_path: Path, monkeypatch, pg_registry: Any
+) -> None:
+    world = RecordWorld(tmp_path, monkeypatch, pg_registry)
+    await world.project('proj-a', A_ORDER)
+    await world.project('proj-b', B_ORDER)
     # The two registries really do number the same names differently.
     assert world.registry_ids('proj-a')['car'] != world.registry_ids('proj-b')['car']
-    expected = {**populate(world, 'proj-a', A_BOXES), **populate(world, 'proj-b', B_BOXES)}
+    expected = {
+        **await populate(world, 'proj-a', A_BOXES),
+        **await populate(world, 'proj-b', B_BOXES),
+    }
 
     # The mapping is the combine service's own name-based suggestion, accepted as it stands.
     request = world.request(['proj-a', 'proj-b'], {})
-    preview, _ = await service.preview(world.fake, request)
+    preview, _ = await service.preview(request)
     request = world.request(['proj-a', 'proj-b'], {
         p: [r.model_dump(exclude_none=True) for r in rows]
         for p, rows in preview.suggested_mapping.items()
     })  # fmt: skip
-    store, _target = await run_job(world, request)
-    assert store.job.read()['status'] == 'completed'
+    run = await run_job(world, request)
+    assert run.status == 'completed', run.error
 
     names_by_id = {cid: name for name, cid in world.registry_ids('combined').items()}
     assert set(names_by_id.values()) == {'car', 'truck', 'bus'}  # one class per name
@@ -84,23 +91,16 @@ async def test_class_identity_holds_through_a_combine(tmp_path: Path, monkeypatc
         assert names_by_id[doc['class_id']] == expected[bbox], bbox
 
     # Export / remap / promote / predict on the combined project.
-    h = SimpleNamespace(
-        os=world.fake,
-        cfg=SimpleNamespace(
-            items_index=world.items_index('combined'), images_index=world.images_index('combined')
-        ),
-    )
-    with bind_project(world.records['combined']):
-        registry = get_class_registry()
-    export_dir, dense_mapping = await step_real_export(h, registry, tmp_path)  # type: ignore[arg-type]
+    export_dir, dense_mapping = await step_real_export(world, 'combined', None, tmp_path)
     assert_exported_labels_match_fixture_geometry(export_dir, expected)
 
     dense_names = [''] * len(dense_mapping)
     for registry_id, dense_id in dense_mapping.items():
         dense_names[dense_id] = names_by_id[registry_id]
     manifest = step_stub_train_manifest(dense_mapping, dense_names)
-    snapshot = await registry.snapshot(world.fake)
-    class_id_to_name, promote = step_promote_labels(  # type: ignore[arg-type]
+    with bind_project(world.records['combined']):
+        snapshot = await get_class_registry().snapshot()
+    class_id_to_name, promote = step_promote_labels(
         manifest, SimpleNamespace(load=lambda: snapshot)
     )
     remap = promote['remap']

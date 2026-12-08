@@ -51,7 +51,10 @@ curl -s "$API/curation/projects/$P/export/status"
   split, which boxes) plus the ordered class-name list, so a split change,
   a corrected box or a class rename all change it.
 - The export's `current` symlink flips atomically on success, and
-  training defaults to it.
+  training defaults to it. With the store on a bucket (`OP_STORAGE_URL=s3://...`) an export is
+  built in the scratch folder (`OP_STORAGE_SCRATCH_ROOT`), sent to the bucket once as a whole
+  with `manifest.json` last, and removed from the scratch folder whether it worked or not;
+  `current` is then a small object, `current.json`, written after the upload.
 
 ## Single-class and class-subset export
 
@@ -81,15 +84,14 @@ Exports, training runs and caches would otherwise grow without bound.
 | Auto-named exports (`YYYYMMDDTHHMMSSZ` dirs) | Keep-last, applied best-effort after every successful export | `OP_EXPORT_KEEP_LAST` (default `5`, `0` keeps all) |
 | Export backlog | Same planner, by hand | `prune_exports.py [--keep-last N] [--apply]` |
 | Finished training runs and bake-off output | Keep-last, by hand | `prune_training_runs.py [--keep-last N] [--bakeoff-out-keep-last N] [--apply]` |
-| Crop cache | Pruned back toward 90% of the cap once exceeded (checked every ~256 ingest writes) | `OP_CROP_CACHE_MAX_BYTES` |
-| Event log | Rotates to a single `.1` backup | `OP_EVENT_LOG_MAX_BYTES` |
+| Events | Rows older than 24 hours are deleted by the reaper | none (fixed) |
 
-Both scripts live in `scripts/curation/` and ship in the `api` image. Run them there:
+Both scripts live in `scripts/curation/` and ship in the Python API image (service `api-py`). Run them there:
 
 ```bash
-docker compose exec -T api python scripts/curation/prune_exports.py --project $P           # dry run
-docker compose exec -T api python scripts/curation/prune_exports.py --project $P --apply
-docker compose exec -T api python scripts/curation/prune_training_runs.py --project $P --keep-last 10
+docker compose exec -T api-py python scripts/curation/prune_exports.py --project $P           # dry run
+docker compose exec -T api-py python scripts/curation/prune_exports.py --project $P --apply
+docker compose exec -T api-py python scripts/curation/prune_training_runs.py --project $P --keep-last 10
 ```
 
 The dry runs of both scripts were run in the `api` container against a public
@@ -98,7 +100,7 @@ sample project. They printed `Nothing to prune under data/projects/<slug>/export
 `Dry-run only. Pass --apply to remove.` The `--apply` forms were not run.
 
 Export pruning **never** removes a custom-named export directory, the
-target of the `current` symlink, or any export a training job, a finished
+target of the `current` symlink (or `current.json` on a bucket), or any export a training job, a finished
 run's lineage, or a queued/running bake-off still references. Training-run
 pruning never removes a non-terminal run, a promoted run, or one a bake-off
 still references, and never touches MLflow. Both scripts are dry runs

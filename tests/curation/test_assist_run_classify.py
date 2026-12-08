@@ -1,6 +1,7 @@
-"""Assist runs end to end (route, scope, VLM call, writes): the class goes through
-the shared class write path and never lands on a locked item, answers are kept as
-suggestions in the item's ``assist`` slot, and attributes never touch the labels."""
+"""Assist runs end to end (route, job, scope, VLM call, writes): the class goes through the shared
+class write path and never lands on a locked item, answers are kept as assist answers, and
+attributes never touch the labels. The record seams are plain Python over the stack's item
+documents (``assist_doc_seams``); what the statements behind them do is tested against PostgreSQL."""
 
 from __future__ import annotations
 
@@ -17,22 +18,23 @@ from src.services.labeling.vlm_attributes import AttributeSpec
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-pytestmark = pytest.mark.usefixtures('readable_crops')
+pytest_plugins = ['curation.assist_queue']
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('readable_crops')]
 
 RUNS = '/assist/runs'
-CLUSTER = 10000
+CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
 MAKE = {'key': 'make', 'description': 'car manufacturer', 'values': []}
 
 
 @pytest.fixture(autouse=True)
-def _jobs_dir(stack: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_ASSIST_JOBS_DIR', str(tmp_path / 'assist_jobs'))
+def _queue(assist_queue: Any, doc_seams: Any, stack: Any) -> None:
+    """Every test starts its runs through the queue, with a stand-in worker, over the seams."""
+    stack.seams = doc_seams
 
 
 def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
     defaults = {
-        'cluster_id': CLUSTER,
-        'cluster_subid': f'{CLUSTER}a',
+        'cluster_uid': CLUSTER,
         'class_source': 'item_model',
         'updated_at': '2026-10-01T00:00:00+00:00',
     }
@@ -45,7 +47,7 @@ def _reply(*entries: dict[str, Any]) -> str:
 
 def _cluster_body(**over: Any) -> dict[str, Any]:
     return {
-        'target': {'kind': 'cluster', 'cluster_id': CLUSTER},
+        'target': {'kind': 'cluster', 'cluster_uid': CLUSTER},
         'actions': ['classify'],
         'dry_run': False,
         **over,
@@ -65,13 +67,16 @@ def _wait(stack: Any, run_id: str) -> dict[str, Any]:
 def _run(stack: Any, **body: Any) -> dict[str, Any]:
     with stack.client:
         started = stack.post(RUNS, **_cluster_body(**body))
-        assert started.status_code == 200, started.text
+        assert started.status_code == 202, started.text
         assert started.json()['status'] == 'queued'
         return _wait(stack, started.json()['run_id'])
 
 
 def _doc(stack: Any, crop_id: str) -> dict[str, Any]:
-    return dict(stack.items.docs(ITEMS)[crop_id])
+    """The item document with the assist answer the run wrote for it (``assist``, absent if none)."""
+    doc = dict(stack.items.docs(ITEMS)[crop_id])
+    assist = stack.seams.assist_of(crop_id)
+    return {**doc, 'assist': assist} if assist is not None else doc
 
 
 @pytest.fixture
@@ -80,7 +85,7 @@ def car_pack(stack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     pack = dataclasses.replace(
         GENERIC_ITEM_PACK,
         name='cars',
-        attributes=[AttributeSpec(**MAKE)],
+        attributes=[AttributeSpec(**MAKE)],  # type: ignore[arg-type]
     )
     monkeypatch.setattr('src.services.curation.assist.prepare.resolve_pack', lambda *_a, **_k: pack)
     monkeypatch.setattr('src.services.curation.assist.runner.get_vlm_labeler', _labeler_for(pack))
@@ -89,8 +94,10 @@ def car_pack(stack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
 def _labeler_for(pack: Any) -> Any:
     from src.services.labeling.run_labeler import get_vlm_labeler as real
 
-    def build(_name: Any, _revision: Any = None, *, endpoint: Any = None) -> Any:
-        labeler = real(None, None, endpoint=endpoint)
+    def build(
+        _name: Any, _revision: Any = None, *, endpoint: Any = None, usage_source: Any = None
+    ) -> Any:
+        labeler = real(None, None, endpoint=endpoint, usage_source=usage_source)
         labeler._pack = pack
         return labeler
 
@@ -120,9 +127,8 @@ def test_unlocked_items_get_a_class_suggestion_and_an_assist_slot(stack: Any) ->
     assert one['assist']['class_name'] == 'gadget'
     assert one['assist']['run_id'] == state['run_id']
     assert one['assist']['class_confidence'] == 'high'
-    assert one['cluster_id'] == CLUSTER, 'a suggestion does not move the item out of its cluster'
-    assert one['cluster_subid'] == f'{CLUSTER}a'
-    assert one['vlm_prompt_pack'].startswith(GENERIC_ITEM_PACK.name)
+    assert one['cluster_uid'] == CLUSTER, 'a suggestion does not move the item out of its cluster'
+    assert stack.seams.opinion_stamps[0].startswith(GENERIC_ITEM_PACK.name)
 
 
 def test_a_human_label_and_a_validated_import_keep_their_class(stack: Any) -> None:
@@ -238,19 +244,24 @@ def test_a_second_run_while_one_is_live_is_busy(stack: Any) -> None:
     stack.upstream.vlm_delay = hold
     with stack.client:
         first = stack.post(RUNS, **_cluster_body())
-        assert first.status_code == 200, first.text
+        assert first.status_code == 202, first.text
         deadline = time.monotonic() + 10
         while not gate.get('reached') and time.monotonic() < deadline:
             time.sleep(0.01)
         second = stack.post(RUNS, **_cluster_body())
         gate['release'] = True
         _wait(stack, first.json()['run_id'])
-    assert (second.status_code, second.json()['detail']['error']) == (409, 'assist_busy')
-    assert second.json()['detail']['run_id'] == first.json()['run_id']
+    assert (second.status_code, second.json()['detail']['error']) == (409, 'job_busy')
+    assert second.json()['detail']['active_job_id'] == first.json()['run_id']
 
 
 def test_an_unknown_cluster_is_a_404_and_an_empty_filter_a_422(stack: Any) -> None:
-    missing = stack.post(RUNS, **_cluster_body(target={'kind': 'cluster', 'cluster_id': 99}))
+    missing = stack.post(
+        RUNS,
+        **_cluster_body(
+            target={'kind': 'cluster', 'cluster_uid': '0c9a9f5e-3b7d-4a6f-8f0e-5d1b2c3d4e5f'}
+        ),
+    )
     assert (missing.status_code, missing.json()['detail']['error']) == (404, 'not_found')
     empty = stack.post(RUNS, **_cluster_body(target={'kind': 'filter', 'filter': {}}))
     assert (empty.status_code, empty.json()['detail']['error']) == (422, 'invalid_request')

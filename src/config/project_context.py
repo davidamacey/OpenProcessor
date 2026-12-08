@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Callable, Generator
     from pathlib import Path
 
@@ -36,7 +37,7 @@ class ProjectNotBound(RuntimeError):  # noqa: N818 - name fixed by the projects 
     def __init__(self) -> None:
         super().__init__(
             'no project is bound in this context -- every curation request/task must bind a '
-            'project before accessing project-scoped config or OpenSearch indexes'
+            'project before accessing project-scoped config or data'
         )
 
 
@@ -50,17 +51,57 @@ _BOUND: contextvars.ContextVar[BoundProject | None] = contextvars.ContextVar(
 # not cross into threads a script starts itself, so a script binds the
 # process instead of a context. The API process never sets this: every
 # request binds through its route dependency.
-_PROCESS_BOUND: BoundProject | None = None
+class _ProcessBinding:
+    """The binding of this process; set once at an entry point, never in the API process."""
+
+    bound: BoundProject | None = None
+
+
+_PROCESS = _ProcessBinding()
 
 
 def current_project() -> BoundProject:
     """The bound project for this context (or, in a script process, the
     project its entry point bound). Raises :class:`ProjectNotBound` when
     nothing has bound one -- there is deliberately no default fallback."""
-    bound = _BOUND.get() or _PROCESS_BOUND
+    bound = _BOUND.get() or _PROCESS.bound
     if bound is None:
         raise ProjectNotBound
     return bound
+
+
+class ProjectHasNoIdError(RuntimeError):
+    """The bound record was not loaded from the database, so it names no ``projects`` row."""
+
+
+def current_project_id() -> uuid.UUID:
+    """``projects.id`` of the bound project: what ``project_tx`` and the repositories take.
+
+    Raises :class:`ProjectNotBound` when nothing is bound and :class:`ProjectHasNoIdError` for a
+    record built without a database behind it (never the case for a registry record).
+    """
+    project_id = current_project().record.id
+    if project_id is None:
+        msg = f"project '{current_project().record.slug}' has no database id"
+        raise ProjectHasNoIdError(msg)
+    return project_id
+
+
+class ProjectHasNoKeyError(RuntimeError):
+    """The bound record carries no ``projects.lock_key``, so the Rust side cannot name the project."""
+
+
+def current_project_key() -> int:
+    """``projects.lock_key`` of the bound project: the integer the native services name it by.
+
+    Raises :class:`ProjectNotBound` when nothing is bound and :class:`ProjectHasNoKeyError` for a
+    record built without a database behind it (never the case for a registry record).
+    """
+    record = current_project().record
+    if record.lock_key is None:
+        msg = f"project '{record.slug}' has no lock_key"
+        raise ProjectHasNoKeyError(msg)
+    return record.lock_key
 
 
 def try_current_project() -> BoundProject | None:
@@ -69,7 +110,7 @@ def try_current_project() -> BoundProject | None:
     the event hub, which publishes an unbound event as a global
     (``project: null``) one. Project-scoped config never uses this: an
     unbound read there raises :class:`ProjectNotBound`."""
-    return _BOUND.get() or _PROCESS_BOUND
+    return _BOUND.get() or _PROCESS.bound
 
 
 @contextmanager
@@ -105,16 +146,7 @@ def bind_process_project(record: ProjectRecord | None, *, read_only: bool = Fals
     Only for script / worker entry points (``main()`` after parsing
     ``--project``); never called in the API process, where an unbound
     request must still fail closed."""
-    global _PROCESS_BOUND  # noqa: PLW0603 - one binding per script process
-    _PROCESS_BOUND = None if record is None else BoundProject(record=record, read_only=read_only)
-
-
-def project_jobs_dir(base: Path) -> Path:
-    """A job/state dir configured by one env var for the whole deployment
-    (``base``), nested per project: ``<base>/projects/<slug>`` -- the same
-    nesting §2.2 uses for the train and auto-label dirs, for every
-    project alike."""
-    return base / 'projects' / current_project().record.slug
+    _PROCESS.bound = None if record is None else BoundProject(record=record, read_only=read_only)
 
 
 class ProjectDirMismatchError(RuntimeError):
@@ -144,15 +176,6 @@ def mark_project_dir(directory: Path) -> Path:
             f'{directory} belongs to project {found!r}, not {bound.record.slug!r}'
         )
     return directory
-
-
-def ensure_marked_dir(directory: Path) -> Path:
-    """Create ``directory`` (and parents) and stamp it with the bound
-    project's slug (:func:`mark_project_dir`). The claim of a job dir that
-    may not exist yet calls this, so no window leaves a fresh dir unmarked;
-    a read-only binding verifies a marker but never writes one."""
-    directory.mkdir(parents=True, exist_ok=True)
-    return mark_project_dir(directory)
 
 
 def project_api_base() -> str:

@@ -1,7 +1,7 @@
 """Restorable snapshots for the human item edits that are not class writes.
 
 Human class writes snapshot into ``class_id_history`` (see
-:mod:`src.domain.history`). Region edits (confirm, reject,
+the claim log). Region edits (confirm, reject,
 false positive, box edit, status/text changes) and VLM-suggestion
 dismissals snapshot here instead, into one kind-tagged list,
 :data:`EDIT_HISTORY_FIELD`:
@@ -32,7 +32,6 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from src.config import get_region_fields
 from src.utils.timeutil import now_iso
 
 
@@ -46,16 +45,67 @@ matters: an undo record is always newer than the entry it cancels."""
 class EditKind(str, Enum):  # noqa: UP042  # (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
     REGION = 'region'
     VLM_DISMISS = 'vlm_dismiss'
+    GEOMETRY = 'geometry'
+    PROBE_DISMISS = 'probe_dismiss'
 
 
+GEOMETRY_WRITER = 'human:geometry'
+GEOMETRY_UNDO_WRITER = 'human:geometry_undo'
 REGION_UNDO_WRITER = 'human:region_undo'
 VLM_DISMISS_UNDO_WRITER = 'human:vlm_dismiss_undo'
+PROBE_DISMISS_UNDO_WRITER = 'human:probe_dismiss_undo'
 
 VLM_DISMISS_FIELDS: tuple[str, ...] = (
     'vlm_dismissed_class_id',
     'vlm_dismissed_class_name',
     'vlm_dismissed_at',
 )
+
+PROBE_DISMISS_FIELDS: tuple[str, ...] = (
+    'probe_dismissed_at',
+    'probe_dismissed_class',
+    'probe_dismissed_model_version',
+)
+
+
+GEOMETRY_FIELDS: tuple[str, ...] = (
+    'bbox_norm',
+    'crop_area_norm',
+    'geometry_source',
+    'detector_bbox_norm',
+    'crop_rank_in_image',
+    'box_detector',
+    'box_detector_version',
+)
+"""What a box edit replaces. ``geometry_revision`` is not one: a restore is itself a change, so it
+moves forward from the stored revision, as ``region_revision`` does."""
+
+
+REGION_REVISION_BEFORE = 'region_revision_before'
+"""Key of a geometry entry's ``state`` holding the ``region_revision`` the edit read: an undo that
+restores dropped region boxes is refused when a region write has happened since."""
+
+
+def geometry_region_fields() -> tuple[str, ...]:
+    """The region box list and the summaries a move that dropped boxes rewrites. Only such an edit
+    snapshots them, so an undo of a plain move never reverts a later region edit."""
+    return (
+        'region_boxes',
+        'region_count',
+        'region_rejected_count',
+        'region_max_score',
+        'region_rejection_reason',
+    )
+
+
+def with_dropped_regions(
+    history: list[dict[str, Any]], current: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """``history`` whose newest entry also holds the region boxes ``current`` had."""
+    newest = history[-1]
+    state = {f: current.get(f) for f in geometry_region_fields()}
+    state[REGION_REVISION_BEFORE] = int(current.get('region_revision') or 0)
+    return [*history[:-1], {**newest, 'state': {**newest['state'], **state}}]
 
 
 def region_state_fields() -> tuple[str, ...]:
@@ -67,28 +117,31 @@ def region_state_fields() -> tuple[str, ...]:
     live in their own field and are keyed by box id, so a restored box
     finds its vector again.
     """
-    F = get_region_fields()
     return (
-        F.status,
-        F.verified,
-        F.verified_at,
-        F.verifier,
-        F.verifier_version,
-        F.validated,
-        F.label_source,
-        F.detected_at,
-        F.rejection_reason,
-        F.boxes,
-        F.count,
-        F.rejected_count,
-        F.max_score,
-        F.set_complete,
+        'region_status',
+        'region_verified',
+        'region_verified_at',
+        'region_verifier',
+        'region_verifier_version',
+        'region_validated',
+        'region_label_source',
+        'region_detected_at',
+        'region_rejection_reason',
+        'region_boxes',
+        'region_count',
+        'region_rejected_count',
+        'region_max_score',
+        'region_set_complete',
     )
 
 
 def state_fields(kind: EditKind) -> tuple[str, ...]:
     if kind == EditKind.REGION:
         return region_state_fields()
+    if kind == EditKind.GEOMETRY:
+        return GEOMETRY_FIELDS
+    if kind == EditKind.PROBE_DISMISS:
+        return PROBE_DISMISS_FIELDS
     return VLM_DISMISS_FIELDS
 
 
@@ -102,7 +155,7 @@ def record_edit(
 ) -> list[dict[str, Any]]:
     """The next :data:`EDIT_HISTORY_FIELD` list: ``current``'s ``kind`` state
     appended as one entry. Absent fields are recorded as ``None`` so a
-    restore puts the item back exactly (absent == null in OpenSearch)."""
+    restore puts the item back exactly (absent == null in the stored item)."""
     history = [e for e in (current.get(EDIT_HISTORY_FIELD) or []) if isinstance(e, dict)]
     history.append(
         {
@@ -148,23 +201,36 @@ def restore_edit_state(
     # Only the fields the snapshot recorded: an entry written before a
     # field joined ``state_fields`` says nothing about it, and restoring it
     # as null would erase a value that edit never touched.
-    restored = {f: state[f] for f in state_fields(kind) if f in state}
+    fields = state_fields(kind)
+    if kind == EditKind.GEOMETRY:
+        fields = (*fields, *geometry_region_fields())
+    restored = {f: state[f] for f in fields if f in state}
     if kind == EditKind.REGION:
-        F = get_region_fields()
-        restored[F.revision] = int(current.get(F.revision) or 0) + 1
+        restored['region_revision'] = int(current.get('region_revision') or 0) + 1
+    elif kind == EditKind.GEOMETRY:
+        restored['geometry_revision'] = int(current.get('geometry_revision') or 0) + 1
+        if REGION_REVISION_BEFORE in state:
+            restored['region_revision'] = int(current.get('region_revision') or 0) + 1
     return restored
 
 
 __all__ = [
     'EDIT_HISTORY_FIELD',
+    'GEOMETRY_UNDO_WRITER',
+    'GEOMETRY_WRITER',
     'MAX_EDIT_HISTORY_ENTRIES',
+    'PROBE_DISMISS_FIELDS',
+    'PROBE_DISMISS_UNDO_WRITER',
+    'REGION_REVISION_BEFORE',
     'REGION_UNDO_WRITER',
     'VLM_DISMISS_FIELDS',
     'VLM_DISMISS_UNDO_WRITER',
     'EditKind',
     'find_edit_undo',
+    'geometry_region_fields',
     'record_edit',
     'region_state_fields',
     'restore_edit_state',
     'state_fields',
+    'with_dropped_regions',
 ]

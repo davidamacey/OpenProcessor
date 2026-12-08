@@ -25,7 +25,7 @@ from src.services.curation.dataset_import.capped_io import read_text_capped
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import MAX_LABEL_FILE_BYTES, preview_max_files
 from src.services.curation.dataset_import.native_common import (
-    SizeBudget,
+    ImageSizes,
     box_from_coords,
     entry_state,
     find_image,
@@ -105,7 +105,7 @@ def _parse_lines(
     return boxes, present
 
 
-def _read_label(path: Path, ctx: _Ctx, budget: SizeBudget) -> ScanEntry | None:
+def _read_label(path: Path, ctx: _Ctx, sizes: ImageSizes) -> ScanEntry | None:
     rel_file = rel_path(path, ctx.root)
     text = read_text_capped(path, MAX_LABEL_FILE_BYTES)
     if text is None:
@@ -120,7 +120,7 @@ def _read_label(path: Path, ctx: _Ctx, budget: SizeBudget) -> ScanEntry | None:
     )
     if image is None:
         return None
-    sized = resolve_size(None, image, rel_file, ctx.issues, budget)
+    sized = resolve_size(None, image, rel_file, ctx.issues, sizes)
     if sized is None:
         return None
     boxes, present = _parse_lines(text, sized[0], rel_file, ctx)
@@ -134,7 +134,9 @@ def _read_label(path: Path, ctx: _Ctx, budget: SizeBudget) -> ScanEntry | None:
     )
 
 
-def scan_kitti(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_kitti(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     issues = IssueCollector()
@@ -149,8 +151,8 @@ def scan_kitti(root: Path, *, path_guard: PathGuard | None = None) -> DatasetSca
     if path_guard is not None and not path_guard(image_dir):
         raise DatasetPathNotAllowedError(str(image_dir))
     ctx = _Ctx(root, image_dir, issues, path_guard, read_split_lists(base / 'ImageSets', issues))
-    budget = SizeBudget()
-    entries = [e for e in (_read_label(p, ctx, budget) for p in label_files) if e is not None]
+    sizes = sizes or ImageSizes()
+    entries = [e for e in (_read_label(p, ctx, sizes) for p in label_files) if e is not None]
     return finish_scan('kitti', root, entries, issues)
 
 

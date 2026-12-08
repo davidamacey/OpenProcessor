@@ -61,17 +61,15 @@ def advertised_ids() -> frozenset[str]:
     return frozenset({*names, 'off'}) if names else frozenset()
 
 
-async def vlm_strategies(opensearch: Any | None) -> list[dict[str, Any]]:
+async def vlm_strategies() -> list[dict[str, Any]]:
     """The ``vlm`` axis entries. Refreshes the registry and the bound
-    project's activation first (they are per-process snapshots) when a
-    client is available."""
+    project's activation first (they are per-process snapshots)."""
     from src.services.config_store.vlm_gate import project_vlm_state
 
-    if opensearch is not None:
-        try:
-            await refresh_vlm_state(opensearch)
-        except Exception as exc:
-            logger.warning('curation_methods_vlm_refresh_failed', error=str(exc))
+    try:
+        await refresh_vlm_state()
+    except Exception as exc:
+        logger.warning('curation_methods_vlm_refresh_failed', error=str(exc))
     endpoints = available_vlm_endpoints()
     if not endpoints:
         return []
@@ -94,7 +92,7 @@ async def vlm_strategies(opensearch: Any | None) -> list[dict[str, Any]]:
             {
                 'id': endpoint.name,
                 'axis': 'vlm',
-                'label': endpoint.name,
+                'label': endpoint.display_name,
                 'status': vlm_method_status(endpoint.status),
                 'default': endpoint.name == default_id,
                 'endpoint_status': endpoint.status,
@@ -109,7 +107,7 @@ async def vlm_strategies(opensearch: Any | None) -> list[dict[str, Any]]:
         {
             'id': 'off',
             'axis': 'vlm',
-            'label': 'off',
+            'label': 'Off',
             'status': 'stable',
             'default': default_id == 'off',
         }

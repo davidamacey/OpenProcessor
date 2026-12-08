@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.db
+
+
 def _items_of(h: Harness, class_name: str) -> list[dict]:
     return [d for d in h.items.values() if d.get('class_name') == class_name]
 
@@ -44,7 +47,7 @@ async def test_cvat_import_maps_by_name_and_keeps_negatives(tmp_path: Path, monk
             'neg.jpg': [],
         },
     )
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'cvat'
     assert h.items == {}
     store, _ = await h.run(h.request(root, map_all(h.registry, 'dog', 'person')))
@@ -61,20 +64,19 @@ async def test_cvat_import_maps_by_name_and_keeps_negatives(tmp_path: Path, monk
 async def test_cvat_lock_rule(tmp_path: Path, monkeypatch) -> None:
     h = Harness(tmp_path, monkeypatch)
     h.registry.add('dog')
+    bus = h.registry.add('bus')
     root = tmp_path / 'ds'
     write_cvat(root, {'a.jpg': [cvat_box('dog', (1, 1, 40, 40))]})
     mapping = map_all(h.registry, 'dog')
     await h.run(h.request(root, mapping))
     cid = _items_of(h, 'dog')[0]['crop_id']
-    h.items[cid].update(
-        {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
-    )
+    await h.person_label([cid], 'bus')
     root2 = tmp_path / 'ds2'
     write_cvat(root2, {'a.jpg': [cvat_box('dog', (1, 1, 40, 40))], 'b.jpg': []})
     (root2 / 'images/a.jpg').write_bytes((root / 'images/a.jpg').read_bytes())
     store2, _ = await h.run(h.request(root2, mapping, name='v2'))
     after = h.items[cid]
-    assert (after['class_id'], after['class_name'], after['class_source']) == (99, 'bus', 'human')
+    assert (after['class_id'], after['class_name'], after['class_source']) == (bus, 'bus', 'human')
     assert store2.job.read()['report']['label_conflicts_locked'] == 1
 
 
@@ -129,7 +131,7 @@ async def test_other_formats_import_by_name_with_negatives(
     h.registry.add('dog')
     root = tmp_path / 'ds'
     _BUILDERS[fmt](root)
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == fmt
     assert set(prepared.scan.class_box_counts) == {'dog', 'person'}
     assert h.items == {}

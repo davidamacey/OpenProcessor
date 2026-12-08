@@ -1,28 +1,36 @@
 """The FastAPI application factory: middleware, exception handlers and router mounting."""
 
 import time
-import uuid
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import cast
 
 import orjson
+from asgi_correlation_id import CorrelationIdMiddleware
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from src.app.lifespan import lifespan
-from src.clients.occ import OCCFinalConflictError
 from src.config import get_settings
+from src.config.accounts import account_settings
 from src.config.faces import FacesDisabledError
-from src.core.cors import add_lan_cors
+from src.config.smtp import smtp_settings
+from src.core.auth import AccessRules, authenticate, install_account_access
+from src.core.cors import add_cors
+from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
+    engine_unavailable_response,
     faces_disabled_response,
     triton_deadline_response,
     triton_unavailable_response,
     upstream_unavailable_response,
+    wire_id_not_found_response,
 )
-from src.core.logging import bind_request_id, get_logger, get_request_id
+from src.core.exceptions import EngineUnavailableError
+from src.core.logging import get_logger, get_request_id, is_safe_request_id
+from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
+from src.core.request_path import logged_path
+from src.core.share_paths import is_share_path
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
@@ -30,6 +38,7 @@ from src.core.upload_limits import (
     too_large_response,
     upload_too_large_handler,
 )
+from src.domain.wire_ids import WireIdError
 from src.routers import (
     analyze_router,
     clusters_router,
@@ -45,8 +54,12 @@ from src.routers import (
     search_router,
     v1_router,
 )
+from src.routers._access import required_scope, route_class
 from src.routers.api_docs import install_api_docs
 from src.routers.curation._mounting import mount_all_curation_routers
+from src.routers.internal.ingest import router as internal_ingest_router
+from src.routers.internal.phone import router as internal_phone_router
+from src.routers.jobs import router as jobs_router
 from src.utils.retry import RetryExhaustedError, TritonDeadlineError
 from src.utils.upstream_errors import UpstreamError
 
@@ -54,18 +67,17 @@ from src.utils.upstream_errors import UpstreamError
 logger = get_logger(__name__)
 
 
-def _read_version() -> str:
-    """Read version from VERSION file, falling back to settings default."""
-    version_file = Path(__file__).resolve().parents[2] / 'VERSION'
-    try:
-        return version_file.read_text().strip()
-    except FileNotFoundError:
-        return '0.0.0'
+def _signed_in(request: Request) -> bool:
+    """Whether a person or a key (not a link visitor, not a stranger) made the request."""
+    principal = getattr(request.state, 'principal', None)
+    return principal is not None and principal.kind != 'link'
 
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
+    account_settings()  # refuses a public bind without OP_PUBLIC_URL before the app serves
+    smtp_settings()  # refuses a half-set mail account before the app serves
 
     application = FastAPI(
         title='OpenProcessor',
@@ -74,17 +86,29 @@ def create_app() -> FastAPI:
             'face recognition, image embeddings, visual search, and OCR. '
             'All inference runs through NVIDIA Triton Inference Server.'
         ),
-        version=_read_version(),
+        version=settings.api_version,
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
-        dependencies=[Depends(enforce_file_cap)],
+        # FastAPI adds its own /openapi.json as a plain route that skips app-level dependencies;
+        # the document is served below, behind authenticate.
+        openapi_url=None,
+        dependencies=[Depends(authenticate), Depends(enforce_file_cap)],
     )
+    install_account_access(application, AccessRules(route_class, required_scope))
+
+    @application.get('/openapi.json', include_in_schema=False)
+    def openapi_document() -> JSONResponse:
+        return JSONResponse(application.openapi())
+
     application.exception_handler(UploadTooLargeError)(upload_too_large_handler)
     install_api_docs(application)
 
     application.add_middleware(RequestOriginMiddleware)
-    add_lan_cors(application)
+    application.add_middleware(
+        MaintenanceMiddleware
+    )  # inside CORS: its 503 carries the CORS headers
+    add_cors(application)
 
     # Performance Middleware (defined first, runs second in LIFO order)
     @application.middleware('http')
@@ -97,7 +121,7 @@ def create_app() -> FastAPI:
         Industry standard: timing included in both header (X-Process-Time) and response body.
         """
         start_time = time.time()
-        req_id = get_request_id()  # Get from context set by request_id_middleware
+        req_id = get_request_id()  # set by CorrelationIdMiddleware
 
         # A body larger than any upload the server accepts is refused before it is read.
         # An exception raised in this layer never reaches the exception handlers (it would
@@ -110,8 +134,11 @@ def create_app() -> FastAPI:
         # Calculate timing
         duration_ms = (time.time() - start_time) * 1000
 
-        # Add timing header (always)
-        response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
+        # Timing header: only for a signed-in person or key, and never on a share route. An answer to a stranger
+        # or a share visitor must not vary with the work behind it: the time tells whether a link exists.
+        timed = _signed_in(request) and not is_share_path(request.url.path)
+        if timed:
+            response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
         # Inject timing into JSON response body for core inference endpoints. Curation
         # has its own serializer and wire names, and no /v1 twin.
@@ -148,8 +175,6 @@ def create_app() -> FastAPI:
                 new_headers = {
                     k: v for k, v in response.headers.items() if k.lower() != 'content-length'
                 }
-                new_headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
-                new_headers['X-Request-ID'] = req_id
 
                 # Create new response with modified body
                 return Response(
@@ -173,48 +198,19 @@ def create_app() -> FastAPI:
                 'slow_request',
                 request_id=req_id,
                 method=request.method,
-                path=request.url.path,
+                path=logged_path(request),
                 duration_ms=round(duration_ms, 2),
             )
 
         return response
 
-    @application.exception_handler(OCCFinalConflictError)
-    async def occ_final_conflict_handler(
-        request: Request, exc: OCCFinalConflictError
-    ) -> JSONResponse:
-        """Map exhausted-OCC-retry conflicts to HTTP 409.
-
-        Registered ahead of the generic ``Exception`` handler below so a
-        human-write endpoint's re-raised :class:`OCCFinalConflictError`
-        (see ``src.clients.occ`` call sites in ``routers/curation/``)
-        surfaces as a client-actionable "someone else edited this concurrently"
-        response instead of an opaque 500.
-        """
-        req_id = get_request_id()
-        logger.warning(
-            'occ_final_conflict',
-            request_id=req_id,
-            method=request.method,
-            path=request.url.path,
-            doc_id=exc.doc_id,
-            retries=exc.retries,
-        )
-        return JSONResponse(
-            status_code=409,
-            content={
-                'detail': 'concurrent write conflict; refresh and retry',
-                'doc_id': exc.doc_id,
-                'retries': exc.retries,
-                'request_id': req_id,
-            },
-            headers={'X-Request-ID': req_id},
-        )
-
     application.exception_handler(RetryExhaustedError)(triton_unavailable_response)
     application.exception_handler(TritonDeadlineError)(triton_deadline_response)
     application.exception_handler(UpstreamError)(upstream_unavailable_response)
     application.exception_handler(FacesDisabledError)(faces_disabled_response)
+    application.exception_handler(EngineUnavailableError)(engine_unavailable_response)
+    application.exception_handler(WireIdError)(wire_id_not_found_response)
+    install_database_error_handlers(application)
 
     # Global Exception Handler - include request ID for debugging
     @application.exception_handler(Exception)
@@ -225,7 +221,7 @@ def create_app() -> FastAPI:
             'unhandled_exception',
             request_id=req_id,
             method=request.method,
-            path=request.url.path,
+            path=logged_path(request),
             error_type=type(exc).__name__,
             error=str(exc),
             exc_info=True,
@@ -264,28 +260,11 @@ def create_app() -> FastAPI:
         ).observe(time.monotonic() - started)
         return response
 
-    # Request ID Middleware (defined last, runs first in LIFO order)
-    @application.middleware('http')
-    async def request_id_middleware(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        """
-        Add correlation ID (X-Request-ID) to all requests.
-
-        If client provides X-Request-ID header, use it. Otherwise generate a new UUID.
-        The request ID is available via get_request_id() in any code path, and
-        bind_request_id() also attaches it to every structlog event on this task.
-        """
-        # Get or generate request ID
-        req_id = request.headers.get('X-Request-ID') or str(uuid.uuid4())[:8]
-        bind_request_id(req_id)
-
-        # Process request
-        response = await call_next(request)
-
-        # Add request ID to response headers
-        response.headers['X-Request-ID'] = req_id
-        return response
+    # Outermost, so every other middleware and handler sees the id (get_request_id()). The
+    # id is validated, not trusted: it is echoed in the response and written to logs.
+    application.add_middleware(
+        CorrelationIdMiddleware, header_name='X-Request-ID', validator=is_safe_request_id
+    )
 
     # Include Routers - Clean API structure without track naming
     application.include_router(health_router)  # /health - Health checks
@@ -300,6 +279,9 @@ def create_app() -> FastAPI:
     application.include_router(query_router)  # /query - Data retrieval
     application.include_router(ocr_router)  # /ocr - Text extraction
     application.include_router(models_router)  # /models - Model management
+    application.include_router(jobs_router)  # /jobs - Deployment-level jobs (read only)
+    application.include_router(internal_ingest_router)  # /internal/ingest/v1 - from the Rust front
+    application.include_router(internal_phone_router)  # /internal/phone/v1 - from tusd's hooks
     mount_all_curation_routers(application)  # /curation: global routes + /projects/{project}/...
 
     # Versioned API - All endpoints also available under /v1

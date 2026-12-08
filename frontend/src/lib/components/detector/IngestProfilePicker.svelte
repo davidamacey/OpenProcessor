@@ -2,15 +2,73 @@
   Lists the project's ingest profiles and activates one. Everything shown is
   served: the rows, the active flag and, on a refusal, the report's issue
   messages. "Activate anyway" appears only when the served report says
-  `force_allowed`. Profiles are edited through the ingest-profile routes.
+  `force_allowed`. Each row links to the profile's editor; "New profile" asks for a name and a
+  main detector from the served list and opens the editor on the stored profile.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import { apiErrorText } from '$lib/api_errors';
+  import { createIngestProfile } from '$lib/api_detector';
+  import { configErrorDetail, getConfigVocabulary } from '$lib/api_profiles';
   import ConfigIssueList from '$lib/components/config/ConfigIssueList.svelte';
   import type { IngestProfilePicker } from '$lib/detector/ingestProfilePickerController.svelte';
+  import { projectHref } from '$lib/projectPaths';
+  import type { ValidationReport } from '$lib/types_config';
+  import type { Choice } from '$lib/types_profiles';
+  import { toastStore } from '$stores/toast.svelte';
 
   let { ctl }: { ctl: IngestProfilePicker } = $props();
 
-  import { tick } from 'svelte';
+  const editorPath = (name: string) =>
+    projectHref(`/settings/ingest-profiles/${encodeURIComponent(name)}`);
+
+  let creating = $state(false);
+  let newName = $state('');
+  let newModel = $state('');
+  let choices = $state<Choice[]>([]);
+  let createBusy = $state(false);
+  let createError = $state<string | null>(null);
+  let createReport = $state<ValidationReport | null>(null);
+
+  async function openCreate(): Promise<void> {
+    creating = true;
+    newName = '';
+    newModel = '';
+    createError = null;
+    createReport = null;
+    try {
+      choices = (await getConfigVocabulary(false)).detectors.map((d) => d.choice);
+    } catch (e) {
+      choices = [];
+      createError = `Could not load the detector list: ${apiErrorText(e)}`;
+    }
+  }
+
+  async function create(): Promise<void> {
+    createBusy = true;
+    createError = null;
+    createReport = null;
+    try {
+      const doc = await createIngestProfile({
+        name: newName.trim(),
+        description: '',
+        body: { detectors: [{ model: newModel }] },
+      });
+      creating = false;
+      toastStore.success(`Created ${doc.name}`);
+      await goto(resolve(editorPath(doc.name)));
+    } catch (e) {
+      const d = configErrorDetail(e);
+      createError = d?.message ?? apiErrorText(e);
+      createReport = d?.report ?? null;
+    } finally {
+      createBusy = false;
+    }
+  }
 
   const refusal = $derived(ctl.refusal);
 
@@ -47,44 +105,72 @@
   data-testid="ingest-profile-picker"
   bind:this={section}
 >
-  <h2 class="text-sm font-semibold" tabindex="-1" bind:this={heading}>Ingest profiles</h2>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-body font-semibold" tabindex="-1" bind:this={heading}>
+      Ingest profiles
+    </h2>
+    <Button
+      size="sm"
+      icon="plus"
+      data-testid="ingest-profile-new"
+      onclick={() => void openCreate()}
+    >
+      New profile
+    </Button>
+  </div>
   {#if ctl.loadError}
-    <p class="text-xs text-red-300" role="alert" data-testid="ingest-profiles-error">
+    <p
+      class="text-meta text-danger-text"
+      role="alert"
+      data-testid="ingest-profiles-error"
+    >
       {ctl.loadError}
     </p>
   {:else if ctl.list === null}
-    <p class="text-xs text-zinc-400">Loading ingest profiles.</p>
+    <p class="text-meta text-fg-2">Loading ingest profiles.</p>
   {:else if ctl.list.profiles.length === 0}
-    <p class="text-xs text-zinc-400" data-testid="ingest-profiles-empty">
+    <p class="text-meta text-fg-2" data-testid="ingest-profiles-empty">
       No ingest profiles are stored for this project.
     </p>
   {:else}
     <ul
-      class="divide-y divide-zinc-800"
+      class="divide-y divide-line"
       data-testid="ingest-profile-list"
       aria-busy={ctl.activating !== null || ctl.loading}
     >
       {#each ctl.list.profiles as p (p.name)}
         <li
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-meta"
           tabindex="-1"
           data-testid="ingest-profile-row"
           data-name={p.name}
           data-active={p.active}
         >
-          <span class="font-mono text-zinc-100">{p.name}</span>
-          {#if p.revision !== null}<span class="text-zinc-500">r{p.revision}</span>{/if}
-          <span class="text-zinc-400">
-            detector <span class="font-mono text-zinc-200">{p.primary_model}</span>
-            {#if p.secondary_model}
-              + <span class="font-mono text-zinc-200">{p.secondary_model}</span>{/if}
+          <code class="text-fg-1">{p.name}</code>
+          {#if p.revision !== null}<span class="text-fg-3">r{p.revision}</span>{/if}
+          <span class="text-fg-2" data-testid="ingest-profile-models">
+            {p.models_heading}
+            {#each p.models as model, i (i)}
+              {#if i > 0}<span class="px-1 text-fg-3" aria-hidden="true">+</span>{/if}
+              <code class="text-fg-1">{model}</code>
+            {/each}
           </span>
           <span class="grow"></span>
+          <a
+            class="btn btn-sm"
+            href={resolve(editorPath(p.name))}
+            data-testid="ingest-profile-edit"
+            aria-label="Edit {p.name}"
+          >
+            Edit
+          </a>
           {#if p.active}
             <span
-              class="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-200"
-              data-testid="ingest-profile-active-chip">Active</span
+              class="rounded border border-success/40 bg-success/10 px-2 py-0.5 text-success-text"
+              data-testid="ingest-profile-active-chip"
             >
+              Active
+            </span>
           {:else}
             <button
               type="button"
@@ -95,8 +181,9 @@
                 : 'Activate'} {p.name}"
               aria-disabled={ctl.activating !== null}
               onclick={() => activate(p.name)}
-              >{ctl.activating === p.name ? 'Activating...' : 'Activate'}</button
             >
+              {ctl.activating === p.name ? 'Activating...' : 'Activate'}
+            </button>
           {/if}
         </li>
       {/each}
@@ -105,14 +192,14 @@
 
   {#if refusal}
     <div
-      class="space-y-2 rounded border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200"
+      class="space-y-2 rounded border border-danger/40 bg-danger/10 p-3 text-meta text-danger-text"
       data-testid="ingest-profile-refusal"
       role="alert"
       tabindex="-1"
       bind:this={refusalEl}
     >
       <p>
-        <span class="font-mono">{refusal.name}</span> was not activated.
+        <code>{refusal.name}</code> was not activated.
         {refusal.message}
       </p>
       {#if refusal.report}
@@ -127,8 +214,9 @@
             data-testid="ingest-profile-force"
             aria-disabled={ctl.activating !== null}
             onclick={() => activate(refusal.name, true)}
-            >Activate anyway (the server allows overriding these errors)</button
           >
+            Activate anyway (the server allows overriding these errors)
+          </button>
         {/if}
       {/if}
     </div>
@@ -136,21 +224,58 @@
 
   {#if ctl.followUpError}
     <p
-      class="text-xs text-red-300"
+      class="text-meta text-danger-text"
       role="alert"
       data-testid="ingest-profile-followup-error"
     >
-      <span class="font-mono">{ctl.activatedName}</span> was activated, but refreshing the
-      page failed. {ctl.followUpError}
+      <code>{ctl.activatedName}</code> was activated, but refreshing the page failed. {ctl.followUpError}
     </p>
   {/if}
 
   <div role="status" data-testid="ingest-profile-status">
     {#if !refusal && ctl.lastValidation && ctl.lastValidation.warnings.length > 0}
-      <div class="space-y-1 text-xs" data-testid="ingest-profile-warnings">
-        <p class="text-amber-200">Activated, with warnings.</p>
+      <div class="space-y-1 text-meta" data-testid="ingest-profile-warnings">
+        <p class="text-warn-text">Activated, with warnings.</p>
         <ConfigIssueList issues={ctl.lastValidation.warnings} showField />
       </div>
     {/if}
   </div>
 </section>
+
+{#if creating}
+  <ConfirmDialog
+    title="New ingest profile"
+    confirmLabel="Create profile"
+    busy={createBusy}
+    busyLabel="Creating"
+    confirmDisabled={newName.trim() === '' || newModel === ''}
+    onconfirm={() => void create()}
+    oncancel={() => (creating = false)}
+  >
+    <label class="flex flex-col gap-1 text-meta text-fg-2">
+      Profile name
+      <input class="input" bind:value={newName} data-testid="new-profile-name" />
+    </label>
+    <label class="flex flex-col gap-1 text-meta text-fg-2">
+      Main detector
+      <select class="select" bind:value={newModel} data-testid="new-profile-model">
+        <option value="">Choose a detector</option>
+        {#each choices as c (c.id)}<option value={c.id}>{c.label}</option>{/each}
+      </select>
+    </label>
+    <p class="text-meta text-fg-3">
+      You can add more detectors after the profile is created.
+    </p>
+    {#if createError}
+      <p class="text-danger-text" role="alert" data-testid="new-profile-error">
+        {createError}
+      </p>
+    {/if}
+    {#if createReport}
+      <ConfigIssueList
+        issues={[...createReport.errors, ...createReport.warnings]}
+        showField
+      />
+    {/if}
+  </ConfirmDialog>
+{/if}

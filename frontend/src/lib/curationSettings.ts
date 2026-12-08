@@ -25,8 +25,7 @@ import { pickableVlmEntries, selectableAxisEntries } from '$lib/strategies';
 
 /** The axes the backend's `SETTABLE_DEFAULT_AXES` can accept on PUT (each
  *  is offered only when `/methods` marks one of its entries `settable`). */
-export type SettingsAxis =
-  'cluster' | 'sort' | 'detection_profile' | 'prompt_pack' | 'vlm';
+export type SettingsAxis = 'sort' | 'detection_profile' | 'prompt_pack' | 'vlm';
 
 export interface CurationSettings {
   /**
@@ -36,6 +35,9 @@ export interface CurationSettings {
    * `SETTINGS_AXES`'s note on why partial PUT is what protects it).
    */
   defaults: Record<string, string>;
+  /** The record's revision: sent back as `expected_revision` on the next PUT
+   *  (0 while never written). */
+  revision: number;
   /** ISO-8601, or null when no document has ever been written. */
   updated_at: string | null;
   /**
@@ -71,6 +73,7 @@ export interface ResourceLink {
  *  is the normal first-run response, NOT an error. */
 export const EMPTY_CURATION_SETTINGS: CurationSettings = {
   defaults: {},
+  revision: 0,
   updated_at: null,
   updated_by: null,
   resource_links: [],
@@ -108,30 +111,15 @@ export interface SettingsAxisSpec {
 
 export const SETTINGS_AXES: readonly SettingsAxisSpec[] = [
   {
-    axis: 'cluster',
-    label: 'Clustering method',
-    bucket: 'cluster_methods',
-    blurb:
-      'Used by every auto-label run this app starts — Cropwright never sends an ' +
-      'explicit clustering_method, so residual clustering resolves this shared default.',
-    // Pinning the backend's own built-in ('ivf') is behaviorally identical
-    // to unset, so this one is recoverable in effect even without a
-    // backend delete path.
-    irreversibleWarning: null,
-  },
-  {
     axis: 'sort',
     label: 'Review queue sort',
     bucket: 'review_sorts',
-    // m10 (2026-09-24 interactive pass): this used to say the pinned
-    // default REPLACES each tab's own tuned default — the server does
-    // the opposite (review_sorts.py's _TAB_DEFAULTS wins when a tab has
-    // one). Only a tab with no tuned default of its own (today: All,
-    // New Class Proposals) falls back to this pinned sort.
+    // The server's tuned per-queue default (review_sorts.py's _TAB_DEFAULTS) wins when a queue
+    // has one; only New Class Proposals falls back to this pinned sort.
     blurb:
-      'Applied only to /review tabs that have no tuned default of their own (today: ' +
-      'All, New Class Proposals). Uncertainty, Model Disagreements, Classifier Blind Spots ' +
-      'and every region tab keep applying their own default sort regardless of this setting.',
+      'Applied only to the New Class Proposals queue, which has no tuned default of its own. ' +
+      'To label, Check machine labels, Disagreements, Audit sample and the region queue keep ' +
+      'applying their own default sort regardless of this setting.',
     // Was irreversible (H-1) until the backend added a clear path; the
     // page's "Clear" button now covers this axis like any other.
     irreversibleWarning: null,
@@ -276,6 +264,7 @@ export function parseCurationSettings(raw: unknown): CurationSettings {
   }
   return {
     defaults,
+    revision: typeof raw.revision === 'number' ? raw.revision : 0,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
     updated_by: typeof raw.updated_by === 'string' ? raw.updated_by : null,
     resource_links: Array.isArray(raw.resource_links)

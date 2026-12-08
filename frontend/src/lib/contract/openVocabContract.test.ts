@@ -71,6 +71,7 @@ const CASES: [string, string[]][] = [
     // not serve it, so it is left out of the pinned set (see the type's doc).
     keys({
       name: true,
+      display_name: true,
       source: true,
       read_only: true,
       revision: true,
@@ -159,10 +160,12 @@ const CASES: [string, string[]][] = [
   ],
   [
     'SegmenterAvailability',
-    keys({ configured: true, reachable: true } satisfies Record<
-      keyof T.SegmenterAvailability,
-      true
-    >),
+    keys({
+      configured: true,
+      reachable: true,
+      message: true,
+      next_step: true,
+    } satisfies Record<keyof T.SegmenterAvailability, true>),
   ],
   [
     'OpenVocabRevisionSummary',
@@ -373,7 +376,11 @@ describe('open-vocabulary types vs the vendored contract', () => {
       ['VocabularyOption', required<T.VocabularyOption>({ value: true, label: true })],
       [
         'SegmenterAvailability',
-        required<T.SegmenterAvailability>({ configured: true, reachable: true }),
+        required<T.SegmenterAvailability>({
+          configured: true,
+          reachable: true,
+          message: true,
+        }),
       ],
     ];
     for (const [name, declared] of pins) {

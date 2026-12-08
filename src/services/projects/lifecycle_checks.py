@@ -15,6 +15,7 @@ from src.services.rejections import rejection
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
+    from src.services.projects import busy
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,19 @@ _KIND_LABELS = {
     'export': 'Export',
     'detection_worker': 'Detection worker',
 }
+
+
+def require_not_reserved(record: ProjectRecord) -> None:
+    """Refuse a change to the built-in library: it is made at start and kept by the product, so a
+    person can neither alter, archive, pause, clone into nor delete it (409 ``project_reserved``)."""
+    if record.reserved:
+        raise rejection(
+            409,
+            'project_reserved',
+            f"'{record.slug}' is the built-in library of the inference API routes and cannot be "
+            'changed, archived, paused or deleted',
+            project=record.slug,
+        )
 
 
 def busy_message(slug: str, jobs: list[JobRef]) -> str:
@@ -76,16 +90,25 @@ async def running_jobs(record: ProjectRecord) -> list[JobRef]:
     human-meaningful name."""
     from src.services.projects import busy
 
-    return [
-        JobRef(
-            kind=j.kind,
-            kind_label=_KIND_LABELS.get(j.kind, j.kind),
-            id=j.job_id,
-            label=j.label or j.job_id,
-            started_at=j.started_at,
-        )
-        for j in busy.running_jobs(record)
-    ]
+    return [_wire_ref(j) for j in busy.running_jobs(record)]
+
+
+async def blocking_jobs(record: ProjectRecord) -> list[JobRef]:
+    """The running jobs that refuse an archive or a delete: :func:`running_jobs` without the
+    maintenance kinds. A delete's drain still waits for every job, maintenance included."""
+    from src.services.projects import busy
+
+    return [_wire_ref(j) for j in busy.blocking_jobs(record)]
+
+
+def _wire_ref(j: busy.JobRef) -> JobRef:
+    return JobRef(
+        kind=j.kind,
+        kind_label=_KIND_LABELS.get(j.kind, j.kind),
+        id=j.job_id,
+        label=j.label or j.job_id,
+        started_at=j.started_at,
+    )
 
 
 def _other_active_slugs(snapshot: dict[str, ProjectRecord], slug: str) -> list[str]:

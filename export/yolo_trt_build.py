@@ -1,16 +1,23 @@
-"""TensorRT builder helpers for the YOLO11 exporter: builder setup, optimization profile, ONNX parse and engine build."""
+"""The TensorRT engine of a fused detector ONNX: FP16 bake, uint8 input, bounded batch profile.
+
+Imported by ``ultralytics_export.py``; run as a script by a promote (``export/promote_tasks.py``),
+which builds the engine of a trained run's ONNX in its own process::
+
+    python export/yolo_trt_build.py --onnx best.onnx --plan model.plan --max-batch 8
+"""
 
 from __future__ import annotations
 
+import argparse
 import gc
 import logging
 import os
+import sys
 from pathlib import Path
 
 import tensorrt as trt
-import torch
 from trt_build_settings import workspace_bytes
-from trt_utils import bake_fp16_onnx, create_explicit_network, enable_fp16
+from trt_utils import atomic_write_plan, create_explicit_network
 from uint8_input import add_uint8_input
 from yolo_export_settings import IMG_SIZE
 
@@ -21,27 +28,16 @@ logger = logging.getLogger(__name__)
 def setup_trt_builder() -> tuple[
     trt.Builder, trt.IBuilderConfig, trt.INetworkDefinition, trt.Logger
 ]:
-    """
-    Set up TensorRT builder with common configuration.
-
-    The workspace comes from trt_build_settings.
-
-    Returns:
-        Tuple of (builder, config, network, logger)
-    """
-    # This script runs
-    # under /opt/venv-y11's deliberately CPU-only torch (see
-    # requirements-export-y11.txt), so the ONNX-export step above always
-    # passes device='cpu' to Ultralytics. Ultralytics' own
-    # select_device('cpu') sets os.environ['CUDA_VISIBLE_DEVICES'] = '-1'
-    # as a side effect, in-process -- CUDA_VISIBLE_DEVICES is read by the
-    # driver, not by torch, so it blinds the TensorRT builder below too
-    # (createInferBuilder fails with a CUDA initialization error), even
-    # though a bare tensorrt.Builder() in an unpoisoned process works
-    # fine. The engine build never uses torch's CUDA (see that same
-    # requirements file's own comment), so clearing the poisoned value
-    # here is safe and restores what this process would see without
-    # Ultralytics having touched it.
+    """A TensorRT builder, config (workspace from trt_build_settings) and explicit network."""
+    # The ONNX-export step always passes device='cpu' to Ultralytics
+    # (yolo_export_settings.DEVICE). Ultralytics' own select_device('cpu')
+    # sets os.environ['CUDA_VISIBLE_DEVICES'] = '-1' as a side effect,
+    # in-process -- CUDA_VISIBLE_DEVICES is read by the driver, not by torch,
+    # so it blinds the TensorRT builder below too (createInferBuilder fails
+    # with a CUDA initialization error), even though a bare tensorrt.Builder()
+    # in an unpoisoned process works fine. The engine build never uses torch's
+    # CUDA, so clearing the poisoned value here is safe and restores what this
+    # process would see without Ultralytics having touched it.
     if os.environ.get('CUDA_VISIBLE_DEVICES') == '-1':
         logger.warning(
             "Clearing CUDA_VISIBLE_DEVICES=-1 (set by Ultralytics' CPU-mode "
@@ -54,97 +50,105 @@ def setup_trt_builder() -> tuple[
 
     builder = trt.Builder(trt_logger)
     config = builder.create_builder_config()
-
-    # Set workspace size (TRT >= 10 memory-pool API; requirements pin TRT 11)
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, workspace_bytes('yolo'))
-
-    network = create_explicit_network(builder)
-
-    return builder, config, network, trt_logger
+    return builder, config, create_explicit_network(builder), trt_logger
 
 
-def add_optimization_profile(
-    builder: trt.Builder,
-    config: trt.IBuilderConfig,
-    network: trt.INetworkDefinition,
-    max_batch: int,
-) -> None:
-    """Add optimization profile for dynamic batching."""
-    profile = builder.create_optimization_profile()
+def _bake_inputs(
+    onnx_path: Path, max_batch: int, input_size: int, *, fp16: bool
+) -> tuple[Path, list[Path]]:
+    """The ONNX the builder parses, and the intermediate files to remove after the build.
 
-    min_shape = (1, 3, IMG_SIZE, IMG_SIZE)
-    opt_shape = (max_batch // 2, 3, IMG_SIZE, IMG_SIZE)
-    max_shape = (max_batch, 3, IMG_SIZE, IMG_SIZE)
-
-    for i in range(network.num_inputs):
-        inp = network.get_input(i)
-        profile.set_shape(inp.name, min=min_shape, opt=opt_shape, max=max_shape)
-        logger.debug(f'  {inp.name}: min={min_shape}, opt={opt_shape}, max={max_shape}')
-
-    config.add_optimization_profile(profile)
-
-
-def enable_fp16_if_available(builder: trt.Builder, config: trt.IBuilderConfig) -> bool:
-    """Enable FP16 precision where supported (see trt_utils.enable_fp16)."""
-    if enable_fp16(builder, config):
-        logger.info('FP16 precision enabled')
-        return True
-    logger.info(
-        'Building typed precision (TRT 11 strongly-typed: FP32 weights + TF32 '
-        'tensor cores; bake FP16 into the ONNX via ModelOpt AutoCast to go faster)'
-    )
-    return False
-
-
-def parse_onnx_model(
-    parser: trt.OnnxParser,
-    onnx_path: Path,
-    *,
-    uint8_input: bool = False,
-) -> bool:
-    """Parse ONNX model and report any errors.
-
-    ``uint8_input`` puts the ``/255`` scaling in the graph so the engine takes uint8 pixels
-    (the FP16 bake runs first and keeps the I/O float32; see ``uint8_input.py``).
+    TensorRT 11 is strongly typed (no FP16 builder flag), so FP16 is baked into the ONNX first
+    by NVIDIA ModelOpt AutoCast through the Ultralytics wrapper, which feeds proper calibration
+    shapes for the dynamic axes (the plain graph rewrite of ``trt_utils.bake_fp16_onnx`` mis-types
+    this graph's Concat nodes); ``fp16=False`` keeps the FP32 graph. The engine then takes uint8
+    pixels and scales them itself, a quarter of the bytes over gRPC.
     """
-    logger.info('Baking FP16 (ModelOpt AutoCast, TRT 11 typed builds)...')
-    onnx_path = bake_fp16_onnx(onnx_path)
-    if uint8_input:
-        onnx_path = add_uint8_input(onnx_path, Path(onnx_path).with_suffix('.u8.onnx'))
-    if not parser.parse_from_file(str(onnx_path)):
-        logger.error('Failed to parse ONNX model:')
-        for i in range(parser.num_errors):
-            error = parser.get_error(i)
-            logger.error(f'  [{i}] {error}')
-        return False
+    intermediates: list[Path] = []
+    typed_onnx = onnx_path
+    if fp16:
+        from ultralytics.utils.export.engine import modelopt_quantize_onnx
+
+        typed_onnx = Path(
+            modelopt_quantize_onnx(
+                str(onnx_path),
+                quantize=16,
+                shape=(max_batch, 3, input_size, input_size),
+                dynamic=True,
+            )
+        )
+        intermediates.append(typed_onnx)
+    u8_onnx = add_uint8_input(typed_onnx, typed_onnx.with_suffix('.u8.onnx'))
+    intermediates.append(u8_onnx)
+    return u8_onnx, intermediates
+
+
+def build_fused_engine(
+    onnx_path: Path,
+    plan_path: Path,
+    max_batch: int,
+    *,
+    input_size: int = IMG_SIZE,
+    fp16: bool = True,
+) -> bool:
+    """Build the uint8-input engine of ``onnx_path`` at ``plan_path``; False when it fails.
+
+    The optimization profile bounds EVERY dynamic axis (batch 1..``max_batch``, fixed
+    ``input_size`` square, 640 by default):
+    the Ultralytics export leaves H and W dynamic, and an unbounded spatial axis makes TensorRT
+    budget for gigantic activations (12+ GB tactics) that fail on consumer GPUs. ``max_batch``
+    is the batch the ONNX was exported with (the NMS is unrolled for it).
+    """
+    u8_onnx, intermediates = _bake_inputs(onnx_path, max_batch, input_size, fp16=fp16)
+    try:
+        builder, config, network, trt_logger = setup_trt_builder()
+        parser = trt.OnnxParser(network, trt_logger)
+        if not parser.parse_from_file(str(u8_onnx)):
+            for i in range(parser.num_errors):
+                logger.error(f'  ONNX parse error [{i}]: {parser.get_error(i)}')
+            return False
+
+        profile = builder.create_optimization_profile()
+        side = (3, input_size, input_size)
+        shapes = {
+            'min': (1, *side),
+            'opt': (max(1, max_batch // 2), *side),
+            'max': (max_batch, *side),
+        }
+        for i in range(network.num_inputs):
+            profile.set_shape(network.get_input(i).name, **shapes)
+        config.add_optimization_profile(profile)
+
+        gc.collect()
+        logger.info('Building TensorRT engine (this may take several minutes)...')
+        serialized = builder.build_serialized_network(network, config)
+        if serialized is None:
+            logger.error('Engine build failed - builder returned None')
+            return False
+        atomic_write_plan(bytes(serialized), plan_path)
+    finally:
+        for path in intermediates:
+            path.unlink(missing_ok=True)
+    logger.info(f'Engine saved: {plan_path} ({plan_path.stat().st_size / 1e6:.1f} MB)')
     return True
 
 
-def build_and_save_engine(
-    builder: trt.Builder,
-    network: trt.INetworkDefinition,
-    config: trt.IBuilderConfig,
-    output_path: Path,
-) -> bool:
-    """Build TensorRT engine and save to file."""
-    # Free memory before building
-    gc.collect()
-    torch.cuda.empty_cache()
+def main(argv: list[str] | None = None) -> int:
+    """Build one engine; exit 0 when the plan was written, 1 when the build failed."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--onnx', type=Path, required=True, help='fused detector ONNX')
+    parser.add_argument('--plan', type=Path, required=True, help='where the engine is written')
+    parser.add_argument('--max-batch', type=int, required=True, help='batch profile maximum')
+    parser.add_argument('--input-size', type=int, default=IMG_SIZE, help='square input side')
+    parser.add_argument('--fp32', action='store_true', help='keep FP32 (no ModelOpt FP16 bake)')
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)-8s | %(message)s')
+    built = build_fused_engine(
+        args.onnx, args.plan, args.max_batch, input_size=args.input_size, fp16=not args.fp32
+    )
+    return 0 if built else 1
 
-    logger.info('Building TensorRT engine (this may take 5-10 minutes)...')
 
-    try:
-        serialized_engine = builder.build_serialized_network(network, config)
-        if serialized_engine is None:
-            logger.error('Failed to build engine - builder returned None')
-            return False
-        with Path(output_path).open('wb') as f:
-            f.write(serialized_engine)
-
-        file_size_mb = output_path.stat().st_size / (1024 * 1024)
-        logger.info(f'Engine saved: {output_path} ({file_size_mb:.2f} MB)')
-        return True
-
-    except Exception as e:
-        logger.error(f'Engine build failed: {e}')
-        return False
+if __name__ == '__main__':
+    sys.exit(main())

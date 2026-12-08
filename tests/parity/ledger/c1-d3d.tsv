@@ -1,0 +1,2 @@
+# Lane D3d (chapter 1): the core claim functions take a ContentRef; each deleted test has its successor.
+tests/test_core_ingest_engine.py::test_exact_content_steps_refuse_a_file_until_they_take_a_content_reference	gone: the global core ingest is deleted (lane K1b); a stored duplicate of a file is found by content hash in the library flow (tests/library/test_library_ingest.py)

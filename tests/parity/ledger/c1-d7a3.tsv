@@ -1,0 +1,2 @@
+# Lane D7a3 (chapter 1): a failed later detector is a list of {detector, model, error} on the ingest wire; the error-text test is renamed with it.
+tests/curation/test_ingest_detector_list.py::test_the_error_text_names_each_failed_detector_by_its_model	python: tests/curation/test_ingest_detector_list.py::test_the_errors_name_each_failed_detector_by_index_and_model

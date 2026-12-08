@@ -5,7 +5,7 @@ Point it at a YOLO dataset of whole frames labeled with the *region* class
 (e.g. ``nc: 1, names: {0: defect}``, background frames included) whose
 images were ingested — typically with ``import_labeled_dataset.py
 --images-only`` so the region labels never enter the item class registry.
-It reads every item on those frames from the items index, takes the region
+It reads every item on those frames from the project's record, takes the region
 boxes in an accepted status (``--accept-status``, default ``detected``) and
 scores them against the ground truth:
 
@@ -39,11 +39,9 @@ Cohort, in order of precedence:
 * ``--image-list`` — a file of local image paths, one per line;
 * otherwise every image of ``--splits`` in the dataset.
 
-Paths are joined to the index by ``image_id`` when known, else by the
+Paths are joined to the stored photos by ``image_id`` when known, else by the
 server-side path (``--path-map LOCAL=SERVER`` if the dataset is mounted
-elsewhere on the server; unnecessary when both see the same path). Field and
-index names follow ``RegionFields`` (``OP_REGION_FIELD_*``) and
-``CurationConfig`` (``OP_*``).
+elsewhere on the server; unnecessary when both see the same path).
 
     # Or, for a dataset imported through the API:
     python3 scripts/curation/eval_regions_vs_gt.py --dataset DS/data.yaml \\
@@ -56,7 +54,7 @@ index names follow ``RegionFields`` (``OP_REGION_FIELD_*``) and
         --out-dir ./state/regions/eval
 
 Exit codes: 0 done; 1 bad input; 2 ``--wait-pending`` timed out with frames
-still pending; 3 a region box is stored in an unmappable coordinate frame.
+still pending.
 """
 
 from __future__ import annotations
@@ -75,20 +73,20 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.curation.ingest_upload import map_identifier, parse_path_map
 from scripts.curation.yolo_dataset import DatasetError, discover, label_path_for
-from src.config import RegionStatus, get_curation_config, get_region_fields
+from scripts.lib import api_auth
+from src.config import RegionStatus
+from src.config.project_context import current_project_id
+from src.db.engine import run_with_engine
+from src.db.session import async_session_factory
 from src.services.curation.region_eval import DEFAULT_ACCEPTED_STATUSES, EvalResult, run_eval
-from src.services.curation.region_eval_data import CohortImage
-from src.services.curation.region_eval_geometry import RegionFrameError, parse_yolo_labels
-from src.services.projects.guard import make_script_opensearch
+from src.services.curation.region_eval_data import CohortImage, DbRegionSource
+from src.services.curation.region_eval_geometry import parse_yolo_labels
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
-
-DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
 
 logger = logging.getLogger('eval_regions_vs_gt')
 
@@ -152,7 +150,11 @@ IMPORT_ENTRY_PAGE_SIZE = 500
 
 
 def fetch_import_entries(
-    api: str, project: str, import_id: str, splits: list[str] | None
+    api: str,
+    project: str,
+    import_id: str,
+    splits: list[str] | None,
+    headers: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Every ledger entry of one import, paged, optionally limited to ``splits``."""
     import requests
@@ -167,7 +169,7 @@ def fetch_import_entries(
             params: dict[str, Any] = {'page': page, 'page_size': IMPORT_ENTRY_PAGE_SIZE}
             if split is not None:
                 params['split'] = split
-            response = requests.get(url, params=params, timeout=60)
+            response = requests.get(url, params=params, headers=headers, timeout=60)
             if response.status_code != 200:
                 raise DatasetError(f'GET {url} -> {response.status_code}: {response.text[:200]}')
             body = response.json()
@@ -218,7 +220,13 @@ def build_cohort(args: argparse.Namespace) -> list[CohortImage]:
     wanted = [s.strip() for s in args.splits.split(',')] if args.splits else None
 
     if getattr(args, 'import_id', None):
-        entries = fetch_import_entries(args.api, args.project, args.import_id, wanted)
+        entries = fetch_import_entries(
+            args.api,
+            args.project,
+            args.import_id,
+            wanted,
+            api_auth.headers_for(args.api, args),
+        )
         root = args.dataset if args.dataset.is_dir() else args.dataset.parent
         cohort = cohort_from_import(entries, root, **kw)
         if not cohort:
@@ -368,6 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get('OP_API', 'http://localhost:4603'),
         help='API base URL for --import-id (default: $OP_API, else http://localhost:4603)',
     )
+    api_auth.add_api_key_argument(p)
     p.add_argument('--state-dir', type=Path, default=None, help='Import state dir (cohort)')
     p.add_argument('--image-list', type=Path, default=None, help='File of local image paths')
     p.add_argument(
@@ -409,7 +418,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--poll-interval', type=float, default=30.0, metavar='SECONDS')
     p.add_argument('--out-dir', type=Path, default=Path('region_eval'))
     p.add_argument('--worst', type=int, default=20, help='Misses to print (all go to JSONL)')
-    p.add_argument('--opensearch-url', default=DEFAULT_OPENSEARCH)
     add_project_argument(p)
     return p
 
@@ -425,13 +433,10 @@ async def _async_main(args: argparse.Namespace, cohort: list[CohortImage]) -> in
             max(0.0, remaining),
         )
 
-    client = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=300)
-    try:
+    async with async_session_factory()() as session:
         result = await run_eval(
-            client,
+            DbRegionSource(session, current_project_id()),
             cohort,
-            config=get_curation_config(),
-            fields=get_region_fields(),
             accepted=args.accept_status or DEFAULT_ACCEPTED_STATUSES,
             iou_threshold=args.iou,
             dedup_iou=args.dedup_iou,
@@ -439,11 +444,6 @@ async def _async_main(args: argparse.Namespace, cohort: list[CohortImage]) -> in
             poll_interval_s=args.poll_interval,
             on_poll=_progress if args.wait_pending > 0 else None,
         )
-    except RegionFrameError as exc:
-        logger.error('%s', exc)
-        return 3
-    finally:
-        await client.close()
     write_outputs(result, args.out_dir)
     print(render(result, worst=args.worst))
     print(f'\nwritten: {args.out_dir}/summary.json, misses.jsonl, false_positives.jsonl')
@@ -453,7 +453,7 @@ async def _async_main(args: argparse.Namespace, cohort: list[CohortImage]) -> in
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     args = build_parser().parse_args(argv)
-    bind_script_project(args.project, opensearch_url=args.opensearch_url)
+    bind_script_project(args.project)
     if not 0.0 < args.iou <= 1.0 or not 0.0 <= args.dedup_iou <= 1.0:
         logger.error('--iou must be in (0, 1] and --dedup-iou in [0, 1]')
         return 1
@@ -468,7 +468,7 @@ def main(argv: list[str] | None = None) -> int:
     pos = sum(1 for c in cohort if c.positive)
     logger.info('cohort: %d frames (%d with GT regions, %d background)', len(cohort), pos,
                 len(cohort) - pos)  # fmt: skip
-    return asyncio.run(_async_main(args, cohort))
+    return asyncio.run(run_with_engine(_async_main(args, cohort), 'op-eval-regions-vs-gt'))
 
 
 if __name__ == '__main__':

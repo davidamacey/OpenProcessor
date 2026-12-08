@@ -14,8 +14,14 @@ from typing import Any
 from fastapi import Query
 
 from src.core.wire_json import WireJSONResponse
-from src.routers.curation._api_error import active_conflict_error, api_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.domain.display_names import pack_display_name
+from src.routers.curation._api_error import (
+    active_conflict_error,
+    api_error,
+    revision_conflict_error,
+    unknown_revision_error,
+)
+from src.routers.curation._common import router
 from src.routers.curation._open_vocab_models import (
     OpenVocabActivateRequest,
     OpenVocabActivateResponse,
@@ -32,9 +38,9 @@ from src.routers.curation._open_vocab_models import (
     OpenVocabSummary,
     OpenVocabTemplateSummary,
     OpenVocabValidateRequest,
-    SegmenterAvailability,
 )
 from src.routers.curation._open_vocab_schema import build_open_vocab_schema
+from src.routers.curation._segmenter_status import segmenter_status
 from src.schemas.curation.config_common import ActiveConfigResponse, ActiveRef, ValidationReport
 from src.services.config_store import ActiveConflictError, RevisionConflictError, get_config_store
 from src.services.config_store.activation_view import build_active_config_response
@@ -52,18 +58,19 @@ from src.services.config_store.open_vocab import (
 )
 from src.services.config_store.open_vocab_inputs import validation_inputs
 from src.services.config_store.open_vocab_validation import taken_message, validate_open_vocab
-from src.services.detection.segmenter_health import segmenter_availability
 
 
 def _to_doc(record: OpenVocabRecord, *, validation: Any = None) -> OpenVocabDoc:
+    body = OpenVocabBody(**record.body)
     return OpenVocabDoc(
         name=record.name,
+        display_name=body.display_name or pack_display_name(record.name),
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
         description=record.description,
-        body=OpenVocabBody(**record.body),
+        body=body,
         created_at=record.created_at,
         updated_at=record.updated_at,
         cloned_from=record.cloned_from,
@@ -81,7 +88,7 @@ def _to_summary(record: OpenVocabRecord) -> OpenVocabSummary:
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
-        display_name=body.display_name,
+        display_name=body.display_name or pack_display_name(record.name),
         n_targets=len(body.targets),
         n_enabled_targets=sum(1 for t in body.targets if t.enabled),
         run_on_ingest=body.run_on_ingest,
@@ -95,15 +102,6 @@ def _active_conflict(exc: ActiveConflictError) -> Any:
     return active_conflict_error('the active open-vocabulary set', exc.current)
 
 
-def _revision_conflict(name: str, exc: RevisionConflictError) -> Any:
-    return api_error(
-        409,
-        'revision_conflict',
-        f'{name!r} changed since you loaded it',
-        current_revision=exc.current_revision,
-    )
-
-
 @router.get('/open_vocab/schema', response_model=OpenVocabSchema)
 async def get_open_vocab_schema() -> OpenVocabSchema:
     return build_open_vocab_schema()
@@ -111,9 +109,9 @@ async def get_open_vocab_schema() -> OpenVocabSchema:
 
 @router.post('/open_vocab/validate', response_model=ValidationReport)
 async def validate_open_vocab_route(
-    body: OpenVocabValidateRequest, opensearch: OpenSearchDep, for_activation: bool = False
+    body: OpenVocabValidateRequest, for_activation: bool = False
 ) -> Any:
-    await get_config_store().refresh(opensearch)
+    await get_config_store().refresh()
     return await validate_open_vocab(
         body.name,
         body.body.model_dump(),
@@ -124,17 +122,15 @@ async def validate_open_vocab_route(
 
 
 @router.get('/open_vocab/active', response_model=ActiveConfigResponse)
-async def get_active_open_vocab(opensearch: OpenSearchDep) -> ActiveConfigResponse:
-    return await build_active_config_response(opensearch, axis='open_vocab')
+async def get_active_open_vocab() -> ActiveConfigResponse:
+    return await build_active_config_response(axis='open_vocab')
 
 
 @router.post('/open_vocab/active/rollback', response_model=ActiveConfigResponse)
-async def rollback_active_open_vocab(
-    body: OpenVocabRollbackRequest, opensearch: OpenSearchDep
-) -> ActiveConfigResponse:
+async def rollback_active_open_vocab(body: OpenVocabRollbackRequest) -> ActiveConfigResponse:
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
-        await rollback_set(opensearch, expected_active=expected)
+        await rollback_set(expected_active=expected)
     except LookupError as exc:
         if exc.args and exc.args[0] == 'previous_deleted':
             raise api_error(
@@ -145,31 +141,28 @@ async def rollback_active_open_vocab(
         ) from exc
     except ActiveConflictError as exc:
         raise _active_conflict(exc) from exc
-    return await build_active_config_response(opensearch, axis='open_vocab')
+    return await build_active_config_response(axis='open_vocab')
 
 
 @router.post('/open_vocab/deactivate', response_model=ActiveConfigResponse)
-async def deactivate_open_vocab(
-    body: OpenVocabDeactivateRequest, opensearch: OpenSearchDep
-) -> ActiveConfigResponse:
+async def deactivate_open_vocab(body: OpenVocabDeactivateRequest) -> ActiveConfigResponse:
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
-        await activate_set(opensearch, name=None, revision=None, expected_active=expected)
+        await activate_set(name=None, revision=None, expected_active=expected)
     except ActiveConflictError as exc:
         raise _active_conflict(exc) from exc
-    return await build_active_config_response(opensearch, axis='open_vocab')
+    return await build_active_config_response(axis='open_vocab')
 
 
 @router.get('/open_vocab', response_model=OpenVocabList)
 async def list_open_vocab(
-    opensearch: OpenSearchDep,
     include_templates: bool = Query(
         default=False,
         description='Also return the shipped example templates in `templates`; they are omitted by default.',
     ),
 ) -> OpenVocabList:
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     templates = set(template_names())
     records = [build_record(n) for n in sorted(all_known_names() - templates)]
     template_rows: list[OpenVocabTemplateSummary] = []
@@ -187,22 +180,19 @@ async def list_open_vocab(
             )
     ref = store.current.active_open_vocab
     active_name, active_revision = ref if isinstance(ref, tuple) else (None, None)
-    configured, reachable = await segmenter_availability()
     return OpenVocabList(
         sets=[_to_summary(r) for r in records if r is not None],
         templates=template_rows,
         active=ActiveRef(name=active_name, revision=active_revision),
         config_revision=store.current.config_revision,
         stale=store.current.stale,
-        segmenter=SegmenterAvailability(configured=configured, reachable=reachable),
+        segmenter=await segmenter_status(),
     )
 
 
 @router.post('/open_vocab', response_model=OpenVocabDoc, status_code=201)
-async def create_open_vocab(
-    body: OpenVocabCreateRequest, opensearch: OpenSearchDep
-) -> OpenVocabDoc:
-    await get_config_store().refresh(opensearch)
+async def create_open_vocab(body: OpenVocabCreateRequest) -> OpenVocabDoc:
+    await get_config_store().refresh()
     existing = all_known_names()
     report = await validate_open_vocab(
         body.name,
@@ -221,7 +211,6 @@ async def create_open_vocab(
             422, 'validation_failed', f'the set has {len(report.errors)} error(s)', report=report
         )
     record = await save_set(
-        opensearch,
         name=body.name,
         body=body.body.model_dump(),
         expected_revision=None,
@@ -231,8 +220,8 @@ async def create_open_vocab(
 
 
 @router.get('/open_vocab/{name}', response_model=OpenVocabDoc)
-async def get_open_vocab(name: str, opensearch: OpenSearchDep) -> Any:
-    await get_config_store().refresh(opensearch)
+async def get_open_vocab(name: str) -> Any:
+    await get_config_store().refresh()
     record = build_record(name)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known open-vocabulary set')
@@ -242,10 +231,8 @@ async def get_open_vocab(name: str, opensearch: OpenSearchDep) -> Any:
 
 
 @router.get('/open_vocab/{name}/revisions', response_model=OpenVocabRevisionsResponse)
-async def list_open_vocab_revisions(
-    name: str, opensearch: OpenSearchDep
-) -> OpenVocabRevisionsResponse:
-    revisions = await list_revisions(opensearch, name)
+async def list_open_vocab_revisions(name: str) -> OpenVocabRevisionsResponse:
+    revisions = await list_revisions(name)
     if revisions is None:
         raise api_error(404, 'not_found', f'{name!r} is not a stored open-vocabulary set')
     return OpenVocabRevisionsResponse(
@@ -263,20 +250,16 @@ async def list_open_vocab_revisions(
 
 
 @router.get('/open_vocab/{name}/revisions/{revision}', response_model=OpenVocabDoc)
-async def get_open_vocab_revision(
-    name: str, revision: int, opensearch: OpenSearchDep
-) -> OpenVocabDoc:
-    record = await get_revision_record(opensearch, name, revision)
+async def get_open_vocab_revision(name: str, revision: int) -> OpenVocabDoc:
+    record = await get_revision_record(name, revision)
     if record is None:
-        raise api_error(404, 'unknown_revision', f'{name!r} has no revision {revision}')
+        raise unknown_revision_error(name, revision)
     return _to_doc(record)
 
 
 @router.put('/open_vocab/{name}', response_model=OpenVocabDoc)
-async def save_open_vocab(
-    name: str, body: OpenVocabSaveRequest, opensearch: OpenSearchDep
-) -> OpenVocabDoc:
-    await get_config_store().refresh(opensearch)
+async def save_open_vocab(name: str, body: OpenVocabSaveRequest) -> OpenVocabDoc:
+    await get_config_store().refresh()
     existing = build_record(name)
     if existing is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known open-vocabulary set')
@@ -289,23 +272,22 @@ async def save_open_vocab(
         )
     try:
         record = await save_set(
-            opensearch,
             name=name,
             body=body.body.model_dump(),
             expected_revision=body.expected_revision,
             description=body.description if body.description is not None else existing.description,
         )
     except RevisionConflictError as exc:
-        raise _revision_conflict(name, exc) from exc
+        raise revision_conflict_error(name, exc.current_revision) from exc
     return _to_doc(record, validation=report)
 
 
 @router.delete('/open_vocab/{name}', status_code=204)
-async def delete_open_vocab(name: str, expected_revision: int, opensearch: OpenSearchDep) -> None:
+async def delete_open_vocab(name: str, expected_revision: int) -> None:
     from fastapi import Response
 
     store = get_config_store()
-    await store.refresh(opensearch)
+    await store.refresh()
     record = build_record(name)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known open-vocabulary set')
@@ -315,33 +297,29 @@ async def delete_open_vocab(name: str, expected_revision: int, opensearch: OpenS
     if isinstance(ref, tuple) and ref[0] == name:
         raise api_error(409, 'in_use', f'{name!r} is the active open-vocabulary set')
     try:
-        await delete_set(opensearch, name=name, expected_revision=expected_revision)
+        await delete_set(name=name, expected_revision=expected_revision)
     except RevisionConflictError as exc:
-        raise _revision_conflict(name, exc) from exc
+        raise revision_conflict_error(name, exc.current_revision) from exc
     return Response(status_code=204)  # type: ignore[return-value]
 
 
 @router.post('/open_vocab/{name}/activate', response_model=OpenVocabActivateResponse)
 async def activate_open_vocab(
-    name: str, body: OpenVocabActivateRequest, opensearch: OpenSearchDep
+    name: str, body: OpenVocabActivateRequest
 ) -> OpenVocabActivateResponse:
     from src.services.config_store.activation_gate import run_activation_gate
 
-    await get_config_store().refresh(opensearch)
+    await get_config_store().refresh()
     record = build_record(name, revision=body.revision)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known open-vocabulary set')
-    report = await run_activation_gate(
-        'open_vocab', name, record.revision, force=body.force, client=opensearch
-    )
+    report = await run_activation_gate('open_vocab', name, record.revision, force=body.force)
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
-        await activate_set(
-            opensearch, name=name, revision=record.revision, expected_active=expected
-        )
+        await activate_set(name=name, revision=record.revision, expected_active=expected)
     except ActiveConflictError as exc:
         raise _active_conflict(exc) from exc
-    response = await build_active_config_response(opensearch, axis='open_vocab')
+    response = await build_active_config_response(axis='open_vocab')
     return OpenVocabActivateResponse(**response.model_dump(), validation=report)
 
 

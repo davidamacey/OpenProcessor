@@ -1,92 +1,38 @@
-"""VLM class writes must never land on a class-validated item.
-
-A ``vlm_unmatched`` write sets ``class_source`` but not ``class_id``, so
-letting it through on a validated item (cluster auto-promote, label
-import, ...) produced ``class_source='vlm_unmatched'`` with a validated
-class_id that a different writer set.
-"""
+"""A class-validated item is never sent to the VLM for reclassification."""
 
 from __future__ import annotations
 
-import io
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
-from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from curation.vlm_record_world import VlmWorld, item
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-ITEMS = base_curation_config().items_index
-
-
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 
-def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': crop_id,
-        'image_path': f'/data/{crop_id}.jpg',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_id': 0,
-        'class_name': 'widget',
-        'class_source': 'item_model',
-        'label_source': 'item_model',
-        'class_validated': False,
-        **extra,
-    }
-
-
 @pytest.mark.asyncio
-async def test_label_batch_never_overwrites_validated_class(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_never_sends_a_validated_class_and_records_a_miss_on_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import src.routers.curation.vlm as vlm_mod
-    from src.routers.curation.vlm import VlmLabelBatchRequest
+    """A validated class never reaches the VLM (no spend); an unvalidated item's miss is recorded as
+    an unmatched opinion. A class validated after the fetch is the fold's to protect
+    (``tests/domain/test_vlm_opinion_locks.py``): the opinion is stored and the class stays."""
+    from src.services.curation.vlm_batch import run_label_batch
 
-    ids = ['promoted', 'raced', 'plain']
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    for cid in ids:
-        (tmp_path / 'default').mkdir(exist_ok=True)
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
-
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    async def _no_pack(_os: Any) -> None:
-        return None
-
-    monkeypatch.setattr(vlm_mod, '_default_pack_name', _no_pack)
-
-    fake = QueryFakeOpenSearch(
+    ids = ['promoted', 'plain']
+    world = VlmWorld(
         {
-            ITEMS: {
-                'promoted': _item(
-                    'promoted',
-                    class_source='cluster_majority_agreement',
-                    label_source='cluster_majority_agreement',
-                    class_validated=True,
-                ),
-                'raced': _item('raced'),
-                'plain': _item('plain'),
-            }
+            'promoted': item(class_source='external_label', class_validated=True),
+            'plain': item(),
         }
     )
+    world.registry.add('widget')
+    world.install(monkeypatch)
     sent: list[str] = []
 
     class _Labeler:
@@ -97,30 +43,13 @@ async def test_label_batch_never_overwrites_validated_class(
             self, crops: list[Any], _names: list[str], **_k: Any
         ) -> list[Any]:
             sent.extend(c.img_id for c in crops)
-            # A concurrent auto-promote validates 'raced' after it was
-            # fetched but before the VLM result is written.
-            fake.docs(ITEMS)['raced'].update(
-                class_validated=True, class_source='cluster_majority_agreement'
-            )
             return [
                 VlmClassPrediction(img_id=c.img_id, class_name='zeppelin', confidence='high')
                 for c in crops
             ]
 
-    monkeypatch.setattr(vlm_mod, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
+    await run_label_batch(_Labeler(), ids)
 
-    await vlm_mod.vlm_label_batch(VlmLabelBatchRequest(crop_ids=ids), fake)
-
-    docs = fake.docs(ITEMS)
-    assert 'promoted' not in sent
-    for cid in ('promoted', 'raced'):
-        assert docs[cid]['class_source'] == 'cluster_majority_agreement'
-        assert docs[cid]['class_validated'] is True
-    # Non-regression: an unvalidated item still records the VLM's miss.
-    assert docs['plain']['class_source'] == 'vlm_unmatched'
-    assert docs['plain']['class_validated'] is False
-    # One mget_crops() call for the initial read of all 3 crop_ids
-    # (instead of 3 separate opensearch.get() round trips), plus the
-    # write path's own batched mget (occ_skip_on_conflict_bulk) -- 2
-    # total, not one per crop.
-    assert fake.mget_calls == 2
+    assert sent == ['plain']
+    assert list(world.written) == ['plain']
+    assert world.written['plain']['outcome'] == 'unmatched'

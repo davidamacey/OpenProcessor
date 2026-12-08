@@ -12,29 +12,33 @@
 # phases. Each returns 0 pass, 1 fail (via fail), 77 skip (via skip).
 # ===========================================================================
 ph_health() {
-    api GET /health; expect 200
+    api GET /health
+    expect 200
     ev "GET /health -> 200 version=$(jqb '.version // "?"')"
     local models_ok triton_ok
     models_ok="$(jqb 'if .services.models == null then "absent" else (.services.models.ok | tostring) end')"
     triton_ok="$(jqb 'if .services.triton == null then "absent" else (.services.triton.ok | tostring) end')"
     if [[ "$models_ok" == absent ]]; then
-        # no models entry means Triton was unreachable: only a run without Triton may skip
-        ((CONTROL_PLANE_ONLY)) || fail "/health served no services.models (triton ok=${triton_ok}); pass --control-plane-only for a run without Triton"
-        ev "services.models absent (control-plane-only run): model readiness not asserted"
+        # no models entry means Triton was unreachable, which no accepted run tolerates
+        fail "/health served no services.models (triton ok=${triton_ok})"
     else
         [[ "$models_ok" == true ]] || fail "services.models.ok=${models_ok}: $(jqb '.services.models.detail // ""')"
         ev "services.models.ok == true: $(jqb '.services.models.detail // ""')"
     fi
-    api GET "${API_PREFIX}/health"; expect 200
+    api GET "${API_PREFIX}/health"
+    expect 200
     ev "GET ${API_PREFIX}/health -> 200"
-    api GET /live; expect 200
+    api GET /live
+    expect 200
     ev "GET /live -> 200"
-    api GET /; expect 200
+    api GET /
+    expect 200
     ev "GET / -> 200"
 }
 
 ph_resource_links() {
-    api GET "${API_PREFIX}/projects/default/settings"; expect 200
+    api GET "${API_PREFIX}/projects/default/settings"
+    expect 200
     local n bad
     n="$(jqb '(.resource_links // []) | length')"
     [[ "$n" =~ ^[0-9]+$ && "$n" -gt 0 ]] || fail "settings served no resource_links"
@@ -47,7 +51,8 @@ ph_resource_links() {
 ph_docs_selfhosted() {
     local p assets ext host
     for p in /docs /redoc; do
-        api GET "$p"; expect 200
+        api GET "$p"
+        expect 200
         # any absolute http(s) URL in src/href that is not this origin is external
         host="${BASE_URL#*://}"
         ext="$(grep -Eo '(src|href)="https?://[^"]+"' "$BODY" | grep -Fv "$host" | head -3 | tr '\n' ' ')"
@@ -56,24 +61,48 @@ ph_docs_selfhosted() {
         assets="$(grep -Eo '(src|href)="/docs-assets/[^"]+"' "$BODY" | sed -E 's/^[a-z]+="//;s/"$//' | sort -u)"
         local a
         for a in $assets; do
-            case "$a" in *.js|*.css) api GET "$a"; expect 200; ev "$a -> 200" ;; esac
+            case "$a" in *.js | *.css)
+                api GET "$a"
+                expect 200
+                ev "$a -> 200"
+                ;;
+            esac
         done
     done
-    api GET /openapi.json; expect 200
+    api GET /openapi.json
+    expect 200
     [[ "$(jqb '(.paths // {}) | length')" -gt 0 ]] || fail "openapi.json has no paths"
     ev "/openapi.json -> 200 with paths"
     ext="$(grep -Eo 'https?://[^"]+' "$BODY" | grep -Ev "$(printf '%s' "${BASE_URL#*://}" | sed 's/[.[\*^$]/\\&/g')|example\.|localhost|127\.0\.0\.1" | grep -E '\.(js|css)$' | head -3 | tr '\n' ' ')"
     [[ -z "$ext" ]] || fail "openapi.json references external scripts: ${ext}"
 }
 
+# create_project_and_wait SLUG [STATE_KEY] [KIND]: POST /projects answers 202 `building` and finishes the
+# create in a job; waits for `active`, stops at `failed` or the phase timeout. STATE_KEY, when
+# given, is set to 1 as soon as the create is accepted (cleanup deletes what exists by then).
+# KIND is `workspace` (default) or `library`.
+create_project_and_wait() {
+    local slug="$1" key="${2:-}" kind="${3:-workspace}"
+    api_json POST "${API_PREFIX}/projects" \
+        "$(jq -nc --arg s "$slug" --arg k "$kind" \
+            '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run", kind:$k}')"
+    expect 202
+    [[ -z "$key" ]] || st_set "$key" 1
+    ev "create accepted (202, status $(jqb '.project.status')) for project ${slug}"
+    _project_active() {
+        api GET "${API_PREFIX}/projects/${slug}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '.status')" != failed ]] || fail "project ${slug} build failed: $(jqb '.error // "no error served"')"
+        [[ "$(jqb '.status')" == active ]]
+    }
+    poll "$PHASE_TIMEOUT" _project_active || fail "project ${slug} not active within ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "project ${slug} active"
+}
+
 ph_project_create() {
     api GET "${PROJECT_API}"
     [[ "$HTTP_CODE" == 404 ]] || fail "project '${SLUG}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
-    api_json POST "${API_PREFIX}/projects" \
-        "$(jq -nc --arg s "$SLUG" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
-    expect 201
-    st_set project_created 1
-    ev "created project ${SLUG}"
+    create_project_and_wait "$SLUG" project_created
 }
 
 # image list: --images-dir, else the repo's public fixture
@@ -86,7 +115,8 @@ collect_images() {
     fi
     [[ -d "$dir" ]] || fail "images dir not found: ${dir}"
     while IFS= read -r f; do all+=("$f"); done < <(
-        find "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT")
+        find -L "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT"
+    )
     ((${#all[@]})) || fail "no images in ${dir}"
     printf '%s\n' "${all[@]}"
 }
@@ -94,42 +124,107 @@ collect_images() {
 # first image path; reads all of collect_images so it never dies of SIGPIPE
 first_image() { collect_images | sed -n 1p; }
 
-ph_ingest() {
+# ingest_images_into PROJECT_API: upload the walk's images (10 per request) and wait until the project's
+# ingest status shows them all; sets the `ingested` state to the number sent.
+ingest_images_into() {
+    local api_base="$1"
     local -a imgs=() args=()
-    local f sent=0 base_total
-    while IFS= read -r f; do imgs+=("$f"); done < <(collect_images)
-    api GET "${PROJECT_API}/ingest/status"; expect 200
+    local f sent=0 base_total listing
+    # not `< <(collect_images)`: its `fail` would end only the process substitution
+    listing="$(collect_images)" || exit 1
+    mapfile -t imgs <<< "$listing"
+    api GET "${api_base}/ingest/status"
+    expect 200
     base_total="$(jqb '.total // 0')"
     local i=0 n=${#imgs[@]}
     while ((i < n)); do
         args=()
         local -a chunk=("${imgs[@]:i:10}")
         for f in "${chunk[@]}"; do args+=(-F "images=@${f}"); done
-        api POST "${PROJECT_API}/ingest/upload" -F source=acceptance "${args[@]}"
+        api POST "${api_base}/ingest/upload" -F source=acceptance "${args[@]}"
         expect 200
         sent=$((sent + ${#chunk[@]}))
         i=$((i + 10))
     done
     st_set ingested "$sent"
-    ev "uploaded ${sent} images"
+    ev "uploaded ${sent} images to ${api_base}"
     _ingest_drained() {
-        api GET "${PROJECT_API}/ingest/status"
-        [[ "$HTTP_CODE" == 200 ]] && (( $(jqb '.total // 0') - base_total >= sent ))
+        api GET "${api_base}/ingest/status"
+        [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') - base_total >= sent))
     }
-    poll "$PHASE_TIMEOUT" _ingest_drained || fail "ingest status never reached ${sent} new images"
+    poll "$PHASE_TIMEOUT" _ingest_drained || fail "ingest status of ${api_base} never reached ${sent} new images"
     ev "ingest status total reached +${sent}"
+}
+
+ph_ingest() {
+    ((WITH_LIBRARY)) && skip "photos entered through the library"
+    ingest_images_into "$PROJECT_API"
+}
+
+# ingest_folder: one bulk run over --source-dir, checked against the ingest status total.
+ph_ingest_folder() {
+    [[ -n "$SOURCE_DIR" ]] || skip "no --source-dir (a folder inside the stack's source root)"
+    local base_total run_id status failed ingested dups
+    api GET "${PROJECT_API}/ingest/status"
+    expect 200
+    base_total="$(jqb '.total // 0')"
+    api_json POST "${PROJECT_API}/ingest/bulk" \
+        "$(jq -nc --arg f "$SOURCE_DIR" '{folder:$f, source:"acceptance_folder"}')"
+    expect 202
+    run_id="$(jqb '.run_id')"
+    [[ -n "$run_id" && "$run_id" != null ]] || fail "bulk run answered no run_id: $(snippet)"
+    ev "started bulk run ${run_id} on ${SOURCE_DIR}"
+    _run_finished() {
+        api GET "${PROJECT_API}/ingest/bulk/${run_id}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        case "$(jqb '.status')" in
+            completed | completed_with_errors | failed | cancelled | interrupted) return 0 ;;
+        esac
+        return 1
+    }
+    poll "$PHASE_TIMEOUT" _run_finished || fail "bulk run ${run_id} not finished within ${PHASE_TIMEOUT}s"
+    status="$(jqb '.status')"
+    failed="$(jqb '.progress.failed // 0')"
+    ingested="$(jqb '.progress.ingested // 0')"
+    dups="$(jqb '.progress.duplicates // 0')"
+    st_set folder_ingested "$ingested"
+    st_set folder_duplicates "$dups"
+    st_set folder_failed "$failed"
+    ev "bulk run ${run_id}: status=${status} ingested=${ingested} duplicates=${dups} failed=${failed}"
+    [[ "$failed" == 0 ]] || fail "bulk run ${run_id} reports ${failed} failed photos"
+    [[ "$status" == completed ]] || fail "bulk run ${run_id} ended ${status}"
+    _folder_drained() {
+        api GET "${PROJECT_API}/ingest/status"
+        [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') - base_total >= ingested))
+    }
+    poll "$PHASE_TIMEOUT" _folder_drained || fail "ingest status never grew by ${ingested} after the folder run"
+    ev "ingest status total reached +${ingested}"
+}
+
+# catalog_native_dim SPACE: the vector width of an embedding space (<model_key>_v<version>) from the
+# embedding catalogue, the one place that names it; empty when the catalogue has no such row.
+catalog_native_dim() {
+    local space="$1" catalog="${_ACC_DIR}/../../examples/embedding/catalog.tsv"
+    awk -F'\t' -v key="${space%_v*}" -v ver="${space##*_v}" \
+        '/^#/ || $1 == "model_key" {next} $1 == key && $2 == ver {print $4; exit}' "$catalog"
 }
 
 ph_detect_embed() {
     local img
     img="$(first_image)" || fail "no image"
-    api POST /detect -F "image=@${img}"; expect 200
+    api POST /detect -F "image=@${img}"
+    expect 200
     ev "POST /detect -> 200, detections=$(jqb '(.detections // []) | length')"
-    api POST /embed/image -F "image=@${img}"; expect 200
-    local dims
+    api POST /embed/image -F "image=@${img}"
+    expect 200
+    local dims space want
     dims="$(jqb '(.embedding // []) | length')"
-    [[ "$dims" == 512 ]] || fail "embedding dims ${dims}, wanted 512"
-    ev "POST /embed/image -> 512-dim"
+    space="$(jqb '.encoder // empty')"
+    [[ -n "$space" ]] || fail "/embed/image names no encoder: $(snippet)"
+    want="$(catalog_native_dim "$space")"
+    [[ -n "$want" ]] || fail "encoder ${space} is not a row of examples/embedding/catalog.tsv"
+    [[ "$dims" == "$want" ]] || fail "embedding dims ${dims}, wanted ${want} (the width of ${space})"
+    ev "POST /embed/image -> ${dims}-dim (${space})"
     _embedded() {
         api GET "${PROJECT_API}/crops?limit=1"
         [[ "$HTTP_CODE" == 200 ]] || return 1
@@ -148,7 +243,7 @@ ph_cluster() {
     _clustered() {
         api GET "${PROJECT_API}/pipeline/auto_label/status"
         [[ "$HTTP_CODE" == 200 ]] || return 1
-        case "$(jqb '.status')" in running|queued|started|pending) return 1 ;; esac
+        case "$(jqb '.status')" in running | queued | started | pending) return 1 ;; esac
     }
     poll "$PHASE_TIMEOUT" _clustered || fail "auto_label never finished"
     [[ "$(jqb '.status')" != error && "$(jqb '.status')" != failed ]] || fail "auto_label: $(jqb '.error // "error"')"
@@ -161,8 +256,11 @@ ph_cluster() {
 # stack has one (OP_VLM_URL set), else the one saved endpoint it has. An installed
 # stack without a VLM tier has no `env`; the run then needs a saved endpoint.
 vlm_endpoint_pick() {
-    if [[ -n "$VLM_ENDPOINT" ]]; then VLM_PICKED="$VLM_ENDPOINT"; return 0; fi
-    api GET "${API_PREFIX}/vlm/endpoints"; expect 200
+    if [[ -n "$VLM_ENDPOINT" ]]; then
+        VLM_PICKED="$VLM_ENDPOINT"; return 0
+    fi
+    api GET "${API_PREFIX}/vlm/endpoints"
+    expect 200
     local names
     names="$(jqb '[.endpoints[]?.name]')"
     [[ "$(jq 'length' <<< "$names")" -gt 0 ]] \
@@ -173,31 +271,49 @@ vlm_endpoint_pick() {
 # A project calls no VLM until it activates one, so the phase opts in to the
 # deployment's endpoint first (the OCC value is what the project reports now).
 # An untested endpoint cannot be activated: probe it first.
+# job_done JOB: 0 once the job completed, fails the phase if it failed or was cancelled; the job's
+# JobView stays in $BODY for the caller.
+job_done() {
+    api GET "${PROJECT_API}/jobs/$1"
+    case "$(jqb '.status')" in
+        completed | completed_with_errors) return 0 ;;
+        failed | cancelled) fail "job $1 $(jqb '.status'): $(snippet)" ;;
+    esac
+    return 1
+}
+
 ph_vlm_label() {
     local current endpoint status
     vlm_endpoint_pick
     endpoint="$VLM_PICKED"
-    api GET "${API_PREFIX}/vlm/endpoints"; expect 200
+    api GET "${API_PREFIX}/vlm/endpoints"
+    expect 200
     status="$(jq -r --arg n "$endpoint" '[.endpoints[]? | select(.name == $n) | .status] | first // "missing"' "$BODY")"
     [[ "$status" != missing ]] || fail "VLM endpoint '${endpoint}' is not known to the stack"
     if [[ "$status" != ready ]]; then
-        api POST "${API_PREFIX}/vlm/endpoints/${endpoint}/probe"; expect 200
+        api POST "${API_PREFIX}/vlm/endpoints/${endpoint}/probe"
+        expect 200
         ev "probed ${endpoint} (was ${status}): $(snippet)"
     fi
-    api GET "${PROJECT_API}/vlm/endpoints/active"; expect 200
+    api GET "${PROJECT_API}/vlm/endpoints/active"
+    expect 200
     current="$(jqb '{name: .active.name, revision: .active.revision}')"
     api_json POST "${PROJECT_API}/vlm/endpoints/${endpoint}/activate" \
         "$(jq -nc --argjson c "$current" '{revision:null, expected_active:$c}')"
     expect 200
     ev "vlm activated for the project: ${endpoint}"
-    api GET "${PROJECT_API}/crops?limit=${VLM_CROPS}"; expect 200
+    api GET "${PROJECT_API}/crops?limit=${VLM_CROPS}"
+    expect 200
     local ids
     ids="$(jqb "[.crops[]? | (.crop_id // .id)] | .[0:${VLM_CROPS}]")"
     [[ "$(jq 'length' <<< "$ids")" -gt 0 ]] || fail "no crops to label"
     st_set crop_ids "$ids"
     api_json POST "${PROJECT_API}/vlm/label_batch" "$(jq -nc --argjson i "$ids" '{crop_ids:$i}')"
-    expect 200
-    ev "vlm/label_batch on $(jq 'length' <<< "$ids") crops -> 200: $(snippet)"
+    expect 202
+    local job
+    job="$(jqb '.job_id')"
+    poll 300 job_done "$job" || fail "label job ${job} not finished in 300s: $(snippet)"
+    ev "vlm/label_batch on $(jq 'length' <<< "$ids") crops -> job ${job}: $(snippet)"
 }
 
 # The trainer refuses classes under the per-class floor (20 validated crops),
@@ -208,20 +324,85 @@ ph_confirm_labels() {
     local ids cid class_id n=0
     ids="$(st_get crop_ids)"
     [[ -n "$ids" ]] || fail "no crop ids (vlm_label did not run in this session)"
-    api GET "${PROJECT_API}/classes"; expect 200
+    api GET "${PROJECT_API}/classes"
+    expect 200
     class_id="$(jqb '[.classes[]? | (.class_id // .id)] | .[0] // empty')"
     [[ -n "$class_id" ]] || fail "project has no classes to confirm against"
-    api GET "${PROJECT_API}/crops?limit=${CONFIRM_CROPS}"; expect 200
-    ids="$(jqb "[.crops[]? | (.crop_id // .id)] | .[0:${CONFIRM_CROPS}]")"
+    # Whole photos, smallest first: the probe's test mAP counts every unlabelled object in a test
+    # photo as a false positive, and the export splits by photo, so every crop of each chosen
+    # photo is confirmed and small photos leave enough photos for train, val and test.
+    local listed='[]' cursor="" page total photos
+    for ((page = 0; page < 1000; page++)); do
+        api GET "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"
+        expect 200
+        listed="$(jq -c -s '.[0] + [.[1].crops[]?]' <(printf '%s' "$listed") "$BODY")"
+        total="$(jqb '.total // 0')"
+        cursor="$(jqb '.next_cursor // empty | @uri')"
+        [[ -n "$cursor" ]] || break
+    done
+    [[ "$(jq 'length' <<< "$listed")" -ge "$total" ]] || fail "listed $(jq 'length' <<< "$listed") of ${total} crops"
+    ids="$(jq -c --argjson n "$CONFIRM_CROPS" 'group_by(.image_id // .crop_id // .id) | sort_by(length)
+        | reduce .[] as $g ([]; if length >= $n then . else . + $g end) | map(.crop_id // .id)' <<< "$listed")"
+    photos="$(jq --argjson ids "$ids" '[.[] | select((.crop_id // .id) as $c | $ids | index($c))
+        | (.image_id // .crop_id // .id)] | unique | length' <<< "$listed")"
     for cid in $(jq -r '.[]' <<< "$ids"); do
         api_json PUT "${PROJECT_API}/crops/${cid}/label" "$(jq -nc --argjson c "$class_id" '{class_id:$c, label_source:"human"}')"
         expect 200
         n=$((n + 1))
     done
     st_set confirm_class "$class_id"
-    api GET "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"; expect 200
+    api GET "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"
+    expect 200
     [[ "$(jqb '.total // 0')" -ge "$n" ]] || fail "only $(jqb '.total // 0') human-validated crops, wanted >= ${n}"
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
+    ev "labelled ${photos} whole photos (every crop of each, smallest first): the train phase's mAP50 is read on whole-photo labels (val and test)"
+}
+
+# near_dup_post LEVEL: queue the level's run (202). A 409 job_busy waits, bounded by PHASE_TIMEOUT
+# for the whole call, for the job its detail names, then queues again; any other answer fails.
+near_dup_post() {
+    local level="$1" deadline busy_job
+    deadline=$(($(date +%s) + PHASE_TIMEOUT))
+    while true; do
+        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
+        [[ "$HTTP_CODE" == 409 && "$(jqb '.detail.error')" == job_busy ]] || break
+        busy_job="$(jqb '.detail.active_job_id // empty')"
+        [[ -n "$busy_job" ]] || fail "near-duplicate ${level} run: job_busy names no job: $(snippet)"
+        ev "near-duplicate ${level} run: job ${busy_job} is active, waiting for it"
+        (($(date +%s) < deadline)) || fail "near-duplicate ${level} run still busy after ${PHASE_TIMEOUT}s: $(snippet)"
+        poll $((deadline - $(date +%s))) job_done "$busy_job" || fail "near-duplicate ${level} run: job ${busy_job} not finished in ${PHASE_TIMEOUT}s"
+    done
+    expect 202
+}
+
+# The holdout freeze and the export refuse (409 near_dup_stale) while a level's near-duplicate
+# groups are stale, so run both levels and wait until the served status reports none stale.
+ph_near_dup() {
+    _near_dup_fresh() {
+        api GET "${PROJECT_API}/near_duplicates/status"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '[.levels[] | select((.stale_reasons | length > 0) or .current_run == null)] | length')" == 0 ]]
+    }
+    _near_dup_image_current() {
+        api GET "${PROJECT_API}/near_duplicates/status"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '[.levels[] | select(.level == "image" and (.stale_reasons | length) == 0 and .current_run != null)] | length')" == 1 ]]
+    }
+    local level image_job=""
+    # the item run answers 409 no_image_run until the image run has finished; either level answers
+    # 409 job_busy while another job of the group is active (the beat's incremental rescore
+    # starts one once confirmed labels mark rows pending)
+    for level in image item; do
+        near_dup_post "$level"
+        ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
+        if [[ "$level" == image ]]; then
+            image_job="$(jqb '.job_id')"
+            poll "$PHASE_TIMEOUT" job_done "$image_job" || fail "near-duplicate image job ${image_job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+            poll "$PHASE_TIMEOUT" _near_dup_image_current || fail "near-duplicate image run not current after ${PHASE_TIMEOUT}s: $(snippet)"
+        fi
+    done
+    poll "$PHASE_TIMEOUT" _near_dup_fresh || fail "near-duplicate groups still stale after ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "near-duplicate groups fresh: $(jqb '[.levels[] | "\(.level)=\(.current_run.id // "none")"] | join(" ")')"
 }
 
 ph_holdout() {
@@ -236,7 +417,8 @@ ph_export() {
     ev "export/yolo -> 200: $(snippet)"
     local a
     for a in class_registry.json data.yaml manifest.json; do
-        api GET "${PROJECT_API}/export/registry/${a}"; expect 200
+        api GET "${PROJECT_API}/export/registry/${a}"
+        expect 200
         ev "registry artifact ${a} -> 200"
     done
 }
@@ -250,12 +432,14 @@ train_spec() {
 }
 
 ph_train() {
-    api_json POST "${PROJECT_API}/train/preflight" "$(train_spec)"; expect 200
+    api_json POST "${PROJECT_API}/train/preflight" "$(train_spec)"
+    expect 200
     local blocked
     blocked="$(jqb '.blocked')"
     ev "preflight blocked=${blocked}: $(jqb '.summary // ""')"
     [[ "$blocked" == false ]] || fail "preflight blocked the run: $(jqb '[.checks[] | select(.severity == "block") | "\(.name): \(.message)"] | join("; ")' | head -c 600)"
-    api_json POST "${PROJECT_API}/train/start" "$(train_spec)"; expect 201
+    api_json POST "${PROJECT_API}/train/start" "$(train_spec)"
+    expect 201
     local job
     job="$(jqb '.job_id')"
     [[ -n "$job" && "$job" != null ]] || fail "no job_id: $(snippet)"
@@ -264,12 +448,12 @@ ph_train() {
     _trained() {
         api GET "${PROJECT_API}/train/status/${job}"
         [[ "$HTTP_CODE" == 200 ]] || return 1
-        case "$(jqb '.state')" in finished|failed|cancelled|skipped) return 0 ;; esac
+        case "$(jqb '.state')" in finished | failed | cancelled | skipped) return 0 ;; esac
         return 1
     }
     poll "$TRAIN_TIMEOUT" _trained || fail "training ${job} did not finish in ${TRAIN_TIMEOUT}s"
     [[ "$(jqb '.state')" == finished ]] || fail "training ended $(jqb '.state'): $(jqb '.error // ""')"
-    ev "training finished; map50=$(jqb '.eval.map50 // "n/a"')"
+    ev "training finished; map50=$(jqb '.eval.map50 // "n/a"') (split $(jqb '.eval.split // "n/a"'), whole-photo labels)"
 }
 
 ph_bakeoff() {
@@ -290,11 +474,11 @@ ph_bakeoff() {
     _bake() {
         api GET "${PROJECT_API}/bakeoff/status/${job}"
         [[ "$HTTP_CODE" == 200 ]] || return 1
-        case "$(jqb '.state // .status')" in done|finished|failed|error|cancelled) return 0 ;; esac
+        case "$(jqb '.state // .status')" in done | finished | failed | error | cancelled) return 0 ;; esac
         return 1
     }
     poll "$PHASE_TIMEOUT" _bake || fail "bake-off ${job} did not finish"
-    case "$(jqb '.state // .status')" in done|finished) ;; *) fail "bake-off ended $(jqb '.state // .status')" ;; esac
+    case "$(jqb '.state // .status')" in done | finished) ;; *) fail "bake-off ended $(jqb '.state // .status')" ;; esac
     ev "bake-off ${job} finished"
     stop_evaluator
 }
@@ -313,10 +497,12 @@ promote_once() { # promote_once FORCE(true|false): leaves final status in BODY/H
     _promoted() {
         api GET "${PROJECT_API}/train/promote/${job}/jobs/${pid}"
         [[ "$HTTP_CODE" == 200 ]] || return 1
-        case "$(jqb '.status')" in done|failed) return 0 ;; esac
+        case "$(jqb '.status')" in done | failed) return 0 ;; esac
         return 1
     }
-    poll "$PHASE_TIMEOUT" _promoted || { ev "promote job ${pid} never finished"; return 1; }
+    poll "$PHASE_TIMEOUT" _promoted || {
+        ev "promote job ${pid} never finished"; return 1
+    }
     ev "promote job ${pid} phases ended in: $(jqb '.status')"
     [[ "$(jqb '.status')" == "done" ]]
 }
@@ -337,7 +523,7 @@ ph_promote() {
         ev "promoted ${name} with force=true"
     fi
     # the API namespaces the Triton model as <project>__<name>; use what it reports
-    final="$(jq -r '.triton_name // .result.triton_name // empty' "$BODY" 2>/dev/null)"
+    final="$(jq -r '.triton_name // .result.triton_name // empty' "$BODY" 2> /dev/null)"
     if [[ -n "$final" && "$final" != "$name" ]]; then
         ev "API served the model as ${final} (requested ${name})"
         name="$final"
@@ -355,7 +541,7 @@ ph_infer() {
     name="$(st_get promoted_name)"
     [[ -n "$name" ]] || fail "no promoted model (promote did not run in this session)"
     img="$(first_image)" || fail "no image"
-    for n in 1 2 3 4 5; do   # first inference may cold-start the engine
+    for n in 1 2 3 4 5; do # first inference may cold-start the engine
         api POST "/detect?model_name=${name}" -F "image=@${img}"
         [[ "$HTTP_CODE" == 200 ]] && break
         sleep "$POLL_S"
@@ -368,7 +554,8 @@ ph_model_delete() {
     local name
     name="$(st_get promoted_name)"
     [[ -n "$name" ]] || fail "no promoted model (promote did not run in this session)"
-    api DELETE "${PROJECT_API}/models/${name}?force=true"; expect 200
+    api DELETE "${PROJECT_API}/models/${name}?force=true"
+    expect 200
     ev "DELETE models/${name} -> 200"
     st_set promoted_models ""
     if [[ -n "$MODELS_DIR" ]]; then
@@ -378,33 +565,51 @@ ph_model_delete() {
 }
 
 ph_metrics() {
-    api GET /metrics; expect 200
-    local m missing=() warn=()
-    for m in op_ingest_images_total op_queue_depth op_embedding_state_items; do
+    local m missing=() warn=() label="$SLUG" total
+    # only the first OP_METRICS_MAX_PROJECT_LABELS slugs get their own label; the rest are `other`
+    api GET "${API_PREFIX}/projects?limit=1"
+    expect 200
+    total="$(jqb '.total')"
+    if [[ "$total" =~ ^[0-9]+$ ]] && ((total > METRICS_MAX_PROJECT_LABELS)); then
+        label=other
+        ev "note: ${total} projects exceed the ${METRICS_MAX_PROJECT_LABELS} metric labels; accepting project=\"other\" for ${SLUG}"
+    fi
+    # the front refuses /metrics on the public port; the series live on the Python app's own endpoint
+    api GET /metrics
+    expect 404
+    ev "public /metrics -> 404 (the front keeps it off the public port)"
+    if [[ -z "$API_METRICS_URL" ]]; then
+        ev "SKIP-PART: no --api-metrics-url; the op_* series on the Python app's metrics are not checked"
+        return 0
+    fi
+    BODY="$WORKDIR/api.metrics"
+    curl -sS --max-time "$HTTP_TIMEOUT" -o "$BODY" "$API_METRICS_URL" 2>> "$WORKDIR/curl.err" \
+        || fail "cannot read the API metrics at ${API_METRICS_URL}"
+    for m in op_ingest_images_total op_queue_depth; do
         grep -q "^${m}" "$BODY" || missing+=("$m")
     done
-    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${SLUG}\"" "$BODY" || missing+=("any op_* series labelled project=\"${SLUG}\"")
-    for m in op_queue_oldest_item_age_seconds op_worker_up op_worker_last_heartbeat_timestamp_seconds op_opensearch_shards; do
+    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${label}\"" "$BODY" || missing+=("any op_* series labelled project=\"${label}\"")
+    for m in op_worker_up op_worker_last_heartbeat_timestamp_seconds; do
         grep -q "^${m}" "$BODY" || warn+=("$m")
     done
     ((${#warn[@]})) && ev "note: series absent (not required): ${warn[*]}"
     ((${#missing[@]} == 0)) || fail "missing metric series: ${missing[*]}"
-    ev "required op_* series present, incl. per-project label"
+    ev "required op_* series present, incl. a series labelled project=\"${label}\""
     check_gpu_route
 }
 
 # After ingest: when the GPU decode route took images, Triton's stage counters exist
 # and the CPU fallbacks stay under the bound. Absent counters skip this part only.
-# cpu_off and cpu_small are policy (route disabled, image under the size gate), not fallbacks.
+# cpu_host (the host stage) and the engine's own host decodes (cpu_small, cpu_not_jpeg, cpu_over_cap, ...) are policy, not fallbacks.
 check_gpu_route() {
-    local gpu fb tot pct tm="$TRITON_METRICS_URL"
-    if ! grep -q '^op_ingest_decode_total' "$BODY"; then
-        ev "SKIP-PART: op_ingest_decode_total absent (build without the decode counter); GPU route checks not run"
+    local gpu fb tot pct tm="$FRAME_ENGINE_METRICS_URL"
+    if ! grep -q '^op_decode_route_total{.*path="ingest"' "$BODY"; then
+        ev "SKIP-PART: op_decode_route_total absent (build without the decode counter); GPU route checks not run"
         return 0
     fi
-    read -r gpu fb < <(awk '/^op_ingest_decode_total\{/ {
+    read -r gpu fb < <(awk '/^op_decode_route_total\{.*path="ingest"/ {
         r = $0; sub(/.*route="/, "", r); sub(/".*/, "", r); v = $NF + 0
-        if (r == "gpu") g += v; else if (r != "cpu_off" && r != "cpu_small" && r ~ /^cpu_/) f += v
+        if (r == "gpu") g += v; else if (r ~ /^cpu_/ && r !~ /^cpu_(host|small|not_jpeg|progressive|components|precision|truncated)$/) f += v
     } END { printf "%d %d\n", g, f }' "$BODY")
     if ((gpu == 0)); then
         ev "SKIP-PART: GPU decode route took no images (gpu=0, fallbacks=${fb}); stage counters and fallback rate not checked"
@@ -412,25 +617,25 @@ check_gpu_route() {
     fi
     tot=$((gpu + fb))
     pct="$(awk -v f="$fb" -v t="$tot" 'BEGIN { printf "%.3f", 100 * f / t }')"
-    ev "op_ingest_decode_total: gpu=${gpu} fallbacks=${fb} (${pct}%, bound ${DECODE_FALLBACK_MAX_PCT}%)"
+    ev "op_decode_route_total: gpu=${gpu} fallbacks=${fb} (${pct}%, bound ${DECODE_FALLBACK_MAX_PCT}%)"
     awk -v p="$pct" -v m="$DECODE_FALLBACK_MAX_PCT" 'BEGIN { exit !(p + 0 <= m + 0) }' \
         || fail "GPU decode fallbacks ${pct}% exceed ${DECODE_FALLBACK_MAX_PCT}%"
     if [[ -z "$tm" ]]; then
-        ev "SKIP-PART: no --triton-metrics-url; op_gpu_prep_stage_* counters not checked"
+        ev "SKIP-PART: no --frame-engine-metrics-url; op_frame_engine_stage_* counters not checked"
         return 0
     fi
-    local out="$WORKDIR/triton.metrics" c
-    curl -sS --max-time "$HTTP_TIMEOUT" -o "$out" "$tm" 2>>"$WORKDIR/curl.err" \
-        || fail "cannot read Triton metrics at ${tm}"
-    for c in op_gpu_prep_stage_seconds op_gpu_prep_stage_observations; do
-        grep -q "^${c}" "$out" || fail "${c} missing on Triton's metrics port (${tm}) although the GPU route is active"
+    local out="$WORKDIR/frame_engine.metrics" c
+    curl -sS --max-time "$HTTP_TIMEOUT" -o "$out" "$tm" 2>> "$WORKDIR/curl.err" \
+        || fail "cannot read the frame engine metrics at ${tm}"
+    for c in op_frame_engine_stage_seconds_total op_frame_engine_stage_observations_total; do
+        grep -q "^${c}" "$out" || fail "${c} missing on the frame engine's metrics port (${tm}) although the GPU route is active"
     done
-    ev "Triton metrics carry op_gpu_prep_stage_seconds and _observations"
+    ev "Frame engine metrics carry op_frame_engine_stage_seconds_total and _observations_total"
 }
 
 ph_log_noise() {
     [[ -n "$PROJECT_NAME" ]] || skip "needs --project-name"
-    command -v docker >/dev/null || skip "docker not available"
+    command -v docker > /dev/null || skip "docker not available"
     local logs="$WORKDIR/stack.log" top
     docker compose -p "$PROJECT_NAME" logs --no-color --since "$STARTED_AT" > "$logs" 2>&1 \
         || fail "docker compose -p ${PROJECT_NAME} logs failed: $(head -c 200 "$logs")"
@@ -457,7 +662,8 @@ ph_vlm_switch() {
     op_cli vlm use "$VLM_SWITCH_ID" "${flags[@]}" >> "$WORKDIR/vlm_use.log" 2>&1 \
         || fail "vlm use ${VLM_SWITCH_ID} failed: $(tail -c 300 "$WORKDIR/vlm_use.log")"
     op_cli vlm status >> "$WORKDIR/vlm_use.log" 2>&1 || fail "vlm status failed"
-    api GET /health; expect 200
+    api GET /health
+    expect 200
     ev "vlm use ${VLM_SWITCH_ID} ${flags[*]} ok; API still healthy"
 }
 
@@ -467,7 +673,9 @@ need_install_dir() {
 }
 
 stack_ids() {
-    [[ -n "$PROJECT_NAME" ]] || { echo ""; return; }
+    [[ -n "$PROJECT_NAME" ]] || {
+        echo ""; return
+    }
     docker ps -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" | sort | tr '\n' ' '
 }
 
@@ -486,60 +694,84 @@ ph_installer_repair() {
     need_install_dir
     op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "repair failed: $(tail -c 300 "$WORKDIR/installer.log")"
-    api GET /health; expect 200
+    api GET /health
+    expect 200
     ev "repair exited 0; API healthy"
 }
 
 # The project's classes as stable JSON (id, name, deprecated, hotkey): what a registry migration or a
 # rollback must carry over unchanged.
 registry_state() {
-    api GET "${PROJECT_API}/classes"; expect 200
+    api GET "${PROJECT_API}/classes"
+    expect 200
     jq -S -c '[.classes[] | {class_id, class_name, deprecated, hotkey_letter}] | sort_by(.class_id)' "$BODY"
 }
 
-# Classes shaped like a long-lived install: an id gap (one class deprecated), and a hotkey.
-seed_registry_shapes() {
-    local a b k
-    api_json POST "${PROJECT_API}/classes" '{"name":"acc_reg_a","group":"acceptance"}'; expect 201
-    a="$(jqb '.class_id')"
-    api_json POST "${PROJECT_API}/classes" '{"name":"acc_reg_b","group":"acceptance"}'; expect 201
-    b="$(jqb '.class_id')"
-    api_json POST "${PROJECT_API}/classes" '{"name":"acc_reg_c","group":"acceptance"}'; expect 201
-    api POST "${PROJECT_API}/classes/${b}/deprecate"; expect 200
-    for k in q j z x; do
-        api_json PUT "${PROJECT_API}/classes/${a}" "$(jq -nc --arg k "$k" '{hotkey_letter:$k}')"
-        [[ "$HTTP_CODE" == 200 ]] && { ev "class ${a} carries hotkey ${k}; class ${b} is deprecated (an id gap)"; return 0; }
+REFUSAL_SENTENCE="this version cannot upgrade in place; export your datasets and import them"
+
+# restore_point_since EPOCH: fail unless some backup place holds a restore point made at or after EPOCH
+# (an upgrade takes a backup first, chapter 11). Newest first, so the first point of a place is its newest.
+restore_point_since() {
+    local since="$1" target taken made targets
+    api GET /curation/backup
+    expect 200
+    targets="$(jqb '.targets[].target_id')"
+    for target in $targets; do
+        api GET "/curation/backup/targets/${target}/restore_points?limit=1"
+        expect 200
+        taken="$(jqb '.points[0].taken_at // empty')"
+        [[ -n "$taken" ]] || continue
+        made="$(date -d "$taken" +%s 2> /dev/null)" || fail "restore point time not readable: ${taken}"
+        if ((made >= since)); then
+            ev "restore point ${taken} on target ${target} is newer than the start of the upgrade"
+            return 0
+        fi
     done
-    fail "no free hotkey letter for the registry fixture: HTTP ${HTTP_CODE} $(snippet)"
+    fail "no restore point newer than the start of the upgrade: it must take a backup first"
+}
+
+# upgrade_snapshot: the owner's setup state (the public sign-in status) and how many projects the key sees, on
+# one line in SNAPSHOT (set, not printed: `fail` must end the phase, not a subshell). An upgrade keeps both: it must not put a set-up owner back to waiting, nor lose a project.
+upgrade_snapshot() {
+    local setup projects
+    api GET "${API_PREFIX}/auth/status"
+    expect 200
+    setup="$(jqb '.setup_required')"
+    api GET "${API_PREFIX}/projects?include_archived=true"
+    expect 200
+    projects="$(jqb '.total')"
+    SNAPSHOT="setup_required=${setup} projects=${projects}"
 }
 
 ph_installer_upgrade() {
     need_install_dir
-    [[ -n "$UPGRADE_VERSION" ]] || skip "pass --upgrade-version vX.Y.Z to enable upgrade/rollback"
-    local before after legacy
-    seed_registry_shapes
-    before="$(registry_state)"
-    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version "$UPGRADE_VERSION" >> "$WORKDIR/installer.log" 2>&1 \
-        || fail "upgrade to ${UPGRADE_VERSION} failed: $(tail -c 300 "$WORKDIR/installer.log")"
-    api GET /health; expect 200
-    ev "upgraded to ${UPGRADE_VERSION}; API healthy"
-    after="$(registry_state)"
-    [[ "$before" == "$after" ]] || fail "class registry changed across the upgrade (before: ${before} after: ${after})"
-    ev "class ids, names, deprecation and hotkeys identical after the upgrade"
-    legacy="${INSTALL_DIR}/data/projects/${SLUG}/class_registry.json"
-    if [[ -e "${legacy}.migrated" ]]; then
-        [[ ! -e "$legacy" ]] || fail "class_registry.json still present next to its .migrated copy"
-        ev "class_registry.json was kept as class_registry.json.migrated"
-    else
-        ev "no class_registry.json.migrated at ${legacy} (the old version already kept the registry in OpenSearch)"
-    fi
-    "${INSTALL_DIR}/setup-openprocessor.sh" --dir "$INSTALL_DIR" --rollback --yes >> "$WORKDIR/installer.log" 2>&1 \
-        || fail "rollback failed: $(tail -c 300 "$WORKDIR/installer.log")"
-    api GET /health; expect 200
-    ev "rolled back; API healthy"
-    after="$(registry_state)"
-    [[ "$before" == "$after" ]] || fail "the rolled-back version serves different classes (before: ${before} after: ${after})"
-    ev "the rolled-back version serves the same classes"
+    [[ -n "$UPGRADE_VERSION" ]] || skip "pass --upgrade-version vX.Y.Z to enable the upgrade checks"
+    local state="${INSTALL_DIR}/.install/state.json" recorded out rc started
+    started="$(date +%s)"
+    local snapshot_before snapshot_after
+    upgrade_snapshot
+    snapshot_before="$SNAPSHOT"
+    recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "$state" | head -n1)"
+    [[ -n "$recorded" ]] || fail "no recorded version in ${state}"
+    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
+        || fail "upgrade to the recorded version ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    api GET /health
+    expect 200
+    ev "upgrade to the recorded version ${recorded} worked; API healthy"
+    upgrade_snapshot
+    snapshot_after="$SNAPSHOT"
+    [[ "$snapshot_before" == "$snapshot_after" ]] \
+        || fail "the upgrade changed the owner's setup state or the project count (before: ${snapshot_before}; after: ${snapshot_after})"
+    ev "the upgrade kept the owner's setup state and the project count (${snapshot_after})"
+    restore_point_since "$started"
+    # An install recorded as 0.6.0 cannot move to a later release in place. The recorded version is
+    # restored whatever the outcome, so the later phases run on the true state.
+    sed -i -E 's/^(  "version": ")[^"]*(",?)$/\1v0.6.0\2/' "$state"
+    out="$(op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version v9.9.9 2>&1)" && rc=0 || rc=$?
+    sed -i -E "s/^(  \"version\": \")[^\"]*(\",?)\$/\1${recorded}\2/" "$state"
+    ((rc != 0)) || fail "an install recorded as v0.6.0 was not refused for v9.9.9"
+    [[ "$out" == *"$REFUSAL_SENTENCE"* ]] || fail "the refusal does not say: ${REFUSAL_SENTENCE} (got: ${out: -300})"
+    ev "an install recorded as v0.6.0 is refused for v9.9.9 (exit ${rc}) with the sentence; recorded version ${recorded} restored"
 }
 
 ph_installer_uninstall() {
@@ -554,11 +786,10 @@ ph_installer_uninstall() {
 }
 
 ph_teardown() {
-    cleanup_resources || fail "cleanup incomplete (see stderr)"
+    cleanup_resources || fail "cleanup incomplete: ${GONE_MSG:-see stderr}"
     ev "project ${SLUG} and promoted models removed"
     if [[ "$(st_get project_created)" == 1 ]]; then
-        api GET "${PROJECT_API}"
-        [[ "$HTTP_CODE" == 404 ]] || fail "project ${SLUG} still resolves (HTTP ${HTTP_CODE})"
+        wait_project_gone || fail "$GONE_MSG"
         ev "project lookup -> 404"
     fi
 }

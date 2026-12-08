@@ -1,0 +1,94 @@
+{{- if eq .Values.valkey.mode "internal" }}
+{{- $v := .Values.valkey }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "op.fullname" . }}-valkey
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "valkey") | nindent 4 }}
+  ports:
+    - {name: valkey, port: 6379, targetPort: valkey}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "op.fullname" . }}-valkey
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "op.fullname" . }}-valkey
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: valkey
+    spec:
+      serviceAccountName: {{ default (include "op.fullname" .) .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ $v.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          # noeviction: a full broker must refuse an enqueue loudly, never drop a queued job.
+          args:
+            - /run/secrets/op_valkey/valkey.conf
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
+            - --maxmemory
+            - {{ $v.maxmemory | quote }}
+            - --maxmemory-policy
+            - noeviction
+          ports:
+            - {name: valkey, containerPort: 6379}
+          readinessProbe:
+            exec:
+              command: [sh, -c, 'REDISCLI_AUTH="$(cat /run/secrets/op_valkey/password)" valkey-cli ping | grep -q PONG']
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command: [sh, -c, 'REDISCLI_AUTH="$(cat /run/secrets/op_valkey/password)" valkey-cli ping | grep -q PONG']
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: secrets, mountPath: /run/secrets/op_valkey, readOnly: true}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ include "op.secretName" . }}
+            defaultMode: 0440
+            items:
+              - {key: valkey_password, path: password}
+              - {key: valkey.conf, path: valkey.conf}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if $v.persistence.storageClass }}
+        storageClassName: {{ $v.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $v.persistence.size }}
+{{- end }}

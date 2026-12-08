@@ -9,14 +9,6 @@
   let { view }: { view: ClusterDetailController } = $props();
 
   const facets = $derived(view.facets);
-  // Open on a wide screen; on a narrow one the chip rows would push the grid
-  // out of view, so they start folded.
-  let open = $state(
-    typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function' ||
-      window.matchMedia('(min-width: 768px)').matches,
-  );
-
   function binLabel(b: ConfidenceBin): string {
     return b.max == null
       ? `${b.min.toFixed(1)}+`
@@ -26,34 +18,26 @@
     view.facetBand?.min === b.min && view.facetBand?.max === b.max;
 
   const chip = (on: boolean): string =>
-    `btn-sm border text-xs transition-colors ${
+    `btn-sm border text-meta transition-colors ${
       on
-        ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
-        : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-blue-500/40'
+        ? 'border-accent/60 bg-accent/20 text-accent-text'
+        : 'border-line-strong bg-surface-1 text-fg-2 hover:border-accent/40'
     }`;
 </script>
 
 {#if view.facetsError}
-  <p
-    class="border-b border-zinc-800 px-4 py-1.5 text-xs text-amber-300"
-    role="alert"
-    data-testid="cluster-facets-error"
-  >
+  <p class="text-meta text-warn-text" role="alert" data-testid="cluster-facets-error">
     Facet counts unavailable: {view.facetsError}
   </p>
 {:else if facets}
-  <details
-    bind:open
-    class="border-b border-zinc-800 px-4 py-2 text-xs"
-    data-testid="cluster-facets"
-  >
-    <summary class="cursor-pointer text-zinc-300">
+  <section class="text-meta" data-testid="cluster-facets">
+    <p class="mb-1.5 font-semibold text-fg-2">
       Facets{view.facetFilterActive ? ' (filtered)' : ''}
-    </summary>
-    <div class="mt-2 flex flex-col gap-1.5" role="group" aria-label="Cluster facets">
+    </p>
+    <div class="flex flex-col gap-1.5" role="group" aria-label="Cluster facets">
       {#if facets.detector_classes.length > 0}
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="w-28 shrink-0 text-zinc-500">Detector class</span>
+          <span class="w-28 shrink-0 text-fg-3">Detector class</span>
           {#each facets.detector_classes as f (f.value)}
             <button
               type="button"
@@ -63,14 +47,14 @@
               onclick={() => view.toggleDetectorClass(f.value)}
             >
               {f.value}
-              <span class="ml-1 font-mono text-zinc-400">{f.count.toLocaleString()}</span>
+              <span class="ml-1 text-fg-2 tabular-nums">{f.count.toLocaleString()}</span>
             </button>
           {/each}
         </div>
       {/if}
 
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="w-28 shrink-0 text-zinc-500">Validation</span>
+        <span class="w-28 shrink-0 text-fg-3">Validation</span>
         <button
           type="button"
           class={chip(view.facetValidated === true)}
@@ -79,9 +63,9 @@
           onclick={() => view.toggleValidated(true)}
         >
           validated
-          <span class="ml-1 font-mono text-zinc-400"
-            >{facets.validation.validated.toLocaleString()}</span
-          >
+          <span class="ml-1 text-fg-2 tabular-nums">
+            {facets.validation.validated.toLocaleString()}
+          </span>
         </button>
         <button
           type="button"
@@ -91,16 +75,16 @@
           onclick={() => view.toggleValidated(false)}
         >
           not validated
-          <span class="ml-1 font-mono text-zinc-400"
-            >{facets.validation.unvalidated.toLocaleString()}</span
-          >
+          <span class="ml-1 text-fg-2 tabular-nums">
+            {facets.validation.unvalidated.toLocaleString()}
+          </span>
         </button>
       </div>
 
-      {#if Object.keys(facets.review_tabs).length > 0}
+      {#if facets.review_tabs.length > 0}
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="w-28 shrink-0 text-zinc-500">Review</span>
-          {#each Object.entries(facets.review_tabs) as [tab, count] (tab)}
+          <span class="w-28 shrink-0 text-fg-3">Review</span>
+          {#each facets.review_tabs as { value: tab, count, label } (tab)}
             <button
               type="button"
               class={chip(view.facetReviewTab === tab)}
@@ -109,8 +93,8 @@
               data-testid="facet-review-tab"
               onclick={() => view.toggleReviewTab(tab)}
             >
-              {reviewTabsVocabularyStore.labelFor(tab, tab)}
-              <span class="ml-1 font-mono text-zinc-400">{count.toLocaleString()}</span>
+              {label ?? tab}
+              <span class="ml-1 text-fg-2 tabular-nums">{count.toLocaleString()}</span>
             </button>
           {/each}
         </div>
@@ -118,7 +102,7 @@
 
       {#if facets.detector_confidence.length > 0}
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="w-28 shrink-0 text-zinc-500">Detector confidence</span>
+          <span class="w-28 shrink-0 text-fg-3">Detector confidence</span>
           {#each facets.detector_confidence as b (b.min)}
             <button
               type="button"
@@ -128,31 +112,14 @@
               onclick={() => view.toggleBand(b)}
             >
               {binLabel(b)}
-              <span class="ml-1 font-mono text-zinc-400">{b.count.toLocaleString()}</span>
+              <span class="ml-1 text-fg-2 tabular-nums">{b.count.toLocaleString()}</span>
             </button>
           {/each}
-          <span class="text-zinc-500" data-testid="facet-confidence-missing">
+          <span class="text-fg-3" data-testid="facet-confidence-missing">
             none: {facets.detector_confidence_missing.toLocaleString()}
           </span>
         </div>
       {/if}
-
-      <div class="flex flex-wrap items-center gap-1.5">
-        <label class="flex items-center gap-2 text-zinc-500">
-          <span class="w-28 shrink-0">Sort by</span>
-          <select
-            class="select-sm"
-            data-testid="facet-sort"
-            value={view.detectorSort}
-            onchange={(e) =>
-              (view.detectorSort = e.currentTarget.value as 'default' | 'desc' | 'asc')}
-          >
-            <option value="default">Cluster order</option>
-            <option value="desc">Detector confidence, high first</option>
-            <option value="asc">Detector confidence, low first</option>
-          </select>
-        </label>
-      </div>
     </div>
-  </details>
+  </section>
 {/if}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   /**
    * /bakeoff — model comparison (OpenProcessor #34 v2 wire).
    *
@@ -7,12 +10,12 @@
    * run in the on-demand evaluator, poll, then read the served model ×
    * dataset matrix and per-class comparison. Previous runs stay viewable.
    * State lives in `bakeoffController`; this file is layout.
-   * See docs/design/bakeoff-v2-ui-plan-2026-09-25.md.
+   * See the bakeoff v2 UI plan.
    */
   import { onMount, onDestroy } from 'svelte';
   import { createBakeoffController } from '$lib/bakeoff/bakeoffController.svelte';
-  import { formatTimestamp } from '$lib/format/date';
-  import { metricLabel } from '$lib/bakeoff/view';
+  import { formatInstant } from '$lib/format/date';
+  import { rankMetricWords } from '$lib/bakeoff/view';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
   import DatasetPicker from '$components/bakeoff/DatasetPicker.svelte';
   import ModelPicker from '$components/bakeoff/ModelPicker.svelte';
@@ -31,6 +34,10 @@
     s.selectedRuns.length + s.selectedBaselines.length + s.customRefs.length,
   );
   const canRun = $derived(s.selectedDatasets.length > 0 && nModels > 0);
+  // The runs list is served, so a reload still knows a comparison is queued or running.
+  const liveRun = $derived(
+    s.runs.find((r) => r.state === 'queued' || r.state === 'running'),
+  );
 
   function datasetName(id: string): string {
     return s.datasets.find((d) => d.id === id)?.name ?? id;
@@ -58,36 +65,35 @@
   onDestroy(() => controller.destroy());
 </script>
 
-<svelte:head><title>Bake-off · Cropwright</title></svelte:head>
-
-<div class="mx-auto max-w-7xl p-6 text-zinc-200">
-  <h1 class="mb-1 text-2xl font-semibold">Bake-off: model comparison</h1>
-  <p class="mb-6 text-sm text-zinc-400">
-    Score trained models and baselines on frozen test splits, per class, in the on-demand
-    evaluator. Classes a model does not cover are shown, not hidden.
-  </p>
-
-  <div class="mb-6"><ResourceLinksRow /></div>
+<PageShell>
+  <PageHeader
+    title="Bake-off: model comparison"
+    description="Score trained models and baselines on frozen test splits, per class, in the on-demand evaluator. Classes a model does not cover are shown, not hidden."
+  >
+    {#snippet actions()}
+      <ResourceLinksRow />
+    {/snippet}
+  </PageHeader>
 
   {#if s.loadErrors.length}
     <ul
-      class="mb-4 space-y-0.5 rounded border border-red-700 bg-red-950 p-3 text-sm text-red-200"
+      class="mb-4 space-y-0.5 rounded border border-danger-line bg-danger-soft p-3 text-body text-danger-text"
       data-testid="load-errors"
     >
       {#each s.loadErrors as e, i (i)}<li>{e}</li>{/each}
     </ul>
   {/if}
 
-  <section class="mb-6 rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
-    <h2 class="mb-3 text-sm font-medium text-zinc-300">Set up a comparison</h2>
+  <section class="mb-6 rounded-lg border border-line bg-surface-1/50 p-4">
+    <h2 class="mb-3 text-body font-medium text-fg-2">Set up a comparison</h2>
 
-    <div class="mb-4 flex flex-wrap items-center gap-3 text-sm">
+    <div class="mb-4 flex flex-wrap items-center gap-3 text-body">
       <label>
-        <span class="text-zinc-400">Profile</span>
+        <span class="text-fg-2">Profile</span>
         <select
           value={s.profile}
           onchange={(e) => void controller.setProfile(e.currentTarget.value)}
-          class="ml-2 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
+          class="ml-2 rounded border border-line-strong bg-surface-0 px-2 py-1 text-meta"
           data-testid="profile-select"
         >
           {#if !s.profiles.some((p) => p.name === s.profile)}
@@ -99,24 +105,28 @@
         </select>
       </label>
       {#if activeProfile}
-        <span class="text-xs text-zinc-500" data-testid="profile-summary">
-          {activeProfile.description}{activeProfile.description ? ' · ' : ''}ranked by
-          {metricLabel(activeProfile.rank_metric)} · op conf {activeProfile.op_conf} · op IoU
-          {activeProfile.op_iou} · {activeProfile.imgsz}px
-          {#if activeProfile.class_filter.length}
-            · classes: {activeProfile.class_filter.join(', ')}{/if}
+        <span
+          class="text-meta text-fg-3"
+          data-testid="profile-summary"
+          title="A detection counts at confidence {activeProfile.op_conf}; boxes must overlap by {activeProfile.op_iou}; images are resized to {activeProfile.imgsz} px{activeProfile
+            .class_filter.length
+            ? `; classes: ${activeProfile.class_filter.join(', ')}`
+            : ''}."
+        >
+          {activeProfile.description}{activeProfile.description ? ' · ' : ''}Ranked by
+          {rankMetricWords(activeProfile.rank_metric)}
         </span>
       {/if}
     </div>
     {#if s.profileDefaultError}
-      <p class="mb-3 text-xs text-amber-300" data-testid="profile-default-error">
+      <p class="mb-3 text-meta text-warn-text" data-testid="profile-default-error">
         The configured default profile is invalid: {s.profileDefaultError}
       </p>
     {/if}
 
     <div class="grid gap-4 md:grid-cols-2">
       <div>
-        <h3 class="mb-2 text-sm font-medium text-zinc-300">
+        <h3 class="mb-2 text-body font-medium text-fg-2">
           Datasets ({s.selectedDatasets.length}/{s.datasets.length})
         </h3>
         <div class="max-h-80 overflow-auto pr-1">
@@ -128,7 +138,7 @@
         </div>
       </div>
       <div>
-        <h3 class="mb-2 text-sm font-medium text-zinc-300">Models ({nModels})</h3>
+        <h3 class="mb-2 text-body font-medium text-fg-2">Models ({nModels})</h3>
         <div class="max-h-80 overflow-auto pr-1">
           <ModelPicker
             trained={s.trained}
@@ -149,10 +159,14 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
-        disabled={!canRun || s.submitting}
+      <Button
+        variant="primary"
+        disabled={!canRun || s.submitting || !!liveRun}
+        disabledReason={s.submitting
+          ? 'A comparison is being started.'
+          : liveRun
+            ? 'A comparison is already queued or running for this project.'
+            : 'Select at least one dataset and one model.'}
         onclick={() => {
           s.runError = null;
           confirming = true;
@@ -160,11 +174,11 @@
         data-testid="run-open"
       >
         Run comparison
-      </button>
+      </Button>
       {#if !canRun}
-        <span class="text-xs text-zinc-500"
-          >Select at least one dataset and one model.</span
-        >
+        <span class="text-meta text-fg-3">
+          Select at least one dataset and one model.
+        </span>
       {/if}
     </div>
   </section>
@@ -190,48 +204,48 @@
     />
   {/if}
 
-  <div class="grid grid-cols-[220px_minmax(0,1fr)] gap-6">
+  <div class="grid grid-cols-1 gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
     <aside>
-      <h2 class="mb-2 text-sm font-medium text-zinc-400">Previous runs</h2>
+      <h2 class="mb-2 text-body font-medium text-fg-2">Previous runs</h2>
       <ul class="space-y-1" data-testid="runs-list">
         {#each s.runs as r (r.job_id)}
           <li>
             <button
               type="button"
               onclick={() => void controller.viewRun(r.job_id)}
-              class="w-full rounded px-2 py-1 text-left text-xs hover:bg-zinc-800 {s.viewJob ===
+              class="w-full rounded px-2 py-1 text-left text-meta hover:bg-surface-2 {s.viewJob ===
               r.job_id
-                ? 'bg-zinc-800'
+                ? 'bg-surface-2'
                 : ''}"
               data-job-id={r.job_id}
             >
               <div class="flex items-center justify-between gap-2">
-                <span class="truncate font-mono" title={r.job_id}>{r.job_id}</span>
-                <span class="shrink-0 text-zinc-500">{r.state}</span>
+                <code class="truncate" title={r.job_id}>{r.job_id}</code>
+                <span class="shrink-0 text-fg-3">{r.state}</span>
               </div>
-              <div class="text-[10px] text-zinc-600">
+              <div class="text-caption text-fg-3">
                 {r.models.length} model{r.models.length === 1 ? '' : 's'} × {r.datasets
                   .length} dataset{r.datasets.length === 1 ? '' : 's'}{r.profile
                   ? ` · ${r.profile}`
                   : ''}
               </div>
-              <div class="text-[10px] text-zinc-600">{formatTimestamp(r.started_at)}</div>
+              <div class="text-caption text-fg-3">{formatInstant(r.started_at)}</div>
             </button>
           </li>
         {:else}
-          <li class="text-xs text-zinc-600">No comparison runs yet.</li>
+          <li class="text-meta text-fg-3">No comparison runs yet.</li>
         {/each}
       </ul>
     </aside>
 
     <section class="min-w-0" data-testid="results">
       {#if s.viewJob}
-        <h2 class="mb-3 text-sm font-medium text-zinc-400">
-          Results · <span class="font-mono">{s.viewJob}</span>
+        <h2 class="mb-3 text-body font-medium text-fg-2">
+          Results · <code>{s.viewJob}</code>
         </h2>
         {#if s.matrixError}
           <p
-            class="mb-3 rounded border border-red-800 bg-red-950/60 p-3 text-sm text-red-200"
+            class="mb-3 rounded border border-danger-line bg-danger-soft p-3 text-body text-danger-text"
           >
             {s.matrixError}
           </p>
@@ -248,12 +262,13 @@
                 type="button"
                 role="tab"
                 aria-selected={s.viewDataset === id}
-                class="rounded px-2 py-1 text-xs {s.viewDataset === id
-                  ? 'bg-zinc-700 text-zinc-100'
-                  : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800'}"
+                class="rounded px-2 py-1 text-meta {s.viewDataset === id
+                  ? 'bg-surface-3 text-fg-1'
+                  : 'bg-surface-1 text-fg-2 hover:bg-surface-2'}"
                 onclick={() => void controller.setViewDataset(id)}
-                >{datasetName(id)}</button
               >
+                {datasetName(id)}
+              </button>
             {/each}
           </div>
         {/if}
@@ -264,8 +279,8 @@
           loading={s.loadingResults}
         />
       {:else}
-        <p class="text-sm text-zinc-500">Select a run to view its results.</p>
+        <p class="text-body text-fg-3">Select a run to view its results.</p>
       {/if}
     </section>
   </div>
-</div>
+</PageShell>

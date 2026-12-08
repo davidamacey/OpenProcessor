@@ -16,6 +16,7 @@ import {
   appliesInSaved,
   choiceList,
   groupFields,
+  isEmptyValue,
   numberFromInput,
   selectOptions,
   valueText,
@@ -31,8 +32,9 @@ describe('choiceList', () => {
     ['segmenters', ['segmenter_v1']],
     ['registry_classes', ['widget', 'gadget', 'gizmo']],
     ['text_reader_modes', ['none', 'ocr']],
-    ['ocr_pipeline_models', ['ocr_pipeline']],
     ['ocr_rec_models', ['ocr_rec_v1']],
+    ['ocr_line_reader_models', ['identity_text_reader']],
+    ['text_recognizers', ['ocr', 'line_reader']],
   ])('%s -> the served choice ids', (from, ids) => {
     expect(choiceList(v, from)!.map((c) => c.id)).toEqual(ids);
   });
@@ -145,6 +147,15 @@ describe('groupFields', () => {
 });
 
 describe('small formatters', () => {
+  it('isEmptyValue: only an absent, blank or empty-list value says nothing', () => {
+    expect(isEmptyValue(null)).toBe(true);
+    expect(isEmptyValue(undefined)).toBe(true);
+    expect(isEmptyValue('')).toBe(true);
+    expect(isEmptyValue([])).toBe(true);
+    expect(isEmptyValue(0)).toBe(false);
+    expect(isEmptyValue(false)).toBe(false);
+    expect(isEmptyValue([0])).toBe(false);
+  });
   it('valueText', () => {
     expect(valueText(null)).toBe('—');
     expect(valueText('')).toBe('—');

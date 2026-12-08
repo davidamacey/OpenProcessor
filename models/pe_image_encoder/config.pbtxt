@@ -1,12 +1,12 @@
-# PE-Core-L14-336 image encoder — whole-frame and per-crop embeddings.
+# PE-Core-L14-336 image encoder — whole-frame embeddings.
 #
-# Consumed by src/clients/pe_encoder.py (PEEncoder.encode_images); the
-# resulting vector is stored as the curation `pe_embedding` field and backs
-# semantic search, near-duplicate detection, clustering and the embedding
-# visualization. The tensor names below are a contract with that client.
+# Consumed by the frame engine (plan.embed); the
+# resulting vector is stored as the curation frame `pe_embedding` field and backs
+# semantic search, near-duplicate detection and the embedding visualization.
+# The tensor names below are a contract with the engine.
 #
 # Input:  images [B, 3, 336, 336] UINT8 RGB pixels,
-#         resized and center-cropped (see src/utils/pe_preprocess.py);
+#         resized and center-cropped (see scripts/bench/pe_preprocess.py);
 #         the engine scales them and applies PE-Core's 0.5/0.5 mean/std itself
 #         (export/uint8_input.py)
 # Output: image_embeddings [B, 1024] FP32, L2-normalized
@@ -37,7 +37,7 @@ output [
 
 dynamic_batching {
   preferred_batch_size: [ 4, 8, 16, 32 ]
-  max_queue_delay_microseconds: 15000
+  max_queue_delay_microseconds: 2000
 }
 
 # No `gpus` list: Triton places `count` instances on every GPU the container
@@ -53,8 +53,11 @@ instance_group [
 ]
 
 # Budget accounting for `openprocessor gpu plan` and the installer: GPU memory
-# of one warm instance, measured at max batch 32 (1312 MiB resident on an RTX
-# 3080 Ti, the same on an RTX A6000), recorded with headroom.
+# of one warm instance, recorded with headroom. Measured for the frame encoder at
+# max batch 32 (1312 MiB resident on an RTX 3080 Ti, the same on an RTX A6000). The
+# crop encoder at a 224 input measured 750 MiB on the model server (NVML, one instance,
+# max batch 32, dynamic batching 4/8/16/32), planned at 768; at 336 it is planned at 1024 (an
+# upper estimate; docs/design/v070_rebuild/13b_crop_vectors_plan.md section 9).
 parameters: {
   key: "GPU_MIB_PER_INSTANCE"
   value: { string_value: "1536" }

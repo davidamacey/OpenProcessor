@@ -1,0 +1,175 @@
+---
+sidebar_position: 2
+title: Frame engine and the ingest flow
+---
+
+# Frame engine and the ingest flow
+
+For developers. How one photo goes from a request to its stored, findable form, and the rules a
+change to it must keep. The crate map and the Rust workspace are on [The image engine and the Rust
+workspace](../developer-guide/image-engine.mdx); the whole path of a request is drawn on [The
+inference path](../developer-guide/inference-path.mdx). The user view is [The frame engine](../operations/frame-engine.mdx); the
+numbers are on [Measured performance](../reference/performance.mdx). What is **planned** (more
+branches, derivatives for the library, storage changes) is in the roadmap,
+[`14_roadmap.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v070_rebuild/14_roadmap.md),
+and the plans 13, 13a and 15 beside it. This page describes what is merged.
+
+## The engine
+
+`native/frame_engine/` is a separate process written in Rust (service `frame-engine`, image
+`openprocessor-frame-engine`, `docker/frame-engine/`; the binary is `op-frame-engine`). It is a KServe v2 gRPC server (model name
+`frame_engine`, protocol version 1, wire constants in `src/domain/frame_engine_wire.py`) and a
+Triton **client**: a fault in decode or kernels never reaches the model server.
+
+One request is one photo and a **plan** (`EnginePlan`): which branches to run, the detector and
+encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engine/`, `photo/`):
+
+1. **Route by header** (`jpeg_header::route`): a baseline 8-bit JPEG goes to nvJPEG on the GPU;
+   any other readable image (PNG, WebP, progressive or CMYK JPEG, a JPEG under
+   `OP_FRAME_ENGINE_MIN_MEGAPIXELS`) is decoded on the host inside the engine
+   (`host/`, the Rust port of the API's former host decode); an unreadable file or one past the pixel
+   ceiling (2^30 pixels) answers with a status and decodes nothing; a photo over
+   `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is decoded once on the host at a reduced scale (`cpu_over_cap`)
+   under the host decode budget `OP_FRAME_ENGINE_HOST_DECODE_MIB`.
+2. **Reserve the frame's bytes** from the device budget (`photo/budget.rs`, bounded wait; a
+   timeout is the overload answer).
+3. **Decode once**; EXIF orientation and the embedded color profile are applied on the card
+   (`colour/`): every branch reads an upright sRGB frame. The `decode_route` of the answer says
+   which route made it (`src/domain/decode_route.py`).
+4. **Round 1**: branches that need only the frame stage their inputs and all calls go out after
+   one stream wait (detector letterbox, whole-frame square). **Settle**: the detector's boxes
+   become frame rectangles. **Round 2**: calls cut from those (crop squares, faces, text lines)
+   are all submitted before any is collected, then host work (crop JPEGs) overlaps them.
+5. **Finish**: blur sums, outputs. A branch fails on its own (`model_error`,
+   `dependency_failed`); the photo is answered `ok` with per-branch states.
+
+Branches live in `native/frame_engine/src/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
+`ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
+slices of one CUDA shared-memory region registered with this card's Triton
+(`settings.rs`, `OP_FRAME_ENGINE_TRANSPORT=cuda`), so no pixels cross the host. `OP_FRAME_ENGINE_TRANSPORT=body` sends
+them in the request instead.
+
+**Readiness and reconnect.** Ready means Triton answers and the region is registered
+(`health.rs`, `front/`). A model-server restart is survived without an engine restart: a call that finds the
+region missing re-registers once and is resent, and the health check re-registers too. A failed
+call asks for a health probe; readiness follows the probe, not the failed call. A lost CUDA
+context refuses work as retryable, turns readiness false and exits for a restart. Every model call
+has a deadline (`OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) and every request one
+(`OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`); the API client's call timeout (120 s) is longer.
+
+**Reading a photo by key.** Besides `image`, the engine (`native/frame_engine`) accepts an optional `source` input: a JSON document naming a
+landing-zone or source-folder key with the size and `imohash` the server holds for the file. The
+engine reads the file itself from a read-only mount, so the photo is not read into a request message
+and copied again. Exactly one of `image` and `source` travels in a request. The key rule and the
+rule that refuses a symlink leaving its root are `native/op_local_file`, the same copy the server
+uses. Set `OP_FRAME_ENGINE_LANDING_ROOT` and `OP_FRAME_ENGINE_SOURCE_ROOT` to the mount points; an
+engine with no root for a key refuses it. After the read the photo takes the path a bytes request
+takes. A file that is gone, changed since the claim, above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` or
+unreadable answers the photo status `missing`, `changed`, `too_large` or `unreadable`; the contract
+is `read_by_key` in `contracts/json/frame_engine_v1.json`.
+
+## The API side
+
+`src/clients/frame_engine.py` is the client (one request per photo through the shared Triton pool
+code, no pool retry; an overload answer is retried three times). `src/services/curation/ingest_gpu_decode.py`
+builds the plan and maps the answer to items; `engine_ready` keeps a readiness verdict for 5 s
+per detector shape per process and drops it on the first failed call; a probe the transport refuses is
+asked again on another channel before it counts as a verdict (`probe_ready`).
+
+`require_engine_stage` refuses a service with no engine client or a main detector whose letterbox
+fill is not one gray (503 `engine_unavailable`); there is no host stage. **A photo the engine cannot answer is
+decoded nowhere**: it fails with a kind (`engine_unavailable`, `decode_failed`,
+`detector_infer`). The embed reprocess pass is the one place that still falls back per photo.
+
+## The ingest flow
+
+A photo reaches the flow three ways: the Rust upload receiver (`op_ingest`) streams it to the landing zone and
+the Python ingest is called for it; a folder or bucket scan names files by key; the phone's tusd hook moves a
+finished upload into landing. In every case the engine reads the file by key (`source` input), so the photo is
+not copied through a message.
+
+`ingest_batch.py` takes a request and resolves it once for everyone: one query settles every file's `imohash`
+against the photos' unique key (SHA-256 only on a match), and `ingest_dedup.resolve_files` says what a
+source-folder file is to the photo at its key (new, duplicate, an edit in place that refreshes the photo, or a
+refusal). Byte-identical repeats inside a request collapse onto one representative. It then checks engine
+readiness. When every new photo ended `engine_unavailable`, nothing was stored and the request answers **503**
+with `Retry-After` and `code: engine_unavailable` (`src/core/error_handlers.py`).
+`ingest_finish.finish_photos` then runs the photos as a pipeline, not barrier phases:
+
+```
+todo queue -> K stage workers -> inbox -> one committer -> commit groups (at most 3)
+              (one photo each:           (classes, then the group's
+               the engine stage)          one transaction, one group at a time)
+```
+
+`K = min(OP_MAX_INGEST_CONCURRENCY, photos)`. A photo failure is a value, never an exception that
+cancels the others. The committer takes a group when `ceil(photos / 3)` wait, or when every
+worker ended; the next group starts when the last is stored, while the workers keep the GPU
+busy.
+
+**What is stored when.** Per group: (1) the registry classes of its items are resolved in memory (a label
+new to the project is one class transaction); (2) `ingest_index.commit_group` writes the group in **one
+transaction of the bound project, or none of it**: the analyzers the rows name, the `imohash` locks of the new
+photos and of the folder keys they write (sorted, so two requests cannot deadlock), the duplicate and taken-id
+checks, the original-hash locks and the `photos` rows, then `record/attach.py` (the `items` and `detections`
+rows, `photo_derivatives`, `photo_capture`, and the fold into `item_state`), then the vectors of the new items
+and photos in the project's primary embedding spaces (a subject without one gets a `vector_gaps` row), the
+analysis ledger, the near-duplicate pending marks and one `crop.created` event per new item; the wake-up
+follows the commit. A photo is stored whole or not at all: a failure rolls the group back and the group is run
+again photo by photo, so one photo cannot fail the others. Once per request, claims are released and the
+stored photos announced.
+
+| Failure point | The photo ends |
+|---|---|
+| Engine call fails | `failed`: `engine_unavailable` (down, overloaded past its deadline), `decode_failed`, `detector_infer` (a branch errored) |
+| Class create fails | the photos with that class `failed` (`detector_infer`) |
+| The same bytes stored by another photo | `duplicate` of the holder; nothing of this one is written |
+| Its id taken meanwhile, or a folder key held by another photo | `failed` (`bulk_index`, `changed_meanwhile`); nothing stored; a retry resolves it |
+| An object with no known box origin | `failed` (`detector_infer`); nothing of the photo is stored |
+| The group's transaction fails | run again photo by photo; a photo whose own transaction fails ends `failed` (`bulk_index`) |
+| Group 1: pool timeout or no connection | the request fails 503, nothing stored |
+| Group 2 or 3: the same | stored photos keep `success`; that group and the rest answer `failed` / `database_busy` |
+
+In a bulk run (`src/services/curation/bulk_ingest/`) the transient kinds (`engine_unavailable`,
+`database_busy`, `incomplete_write`, `busy`) wait 10 to 300 s and are sent again **without using
+an attempt**; a `Retry-After` can lengthen the wait.
+
+## Where the code is
+
+| Area | Path |
+|---|---|
+| Engine process, entry, settings | `native/frame_engine/src/main.rs`, `settings.rs` (every `OP_FRAME_ENGINE_*`) |
+| Per-photo pipeline, branches | `native/frame_engine/src/engine/`, `pipeline.rs`, `branches/`, `photo/` |
+| GPU kernels, geometry, budget | `kernels.rs`, `geometry.rs`, `photo/budget.rs`, `jpeg_header.rs`, `colour/` |
+| Host decode | `native/frame_engine/src/host/` |
+| Front, health, metrics | `front/`, `health.rs`, `metrics.rs` |
+| Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py`, `native/frame_engine/src/wire/` |
+| API client and ingest | `src/clients/frame_engine.py`, `src/services/curation/ingest_*.py`, `src/services/record/attach.py` |
+| Upload receiver, photo-path calls | `native/op_ingest/`, `native/op_api/src/upload/`, `native/op_api/src/photo_path/` |
+| Image and compose | `docker/frame-engine/`, `docker-compose.yml` (service `frame-engine`) |
+
+## Tests
+
+```bash
+# Offline: geometry, budget, transport, settings, branches (no GPU, no Docker)
+cd native && cargo test -p frame_engine
+# Ingest flow: tests/curation/ (unit); database tier: make test-db
+# GPU parity against a running Triton and engine (docker/test/README.md): -m gpu
+OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
+    .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
+```
+
+## Rules a change must keep
+
+- **Decode once.** One decode per photo; every branch reads the resident frame. A new model input
+  is a new branch, not a second decode.
+- **No host pixels in the API.** The API sends encoded bytes and a plan and reads boxes, vectors,
+  sums and JPEGs. It never decodes an ingest photo; a failure is a value, not a fallback decode.
+- **Fail closed.** An engine that is not ready, a lost CUDA context or an ambiguous state refuses
+  retryably; never answer a guess. A photo is stored whole or reported not stored.
+- **Class identity is the name.** Detector classes cross the engine boundary and every later one
+  by name, never by index.
+- **Every call has a deadline**, and a branch failure never fails the others.
+- **Settings are read once** in `native/frame_engine/src/settings.rs`; a malformed value refuses startup.
+- A run that waits for a transient cause must not use an attempt; do not add file locks or
+  in-process locks for shared state (leases, the database).

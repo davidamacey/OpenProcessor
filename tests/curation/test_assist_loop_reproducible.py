@@ -6,27 +6,31 @@ event log; a different seed draws a different sample.
 from __future__ import annotations
 
 import random
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 
-from curation.assist_loop_fakes import FakeVlm, World, drive, make_world, without_times
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from curation.assist_loop_fakes import FakeVlm, World, drive, make_world
+from src.services.curation.assist_loop import splitter
 from src.services.curation.assist_loop.splitter import SplitResult, fetch_embeddings, split_node
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    from src.services.curation.assist_loop.store import LoopStore
+    from curation.assist_loop_fakes import LoopEnv
+    from src.services.curation.assist_loop.record import LoopRecord
 
 
 pytestmark = pytest.mark.asyncio
 
-ITEMS = base_curation_config().items_index
-LOOP = 'alp_20261028T000000Z_000002'
+
+@pytest.fixture
+def world_env(loop_world: World, loop_env: LoopEnv) -> tuple[World, LoopEnv]:
+    return loop_world, loop_env
+
+
+ITEMS = 'items'
 
 
 def _blobs(per_blob: int = 12, centres: int = 4, dim: int = 8) -> dict[str, list[float]]:
@@ -79,7 +83,7 @@ async def test_input_order_does_not_change_the_split() -> None:
         assert (await _split(_shuffled(vectors, seed))).children == base.children
 
 
-async def test_above_the_refine_cap_a_seeded_kmeans_splits_instead() -> None:
+async def test_above_the_ahc_cap_a_seeded_kmeans_splits_instead() -> None:
     vectors = _blobs(per_blob=15)
 
     first = await _split(vectors, max_members=20)
@@ -92,7 +96,7 @@ async def test_above_the_refine_cap_a_seeded_kmeans_splits_instead() -> None:
         assert len({i.split('-')[0] for i in child}) == 1
 
 
-async def test_within_the_cap_the_refine_core_is_used() -> None:
+async def test_within_the_cap_the_ahc_split_is_used() -> None:
     assert (await _split(_blobs())).method == 'ahc'
 
 
@@ -122,95 +126,106 @@ async def test_members_without_an_embedding_are_unplaced_not_guessed() -> None:
     assert sorted(i for child in result.children for i in child) == sorted(vectors)
 
 
-async def test_fetch_embeddings_reads_the_residual_field() -> None:
-    from src.services.curation.clustering.residual_fetch import RESIDUAL_EMBEDDING_FIELD
+async def test_fetch_embeddings_reads_the_vectors_of_the_space_by_item_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
 
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'a': {'crop_id': 'a', RESIDUAL_EMBEDDING_FIELD: [1.0, 0.0]},
-                'b': {'crop_id': 'b', RESIDUAL_EMBEDDING_FIELD: [0.0, 1.0]},
-                'c': {'crop_id': 'c'},
-            }
-        }
-    )
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
 
-    got = await fetch_embeddings(fake, ['a', 'b', 'c', 'missing'])  # type: ignore[arg-type]
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
 
-    assert got == {'a': [1.0, 0.0], 'b': [0.0, 1.0]}
+    async def keys(_session: Any, _project: Any, ids: Any) -> dict[str, int]:
+        seen['ids'] = list(ids)
+        return {'a': 11, 'b': 12, 'c': 13}
+
+    async def vectors(_session: Any, _project: Any, **kw: Any) -> dict[int, Any]:
+        seen['read'] = kw
+        return {11: np.array([1.0, 0.0]), 12: np.array([0.0, 1.0])}  # 'c' has no vector
+
+    monkeypatch.setattr(splitter, 'current_project_id', lambda: 'p')
+    monkeypatch.setattr(splitter, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(splitter, 'project_tx', lambda *_a: _Session())
+    monkeypatch.setattr(splitter, 'item_keys_by_crop_id', keys)
+    monkeypatch.setattr(splitter, 'read_vectors_by_keys', vectors)
+    space = SimpleNamespace(vector_table='vec.v1_item_x', dim=2)
+
+    got = await fetch_embeddings(['a', 'b', 'c', 'missing'], space=space)  # type: ignore[arg-type]
+
+    assert sorted(got) == ['a', 'b']
+    assert got['a'].tolist() == [1.0, 0.0]
+    assert seen['read'] == {'table': 'vec.v1_item_x', 'dim': 2, 'keys': [11, 12, 13]}
 
 
 # ---------------------------------------------------------------- the whole loop
 
 
-def _loop_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    world = make_world(tmp_path, monkeypatch)
+@pytest.fixture
+def loop_world(monkeypatch: pytest.MonkeyPatch) -> World:
+    world = make_world(monkeypatch)
     world.add_cluster(10001, {'car': 60, 'truck': 60, 'bus': 60, 'van': 60}, prefix='a')
     world.add_cluster(10002, {'car': 150}, prefix='b')
     return world
 
 
-def _events(store: LoopStore) -> list[dict[str, Any]]:
-    return [
-        {k: v for k, v in without_times(e).items() if k not in ('seq',)} for e in store.events()
-    ]
-
-
-def _by_node(store: LoopStore) -> dict[str, list[dict[str, Any]]]:
-    out: dict[str, list[dict[str, Any]]] = {}
-    for event in _events(store):
-        event.pop('rid', None)
-        out.setdefault(event.get('path', ''), []).append(event)
-    return out
-
-
-def _sampled(store: LoopStore) -> set[str]:
+def _tree(record: LoopRecord) -> dict[str, Any]:
+    """What a run decided, by node: no timestamps, no request ids."""
     return {
-        crop_id
-        for e in store.events()
-        if e['event'] == 'answers'
-        for crop_id in [*e['answers'], *e['failed']]
+        path: {
+            'decision': node.decision,
+            'answers': {i: (a.class_name, a.proposed) for i, a in sorted(node.answers.items())},
+            'failed': sorted(node.failed),
+            'claim': node.claim,
+            'written': (node.propagated or {}).get('written'),
+        }
+        for path, node in sorted(record.tree.nodes.items())
     }
 
 
+def _sampled(record: LoopRecord) -> set[str]:
+    return {i for n in record.tree.nodes.values() for i in (*n.answers, *n.failed)}
+
+
+@pytest.mark.db
 @pytest.mark.usefixtures('readable_crops')
-async def test_the_same_seed_gives_the_same_event_log(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    world = _loop_world(tmp_path, monkeypatch)
+async def test_the_same_seed_gives_the_same_tree(world_env: tuple[World, LoopEnv]) -> None:
+    world, env = world_env
     pristine = world.snapshot()
     serial = {'node_concurrency': 1, 'vlm_concurrency': 1}
 
-    first = await drive(world, tmp_path / 'one' / LOOP, FakeVlm(world.truth), **serial)
+    first = await drive(world, env, FakeVlm(world.truth), **serial)
     world.restore(pristine)
-    second = await drive(world, tmp_path / 'two' / LOOP, FakeVlm(world.truth), **serial)
+    second = await drive(world, env, FakeVlm(world.truth), **serial)
 
-    assert _events(first.store) == _events(second.store)
+    assert _tree(first.record) == _tree(second.record)
 
 
+@pytest.mark.db
 @pytest.mark.usefixtures('readable_crops')
-async def test_the_same_seed_gives_the_same_node_events_under_concurrency(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_the_same_seed_gives_the_same_decisions_under_concurrency(
+    world_env: tuple[World, LoopEnv],
 ) -> None:
-    world = _loop_world(tmp_path, monkeypatch)
+    world, env = world_env
     pristine = world.snapshot()
 
-    first = await drive(world, tmp_path / 'one' / LOOP, FakeVlm(world.truth))
+    first = await drive(world, env, FakeVlm(world.truth))
     world.restore(pristine)
-    second = await drive(world, tmp_path / 'two' / LOOP, FakeVlm(world.truth))
+    second = await drive(world, env, FakeVlm(world.truth))
 
-    assert _by_node(first.store) == _by_node(second.store)
+    assert _tree(first.record) == _tree(second.record)
 
 
+@pytest.mark.db
 @pytest.mark.usefixtures('readable_crops')
-async def test_a_different_seed_draws_a_different_sample(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    world = _loop_world(tmp_path, monkeypatch)
+async def test_a_different_seed_draws_a_different_sample(world_env: tuple[World, LoopEnv]) -> None:
+    world, env = world_env
     pristine = world.snapshot()
 
-    first = await drive(world, tmp_path / 'one' / LOOP, FakeVlm(world.truth), seed=0)
+    first = await drive(world, env, FakeVlm(world.truth), seed=0)
     world.restore(pristine)
-    second = await drive(world, tmp_path / 'two' / LOOP, FakeVlm(world.truth), seed=1)
+    second = await drive(world, env, FakeVlm(world.truth), seed=1)
 
-    assert _sampled(first.store) != _sampled(second.store)
+    assert _sampled(first.record) != _sampled(second.record)

@@ -15,7 +15,11 @@ from src.services.labeling.vlm_labeler import VlmLabeler
 def _labeler(handler: Any) -> VlmLabeler:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return VlmLabeler(
-        base_url='http://vlm.invalid/v1', model='m', client=client, requests_per_second=1000.0
+        base_url='http://vlm.invalid/v1',
+        model='m',
+        client=client,
+        requests_per_second=1000.0,
+        usage_source=None,
     )
 
 
@@ -54,6 +58,6 @@ async def test_the_answer_is_read_strictly(content: str, expected: bool | None) 
 @pytest.mark.asyncio
 async def test_a_failed_call_is_no_answer_not_a_no() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(400, json={'error': 'bad'})
+        return httpx.Response(503, json={'error': 'down'})
 
     assert await _labeler(handler).prompt_visible(b'JPEG', 'cup') is None

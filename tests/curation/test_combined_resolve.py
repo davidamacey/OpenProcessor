@@ -62,7 +62,7 @@ async def _resolve(
         profile=PROFILE,
         rules=region_text_rules(PROFILE),
         ocr=None,
-        crop_jpeg=None,
+        cuts=None,
         crop_id='c1',
         force_resolve=force_resolve,
     )

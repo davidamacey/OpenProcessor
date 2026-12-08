@@ -22,8 +22,14 @@
   import { dndzone, SOURCES, TRIGGERS } from 'svelte-dnd-action';
   import CropCard from '$components/CropCard.svelte';
   import ScoreChip from '$components/ScoreChip.svelte';
-  import type { Selection } from '$lib/selection.svelte';
+  import { captureDragSelection } from '$lib/dragSelection';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
+  import { isPlainClick, type Selection } from '$lib/selection.svelte';
   import type { Crop } from '$lib/types';
+
+  /** The narrowest a card may be at the middle rung (9rem), before the tile-size slider moves it. */
+  const CARD_WIDTH = 144;
+  const cardWidth = $derived(tileSizeStore.px('workspace', CARD_WIDTH));
 
   interface Props {
     items: Crop[];
@@ -35,6 +41,8 @@
      *  badge) — a snippet so the caller controls its own data lookups. */
     cornerBadge?: import('svelte').Snippet<[Crop]>;
     ondetail?: (crop: Crop) => void;
+    /** A plain click (no Ctrl, Cmd or Shift) on a card: it is the card the details follow. */
+    onfocuscrop?: (crop: Crop) => void;
     onsimilar?: (crop: Crop) => void;
     onacceptVlm?: (crop: Crop) => void;
     onrejectVlm?: (crop: Crop) => void;
@@ -49,6 +57,7 @@
     scoreOf,
     cornerBadge,
     ondetail,
+    onfocuscrop,
     onsimilar,
     onacceptVlm,
     onrejectVlm,
@@ -63,12 +72,13 @@
 
   let dragIds = $state<string[]>([]);
 
-  function clickSelect(id: string, e?: MouseEvent): void {
+  function clickSelect(crop: Crop, e?: MouseEvent): void {
     sel.click(
-      id,
+      crop.id,
       e,
       items.map((c) => c.id),
     );
+    if (isPlainClick(e)) onfocuscrop?.(crop);
   }
 
   function onConsider(
@@ -77,14 +87,9 @@
       info: { id: string; trigger: TRIGGERS; source: SOURCES };
     }>,
   ): void {
-    const draggedId = e.detail.info?.id;
-    if (draggedId && !dragIds.includes(draggedId)) {
-      if (sel.has(draggedId) && sel.size > 1) {
-        dragIds = [...sel.ids];
-      } else {
-        dragIds = [draggedId];
-        sel.ids = new Set([draggedId]);
-      }
+    const captured = captureDragSelection(e.detail.info?.id, dragIds, sel);
+    if (captured) {
+      dragIds = captured;
       ondragidschange?.(dragIds);
     }
     dragItems = e.detail.items;
@@ -107,7 +112,8 @@
 </script>
 
 <div
-  class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3"
+  class="tile-grid gap-3"
+  style:--tile-size="{cardWidth}px"
   use:dndzone={{
     items: renderItems,
     type: 'crop-card',
@@ -124,10 +130,10 @@
       <CropCard
         {crop}
         selected={sel.has(crop.id)}
-        onclick={(c, e) => clickSelect(c.id, e)}
-        onacceptVlm={(c) => onacceptVlm?.(c)}
-        onrejectVlm={(c) => onrejectVlm?.(c)}
-        ondetail={(c) => ondetail?.(c)}
+        onclick={(c, e) => clickSelect(c, e)}
+        {onacceptVlm}
+        {onrejectVlm}
+        {ondetail}
         {onsimilar}
         chipsAbove={scoreOf?.(crop) != null || !!cornerBadge}
       />

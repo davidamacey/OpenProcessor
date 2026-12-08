@@ -10,10 +10,12 @@
 import {
   cancelAssistLoop,
   createAssistLoop,
+  editAssistLoopBudget,
   getAssistLoop,
   listAssistLoops,
   listLoopNodeMembers,
   listLoopNodes,
+  pauseAssistLoop,
   resumeAssistLoop,
   rollbackAssistLoop,
 } from '$lib/api_assistLoop';
@@ -21,9 +23,11 @@ import { ApiError } from '$lib/api_errors';
 import { vlmRunErrorText } from '$lib/vlm/runErrors';
 import {
   LIVE_LOOP_STATUSES,
+  type AssistLoopControl,
   type AssistLoopRequest,
   type AssistLoopState,
   type AssistLoopStatus,
+  type LoopBudgetLimit,
   type LoopNode,
   type LoopRollbackResponse,
 } from '$lib/types_assistLoop';
@@ -35,6 +39,8 @@ export interface AssistLoopDeps {
   nodes: typeof listLoopNodes;
   members: typeof listLoopNodeMembers;
   cancel: typeof cancelAssistLoop;
+  pause: typeof pauseAssistLoop;
+  editBudget: typeof editAssistLoopBudget;
   resume: typeof resumeAssistLoop;
   rollback: typeof rollbackAssistLoop;
   debounceMs: number;
@@ -48,6 +54,8 @@ const DEFAULT_DEPS: AssistLoopDeps = {
   nodes: listLoopNodes,
   members: listLoopNodeMembers,
   cancel: cancelAssistLoop,
+  pause: pauseAssistLoop,
+  editBudget: editAssistLoopBudget,
   resume: resumeAssistLoop,
   rollback: rollbackAssistLoop,
   debounceMs: 300,
@@ -61,22 +69,10 @@ export function isLiveLoop(status: AssistLoopStatus | undefined): boolean {
   return status !== undefined && LIVE_LOOP_STATUSES.includes(status);
 }
 
-/** A loop that stopped and the server will queue again. */
-export function isResumableLoop(
-  status: AssistLoopStatus | undefined,
-  stopReason?: string | null,
-): boolean {
-  return (
-    status === 'paused' ||
-    status === 'interrupted' ||
-    status === 'cancelled' ||
-    (status === 'failed' && stopReason === 'vlm_failed')
-  );
-}
-
 export class AssistLoopController {
   // The form. Numbers the server bounds are sent as typed; its 422 is shown.
-  minRootSize = $state(40);
+  /** Null: the server sizes it from the serving partition. */
+  minRootSize = $state<number | null>(null);
   maxVlmCrops = $state<number | null>(2000);
   theta = $state(0.9);
   maxDepth = $state(3);
@@ -107,8 +103,11 @@ export class AssistLoopController {
 
   openNode = $state<string | null>(null);
   members = $state<string[]>([]);
+  /** The served thumbnail of each member, in the same order. */
+  memberThumbnails = $state<(string | null)[]>([]);
   membersNext = $state<string | null>(null);
   membersError = $state<string | null>(null);
+  membersLoading = $state(false);
 
   rollbackPlan = $state<LoopRollbackResponse | null>(null);
   rollbackResult = $state<LoopRollbackResponse | null>(null);
@@ -131,9 +130,14 @@ export class AssistLoopController {
     return isLiveLoop(this.loop?.status);
   }
 
+  /** What the server allows now; absent on a dry run. */
+  get control(): AssistLoopControl | null {
+    return this.loop?.control ?? null;
+  }
+
   get request(): AssistLoopRequest {
     return {
-      scope: { cluster_ids: null, min_root_size: this.minRootSize },
+      scope: { cluster_uids: null, min_root_size: this.minRootSize },
       vlm: this.vlm,
       prompt_pack: null,
       acknowledge_external: this.acknowledgeExternal,
@@ -153,6 +157,7 @@ export class AssistLoopController {
         floor: 0.85,
         on_fail: this.auditOnFail,
       },
+      on_budget: 'pause',
       vlm_concurrency: 16,
       node_concurrency: 8,
       dry_run: true,
@@ -251,6 +256,16 @@ export class AssistLoopController {
     await this.#act((id) => this.#deps.resume(id));
   }
 
+  async pause(): Promise<void> {
+    await this.#act((id) => this.#deps.pause(id));
+  }
+
+  /** Send the limits the person set; the server refuses one below what is spent (409). */
+  async editBudget(limits: LoopBudgetLimit[]): Promise<boolean> {
+    await this.#act((id) => this.#deps.editBudget(id, limits));
+    return this.actionError === null;
+  }
+
   async #act(call: (loopId: string) => Promise<AssistLoopState>): Promise<void> {
     const id = this.loop?.loop_id;
     if (!id) return;
@@ -293,7 +308,7 @@ export class AssistLoopController {
 
   async loadNodes(reset: boolean): Promise<void> {
     const id = this.loop?.loop_id;
-    if (!id) return;
+    if (!id || (!reset && this.nodesLoading)) return;
     this.nodesLoading = true;
     try {
       // A reset re-reads from the top as many pages as are shown, so a live
@@ -301,11 +316,11 @@ export class AssistLoopController {
       const want = reset ? Math.max(this.nodes.length, NODE_PAGE) : NODE_PAGE;
       const page = await this.#deps.nodes(id, {
         decision: this.decisionFilter || undefined,
-        after: reset ? undefined : this.nodesNext,
+        cursor: reset ? undefined : this.nodesNext,
         limit: Math.min(500, want),
       });
       this.nodes = reset ? page.nodes : [...this.nodes, ...page.nodes];
-      this.nodesNext = page.next_after;
+      this.nodesNext = page.next_cursor;
       this.nodesError = null;
     } catch (e) {
       this.nodesError = vlmRunErrorText(e);
@@ -327,25 +342,32 @@ export class AssistLoopController {
     }
     this.openNode = path;
     this.members = [];
+    this.memberThumbnails = [];
     this.membersNext = null;
     this.membersError = null;
+    this.membersLoading = false;
     await this.moreMembers();
   }
 
   async moreMembers(): Promise<void> {
     const id = this.loop?.loop_id;
     const path = this.openNode;
-    if (!id || !path) return;
+    if (!id || !path || this.membersLoading) return;
+    this.membersLoading = true;
+    this.membersError = null;
     try {
       const page = await this.#deps.members(id, path, {
-        after: this.membersNext,
+        cursor: this.membersNext,
         limit: 200,
       });
       if (this.openNode !== path) return;
       this.members = [...this.members, ...page.crop_ids];
-      this.membersNext = page.next_after;
+      this.memberThumbnails = [...this.memberThumbnails, ...page.thumbnail_urls];
+      this.membersNext = page.next_cursor;
     } catch (e) {
       this.membersError = vlmRunErrorText(e);
+    } finally {
+      if (this.openNode === path) this.membersLoading = false;
     }
   }
 

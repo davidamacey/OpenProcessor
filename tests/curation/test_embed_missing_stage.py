@@ -4,125 +4,97 @@ the run's scope, skipped when nothing is missing, cancellable at its boundary.""
 from __future__ import annotations
 
 import asyncio
+import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.reprocess_fixtures import FakePE, docs, item, jpeg_bytes, make_fake, servable_root
-from curation.test_auto_label_selection import client, job_dir, packs  # noqa: F401 - fixtures
+from src.domain.item_filter import ItemFilter
+from src.services.curation.autolabel import embed_stage
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
-from src.services.curation.autolabel.job import STAGES
-from src.services.curation.autolabel.selection import unvalidated_count_query, vlm_selection_query
-from src.services.curation.item_filter import ItemFilter
+from src.services.curation.reprocess_embed_spec import EmbedSpec
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-BOX = (0.1, 0.1, 0.5, 0.5)
+    from fastapi.testclient import TestClient
 
 
-def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
-    p = str(path)
-    items = [
-        item(
-            'car1',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='deferred',
-        ),
-        item(
-            'car2',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='deferred',
-        ),
-        item(
-            'dog1',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='dog',
-            class_id=7,
-            embedding_state='deferred',
-        ),
-        item(
-            'done',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='embedded',
-            pe_embedding=[9.0, 9.0, 9.0],
-        ),
-    ]
-    return make_fake(items, [{'image_id': 'img-1', 'image_path': p}])
+PHOTOS = [SimpleNamespace(image_id=f'{n:032x}', photo_key=n) for n in range(1, 4)]
 
 
-def test_the_stage_runs_first() -> None:
-    assert STAGES[0] == 'embed_missing'
+class Stage:
+    """The stage's seams: what the plan resolves to and what each embedded chunk does."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, photos: list[Any] | None = None) -> None:
+        self.photos = PHOTOS if photos is None else photos
+        self.chunks: list[list[str]] = []
+        self.fail = False
+        self.requests: list[Any] = []
+        monkeypatch.setattr(embed_stage, 'plan_reprocess', self.plan)
+        monkeypatch.setattr(embed_stage, 'embed_image_chunk', self.embed)
+        monkeypatch.setattr(embed_stage, 'CHUNK', 2)
+
+    async def plan(self, request: Any) -> Any:
+        self.requests.append(request)
+        spec = EmbedSpec(parts=['crop'], only_missing=True) if self.photos else None
+        return SimpleNamespace(photos=self.photos, embed=spec)
+
+    async def embed(self, _route: Any, photos: list[Any], _spec: Any, res: Any) -> None:
+        self.chunks.append([p.image_id for p in photos])
+        if self.fail:
+            res.failed += len(photos)
+            return
+        res.queued += len(photos)
+        res.add_count('crop_written', len(photos))
 
 
 @pytest.mark.asyncio
-async def test_the_stage_embeds_only_the_run_scope(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_the_stage_embeds_the_photos_of_its_scope_in_chunks(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _world(tmp_path, monkeypatch)
-    pe = FakePE()
+    stage = Stage(monkeypatch)
     out = await run_embed_missing_stage(
-        fake, class_id=3, cluster_id=None, item_filter=None, encoder=pe
+        class_id=3,
+        cluster_uid=None,
+        item_filter=None,
+        route=object(),  # type: ignore[arg-type]
     )
-    assert out == {'images': 1, 'images_failed': 0, 'embedded': 2}
-    after = docs(fake)
-    assert after['car1']['embedding_state'] == after['car2']['embedding_state'] == 'embedded'
-    assert 'pe_embedding' not in after['dog1']  # other class: out of scope
-    assert after['done']['pe_embedding'] == [9.0, 9.0, 9.0]  # already embedded: left alone
-    assert pe.crop_calls == 2
+    assert out == {'images': 3, 'images_failed': 0, 'embedded': 3}
+    assert stage.chunks == [[PHOTOS[0].image_id, PHOTOS[1].image_id], [PHOTOS[2].image_id]]
+    [request] = stage.requests
+    assert request.targets.filter.class_id == 3
 
 
 @pytest.mark.asyncio
-async def test_the_item_filter_narrows_the_scope_further(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = _world(tmp_path, monkeypatch)
-    out = await run_embed_missing_stage(
-        fake,
+async def test_the_item_filter_narrows_the_scope_further(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage = Stage(monkeypatch)
+    await run_embed_missing_stage(
         class_id=None,
-        cluster_id=None,
+        cluster_uid=None,
         item_filter={'class_names': ['dog']},
-        encoder=FakePE(),
+        route=object(),  # type: ignore[arg-type]
     )
-    assert out['embedded'] == 1
-    assert docs(fake)['dog1']['embedding_state'] == 'embedded'
-    assert 'pe_embedding' not in docs(fake)['car1']
+    [request] = stage.requests
+    assert request.targets.filter.class_names == ['dog']
 
 
 @pytest.mark.asyncio
 async def test_nothing_missing_is_skipped_without_building_an_encoder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _world(tmp_path, monkeypatch)
+    Stage(monkeypatch, photos=[])
 
     def _no_pool(*_: Any, **__: Any) -> None:
         raise AssertionError('an encoder must not be built when nothing is missing')
 
-    monkeypatch.setattr('src.clients.triton_pool_core.AsyncTritonPool', _no_pool)
-    out = await run_embed_missing_stage(
-        fake, class_id=None, cluster_id=None, item_filter={'class_names': ['bird']}
-    )
+    monkeypatch.setattr('src.services.serving_router.open_routed_pool', _no_pool)
+    out = await run_embed_missing_stage(class_id=None, cluster_uid=None, item_filter=None)
     assert out == {'skipped': True, 'reason': 'nothing to embed'}
 
 
 @pytest.mark.asyncio
-async def test_cancel_at_the_stage_boundary_stops_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_cancel_at_the_stage_boundary_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     class Cancelled:
         def update(self, **_: Any) -> None:
             return None
@@ -130,42 +102,60 @@ async def test_cancel_at_the_stage_boundary_stops_the_run(
         def raise_if_cancelled(self) -> None:
             raise asyncio.CancelledError
 
-    fake = _world(tmp_path, monkeypatch)
-    pe = FakePE()
+    stage = Stage(monkeypatch)
     with pytest.raises(asyncio.CancelledError):
         await run_embed_missing_stage(
-            fake, class_id=None, cluster_id=None, item_filter=None, progress=Cancelled(), encoder=pe
+            class_id=None,
+            cluster_uid=None,
+            item_filter=None,
+            progress=Cancelled(),
+            route=object(),  # type: ignore[arg-type]
         )
-    assert pe.crop_calls == 0
+    assert stage.chunks == []
 
 
 @pytest.mark.asyncio
-async def test_an_encoder_outage_is_reported_and_does_not_fail_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_an_embed_failure_is_reported_and_does_not_fail_the_run(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Down(FakePE):
-        async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> Any:  # noqa: ARG002
-            raise RuntimeError('triton down')
-
-    fake = _world(tmp_path, monkeypatch)
+    stage = Stage(monkeypatch)
+    stage.fail = True
     out = await run_embed_missing_stage(
-        fake, class_id=None, cluster_id=None, item_filter=None, encoder=Down()
+        class_id=None,
+        cluster_uid=None,
+        item_filter=None,
+        route=object(),  # type: ignore[arg-type]
     )
     assert out['embedded'] == 0
-    assert out['images_failed'] == 1
+    assert out['images_failed'] == 3
+    assert out['status'] == 'error'
 
 
-def test_the_vlm_selection_and_counts_honor_the_item_filter() -> None:
-    flt = ItemFilter(class_names=['car'])
-    selection = vlm_selection_query(
-        class_id=None, cluster_id=None, classifier_confidence_skip_vlm=0.8, item_filter=flt
-    )
-    assert 'case_insensitive' in str(selection)
-    assert 'case_insensitive' in str(
-        unvalidated_count_query(class_id=None, cluster_id=None, item_filter=flt)
-    )
-    plain = vlm_selection_query(class_id=None, cluster_id=None, classifier_confidence_skip_vlm=0.8)
-    assert 'case_insensitive' not in str(plain)
+@pytest.mark.asyncio
+async def test_the_vlm_selection_and_counts_honor_the_item_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
+    AutolabelRecord().install(monkeypatch)
+
+    async def select(flt: ItemFilter | None) -> Any:
+        return await resolve_vlm_selection(
+            class_id=None,
+            cluster_uid=None,
+            classifier_confidence_skip_vlm=0.8,
+            item_filter=flt,
+            max_vlm_crops=0,
+            scope_override=None,
+        )
+
+    selection = await select(ItemFilter(class_names=['car']))
+    assert 's.class_id = ANY' in selection.where.where
+    assert 's.class_id = ANY' in selection.scope.where
+    plain = await select(None)
+    assert 's.class_id = ANY' not in plain.where.where
+    assert 's.class_id = ANY' not in plain.scope.where
 
 
 def test_the_stage_request_selects_only_vectorless_items_in_scope() -> None:
@@ -178,16 +168,41 @@ def test_the_stage_request_selects_only_vectorless_items_in_scope() -> None:
     assert request.dry_run is False
 
 
+def test_the_stage_request_scopes_to_the_cluster_uid() -> None:
+    uid = uuid.uuid4()
+    flt = stage_request(None, uid, ItemFilter()).targets.filter
+    assert flt is not None
+    assert flt.cluster_uids == [uid]
+
+
+@pytest.mark.asyncio
+async def test_the_vlm_selection_scopes_to_the_cluster_uid(monkeypatch: pytest.MonkeyPatch) -> None:
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
+    uid = uuid.uuid4()
+    AutolabelRecord().install(monkeypatch)
+    selection = await resolve_vlm_selection(
+        class_id=None,
+        cluster_uid=uid,
+        classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=0,
+        scope_override=None,
+    )
+    for where in (selection.where, selection.scope):
+        assert where is not None
+        assert 'm.cluster_uid = ANY' in where.where
+        assert [str(uid)] in where.params.values()
+
+
 @pytest.mark.usefixtures('packs', 'job_dir')
-def test_start_carries_the_scope_and_embed_flag_in_the_job_trigger(
-    request: pytest.FixtureRequest,
-) -> None:
-    http = request.getfixturevalue('client')
-    r = http.post(
+def test_start_carries_the_scope_and_embed_flag_in_the_job_trigger(client: TestClient) -> None:
+    r = client.post(
         '/curation/projects/default/pipeline/auto_label/start',
         params={'embed_missing': 'true', 'class_name': 'car', 'min_area': '0.1', 'class_id': 3},
     )
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
     args = r.json()['args']
     assert args['embed_missing'] is True
     assert args['class_id'] == 3

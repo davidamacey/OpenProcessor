@@ -9,6 +9,12 @@ import { apiFetch, qs, scoped } from '$lib/api';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import type {
   DetectionsSummary,
+  IngestProfileActivateResponse,
+  IngestProfileBody,
+  IngestProfileCreateRequest,
+  IngestProfileDoc,
+  IngestProfileSchema,
+  IngestProfileValidation,
   IngestPolicy,
   IngestPolicyBody,
   IngestProfileList,
@@ -19,9 +25,11 @@ import type {
   SeedFromDetectorResponse,
 } from '$lib/types_detector';
 import type {
-  ActivateResponse,
   ActiveConfigResponse,
+  ActiveRef,
   ConfigActivateRequest,
+  ConfigRevisionList,
+  ConfigUpdateRequest,
 } from '$lib/types_config';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
 
@@ -77,10 +85,99 @@ export function listIngestProfiles(signal?: AbortSignal): Promise<IngestProfileL
 export function activateIngestProfile(
   name: string,
   body: ConfigActivateRequest,
-): Promise<ActivateResponse> {
-  return apiFetch<ActivateResponse>(
+): Promise<IngestProfileActivateResponse> {
+  return apiFetch<IngestProfileActivateResponse>(
     `${scoped()}/ingest_profiles/${encodeURIComponent(name)}/activate`,
     { method: 'POST', body: JSON.stringify(body) },
+  );
+}
+
+/** `POST /ingest_profiles/active/rollback`: re-activates the served `previous`. */
+export function rollbackIngestProfile(body: {
+  expected_active: ActiveRef;
+}): Promise<ActiveConfigResponse> {
+  return apiFetch<ActiveConfigResponse>(`${scoped()}/ingest_profiles/active/rollback`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET /ingest_profiles/schema`: the served field rows and `max_detectors`. */
+export function getIngestProfileSchema(
+  signal?: AbortSignal,
+): Promise<IngestProfileSchema> {
+  return apiFetch<IngestProfileSchema>(`${scoped()}/ingest_profiles/schema`, {}, signal);
+}
+
+/** `GET /ingest_profiles/{name}`: the stored profile with its served cost sentences. */
+export function getIngestProfile(
+  name: string,
+  signal?: AbortSignal,
+): Promise<IngestProfileDoc> {
+  return apiFetch<IngestProfileDoc>(
+    `${scoped()}/ingest_profiles/${encodeURIComponent(name)}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET /ingest_profiles/{name}/revisions`. */
+export function getIngestProfileRevisions(
+  name: string,
+  signal?: AbortSignal,
+): Promise<ConfigRevisionList> {
+  return apiFetch<ConfigRevisionList>(
+    `${scoped()}/ingest_profiles/${encodeURIComponent(name)}/revisions`,
+    {},
+    signal,
+  );
+}
+
+/** `GET /ingest_profiles/{name}/revisions/{revision}`. */
+export function getIngestProfileRevision(
+  name: string,
+  revision: number,
+  signal?: AbortSignal,
+): Promise<IngestProfileDoc> {
+  return apiFetch<IngestProfileDoc>(
+    `${scoped()}/ingest_profiles/${encodeURIComponent(name)}/revisions/${encodeURIComponent(String(revision))}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST /ingest_profiles` -> 201 the new stored profile (409 `name_conflict`, 422 `validation_failed`). */
+export function createIngestProfile(
+  req: IngestProfileCreateRequest,
+): Promise<IngestProfileDoc> {
+  return apiFetch<IngestProfileDoc>(`${scoped()}/ingest_profiles`, {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+/** `PUT /ingest_profiles/{name}`: a new revision. `expected_revision` is the revision the
+ *  draft was read at (409 `revision_conflict` carries the current one). */
+export function saveIngestProfile(
+  name: string,
+  req: ConfigUpdateRequest<IngestProfileBody>,
+): Promise<IngestProfileDoc> {
+  return apiFetch<IngestProfileDoc>(
+    `${scoped()}/ingest_profiles/${encodeURIComponent(name)}`,
+    { method: 'PUT', body: JSON.stringify(req) },
+  );
+}
+
+/** `POST /ingest_profiles/validate`: the report and the served cost of a draft; never a write. */
+export function validateIngestProfile(
+  req: { name: string | null; body: IngestProfileBody },
+  forActivation = false,
+  signal?: AbortSignal,
+): Promise<IngestProfileValidation> {
+  return apiFetch<IngestProfileValidation>(
+    `${scoped()}/ingest_profiles/validate${qs({ for_activation: forActivation })}`,
+    { method: 'POST', body: JSON.stringify(req) },
+    signal,
   );
 }
 

@@ -12,19 +12,28 @@ from typing import Any
 import pytest
 
 from curation.config_test_stack import ITEMS, profile_body
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 
 
-F = get_region_fields()
+pytest_plugins = ['curation.assist_queue']
+pytestmark = pytest.mark.db
+
 RUNS = '/assist/runs'
 SCOPED = '/curation/projects/default'
+CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
 VERIFY_YES = json.dumps({'is_region': True, 'confidence': 'high', 'reason': 'a wheel'})
 
 
 @pytest.fixture
-def world(stack: Any, readable_crops: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
-    monkeypatch.setenv('OP_ASSIST_JOBS_DIR', str(tmp_path / 'assist_jobs'))
+def world(
+    assist_queue: Any,
+    stack: Any,
+    readable_crops: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    doc_seams: Any,
+) -> Any:
+    stack.seams = doc_seams
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr('src.services.curation.assist.segment.POLL_S', 0.05)
     return stack
@@ -42,17 +51,19 @@ def _activate(stack: Any, **profile: Any) -> None:
 def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
     stack.seed(
         crop_id,
-        cluster_id=10000,
-        class_source='item_model',
-        updated_at='2026-10-01T00:00:00+00:00',
-        **{F.status: 'detection_failed'},
-        **doc,
+        **{
+            'cluster_uid': CLUSTER,
+            'class_source': 'item_model',
+            'updated_at': '2026-10-01T00:00:00+00:00',
+            'region_status': 'detection_failed',
+            **doc,
+        },
     )
 
 
 def _body(*actions: str, verify: str = 'none', **over: Any) -> dict[str, Any]:
     return {
-        'target': {'kind': 'cluster', 'cluster_id': 10000},
+        'target': {'kind': 'cluster', 'cluster_uid': CLUSTER},
         'actions': list(actions),
         'segment': {'verify': verify},
         'dry_run': False,
@@ -81,7 +92,7 @@ def _fake_region_worker(stack: Any, stop: threading.Event) -> threading.Thread:
     def work() -> None:
         while not stop.is_set():
             for doc in stack.items.store[ITEMS].values():
-                if doc.get('region_run_id') and doc.get(F.status) == 'pending_detection':
+                if doc.get('region_run_id') and doc.get('region_status') == 'pending_detection':
                     box = RegionBox(
                         box_id=f'b-{doc["crop_id"]}',
                         bbox_norm=(0.2, 0.2, 0.4, 0.4),
@@ -89,7 +100,7 @@ def _fake_region_worker(stack: Any, stop: threading.Event) -> threading.Thread:
                         source='segmenter',
                     )
                     doc.update(boxes_write_fields([box], current_src={}))
-                    doc[F.status] = 'detected'
+                    doc['region_status'] = 'detected'
                     doc['region_run_verify'] = None
             time.sleep(0.02)
 
@@ -120,7 +131,7 @@ def test_segment_with_the_region_stage_paused_is_refused(world: Any) -> None:
 def test_segment_with_a_profile_that_has_no_segmenter_prompt_is_refused(
     world: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.triton_control import TritonControlService
+    from src.services.models.triton_control import TritonControlService
 
     async def _repo() -> list[dict[str, str]]:
         return [{'name': 'wheel_det', 'state': 'READY', 'version': '1'}]
@@ -146,9 +157,9 @@ def test_vlm_verification_with_another_endpoint_than_the_projects_is_refused(wor
 @pytest.mark.parametrize(
     'body',
     [
-        {'target': {'kind': 'cluster', 'cluster_id': 1}, 'actions': ['segment']},
+        {'target': {'kind': 'cluster', 'cluster_uid': CLUSTER}, 'actions': ['segment']},
         {
-            'target': {'kind': 'cluster', 'cluster_id': 1},
+            'target': {'kind': 'cluster', 'cluster_uid': CLUSTER},
             'actions': ['classify'],
             'segment': {'verify': 'none'},
         },
@@ -158,7 +169,7 @@ def test_vlm_verification_with_another_endpoint_than_the_projects_is_refused(wor
             'segment': {'verify': 'none'},
         },
         {
-            'target': {'kind': 'cluster', 'cluster_id': 1},
+            'target': {'kind': 'cluster', 'cluster_uid': CLUSTER},
             'actions': ['segment', 'verify'],
             'segment': {'verify': 'vlm'},
         },
@@ -177,12 +188,14 @@ def test_segment_requeues_with_the_choice_waits_and_completes(world: Any) -> Non
     _seed(
         world,
         'locked',
-        **{F.validated: True, F.verifier: 'human'},
+        region_validated=True,
+        region_verifier='human',
+        region_status='detected',
     )
     stop = threading.Event()
     with world.client:
         started = world.post(RUNS, **_body('segment'))
-        assert started.status_code == 200, started.text
+        assert started.status_code == 202, started.text
         run_id = started.json()['run_id']
         waiting = _wait(world, run_id, 'waiting_region')
         stamped = {
@@ -213,7 +226,7 @@ def test_segment_then_verify_judges_the_new_boxes_with_the_runs_endpoint(world: 
         started = world.post(
             RUNS, **_body('segment', 'verify', target={'kind': 'crops', 'crop_ids': ['c1']})
         )
-        assert started.status_code == 200, started.text
+        assert started.status_code == 202, started.text
         run_id = started.json()['run_id']
         _wait(world, run_id, 'waiting_region')
         worker = _fake_region_worker(world, stop)

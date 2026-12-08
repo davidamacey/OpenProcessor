@@ -16,10 +16,12 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from src.clients.curation_opensearch.crops import mget_crops
 from src.config import get_curation_config
+from src.config.project_context import project_api_base
+from src.core.exceptions import RequestRejectedError
+from src.domain.item_geometry import crop_revision
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, get_class_registry, items_index, router
+from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._config_test_models import (
     PackTestCropResult,
     PackTestPackRef,
@@ -34,6 +36,7 @@ from src.routers.curation._config_test_models import (
     RegionTestResponse,
     RegionTestVerify,
 )
+from src.schemas.curation.config_common import error_body
 from src.services.config_store import (
     get_config_store,
     packs as pack_store,
@@ -42,6 +45,7 @@ from src.services.config_store import (
 from src.services.config_store.pack_validation import validate_pack
 from src.services.config_store.profile_validation import validate_profile
 from src.services.curation.autolabel.run_vlm import labeler_unavailable, resolve_test_vlm
+from src.services.curation.config_test_crops import fetch_test_crops, stored_source
 from src.services.curation.config_test_limits import (
     MAX_TEST_CROP_IDS,
     ConfigTestBusyError,
@@ -49,7 +53,8 @@ from src.services.curation.config_test_limits import (
     bounded,
     reserve_slot,
 )
-from src.services.curation.crop_bytes import load_item_crop_jpeg, resolved_image_path
+from src.services.curation.derived_files import DerivedBusyError
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.pack_test_run import (
     CropImageUnavailableError,
     CropInput,
@@ -60,7 +65,7 @@ from src.services.curation.pack_test_run import (
 from src.services.curation.region_class import item_classes
 from src.services.curation.region_scope import out_of_scope_reason
 from src.services.curation.region_test_run import Leg, VerifyContext, run_region_test
-from src.services.curation.wire import item_source_excludes
+from src.services.curation.vlm_batch import CropRequest, crop_jpegs
 from src.services.detection.profile_registry import resolve_region_profile
 from src.services.detection.segmenter_health import configured_segmenter_health
 from src.services.detection.segmenter_http import first_segmenter_url
@@ -82,9 +87,9 @@ if TYPE_CHECKING:
 # ---- shared resolution ---------------------------------------------------------
 
 
-async def _registry(opensearch: Any) -> tuple[list[str], dict[str, int]]:
+async def _registry() -> tuple[list[str], dict[str, int]]:
     """The labelable class names and ``name -> class_id`` of the bound project."""
-    labelable = item_classes((await get_class_registry().snapshot(opensearch)).classes)
+    labelable = item_classes((await get_class_registry().snapshot()).classes)
     return [c.class_name for c in labelable], {c.class_name: int(c.class_id) for c in labelable}
 
 
@@ -94,7 +99,6 @@ def _active_profile_stamp() -> tuple[str | None, int | None]:
 
 
 async def _resolve_pack(
-    opensearch: Any,
     *,
     name: str | None,
     revision: int | None,
@@ -109,7 +113,7 @@ async def _resolve_pack(
     if draft is not None:
         data = {**draft.model_dump(), 'name': 'draft'}
         report = validate_pack(
-            None, data, profile=profile, class_names=frozenset((await _registry(opensearch))[0])
+            None, data, profile=profile, class_names=frozenset((await _registry())[0])
         )
         if not report.ok:
             raise api_error(422, 'pack_invalid', 'the draft pack has errors', report=report)
@@ -119,7 +123,7 @@ async def _resolve_pack(
         return pack, None, False
     record = pack_store.build_record(name, revision=revision)
     if record is None and revision is not None:
-        record = await pack_store.get_revision_record(opensearch, name, revision)
+        record = await pack_store.get_revision_record(name, revision)
     if record is not None and revision is not None and record.revision != revision:
         record = None  # a built-in or file pack has no numbered revisions
     if record is None:
@@ -142,7 +146,7 @@ def _vlm_ref(endpoint: VlmEndpoint, *, draft: bool, labeler: VlmLabeler) -> Pack
 async def _labeler(endpoint: VlmEndpoint, pack: PromptPack) -> VlmLabeler:
     try:
         await assert_may_connect(endpoint)
-        return labeler_for(endpoint, pack)
+        return labeler_for(endpoint, pack, usage_source=None)
     except VlmEndpointUnavailableError as exc:
         raise labeler_unavailable(exc) from exc
 
@@ -155,37 +159,48 @@ def _guard_errors(exc: Exception) -> Any:
         return api_error(504, 'test_timeout', 'the test run took too long and was stopped')
     if isinstance(exc, VlmTransportError):
         return api_error(502, 'vlm_transport_error', f'the VLM endpoint failed: {exc}')
+    if isinstance(exc, DerivedBusyError):
+        return HTTPException(
+            status_code=503,
+            detail=error_body('test_busy', 'the image engine is busy; retry shortly'),
+            headers={'Retry-After': str(exc.retry_after)},
+        )
     if isinstance(exc, CropImageUnavailableError):
         return api_error(404, 'image_not_found', f"crop {exc.crop_id!r}'s image could not be read")
     return exc
 
 
-async def _load_crops(opensearch: Any, crop_ids: list[str]) -> list[CropInput]:
+async def _load_crops(crop_ids: list[str]) -> list[CropInput]:
     """The bound project's crops, in request order. 404 ``crop_not_found``
-    naming every missing id; a crop whose stored image path is not servable
+    naming every missing id; a crop whose photo is not servable
     is 404 ``image_not_found``."""
     ids = list(dict.fromkeys(crop_ids))
-    docs = await mget_crops(
-        opensearch, ids, index=items_index(), source_excludes=item_source_excludes()
-    )
-    missing = [i for i in ids if i not in docs]
+    try:
+        found = await fetch_test_crops(ids)
+    except RequestRejectedError as exc:
+        raise api_error(404, 'image_not_found', exc.detail) from exc
+    missing = [i for i in ids if i not in found]
     if missing:
         raise api_error(
             404, 'crop_not_found', f'no such crop: {", ".join(missing)}', crop_ids=missing
         )
-    crops: list[CropInput] = []
-    for crop_id in ids:
-        source = docs[crop_id].get('_source') or {}
-        bbox = source.get('bbox_norm')
-        image_path = source.get('image_path') or ''
-        if not image_path or not bbox or len(bbox) != 4:
-            raise api_error(404, 'image_not_found', f'crop {crop_id!r} has no readable image')
-        try:
-            path = resolved_image_path(image_path)
-        except HTTPException as exc:
-            raise api_error(404, 'image_not_found', f'crop {crop_id!r}: {exc.detail}') from exc
-        crops.append(CropInput(crop_id, source, path, (bbox[0], bbox[1], bbox[2], bbox[3])))
-    return crops
+    return [
+        CropInput(
+            crop_id,
+            stored_source(found[crop_id].record),
+            found[crop_id].record,
+            found[crop_id].photo,
+            found[crop_id].bbox,
+        )
+        for crop_id in ids
+    ]
+
+
+def _thumbnail_url(crop: CropInput) -> str:
+    """The served thumbnail of a loaded crop: its photo's content cache key and its box's digest."""
+    return crop_thumbnail_url(
+        project_api_base(), crop.crop_id, crop.record.cache_key, crop_revision(crop.bbox)
+    )
 
 
 def _pack_ref(pack: PromptPack, revision: int | None, draft: bool) -> PackTestPackRef:
@@ -196,7 +211,7 @@ def _pack_ref(pack: PromptPack, revision: int | None, draft: bool) -> PackTestPa
 
 
 @router.post('/prompt_packs/test', response_model=PackTestResponse)
-async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> PackTestResponse:
+async def test_prompt_pack(body: PackTestRequest) -> PackTestResponse:
     """Run one call of a pack over stored crops and preview each item's write.
 
     ``parse_ok: false`` (the reply did not parse) is a 200 result, not an
@@ -216,19 +231,17 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
             f'{len(body.crop_ids)} crop ids; at most {MAX_TEST_CROP_IDS}',
             limit=MAX_TEST_CROP_IDS,
         )
-    await get_config_store().refresh(opensearch)
+    await get_config_store().refresh()
     profile = resolve_region_profile(body.profile_name)
     if body.profile_name is not None and profile is None:
         raise api_error(422, 'unknown_profile', f'{body.profile_name!r} is not a known profile')
     pack, revision, is_draft = await _resolve_pack(
-        opensearch,
         name=body.pack_name,
         revision=body.pack_revision,
         draft=body.draft,
         profile=profile,
     )
     endpoint = await resolve_test_vlm(
-        opensearch,
         name=body.vlm_name,
         revision=body.vlm_revision,
         draft=body.vlm_draft,
@@ -246,10 +259,10 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
         raise api_error(
             409, 'no_active_profile', 'combined needs a region profile (active or profile_name)'
         )
-    class_names, name_to_id = await _registry(opensearch)
+    class_names, name_to_id = await _registry()
     if body.class_names is not None:
         class_names = body.class_names
-    crops = await _load_crops(opensearch, body.crop_ids)
+    crops = await _load_crops(body.crop_ids)
     if body.call in ('classify', 'assist') and not class_names:
         raise api_error(
             422,
@@ -291,9 +304,11 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
         ConfigTestTimeoutError,
         VlmTransportError,
         CropImageUnavailableError,
+        DerivedBusyError,
     ) as exc:
         raise _guard_errors(exc) from exc
     result = run.probe
+    thumbnails = {c.crop_id: _thumbnail_url(c) for c in crops}
     return PackTestResponse(
         call=body.call,
         pack=_pack_ref(pack, revision, is_draft),
@@ -307,6 +322,7 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
         results=[
             PackTestCropResult(
                 crop_id=r.crop_id,
+                thumbnail_url=thumbnails[r.crop_id],
                 box_id=r.box_id,
                 parsed=r.parsed,
                 preview_item=r.preview,
@@ -318,7 +334,7 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
             None,
             pack.to_dict(),
             profile=profile,
-            class_names=frozenset((await _registry(opensearch))[0]),
+            class_names=frozenset((await _registry())[0]),
         ),
     )
 
@@ -327,7 +343,7 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
 
 
 async def _resolve_profile(
-    opensearch: Any, body: RegionTestRequest
+    body: RegionTestRequest,
 ) -> tuple[DetectionProfile, int | None, str | None, ValidationReport]:
     """``(profile, revision, stamped name, validation)`` -- the stamp name is
     ``None`` for a draft (never saved). The segmenter-prompt override is
@@ -355,7 +371,7 @@ async def _resolve_profile(
         record = profile_store.build_record(body.profile_name, revision=body.profile_revision)
         if record is None and body.profile_revision is not None:
             record = await profile_store.get_revision_record(
-                opensearch, body.profile_name, body.profile_revision
+                body.profile_name, body.profile_revision
             )
         if record is None:
             raise api_error(422, 'unknown_profile', f'{body.profile_name!r} is not a known profile')
@@ -371,7 +387,7 @@ async def _resolve_profile(
         name,
         data,
         segmenter_health=configured_segmenter_health,
-        class_names=frozenset((await _registry(opensearch))[0]),
+        class_names=frozenset((await _registry())[0]),
         project_slug=get_curation_config().project_slug,
     )
     if not report.ok:
@@ -391,7 +407,7 @@ def _leg_wire(leg: Leg) -> RegionTestLeg:
 
 @router.post('/region_profiles/test', response_model=RegionTestResponse)
 async def test_region_profile(
-    body: RegionTestRequest, opensearch: OpenSearchDep
+    body: RegionTestRequest,
 ) -> RegionTestResponse:
     """Run a profile's detector and segmenter legs over one stored crop, show
     every raw candidate with what the worker's selection does with it, and the
@@ -403,20 +419,18 @@ async def test_region_profile(
     ``test_busy``. Writes nothing. Not modeled: the worker's VLM
     ``region_visible`` pre-filter, which may mark a crop ``no_region_visible``
     before any detection runs; the preview always runs the legs."""
-    await get_config_store().refresh(opensearch)
-    profile, revision, stamp_name, report = await _resolve_profile(opensearch, body)
+    await get_config_store().refresh()
+    profile, revision, stamp_name, report = await _resolve_profile(body)
     verify: VerifyContext | None = None
     verify_ref: tuple[PackTestPackRef, PackTestVlmRef] | None = None
     if body.verify:
         pack, pack_revision, pack_draft = await _resolve_pack(
-            opensearch,
             name=body.prompt_pack_name,
             revision=body.prompt_pack_revision,
             draft=body.prompt_pack_draft,
             profile=profile,
         )
         endpoint = await resolve_test_vlm(
-            opensearch,
             name=body.vlm_name,
             revision=body.vlm_revision,
             draft=body.vlm_draft,
@@ -425,7 +439,7 @@ async def test_region_profile(
             profile=profile,
         )
         labeler = await _labeler(endpoint, pack)
-        class_names, name_to_id = await _registry(opensearch)
+        class_names, name_to_id = await _registry()
         verify = VerifyContext(
             labeler=labeler,
             pack_stamp=prompt_pack_stamp(pack, revision=pack_revision),
@@ -436,12 +450,17 @@ async def test_region_profile(
             _pack_ref(pack, pack_revision, pack_draft),
             _vlm_ref(endpoint, draft=body.vlm_draft is not None, labeler=labeler),
         )
-    (crop,) = await _load_crops(opensearch, [body.crop_id])
-    jpeg = load_item_crop_jpeg(crop.crop_id, str(crop.image_path), crop.bbox)
+    (crop,) = await _load_crops([body.crop_id])
+    try:
+        jpegs = await crop_jpegs(
+            [CropRequest(crop.crop_id, crop.photo, crop.bbox)],
+            max_side=get_curation_config().crop_max_side,
+        )
+    except DerivedBusyError as exc:
+        raise _guard_errors(exc) from exc
+    jpeg = jpegs.get(crop.crop_id)
     if jpeg is None:
         raise api_error(404, 'image_not_found', f"crop {crop.crop_id!r}'s image could not be read")
-    from src.app.resources import get_async_triton_pool
-
     prompt = (
         body.segmenter_text_prompt
         if body.segmenter_text_prompt is not None
@@ -455,6 +474,7 @@ async def test_region_profile(
             run = await bounded(
                 run_region_test(
                     source=crop.source,
+                    record=crop.record,
                     crop_id=crop.crop_id,
                     jpeg=jpeg,
                     profile=profile,
@@ -462,7 +482,6 @@ async def test_region_profile(
                     stamp_revision=revision,
                     segmenter_prompt=prompt,
                     segmenter_url=first_segmenter_url(),
-                    triton_pool=get_async_triton_pool,
                     verify=verify,
                 )
             )
@@ -497,6 +516,7 @@ async def test_region_profile(
     )
     return RegionTestResponse(
         crop_id=crop.crop_id,
+        thumbnail_url=_thumbnail_url(crop),
         profile=RegionTestProfileRef(
             name=stamp_name, revision=revision, draft=body.draft is not None
         ),

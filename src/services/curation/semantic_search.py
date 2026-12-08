@@ -1,63 +1,75 @@
-"""Semantic search over the curation items index: by text and by a stored crop vector.
+"""Semantic search over the items of a project: by text, by a stored vector, by a picture.
 
-``GET /curation/projects/{project}/search/similar`` ranks items by similarity to the stored ``pe_embedding``
-of one crop (no encoder). ``GET /curation/projects/{project}/search/text`` (``src.routers.curation.search``) encodes a
-free-text query through the PE-Core-L14-336 **text** tower
-(:class:`src.clients.pe_encoder.PEEncoder`), builds an OpenSearch ``knn``
-query against the item's PE-Core **image**-tower embedding
-(``pe_embedding`` — same checkpoint, same L2-normalized 1024-d space, see
-``pe_encoder.py``'s module docstring), and hydrates the resulting doc ids
-into the same response shape ``review.review_queue`` uses.
+``GET /curation/projects/{project}/search/similar`` ranks items by similarity to the stored vector
+of one crop (no encoder). ``GET /curation/projects/{project}/search/text``
+(``src.routers.curation.search``) encodes a free-text query through the text tower of the model
+behind the searched space (:class:`src.clients.pe_encoder.PEEncoder`, Triton only).
+
+Every search runs against one *space* of the bound project's registry: the target's primary
+space unless ``space`` names another live one. ``fuse`` adds more spaces and merges the
+per-space rankings by reciprocal rank fusion (RRF); an item keeps the cosine ``semantic_score``
+of the first space that found it, and ``score_space`` names that space. A query vector made in
+another space than the one it searches is refused (``EmbeddingSpaceMismatch``).
+
+A query vector made by an encoder or the engine is made first; the database transaction opens
+after (no session is held across the call, LANE_RULES 3.10). The filter is the item filter of the
+record (:func:`src.db.queries.item_filter.item_filter_sql`) with the review-queue invariants a bare
+search respects.
 
 Gated end-to-end by ``OP_SEMANTIC_SEARCH_ENABLED`` (default on since #371, read with
 ``env_bool``); see ``search.py`` for the disabled-flag 400 response.
-
-Always searches ``CurationConfig.items_index`` — the same override-aware
-config every other curation router uses, so an operator flipping the
-configured index name picks up the change for free.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
-from src.config import ITEM_EMBEDDING_FIELD, CurationConfig, get_curation_config
-from src.config.project_context import project_api_base, run_in_executor_bound
-from src.config.region_fields import RegionFields, get_region_fields
+import numpy as np
+
+from src.clients.pe_encoder import _l2_normalize
+from src.config.project_context import current_project_id, project_api_base, run_in_executor_bound
 from src.core.logging import get_logger
-from src.domain.embedding_state import not_embedded_clause
-from src.schemas.curation.search_target import SearchTarget
-from src.services.curation import review_queries
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
-from src.services.curation.region_box_embeddings import box_vector_source_includes
-from src.services.curation.semantic_search_box import (
-    attach_match,
-    box_k,
-    box_source_excludes,
-    build_box_knn_query,
-    no_box_vectors_clause,
+from src.db.queries.item_filter import (
+    PENDING_REVIEW,
+    FilterSql,
+    item_filter_sql,
+    near_dups,
+    refuse_pending,
+    visibility_clauses,
 )
-from src.services.curation.wire import item_list_source_excludes, serialize_item
+from src.db.queries.item_filter.review import check_tab
+from src.db.repos import vector_search
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.vectors import vector_literal
+from src.db.session import project_tx
+from src.domain.embedding_spaces import ResolvedSpace, Target
+from src.domain.item_filter import ItemFilter
+from src.domain.wire_ids import WireIdError, to_uuid
+from src.schemas.curation.search_target import SearchTarget
+from src.services.curation.image_facts import crop_thumbnail_url
+from src.services.curation.semantic_search_run import (
+    QueryVector,
+    VectorFor,
+    resolve_search_spaces,
+    run_search,
+)
+from src.services.embedding_spaces.resolve import embedding_space
+from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.rejections import rejection
-from src.utils.search_timing import search_annotate, search_span
+from src.utils.search_timing import search_span
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 logger = get_logger(__name__)
-
-DEFAULT_KNN_FIELD = 'pe_embedding'
-
-# How many nearest neighbors to over-fetch from the knn clause before
-# paginating in Python. OpenSearch's `knn` query returns at most `k` hits
-# total (not "per shard, then merged further") once filtered, so k must
-# cover through the end of the requested page.
-_MAX_K = 2000
-
-
-def _source_excludes(fields: RegionFields) -> list[str]:
-    """Never ship raw embedding vectors or class_id_history (this
-    is a paginated list endpoint; history is undo-only)."""
-    return item_list_source_excludes(fields)
 
 
 class SemanticSearchDisabledError(RuntimeError):
@@ -66,444 +78,310 @@ class SemanticSearchDisabledError(RuntimeError):
     future caller that wants a typed signal instead of an env re-check."""
 
 
-def _build_filter(
-    *,
-    tab: str | None,
-    cluster_id: int | None,
-    date_from: str | None,
-    date_to: str | None,
-    max_rank: int | None,
-    min_blur_ratio: float | None,
-    hide_near_duplicates: bool,
-    include_test: bool,
-    item_filter: ItemFilter | None = None,
-) -> list[dict[str, Any]]:
-    """Compose the kNN query's ``filter`` clause.
+@dataclass(frozen=True)
+class SearchFilter:
+    """A search's filter before the database is read: the item filter, the conjuncts that are not
+    filter fields and their bound values."""
 
-    Reuses :func:`review_queries.build_tab_query` for the ``tab`` cohort
-    (same ``must``/``must_not`` a human would see on ``/review``) rather
-    than re-deriving tab semantics here — a semantic-search-within-a-tab
-    result set stays consistent with what that tab's plain listing shows.
-    """
-    filters: list[dict[str, Any]] = []
-    must_not: list[dict[str, Any]] = []
-
-    if tab:
-        tab_must, tab_must_not, _reason = review_queries.build_tab_query(
-            tab, include_test=include_test, text=None, max_rank=max_rank
-        )
-        filters.extend(tab_must)
-        must_not.extend(tab_must_not)
-    else:
-        # No tab selected — still honor the review-queue invariants a bare
-        # semantic search over the whole pool should respect: validated
-        # items and permanently-dismissed items stay out, same as every
-        # /review tab (review_queries.build_tab_query's own must_not).
-        must_not.append({'term': {'class_validated': True}})
-        must_not.append({'exists': {'field': 'review_dismissed_at'}})
-        must_not.append({'term': {'class_excluded': True}})
-        if not include_test:
-            must_not.append({'term': {'test_holdout': True}})
-        if max_rank is not None:
-            filters.append({'range': {'crop_rank_in_image': {'lte': max_rank}}})
-
-    filters.extend(item_filter_clauses(item_filter or ItemFilter()))
-    if cluster_id is not None:
-        filters.append({'term': {'cluster_id': cluster_id}})
-
-    if date_from is not None or date_to is not None:
-        date_range: dict[str, Any] = {}
-        if date_from is not None:
-            date_range['gte'] = date_from
-        if date_to is not None:
-            date_range['lte'] = date_to
-        filters.append({'range': {'created_at': date_range}})
-
-    # Null-safe clarity slider — same "missing field never hides the item"
-    # pattern review.review_queue uses for min_blur_ratio.
-    if min_blur_ratio is not None:
-        filters.append(
-            {
-                'bool': {
-                    'should': [
-                        {'range': {'blur_lap_ratio': {'gte': min_blur_ratio}}},
-                        {'bool': {'must_not': {'exists': {'field': 'blur_lap_ratio'}}}},
-                    ],
-                    'minimum_should_match': 1,
-                }
-            }
-        )
-
-    if hide_near_duplicates:
-        filters.append(
-            {
-                'bool': {
-                    'should': [
-                        {'term': {'dup_is_representative': True}},
-                        {'bool': {'must_not': {'exists': {'field': 'dup_is_representative'}}}},
-                    ],
-                    'minimum_should_match': 1,
-                }
-            }
-        )
-
-    if must_not:
-        filters.append({'bool': {'must_not': must_not}})
-
-    return filters
+    item_filter: ItemFilter
+    extra: tuple[str, ...]
+    params: dict[str, object]
 
 
-def build_knn_query(
-    vector: list[float],
-    *,
-    k: int,
-    filter_clause: list[dict[str, Any]],
-    field: str = DEFAULT_KNN_FIELD,
-) -> dict[str, Any]:
-    """Build the OpenSearch ``knn`` query body clause.
-
-    ``filter_clause`` is wrapped in a single ``bool.filter`` — the k-NN
-    plugin accepts an arbitrary query DSL clause here (pre/post-filter
-    depending on the ``faiss``/HNSW engine's efficient-filtering support);
-    this module doesn't second-guess that, it just hands the composed
-    filter through.
-    """
-    knn: dict[str, Any] = {'vector': vector, 'k': k}
-    if filter_clause:
-        knn['filter'] = {'bool': {'filter': filter_clause}}
-    return {'knn': {field: knn}}
+def _timestamp(value: str, name: str) -> str:
+    try:
+        datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f'{name} is not an ISO date or datetime: {value!r}') from exc
+    return value
 
 
-def _hydrate_item(hit: dict[str, Any], fields: RegionFields, api_prefix: str) -> dict[str, Any]:
-    """Project one OpenSearch hit onto the shared wire item (same keys as
-    ``/crops`` and ``/review``) plus a ``semantic_score`` (the raw kNN
-    cosine-similarity ``_score``) so the UI can render a relevance chip.
-    """
-    item = serialize_item(
-        hit.get('_source') or {}, hit.get('_id', ''), storage=fields, api_prefix=api_prefix
-    )
-    item['semantic_score'] = hit.get('_score')
-    return item
-
-
-def _filter_for(
-    *,
+def _prepared(
     item_filter: ItemFilter | None,
+    *,
     tab: str | None,
-    cluster_id: int | None,
+    cluster_uid: uuid.UUID | None,
     date_from: str | None,
     date_to: str | None,
-    max_rank: int | None,
     min_blur_ratio: float | None,
     hide_near_duplicates: bool,
     include_test: bool,
-) -> list[dict[str, Any]]:
-    """The kNN ``filter`` clause both search routes share (one place, so they cannot drift)."""
-    item_filter = item_filter or ItemFilter()
-    return _build_filter(
-        item_filter=item_filter.model_copy(update={'max_rank': None}),
-        tab=tab,
-        cluster_id=cluster_id,
-        date_from=date_from,
-        date_to=date_to,
-        max_rank=max_rank if max_rank is not None else item_filter.max_rank,
-        min_blur_ratio=min_blur_ratio,
-        hide_near_duplicates=hide_near_duplicates,
-        include_test=include_test,
-    )
+) -> SearchFilter:
+    base = item_filter or ItemFilter()
+    update: dict[str, Any] = {}
+    if tab is not None:
+        check_tab(tab)  # model_copy does not validate
+        update['review_tab'] = tab
+    if cluster_uid is not None:
+        update['cluster_uids'] = [*base.cluster_uids, cluster_uid]
+    if min_blur_ratio is not None:
+        update['min_blur_ratio'] = max(min_blur_ratio, base.min_blur_ratio or 0.0)
+    merged = base.model_copy(update=update)
+    refuse_pending(merged)
+    # With no tab a search keeps the review queue's invariants: validated, dismissed and excluded
+    # items stay out; a tab names its own cohort.
+    extra = [] if tab else [PENDING_REVIEW]
+    extra.extend(visibility_clauses(include_test=include_test, include_excluded=True))
+    if hide_near_duplicates:
+        extra.append(near_dups.hidden_clause())
+    params: dict[str, object] = {}
+    if date_from is not None:
+        extra.append('s.created_at >= CAST(:search_from AS timestamptz)')
+        params['search_from'] = _timestamp(date_from, 'date_from')
+    if date_to is not None:
+        extra.append('s.created_at <= CAST(:search_to AS timestamptz)')
+        params['search_to'] = _timestamp(date_to, 'date_to')
+    return SearchFilter(merged, tuple(extra), params)
 
 
-async def _knn_page(
+def prepare_filter(
+    item_filter: ItemFilter | None,
     *,
-    opensearch: Any,
-    vector: list[float],
-    filter_clause: list[dict[str, Any]],
-    page: int,
-    page_size: int,
-    min_score: float | None,
-    cfg: CurationConfig,
-    fields: RegionFields,
-    target: SearchTarget = SearchTarget.ITEM,
-    skip_box: tuple[str, str] | None = None,
-) -> dict[str, Any]:
-    """Run one filtered kNN page for ``vector`` and hydrate it into the wire page.
+    tab: str | None = None,
+    cluster_uid: uuid.UUID | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    min_blur_ratio: float | None = None,
+    hide_near_duplicates: bool = False,
+    include_test: bool = False,
+) -> SearchFilter:
+    """The filter of a search from the request's fields, checked before any engine call; 400
+    ``invalid_request`` for a malformed value or a filter whose family has not moved to the
+    record yet (a search never ignores a predicate)."""
+    try:
+        return _prepared(
+            item_filter,
+            tab=tab,
+            cluster_uid=cluster_uid,
+            date_from=date_from,
+            date_to=date_to,
+            min_blur_ratio=min_blur_ratio,
+            hide_near_duplicates=hide_near_duplicates,
+            include_test=include_test,
+        )
+    except ValueError as exc:  # FilterNotMovedError is a ValueError
+        raise rejection(400, 'invalid_request', str(exc)) from exc
 
-    ``target=box`` ranks the per-box vectors instead; the page is still one card per item, each
-    with the box that matched best. ``skip_box`` is the query's own ``(crop_id, box_id)``."""
-    # `k` is the ANN candidate depth (how many nearest neighbors the
-    # kNN plugin considers) — it must cover through the end of the
-    # requested page, so it stays `page * page_size` (capped at _MAX_K).
-    # `from`/`size` are a *separate* concern: which slice of those k
-    # candidates the response actually carries. The old code conflated
-    # them — it asked OpenSearch for all k hits (up to 2000) and sliced
-    # to one page in Python, paying the network/JSON cost for every
-    # candidate on every page request. `from`/`size` let OpenSearch do
-    # that slicing server-side; only `page_size` hits cross the wire.
-    excludes = _source_excludes(fields)
-    match target:
-        case SearchTarget.ITEM:
-            knn_query = build_knn_query(
-                vector, k=min(_MAX_K, page * page_size), filter_clause=filter_clause
-            )
-            unsearchable = not_embedded_clause()
-        case SearchTarget.BOX:
-            knn_query = build_box_knn_query(
-                vector,
-                k=box_k(page, page_size, max_k=_MAX_K),
-                filter_clause=filter_clause,
-                fields=fields,
-                inner_size=2 if skip_box else 1,
-            )
-            excludes = box_source_excludes(excludes, fields)
-            unsearchable = no_box_vectors_clause(fields)
-        case _:
-            raise ValueError(f'unknown search target: {target!r}')
 
-    body: dict[str, Any] = {
-        'size': page_size,
-        'from': (page - 1) * page_size,
-        'query': knn_query,
-        '_source': {'excludes': excludes},
-    }
-    if min_score is not None:
-        # Top-level min_score is a generic post-scoring filter — applies
-        # the same way regardless of query type, so this replaces the
-        # old client-side hit filtering without changing semantics.
-        body['min_score'] = min_score
+async def search_where(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    flt: SearchFilter,
+    *,
+    without_item: int | None = None,
+) -> FilterSql:
+    """The filter as SQL over ``item_state s``, for a session inside ``project_tx``.
+    ``without_item`` drops one item (the query's own crop)."""
+    with search_span('filter_build'):
+        try:
+            scope = await resolve_scope(session, project_id, flt.item_filter)
+            sql = item_filter_sql(flt.item_filter, scope, extra=flt.extra)
+        except ValueError as exc:
+            raise rejection(400, 'invalid_request', str(exc)) from exc
+    where, params = sql.where, {**sql.params, **flt.params}
+    if without_item is not None:
+        where = f'({where}) AND s.item_key <> :search_self'
+        params['search_self'] = without_item
+    return FilterSql(where, params)
 
-    # The unembedded count shares only the filter with the kNN search, so the two run together:
-    # on a filtered query the count is a full filter pass (4-8 ms at 91k items) and used to be
-    # paid on top of the search (#384).
-    # kNN only sees items with a vector, so "no results" must not read as "no
-    # matches": say how many in-scope items it could not search.
-    async def _knn() -> Any:
-        with search_span('knn'):
-            return await opensearch.search(index=cfg.items_index, body=body)
 
-    async def _unembedded_count() -> Any:
-        with search_span('unembedded_count'):
-            return await opensearch.count(
-                index=cfg.items_index,
-                body={'query': {'bool': {'filter': [*filter_clause, unsearchable]}}},
-            )
+async def text_vectors(
+    pe_encoder: Any, executor: Any, query: str, spaces: Sequence[ResolvedSpace]
+) -> dict[str, QueryVector]:
+    """Encode ``query`` once per text model the spaces need, each with the tower of its own model
+    (``pe_encoder`` for PE-Core's, the process's CLIP text tower for the CLIP model's), refusing (422) a space
+    whose text model this API does not serve."""
+    by_model: dict[str, tuple[Any, list[ResolvedSpace]]] = {}
+    for space in spaces:
+        tower = text_tower_for(space, pe_encoder)
+        by_model.setdefault(tower.text_model, (tower, []))[1].append(space)
 
-    with search_span('knn_page'):
-        resp, unembedded = await asyncio.gather(_knn(), _unembedded_count())
-    search_annotate('os_took_ms', int(resp.get('took') or 0))
-    hits = (resp.get('hits') or {}).get('hits') or []
-    total = int(((resp.get('hits') or {}).get('total') or {}).get('value', len(hits)))
+    loop = asyncio.get_running_loop()
+    vectors: dict[str, QueryVector] = {}
+    with search_span('encode'):
+        for tower, group in by_model.values():
+            rows = await run_in_executor_bound(loop, executor, tower.encode_text, [query])
+            literal = vector_literal(_l2_normalize(np.asarray(rows, np.float32))[0].tolist())
+            vectors.update({s.space_key: QueryVector(literal, s.space_key) for s in group})
+    return vectors
 
-    items: list[dict[str, Any]] = []
-    with search_span('hydrate'):
-        for hit in hits:
-            item = _hydrate_item(hit, fields, project_api_base())
-            if target is SearchTarget.BOX and not attach_match(item, hit, fields, skip=skip_box):
-                total = max(0, total - 1)
-                continue
-            items.append(item)
 
+def _empty_page(page: int, page_size: int, spaces: Sequence[ResolvedSpace]) -> dict[str, Any]:
     return {
-        'items': items,
-        'total': total,
+        'items': [],
+        'total': 0,
         'page': page,
         'page_size': page_size,
-        'unembedded_in_scope': int((unembedded or {}).get('count', 0)),
+        'unembedded_in_scope': 0,
+        'space': spaces[0].space_key,
+        'fuse': [s.space_key for s in spaces[1:]],
     }
 
 
-def _stored_box_vector(
-    source: dict[str, Any], box_id: str, crop_id: str, fields: RegionFields
-) -> list[float]:
-    """The stored vector of box ``box_id`` of a crop; 404 ``box_not_found`` / 409
-    ``box_not_embedded`` when the crop has no such box / the box has no vector."""
-    known = {b.get('box_id') for b in source.get(fields.boxes) or [] if isinstance(b, dict)}
-    for entry in source.get(fields.box_embeddings) or []:
-        if entry.get('box_id') != box_id:
-            continue
-        vector = entry.get('embedding')
-        if isinstance(vector, list) and vector:
-            return vector
-        known.add(box_id)
-    if box_id in known:
-        raise rejection(409, 'box_not_embedded', f'box {box_id} of crop {crop_id} has no vector')
-    raise rejection(404, 'box_not_found', f"no box '{box_id}' on crop '{crop_id}'")
+def lookup(vectors: dict[str, QueryVector]) -> VectorFor:
+    """A ``vector_for`` over query vectors made before the transaction opened."""
+
+    async def vector_for(space: ResolvedSpace) -> QueryVector:
+        return vectors[space.space_key]
+
+    return vector_for
 
 
 async def semantic_text_search(
     *,
-    opensearch: Any,
+    session: AsyncSession,
     pe_encoder: Any,
     executor: Any,
     query: str,
     page: int,
     page_size: int,
-    cluster_id: int | None = None,
+    cluster_uid: uuid.UUID | None = None,
     tab: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    max_rank: int | None = None,
     min_blur_ratio: float | None = None,
     hide_near_duplicates: bool = False,
     min_score: float | None = None,
     include_test: bool = False,
     item_filter: ItemFilter | None = None,
     target: SearchTarget = SearchTarget.ITEM,
-    config: CurationConfig | None = None,
-    fields: RegionFields | None = None,
+    space_key: str | None = None,
+    fuse: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Run one semantic text search and return ``{items, total, page, page_size}``.
+    """Run one semantic text search and return ``{items, total, page, page_size, space, fuse}``.
 
-    ``pe_encoder.encode_text`` is a blocking, CPU-bound call (ONNX Runtime,
-    PyTorch, or a synchronous Triton gRPC request, per its backend) —
-    it is **never** invoked inline on the event loop; the caller-supplied
-    ``executor`` (the app's shared ``ThreadPoolExecutor``, same one every
-    other CPU-bound curation path uses) runs it via
-    ``loop.run_in_executor``.
+    ``pe_encoder.encode_text`` is a blocking call (a synchronous Triton gRPC request) — it is
+    **never** invoked inline on the event loop; the caller-supplied ``executor`` (the app's
+    shared ``ThreadPoolExecutor``) runs it via ``loop.run_in_executor``. The transaction opens
+    after the query is encoded.
     """
+    project_id = current_project_id()
+    spaces = await resolve_search_spaces(target, space_key, fuse)
     if not query or not query.strip():
-        return {
-            'items': [],
-            'total': 0,
-            'page': page,
-            'page_size': page_size,
-            'unembedded_in_scope': 0,
-        }
-
-    cfg = config or get_curation_config()
-    region_fields = fields or get_region_fields()
-
-    loop = asyncio.get_running_loop()
-    with search_span('encode'):
-        vectors = await run_in_executor_bound(loop, executor, pe_encoder.encode_text, [query])
-    vector = vectors[0].tolist()
-
-    with search_span('filter_build'):
-        filter_clause = _filter_for(
-            item_filter=item_filter,
-            tab=tab,
-            cluster_id=cluster_id,
-            date_from=date_from,
-            date_to=date_to,
-            max_rank=max_rank,
-            min_blur_ratio=min_blur_ratio,
-            hide_near_duplicates=hide_near_duplicates,
-            include_test=include_test,
-        )
-    return await _knn_page(
-        opensearch=opensearch,
-        vector=vector,
-        filter_clause=filter_clause,
-        page=page,
-        page_size=page_size,
-        min_score=min_score,
-        cfg=cfg,
-        fields=region_fields,
-        target=target,
+        return _empty_page(page, page_size, spaces)
+    flt = prepare_filter(
+        item_filter,
+        tab=tab,
+        cluster_uid=cluster_uid,
+        date_from=date_from,
+        date_to=date_to,
+        min_blur_ratio=min_blur_ratio,
+        hide_near_duplicates=hide_near_duplicates,
+        include_test=include_test,
     )
+    vectors = await text_vectors(pe_encoder, executor, query, spaces)
+    async with project_tx(session, project_id):
+        where = await search_where(session, project_id, flt)
+        return await run_search(
+            session,
+            project_id,
+            spaces=spaces,
+            vector_for=lookup(vectors),
+            where=where,
+            page=page,
+            page_size=page_size,
+            min_score=min_score,
+            target=target,
+        )
+
+
+async def _source_space(box_id: str | None, space: ResolvedSpace) -> ResolvedSpace:
+    """The space the stored query vector is read from: the same-keyed space of what the query
+    names (the crop's item vector, or the box's vector with ``box_id``)."""
+    return await embedding_space(Target.ITEM if box_id is None else Target.BOX, space.space_key)
 
 
 async def semantic_similar_search(
     *,
-    opensearch: Any,
+    session: AsyncSession,
     crop_id: str,
     page: int,
     page_size: int,
     box_id: str | None = None,
     target: SearchTarget = SearchTarget.ITEM,
     exclude_self: bool = True,
-    cluster_id: int | None = None,
+    cluster_uid: uuid.UUID | None = None,
     tab: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    max_rank: int | None = None,
     min_blur_ratio: float | None = None,
     hide_near_duplicates: bool = False,
     min_score: float | None = None,
     include_test: bool = False,
     item_filter: ItemFilter | None = None,
-    config: CurationConfig | None = None,
-    fields: RegionFields | None = None,
+    space_key: str | None = None,
+    fuse: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Rank items by similarity to the stored vector of ``crop_id`` (same page and filters
     as :func:`semantic_text_search`; nothing is encoded).
 
-    With ``box_id`` the query vector is that box's stored vector instead of the crop's. Refuses
-    404 ``not_found`` for a crop the bound project's items index lacks (``box_not_found`` for
-    a box it lacks) and 409 ``crop_not_embedded`` (``box_not_embedded``) for one without a
-    vector, so a missing source never reads as "no neighbours".
+    With ``box_id`` the query vector is that box's stored vector instead of the crop's. The
+    vector of each searched space is the one stored under that space's key. Refuses 404
+    ``not_found`` for a crop the bound project lacks (``box_not_found`` for a box it lacks) and
+    409 ``crop_not_embedded`` (``box_not_embedded``) for one without a vector in a searched
+    space, so a missing source never reads as "no neighbours".
 
     ``exclude_self`` drops the source crop; with ``box_id`` on ``target=box`` it drops only the
     source box, so the crop's other boxes can still match.
     """
-    cfg = config or get_curation_config()
-    region_fields = fields or get_region_fields()
-
-    with search_span('source_vector'):
-        resp = await opensearch.search(
-            index=cfg.items_index,
-            body={
-                'size': 1,
-                'query': {'ids': {'values': [crop_id]}},
-                '_source': {
-                    'includes': [
-                        ITEM_EMBEDDING_FIELD,
-                        'embedding_state',
-                        f'{region_fields.boxes}.box_id',
-                        *box_vector_source_includes(region_fields),
-                    ]
-                },
-            },
-        )
-    hits = (resp.get('hits') or {}).get('hits') or []
-    if not hits:
-        raise rejection(404, 'not_found', f"no crop '{crop_id}' in this project")
-    source = hits[0].get('_source') or {}
-    if box_id is not None:
-        vector = _stored_box_vector(source, box_id, crop_id, region_fields)
-    else:
-        stored = source.get(ITEM_EMBEDDING_FIELD)
-        if not isinstance(stored, list) or not stored:
-            state = source.get('embedding_state') or 'unknown'
-            raise rejection(409, 'crop_not_embedded', f'crop {crop_id} has no vector ({state})')
-        vector = stored
-    skip_box = None
-
-    with search_span('filter_build'):
-        filter_clause = _filter_for(
-            item_filter=item_filter,
-            tab=tab,
-            cluster_id=cluster_id,
-            date_from=date_from,
-            date_to=date_to,
-            max_rank=max_rank,
-            min_blur_ratio=min_blur_ratio,
-            hide_near_duplicates=hide_near_duplicates,
-            include_test=include_test,
-        )
-    if exclude_self:
-        if box_id is not None and target is SearchTarget.BOX:
-            skip_box = (crop_id, box_id)
-        else:
-            filter_clause.append({'bool': {'must_not': [{'ids': {'values': [crop_id]}}]}})
-    return await _knn_page(
-        opensearch=opensearch,
-        vector=vector,
-        filter_clause=filter_clause,
-        page=page,
-        page_size=page_size,
-        min_score=min_score,
-        cfg=cfg,
-        fields=region_fields,
-        target=target,
-        skip_box=skip_box,
+    project_id = current_project_id()
+    spaces = await resolve_search_spaces(target, space_key, fuse)
+    sources = {s.space_key: await _source_space(box_id, s) for s in spaces}
+    flt = prepare_filter(
+        item_filter,
+        tab=tab,
+        cluster_uid=cluster_uid,
+        date_from=date_from,
+        date_to=date_to,
+        min_blur_ratio=min_blur_ratio,
+        hide_near_duplicates=hide_near_duplicates,
+        include_test=include_test,
     )
+    try:
+        crop = to_uuid(crop_id)
+    except WireIdError as exc:
+        raise rejection(404, 'not_found', f"no crop '{crop_id}' in this project") from exc
+    async with project_tx(session, project_id):
+        with search_span('source_vector'):
+            subject = await vector_search.subject_of(session, project_id, crop, box_id)
+        if subject is None:
+            raise rejection(404, 'not_found', f"no crop '{crop_id}' in this project")
+        if box_id is not None and subject.box_key is None:
+            raise rejection(404, 'box_not_found', f"no box '{box_id}' on crop '{crop_id}'")
+        subject_key = subject.item_key if subject.box_key is None else subject.box_key
+
+        async def vector_for(space: ResolvedSpace) -> QueryVector:
+            source = sources[space.space_key]
+            stored = await vector_search.stored_vector(session, source.vector_table, subject_key)
+            if stored is None and box_id is not None:
+                raise rejection(
+                    409, 'box_not_embedded', f'box {box_id} of crop {crop_id} has no vector'
+                )
+            if stored is None:
+                raise rejection(409, 'crop_not_embedded', f'crop {crop_id} has no vector')
+            return QueryVector(stored, source.space_key)
+
+        own_box = exclude_self and box_id is not None and target is SearchTarget.BOX
+        where = await search_where(
+            session,
+            project_id,
+            flt,
+            without_item=subject.item_key if exclude_self and not own_box else None,
+        )
+        page_of = await run_search(
+            session,
+            project_id,
+            spaces=spaces,
+            vector_for=vector_for,
+            where=where,
+            page=page,
+            page_size=page_size,
+            min_score=min_score,
+            target=target,
+            excluded_key=subject.box_key if own_box else None,
+        )
+    source = crop_thumbnail_url(project_api_base(), crop_id, subject.cache_key, subject.revision)
+    return {**page_of, 'source_thumbnail_url': source}
 
 
-__all__ = [
-    'DEFAULT_KNN_FIELD',
-    'SemanticSearchDisabledError',
-    'build_knn_query',
-    'no_box_vectors_clause',
-    'semantic_similar_search',
-    'semantic_text_search',
-]
+__all__ = ['SemanticSearchDisabledError', 'semantic_similar_search', 'semantic_text_search']

@@ -1,179 +1,121 @@
-"""Exclude / un-exclude update builders for items (the labeler's Ignore + Undo).
+"""Exclude and restore: the labeler's Ignore and its Undo, as claims.
 
-Excluding parks an item in the excluded sentinel cluster and drops its
-class validation (an excluded item is never a training label). Before
-this module, that was a one-way loss: un-exclude could not know whether
-the item had been validated, so every un-excluded item — validated class
-labels included — fell into the residual pool (``cluster_id=None``),
-breaking the ``cluster_id == class_id`` invariant for validated items
-until the next recluster.
-
-Exclude now records the pre-exclusion validation and cluster placement in
-``excluded_prior_*`` fields; un-exclude restores them.
+Excluding writes an ``excluded`` claim; the fold then drops the item's class validation (an
+excluded item is never a training label) and every cluster reader filters the flag, so the item's
+placement is left alone. Restoring writes a ``restored`` claim, the one way back (M2): the class
+decision the person made before is still in the log, so it stands again, and nothing was copied
+aside to remember it. Both are bulk acts of one operation each, in chunks of 1,000, and both
+change the item's rank among its photo's items (an excluded item leaves the ranking), so the
+chunks lock the whole photo (:func:`~src.services.record.human.lock_scope`).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients.occ_locks import is_human_marker
-from src.services.curation.cluster_ids import cluster_kind
-
-
-EXCLUDED_CLUSTER_ID = -2
-"""Sentinel cluster for human-excluded items (see the clustering
-orchestrator's parked-id ranges)."""
-
-PRIOR_VALIDATED = 'excluded_prior_class_validated'
-PRIOR_CLUSTER_ID = 'excluded_prior_cluster_id'
-PRIOR_CLUSTER_SUBID = 'excluded_prior_cluster_subid'
+from src.config.project_context import current_project_id
+from src.domain import claim_builders
+from src.services.record.human import Act, run_act
+from src.utils.timeutil import now_iso
 
 
-def exclusion_update(current: dict[str, Any], *, reason: str, now: str) -> dict[str, Any]:
-    """Update doc excluding ``current``.
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
-    Re-excluding an already-excluded item only refreshes the reason and
-    timestamp: its recorded pre-exclusion state must survive, since the
-    live fields now hold the excluded placeholders.
-    """
-    update: dict[str, Any] = {
-        'class_excluded': True,
-        'excluded_at': now,
-        'excluded_by': 'human',
-        'excluded_reason': reason,
-        'updated_at': now,
-    }
-    if current.get('class_excluded'):
-        return update
-    update.update(
-        {
-            PRIOR_VALIDATED: bool(current.get('class_validated')),
-            PRIOR_CLUSTER_ID: current.get('cluster_id'),
-            PRIOR_CLUSTER_SUBID: current.get('cluster_subid'),
-            # Leave the candidate bucket so cluster counts drop
-            # immediately even before the next recluster.
-            'cluster_id': EXCLUDED_CLUSTER_ID,
-            'cluster_subid': None,
-            # An excluded item is not a validated class label.
-            'class_validated': False,
-        }
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.record.human import ActResult, Builder, Seen
+
+Target = Literal['crop_ids', 'selection']
+
+EXCLUDE_WRITER = 'human:batch_exclude_crops'
+RESTORE_WRITER = 'human:batch_unexclude_crops'
+
+
+@dataclass(frozen=True)
+class ExclusionResult:
+    changed: list[str]
+    """Wire ids of the items the act wrote a claim for."""
+    missing: list[str]
+    """Wire ids that no longer name an item (deleted while the person decided)."""
+    op_id: str | None
+    """The operation to undo (``POST /label_ops/{op_id}/undo``); ``None`` when the act wrote nothing."""
+
+
+def _result(done: ActResult) -> ExclusionResult:
+    return ExclusionResult(
+        list(done.written), list(done.missing), str(done.op_id) if done.written else None
     )
-    return update
 
 
-def unexclusion_update(
-    current: dict[str, Any],
-    *,
-    now: str,
-    live_candidate_ids: frozenset[int] = frozenset(),
+def exclude_builder(reason: str, op_id: str) -> Builder:
+    """Excluding an excluded item writes again, so the reason and the time are the newest."""
+
+    def build(seen: Seen) -> Act:
+        return Act(claims=claim_builders.exclude(seen.view, reason=reason, op_id=op_id))
+
+    return build
+
+
+def restore_builder(op_id: str) -> Builder:
+    """An item that is not excluded has nothing to restore: it is skipped, not written."""
+
+    def build(seen: Seen) -> Act:
+        if not seen.state.excluded:
+            return Act()
+        return Act(claims=claim_builders.restore(seen.view, op_id=op_id))
+
+    return build
+
+
+def _record_params(
+    writer: str, selected: int, target: Target, extra: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Update doc reversing an exclusion; ``{}`` if ``current`` isn't excluded.
-
-    A validated item returns to its class cluster (``cluster_id =
-    class_id``), keeping its sub-cluster only if it was recorded in that
-    same cluster. An unvalidated item excluded from its own class cluster
-    (``prior == class_id``) returns there too. An unvalidated item
-    excluded from a candidate cluster
-    that still has members (``live_candidate_ids``, resolved by the
-    caller) returns to it. Anything else drops to the residual pool
-    (``cluster_id=None``) for a fresh candidate assignment on the next
-    recluster -- a candidate id with no members left may have been
-    renumbered, so it is not trusted.
-
-    Items excluded before ``excluded_prior_class_validated`` was recorded
-    lost their validation flag at exclude time; for those a human-sourced
-    class (the only validated class a human exclusion could have wiped
-    without a record) is taken as validated. This checks specifically for
-    a human write (``is_human_marker``), NOT ``is_locked_class`` — lock
-    is a broader "never touch" rule (it also covers ``test_holdout`` and
-    validated imports) and is not the same claim as "a human validated
-    this", which is what the legacy branch is standing in for. Using the
-    broader lock check here would restore a `test_holdout` item with a
-    machine-set class as ``class_validated=True`` on un-exclude, which is
-    wrong: freezing a holdout item never implies a human validated it.
-    """
-    if not current.get('class_excluded'):
-        return {}
-    if PRIOR_VALIDATED in current and current[PRIOR_VALIDATED] is not None:
-        validated = bool(current[PRIOR_VALIDATED])
-    else:
-        validated = is_human_marker(current.get('class_source'))
-    class_id = current.get('class_id')
-    validated = validated and class_id is not None
-
-    update: dict[str, Any] = {
-        'class_excluded': False,
-        'excluded_at': None,
-        'excluded_by': None,
-        'excluded_reason': None,
-        PRIOR_VALIDATED: None,
-        PRIOR_CLUSTER_ID: None,
-        PRIOR_CLUSTER_SUBID: None,
-        'class_validated': validated,
-        'cluster_id': None,
-        'cluster_subid': None,
-        'updated_at': now,
-    }
-    prior = current.get(PRIOR_CLUSTER_ID)
-    if validated or (class_id is not None and cluster_kind(prior) == 'class' and prior == class_id):
-        update['cluster_id'] = class_id
-        if prior == class_id:
-            update['cluster_subid'] = current.get(PRIOR_CLUSTER_SUBID)
-    elif cluster_kind(prior) == 'candidate' and prior in live_candidate_ids:
-        update['cluster_id'] = prior
-        update['cluster_subid'] = current.get(PRIOR_CLUSTER_SUBID)
-    return update
-
-
-async def live_candidate_ids(opensearch: Any, index: str, crop_ids: list[str]) -> frozenset[int]:
-    """Candidate clusters these excluded crops came from that still have members."""
-    resp = await opensearch.mget(index=index, body={'ids': list(crop_ids)})
-    docs = [d.get('_source') or {} for d in resp.get('docs') or [] if d.get('found')]
-    live: set[int] = set()
-    for cid in prior_candidate_ids(docs):
-        if await cluster_member_count(opensearch, index, cid) > 0:
-            live.add(cid)
-    return frozenset(live)
-
-
-async def cluster_member_count(opensearch: Any, index: str, cluster_id: int) -> int:
-    """Items currently in ``cluster_id``."""
-    n = await opensearch.count(index=index, body={'query': {'term': {'cluster_id': cluster_id}}})
-    return int((n or {}).get('count', 0))
-
-
-def prior_candidate_ids(docs: list[dict[str, Any]]) -> set[int]:
-    """Candidate cluster ids the excluded ``docs`` were taken out of."""
+    """The fields of a readable :class:`~src.services.curation.label_ops.store.LabelOpRecord`, so
+    the operation lists in the label history and ``POST /label_ops/{op_id}/undo`` can read it."""
     return {
-        doc[PRIOR_CLUSTER_ID]
-        for doc in docs
-        if doc.get('class_excluded') and cluster_kind(doc.get(PRIOR_CLUSTER_ID)) == 'candidate'
+        'writer': writer,
+        'at': now_iso(),
+        'target': target,
+        'selected': selected,
+        **(extra or {}),
     }
 
 
-def park_restored_state_while_excluded(restored: dict[str, Any]) -> dict[str, Any]:
-    """Redirect a class-state restore (label Undo) on an excluded item.
+async def exclude_items(
+    crop_ids: Sequence[str], *, reason: str, target: Target = 'crop_ids'
+) -> ExclusionResult:
+    """Exclude the items from training and clustering as one operation (undo it by its id)."""
 
-    The item stays excluded, so its live validation/cluster fields keep
-    their excluded placeholders; the restored values become the
-    ``excluded_prior_*`` state that un-exclude will apply.
-    """
-    out = dict(restored)
-    out[PRIOR_VALIDATED] = bool(out.pop('class_validated'))
-    out[PRIOR_CLUSTER_ID] = out.pop('cluster_id')
-    out[PRIOR_CLUSTER_SUBID] = out.pop('cluster_subid')
-    return out
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return exclude_builder(reason, op_id)
+
+    done = await run_act(
+        current_project_id(),
+        crop_ids,
+        kind='exclude',
+        created_by=EXCLUDE_WRITER,
+        params=_record_params(EXCLUDE_WRITER, len(crop_ids), target, {'reason': reason}),
+        build_for=build_for,
+        ranked=True,
+    )
+    return _result(done)
 
 
-__all__ = [
-    'EXCLUDED_CLUSTER_ID',
-    'PRIOR_CLUSTER_ID',
-    'PRIOR_CLUSTER_SUBID',
-    'PRIOR_VALIDATED',
-    'cluster_member_count',
-    'exclusion_update',
-    'live_candidate_ids',
-    'park_restored_state_while_excluded',
-    'prior_candidate_ids',
-    'unexclusion_update',
-]
+async def restore_items(crop_ids: Sequence[str], *, target: Target = 'crop_ids') -> ExclusionResult:
+    """Reverse an exclusion as one operation; items that are not excluded are left alone."""
+
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return restore_builder(op_id)
+
+    done = await run_act(
+        current_project_id(),
+        crop_ids,
+        kind='unexclude',
+        created_by=RESTORE_WRITER,
+        params=_record_params(RESTORE_WRITER, len(crop_ids), target),
+        build_for=build_for,
+        ranked=True,
+    )
+    return _result(done)

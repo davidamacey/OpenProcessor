@@ -1,61 +1,56 @@
 """Per-box region-embedding stage for the curation detection worker.
 
 Embeds (PE-Core, 1024-d, L2-normalized) every box a pass accepted -- the
-live counterpart to ``scripts/curation/backfill_region_embeddings.py``,
-which catches boxes that arrived without one (human-drawn boxes, items
-accepted before this stage existed). Region clustering and
+live counterpart to the re-index of the box space, which catches boxes
+that arrived without one (human-drawn boxes, items accepted before this
+stage existed). Region clustering and
 ``GET /regions/suspected_false_positives``
-(:mod:`src.services.curation.clustering.region_box_clustering`) key off
+(:mod:`src.services.clustering.region_fp`) key off
 these vectors.
 
-The crop of a box is its stored pixels cut from the decoded source image, the cut the
-``embed`` reprocess scope and the GPU route make (``reprocess_embed.crop_arrays``), never
-the item-crop JPEG: a JPEG round trip moves the vector of a small box (#360). The source
-is decoded once per item for all of its boxes.
+The frame engine makes the vectors: it reads the stored photo by its key, cuts each box by the
+stored rectangle (the cut the ``embed`` reprocess scope makes) and answers one vector per box,
+never from the item-crop JPEG (a JPEG round trip moves the vector of a small box, #360). A photo
+is one engine call for all of its boxes; no picture reaches Python.
 
-Box ids are only final inside the write-time merge
-(:func:`~scripts.curation.worker.bulk_writer._merge` mints them against the
-live doc), so this stage keys its vectors by the box's pre-merge id
-(``_ItemTask.box_vectors``); the merge maps them onto the final ids and
-:func:`~scripts.curation.worker.bulk_writer._write_box_embeddings` writes
-them after the box list landed.
+Box ids are only final inside the write (``prepare_region_write`` plans them in
+the writer's transaction), so this stage keys its vectors by the box's pre-write
+id (``_ItemTask.box_vectors``); the writer maps them onto the final ids and
+stores them in the same transaction as the box list.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.clients.pe_encoder import _l2_normalize
 from src.core.logging import get_logger
-from src.services.curation.crop_bytes import decode_source_rgb
-from src.services.curation.reprocess_embed import crop_arrays
-from src.utils.cpu_pool import inflight_mb, run_cpu
+from src.domain import frame_engine_wire as wire
+from src.services.curation.engine_detect import photo_file_for_key
+from src.services.curation.ingest_gpu_decode import call_frame_engine, crop_embed_spec
+from src.services.library.encoder_choice import project_encoder
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
     from scripts.curation.worker.state import _ItemTask
-    from src.clients.pe_encoder import PEEncoder
     from src.domain.region_boxes import RegionBox
+    from src.services.core_encoder import CoreEncoder
 
 logger = get_logger('curation_worker')
 
-# Matches the backfill script's batch size (scripts/curation/backfill_region_embeddings.py).
-ENCODE_BATCH = 32
-
-# RGB bytes of a 21 MP photo, in MiB: the memory one live decode is budgeted at.
-DECODED_MB_21MP = 64
+#: Photos sent to the engine at once by one flush.
+ENGINE_CALLS_IN_FLIGHT = 8
 
 
-def decode_concurrency() -> int:
-    """Photos decoded at once: half the CPUs, and no more than ``OP_INGEST_INFLIGHT_MB`` of
-    21 MP frames, at least one."""
-    by_cpu = (os.cpu_count() or 1) // 2
-    by_memory = inflight_mb() // DECODED_MB_21MP
-    return max(1, min(by_cpu, by_memory))
+def _plan(encoder: CoreEncoder | None) -> wire.EnginePlan:
+    """The engine plan of one box-embed call: the bound project's crop encoder (``encoder``, a
+    library's own choice; ``None``, a workspace's PE)."""
+    return wire.EnginePlan(branches=('embed_crops',), crop_embed=crop_embed_spec(encoder))
 
 
 def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
@@ -66,24 +61,34 @@ def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
     return [b for b in task.pending_boxes if b.state == 'accepted']
 
 
-async def _photo_crops(
-    image_path: str, boxes: list[RegionBox], slots: asyncio.Semaphore
-) -> list[np.ndarray] | None:
-    """The pixels of ``boxes`` cut from one decode of ``image_path``; ``None`` when the source
-    cannot be decoded or cut (those boxes carry no vector; the backfill picks them up). Any
-    exception of one photo stays with that photo, so one bad source never fails the flush
-    or the writer behind it (#374); cancellation still propagates. The slot is held while
-    the decoded frame is alive."""
+async def _photo_vectors(
+    engine: Any,
+    plan: wire.EnginePlan,
+    storage_key: str,
+    boxes: list[RegionBox],
+    slots: asyncio.Semaphore,
+) -> np.ndarray | None:
+    """The vectors of ``boxes`` of the photo ``storage_key``, one row per box; ``None`` when the
+    engine cannot read the photo or answers the wrong rows (those boxes carry no vector; the
+    backfill picks them up). Any exception of one photo stays with that photo, so one bad source
+    never fails the flush or the writer behind it (#374); cancellation still propagates."""
     async with slots:
         try:
-            img = await asyncio.to_thread(decode_source_rgb, image_path)
-            if img is None:
+            photo = await photo_file_for_key(storage_key)
+            if photo is None:
                 return None
-            return await run_cpu(crop_arrays, img, [b.bbox_norm for b in boxes])
+            rows = np.asarray([b.bbox_norm for b in boxes], np.float64).reshape(-1, 4)
+            answer = await call_frame_engine(engine, photo, plan, rows, caller='region_embed')
+            if isinstance(answer, str):
+                return None
+            vectors = np.asarray(answer.outputs[wire.CROP_EMBEDDINGS], np.float32)
+            if vectors.ndim != 2 or vectors.shape[0] != len(boxes):
+                return None
+            return np.asarray(_l2_normalize(vectors))
         except Exception as exc:
             logger.warning(
                 'region_embed_photo_failed',
-                path=image_path,
+                key=storage_key,
                 n_boxes=len(boxes),
                 error_type=type(exc).__name__,
                 error=str(exc),
@@ -92,54 +97,29 @@ async def _photo_crops(
             return None
 
 
-async def _task_crops(tasks: list[_ItemTask]) -> list[tuple[_ItemTask, RegionBox, np.ndarray]]:
-    """``(task, box, pixels)`` of every accepted box, in task order, one decode per source."""
+async def embed_written_regions(tasks: list[_ItemTask], engine: Any) -> None:
+    """Set ``task.box_vectors[box_id]`` for every accepted box of every task, one engine call per
+    photo (``engine`` is the frame-engine pool).
+
+    Best-effort: a photo the engine cannot answer is logged and skipped -- those boxes carry no
+    vector (the backfill script picks them up on its next run), but the flush this stage feeds
+    into must never fail because of it.
+    """
     by_path: dict[str, list[tuple[_ItemTask, RegionBox]]] = defaultdict(list)
     for t in tasks:
         for b in _accepted_boxes(t):
-            by_path[t.image_path].append((t, b))
-    slots = asyncio.Semaphore(decode_concurrency())
+            by_path[t.storage_key].append((t, b))
+    slots = asyncio.Semaphore(ENGINE_CALLS_IN_FLIGHT)
     paths = list(by_path)
-    cut = await asyncio.gather(*(_photo_crops(p, [b for _, b in by_path[p]], slots) for p in paths))
-    arrays: dict[tuple[int, str], np.ndarray] = {}
-    for path, arrs in zip(paths, cut, strict=True):
-        if arrs is not None:
-            for (t, b), arr in zip(by_path[path], arrs, strict=True):
-                arrays[id(t), b.box_id] = arr
-    return [
-        (t, b, arrays[id(t), b.box_id])
-        for t in tasks
-        for b in _accepted_boxes(t)
-        if (id(t), b.box_id) in arrays
-    ]
-
-
-async def embed_written_regions(tasks: list[_ItemTask], pe: PEEncoder | Any) -> None:
-    """Set ``task.box_vectors[box_id]`` for every accepted box of every task,
-    in batches of :data:`ENCODE_BATCH`.
-
-    Best-effort: an encoder failure for a batch is logged once and that
-    batch is skipped -- those boxes carry no vector (the backfill script
-    picks them up on its next run), but the flush this stage feeds into
-    must never fail because of it.
-    """
-    pairs = await _task_crops(tasks)
-    for start in range(0, len(pairs), ENCODE_BATCH):
-        batch = pairs[start : start + ENCODE_BATCH]
-        try:
-            embeddings = await pe.embed_crops([arr for _, _, arr in batch])
-        except Exception as exc:
-            logger.warning('region_embed_batch_failed', error=str(exc), batch_size=len(batch))
+    plan = _plan(await project_encoder())
+    found = await run_all(
+        [_photo_vectors(engine, plan, p, [b for _, b in by_path[p]], slots) for p in paths]
+    )
+    for path, vectors in zip(paths, found, strict=True):
+        if vectors is None:
             continue
-        if len(embeddings) != len(batch):
-            logger.warning(
-                'region_embed_batch_failed',
-                error=f'the encoder answered {len(embeddings)} vectors',
-                batch_size=len(batch),
-            )
-            continue
-        for (t, b, _), emb in zip(batch, embeddings, strict=True):
-            t.box_vectors[b.box_id] = np.asarray(emb, dtype=float).tolist()
+        for (t, b), vector in zip(by_path[path], vectors, strict=True):
+            t.box_vectors[b.box_id] = np.asarray(vector, dtype=float).tolist()
 
 
-__all__ = ['DECODED_MB_21MP', 'ENCODE_BATCH', 'decode_concurrency', 'embed_written_regions']
+__all__ = ['ENGINE_CALLS_IN_FLIGHT', 'embed_written_regions']

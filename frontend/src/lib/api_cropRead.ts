@@ -1,40 +1,60 @@
 /**
  * Item reads: crop pages, one crop, its history and source-image context,
- * text search, and the thumbnail / source-image URLs.
+ * text search, and the thumbnail URL.
  */
-import { apiBase, apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
+import { sizedPictureUrl } from '$lib/api_images';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type {
   Crop,
-  CropContextResponse,
   CropFilter,
   CropHistoryResponse,
   PaginatedResponse,
 } from '$lib/types';
+import type { CropLocateResult, CursorPage } from '$lib/types_cursor';
 import type { SearchCrop } from '$lib/types_review';
-import type { ReprocessRequest } from '$lib/types_import';
 
 export async function getCrops(
   filter: CropFilter = {},
+  cursor: string | null = null,
   signal?: AbortSignal,
-): Promise<PaginatedResponse<Crop>> {
-  type Raw = {
-    total: number;
-    page: number;
-    page_size: number;
+): Promise<CursorPage<Crop>> {
+  type Raw = Omit<CursorPage<Crop>, 'items' | 'order_method' | 'order_version'> & {
     crops: RawCrop[];
-    n_unembedded?: number | null;
-    suggested_reprocess?: ReprocessRequest | null;
+    // A computed order serves the method and version that ranked the page.
+    method?: string | null;
+    version?: string | null;
   };
-  const raw = await apiFetch<Raw>(`${scoped()}/crops${qs({ ...filter })}`, {}, signal);
+  const { crops, method, version, ...page } = await apiFetch<Raw>(
+    `${scoped()}/crops${qs({ ...filter, cursor: cursor ?? undefined })}`,
+    {},
+    signal,
+  );
   return {
-    items: raw.crops.map(mapRawCrop),
-    total: raw.total,
-    page: raw.page,
-    page_size: raw.page_size,
-    n_unembedded: raw.n_unembedded ?? null,
-    suggested_reprocess: raw.suggested_reprocess ?? null,
+    ...page,
+    items: crops.map(mapRawCrop),
+    order_method: method ?? null,
+    order_version: version ?? null,
+    n_unembedded: page.n_unembedded ?? null,
+    hidden: page.hidden ?? null,
+    suggested_reprocess: page.suggested_reprocess ?? null,
   };
+}
+
+/**
+ * `GET {API_PREFIX}/crops/locate` — where one item sits in the list `getCrops` serves for the
+ * same filter and sort, with the cursors to load a page at it. One request whatever the depth.
+ */
+export function locateCrop(
+  cropId: string,
+  filter: CropFilter = {},
+  signal?: AbortSignal,
+): Promise<CropLocateResult> {
+  return apiFetch<CropLocateResult>(
+    `${scoped()}/crops/locate${qs({ ...filter, crop_id: cropId })}`,
+    {},
+    signal,
+  );
 }
 
 /**
@@ -53,30 +73,6 @@ export function getCropHistory(
     {},
     signal,
   );
-}
-
-/**
- * `GET {API_PREFIX}/crops/{id}/context` — the crop's shared source image
- * metadata plus every item cropped from it (siblings, including the
- * requested crop). The image itself is served by `/crops/{id}/image`
- * (`getSourceImageScaled`) — as of K6 this is a
- * clean image with no server-drawn boxes; `SourceImageOverlay.svelte`
- * draws every box/label from this response's `items`.
- */
-export async function getCropContext(
-  cropId: string,
-  signal?: AbortSignal,
-): Promise<CropContextResponse> {
-  type Raw = {
-    image: CropContextResponse['image'];
-    items: RawCrop[];
-  };
-  const raw = await apiFetch<Raw>(
-    `${scoped()}/crops/${encodeURIComponent(cropId)}/context`,
-    {},
-    signal,
-  );
-  return { image: raw.image, items: raw.items.map(mapRawCrop) };
 }
 
 /**
@@ -126,8 +122,8 @@ export async function getCropsByIds(
  *
  * `filter` threads through arbitrary extra query params — same
  * `Record<string, unknown>` convention as `getReviewQueue` — so callers
- * can pass `cluster_id` (search scoped to one cluster on
- * `/clusters/[id]`) or the active review tab/filters (on `/review`)
+ * can pass `cluster_uid` (search scoped to one cluster in the Clusters
+ * view) or the active review tab/filters (in the Review view)
  * without this function needing to know their shape.
  */
 export async function searchCrops(
@@ -200,6 +196,7 @@ export async function searchImageCrops(
 
 type RawSearchItem = RawCrop & {
   semantic_score: number | null;
+  score_space?: string | null;
   matched_box_id?: string | null;
   matched_box_stale?: boolean | null;
 };
@@ -209,6 +206,9 @@ type RawSearchPage = {
   page_size: number;
   items: RawSearchItem[];
   unembedded_in_scope?: number | null;
+  source_thumbnail_url?: string;
+  space?: string;
+  fuse?: string[];
 };
 
 function mapSearchPage(
@@ -231,6 +231,7 @@ function mapSearchPage(
       // The backend's `_hydrate_item` (OpenProcessor semantic_search.py) sends
       // the match score as `semantic_score`.
       similarity_score: it.semantic_score ?? 0,
+      score_space: it.score_space ?? null,
       // `target=box` only: the region of the item whose vector matched.
       matched_box_id: it.matched_box_id ?? null,
       matched_box_stale: it.matched_box_stale ?? null,
@@ -242,33 +243,61 @@ function mapSearchPage(
     page: raw.page ?? page,
     page_size: raw.page_size ?? pageSize,
     unembedded_in_scope: raw.unembedded_in_scope ?? null,
+    source_thumbnail_url: raw.source_thumbnail_url,
+    space: raw.space,
+    fuse: raw.fuse ?? [],
   };
 }
 
 // -- image URL helpers (no fetch — used directly in <img src=...>) -------
 
-/**
- * URL for a crop thumbnail. Defaults to 160px — small enough to load
- * fast for fast grid scanning of thousands of crops, large enough that
- * subject details (color, shape, fine texture) remain readable.
- * Server-side aspect-correct rendering preserves the bbox proportions.
- *
- * Pass a larger ``size`` (256-512) for click-to-inspect / focused review
- * where rendering quality matters more than transfer speed.
- */
-export function getThumbUrl(cropId: string, size: number = 160): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/thumbnail?size=${size}`;
+export type CropPreviewMode = 'tight' | 'context';
+
+/** The preview's cut, the same for the picture and for the box drawn over it. */
+const PREVIEW_PAD: Record<CropPreviewMode, number> = { tight: 0, context: 0.6 };
+
+function previewParams(mode: CropPreviewMode): string {
+  return `pad=${PREVIEW_PAD[mode]}`;
+}
+
+/** The box alone (`tight`) or with its surroundings (`context`), enlarged by the server so a small
+ *  box is legible, from the item's served `preview_url` (it carries the `c` cache key). The picture
+ *  is plain: `getPreviewBox` says where the box sits in it. An item the wire served no preview for
+ *  has no picture (undefined). */
+export function getPreviewUrl(
+  previewUrl: string | undefined,
+  mode: CropPreviewMode,
+): string | undefined {
+  return previewUrl === undefined
+    ? undefined
+    : sizedPictureUrl(previewUrl, { pad: PREVIEW_PAD[mode] });
+}
+
+/** The item's box inside the preview of the same `mode`: `[x1, y1, x2, y2]`, each edge a share of
+ *  the picture's width or height (`GET /crops/{id}/preview_box`). */
+export async function getPreviewBox(
+  cropId: string,
+  mode: CropPreviewMode,
+  signal?: AbortSignal,
+): Promise<[number, number, number, number]> {
+  const { box } = await apiFetch<{ box: [number, number, number, number] }>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/preview_box?${previewParams(mode)}`,
+    {},
+    signal,
+  );
+  return box;
 }
 
 /**
- * Source image downscaled to ~`maxDim`px on the longest side — plenty
- * for `SourceImageOverlay`'s client-drawn boxes to be readable without
- * pushing 2+ MB per open. K6 (docs/design/
- * k6-frontend-overlay-plan-2026-09-24.md): the backend no longer burns
- * any box/label into this image (`getSourceImageWithBbox` — the
- * server-overlay-era name — is retired; `SourceImageOverlay` draws
- * everything itself from `getCropContext`).
+ * The crop thumbnail at `size`, from the served `thumbnail_url` (it carries the `c` cache key,
+ * so an edited photo is fetched again). Defaults to 160px: small enough for fast grid scanning
+ * of thousands of crops, large enough that colour, shape and texture stay readable. Pass 256-512
+ * for click-to-inspect and focused review. The server renders aspect-correct, keeping the box's
+ * proportions. An item the wire served no thumbnail for has no picture (undefined).
  */
-export function getSourceImageScaled(cropId: string, maxDim: number = 1280): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/image?max_dim=${maxDim}`;
+export function getThumbUrl(
+  thumbnailUrl: string | undefined,
+  size: number = 160,
+): string | undefined {
+  return thumbnailUrl === undefined ? undefined : sizedPictureUrl(thumbnailUrl, { size });
 }

@@ -28,13 +28,7 @@ from src.services.curation.dataset_import.scan import (
     LabelState,
     ScanEntry,
     class_box_counts,
-    exif_transposed_size,
 )
-
-
-# The preview decodes at most this many image headers to check declared
-# sizes; the job checks every image as it decodes it.
-PREVIEW_SIZE_CHECKS = 200
 
 
 @dataclass(frozen=True)
@@ -101,13 +95,34 @@ def _categories(data: dict[str, Any], issues: IssueCollector, file_name: str) ->
     return categories
 
 
+def _polygon_bbox(segmentation: Any) -> tuple[float, float, float, float]:
+    """``(x, y, w, h)`` of the tight box around a COCO polygon segmentation (a list of flat
+    ``[x1, y1, x2, y2, ...]`` rings), the box pycocotools derives from its mask
+    (https://cocodataset.org/#format-data). Raises ``ValueError`` for anything else (run-length
+    masks included) or a ring with no point."""
+    if not isinstance(segmentation, list):
+        raise ValueError('segmentation is not a polygon list')
+    xs: list[float] = []
+    ys: list[float] = []
+    for ring in segmentation:
+        if not isinstance(ring, list) or len(ring) % 2:
+            raise ValueError('polygon ring is not an x, y list')
+        xs.extend(float(v) for v in ring[0::2])
+        ys.extend(float(v) for v in ring[1::2])
+    if not xs:
+        raise ValueError('polygon has no point')
+    return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+
+
 def _annotation_box(
     ann: dict[str, Any], categories: dict[Any, str], width: Any, height: Any
 ) -> LabelBox | None:
-    """The normalized box for one annotation, or ``None`` when its
-    category, size or coordinates are unusable."""
+    """The normalized box for one annotation (its ``bbox``, else the box of its polygon
+    ``segmentation``), or ``None`` when its category, size or coordinates are unusable."""
     try:
-        bx, by, bw, bh = (float(v) for v in ann['bbox'])
+        bx, by, bw, bh = (
+            (float(v) for v in ann['bbox']) if 'bbox' in ann else _polygon_bbox(ann['segmentation'])
+        )
         cat_name = categories.get(ann['category_id'])
         w, h = float(width), float(height)
     except (KeyError, TypeError, ValueError):
@@ -124,24 +139,61 @@ def _annotation_box(
     )
 
 
+def _annotations_by_image(data: dict[str, Any]) -> dict[Any, list[dict[str, Any]]]:
+    anns_by_image: dict[Any, list[dict[str, Any]]] = {}
+    for ann in data['annotations']:
+        if isinstance(ann, dict) and 'image_id' in ann:
+            anns_by_image.setdefault(ann['image_id'], []).append(ann)
+    return anns_by_image
+
+
+def _image_boxes(
+    anns: list[dict[str, Any]],
+    categories: dict[Any, str],
+    width: Any,
+    height: Any,
+    file_name: str,
+    issues: IssueCollector,
+) -> tuple[list[LabelBox], LabelState]:
+    """One image's usable boxes and the label state they imply."""
+    boxes: list[LabelBox] = []
+    has_objects = False
+    for ann in anns:
+        has_objects = True
+        if ann.get('iscrowd'):
+            issues.add('coco_crowd_skipped', file=file_name)
+            continue
+        box = _annotation_box(ann, categories, width, height)
+        if box is None:
+            issues.add('coco_bbox_out_of_image', file=file_name)
+            continue
+        boxes.append(box)
+
+    label_state: LabelState
+    if not has_objects:
+        label_state = 'negative'
+    elif boxes:
+        label_state = 'labeled'
+    else:
+        label_state = 'unlabeled'
+    return boxes, label_state
+
+
 def read_coco(
     files: list[CocoAnnotationFile],
     *,
     issues: IssueCollector,
     path_guard: PathGuard | None = None,
-    size_checks: int = PREVIEW_SIZE_CHECKS,
     class_ids: dict[str, int] | None = None,
 ) -> list[ScanEntry]:
     """Read one or more COCO annotation files into ``ScanEntry`` rows.
 
     Each file's ``categories[].name`` are the dataset classes;
     ``category_id`` is never compared with a registry id ("never
-    by index"). The first ``size_checks`` images have their declared
-    ``width``/``height`` compared with the EXIF-transposed header size
-    (``image_size_mismatch``: the image is skipped).
+    by index"). A declared ``width``/``height`` is carried on the entry; the import job
+    compares it with the size the front reads (``image_size_mismatch``).
     """
     entries: list[ScanEntry] = []
-    checked = 0
     for f in files:
         if path_guard is not None and not path_guard(f.images_dir):
             raise DatasetPathNotAllowedError(str(f.images_dir))
@@ -154,10 +206,7 @@ def read_coco(
                 if isinstance(cat_id, int):
                     class_ids[cat_name] = cat_id
 
-        anns_by_image: dict[Any, list[dict[str, Any]]] = {}
-        for ann in data['annotations']:
-            if isinstance(ann, dict) and 'image_id' in ann:
-                anns_by_image.setdefault(ann['image_id'], []).append(ann)
+        anns_by_image = _annotations_by_image(data)
 
         split = f.split or _infer_split(f.path)
 
@@ -172,36 +221,9 @@ def read_coco(
                 continue
             width, height = img.get('width'), img.get('height')
             declared = _declared_size(width, height)
-            if declared is not None and checked < size_checks:
-                checked += 1
-                actual = exif_transposed_size(abs_path)
-                if actual is not None and actual != declared:
-                    issues.add(
-                        'image_size_mismatch',
-                        file=file_name,
-                        detail={'declared': list(declared), 'actual': list(actual)},
-                    )
-                    continue
-            boxes: list[LabelBox] = []
-            has_objects = False
-            for ann in anns_by_image.get(img.get('id'), []):
-                has_objects = True
-                if ann.get('iscrowd'):
-                    issues.add('coco_crowd_skipped', file=file_name)
-                    continue
-                box = _annotation_box(ann, categories, width, height)
-                if box is None:
-                    issues.add('coco_bbox_out_of_image', file=file_name)
-                    continue
-                boxes.append(box)
-
-            label_state: LabelState
-            if not has_objects:
-                label_state = 'negative'
-            elif boxes:
-                label_state = 'labeled'
-            else:
-                label_state = 'unlabeled'
+            boxes, label_state = _image_boxes(
+                anns_by_image.get(img.get('id'), []), categories, width, height, file_name, issues
+            )
 
             entries.append(
                 ScanEntry(
@@ -245,4 +267,4 @@ def scan_coco(
     )
 
 
-__all__ = ['PREVIEW_SIZE_CHECKS', 'CocoAnnotationFile', 'read_coco', 'scan_coco']
+__all__ = ['CocoAnnotationFile', 'read_coco', 'scan_coco']

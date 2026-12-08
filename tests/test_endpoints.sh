@@ -29,7 +29,9 @@ download_if_missing() {
     if [ ! -f "$file" ]; then
         echo "Downloading $(basename "$file")..."
         mkdir -p "$(dirname "$file")"
-        curl -sL "$url" -o "$file" || { echo "WARNING: Failed to download $file"; return 1; }
+        curl -sL "$url" -o "$file" || {
+            echo "WARNING: Failed to download $file"; return 1
+        }
     fi
 }
 download_if_missing "$TEST_IMAGE_BUS" "http://images.cocodataset.org/val2017/000000001584.jpg"
@@ -49,9 +51,18 @@ else
     GREEN='' RED='' YELLOW='' NC=''
 fi
 
-pass() { PASS=$((PASS + 1)); echo -e "  ${GREEN}PASS${NC}: $1"; }
-fail() { FAIL=$((FAIL + 1)); echo -e "  ${RED}FAIL${NC}: $1"; }
-skip() { SKIP=$((SKIP + 1)); echo -e "  ${YELLOW}SKIP${NC}: $1"; }
+pass() {
+    PASS=$((PASS + 1))
+    echo -e "  ${GREEN}PASS${NC}: $1"
+}
+fail() {
+    FAIL=$((FAIL + 1))
+    echo -e "  ${RED}FAIL${NC}: $1"
+}
+skip() {
+    SKIP=$((SKIP + 1))
+    echo -e "  ${YELLOW}SKIP${NC}: $1"
+}
 
 # Helper: make a request and validate JSON field
 # Usage: check_endpoint "label" "url" "method" "form_args" "jq_expr" "expected_pattern"
@@ -63,7 +74,7 @@ check_endpoint() {
     local expected="$5"
 
     local response
-    response=$(curl -s -w "\n%{http_code}" -X POST "$url" $form_args 2>/dev/null) || {
+    response=$(curl -s -w "\n%{http_code}" -X POST "$url" $form_args 2> /dev/null) || {
         fail "$label (curl error)"
         return
     }
@@ -79,7 +90,7 @@ check_endpoint() {
     fi
 
     local value
-    value=$(echo "$body" | jq -r "$jq_expr" 2>/dev/null) || {
+    value=$(echo "$body" | jq -r "$jq_expr" 2> /dev/null) || {
         fail "$label (jq parse error)"
         return
     }
@@ -99,9 +110,11 @@ test_health() {
     echo "=== Health Check ==="
 
     local resp
-    resp=$(curl -s "$API_URL/health" 2>/dev/null) || { fail "health endpoint unreachable"; return; }
+    resp=$(curl -s "$API_URL/health" 2> /dev/null) || {
+        fail "health endpoint unreachable"; return
+    }
     local status
-    status=$(echo "$resp" | jq -r '.status' 2>/dev/null)
+    status=$(echo "$resp" | jq -r '.status' 2> /dev/null)
     # /health aliases /ready since the live/ready split: 'ready' when all
     # dependencies respond ('healthy' accepted for older deployments)
     if [ "$status" = "ready" ] || [ "$status" = "healthy" ]; then
@@ -115,17 +128,17 @@ test_models() {
     echo ""
     echo "=== Triton Model Status ==="
 
-    local expected_models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50 mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder paddleocr_det_trt paddleocr_rec_trt ocr_pipeline"
+    local expected_models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50 mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8"
 
     local repo
-    repo=$(curl -s -X POST "$TRITON_URL/v2/repository/index" 2>/dev/null) || {
+    repo=$(curl -s -X POST "$TRITON_URL/v2/repository/index" 2> /dev/null) || {
         fail "Triton repository unreachable"
         return
     }
 
     for model in $expected_models; do
         local state
-        state=$(echo "$repo" | jq -r ".[] | select(.name==\"$model\") | .state // \"NOT_FOUND\"" 2>/dev/null)
+        state=$(echo "$repo" | jq -r ".[] | select(.name==\"$model\") | .state // \"NOT_FOUND\"" 2> /dev/null)
         if [ "$state" = "READY" ]; then
             pass "$model: READY"
         else
@@ -135,7 +148,7 @@ test_models() {
 
     # Verify SCRFD is loaded (face detection)
     local scrfd_state
-    scrfd_state=$(echo "$repo" | jq -r '.[] | select(.name=="scrfd_10g_bnkps") | .state // "NOT_FOUND"' 2>/dev/null)
+    scrfd_state=$(echo "$repo" | jq -r '.[] | select(.name=="scrfd_10g_bnkps") | .state // "NOT_FOUND"' 2> /dev/null)
     if [ "$scrfd_state" = "READY" ]; then
         pass "scrfd_10g_bnkps: READY"
     else
@@ -186,9 +199,9 @@ test_faces() {
     # Check landmarks are non-zero
     local detect_resp
     detect_resp=$(curl -s -X POST "$API_URL/v1/faces/detect" \
-        -F "image=@$TEST_IMAGE" -F "confidence=0.3" 2>/dev/null)
+        -F "image=@$TEST_IMAGE" -F "confidence=0.3" 2> /dev/null)
     local lm_count
-    lm_count=$(echo "$detect_resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2>/dev/null)
+    lm_count=$(echo "$detect_resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2> /dev/null)
     if [ "$lm_count" = "10" ]; then
         pass "/v1/faces/detect: all 10 landmarks non-zero"
     else
@@ -206,9 +219,9 @@ test_faces() {
     # /v1/faces/verify (same image = should match)
     local verify_resp
     verify_resp=$(curl -s -X POST "$API_URL/v1/faces/verify" \
-        -F "image1=@$TEST_IMAGE" -F "image2=@$TEST_IMAGE" 2>/dev/null)
+        -F "image1=@$TEST_IMAGE" -F "image2=@$TEST_IMAGE" 2> /dev/null)
     local match
-    match=$(echo "$verify_resp" | jq -r '.match' 2>/dev/null)
+    match=$(echo "$verify_resp" | jq -r '.match' 2> /dev/null)
     if [ "$match" = "true" ]; then
         pass "/v1/faces/verify: same image matches"
     else
@@ -239,9 +252,9 @@ test_embed() {
     local text_resp
     text_resp=$(curl -s -X POST "$API_URL/v1/embed/text" \
         -H "Content-Type: application/json" \
-        -d '{"text": "a bus on the street"}' 2>/dev/null)
+        -d '{"text": "a bus on the street"}' 2> /dev/null)
     local text_dim
-    text_dim=$(echo "$text_resp" | jq '.embedding | length' 2>/dev/null)
+    text_dim=$(echo "$text_resp" | jq '.embedding | length' 2> /dev/null)
     if [ "$text_dim" = "512" ]; then
         pass "/v1/embed/text: embedding dim = 512"
     else
@@ -254,7 +267,7 @@ test_embed() {
 # =============================================================================
 test_ocr() {
     echo ""
-    echo "=== OCR (PP-OCRv5) ==="
+    echo "=== OCR (PP-OCRv6) ==="
 
     if [ ! -f "$TEST_IMAGE_OCR" ]; then
         skip "ocr: $TEST_IMAGE_OCR not found"
@@ -282,7 +295,7 @@ test_analyze() {
     fi
 
     local resp
-    resp=$(curl -s -X POST "$API_URL/v1/analyze" -F "image=@$TEST_IMAGE" 2>/dev/null)
+    resp=$(curl -s -X POST "$API_URL/v1/analyze" -F "image=@$TEST_IMAGE" 2> /dev/null)
     local http_ok=$?
 
     if [ $http_ok -ne 0 ]; then
@@ -291,23 +304,23 @@ test_analyze() {
     fi
 
     local dets
-    dets=$(echo "$resp" | jq '.num_detections // (.detections | length)' 2>/dev/null)
-    if [ "$dets" -ge 1 ] 2>/dev/null; then
+    dets=$(echo "$resp" | jq '.num_detections // (.detections | length)' 2> /dev/null)
+    if [ "$dets" -ge 1 ] 2> /dev/null; then
         pass "/v1/analyze: $dets detections"
     else
         fail "/v1/analyze: no detections"
     fi
 
     local faces
-    faces=$(echo "$resp" | jq '.num_faces // (.faces | length)' 2>/dev/null)
-    if [ "$faces" -ge 1 ] 2>/dev/null; then
+    faces=$(echo "$resp" | jq '.num_faces // (.faces | length)' 2> /dev/null)
+    if [ "$faces" -ge 1 ] 2> /dev/null; then
         pass "/v1/analyze: $faces faces"
     else
         fail "/v1/analyze: no faces"
     fi
 
     local lm_count
-    lm_count=$(echo "$resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2>/dev/null)
+    lm_count=$(echo "$resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2> /dev/null)
     if [ "$lm_count" = "10" ]; then
         pass "/v1/analyze: face landmarks non-zero"
     else
@@ -328,7 +341,7 @@ test_dual_family() {
     ok=$(curl -s -X POST "$API_URL/models/yolo26_small_trt/load" | jq -r '.success')
     if [ "$ok" != "true" ]; then
         # Config present but no engine: yolo26 is an optional export
-        skip "yolo26 engine not exported (optional: export/export_yolo26.py --models small)"
+        skip "yolo26 engine not exported (optional: export/ultralytics_export.py --models yolo26_small)"
         return
     fi
     pass "yolo26 dynamic load"
@@ -336,7 +349,7 @@ test_dual_family() {
     local n26
     n26=$(curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect?model_name=yolo26_small_trt" \
         | jq '.detections | length')
-    if [ "${n26:-0}" -ge 1 ] 2>/dev/null; then
+    if [ "${n26:-0}" -ge 1 ] 2> /dev/null; then
         pass "yolo26 detect: $n26 detections"
     else
         fail "yolo26 detect returned no detections"
@@ -344,7 +357,7 @@ test_dual_family() {
 
     local n11
     n11=$(curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect" | jq '.detections | length')
-    if [ "${n11:-0}" -ge 1 ] 2>/dev/null; then
+    if [ "${n11:-0}" -ge 1 ] 2> /dev/null; then
         pass "default-family detect alongside yolo26: $n11 detections"
     else
         fail "default-family detect returned no detections"
@@ -374,14 +387,14 @@ echo "============================================="
 target="${1:-all}"
 
 case "$target" in
-    health)  test_health ;;
-    models)  test_models ;;
-    detect)  test_detect ;;
-    faces)   test_faces ;;
-    embed)   test_embed ;;
-    ocr)     test_ocr ;;
+    health) test_health ;;
+    models) test_models ;;
+    detect) test_detect ;;
+    faces) test_faces ;;
+    embed) test_embed ;;
+    ocr) test_ocr ;;
     analyze) test_analyze ;;
-    dual)    test_dual_family ;;
+    dual) test_dual_family ;;
     all)
         test_health
         test_models

@@ -1,0 +1,2 @@
+# Lane c-kg-schema (memories knowledge graph): revision 0051 follows 0050, so the test that named 0050 as the head is renamed.
+tests/storage/test_ingest_source_errors_index_offline.py::test_the_revision_follows_the_scan_queue_and_is_the_head	python: tests/storage/test_ingest_source_errors_index_offline.py::test_the_revision_follows_the_scan_queue_and_is_followed_by_the_graph

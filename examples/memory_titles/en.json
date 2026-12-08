@@ -1,0 +1,296 @@
+{
+  "language": "en",
+  "months": [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ],
+  "dates": {
+    "day": "{month} {day}, {year}"
+  },
+  "list": {
+    "two": "{a} and {b}",
+    "three": "{a}, {b} and {c}",
+    "more": "{a}, {b} and {n} more"
+  },
+  "why": {
+    "on_this_day": "Made from photos taken around this date in earlier years.",
+    "trip": "Made from a trip: a stretch of days away from home.",
+    "event": "Made from an event: a busy day or weekend of photos.",
+    "person": "Made from the photos of one person over the years.",
+    "holiday": "Made from the photos taken on a holiday.",
+    "birthday": "Made from the photos taken around a birthday.",
+    "calendar": "Made from the photos taken during a calendar entry.",
+    "theme": "Made from photos that show the same thing.",
+    "prompt": "Made from the words you wrote.",
+    "period": "Made from all the photos of one month or year.",
+    "rediscover": "Made from good photos you have not looked at in a long time.",
+    "tradition": "Made from the photos of a calendar entry that repeats every year.",
+    "group": "Made from the photos of people who often get together, over the years.",
+    "last_seen": "Made from the last time you were with someone, a year or more ago."
+  },
+  "why_terms": {
+    "first": "It includes a place you had never been to before.",
+    "reunion": "It brings together people you had not been with for a long time.",
+    "group": "A group of people who often get together was there.",
+    "occasion": "It falls on a holiday or a birthday."
+  },
+  "years": {
+    "list": "Photos from {years}",
+    "range": "Photos from {first} to {last}"
+  },
+  "plurals": {
+    "year": {"one": "{n} year", "other": "{n} years"},
+    "day": {"one": "{n} day", "other": "{n} days"}
+  },
+  "rows": {
+    "on_this_day": {
+      "-": {"plain": "{n:year} ago this week"}
+    },
+    "trip": {
+      "-": {
+        "plain": "Trip, {month} {year}",
+        "route": "From {place_a} to {place_b}",
+        "region": "{days:day} around {region}",
+        "place": "Trip to {place}, {month} {year}"
+      }
+    },
+    "event": {
+      "-": {
+        "plain": "{month} {day}, {year}",
+        "place": "{place}, {month} {year}",
+        "two_places": "{place_a} and {place_b}",
+        "home": "Close to home, {month}",
+        "reunion": "Together again",
+        "reunion_people": "Together again with {people}",
+        "first_place": "First time in {place}"
+      },
+      "hiking": {
+        "plain": "Up the trail",
+        "place": "Trails above {place}",
+        "person": "On the trail with {person}",
+        "group": "{people} on the trail"
+      },
+      "beach_day": {
+        "plain": "Salt air",
+        "place": "The beach at {place}",
+        "person": "Salt air with {person}",
+        "group": "{people} by the water"
+      },
+      "winter_sport": {
+        "plain": "Cold air, fresh snow",
+        "place": "Snow days in {place}",
+        "person": "Fresh snow with {person}",
+        "group": "{people} in the snow"
+      },
+      "dinner": {
+        "plain": "Around the table",
+        "place": "Dinner in {place}",
+        "person": "Around the table with {person}",
+        "group": "{people} around the table"
+      },
+      "concert": {
+        "plain": "Live sound",
+        "place": "Live sound in {place}",
+        "person": "Concert with {person}",
+        "group": "{people} at the concert"
+      },
+      "birthday": {
+        "plain": "Make a wish",
+        "place": "Make a wish in {place}",
+        "person": "Candles for {person}",
+        "group": "Candles for {people}"
+      },
+      "wedding": {
+        "plain": "The big day",
+        "place": "The big day in {place}",
+        "person": "The big day, with {person}",
+        "group": "The big day with {people}"
+      },
+      "graduation": {
+        "plain": "Cap and gown",
+        "place": "Cap and gown in {place}",
+        "person": "Proud of {person}",
+        "group": "{people} on graduation day"
+      },
+      "christmas": {
+        "plain": "Merry and bright",
+        "place": "Christmas in {place}",
+        "person": "Christmas with {person}",
+        "group": "Christmas, {people}"
+      },
+      "fireworks": {
+        "plain": "Lit up the night",
+        "place": "Fireworks over {place}",
+        "person": "Fireworks with {person}",
+        "group": "{people} under the fireworks"
+      },
+      "festival": {
+        "plain": "Festival days",
+        "place": "Festival days in {place}",
+        "person": "Festival days with {person}",
+        "group": "{people} at the festival"
+      },
+      "picnic": {
+        "plain": "A blanket on the grass",
+        "place": "A picnic in {place}",
+        "person": "A picnic with {person}",
+        "group": "{people} at the picnic"
+      },
+      "camping": {
+        "plain": "Camp life, simple days",
+        "place": "Camping near {place}",
+        "person": "Camping with {person}",
+        "group": "{people} around the campfire"
+      },
+      "cycling": {
+        "plain": "Wheels turning, free days",
+        "place": "Pedalling around {place}",
+        "person": "Pedalling with {person}",
+        "group": "{people} on wheels"
+      },
+      "swimming": {
+        "plain": "Straight into the water",
+        "place": "A swim in {place}",
+        "person": "Swimming with {person}",
+        "group": "{people} in the water"
+      },
+      "party": {
+        "plain": "Good company, good times",
+        "place": "Good times in {place}",
+        "person": "Good times with {person}",
+        "group": "Good times with {people}"
+      },
+      "sports_match": {
+        "plain": "Game on",
+        "place": "Game on in {place}",
+        "person": "Playing with {person}",
+        "group": "{people} out to play"
+      },
+      "sightseeing": {
+        "plain": "Seeing the sights",
+        "place": "Sights of {place}",
+        "person": "Seeing the sights with {person}",
+        "group": "{people} seeing the sights"
+      }
+    },
+    "person": {
+      "-": {
+        "plain": "Through the years",
+        "person": "{person}, year by year",
+        "group": "{people}, year by year",
+        "year": "{person}, {year}",
+        "span": "{person}, {first_year} to {last_year}"
+      }
+    },
+    "holiday": {
+      "-": {"plain": "Holiday memories, {year}"},
+      "@holiday": {
+        "plain": "{event}, {year}",
+        "place": "{event} in {place}",
+        "person": "{event} with {person}",
+        "group": "{event}, {people}"
+      }
+    },
+    "birthday": {
+      "-": {
+        "plain": "Candles and cake",
+        "person": "Candles for {person}"
+      },
+      "@birthday": {
+        "plain": "{person}'s birthday",
+        "place": "{person}'s birthday in {place}",
+        "age": "{person} turns {age}"
+      }
+    },
+    "calendar": {
+      "-": {"plain": "{month} {year}"}
+    },
+    "theme": {
+      "-": {"plain": "Favorite moments"},
+      "snow": {
+        "plain": "Snow days",
+        "place": "Snow in {place}, over the years",
+        "person": "{person} and the snow, over the years",
+        "group": "{people} and the snow"
+      },
+      "sunset": {
+        "plain": "Golden hour",
+        "place": "Golden hour in {place}",
+        "person": "Golden hour with {person}",
+        "group": "{people} at golden hour"
+      },
+      "food": {
+        "plain": "Good food, good company",
+        "place": "Good food in {place}",
+        "person": "Good food with {person}",
+        "group": "{people} around the table"
+      },
+      "mountains": {
+        "plain": "High up, long views",
+        "place": "The mountains of {place}",
+        "person": "Up high with {person}",
+        "group": "{people} up high"
+      },
+      "forest": {
+        "plain": "Under the trees",
+        "place": "Under the trees near {place}",
+        "person": "Among the trees with {person}",
+        "group": "{people} among the trees"
+      },
+      "water": {
+        "plain": "By the water",
+        "place": "By the water at {place}",
+        "person": "By the water with {person}",
+        "group": "{people} by the water"
+      }
+    },
+    "prompt": {
+      "-": {"plain": "{words}"}
+    },
+    "period": {
+      "-": {
+        "plain": "{year}, looking back",
+        "month": "All of {month} {year}",
+        "year": "{year}, looking back"
+      }
+    },
+    "rediscover": {
+      "-": {
+        "plain": "Worth another look",
+        "year": "Worth another look, {first_year} to {last_year}",
+        "person": "{person}, from years ago",
+        "group": "{people}, from years ago"
+      }
+    },
+    "group": {
+      "-": {
+        "plain": "Together, {year}",
+        "group": "{people}, over the years",
+        "year": "{people}, {year}",
+        "span": "{people}, {first_year} to {last_year}"
+      }
+    },
+    "last_seen": {
+      "-": {
+        "plain": "The last time together, {month} {year}",
+        "person": "The last time with {person}"
+      }
+    },
+    "tradition": {
+      "-": {
+        "plain": "Year after year",
+        "person": "{person}, year after year",
+        "group": "{people}, year after year"
+      }
+    }
+  },
+  "facts": {
+    "photos": "Photos chosen for memories",
+    "days": "Days with photos",
+    "busiest_day": "Busiest day",
+    "people": "Most photographed",
+    "places": "Most visited",
+    "trips": "Trips",
+    "longest_trip": "Longest trip"
+  }
+}

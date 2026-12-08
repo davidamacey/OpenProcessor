@@ -20,12 +20,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch
-from src.config import TERMINAL_STATUSES, get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker
+from src.config import TERMINAL_STATUSES
 from src.config.region_state import RegionStatus
 from src.services.labeling.vlm_models import VlmCombinedReply
 
-from .test_region_pending_verification import PROPOSED_BBOX, SIBLING_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import (
+    PROPOSED_BBOX,
+    SIBLING_BBOX,
+    _seed_pending_verification,
+)
 
 
 if TYPE_CHECKING:
@@ -34,42 +39,40 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
-F = get_region_fields()
-
 
 class TestNotVisibleReachesTerminalStatus:
     @pytest.mark.asyncio
     async def test_region_visible_false_terminates_instead_of_livelocking(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
-        fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _seed_pending_verification()})
 
         reply = VlmCombinedReply(img_id='c1', region_visible=False, region_boxes=[])
 
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=reply,
         )
 
-        doc = fake_os.live['c1']
+        (write,) = record.writes
 
         # Terminal outcome -- never left `proposed`/`pending_verification`.
-        assert doc[F.status] in {s.value for s in TERMINAL_STATUSES}
-        assert doc[F.status] == RegionStatus.VERIFY_REJECTED.value
+        assert write.status in {s.value for s in TERMINAL_STATUSES}
+        assert write.status == RegionStatus.VERIFY_REJECTED.value
+        assert record.status('c1') == write.status
 
-        boxes_by_id = {b['box_id']: b for b in doc[F.boxes]}
+        boxes_by_id = {b['box_id']: b for b in write.boxes}
         # The re-verified box is resolved (rejected), keeping its id --
         # never silently dropped, never left `proposed`.
         assert boxes_by_id['b3']['state'] == 'rejected'
-        assert boxes_by_id['b3']['bbox_norm'] == PROPOSED_BBOX
+        assert boxes_by_id['b3']['bbox'] == PROPOSED_BBOX
         # Untouched sibling unaffected.
         assert boxes_by_id['b2']['state'] == 'rejected'
-        assert boxes_by_id['b2']['bbox_norm'] == SIBLING_BBOX
+        assert boxes_by_id['b2']['bbox'] == SIBLING_BBOX
 
         # Not re-queued for another VLM call: the item reached a terminal
         # status on the FIRST call, so the drive's tail polling window
@@ -77,4 +80,4 @@ class TestNotVisibleReachesTerminalStatus:
         assert mocks['vlm'].label_combined_batch.await_count == 1
 
         # verified is never true on a rejection -- R-M4.
-        assert doc[F.verified] is False
+        assert write.result['verified'] is False

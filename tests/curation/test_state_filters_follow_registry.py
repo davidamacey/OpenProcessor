@@ -1,0 +1,64 @@
+"""The embedding filters and the review ``all`` tab read the primary space, not the 0.6.0 names.
+
+After a flip the vector is ``vec_<key>`` and its state ``vec_<key>_state``; a filter that still
+asked for ``pe_embedding`` / ``embedding_state`` would count the retired space (embeddings plan
+5.4).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from _embedding_registry_fake import new_space
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.domain.embedding_spaces import Target
+from src.routers.curation import _common
+from tests.curation.field_coverage_fakes import bind_app
+
+
+VECTOR = 'vec_mobileclip2_s2_v1'
+STATE = 'vec_mobileclip2_s2_v1_state'
+
+
+class _RecordingOS:
+    def __init__(self) -> None:
+        self.bodies: list[dict[str, Any]] = []
+
+    async def search(self, *, index: str, body: dict[str, Any], **_: Any) -> dict[str, Any]:
+        self.bodies.append(body)
+        return {'hits': {'total': {'value': 0}, 'hits': []}, 'aggregations': {}}
+
+    async def count(self, *, index: str, body: dict[str, Any], **_: Any) -> dict[str, Any]:
+        self.bodies.append(body)
+        return {'count': 0}
+
+
+@pytest.fixture
+def fake_os() -> _RecordingOS:
+    return _RecordingOS()
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_registry: Any) -> Any:
+    from _curation_app import mount_curation_routers
+
+    from src.routers.curation import router as curation_router
+
+    embedding_registry.add(new_space(Target.ITEM, 'mobileclip2_s2'), primary=True)
+    app = mount_curation_routers(FastAPI(), curation_router)
+    bind_app(app, monkeypatch)
+    with TestClient(app) as c:
+        yield c
+
+
+P = f'{_common.config.api_prefix}/projects/default'
+
+
+def test_semantic_search_requires_the_primary_vector(client: TestClient) -> None:
+    r = client.get(f'{P}/methods')
+    assert r.status_code == 200, r.text
+    (entry,) = [s for s in r.json()['strategies'] if s['id'] == 'semantic_search']
+    assert entry['requires_field'] == VECTOR

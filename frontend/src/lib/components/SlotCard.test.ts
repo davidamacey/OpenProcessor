@@ -1,5 +1,5 @@
 /**
- * Mount-based behavior test for SlotCard (docs/design/test-audit-2026-09-24.md
+ * Mount-based behavior test for SlotCard (test audit
  * P1-4): a region browse row is the full item plus `region_box_id`; the card
  * describes that row's own box (score, reading, detector, state, thumbnail),
  * asserted on the rendered DOM, not a source scan.
@@ -37,7 +37,6 @@ function fakeRegionItem(
   return {
     crop_id: 'c1',
     id: 'c1',
-    image_path: '/img.jpg',
     bbox_norm: [0.3, 0.3, 0.7, 0.7],
     region_status: 'detected',
     region_verified: true,
@@ -54,6 +53,7 @@ function fakeRegionItem(
     class_name: 'widget_a',
     cluster_id: null,
     updated_at: '',
+    thumbnail_url: '/curation/projects/p/crops/c1/thumbnail?v=3&c=abc123def456',
     ...overrides,
   } as unknown as RegionBrowseItem;
 }
@@ -143,16 +143,18 @@ describe('SlotCard — the row describes its own box', () => {
     expect(el.querySelector('img')?.getAttribute('src')).toMatch(/box_id=b1&v=7$/);
   });
 
-  it("builds the slot's own thumbnail path for a box with no served thumbnail_url", () => {
+  it("shows the item's served thumbnail, c key kept, for a box with no served thumbnail_url", () => {
     const el = renderCard(fakeRegionItem({}, [wireBox({ thumbnail_url: null })]));
-    expect(el.querySelector('img')?.getAttribute('src')).toBe(
-      '/curation/crops/c1/region_thumbnail?box_id=b1&size=160',
+    const src = el.querySelector('img')?.getAttribute('src') ?? '';
+    expect(src).toBe(
+      '/curation/projects/p/crops/c1/thumbnail?v=3&c=abc123def456&size=160',
     );
+    expect(src).not.toContain('region_thumbnail');
   });
 
   it('an item with no boxes shows the item thumbnail, not a region crop', () => {
     const el = renderCard(fakeRegionItem({}, []));
-    expect(el.querySelector('img')?.getAttribute('src')).toContain('/crops/c1/thumbnail');
+    expect(el.querySelector('img')?.getAttribute('src')).toContain('c=abc123def456');
     expect(el.querySelector('img')?.getAttribute('src')).not.toContain(
       'region_thumbnail',
     );

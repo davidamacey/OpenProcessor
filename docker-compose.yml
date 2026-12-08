@@ -15,23 +15,21 @@ x-logging: &default-logging
     max-file: "5"
 
 # Gateway mode (OP_GATEWAY_SUBPATHS=true): the Cropwright nginx serves Grafana,
-# Prometheus, OpenSearch Dashboards and MLflow under /grafana/, /prometheus/,
-# /dashboards/ and /mlflow/ of its one published port. Each UI must then serve
-# FROM its sub-path, which Grafana and OpenSearch Dashboards take as env and
-# Prometheus as flags (MLflow is left rooted and the gateway strips /mlflow:
+# Prometheus and MLflow under /grafana/, /prometheus/ and /mlflow/ of its one
+# published port. Each UI must then serve FROM its sub-path, which Grafana takes
+# as env and Prometheus as flags (MLflow is left rooted and the gateway strips /mlflow:
 # --static-prefix would also prefix /health and /api and break the in-network
-# MLFLOW_TRACKING_URI). All four start through this one wrapper so the safety
+# MLFLOW_TRACKING_URI). All three start through this one wrapper so the safety
 # checks below apply to each: `sh -c <script> gateway-wrap <service> <real
 # entrypoint...>`, with the service's `command` appended. Off (the default) it
 # is a plain exec.
 # Fail closed: gateway mode refuses to start a UI that is published beyond
 # loopback (OP_UI_BIND_ADDRESS / OP_BIND_ADDRESS), and Grafana with the default
 # or an empty admin password.
-# The entrypoints restated next to each use (/run.sh, /bin/prometheus,
-# ./opensearch-dashboards-docker-entrypoint.sh, none for MLflow) must match each
-# image's own ENTRYPOINT. Re-check with
+# The entrypoints restated next to each use (/run.sh, /bin/prometheus, none for
+# MLflow) must match each image's own ENTRYPOINT. Re-check with
 #   docker image inspect --format '{{json .Config.Entrypoint}}' <image>
-# whenever the grafana, prometheus, opensearch-dashboards or mlflow image is bumped.
+# whenever the grafana, prometheus or mlflow image is bumped.
 x-gateway-wrap: &gateway_wrap |
   tag="$$1"; shift
   case "$$(printf '%s' "$${OP_GATEWAY_SUBPATHS:-}" | tr 'A-Z' 'a-z')" in
@@ -53,19 +51,77 @@ x-gateway-wrap: &gateway_wrap |
       exec "$$@" ;;
     prometheus)
       exec "$$@" --web.external-url=/prometheus/ --web.route-prefix=/prometheus/ ;;
-    dashboards)
-      export SERVER_BASEPATH=/dashboards
-      export SERVER_REWRITEBASEPATH=true
-      exec "$$@" ;;
     mlflow)
       exec "$$@" ;;
   esac
   echo "gateway-wrap: unknown service tag $$tag" >&2; exit 1
 
+# The two media workers (video remux on the CPU, GPU transcode) share everything but their queue,
+# command, healthcheck and GPU. They parse untrusted video files, so they get no `env_file`: only
+# the variables below reach them. The store is mounted read-write (they write prepared versions,
+# kind `video`); every source root and the state volume stay as the library worker has them.
+x-media-env: &media-env
+  OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///data/store}
+  OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+  OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+  OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+  OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/op_s3/access_key_id
+  OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/op_s3/secret_access_key
+  OP_STORAGE_SCRATCH_ROOT: /var/lib/openprocessor/scratch
+  REMAP_SIGTERM: SIGQUIT
+  PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
+  OP_DB_HOST: ${OP_DB_HOST:-postgres}
+  OP_DB_PORT: ${OP_DB_PORT:-5432}
+  OP_DB_NAME: ${OP_DB_NAME:-openprocessor}
+  OP_DB_APP_USER: ${OP_DB_APP_USER:-op_app}
+  OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
+  OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
+  OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
+  OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
+  OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+  # The front's internal listener (never published): a media task that reads or erases a photo's derived
+  # files calls it, and every Celery worker of the app has it (tests/compose/test_photo_path_consumers.py).
+  OP_PHOTO_PATH_URL: http://api:8001
+  # The media workers have no env_file: the media settings reach them here, or they would run on defaults.
+  OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
+  OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
+
+x-media-worker: &media-worker
+  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+  logging: *default-logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+  stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+  environment: *media-env
+  tmpfs:
+    - /run/op-prom-worker:mode=1777
+  volumes:
+    - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+    - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+    - openprocessor-state:/var/lib/openprocessor
+    - openprocessor-store:/data/store
+    - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+    - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+  depends_on:
+    volumes-init:
+      condition: service_completed_successfully
+    db-migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+  networks:
+    - triton_net
+
 services:
   triton-server:
-    image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-triton
+    # No init: tritonserver must be PID 1 so the frame engine (under an init, see its comment)
+    # never shares its process id, which CUDA IPC refuses. TensorRT models only, no backend stubs.
+    image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     restart: always
     ports:
@@ -74,8 +130,11 @@ services:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${TRITON_METRICS_PORT:-4602}:8002"  # Metrics
     volumes:
       - ./models:/models
+    # The start script (docker/triton/start.sh, copied by Dockerfile.triton) turns OP_TRITON_PRELOAD into
+    # --load-model flags and execs tritonserver, which stays PID 1; NVIDIA's entrypoint of the base image
+    # runs first and then this command. Every flag but --load-model stays here.
     command:
-      - tritonserver
+      - /opt/openprocessor/start.sh
       - --model-store=/models
       - --backend-config=default-max-batch-size=128
       - --strict-model-config=false
@@ -91,41 +150,42 @@ services:
       # killing the server. The API reports per-model status.
       - --exit-on-error=false
       - --strict-readiness=false
-      # ===================================================================
-      # Visual Search Models
-      # ===================================================================
-      - --load-model=yolov11_small_trt_end2end
-      - --load-model=scrfd_10g_bnkps
-      - --load-model=arcface_w600k_r50
-      - --load-model=mobileclip2_s2_image_encoder
-      - --load-model=mobileclip2_s2_text_encoder
-      - --load-model=paddleocr_det_trt
-      - --load-model=paddleocr_rec_trt
-      - --load-model=ocr_pipeline
-      # G-07: pe_image_encoder backs curation semantic search and the
-      # near-dup/uniqueness item scorers -- CURATION.md calls it required,
-      # not optional, so it belongs in the default load list.
-      - --load-model=pe_image_encoder
-      # F-07 remainder (fresh-start E2E findings 2026-09-25): serving the
-      # text tower here means every uvicorn worker shares ONE CPU instance
-      # instead of each loading its own ~1.4 GB ONNX Runtime session --
-      # src/clients/pe_encoder.py's auto backend selection prefers this
-      # over the in-process path whenever Triton reports it ready.
-      - --load-model=pe_text_encoder
-      # ===================================================================
+      # The frame engine registers one CUDA shared-memory region and sends the
+      # model inputs as slices of it (the engine's shared-memory transport).
+      - --allow-client-shm=true
       - --log-verbose=0
       - --log-info=true
     environment:
       # TRITON_GPU_ID may list several cards. CUDA's default order is fastest
       # first; PCI order makes "gpus: [ 0 ]" mean the lowest listed id.
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
-      # gpu_image_prep (GPU decode) compiles its CUDA kernels with CuPy; the
-      # server user's home is read-only.
-      - CUPY_CACHE_DIR=/tmp/cupy_cache
+      # The models loaded at start (a comma list); every other model of the repository stays unloaded
+      # until a client asks for it when OP_TRITON_ON_DEMAND=true. The default is every model the API can
+      # call. G-07: pe_image_encoder backs curation semantic search and the near-dup/uniqueness item
+      # scorers and is required, so it is listed. pe_crop_encoder is the same weights at a 224 input, one
+      # vector per object box (its own vector space; the frame engine's plan.crop_embed). pe_text_encoder
+      # served here means every uvicorn worker shares ONE CPU instance instead of loading its own ~1.4 GB
+      # ONNX Runtime session (F-07 remainder, fresh-start E2E findings 2026-09-25).
+      # The CLI, the installer and the Makefile pass a shorter list (scripts/lib/compose_files.sh,
+      # compose_triton_preload) that leaves out the face models with faces off and the embedding family
+      # OP_CORE_ENCODER does not name; that family loads on demand (src/clients/model_residency.py).
+      - OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector,identity_text_reader}
     shm_size: 8g
     ulimits:
       memlock: -1
       stack: 67108864
+    healthcheck:
+      # Liveness: the server answers. /v2/health/ready would wait for every --load-model model
+      # (about 27 minutes of TensorRT engines on a first start) and hold `compose up --wait` and
+      # the service_healthy dependents; model readiness is waited for once, with progress, by
+      # `./openprocessor start` (scripts/lib/api_ready.sh), and the workers wait for the models
+      # themselves (src/services/models/model_wait.py).
+      # https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
     deploy:
       resources:
         reservations:
@@ -138,11 +198,288 @@ services:
     networks:
       - triton_net
 
-  api:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-api
+  # The frame engine (docker/frame-engine/): decodes each photo
+  # once on the GPU, cuts every model input from that frame and calls the
+  # TensorRT models above as a Triton client, so a fault in decode or prep
+  # never reaches the model server. Every Python process finds it
+  # at OP_FRAME_ENGINE_URL (KServe v2 gRPC, model frame_engine; default frame-engine:8001,
+  # set in src/clients/frame_engine.py). Same card as
+  # Triton by default: the inputs travel as slices of a CUDA shared-memory
+  # region registered with this card's Triton.
+  frame-engine:
+    image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     restart: always
+    # Registering a CUDA shared-memory region fails when the registering
+    # process has the model server's process id (both are 1 without an init).
+    init: true
+    ports:
+      # Prometheus metrics (stage timing, overloads, region registrations); the gRPC
+      # front (8001) stays on the internal network.
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${FRAME_ENGINE_METRICS_PORT:-4613}:8002"
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - CUDA_DEVICE_ORDER=PCI_BUS_ID
+      - OP_FRAME_ENGINE_TRITON_URL=${OP_FRAME_ENGINE_TRITON_URL:-triton-server:8001}
+      - OP_FRAME_ENGINE_TRANSPORT=${OP_FRAME_ENGINE_TRANSPORT:-cuda}
+      - OP_FRAME_ENGINE_REGION_MIB=${OP_FRAME_ENGINE_REGION_MIB:-1024}
+      - OP_FRAME_ENGINE_POOL_MIB=${OP_FRAME_ENGINE_POOL_MIB:-4096}
+      # Empty is unset to the engine: the cores, lowered to what fits on the card.
+      - OP_FRAME_ENGINE_LANES=${OP_FRAME_ENGINE_LANES:-}
+      - OP_FRAME_ENGINE_WORKERS=${OP_FRAME_ENGINE_WORKERS:-16}
+      - OP_FRAME_ENGINE_BUDGET_MIB=${OP_FRAME_ENGINE_BUDGET_MIB:-2048}
+      - OP_FRAME_ENGINE_MAX_IN_FLIGHT=${OP_FRAME_ENGINE_MAX_IN_FLIGHT:-128}
+      - OP_FRAME_ENGINE_CROP_MAX_SIDE=${OP_CROP_MAX_SIDE:-0}
+      # Reads a photo by key: landing/... under the store's landing folder, source/... under the
+      # sources parent, projects/<key>/originals/... under the store.
+      - OP_FRAME_ENGINE_LANDING_ROOT=/data/store/landing
+      - OP_FRAME_ENGINE_SOURCE_ROOT=/data/keys
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+    volumes:
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
+      # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
+      # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/keys/source_root:ro
+      - type: volume
+        source: openprocessor-state
+        target: /data/keys/project_state
+        read_only: true
+        volume:
+          subpath: projects
+    ulimits:
+      memlock: -1
+    healthcheck:
+      # Ready means Triton answers and the region is registered (KServe ServerReady).
+      test: ["CMD", "op-frame-engine", "health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${FRAME_ENGINE_GPU_ID:-${TRITON_GPU_ID:-0}}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      triton-server:
+        condition: service_healthy
+      # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
+      api-py:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The video engine (docker/video-engine/, native/video_engine/, C++ on DeepStream 9.2): one process
+  # per card decodes many videos at once on NVDEC, finds objects and faces with TensorRT, tracks
+  # them and cuts JPEG stills on the GPU, and streams each video's stills, boxes and ended tracks back
+  # window by window over gRPC (contract: native/video_engine/proto/video_engine_v1.proto). Opt in:
+  # `--profile video` (a second card: `--profile video-second-gpu`). The image is built from a
+  # checkout (docker-compose.dev.yml adds the build) and never pulled or pushed: NVIDIA's DeepStream
+  # licence governs it (docs/research/video_engine.md). The analysis worker reads the same videos at the
+  # same paths, so the three mounts are the worker's, read-only; the engine writes nothing there. It
+  # builds its TensorRT engines on first start into the engines volume (minutes: the healthcheck waits).
+  # gRPC (50051) stays on the internal network; the metrics port is published on loopback.
+  video-engine-0: &video-engine
+    profiles: ["video"]
+    image: ${OP_VIDEO_ENGINE_IMAGE:-openprocessor-video-engine:local}
+    pull_policy: never
+    logging: *default-logging
+    restart: always
+    # tini reaps the GStreamer helper processes and hands SIGTERM to the engine, which drains.
+    init: true
+    # The drain gives running videos 30 s to reach the end of their window.
+    stop_grace_period: 45s
+    # The uid and gid of the image's engine user: a non-root user the policy test can read.
+    user: "10001:10001"
+    # A GPU consumer keeps the capability set the NVIDIA runtime expects (as the trainer does).
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${VIDEO_ENGINE_0_METRICS_PORT:-4618}:8002"
+    environment:
+      # NVDEC is behind the `video` driver capability, apart from compute.
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+      - OP_VIDEO_ENGINE_SLOTS=${OP_VIDEO_ENGINE_SLOTS:-16}
+      - OP_VIDEO_ENGINE_FRESH_SLOTS=${OP_VIDEO_ENGINE_FRESH_SLOTS:-2}
+      - OP_VIDEO_DETECTOR_PRECISION=${OP_VIDEO_DETECTOR_PRECISION:-fp16}
+    volumes:
+      - openprocessor-store:/data/store:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-state:/var/lib/openprocessor:ro
+      # The model files and their manifest; a missing folder fails the start instead of
+      # creating an empty one.
+      - type: bind
+        source: ${OP_MODEL_CACHE_DIR:-.}/pytorch_models/video
+        target: /models/video
+        read_only: true
+        bind:
+          create_host_path: false
+      - openprocessor-video-engines:/var/lib/op-video-engines
+    healthcheck:
+      # Ready means every engine is built and the registry holds every element of the chain.
+      test: ["CMD", "/opt/openprocessor/video-engine/bin/video_engine", "--probe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 900s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 4g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_0_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+    networks:
+      - triton_net
+
+  # The second card: the same engine on its own GPU (the development host's second A6000).
+  video-engine-1:
+    <<: *video-engine
+    profiles: ["video-second-gpu"]
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${VIDEO_ENGINE_1_METRICS_PORT:-4619}:8002"
+    deploy:
+      resources:
+        reservations:
+          memory: 4g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_1_GPU_ID:-2}' ]
+              capabilities:
+                - gpu
+
+  # The front of the API (native/op_server, `op-server api`, docker/op-server/Dockerfile): it
+  # listens on the API port, answers the routes Rust owns (/live and the uploads; /metrics/front is on the internal listener) and forwards every other
+  # request, body and event stream included, to the Python API below (api-py). Nothing else
+  # changes for a client or for the services that call http://api:8000. The Python API is not
+  # published: only the front is.
+  api:
+    init: true
+    image: ${OP_SERVER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-server:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    restart: always
+    # uvicorn gave in-flight requests 30 s after SIGTERM; the front gives them the same, and
+    # compose's default 10 s would cut them short.
+    stop_grace_period: 35s
+    mem_reservation: 128m
+    # The image's entrypoint is `op-server`; the role is the argument.
+    command: ["api"]
+    # Retired settings in .env are refused at start (the same list the Python API enforces),
+    # so the front sees the whole file.
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_PY_API_URL=http://api-py:4613
+      - OP_API_LISTEN=0.0.0.0:8000
+      # Internal listener for Python's photo-path calls; never published.
+      - OP_API_INTERNAL_LISTEN=0.0.0.0:8001
+      - OP_LANDING_ROOT=/data/store/landing
+      # Where a finished phone upload sits before adopt_upload moves it into landing: the same volume
+      # as landing (a rename), the folder phone-upload's -upload-dir names. The front refuses an empty value,
+      # so the default is spelled out here.
+      - OP_PHONE_UPLOAD_ROOT=${OP_PHONE_UPLOAD_ROOT:-/data/store/phone-uploads}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_CACHE_ROOT=/data/store-cache
+      # The sources parent here (each source folder under it); in Python the same name is the
+      # one source folder. Compose sets it per service.
+      - OP_SOURCE_ROOT=/data/keys
+    volumes:
+      - openprocessor-store:/data/store
+      - openprocessor-store-cache:/data/store-cache
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
+      # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
+      # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/keys/source_root:ro
+      - type: volume
+        source: openprocessor-state
+        target: /data/keys/project_state
+        read_only: true
+        volume:
+          subpath: projects
+      # The restore's maintenance file (src/services/backup/maintenance_writer.py writes it, only the restore
+      # does). A folder of its own, because the file is replaced by a rename and a single-file mount would
+      # not see the new file; read-only, because the front only reads it. volumes-init makes the folder.
+      - type: volume
+        source: openprocessor-state
+        target: /run/op-maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
+    # The read-only root needs a scratch folder for ExifTool.
+    tmpfs:
+      - /tmp
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4603}:8000"  # the front
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    healthcheck:
+      # Asks through the front: healthy means the front is up and the Python API answers `/`, which
+      # asks no dependency (the front answers /live itself, so it would not reach the Python API).
+      # Whether the Triton models are READY is readiness, not health: `/ready`, which
+      # `./openprocessor start` waits for with progress. A container that is up while the models
+      # load must not be "unhealthy": `compose up` and `service_healthy` dependents would fail.
+      # The probe waits 9 s, inside the 10 s timeout, because a loaded host answers slowly.
+      test: ["CMD", "op-server", "health", "--path", "/", "--timeout-s", "9"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      api-py:
+        condition: service_healthy
+    networks:
+      # G-28: Cropwright's default API_UPSTREAM is http://op-api:8000. The
+      # public compose's service is named api; this alias lets
+      # Cropwright's out-of-the-box default resolve without every deployer
+      # having to override API_UPSTREAM. See docs/CURATION.md "Wiring up
+      # Cropwright".
+      triton_net:
+        aliases:
+          - op-api
+
+  # The Python API, behind the front: the FastAPI app and its uvicorn workers. Reached by the front
+  # on port 4613 of the compose network; it publishes no port.
+  api-py:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    restart: always
+    # uvicorn drains in-flight requests for --timeout-graceful-shutdown=30 s after SIGTERM; compose's
+    # default 10 s would SIGKILL a batch part-way through its commit groups
+    # (https://docs.docker.com/reference/compose-file/services/#stop_grace_period).
+    stop_grace_period: 35s
     # CFG-5: previously the ONLY var reaching this container from .env was
     # OP_API_PREFIX (explicitly interpolated below) -- everything else in
     # .env (see env.template) was silently unreachable. env_file loads the
@@ -152,25 +489,15 @@ services:
       - path: ./.env
         required: false
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
-      # Shared with the curation-auto-label-worker service (profile
-      # `curation`): the API writes /jobs/auto_label/trigger.json and
-      # polls state.json/heartbeat; the worker claims and runs it. Also
-      # backs OP_TRAIN_JOBS_DIR / OP_SCORES_STATE_DIR / OP_SELECT_JOBS_DIR
-      # / OP_VIZ_JOBS_DIR / OP_PROBE_JOBS_DIR / OP_REGION_DRAIN_STATE_DIR
-      # (all default under /jobs — see env.template). This same shared
-      # mount is what makes state.json/heartbeat/cancel.flag visible to
-      # every api --workers process, not just whichever one handled
-      # a given request.
-      - openprocessor-jobs:/jobs
-      - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
-      # ST-1: shared tmpfs item-crop cache with curation-detection-worker.
-      # curation-vlm-worker doesn't need it -- it reads crops through the
-      # API's /vlm/label_batch.
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
       # -- the worker resolves item paths against the same root the API used
@@ -178,21 +505,68 @@ services:
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       # W9.9: VLM API keys, by reference only (`api_key_ref: secret:<slug>` ->
       # /run/secrets/op_vlm/<slug>). Written on the host with
-      # `openprocessor vlm key set <slug>`; never stored in OpenSearch. Create
+      # `openprocessor vlm key set <slug>`; never stored in the database. Create
       # the directory (mode 700) before the first `up`, or Docker creates it
       # root-owned.
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
+      # The calendar token key and the owner's Google client file (OP_LIBRARY_SECRETS_DIR); the
+      # installer makes the directory and the key (secrets_control_plane.sh).
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
+      # The OpenTranscribe service token (secrets/transcribe/token, OP_TRANSCRIBE_TOKEN_FILE).
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       # G-08: worked-example region profiles / bake-off baselines
       # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
       # examples/ ships baked into the image (see Dockerfile) for this
       # deploy-safe base file; docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
     environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
+      # a page only reads what the sweep found, so it needs the address and user, never the password.
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
+      - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
+      - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
+      # The tiers the installer set up; empty (a checkout, a harness) counts every tier as installed.
+      - OP_TIERS=${OP_TIERS:-}
+      # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
+      - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
+      # The mail account of share emails (chapter 15). Unset: no email is written or sent.
+      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
+      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
+      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
+      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
+      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_STORAGE_S3_PUBLIC_ENDPOINT=${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
+      - OP_UPLOAD_DIRECT=${OP_UPLOAD_DIRECT:-false}
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      # Control plane (Postgres + Valkey): host and names default to the in-network services;
+      # the passwords are files, never values (secrets/ is created by the installer).
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       # Every --workers process writes its op_* / request metrics into this
       # directory and /metrics aggregates them, so one scrape shows the whole
       # API, not whichever worker answered. The directory is a tmpfs (see
       # `tmpfs:` below), so it is empty on every container start.
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-multiproc
+      # The one worker-count knob: uvicorn's --workers defaults to $WEB_CONCURRENCY
+      # (https://www.uvicorn.org/settings/); the database, thread and Triton pool shares per
+      # process are derived from the same value. The installer writes API_WORKERS from nproc.
+      - WEB_CONCURRENCY=${API_WORKERS:-8}
       # glibc malloc: keep freed memory instead of returning it to the kernel and faulting it
       # back in. Ingest allocates and frees tens of megabytes of pixel data per image (a
       # 1.35 MB PE crop, a 52 MB decoded photo, 14 MB of Triton tensors), and with the pixel
@@ -207,7 +581,8 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
-      - OP_CROP_CACHE_DIR=/var/cache/openprocessor/crops
+      # 1 (installer --offline-models): no model call reaches the hub; the cache above is all it reads.
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       # Project delete soft-deletes the project's MLflow experiment over
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
@@ -222,17 +597,6 @@ services:
       # G-06: in-container path the API resolves source-relative item
       # paths against. Must match the bind target above.
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
-      # F-72: the trainer service's container_name below is always
-      # ${COMPOSE_PROJECT_NAME:-openprocessor}-trainer -- wire the same
-      # deterministic name here by default so /train/preflight's
-      # trainer-reachability probe (GpuArbiterConfig.trainer_container)
-      # finds it automatically on any deployment that starts the
-      # `training` profile, instead of reporting "no trainer container
-      # configured" (which reads as "not running") until an operator
-      # separately sets OP_GPU_ARBITER_TRAINER_CONTAINER by hand to a
-      # value that has to exactly match this name anyway. Still
-      # overridable via .env for a deployment that renames/moves it.
-      - OP_GPU_ARBITER_TRAINER_CONTAINER=${OP_GPU_ARBITER_TRAINER_CONTAINER:-${COMPOSE_PROJECT_NAME:-openprocessor}-trainer}
       # W9: the endpoint name that reaches the in-compose vLLM (the
       # installer writes `env`); empty = this deployment has no in-compose
       # VLM to switch. The card size lets the API compute which catalog
@@ -254,13 +618,12 @@ services:
       - uvicorn
       - src.main:app
       - --host=0.0.0.0
-      - --port=8000
-      # ===================================================================
-      # Worker Configuration (Performance Tuning)
-      # Production: 64 workers for dual-GPU throughput
-      # Benchmark: 4 workers to match TRT instance count for fair comparison
-      # ===================================================================
-      - --workers=32  # Increased for higher face pipeline throughput
+      - --port=4613
+      # uvicorn would believe the forwarded address of every peer with `*` (any container on the
+      # network could choose its own), and it cannot resolve a service name. src/core/client_ip.py
+      # reads the address and scheme itself, only from the product's own front.
+      - --no-proxy-headers
+      # Worker count: WEB_CONCURRENCY above (API_WORKERS), not a flag.
       - --limit-max-requests=10000       # Recycle workers every 10k requests (prevents memory leaks)
       - --limit-max-requests-jitter=1000 # Stagger recycles so the workers do not all restart together
       # ===================================================================
@@ -280,21 +643,23 @@ services:
       # ===================================================================
       - --access-log
       - --log-level=info
-    ports:
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4603}:8000"  # FastAPI
     ulimits:
       memlock: -1
       stack: 67108864
     healthcheck:
       # S-7: curation workers gate startup on `condition: service_healthy`
-      # against this service; without a healthcheck here that condition
-      # can never resolve.
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      # against the front (api), which waits for this service's health; without a healthcheck here
+      # that condition can never resolve. /live is process liveness only: /ready (and its alias
+      # /health) answers 503 until the required Triton models are READY, which on a first start
+      # outlasts any healthcheck window (about 31 minutes on a loaded host) and left the container
+      # "unhealthy" while it only waited. See `scripts/lib/api_ready.sh` for the readiness wait.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4613/live')\" || exit 1"]
       interval: 30s
       timeout: 10s
       start_period: 60s
       retries: 5
     deploy:
+      replicas: ${OP_API_REPLICAS:-1}
       resources:
         reservations:
           memory: 2g
@@ -304,23 +669,1406 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
       triton-server:
-        condition: service_started
-      # Not just started: the API creates the core visual_search_* indexes
-      # once at boot, and when OpenSearch is not up yet it skips that for
-      # good, so the first /ingest would auto-create them with dynamic
-      # (non-kNN) mappings.
-      opensearch:
         condition: service_healthy
     networks:
-      # G-28: Cropwright's default API_UPSTREAM is http://op-api:8000. The
-      # public compose's service is named api; this alias lets
-      # Cropwright's out-of-the-box default resolve without every deployer
-      # having to override API_UPSTREAM. See docs/CURATION.md "Wiring up
-      # Cropwright".
-      triton_net:
-        aliases:
-          - op-api
+      - triton_net
+
+  # The phone's resumable upload server: tusd (MIT), the tus project's reference server. It has its own
+  # port because nginx does not forward the IETF draft's 104 interim response, which Apple's URLSession
+  # sends and expects (chapter 16, INTERFACE section 7). It stores nothing of ours: its blocking hooks
+  # call api-py (/internal/phone/v1/upload_hooks) with the client's Authorization forwarded, and when the
+  # last byte is in, pre-finish moves the file into landing and ingests it before tusd answers.
+  # The folder is on the store volume (the same file system as landing, so the move is a rename), made
+  # by volumes-init; tusd runs as the same user as the front, which can therefore remove from it.
+  # Flags: https://tus.github.io/tusd/getting-started/configuration/ and
+  # https://tus.github.io/tusd/advanced-topics/hooks/ (tusd v2.10.4 cmd/tusd/cli/flags.go):
+  #   -hooks-enabled-events lists pre-finish: it is off by default.
+  #   -hooks-http-timeout 90s: pre-finish adopts and ingests a file of up to 400 MB (the default is 15 s);
+  #   -hooks-http-retry 0: a retried pre-finish would run the adopt and the ingest twice;
+  #   -network-timeout 120s: the default 60 s would cut the final PATCH while the hook runs;
+  #   -disable-download: an upload URL is a capability, it must never serve the file back;
+  #   -disable-cors: a native app is no browser.
+  # TLS: a certificate and key under ${OP_SECRETS_DIR}/tls (chapter 13's files) are served by tusd itself.
+  # Without them tusd speaks plain http and the container refuses to start unless the port is published
+  # on loopback only.
+  # Published where the web app is (OP_CROPWRIGHT_BIND_ADDRESS, as the cropwright service): a phone signs in
+  # at OP_PUBLIC_URL and is told to upload to that host on this port, and `openprocessor network lan` moves
+  # only the web app, so a port under OP_BIND_ADDRESS stayed on loopback and no phone could upload.
+  # The image is pinned by digest (the index of tusproject/tusd:v2.10.4, read from the registry).
+  phone-upload:
+    init: true
+    image: ${TUSD_IMAGE:-tusproject/tusd:v2.10.4@sha256:ec682f1113ec5a2855fd537a8c8316a6cef6060c945272396e5199a231693027}
+    logging: *default-logging
+    restart: always
+    mem_reservation: 64m
+    # The installing user, like the store's other writers: the folder volumes-init made is theirs.
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        tls=""
+        if [ -s /run/secrets/op_tls/fullchain.pem ] && [ -s /run/secrets/op_tls/privkey.pem ]; then
+          tls="-tls-certificate /run/secrets/op_tls/fullchain.pem -tls-key /run/secrets/op_tls/privkey.pem"
+        else
+          case "$${OP_PHONE_UPLOAD_PUBLISH_ADDRESS:-}" in
+            127.*|localhost|::1|'[::1]') ;;
+            *) echo "phone-upload: refusing to start: no TLS files under secrets/tls and the port is published on '$${OP_PHONE_UPLOAD_PUBLISH_ADDRESS:-}', not loopback. Add fullchain.pem and privkey.pem, or unset OP_BIND_ADDRESS." >&2; exit 1 ;;
+          esac
+        fi
+        exec tusd "$$@" $$tls
+      - phone-upload
+    command:
+      - -port=4617
+      - -base-path=/phone/v1/uploads/
+      - -upload-dir=${OP_PHONE_UPLOAD_ROOT:-/data/store/phone-uploads}
+      - -enable-experimental-protocol
+      - -hooks-http=http://api-py:4613/internal/phone/v1/upload_hooks
+      - -hooks-http-forward-headers=Authorization
+      - -hooks-http-timeout=90s
+      - -hooks-http-retry=0
+      - -hooks-enabled-events=pre-create,pre-finish,post-terminate
+      # tusd checks -max-size before it runs the pre-create hook, so a creation above the limit is
+      # answered by tusd itself (413, plain text ERR_MAX_SIZE_EXCEEDED), not by the hook's JSON
+      # upload_too_large; the hook keeps the check for a service started with another limit.
+      - -max-size=${OP_PHONE_UPLOAD_MAX_BYTES:-4294967296}
+      - -network-timeout=120s
+      - -disable-download
+      - -disable-cors
+    environment:
+      OP_PHONE_UPLOAD_PUBLISH_ADDRESS: ${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}
+    ports:
+      - '${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}:${PHONE_UPLOAD_PORT:-4617}:4617'
+    volumes:
+      - openprocessor-store:/data/store
+      # fullchain.pem and privkey.pem, the files Cropwright's nginx serves with (chapter 13).
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/tls
+        target: /run/secrets/op_tls
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # tusd's own metrics page (-expose-metrics is on by default), over http or, with TLS, https.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4617/metrics || wget -q -O /dev/null --no-check-certificate https://127.0.0.1:4617/metrics"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # ===================================================================
+  # Control plane (B2): Postgres (all relational state), Valkey (the Celery broker) and the
+  # Celery services. Passwords are files under ./secrets (mode 600, created by the installer
+  # before compose runs, never rotated); a service mounts only the files it needs.
+  # Health: nothing acts on `unhealthy`; `restart:` fires only when the main process exits.
+  # ===================================================================
+  postgres:
+    # The image and the command are anchored: `backup-verify-db` restores a backup into a second server
+    # that must be the same build with the same preloaded libraries, or a restore that works there could
+    # fail here (an extension that needs `shared_preload_libraries` does not load without it).
+    # Built from docker/postgres (the pinned pgvector image plus VectorChord, the vector index of every
+    # embedding space); published with the release images (images.lock key `postgres`).
+    image: &postgres_image ${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    restart: unless-stopped
+    # The official postgres:18-trixie plus pgvector (the pgvector project's image) plus VectorChord.
+    # postgres:18 moved PGDATA to /var/lib/postgresql/18/docker and the volume to /var/lib/postgresql.
+    command: &postgres_command
+      - postgres
+      - -c
+      - max_connections=${OP_PG_MAX_CONNECTIONS:-400}
+      # Memory, each an env knob the installer sizes from the host (scripts/lib/host_sizing.sh
+      # postgres_memory_for_host; PostgreSQL 18 runtime-config-resource, "Resource Consumption", and
+      # runtime-config-query, "Planner Cost Constants"). The defaults are a 16 GB host's: a 4 GB container
+      # (OP_PG_MEM_LIMIT), a quarter of it as shared buffers, three quarters as the planner's cache estimate.
+      # shared_buffers is mmap'd anonymous memory, not /dev/shm (shm_size below serves parallel query).
+      - -c
+      - shared_buffers=${OP_PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${OP_PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${OP_PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${OP_PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - password_encryption=scram-sha-256
+      # The default 4.0 assumes most random reads miss the cache; a lower value relative to
+      # seq_page_cost makes the planner prefer index scans, which the keyset pages of a large library
+      # need (PostgreSQL 18, runtime-config-query, "Planner Cost Constants": random_page_cost). The
+      # docs name no SSD figure: 1.1 is a choice, set back to 4 on spinning disks.
+      - -c
+      - random_page_cost=1.1
+      # Query statistics (PostgreSQL 18, pgstatstatements: the module needs shared memory, so it is
+      # preloaded and the server restarts once; ``compute_query_id`` stays ``auto``, which turns the
+      # query id on for it) and the plan of any slow statement (auto-explain: plain EXPLAIN, because
+      # ``log_analyze`` times every node of every statement, "an extremely negative impact on
+      # performance"). 500 ms is a first value, tuned from ``pg_stat_statements``; every statement over
+      # it is explained (``sample_rate=1``), which is cheap because plain EXPLAIN runs only for the slow
+      # ones. ``track_io_timing`` fills the block read/write time columns of ``pg_stat_statements``.
+      # ``CREATE EXTENSION pg_stat_statements`` is run by the bootstrap (src/db/roles.py).
+      # VectorChord (``vchord``) must be preloaded too: ``CREATE EXTENSION vchord`` refuses a server that
+      # did not load it at start (https://vchord.pgsty.com/docs/vchord/getting-started/installation/).
+      - -c
+      - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
+      - -c
+      - auto_explain.log_min_duration=500ms
+      - -c
+      - auto_explain.sample_rate=1
+      - -c
+      - track_io_timing=on
+      # Room for every distinct statement of an audit window (the default 5,000 filled up and evicted
+      # entries; pgstatstatements, "pg_stat_statements.max", needs the restart a preload change needs
+      # anyway), and a log line for any lock wait longer than deadlock_timeout (1 s by default;
+      # runtime-config-logging, "log_lock_waits").
+      - -c
+      - pg_stat_statements.max=10000
+      - -c
+      - log_lock_waits=on
+    environment:
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/op_pg/super_password
+    volumes:
+      - openprocessor-pg:/var/lib/postgresql
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
+    shm_size: 256m
+    stop_grace_period: 60s
+    healthcheck:
+      # TCP on purpose: the server the entrypoint runs during first init listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_PG_MEM_LIMIT:-4g}
+        reservations:
+          memory: 1g
+    networks:
+      - triton_net
+
+  valkey:
+    image: ${VALKEY_IMAGE:-valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    # Runs as the installing user (OP_UID/OP_GID, written to .env by the installer): the image
+    # otherwise drops to uid 999, which cannot read the mode-600 conf and password of that user
+    # (spikes S0 and S1). The conf holds only requirepass. noeviction: a full broker refuses new
+    # messages instead of dropping queued jobs.
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
+    command:
+      - valkey-server
+      - /run/secrets/op_valkey/valkey.conf
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - ${OP_VALKEY_MAXMEMORY:-1gb}
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - openprocessor-queue:/data
+      - ${OP_SECRETS_DIR:-./secrets}/valkey:/run/secrets/op_valkey:ro
+    healthcheck:
+      # The password goes through the environment, never argv.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/op_valkey/password)\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      start_period: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_VALKEY_MEM_LIMIT:-2g}
+        reservations:
+          memory: 256m
+    networks:
+      - triton_net
+
+  # One-shot: populates the two shared volumes before any service mounts them. Docker copies an
+  # image folder's files into an EMPTY named volume at the first mount, and every container that
+  # finds the volume empty copies on its own, so a fresh install's parallel creates raced
+  # ("failed to mkdir .../_data/projects: file exists", moby/moby#43068); a `volume.subpath` mount
+  # (frame-engine, api: `projects`) also needs its folder to exist before the mount. Every service
+  # that mounts either volume waits for this one to complete, so the volumes are never empty when
+  # they meet a second container.
+  # https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container
+  # https://docs.docker.com/reference/compose-file/services/#depends_on
+  volumes-init:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+    mem_reservation: 32m
+    command:
+      - sh
+      - -c
+      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /var/lib/openprocessor/maintenance /data/store/landing /data/store/phone-uploads
+    volumes:
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+    networks:
+      - triton_net
+
+  # One-shot: Alembic. Every other Python service waits on it (completed).
+  db-migrate:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+    mem_reservation: 256m
+    command: python -m scripts.db.migrate upgrade
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      # The default project's record names the export folder, which a bucket store keeps under the scratch
+      # root; the setting is read while the record is built, nothing is written there (no volume).
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_DB_OWNER_USER=${OP_DB_OWNER_USER:-op_owner}
+      - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
+      - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres:/run/secrets/op_pg:ro
+      # the builtin engine seed reads the shipped config.pbtxt files
+      - ./models:/app/models:ro
+      - ./data:/app/data
+      # The restore's maintenance file: while a swap journal is open the upgrade is skipped, so no service
+      # start waits on the database the swap holds (src/db/schema_check.py
+      # swap_journal_open). A folder of its own, read-only, as the front mounts it.
+      - type: volume
+        source: openprocessor-state
+        target: /var/lib/openprocessor/maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft-shutdown path; the grace period
+  # outlasts the 30 s soft shutdown.
+  jobs-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q jobs --concurrency=${OP_JOBS_CONCURRENCY:-4} --max-tasks-per-child=50 --max-memory-per-child=${OP_JOBS_MAX_MEMORY_PER_CHILD_KB:-8000000} --hostname jobs@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # project_create and the re-index build create the per-space vector tables as op_vector.
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - TRITON_URL=triton-server:8001
+      # bulk_ingest_run posts its batches to the API.
+      - OP_API_LOOPBACK_URL=http://api:8000
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The probe job maps host GPU ids to local indices: must equal the trainer's value.
+      - OP_TRAIN_GPU_ORDER=${OP_TRAIN_GPU_ORDER:-0}
+      - OP_GPU_ARBITER_CONTAINERS=${OP_GPU_ARBITER_CONTAINERS:-}
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      # A project delete (a job) unloads its promoted models and removes their folders.
+      - ./models:/app/models
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "jobs"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      replicas: ${OP_JOBS_REPLICAS:-1}
+      resources:
+        limits:
+          memory: ${OP_JOBS_MEM_LIMIT:-24g}
+        reservations:
+          memory: 1g
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # Label operations a person waits on (single label, cluster label, undo) have their own queue and
+  # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
+  interactive-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q interactive --concurrency=${OP_INTERACTIVE_CONCURRENCY:-2} --max-tasks-per-child=200 --hostname interactive@%h -E
+    # Matches api's extra_hosts: the "What is this?" look-up reaches a model run on the Docker host
+    # (http://host.docker.internal:PORT/v1).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "interactive"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_INTERACTIVE_MEM_LIMIT:-4g}
+        reservations:
+          memory: 512m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  periodic-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    # Periodic housekeeping; it never mounts the Docker socket.
+    command: celery -A src.tasks.app worker -Q periodic -c 2 --max-tasks-per-child=200 --hostname periodic@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_UPLOAD_DIRECT=${OP_UPLOAD_DIRECT:-false}
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The mail account of share emails (chapter 15). The one process that sends: it alone gets the password file.
+      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
+      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
+      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
+      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
+      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
+      - OP_SMTP_PASSWORD_FILE=/run/secrets/op_smtp/password
+      # The one-minute video dispatch tick reads each video engine's status.
+      - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
+      - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
+      # The two-minute transcript tick starts nothing while OpenTranscribe is not configured.
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
+      # reload_promoted reads the model repository and asks Triton to load; serving_inventory
+      # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
+      - OP_TRITON_MODEL_REPO=/models
+      - OP_TRITON_HTTP_URL=http://triton-server:8000
+      # The front's internal listener (never published): share_sweep and library_zip_expire erase zips, backup_maintenance
+      # and the upload sweeps reach photo paths and derived files through it.
+      - OP_PHOTO_PATH_URL=http://api:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # The mail password (secrets/smtp/password), only here: this worker sends the emails.
+      - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      # The one folder it may write in the store: op.periodic.phone_upload_sweep removes what unfinished phone
+      # uploads left in tusd's folder (tusd has no expiry of its own). A subpath mount over the read-only
+      # store, so nothing else under /data/store becomes writable here. Another OP_PHONE_UPLOAD_ROOT is not mounted
+      # here: the sweep then fails loudly instead of sweeping nothing.
+      - type: volume
+        source: openprocessor-store
+        target: /data/store/phone-uploads
+        volume:
+          subpath: phone-uploads
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      - ./models:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "periodic"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_PERIODIC_MEM_LIMIT:-2g}
+        reservations:
+          memory: 512m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The `backup` queue's only consumer (chapter 11): backups, verifies, prunes and the restore's prepare step,
+  # one at a time. It is the one worker that holds the database owner and superuser passwords (the dump, and
+  # the restore's `pg_restore` and database swap) and it never goes through a pooler: a restore renames the
+  # live database and ends its sessions. Celery: one process (`-c 1`), one message at a time
+  # (`--prefetch-multiplier=1`), a fresh process per job (`--max-tasks-per-child=1`)
+  # (https://docs.celeryq.dev/en/stable/userguide/optimizing.html#prefetch-limits).
+  # The backup folder must be writable by the image's user: `./openprocessor backup init` makes it.
+  backup-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      # The dump scratch and restic's cache are `backup/` below this (the state volume, read-write below).
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # pg_dump as the owner role and pg_restore and the swap as the superuser, straight to Postgres.
+      - OP_DB_DIRECT_HOST=${OP_DB_DIRECT_HOST:-postgres}
+      - OP_DB_OWNER_USER=${OP_DB_OWNER_USER:-op_owner}
+      - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
+      - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
+      # The restore's prepare runs the migrations (`roles.ensure_roles` sets the op_vector login too).
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The promoted models are found in the model repository.
+      - OP_TRITON_MODEL_REPO=/models
+      # The front's internal listener (never published): the bucket presence check of a run goes through it.
+      - OP_PHOTO_PATH_URL=http://api:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+      - /tmp
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      # The dump runs as the owner role (the old periodic dump did the same).
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      # pg_restore creates extensions and keeps the owners of the vector and text tables: only the
+      # superuser can, and the swap renames the live database.
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The repository passwords and bucket keys of the backup targets (secrets/backup/<name>/...), written by
+      # `./openprocessor backup init` and `backup target add`.
+      - ${OP_SECRETS_DIR:-./secrets}/backup:/run/secrets/op_backup:ro
+      # The default target's repository: a folder on another disk than the Postgres volume.
+      - ${OP_BACKUP_DIR:-./library-backup}:/backup/local
+      # The originals, derived files and readable tree the run copies; the restore writes back only the files
+      # the new database names and the store lacks (`restic restore --overwrite never`).
+      - openprocessor-store:/data/store
+      # Dataset-import copies, uploads, training runs, the maintenance file and the scratch folder.
+      - openprocessor-state:/var/lib/openprocessor
+      # The promoted models' ONNX files and `config.pbtxt`, copied and written back.
+      - ./models:/models
+      # Free space of the Postgres volume, read before a restore. An empty folder of the cluster
+      # (`pg_twophase`, always there; `18` is the image's major version): the same filesystem, and no
+      # cluster file to read. Docker checks a volume subpath when the container starts, after postgres
+      # (healthy, initdb done) which this service waits for; a bind source is checked at create, which is why
+      # docker-compose.data-dir.yml binds a folder beside the cluster instead.
+      - type: volume
+        source: openprocessor-pg
+        target: /pgdata
+        read_only: true
+        volume:
+          subpath: 18/docker/pg_twophase
+      # Folder-read originals, copied only when a target names a source.
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      # The install files a target may include (`include_install_files`): the settings file and this file.
+      # A missing settings file stops the start instead of becoming a folder.
+      - type: bind
+        source: ./.env
+        target: /install/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker-compose.yml:/install/docker-compose.yml:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+        reservations:
+          memory: 256m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The scratch PostgreSQL a verify restores a backup into, so the live database is never the test bed. Same
+  # image and same command as `postgres` (the anchors above), its own volume, no published port. Its password
+  # file is made by `./openprocessor backup init`; without it the container says so and stops (three tries),
+  # rather than starting a server with no password or looping.
+  backup-verify-db:
+    image: *postgres_image
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    restart: on-failure:3
+    mem_reservation: 256m
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -s /run/secrets/verify_db_password ]; then
+          echo "backup-verify-db: secrets/backup/verify_db_password is missing or empty; run ./openprocessor backup init" >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command: *postgres_command
+    environment:
+      - POSTGRES_USER=op_super
+      - POSTGRES_DB=openprocessor
+      - POSTGRES_PASSWORD_FILE=/run/secrets/verify_db_password
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/backup/verify_db_password:/run/secrets/verify_db_password:ro
+      - openprocessor-backup-scratch:/var/lib/postgresql
+    healthcheck:
+      # TCP on purpose, as for `postgres`: the server the entrypoint runs during first init listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U op_super -d openprocessor"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+    networks:
+      - triton_net
+
+  open-vocab-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 512m
+    command: celery -A src.tasks.app worker -Q open_vocab -c 1 --max-tasks-per-child=50 --hostname open_vocab@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # Derived files: a miss fingerprints the photo through the front.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - TRITON_URL=triton-server:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "open_vocab"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # Research clustering (profile curation): CPU only in 0.7.0; a fresh child per run releases memory.
+  cluster-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 1g
+    profiles:
+      - curation
+    command: celery -A src.tasks.app worker -Q cluster -c 1 --max-tasks-per-child=1 --hostname cluster@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The front's internal listener (never published): the worker app's photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "cluster"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The library queue (every library job: trash expiry, erasure, source scan, people grouping, places):
+  # CPU only, a fresh child per job releases memory.
+  library-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 1g
+    command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
+      - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
+      - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The front's internal listener (never published): the metadata scan, source scan, sidecar
+      # export, send and erasure jobs call it for photo paths.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # A send into a new target builds the target's per-space vector tables as op_vector.
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
+      - openprocessor-state:/var/lib/openprocessor
+      # Read-write: the zip export and the print export write their files, and the print sweep deletes them,
+      # under store/projects/<n>/derived/exports. A subpath cannot narrow it (the <n> folders appear with the
+      # projects, and a subpath must exist when the container starts); the code writes only the derived
+      # kinds (src/domain/storage_keys.py is_store_writable) and never an original.
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The library_scan queue: the whole-library scans (source scan, metadata scan, health check, path repair),
+  # which can run for an hour on a big library. They have their own worker so one library's long scan never
+  # holds the one slot of the short library jobs of the others (library-worker); the optimizing guide advises
+  # two separately configured workers for a mix of long and short tasks
+  # (https://docs.celeryq.dev/en/stable/userguide/optimizing.html). CPU only, a fresh child per job releases
+  # memory; the same mounts and settings as library-worker. Three slots, so one library's hour-long scan
+  # leaves two for the scans of the others.
+  library-scan-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 2g
+    command: celery -A src.tasks.app worker -Q library_scan -c 3 --max-tasks-per-child=1 --hostname library_scan@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
+      - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
+      - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The front's internal listener (never published): the metadata scan, source scan, sidecar
+      # export, send and erasure jobs call it for photo paths.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # A send into a new target builds the target's per-space vector tables as op_vector.
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
+      - openprocessor-state:/var/lib/openprocessor
+      # Read-only: no scan writes a derived file (the kinds declare no writes_store).
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library_scan"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The `media_remux` queue's consumer (a browser-incompatible container or audio is remuxed to MP4,
+  # the video stream copied; the storyboard job decodes a video's key frames on NVDEC), from the
+  # openprocessor image (jellyfin-ffmpeg runs as a child process). Every video decode is NVDEC
+  # and every encode NVENC, so this worker holds the media card (MEDIA_GPU_ID) like the transcode
+  # worker; its start-up self-test says whether NVDEC works, and a storyboard that cannot use it
+  # decodes in software and records why (`src/services/library/video/gpu_media.py`). A remux never
+  # waits behind a transcode: the two queues have their own workers (a Celery worker's -c is one
+  # pool for every queue it consumes,
+  # https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency). The `video` driver
+  # capability and the reservation form are the transcode worker's
+  # (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html,
+  # https://docs.docker.com/compose/how-tos/gpu-support/).
+  media-remux-worker:
+    init: true
+    <<: *media-worker
+    # The transcript job sends the sound to the person's OpenTranscribe with the token the sweep keeps in Valkey;
+    # it gets the address and user name but never the password (a worker that parses untrusted files has none): the
+    # library worker's sweep signs in. A service token (OP_TRANSCRIBE_TOKEN_FILE, least scope: media:submit and
+    # media:read) is read from its mounted file by every caller, since nothing signs in.
+    environment:
+      <<: *media-env
+      OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
+      OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      # The storyboard's CUDA filters compile like the transcode's (see media-transcode-worker): the same
+      # named cache, shared, so whichever worker starts first warms it for the other.
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
+    command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
+    # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_remux"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 1g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
+  # The `media_transcode` queue's consumer: NVDEC, the CUDA tone map and NVENC on MEDIA_GPU_ID (0 or 2
+  # on the development host, never 1). The `video` driver capability is what exposes NVENC/NVDEC to the
+  # container (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html);
+  # the reservation form is the one of the other GPU services
+  # (https://docs.docker.com/compose/how-tos/gpu-support/).
+  media-transcode-worker:
+    init: true
+    <<: *media-worker
+    command: celery -A src.tasks.app worker -Q media_transcode -c ${OP_MEDIA_TRANSCODE_CONCURRENCY:-1} --max-tasks-per-child=20 --hostname media_transcode@%h -E
+    environment:
+      <<: *media-env
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      # ffmpeg's CUDA filters ship as PTX that the driver compiles at start; its on-disk cache is
+      # `~/.nv/ComputeCache` and the child process has no HOME (`ffmpeg.child_env`), so every run
+      # paid the compile. A named path (CUDA_* reaches the child) keeps it for the container's life,
+      # and the `openprocessor-cuda-cache` volume below for the install's: a create, recreate or
+      # upgrade started cold and the first HDR clip after it waited 4 s or more. The cache is a few
+      # MB, so the default size limit (1 GiB) stays.
+      # https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
+    # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
+    # The openprocessor image creates the path owned by appuser, so the new volume inherits that ownership
+    # (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container); only
+    # the two media workers mount it, both from this image, so no volumes-init step is needed.
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_transcode"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 1g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
+  # The `media_analyse` queue's consumer: one video at a time per child, each holding one server-streamed
+  # `Analyse` call to a video engine (the engine owns the GPU and the decode) and sending each still it
+  # keeps to the photo engine, so this worker has no GPU. Shaped on library-worker, not on the media
+  # workers: it needs the frame-engine, encoder and Triton settings (`process`, the library's encoders)
+  # that the media workers' anchor leaves out, and the store read-write for the stills it keeps.
+  media-analyse-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 1g
+    command: celery -A src.tasks.app worker -Q media_analyse -c ${OP_MEDIA_ANALYSE_CONCURRENCY:-8} --max-tasks-per-child=20 --hostname media_analyse@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
+      - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - TRITON_URL=triton-server:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_analyse"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The `media_render` queue's consumer (slideshow renders of a memory and the beat analysis of a
+  # music track): the optional openprocessor-library-render image, compose profile `render`. It
+  # takes the media card (MEDIA_GPU_ID): the render job encodes with NVENC when the worker's encoder
+  # self-test passed and with libx264 otherwise, one job at a time (-c 1). The store is read-only:
+  # the engine writes the crops. An uploaded track, its beats file and a render live under the
+  # `projects` root (`OP_PROJECTS_DATA_ROOT`, default /app/data/projects): the API writes the track
+  # there, so this worker mounts the same ./data read-write (it writes the beats file and the mp4).
+  library-render:
+    init: true
+    <<: *media-worker
+    image: ${OP_LIBRARY_RENDER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-library-render:${OP_IMAGE_TAG:-0.7.0}}
+    profiles:
+      - render
+    command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
+    environment:
+      <<: *media-env
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_render"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
+  jobs-beat:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app beat -s /run/beat/celerybeat-schedule
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+    tmpfs:
+      - /run/beat:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # The restore's maintenance file: while a swap journal is open beat starts on the cluster alone, so its
+      # stall tick can send the swap on (src/db/schema_check.py
+      # swap_journal_open). A folder of its own, read-only, as the front mounts it.
+      - type: volume
+        source: openprocessor-state
+        target: /var/lib/openprocessor/maintenance
+        read_only: true
+        volume:
+          subpath: maintenance
+    healthcheck:
+      # A fresh schedule file; an empty glob fails (a beat that never wrote one is not healthy).
+      test: ["CMD", "python", "-c", "import glob,os,sys,time; f=glob.glob('/run/beat/celerybeat-schedule*'); sys.exit(0 if f and time.time()-max(map(os.path.getmtime,f))<300 else 1)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: ${OP_BEAT_MEM_LIMIT:-512m}
+        reservations:
+          memory: 128m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  flower:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 256m
+    profiles:
+      - monitoring
+    # The config file reads the basic-auth value from /run/secrets/op_flower/auth at start.
+    command: celery -A src.tasks.app flower --conf=/app/scripts/flower/flowerconfig.py
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/flower:/run/secrets/op_flower:ro
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${FLOWER_PORT:-4615}:5555"  # Flower (not a UI: OP_UI_BIND_ADDRESS does not open it)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5555/healthcheck')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
 
   # ===================================================================
   # model-export: the engine-build toolchain (TensorRT, ModelOpt, the YOLO11 venv, the
@@ -329,8 +2077,8 @@ services:
   # `setup`). The API image carries none of this.
   # ===================================================================
   model-export:
-    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-model-export
+    init: true
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     profiles:
       - setup
@@ -343,9 +2091,11 @@ services:
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
     volumes:
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
-      - ./cache/huggingface:/home/appuser/.cache/huggingface
+      # The release bundle's ONNX asset set (scripts/release/build_deploy_bundle.sh); empty when the bundle has none.
+      - ./onnx_assets:/app/onnx_assets:ro
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -363,38 +2113,57 @@ services:
       - triton_net
 
   # ===================================================================
-  # model-export-worker: runs the engine builds the API queues for POST /models/upload and
-  # POST /models/{model_name}/export (job files on the shared jobs volume; the API answers 503
-  # naming this service while it is down). Opt in with `--profile export`.
+  # model-export-worker: the consumer of queue `gpu_export`: runs the engine builds the API
+  # queues for POST /models/upload and POST /models/{model_name}/export, and the promote of a
+  # trained run (its TensorRT engine; the Triton image serves plans only). Opt in with
+  # `--profile export`, or `--profile training` with the trainer; the routes answer 503 naming
+  # this service while it is down.
   # ===================================================================
   model-export-worker:
-    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-model-export-worker
+    init: true
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     profiles:
       - export
+      - training
     restart: unless-stopped
-    command: ["python", "-m", "export.export_worker", "--watch", "/jobs/model_export"]
+    command: celery -A export.export_tasks worker -Q gpu_export -c 1 --max-tasks-per-child=1 --hostname gpu_export@%h -E
+    # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft shutdown (30 s).
+    stop_grace_period: ${OP_STOP_GRACE_EXPORT:-90}s
     env_file:
       - path: ./.env
         required: false
     environment:
+      - REMAP_SIGTERM=SIGQUIT
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
-      - openprocessor-jobs:/jobs
-      - ./cache/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
+      # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
+      - openprocessor-state:/var/lib/openprocessor:ro
     shm_size: 8g
     ulimits:
       memlock: -1
       stack: 67108864
     healthcheck:
-      test: ["CMD-SHELL", "test -n \"$$(find /jobs/model_export/worker.heartbeat -mmin -1 2>/dev/null)\""]
-      interval: 30s
-      timeout: 10s
-      start_period: 30s
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "gpu_export"]
+      interval: 60s
+      timeout: 15s
+      start_period: 60s
       retries: 3
     deploy:
       resources:
@@ -405,6 +2174,15 @@ services:
               device_ids: [ '${API_GPU_ID:-0}' ]
               capabilities:
                 - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -418,8 +2196,7 @@ services:
   cropwright:
     profiles: ['cropwright']
     # OP_CROPWRIGHT_IMAGE (a full reference, e.g. a digest pin) wins over the OP_IMAGE_TAG default.
-    image: ${OP_CROPWRIGHT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/cropwright:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-cropwright
+    image: ${OP_CROPWRIGHT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/cropwright:${OP_IMAGE_TAG:-0.7.0}}
     # Soft scheduling floor for the static-file nginx, not a cap.
     mem_reservation: 64m
     restart: unless-stopped
@@ -446,10 +2223,14 @@ services:
       # Where nginx proxies /OpenProcessor/ (the docs site): the docs service of docker-compose.docs.yml, when run.
       - DOCS_UPSTREAM=${DOCS_UPSTREAM:-http://docs:8080}
       # Gateway mode: also serve the monitoring UIs under /grafana/, /prometheus/,
-      # /dashboards/ and /mlflow/ of this one origin (see x-gateway-wrap below).
+      # and /mlflow/ of this one origin (see x-gateway-wrap below).
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
-      # Optional HTTP basic auth on every route; the htpasswd login is the file mounted below.
-      - OP_CROPWRIGHT_BASIC_AUTH=${OP_CROPWRIGHT_BASIC_AUTH:-false}
+      # The edge. HSTS only for a certificate the person supplied (the installer sets it false for a
+      # self-signed one); the operator's reverse proxies in front of this nginx (their X-Forwarded-For is
+      # believed); the map's tile server, whose origin the content security policy names.
+      - OP_TLS_HSTS=${OP_TLS_HSTS:-false}
+      - OP_TRUSTED_PROXIES=${OP_TRUSTED_PROXIES:-}
+      - OP_MAP_TILE_URL=${OP_MAP_TILE_URL:-}
       # Retired names (renamed to OP_CROPWRIGHT_*): passed through only so the entrypoint
       # can refuse to start while a .env still sets one.
       - CROPWRIGHT_IMAGE=${CROPWRIGHT_IMAGE:-}
@@ -462,18 +2243,37 @@ services:
       # homelabs), OP_UI_BIND_ADDRESS opens it with the other UIs, and the API stays on loopback.
       - '${OP_CROPWRIGHT_BIND_ADDRESS:-${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}}:${OP_CROPWRIGHT_PORT:-5184}:8080'
     volumes:
-      # The htpasswd login, read-only. /dev/null (an empty file) while basic auth is off.
-      - ${OP_CROPWRIGHT_BASIC_AUTH_FILE:-/dev/null}:/run/secrets/cropwright_htpasswd:ro
+      # fullchain.pem and privkey.pem: with both, the port speaks https only; without them it is plain
+      # http (the API then refuses a non-loopback bind). The installer creates the folder.
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/tls
+        target: /run/secrets/op_tls
+        read_only: true
+        bind:
+          create_host_path: false
+      # The files of library videos, so nginx sends their bytes itself (X-Accel-Redirect; the API only
+      # checks the request and names the file): the store holds the prepared versions and kept
+      # originals, the source folder the originals read in place. Read-only, at the paths the internal
+      # locations of frontend/nginx.conf alias. A deployment without them still plays: nginx asks the API
+      # to stream the bytes. With a bucket store these paths hold nothing and nginx serves nothing from
+      # them (the redirect is off for a bucket, lane BK5b), so the mount stays read-only and gets no
+      # credentials.
+      - openprocessor-store:/data/store:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     healthcheck:
-      # 127.0.0.1, not localhost: localhost resolves to ::1 and nginx listens on IPv4 only.
-      # /nginx-health is the one route that stays open behind basic auth.
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/nginx-health']
+      # 127.0.0.1, not localhost: localhost resolves to ::1 and nginx listens on IPv4 only. With a
+      # certificate the port is https only, so the second wget asks it without verifying.
+      test:
+        - CMD-SHELL
+        - wget -q --spider http://127.0.0.1:8080/nginx-health || wget -q --spider --no-check-certificate https://127.0.0.1:8080/nginx-health
       interval: 30s
       timeout: 5s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api:
-        condition: service_started
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -492,33 +2292,56 @@ services:
   # ===================================================================
 
   curation-detection-worker:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-detection-worker
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     mem_reservation: 1g
     profiles:
       - curation
     restart: unless-stopped
+    # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env
         required: false
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # chapter 13: this service's own API key (made by `./openprocessor user service-keys`)
+      - ${OP_SECRETS_DIR:-./secrets}/service_keys/detection-worker:/run/secrets/op_service_key:ro
       - openprocessor-state:/var/lib/openprocessor
-      # ST-1: shared with api -- see that service's mount comment.
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # G-06: same source root, same container path, as api -- the
       # worker resolves item source paths written at ingest time against
       # this mount. See docs/CURATION.md "Mounting your image source".
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       # W9.9: VLM API keys by reference (see api's mount).
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
       # G-08: region profile examples (OP_REGION_PROFILE_PATH) ship baked
       # into the image (see Dockerfile); docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      # Control plane (Postgres + Valkey): host and names default to the in-network services;
+      # the passwords are files, never values (secrets/ is created by the installer).
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - TRITON_URL=triton-server:8001
-      - OPENSEARCH_URL=http://opensearch:9200
-      - OP_CROP_CACHE_DIR=/var/cache/openprocessor/crops
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -552,27 +2375,58 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
-      - triton-server
-      - opensearch
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
     networks:
       - triton_net
 
   curation-vlm-worker:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-vlm-worker
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     mem_reservation: 512m
     profiles:
       - curation
     restart: unless-stopped
+    # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env
         required: false
     volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # chapter 13: this service's own API key (made by `./openprocessor user service-keys`)
+      - ${OP_SECRETS_DIR:-./secrets}/service_keys/vlm-worker:/run/secrets/op_service_key:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
     environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # Control plane (Postgres + Valkey): host and names default to the in-network services;
+      # the passwords are files, never values (secrets/ is created by the installer).
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - OP_API=http://api:8000
-      - OPENSEARCH_URL=http://opensearch:9200
     # G-10: matches api's extra_hosts -- lets OP_VLM_URL point at
     # http://host.docker.internal:PORT/v1 for an external VLM on Linux.
     extra_hosts:
@@ -589,189 +2443,317 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api:
         condition: service_healthy
-      opensearch:
-        condition: service_started
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
     networks:
       - triton_net
 
   curation-auto-label-worker:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-auto-label-worker
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
-    # deploy form, not mem_reservation: Compose rejects the two together, and
-    # docker-compose.gpu-clustering.yml adds deploy.resources.reservations.
-    deploy:
-      resources:
-        reservations:
-          memory: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
     profiles:
       - curation
-    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q autolabel -c 1 --max-tasks-per-child=20 --hostname autolabel@%h -E
+    # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace
+    # period outlasts it.
+    stop_grace_period: ${OP_STOP_GRACE_AUTOLABEL:-210}s
     env_file:
       - path: ./.env
         required: false
-    volumes:
-      # Shared with api: this is the trigger/state/heartbeat file
-      # protocol POST /curation/pipeline/auto_label writes into (see
-      # OP_AUTO_LABEL_STATE_DIR, default /jobs/auto_label).
-      - openprocessor-jobs:/jobs
-      # F-33/F-34: this worker runs the full VLM auto-label pipeline
-      # in-process (pipeline -> _common -> cascade_detect ->
-      # profile_registry / class registry / source-image serving), not a
-      # thin HTTP client like vlm-worker/cluster-refresh -- it needs the
-      # same three mounts as curation-detection-worker and api, at
-      # the same container paths, or it 404s/FileNotFoundErrors on its
-      # first claimed job while its idle healthcheck stays green.
-      # Source images (OP_SOURCE_ROOT): without this every thumbnail
-      # fetch 404s and the VLM stage silently predicts 0 (job still
-      # reports "completed").
-      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
-      # Class registries (OP_PROJECTS_DATA_ROOT, default ./data/projects):
-      # without this the registry loads empty and the stage raises
-      # "class_names or class_catalog must be supplied".
-      - ./data:/app/data
-      # W9.9: VLM API keys by reference (see api's mount): this worker
-      # builds the VLM labeler in-process for the auto-label VLM stage.
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
-      # Region profiles (OP_REGION_PROFILE_PATH): without this the worker
-      # dies with FileNotFoundError the moment it claims a job that needs
-      # a region profile (e.g. license_plate.json). Ships baked into the
-      # image (see Dockerfile); docker-compose.dev.yml overrides with a
-      # writable-checkout mount.
     environment:
-      - OPENSEARCH_URL=http://opensearch:9200
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - TRITON_URL=triton-server:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
       - OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
       - MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}
-    command:
-      - python
-      - -m
-      - scripts.curation.auto_label_worker
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The worker resolves item paths against the same source root and class registries as api.
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      # VLM API keys by reference (see api's mount).
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python /app/src/services/curation/worker_liveness.py check auto_label_worker --max-age 120",
-        ]
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "autolabel"]
       interval: 30s
-      timeout: 5s
+      timeout: 15s
       start_period: 60s
       retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
     depends_on:
-      - opensearch
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
     networks:
       - triton_net
 
   curation-assist-loop-worker:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-assist-loop-worker
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
-    # Splitting a large cluster holds hundreds of MB; the loop itself is I/O bound on the VLM.
-    mem_reservation: 2g
-    profiles:
-      - curation
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
-    env_file:
-      - path: ./.env
-        required: false
-    volumes:
-      # Shared with api: the trigger/state/heartbeat/event-log files POST .../assist/loops
-      # writes into (OP_ASSIST_LOOP_JOBS_DIR, default /jobs/assist_loop).
-      - openprocessor-jobs:/jobs
-      # The loop reads crops through the same source mount as api and the other in-process
-      # workers, and the project class registry from ./data; without them every crop is
-      # unreadable or the registry loads empty.
-      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
-      - ./data:/app/data
-      # VLM API keys by reference (see api's mount): the loop builds its VLM labelers here.
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
-    environment:
-      - OPENSEARCH_URL=http://opensearch:9200
-      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     # Lets OP_VLM_URL point at http://host.docker.internal:PORT/v1 for a VLM on the host.
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command:
-      - python
-      - -m
-      - scripts.curation.assist_loop_worker
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python /app/src/services/curation/worker_liveness.py check assist_loop_worker --max-age 120",
-        ]
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-    depends_on:
-      - opensearch
-    networks:
-      - triton_net
-
-  curation-cluster-refresh:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-cluster-refresh
-    logging: *default-logging
-    mem_reservation: 1g
     profiles:
       - curation
-    restart: unless-stopped
-    env_file:
-      - path: ./.env
-        required: false
-    command:
-      - python
-      - scripts/curation/cluster_refresh_daemon.py
-      - --api=http://api:8000
-      - --opensearch=http://opensearch:9200
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python /app/src/services/curation/worker_liveness.py check cluster_refresh --max-age 120",
-        ]
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-    depends_on:
-      api:
-        condition: service_healthy
-      opensearch:
-        condition: service_started
-    networks:
-      - triton_net
-
-  # On-demand only (no `restart:`, see the `evaluator` target of the root Dockerfile): its own
-  # profile, so `--profile curation up -d` does not reserve a GPU for it.
-  # `docker compose run --rm curation-evaluator`.
-  curation-evaluator:
-    image: ${OP_EVALUATOR_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-evaluator:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-evaluator
-    logging: *default-logging
-    profiles:
-      - evaluator
+    command: celery -A src.tasks.app worker -Q assist_loop -c 1 --max-tasks-per-child=20 --hostname assist_loop@%h -E
+    # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace
+    # period outlasts it.
+    stop_grace_period: ${OP_STOP_GRACE_ASSIST_LOOP:-210}s
     env_file:
       - path: ./.env
         required: false
     environment:
-      # F-46 (fresh-start E2E findings 2026-09-25): the trainer gets
-      # MLFLOW_TRACKING_URI (see curation-trainer above) but the evaluator
-      # didn't, so it always logged `mlflow logging skipped:
-      # HTTPConnectionPool(host='localhost', port=5000)` -- same MLflow
-      # instance, so the same URL.
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # The worker resolves item paths against the same source root and class registries as api.
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      # VLM API keys by reference (see api's mount).
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "assist_loop"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The consumer of queue `gpu_probe`: the probe job, the one job that runs a PyTorch model, so it runs on
+  # the ML image and not on the API image's `jobs` worker. Celery routes the kind to its queue (task_routes)
+  # and a worker takes only the queues named with `-Q`; a probe queued while the `curation` profile is
+  # down waits, and the reaper fails it after its maximum queue wait.
+  # https://docs.celeryq.dev/en/stable/userguide/routing.html
+  curation-probe-worker:
+    init: true
+    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    profiles:
+      - curation
+    command: celery -A src.tasks.app worker -Q gpu_probe -c 1 --max-tasks-per-child=20 --hostname gpu_probe@%h -E
+    # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace period
+    # outlasts it, as on the jobs worker the probe ran on.
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The crops of a photo are cut by the engine through the front's internal listener (never published).
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The probe job maps host GPU ids to local indices (probe_job.py): must equal the trainer's value.
+      - OP_TRAIN_GPU_ORDER=${OP_TRAIN_GPU_ORDER:-0}
+      # claim_cards waits for the arbiter only when a GPU-resident service is named here.
+      - OP_GPU_ARBITER_CONTAINERS=${OP_GPU_ARBITER_CONTAINERS:-}
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # The trained weights the probe loads sit under the trainer's run folder in the state volume.
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "gpu_probe"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${API_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
+
+  # The consumer of queue `gpu_eval`, in its own profile so `--profile curation up -d` does not
+  # reserve a GPU for it: `docker compose --profile evaluator up -d curation-evaluator`.
+  curation-evaluator:
+    init: true
+    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    profiles:
+      - evaluator
+    restart: unless-stopped
+    # The ml image has no ENTRYPOINT: this command is the bake-off Celery worker (queue gpu_eval).
+    command: celery -A scripts.curation.bakeoff.bakeoff_tasks worker -Q gpu_eval --pool=prefork --concurrency=1 --max-tasks-per-child=5
+    stop_grace_period: ${OP_STOP_GRACE_EVAL:-90}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - REMAP_SIGTERM=SIGQUIT
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The trainer gets MLFLOW_TRACKING_URI too; same MLflow instance, so the same URL.
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-openprocessor}
     volumes:
-      # Exports are eval datasets: same /app/data path as api, where
-      # the API resolved them (per project, under ./data/projects/<project>/exports).
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # Exports are eval datasets: same /app/data path as api, where the API resolved them
+      # (per project, under ./data/projects/<project>/exports).
       - ./data:/app/data:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A scripts.curation.bakeoff.bakeoff_tasks inspect ping --timeout 10 -d \"celery@$$(hostname)\" > /dev/null || exit 1"]
+      interval: 60s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
     deploy:
       resources:
         reservations:
@@ -781,6 +2763,15 @@ services:
               device_ids: [ '${EVALUATOR_GPU_ID:-0}' ]
               capabilities:
                 - gpu
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -793,8 +2784,8 @@ services:
   #   OP_SEGMENTER_URL=http://segmenter:8000 \
   #     docker compose --profile curation --profile segmenter up -d
   segmenter:
-    image: ${OP_SEGMENTER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-segmenter:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-segmenter
+    init: true
+    image: ${OP_SEGMENTER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-segmenter:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     profiles:
       - segmenter
@@ -805,7 +2796,7 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${SEGMENTER_PORT:-4611}:8000"  # Segmentation HTTP API
     volumes:
-      - ./cache/huggingface:/home/appuser/.cache/huggingface  # ST-2: nvme-backed HF cache (appuser, matches api)
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # ST-2: nvme-backed HF cache (appuser, matches api)
     environment:
       # SEGMENTER_LISTEN_PORT is the container's own uvicorn bind port and
       # is intentionally NOT the same name as SEGMENTER_PORT (the host-side
@@ -818,6 +2809,7 @@ services:
       # Gated weights: the service boots and logs a warning without a
       # token, then fails the download. Set HF_TOKEN in .env.
       - HF_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - SEGMENTER_DEVICE=${SEGMENTER_DEVICE:-cuda:0}
       - SEGMENTER_INSTANCES=${SEGMENTER_INSTANCES:-2}
       - SEGMENTER_SHARED_WEIGHTS=${SEGMENTER_SHARED_WEIGHTS:-1}
@@ -850,45 +2842,63 @@ services:
       - triton_net
 
   # ===================================================================
-  # Training pipeline — opt-in via `--profile training` (G3).
+  # Training pipeline: the consumer of queue `gpu_train`, opt-in via `--profile training` (G3).
   #
-  # `POST {api_prefix}/train/start` writes /jobs/<id>.job.json; the
-  # trainer below claims it, trains, and writes status/manifest files
-  # back into the same volume. The API never RPCs the trainer — the
-  # whole contract is those files (src/services/training/jobs.py <->
-  # docker/trainer/trainer.py).
-  #
-  # Kept out of the `curation` profile deliberately: a training run
-  # takes a GPU for hours, so starting one must be an explicit act.
+  # `POST {api_prefix}/train/start` queues a `train` job; this worker claims it, trains and
+  # writes the run's rows and artifacts. Kept out of the `curation` profile deliberately: a
+  # training run takes a GPU for hours, so starting one must be an explicit act.
   #   docker compose --profile training up -d
   # ===================================================================
 
   curation-trainer:
-    image: ${OP_TRAINER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-trainer:${OP_IMAGE_TAG:-0.6.0}}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-trainer
+    init: true
+    image: ${OP_TRAINER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-trainer:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     profiles:
       - training
     restart: unless-stopped
+    # The image's ENTRYPOINT is the Celery worker (queue gpu_train, one run per child).
+    # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft shutdown (30 s).
+    stop_grace_period: ${OP_STOP_GRACE_TRAIN:-90}s
     env_file:
       - path: ./.env
         required: false
     volumes:
-      # Shared job-file protocol with api (OP_TRAIN_JOBS_DIR).
-      - openprocessor-jobs:/jobs
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       # Run outputs (OP_TRAIN_RUNS_ROOT) + bake-off job drop. This MUST be
       # mounted at the same absolute path here and in api: the trainer
       # records `checkpoint_path` verbatim and promote resolves that exact
       # string from the API container.
       - openprocessor-state:/var/lib/openprocessor
-      # Frozen dataset exports. Mounted at the same path api uses so the
-      # absolute `dataset_export_dir` in job.json resolves identically.
-      - ./data:/app/data:ro
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # Frozen dataset exports, mounted at the same path api uses so the absolute
+      # `dataset_export_dir` in job.json resolves identically. The store mount above is
+      # read-write for the run's artifacts (run.log, weights, metrics), published under the
+      # store key projects/<project key>/derived/training/<job id>.
+      - ./data:/app/data
       # Triton model repo, read-only — only so the incumbent comparison can
       # read a served model's labels.txt (OP_TRITON_MODEL_REPO).
       - ./models:/models:ro
     environment:
-      - OP_TRAIN_JOBS_DIR=/jobs
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - REMAP_SIGTERM=SIGQUIT
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - OP_TRAIN_RUNS_ROOT=/var/lib/openprocessor/training_runs
       # G-14: MUST match `device_ids` below, in the same order: the job spec
       # names HOST gpu ids, which appear inside the container as positional
@@ -917,7 +2927,16 @@ services:
               capabilities:
                 - gpu
     depends_on:
-      - api
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -925,8 +2944,8 @@ services:
   # docker/trainer/mlflow_callbacks.py degrades to a warning when this is
   # unreachable, so a deployment that doesn't want it can leave it stopped.
   curation-mlflow:
-    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.17.0}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-mlflow
+    init: true
+    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
     logging: *default-logging
     mem_reservation: 512m
     profiles:
@@ -987,11 +3006,11 @@ services:
   # VLM_LIMIT_MM_IMAGES below defaults to the same 8 as
   # OP_VLM_MAX_IMAGES_PER_CALL's default.
   vlm:
+    init: true
     # Pinned by digest to the Gemma 4 build this stack is tested against
     # (the gemma4 chat template + reasoning parser below ship in it). An
     # untested vLLM bump can silently change chat-template / parser behavior.
     image: ${VLM_IMAGE:-vllm/vllm-openai:gemma4-cu130@sha256:0d152595cd940ea1e0890fa190a37b7a86e3f7f0f5048ac3e2e4c14529fea833}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-vlm
     logging: *default-logging
     profiles:
       - vlm
@@ -1004,10 +3023,15 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${VLM_PORT:-4612}:8000"
     volumes:
-      - ./cache/vllm:/root/.cache/huggingface
+      - ${OP_MODEL_CACHE_DIR:-./cache}/vllm:/root/.cache/huggingface
     environment:
       - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - VLM_MODEL=${VLM_MODEL:-google/gemma-4-E4B-it}
+      # The model is always served at a pinned commit (examples/vlm/catalog.tsv `revision`; the
+      # installer and `openprocessor vlm use` write it with VLM_MODEL). The default is the default
+      # model's row (tests/compose/test_vlm_service_command.py keeps them equal).
+      - VLM_REVISION=${VLM_REVISION:-4ecc2ba63bcac23ba4a767fc87025b1450f84c9c}
       - VLM_SERVED_MODEL_NAME=${VLM_SERVED_MODEL_NAME:-gemma-4-e4b}
       - VLM_DTYPE=${VLM_DTYPE:-bfloat16}
       - VLM_MAX_MODEL_LEN=${VLM_MAX_MODEL_LEN:-16384}
@@ -1033,6 +3057,7 @@ services:
       - >-
         exec python3 -m vllm.entrypoints.openai.api_server
         --model="$${VLM_MODEL}"
+        --revision="$${VLM_REVISION}"
         --served-model-name="$${VLM_SERVED_MODEL_NAME}"
         --dtype="$${VLM_DTYPE}"
         --max-model-len="$${VLM_MAX_MODEL_LEN}"
@@ -1061,8 +3086,8 @@ services:
       - triton_net
 
   triton-sdk:
-    image: nvcr.io/nvidia/tritonserver:26.06-py3-sdk
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-sdk
+    init: true
+    image: nvcr.io/nvidia/tritonserver:26.11-py3-sdk
     logging: *default-logging
     mem_reservation: 256m
     profiles:
@@ -1074,8 +3099,7 @@ services:
       - triton_net
 
   node-exporter:
-    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.10.2}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-node-exporter
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.13.1}
     logging: *default-logging
     mem_reservation: 64m
     restart: always
@@ -1086,6 +3110,15 @@ services:
     pid: host
     volumes:
       - '/:/host:ro,rslave'
+    healthcheck:
+      # The exporter documents no health endpoint; /metrics answering is its liveness. The image
+      # is busybox-based and ships wget, not curl.
+      # https://github.com/prometheus/node_exporter#readme
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9100/metrics || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
     networks:
       - triton_net
 
@@ -1093,7 +3126,6 @@ services:
   # host GPUs (not just Triton's). Read-only; does not reserve compute.
   dcgm-exporter:
     image: ${DCGM_EXPORTER_IMAGE:-nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-dcgm
     logging: *default-logging
     restart: always
     profiles:
@@ -1102,6 +3134,10 @@ services:
       - SYS_ADMIN
     environment:
       - DCGM_EXPORTER_LISTEN=:9400
+      # The field list (profiling fields included) lives in monitoring/dcgm-counters.csv.
+      - DCGM_EXPORTER_COLLECTORS=/etc/dcgm-exporter/counters.csv
+    volumes:
+      - ./monitoring/dcgm-counters.csv:/etc/dcgm-exporter/counters.csv:ro
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${DCGM_PORT:-4610}:9400"  # DCGM GPU metrics
     deploy:
@@ -1115,9 +3151,32 @@ services:
     networks:
       - triton_net
 
+  # Valkey has no /metrics of its own; this exporter turns INFO into Prometheus series for the
+  # memory alert (monitoring/alerts/jobs-alerts.yml).
+  valkey-exporter:
+    image: ${VALKEY_EXPORTER_IMAGE:-oliver006/redis_exporter:v1.99.0-alpine@sha256:7c3fbd30b73ffa151654f092713ff7b39a98dcbf35266439c4e8f08ad93b005e}
+    logging: *default-logging
+    mem_reservation: 32m
+    restart: always
+    profiles:
+      - monitoring
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - REDIS_ADDR=redis://valkey:6379
+      - REDIS_PASSWORD_FILE=/run/secrets/op_valkey/password
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+    networks:
+      - triton_net
+    depends_on:
+      valkey:
+        condition: service_healthy
+
   prometheus:
-    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.12.0}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-prometheus
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}
     logging: *default-logging
     mem_reservation: 512m
     restart: always
@@ -1138,15 +3197,26 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--web.console.libraries=/usr/share/prometheus/console_libraries'
       - '--web.console.templates=/usr/share/prometheus/consoles'
+    healthcheck:
+      # /-/healthy is Prometheus's liveness endpoint. Behind the gateway the entrypoint sets
+      # --web.route-prefix=/prometheus/, which moves it under that prefix, so both are tried. The
+      # image ships busybox wget, not curl.
+      # https://prometheus.io/docs/prometheus/latest/management_api/#health-check
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || wget -q --spider http://127.0.0.1:9090/prometheus/-/healthy || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     networks:
       - triton_net
     depends_on:
-      - triton-server
-      - node-exporter
+      triton-server:
+        condition: service_healthy
+      node-exporter:
+        condition: service_healthy
 
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.1.0}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-grafana
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.2}
     logging: *default-logging
     mem_reservation: 256m
     restart: always
@@ -1170,18 +3240,30 @@ services:
       - GF_ALERTING_ENABLED=false
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
       - OP_UI_PUBLISH_ADDRESS=${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}
+    healthcheck:
+      # /api/health answers 200 when the server and its database are up. Behind the gateway Grafana
+      # serves from /grafana/, so that path is tried too.
+      # https://grafana.com/docs/grafana/latest/developers/http_api/other/#health-api
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || wget -q --spider http://127.0.0.1:3000/grafana/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     networks:
       - triton_net
     depends_on:
-      - prometheus
-      - loki
+      prometheus:
+        condition: service_healthy
+      # The Loki image holds only the loki binary: no shell and no HTTP client, so it has no
+      # healthcheck and nothing can wait on its health (tests/compose, _UNGATED_EDGES).
+      loki:
+        condition: service_started
 
   loki:
     # Runs as the image's builtin non-root user (uid 10001). Existing
-    # root-owned loki_data volumes need a one-time chown — see
-    # docs/MIGRATION_TRITON_26.md.
-    image: ${LOKI_IMAGE:-grafana/loki:3.6.12}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-loki
+    # root-owned loki_data volumes need a one-time chown:
+    # chown -R 10001:10001 on the loki_data volume.
+    image: ${LOKI_IMAGE:-grafana/loki:3.7.11}
     logging: *default-logging
     mem_reservation: 512m
     restart: always
@@ -1196,10 +3278,9 @@ services:
     networks:
       - triton_net
 
-# Log shipper: Grafana Alloy (Promtail reached EOL 2026-03-02).
+  # Log shipper: Grafana Alloy (Promtail reached EOL 2026-03-02).
   alloy:
-    image: ${ALLOY_IMAGE:-grafana/alloy:v1.17.1}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-alloy
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.0}
     logging: *default-logging
     mem_reservation: 256m
     restart: always
@@ -1219,100 +3300,201 @@ services:
     networks:
       - triton_net
     depends_on:
-      - loki
+      # No healthcheck on Loki to wait for: its image has no shell or HTTP client.
+      loki:
+        condition: service_started
 
-  # ===================================================================
-  # OpenSearch for Visual Search (Vector Database)
-  # OpenSearch 3.x with k-NN plugin for vector similarity search
-  # ===================================================================
-  opensearch:
-    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:3.6.0}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-opensearch
+  # The optional local S3-compatible server (Silo, a maintained MinIO fork that keeps its S3 API and
+  # MINIO_* settings): "bucket" storage on one machine without a cloud account. Off unless the profile
+  # s3local is enabled; the default store stays a local folder. Settings: lane BK8b in env.template.
+  # Silo's pages do not document MINIO_ROOT_USER_FILE, so the wrapper reads the two key files itself
+  # (MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are documented) and refuses an empty file: an empty
+  # root user would fall back to the published default key. The server runs as the installing user
+  # (OP_UID/OP_GID, the way valkey does: that user owns the mode-600 key files), after
+  # s3-local-init has handed the fresh /data volume (root-owned in this image) to that user.
+  # https://silo.pgsty.com/reference/minio-server/settings/root-credentials/
+  s3-local:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    init: true  # bash -c entrypoint: an init reaps and forwards signals
     logging: *default-logging
-    mem_reservation: ${OPENSEARCH_HEAP:-2g}
-    restart: always
-    environment:
-      - discovery.type=single-node
-      - bootstrap.memory_lock=true
-      # Heap: OPENSEARCH_HEAP in .env; the installer sizes it to RAM/2, clamped to 2-30g.
-      - "OPENSEARCH_JAVA_OPTS=-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"
-      - DISABLE_SECURITY_PLUGIN=true  # Disable security for dev (enable in production)
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    volumes:
-      - ${OP_OPENSEARCH_DATA:-opensearch_data}:/usr/share/opensearch/data
-    ports:
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${OPENSEARCH_PORT:-4607}:9200"  # REST API
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:9200 || exit 1"]
-      interval: 5s
-      timeout: 10s
-      retries: 20
-    networks:
-      - triton_net
-
-  opensearch-dashboards:
-    image: ${OPENSEARCH_DASHBOARDS_IMAGE:-opensearchproject/opensearch-dashboards:3.6.0}
-    container_name: ${COMPOSE_PROJECT_NAME:-openprocessor}-osd
-    logging: *default-logging
-    mem_reservation: 512m
-    restart: always
+    restart: unless-stopped
     profiles:
-      - monitoring
-    entrypoint:
-      - /bin/sh
-      - -c
-      - *gateway_wrap
-      - gateway-wrap
-      - dashboards
-      - ./opensearch-dashboards-docker-entrypoint.sh
-    command: ['opensearch-dashboards']
+      - s3local
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        for f in root_user root_password; do
+          [[ -s "/run/secrets/op_s3_local/$$f" ]] || { echo "s3-local: secrets/storage_s3_local/$$f is empty; fill it before starting the s3local profile" >&2; exit 1; }
+        done
+        export MINIO_ROOT_USER="$$(< /run/secrets/op_s3_local/root_user)"
+        export MINIO_ROOT_PASSWORD="$$(< /run/secrets/op_s3_local/root_password)"
+        exec silo server /data
     environment:
-      - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
-      - OP_UI_PUBLISH_ADDRESS=${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}
-      - OPENSEARCH_HOSTS=["http://opensearch:9200"]
-      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true  # Must match OpenSearch security setting
+      # The browser (Cropwright) uploads straight to the bucket: it must be allowed to read the
+      # response's ETag. The init sets the per-bucket rule; this is the server-wide fallback.
+      - MINIO_API_CORS_ALLOW_ORIGIN=http://127.0.0.1:${OP_CROPWRIGHT_PORT:-5184},http://localhost:${OP_CROPWRIGHT_PORT:-5184}
     ports:
-      - "${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}:${OPENSEARCH_DASHBOARDS_PORT:-4608}:5601"  # OpenSearch Dashboards
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${S3_LOCAL_PORT:-4614}:9000"
+    mem_reservation: 256m
     volumes:
-      - opensearch_dashboards_data:/usr/share/opensearch-dashboards/data
+      - openprocessor-s3-local:/data
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:5601 || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 12
+    depends_on:
+      s3-local-init:
+        condition: service_completed_successfully
     networks:
       - triton_net
+
+  # One-shot, the only root container of the profile and only for one command: a new named volume
+  # takes the owner of the image's mount point (root for this image), so the server, which runs as
+  # the installing user, could not write it. It hands /data to OP_UID:OP_GID and exits; CHOWN is the
+  # one capability it keeps. Safe to run again.
+  # https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container
+  s3-local-init:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    init: true  # bash -c entrypoint: an init reaps and forwards signals
+    logging: *default-logging
+    restart: "no"
+    mem_reservation: 32m
+    profiles:
+      - s3local
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - chown ${OP_UID:-1000}:${OP_GID:-1000} /data
+    volumes:
+      - openprocessor-s3-local:/data
+    networks:
+      - triton_net
+
+  # Runs once after the server is healthy and is safe to run again: the bucket named by
+  # OP_STORAGE_URL (s3://bucket), a user that reaches only that bucket (its keys are the two files of
+  # secrets/storage_s3, the ones the store services read), the lifecycle rule that expires
+  # incoming/ after one day and the browser CORS rule. It then probes the two server behaviours it can
+  # check from here (create-only put, CORS preflight; the POST policy size limit is not probed here) and exits non-zero when one is missing. The alias is the exported variable
+  # MC_HOST_local (https://silo.pgsty.com/reference/minio-mc/minio-client-settings/), so no key is
+  # an argument of `alias set`; `admin user add` takes the new key as arguments inside this
+  # short-lived container. Credentials must not hold ':', '@' or '/' (the installer's are
+  # alphanumeric). mcli pages: https://silo.pgsty.com/reference/minio-mc/ (mb, cors, ilm rule add)
+  # and https://silo.pgsty.com/reference/minio-mc-admin/ (user add, policy create, policy attach).
+  s3-local-setup:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    init: true  # bash -c entrypoint: an init reaps and forwards signals
+    logging: *default-logging
+    restart: "no"
+    mem_reservation: 32m
+    profiles:
+      - s3local
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        fail() { echo "s3-local-setup: $$*" >&2; exit 1; }
+        for f in op_s3_local/root_user op_s3_local/root_password op_s3_app/access_key_id op_s3_app/secret_access_key; do
+          [[ -s "/run/secrets/$$f" ]] || fail "/run/secrets/$$f is empty (secrets/storage_s3_local and secrets/storage_s3 hold the keys)"
+        done
+        case "$${S3_LOCAL_STORE_URL:-}" in
+          s3://?*) bucket="$${S3_LOCAL_STORE_URL#s3://}" ;;
+          *) fail "OP_STORAGE_URL must be s3://<bucket> to use the s3local profile, it is '$${S3_LOCAL_STORE_URL:-}'" ;;
+        esac
+        [[ "$$bucket" != */* ]] || fail "OP_STORAGE_URL names a bucket only, no path: $$bucket"
+        root_user="$$(< /run/secrets/op_s3_local/root_user)"
+        root_password="$$(< /run/secrets/op_s3_local/root_password)"
+        app_key="$$(< /run/secrets/op_s3_app/access_key_id)"
+        app_secret="$$(< /run/secrets/op_s3_app/secret_access_key)"
+        export MC_HOST_local="http://$${root_user}:$${root_password}@s3-local:9000"
+        export MC_HOST_app="http://$${app_key}:$${app_secret}@s3-local:9000"
+
+        mcli mb --ignore-existing "local/$$bucket"
+        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation","s3:GetBucketVersioning","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}' "$$bucket" "$$bucket" > /tmp/op-store-policy.json
+        mcli admin user add local "$$app_key" "$$app_secret"
+        mcli admin policy create local op-store /tmp/op-store-policy.json
+        mcli admin policy attach local op-store --user "$$app_key" || [[ "$$(mcli admin user info local "$$app_key")" == *op-store* ]] || fail "the policy op-store is not attached to the store user"
+
+        rules="$$(mcli ilm rule ls "local/$$bucket" 2>&1 || true)"
+        [[ "$$rules" == *incoming/* ]] || mcli ilm rule add --prefix incoming/ --expire-days 1 "local/$$bucket"
+
+        port="$${OP_CROPWRIGHT_PORT:-5184}"
+        printf '<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule><AllowedOrigin>http://127.0.0.1:%s</AllowedOrigin><AllowedOrigin>http://localhost:%s</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>POST</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>' "$$port" "$$port" > /tmp/cors.xml
+        mcli cors set "local/$$bucket" /tmp/cors.xml
+
+        # Probe (lane BK1): a create-only put (If-None-Match: *) is refused the second time.
+        sha="$$(printf x | sha256sum)"
+        sha="$${sha%% *}"
+        signer="$${app_key}:$${app_secret}"
+        put() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user "$$signer" -H "x-amz-content-sha256: $$sha" -H 'If-None-Match: *' -X PUT --data-binary x "http://s3-local:9000/$$bucket/probe/if-none-match"; }
+        first="$$(put || true)"
+        second="$$(put || true)"
+        mcli rm "app/$$bucket/probe/if-none-match" > /dev/null || true
+        [[ "$$first" == 200 && "$$second" == 412 ]] || fail "probe If-None-Match: the first create-only put answered '$$first' and the second '$$second', not 200 and 412 (lane BK1 needs the server to refuse an existing key)"
+
+        # Probe (lane BK11): the browser preflight is allowed for the Cropwright origin and the stored
+        # rule exposes ETag.
+        origin="http://localhost:$$port"
+        header="$$(curl -s -D - -o /dev/null --max-time 10 -X OPTIONS -H "Origin: $$origin" -H 'Access-Control-Request-Method: PUT' "http://s3-local:9000/$$bucket/probe/cors" || true)"
+        header="$${header,,}"
+        [[ "$$header" == *"access-control-allow-origin: $$origin"* ]] || fail "probe CORS: the preflight for $$origin was not allowed (lane BK11)"
+        stored="$$(mcli cors get "local/$$bucket")"
+        [[ "$$stored" == *ETag* ]] || fail "probe CORS: the stored rule does not expose ETag (lane BK11)"
+        echo "s3-local-setup: bucket $$bucket, user $$app_key and the lifecycle and CORS rules are in place"
+    environment:
+      # Not named OP_STORAGE_URL: this container is not a store service (tests/compose/test_store_volume.py).
+      - S3_LOCAL_STORE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
+    volumes:
+      # Not /run/secrets/op_s3: only the store services mount that path (test_store_volume.py).
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3_app:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
     depends_on:
-      opensearch:
+      s3-local:
         condition: service_healthy
+    networks:
+      - triton_net
 
 networks:
   triton_net:
     driver: bridge
 
 volumes:
+  openprocessor-s3-local:
   prometheus_data:
   grafana_data:
   loki_data:
-  opensearch_data:
-  opensearch_dashboards_data:
   openprocessor-state:
-  openprocessor-jobs:
+  # Uploaded originals (and, from stage D, derived files); the landing folder is inside it, so
+  # keeping an upload is a hard link. Read-write in the front and the engine, read-only elsewhere.
+  openprocessor-store:
+  # The front's local copy of bucket objects (OP_STORAGE_CACHE_ROOT); empty with a local store.
+  openprocessor-store-cache:
+  # The driver's compiled CUDA filter kernels of the two media workers (see media-transcode-worker).
+  openprocessor-cuda-cache:
+  # The video engine's TensorRT engines, one folder per engine key (card, TensorRT, batch, precision, models).
+  openprocessor-video-engines:
+  openprocessor-pg:
+  # The data of `backup-verify-db`, the scratch server a verify restores into. Not the live database.
+  openprocessor-backup-scratch:
+  openprocessor-queue:
   mlflow_data:
-  # ST-1: shared tmpfs item-crop cache (api + curation-detection-worker).
-  # Size is the OS-level ceiling; OP_CROP_CACHE_MAX_BYTES (default 3 GiB,
-  # see CurationConfig.crop_cache_max_bytes) prunes the *content* down
-  # before this fills. Files sit under <mount>/<project slug>/; the cap covers
-  # every project together and a project delete removes its own directory.
-  openprocessor-crop-cache:
-    driver: local
-    driver_opts:
-      type: tmpfs
-      device: tmpfs
-      o: "size=4g,uid=1000,gid=999,mode=0770"

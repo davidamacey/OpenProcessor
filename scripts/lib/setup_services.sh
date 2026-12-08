@@ -21,6 +21,18 @@ _setup_faces_on() {
     model_setup_faces_enabled
 }
 
+# _setup_required_models: the Triton models setup waits for, one per line: the core tier's
+# models from model_setup_required_models (PE with the pe core encoder, MobileCLIP with
+# OP_CORE_ENCODER=mobileclip, the face models only when faces are on) plus the OCR engines the
+# smoke test calls.
+_setup_required_models() {
+    local list
+    _setup_faces_on || true
+    list="$(model_setup_required_models core)" || return 2
+    tr ',' '\n' <<< "$list"
+    model_setup_group_models ocr | tr ' ' '\n'
+}
+
 # =============================================================================
 # Service Start
 # =============================================================================
@@ -47,10 +59,14 @@ start_services_step() {
     # different project's containers, even on a host running several
     # OpenProcessor stacks.
     local compose_project
-    compose_project="$(dc config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))' 2>/dev/null || true)"
+    compose_project="$(dc config --format json 2> /dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))' 2> /dev/null || true)"
     log_info "Stopping existing containers in project '${compose_project:-<unresolved>}'..."
-    dc stop 2>/dev/null || true
-    dc rm -f 2>/dev/null || true
+    dc stop 2> /dev/null || true
+    dc rm -f 2> /dev/null || true
+
+    data_dir_prepare "$PROJECT_DIR" "${compose_project:-$(basename "$PROJECT_DIR")}" || return 1
+    storage_check_data_location "$PROJECT_DIR"
+    backup_nas_prepare "$PROJECT_DIR" || return 1
 
     # Start all services (now that model.plan files exist, triton-server will load them)
     log_info "Starting all services..."
@@ -71,7 +87,7 @@ wait_for_services() {
             triton_http=true
             break
         fi
-        printf "\r  Waiting for Triton... %ds " "$((i*2))"
+        printf "\r  Waiting for Triton... %ds " "$((i * 2))"
         sleep 2
     done
     echo ""
@@ -87,21 +103,17 @@ wait_for_services() {
 
     # Wait for required models to load
     log_info "Waiting for TensorRT models to load..."
-    local required_models=("yolov11_small_trt_end2end" "scrfd_10g_bnkps" "arcface_w600k_r50" "mobileclip2_s2_image_encoder" "mobileclip2_s2_text_encoder" "paddleocr_det_trt" "paddleocr_rec_trt")
-    if ! _setup_faces_on; then
-        required_models=("${required_models[@]/scrfd_10g_bnkps}")
-        required_models=("${required_models[@]/arcface_w600k_r50}")
-        mapfile -t required_models < <(printf '%s\n' "${required_models[@]}" | sed '/^$/d')
-    fi
+    local required_models
+    mapfile -t required_models < <(_setup_required_models)
     local all_loaded=false
 
-    for i in {1..90}; do  # Wait up to 3 minutes for models
+    for i in {1..90}; do # Wait up to 3 minutes for models
         local loaded=0
         local total=${#required_models[@]}
 
         for model in "${required_models[@]}"; do
             # Triton returns HTTP 200 with empty body when model is ready
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2>/dev/null | grep -q "200"; then
+            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
                 loaded=$((loaded + 1))
             fi
         done
@@ -122,7 +134,7 @@ wait_for_services() {
         log_warn "Some models may not be loaded yet - continuing anyway"
         log_info "Loaded models:"
         for model in "${required_models[@]}"; do
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2>/dev/null | grep -q "200"; then
+            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
                 log_success "  $model"
             else
                 log_warn "  $model (not ready)"
@@ -134,11 +146,12 @@ wait_for_services() {
     log_info "Waiting for API service..."
     local api_ready=false
     for i in {1..30}; do
-        if curl -s localhost:${API_PORT}/health 2>/dev/null | grep -qE "ready|healthy"; then
+        health_body="$(curl -s "localhost:${API_PORT}/health" 2> /dev/null || true)"
+        if grep -qE "ready|healthy" <<< "$health_body"; then
             api_ready=true
             break
         fi
-        printf "\r  Waiting for API... %ds " "$((i*2))"
+        printf "\r  Waiting for API... %ds " "$((i * 2))"
         sleep 2
     done
     echo ""
@@ -147,25 +160,6 @@ wait_for_services() {
         log_success "API is ready"
     else
         log_warn "API not fully ready yet"
-    fi
-
-    # Wait for OpenSearch
-    log_info "Waiting for OpenSearch..."
-    local opensearch_ready=false
-    for i in {1..30}; do
-        if curl -s localhost:${OPENSEARCH_PORT} > /dev/null 2>&1; then
-            opensearch_ready=true
-            break
-        fi
-        printf "\r  Waiting for OpenSearch... %ds " "$((i*2))"
-        sleep 2
-    done
-    echo ""
-
-    if [[ "$opensearch_ready" == "true" ]]; then
-        log_success "OpenSearch is ready"
-    else
-        log_warn "OpenSearch not ready yet"
     fi
 }
 
@@ -192,59 +186,60 @@ run_smoke_test() {
 
     # Test 1: Health endpoint
     log_info "Testing /health endpoint..."
-    if curl -s localhost:${API_PORT}/health | grep -qE "ready|healthy"; then
-        log_success "[1/8] Health check - PASS"
+    health_body="$(curl -s "localhost:${API_PORT}/health" || true)"
+    if grep -qE "ready|healthy" <<< "$health_body"; then
+        log_success "[1/7] Health check - PASS"
         passed=$((passed + 1))
     else
-        log_error "[1/8] Health check - FAIL"
+        log_error "[1/7] Health check - FAIL"
         failed=$((failed + 1))
     fi
 
     # Test 2: Object detection
     log_info "Testing object detection..."
     local detect_result
-    detect_result=$(curl -s -X POST localhost:${API_PORT}/detect -F "image=@$test_image" 2>/dev/null)
+    detect_result=$(curl -s -X POST localhost:${API_PORT}/detect -F "image=@$test_image" 2> /dev/null)
     if echo "$detect_result" | grep -q "detections"; then
         local det_count
         det_count=$(echo "$detect_result" | grep -o '"class_name"' | wc -l)
-        log_success "[2/8] Object detection - PASS ($det_count objects detected)"
+        log_success "[2/7] Object detection - PASS ($det_count objects detected)"
         passed=$((passed + 1))
     else
-        log_error "[2/8] Object detection - FAIL"
+        log_error "[2/7] Object detection - FAIL"
         echo "  Response: $(echo "$detect_result" | head -c 200)"
         failed=$((failed + 1))
     fi
 
     # Test 3: Face detection
     if ! _setup_faces_on; then
-        log_info "[3/8] Face detection - SKIPPED (OP_FACES_ENABLED=false)"
+        log_info "[3/7] Face detection - SKIPPED (OP_FACES_ENABLED=false)"
     elif [[ -f "$face_image" ]]; then
         log_info "Testing face detection..."
         local face_result
-        face_result=$(curl -s -X POST localhost:${API_PORT}/faces/recognize -F "image=@$face_image" 2>/dev/null)
+        face_result=$(curl -s -X POST localhost:${API_PORT}/faces/recognize -F "image=@$face_image" 2> /dev/null)
         if echo "$face_result" | grep -q "faces"; then
             local face_count
             face_count=$(echo "$face_result" | grep -o '"box"' | wc -l)
-            log_success "[3/8] Face detection - PASS ($face_count faces detected)"
+            log_success "[3/7] Face detection - PASS ($face_count faces detected)"
             passed=$((passed + 1))
         else
-            log_error "[3/8] Face detection - FAIL"
+            log_error "[3/7] Face detection - FAIL"
             echo "  Response: $(echo "$face_result" | head -c 200)"
             failed=$((failed + 1))
         fi
     else
-        log_info "[3/8] Face detection - SKIPPED (no test image)"
+        log_info "[3/7] Face detection - SKIPPED (no test image)"
     fi
 
     # Test 4: CLIP embedding
     log_info "Testing CLIP embedding..."
     local embed_result
-    embed_result=$(curl -s -X POST localhost:${API_PORT}/embed/image -F "image=@$test_image" 2>/dev/null)
+    embed_result=$(curl -s -X POST localhost:${API_PORT}/embed/image -F "image=@$test_image" 2> /dev/null)
     if echo "$embed_result" | grep -q "embedding"; then
-        log_success "[4/8] CLIP embedding - PASS"
+        log_success "[4/7] CLIP embedding - PASS"
         passed=$((passed + 1))
     else
-        log_error "[4/8] CLIP embedding - FAIL"
+        log_error "[4/7] CLIP embedding - FAIL"
         echo "  Response: $(echo "$embed_result" | head -c 200)"
         failed=$((failed + 1))
     fi
@@ -252,12 +247,12 @@ run_smoke_test() {
     # Test 5: Full analysis
     log_info "Testing full analysis..."
     local analyze_result
-    analyze_result=$(curl -s -X POST localhost:${API_PORT}/analyze -F "image=@$test_image" 2>/dev/null)
+    analyze_result=$(curl -s -X POST localhost:${API_PORT}/analyze -F "image=@$test_image" 2> /dev/null)
     if echo "$analyze_result" | grep -q "status"; then
-        log_success "[5/8] Full analysis - PASS"
+        log_success "[5/7] Full analysis - PASS"
         passed=$((passed + 1))
     else
-        log_error "[5/8] Full analysis - FAIL"
+        log_error "[5/7] Full analysis - FAIL"
         echo "  Response: $(echo "$analyze_result" | head -c 200)"
         failed=$((failed + 1))
     fi
@@ -265,38 +260,24 @@ run_smoke_test() {
     # Test 6: Triton model count
     log_info "Checking Triton models..."
     local model_count
-    model_count=$(curl -s -X POST localhost:${TRITON_HTTP_PORT}/v2/repository/index 2>/dev/null | grep -o '"name"' | wc -l)
+    model_count=$(curl -s -X POST localhost:${TRITON_HTTP_PORT}/v2/repository/index 2> /dev/null | grep -o '"name"' | wc -l)
     if [[ "$model_count" -ge 5 ]]; then
-        log_success "[6/8] Triton models - PASS ($model_count models loaded)"
+        log_success "[6/7] Triton models - PASS ($model_count models loaded)"
         passed=$((passed + 1))
     else
-        log_warn "[6/8] Triton models - WARN (only $model_count models)"
+        log_warn "[6/7] Triton models - WARN (only $model_count models)"
     fi
 
-    # Test 7: Ingest (indexes image into OpenSearch)
+    # Test 7: Ingest (stores the image in the core library)
     log_info "Testing image ingestion..."
     local ingest_result
-    ingest_result=$(curl -s -X POST localhost:${API_PORT}/ingest -F "image=@$test_image" 2>/dev/null)
-    if echo "$ingest_result" | grep -q '"global": true'; then
-        local face_count
-        face_count=$(echo "$ingest_result" | grep -o '"faces": [0-9]*' | grep -o '[0-9]*')
-        log_success "[7/8] Image ingest - PASS (indexed: global + ${face_count:-0} faces)"
+    ingest_result=$(curl -s -X POST localhost:${API_PORT}/ingest -F "image=@$test_image" 2> /dev/null)
+    if echo "$ingest_result" | grep -Eq '"status": ?"success"'; then
+        log_success "[7/7] Image ingest - PASS"
         passed=$((passed + 1))
     else
-        log_error "[7/8] Image ingest - FAIL"
+        log_error "[7/7] Image ingest - FAIL"
         echo "  Response: $(echo "$ingest_result" | head -c 200)"
-        failed=$((failed + 1))
-    fi
-
-    # Test 8: OpenSearch index verification
-    log_info "Checking OpenSearch indexes..."
-    local index_count
-    index_count=$(curl -s localhost:${OPENSEARCH_PORT}/_cat/indices 2>/dev/null | grep -c "visual_search" || echo "0")
-    if [[ "$index_count" -ge 1 ]]; then
-        log_success "[8/8] OpenSearch indexes - PASS ($index_count visual_search indexes)"
-        passed=$((passed + 1))
-    else
-        log_error "[8/8] OpenSearch indexes - FAIL (no visual_search indexes found)"
         failed=$((failed + 1))
     fi
 
@@ -328,7 +309,6 @@ print_success_summary() {
     echo "  API Docs:    http://localhost:${API_PORT}/docs"
     echo "  Triton:      http://localhost:${TRITON_HTTP_PORT}"
     echo "  Grafana:     http://localhost:${GRAFANA_PORT} (admin/admin)"
-    echo "  OpenSearch:  http://localhost:${OPENSEARCH_PORT}"
     echo ""
     echo "Quick test:"
     echo "  curl http://localhost:${API_PORT}/health"
@@ -364,9 +344,9 @@ The steps above set up core inference only. To also get curation
 
   1. Export the semantic-search encoder (required, not optional):
        make export-pe
-     Then add pe_image_encoder to triton-server's --load-model list in
-     docker-compose.yml (already listed by default in this repo) and
-     restart Triton: make restart-triton
+     pe_image_encoder is in the default OP_TRITON_PRELOAD list (docker-compose.yml;
+     set OP_TRITON_PRELOAD in .env only to load fewer models); restart Triton so it
+     loads: make restart-triton
 
   2. Seed a class registry (there is no default one):
        Add classes via POST {API}/curation/projects/default/classes, or via the

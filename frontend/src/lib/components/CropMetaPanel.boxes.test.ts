@@ -58,7 +58,6 @@ const wireBox = (over: Record<string, unknown>) => ({
 function render(raw: Record<string, unknown>): HTMLDivElement {
   const crop = {
     id: 'crop-1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.5, h: 0.5 },
     class_id: 3,
     class_name: 'widget_a',
@@ -98,6 +97,25 @@ describe('per-box blocks', () => {
     expect(b[1]).toContain('#2');
     expect(b[1]).toContain('TAG-002');
     expect(b[1]).toContain('42.0%');
+  });
+
+  it("shows a vote's tier and agreeing frames on the box it decided, and on no other", () => {
+    const el = render({
+      region_boxes: [
+        wireBox({
+          box_id: 'b1',
+          text: 'AB0112XYZ987',
+          text_tier: 'confident',
+          text_frames: 6,
+          text_frames_agree: 5,
+        }),
+        wireBox({ box_id: 'b2', text: 'AB0112XYZ987' }),
+      ],
+    });
+    const b = blocks(el);
+    expect(b[0]).toContain('Reading confidence: Confident');
+    expect(b[0]).toContain('5 of 6 frames agree');
+    expect(b[1]).not.toContain('Reading confidence');
   });
 
   it('shows a "model: box wrong" chip only on the box the verifier judged wrong', () => {

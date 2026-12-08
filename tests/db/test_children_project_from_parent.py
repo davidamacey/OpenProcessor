@@ -1,0 +1,87 @@
+"""A child row gets its project from its partition, so no scope loses sight of it (review RR-18)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+import psycopg
+import pytest
+from _research_seed import add_cluster, bind_scope, make_identity, make_partition, make_project
+from psycopg import errors
+
+
+if TYPE_CHECKING:
+    from fixtures.postgres import PgDatabase
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture(scope='module')
+def world(pg: PgDatabase):
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        a = make_project(conn, 'child-a')
+        b = make_project(conn, 'child-b')
+        return {
+            'a': a,
+            'b': b,
+            'part_a': make_partition(conn, a),
+            'part_b': make_partition(conn, b),
+            'uid_a': make_identity(conn, a),
+        }
+
+
+def test_a_membership_with_a_null_project_gets_the_partitions_project(pg, world) -> None:
+    with psycopg.connect(pg.conninfo('app')) as conn:
+        bind_scope(conn, 'project', world['a'])
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, NULL, 1, 'unassigned')",
+            (world['part_a'],),
+        )
+        assert conn.execute(
+            'SELECT project_id FROM cluster_memberships WHERE partition_id = %s', (world['part_a'],)
+        ).fetchone() == (world['a'],)
+
+
+def test_a_partition_cluster_with_a_null_project_gets_the_partitions_project(pg, world) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        add_cluster(conn, world['part_a'], world['uid_a'])
+        assert conn.execute(
+            'SELECT project_id FROM partition_clusters WHERE partition_id = %s', (world['part_a'],)
+        ).fetchone() == (world['a'],)
+
+
+def test_a_given_project_cannot_override_the_partitions(pg, world) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, %s, 7, 'unassigned')",
+            (world['part_b'], world['a']),
+        )
+        assert conn.execute(
+            'SELECT project_id FROM cluster_memberships WHERE subject_key = 7'
+        ).fetchone() == (world['b'],)
+
+
+def test_a_project_scope_cannot_write_into_another_projects_partition(pg, world) -> None:
+    with psycopg.connect(pg.conninfo('app')) as conn:
+        bind_scope(conn, 'project', world['a'])
+        with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
+            conn.execute(
+                'INSERT INTO cluster_memberships (partition_id, subject_key, state) '
+                "VALUES (%s, 8, 'unassigned')",
+                (world['part_b'],),
+            )
+
+
+def test_a_membership_of_a_missing_partition_is_refused(pg, world) -> None:
+    with (
+        psycopg.connect(pg.conninfo('super'), autocommit=True) as conn,
+        pytest.raises((errors.ForeignKeyViolation, errors.NotNullViolation)),
+    ):
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, %s, 1, 'unassigned')",
+            (uuid.uuid4(), world['a']),
+        )

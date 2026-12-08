@@ -1,0 +1,6 @@
+%YAML:1.0
+# The keys config_check reads from a tracker config (the NVIDIA sample's TargetManagement group).
+BaseConfig:
+  minDetectorConfidence: 0.1894
+TargetManagement:
+  maxShadowTrackingAge: 51

@@ -14,7 +14,9 @@ from pydantic import BaseModel, Field
 from src.services.curation.reprocess_models import ReprocessRequest
 
 
-ReviewFilterKind = Literal['enum', 'multi_enum', 'class_names', 'bool', 'number', 'integer', 'text']
+ReviewFilterKind = Literal[
+    'enum', 'multi_enum', 'class_names', 'bool', 'number', 'integer', 'text', 'date'
+]
 
 
 class ReviewFilterOption(BaseModel):
@@ -23,7 +25,7 @@ class ReviewFilterOption(BaseModel):
 
 
 class ReviewFilterSpec(BaseModel):
-    param: str = Field(description='Query parameter on GET /review/{tab} and its locate route.')
+    param: str = Field(description='Query parameter on GET /review/{queue} and its locate route.')
     kind: ReviewFilterKind
     label: str
     options: list[ReviewFilterOption] = Field(
@@ -48,15 +50,30 @@ class ReviewFilterSpec(BaseModel):
 
 
 class ReviewTab(BaseModel):
+    """One queue. A queue that cannot fill is not listed; its reason is a next step."""
+
     id: str
     label: str
     description: str
-    filters: list[str] = Field(description='Query parameters the tab honours.')
+    filters: list[str] = Field(description='Query parameters the tab honors.')
     filter_defaults: dict[str, Any] = Field(
         description='Value the tab applies when a parameter is omitted.'
     )
     filter_specs: list[ReviewFilterSpec] = Field(
-        description='Self-describing spec for each honoured filter with a fixed value set.'
+        description='Self-describing spec for each honored filter with a fixed value set.'
+    )
+    count: int = Field(
+        description='Items the queue matches under the filter the request carried; at least this '
+        'many when `count_capped`, meaningless when `count_unknown` or not `available`.'
+    )
+    count_capped: bool = Field(description='`count` stops at the cap: show "10,000+".')
+    count_unknown: bool = Field(description='The count did not finish in its budget: show "many".')
+    available: bool = Field(
+        description='False when the queue cannot be read yet (its filter family has not moved): '
+        'show it disabled with `unavailable_reason`; it never counts as empty.'
+    )
+    unavailable_reason: str | None = Field(
+        description='The served sentence naming what is not available; null when `available`.'
     )
 
 
@@ -67,9 +84,9 @@ class ReviewEmptyState(BaseModel):
 
     has_probe_predictions: bool
     has_item_scores: bool
-    has_imported_labels: bool
-    has_unembedded_items: bool = Field(
-        description='Some item in the project has no vector, so a queue that skips them can be empty.'
+    has_unembedded_items: bool | None = Field(
+        description='Some item in the project has no vector, so a queue that skips them can be '
+        'empty; null while the vector state is not readable yet.'
     )
     suggested_reprocess: ReprocessRequest | None = Field(
         description=(
@@ -81,6 +98,10 @@ class ReviewEmptyState(BaseModel):
 
 class ReviewTabsResponse(BaseModel):
     tabs: list[ReviewTab]
+    default_tab: str | None = Field(
+        description='The first queue in `tabs` order with `count` above zero, null when every '
+        'queue is empty: the queue Review opens on when none is named.'
+    )
     empty_state: ReviewEmptyState
 
 

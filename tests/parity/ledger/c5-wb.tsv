@@ -1,0 +1,1 @@
+tests/domain/test_library_filter_registry.py::test_the_people_fields_are_answered_by_the_people_family_and_nothing_is_pending	gone: the stacks and quality families are pending now; test_the_people_fields_are_answered_by_the_people_family and test_the_stack_and_quality_fields_are_pending_until_lane_l_b3 replace it (lane W-B)

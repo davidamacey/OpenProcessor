@@ -1,0 +1,3 @@
+# Lane GEOREV (chapter 2): item vectors and thumbnails follow the box digest, not geometry_revision; tests renamed for what they prove now.
+tests/db/test_draw_writes.py::test_a_drawn_item_is_embedded_in_the_request_against_its_geometry_revision	python: tests/db/test_draw_writes.py::test_a_drawn_item_is_embedded_in_the_request_against_the_token_of_its_box
+tests/curation/test_geometry_wire.py::test_thumbnail_url_carries_the_revision	python: tests/curation/test_geometry_wire.py::test_thumbnail_url_carries_the_token_of_the_box_not_the_edit_counter

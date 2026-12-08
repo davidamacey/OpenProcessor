@@ -17,9 +17,7 @@ Two subcommands, both against a stack holding public sample data only:
     * ``prometheus-targets.png``: Prometheus scrape targets;
     * ``grafana-<uid>.png``: each provisioned Grafana dashboard (dark theme,
       kiosk mode, last 5 minutes by default);
-    * ``mlflow-experiments.png``, ``mlflow-run.png``, ``mlflow-compare.png``;
-    * ``opensearch-indices.png``: the ``op_*`` indexes in OpenSearch
-      Dashboards' index management.
+    * ``mlflow-experiments.png``, ``mlflow-run.png``, ``mlflow-compare.png``.
 
     Grafana needs a viewer login. The script never reads a ``.env`` file:
     it takes ``DOCS_GRAFANA_TOKEN`` (a service-account token) or
@@ -52,6 +50,8 @@ from typing import TYPE_CHECKING, Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_hero_frames import _guard_api, _multipart, _terminal_html
 
+from scripts.lib import api_auth
+
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 WIDTH = 1600
 MANIFEST = Path(__file__).resolve().parents[1] / 'datasets/manifests/coco_va_200.json'
 COCO_HOST = 'http://images.cocodataset.org'
-# Read-only routes only; /embed/image keeps its default index=false.
+# Read-only routes only; /embed/image is read-only.
 TRAFFIC_ROUTES = [
     '/detect',
     '/embed/image',
@@ -88,8 +88,10 @@ def _public_images(cache: Path, n: int) -> list[tuple[str, bytes]]:
     return out
 
 
-def _post(url: str, body: bytes, ctype: str) -> int:
-    req = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': ctype})
+def _post(url: str, body: bytes, ctype: str, auth: dict[str, str]) -> int:
+    req = urllib.request.Request(
+        url, data=body, method='POST', headers={'Content-Type': ctype, **auth}
+    )
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:  # nosec B310  URL is the local API or the public COCO host
             resp.read()
@@ -99,7 +101,7 @@ def _post(url: str, body: bytes, ctype: str) -> int:
         return exc.code
 
 
-def traffic(api: str, seconds: int, workers: int, cache: Path) -> None:
+def traffic(api: str, seconds: int, workers: int, cache: Path, auth: dict[str, str]) -> None:
     images = _public_images(cache, 24)
     deadline = time.monotonic() + seconds
     jobs = itertools.cycle(
@@ -111,9 +113,9 @@ def traffic(api: str, seconds: int, workers: int, cache: Path) -> None:
         route, img = job
         if img is None:
             body = json.dumps({'text': random.choice(TEXT_QUERIES)}).encode()
-            return route, _post(f'{api}{route}', body, 'application/json')
+            return route, _post(f'{api}{route}', body, 'application/json', auth)
         body, ctype = _multipart('image', img[0], img[1])
-        return route, _post(f'{api}{route}', body, ctype)
+        return route, _post(f'{api}{route}', body, ctype, auth)
 
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         pending = {pool.submit(one, next(jobs)) for _ in range(workers)}
@@ -156,8 +158,8 @@ def _shot(page: Page, path: Path, full_page: bool = False) -> None:
     print(f'wrote {path}')
 
 
-def capture_models(page: Page, api: str, out: Path) -> None:
-    models = _get_json(f'{api}/models/').get('models', [])
+def capture_models(page: Page, api: str, out: Path, auth: dict[str, str]) -> None:
+    models = _get_json(f'{api}/models/', headers=auth).get('models', [])
     # Loaded models first; the rest are in the repository but not loaded
     # (Triton runs in explicit model-control mode).
     models.sort(key=lambda m: (m.get('status') != 'READY', m.get('name', '')))
@@ -319,15 +321,6 @@ def capture_mlflow(page: Page, mlflow: str, out: Path) -> None:
         _shot(page, out / 'mlflow-compare.png')
 
 
-def capture_opensearch(page: Page, osd: str, out: Path) -> None:
-    page.goto(
-        f'{osd}/app/opensearch_index_management_dashboards#/indices?search=op_&size=20&sortField=index&sortDirection=asc',
-        wait_until='load',
-    )
-    page.wait_for_timeout(8000)
-    _shot(page, out / 'opensearch-indices.png')
-
-
 def capture(args: argparse.Namespace) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -343,7 +336,7 @@ def capture(args: argparse.Namespace) -> None:
                 viewport={'width': WIDTH, 'height': 1000}, color_scheme='dark'
             ).new_page()
 
-        capture_models(fresh(), args.api, out)
+        capture_models(fresh(), args.api, out, api_auth.headers_for(args.api, args))
         capture_swagger(fresh(), args.api, out)
         if args.prometheus:
             capture_prometheus(fresh(), args.prometheus, out)
@@ -351,8 +344,6 @@ def capture(args: argparse.Namespace) -> None:
             capture_grafana(browser, args.grafana, out, args.minutes)
         if args.mlflow:
             capture_mlflow(fresh(), args.mlflow, out)
-        if args.osd:
-            capture_opensearch(fresh(), args.osd, out)
         browser.close()
 
 
@@ -363,27 +354,34 @@ def main() -> int:
     sub = ap.add_subparsers(dest='cmd', required=True)
     t = sub.add_parser('traffic', help='read-only inference load')
     t.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(t)
     t.add_argument('--seconds', type=int, default=240)
     t.add_argument('--workers', type=int, default=6)
     t.add_argument('--cache', type=Path, default=Path('cache/docs-hero'))
     c = sub.add_parser('capture', help='screenshot every tool')
     c.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(c)
     c.add_argument('--prometheus')
     c.add_argument('--grafana')
     c.add_argument('--mlflow')
-    c.add_argument('--osd', help='OpenSearch Dashboards URL')
     c.add_argument('--minutes', type=int, default=5, help='Grafana time range, in minutes')
     c.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
 
-    for name in ('api', 'prometheus', 'grafana', 'mlflow', 'osd'):
+    for name in ('api', 'prometheus', 'grafana', 'mlflow'):
         url = getattr(args, name, None)
         if url:
             url = url.rstrip('/')
             _guard_api(url)
             setattr(args, name, url)
     if args.cmd == 'traffic':
-        traffic(args.api, args.seconds, args.workers, args.cache)
+        traffic(
+            args.api,
+            args.seconds,
+            args.workers,
+            args.cache,
+            api_auth.headers_for(args.api, args),
+        )
     else:
         capture(args)
     return 0

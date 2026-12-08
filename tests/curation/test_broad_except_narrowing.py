@@ -1,0 +1,40 @@
+"""Handlers narrowed to the library's exception type: a transport failure keeps its
+documented fallback, any other error is a bug and propagates."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any, cast
+
+import pytest
+
+from src.services.curation import field_coverage
+from tests.curation.field_coverage_fakes import install
+
+
+@pytest.mark.asyncio
+async def test_field_coverage_propagates_a_programming_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(monkeypatch)
+
+    async def bug(*_: Any, **__: Any) -> None:
+        raise TypeError('bug')
+
+    monkeypatch.setattr(field_coverage, 'fields_present', bug)
+    with pytest.raises(TypeError):
+        await field_coverage.field_coverage(
+            cast('Any', None), uuid.uuid4(), frozenset({'cluster_score'})
+        )
+
+
+def test_pack_synonyms_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.curation.dataset_import import prepare
+    from src.services.labeling import vlm_prompt_resolution
+
+    def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError('store unreadable')
+
+    monkeypatch.setattr(vlm_prompt_resolution, 'active_prompt_pack', boom)
+    with pytest.raises(RuntimeError):
+        prepare._pack_synonyms()

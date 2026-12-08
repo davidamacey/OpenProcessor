@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-import base64
-from typing import TYPE_CHECKING, Any
+import uuid
+from typing import Any
 
-from integration.ingest_fakes import jpeg_bytes
-
+from curation.cross_project_leak._constants import (
+    CLASS_NAMES,
+    PROPOSAL_ITEM,
+    cluster_uid,
+    crop_wire_id,
+    image_id,
+)
 from curation.cross_project_leak._seeded_files import _source_root
 from curation.cross_project_leak._seeders import (
     _VLM_ACTIVE,
@@ -16,10 +21,6 @@ from curation.cross_project_leak._seeders import (
     _region_profile_body,
 )
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _dataset_zip(slug: str) -> bytes:
@@ -37,16 +38,18 @@ def route_params(slug: str) -> dict[str, str]:
     ids. A route with a parameter missing here fails ("unmapped route")."""
     return {
         'crop_id': f'{slug}-item-0001',
-        'image_id': f'{slug}-img-0001',
+        'image_id': image_id(slug),
+        'photo_id': image_id(slug),
         'class_id': '2',
         'cluster_id': '1',
+        'cluster_uid': cluster_uid(slug),
         'job_id': f'{slug}-job-0001',
         'promote_id': f'{slug}-no-such-promote',
         'campaign_id': f'{slug}-campaign-0001',
         'name': f'{slug}-model',
         # A promoted model's triton_name is model_prefix + name (plan §5.3).
         'model_name': f'{slug}__model',
-        'tab': 'uncertainty',
+        'tab': 'to_label',
         'alias': f'{slug}-source',
         'artifact': 'results.csv',
         'box_id': 'b1',
@@ -57,40 +60,101 @@ def route_params(slug: str) -> dict[str, str]:
         'node_path': 'r10000',
         'source_id': 'src_unknown00',
         'op_id': 'lop_20260101T000000000000_abcdef',
+        # a direct upload's id is 32 lowercase hex digits (UPLOAD_ID_PATTERN)
+        'upload_id': uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-upload').hex,
+        # a library file role ({L} routes; the library world maps its own rows, _library_world.py)
+        'role': 'edited',
+        # chapter 9's library routes, which a workspace is refused (409) whatever the value:
+        # an import's source (ImportSource), a queue, a stage and a health finding
+        'kind': 'takeout',
+        'queue': 'library',
+        'stage': 'places',
+        'finding_id': f'{slug}-no-such-finding',
+        # a vehicle's id is its plate text folded to letters and digits (VehicleIdP): well formed, no plate reads it
+        'vehicle_id': ''.join(c for c in f'{slug}NOPLATE'.upper() if c.isalnum()),
+        # a holiday country is a code of the shipped list (regions of its own), not a row of any project
+        'country': 'US',
+        # one of the eleven colours `GET {L}/colours` serves (any other value is a 422 before the project is read)
+        'colour': 'red',
+        # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
+        **{
+            name: str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-{name}'))
+            for name in (
+                'partition_id',
+                'group_id',
+                'decision_id',
+                'cluster_uid',
+                'smart_album_id',
+                'keyword_id',
+                'memory_id',
+                'event_id',
+                'track_id',
+                'render_id',
+                'print_id',
+                'rule_id',
+                'export_id',
+                'device_id',
+                'partner_id',
+                'link_id',
+                'share_id',
+            )
+        },
     }
 
 
-def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str, Any]]:
+def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
     """A minimal valid request for every mutating route, as ``slug``.
     ``{'json': ...}`` / ``{'files': ..., 'data': ...}`` / ``{'params': ...}``
     are passed straight to ``TestClient.request``. A mutating route missing
     here that answers 422 fails with "unmapped body"."""
     item = f'{slug}-item-0001'
     proposal = f'{slug}-item-0002'
+
+    def wire(n: int) -> str:
+        return crop_wire_id(slug, n)
+
     # Ingest takes a server path under the source root.
     source = f'{_source_root()}/{slug}'
     img = f'{source}/{slug}-new-0001.jpg'
-    b64 = base64.b64encode(jpeg_bytes(len(slug))).decode('ascii')
     force = {'force': 'true'}
     return {
         ('POST', '/bakeoff/run'): {'json': {'job_id': f'{slug}-job-0001'}},
+        ('POST', '/clusters/runs'): {'json': {'target': 'item'}},
+        ('PUT', '/clusters/activation'): {
+            'json': {
+                'target': 'item',
+                'partition_id': route_params(slug)['partition_id'],
+            }
+        },
+        ('PATCH', '/assist/loops/{loop_id}/budget'): {
+            'json': {'limits': [{'pool': 'vlm', 'unit': 'crops', 'limit_value': 5}]}
+        },
+        ('POST', '/near_duplicates/runs'): {'json': {'level': 'item'}},
+        ('POST', '/near_duplicates/decisions'): {
+            'json': {'level': 'item', 'a_id': wire(1), 'b_id': wire(3), 'decision': 'same'}
+        },
         ('PUT', '/crops/{crop_id}/label'): {'json': {'class_id': 1}},
         ('PUT', '/crops/batch_label'): {'json': {'crop_ids': [proposal], 'class_id': 1}},
-        ('POST', '/crops/move'): {'json': {'crop_ids': [proposal], 'cluster_id': 1}},
+        ('POST', '/crops/move'): {
+            'json': {'crop_ids': [proposal], 'cluster_uid': route_params(slug)['cluster_uid']}
+        },
         ('POST', '/label_ops/{op_id}/undo'): {'json': {'dry_run': False}},
-        ('POST', '/crops/flag_new_class'): {'json': {'crop_ids': [item], 'note': 'n'}},
-        ('POST', '/crops/batch_exclude'): {'json': {'crop_ids': [proposal], 'reason': 'r'}},
-        ('POST', '/crops/batch_unexclude'): {'json': {'crop_ids': [proposal]}},
+        ('POST', '/label_ops/adopt_detector'): {'json': {'dry_run': False}},
+        ('POST', '/label_ops/accept_machine'): {'json': {'dry_run': False, 'min_confidence': 0.9}},
+        ('POST', '/crops/flag_new_class'): {'json': {'crop_ids': [wire(2)], 'note': 'n'}},
+        ('POST', '/selection/summary'): {'json': {'crop_ids': [proposal]}},
+        ('POST', '/crops/batch_exclude'): {'json': {'crop_ids': [wire(2)], 'reason': 'ignore'}},
+        ('POST', '/crops/batch_unexclude'): {'json': {'crop_ids': [wire(2)]}},
         ('POST', '/classes'): {'json': {'name': f'{slug}_newclass'}},
         ('POST', '/classes/seed_from_detector'): {
             'json': {'names': ['seed probe'], 'dry_run': False}
         },
         ('PUT', '/classes/{class_id}'): {'json': {'group': f'{slug}_group'}},
         ('POST', '/classes/merge'): {'json': {'source_id': 2, 'target_id': 1}},
-        ('POST', '/crops/label/undo_batch'): {'json': {'crop_ids': [f'{slug}-item-0003']}},
+        ('POST', '/crops/label/undo_batch'): {'json': {'crop_ids': [wire(3)]}},
         ('POST', '/crops/{crop_id}/discard'): {'json': {}},
-        ('POST', '/crops/discard_batch'): {'json': {'crop_ids': [item]}},
-        ('POST', '/crops/region/undo_batch'): {'json': {'crop_ids': [f'{slug}-item-0006']}},
+        ('POST', '/crops/discard_batch'): {'json': {'crop_ids': [wire(3)]}},
+        ('POST', '/crops/region/undo_batch'): {'json': {'crop_ids': [wire(3)]}},
         ('POST', '/events/publish'): {
             'json': {'type': 'crop.classified', 'crop_id': item, 'class_id': 1}
         },
@@ -102,12 +166,6 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         ('POST', '/vlm/endpoints/active/rollback'): {'json': {'expected_active': _VLM_ACTIVE}},
         ('POST', '/vlm/endpoints/deactivate'): {'json': {'expected_active': _VLM_ACTIVE}},
         ('POST', '/vlm/label_batch'): {'json': {'crop_ids': [item]}},
-        ('POST', '/vlm/verify_region_batch'): {
-            'json': {'items': [{'crop_id': item, 'region_image_b64': b64}]}
-        },
-        ('POST', '/vlm/region_visible_batch'): {
-            'json': {'items': [{'crop_id': item, 'image_b64': b64}]}
-        },
         ('POST', '/ingest/image'): {'json': {'path': img}},
         ('POST', '/ingest/batch'): {'json': {'items': [{'path': f'{source}/{slug}-new-0002.jpg'}]}},
         ('POST', '/ingest/path_lookup'): {'json': {'image_paths': [img]}},
@@ -119,14 +177,10 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         },
         ('POST', '/ingest/policy/preview'): {'json': {'embedding': {'mode': 'lazy'}}},
         # The sweep checks where the write lands, not the audit gate (its own tests do).
-        ('POST', '/clusters/auto_promote'): {'params': {'force': 'true'}},
         ('PUT', '/vlm/policy'): {
             'json': {'expected_revision': 0, 'scope': 'uncertain', 'max_crops_per_day': 7}
         },
-        ('POST', '/ingest/upload'): {
-            'files': [('images', (f'{slug}-up.jpg', jpeg_bytes(len(slug)), 'image/jpeg'))],
-        },
-        ('POST', '/probe/run'): {'json': {'job_id': f'{slug}-job-0001'}},
+        ('POST', '/probe/run'): {'json': {'job_id': route_params(slug)['partition_id']}},
         ('POST', '/datasets/preview'): {'json': {'source': {'path': source}}},
         ('POST', '/datasets/imports'): {'json': {'source': {'path': source}}},
         ('POST', '/datasets/imports/{import_id}/cancel'): {},
@@ -154,24 +208,49 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
             'json': {'region_rejection_reason': f'{slug}-note'}
         },
         ('POST', '/regions/batch_status'): {
-            'json': {'crop_ids': [item], 'region_status': 'false_positive'}
+            'json': {'crop_ids': [wire(3)], 'region_status': 'false_positive'}
         },
         ('PUT', '/crops/{crop_id}/regions'): {
             'json': {'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.1, 0.4, 0.4]}]}
         },
-        ('PUT', '/crops/batch_regions'): {'json': {'crop_ids': [proposal], 'boxes': []}},
+        ('PUT', '/crops/batch_regions'): {
+            'json': {
+                'crop_ids': [wire(3)],
+                'boxes': [{'box_id': None, 'bbox_norm': [0.2, 0.2, 0.5, 0.5]}],
+            }
+        },
         ('PATCH', '/crops/{crop_id}/regions/{box_id}'): {'json': {'state': 'accepted'}},
         ('POST', '/regions/batch_box_state'): {
-            'json': {'targets': [{'crop_id': item, 'box_id': 'b1'}], 'state': 'accepted'}
+            'json': {'targets': [{'crop_id': wire(4), 'box_id': 'b1'}], 'state': 'accepted'}
         },
         # unified reprocess. The batch form names one item; the
         # single forms take their target from the path.
         ('POST', '/reprocess'): {
-            'json': {'targets': {'crop_ids': [proposal]}, 'scopes': ['region'], 'dry_run': False}
+            'json': {
+                'targets': {'crop_ids': [wire(PROPOSAL_ITEM)]},
+                'scopes': ['region'],
+                'dry_run': False,
+            }
+        },
+        ('PATCH', '/crops/{crop_id}/geometry'): {
+            'json': {'bbox_norm': [0.1, 0.1, 0.5, 0.5], 'expected_geometry_revision': 0}
+        },
+        # The PATCH row above moves the same item first (revision 1), so there is an edit to undo.
+        ('POST', '/crops/{crop_id}/geometry/undo'): {'json': {'expected_geometry_revision': 1}},
+        ('POST', '/images/{image_id}/items'): {
+            'json': {
+                'bbox_norm': [0.2, 0.2, 0.6, 0.6],
+                'class_name': CLASS_NAMES.get(slug, slug),
+                'request_id': str(uuid.uuid4()),
+            }
         },
         ('POST', '/images/{image_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/crops/{crop_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/reprocess/jobs/{job_id}/cancel'): {'json': {}},
+        # runs after PUT /ingest/policy and PUT /vlm/policy, which moved the settings revision to 2
+        ('PUT', '/training_set/detectors'): {
+            'json': {'excluded_detectors': [], 'expected_revision': 2}
+        },
         # assist runs: a dry run on the seeded item (the sweep binds
         # no VLM, so the plan stops at the VLM gate); cancel names no live run.
         ('POST', '/assist/runs'): {
@@ -199,16 +278,22 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         # an empty `defaults`, so the sweep actually exercises the
         # config-store write path (`activate` + `bump_config_revision`'s
         # painless script) instead of only the generic settings-doc merge.
-        ('PUT', '/settings'): {'json': {'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}},
+        # PUT /ingest/policy sorts first and moves the settings revision to 1.
+        ('PUT', '/settings'): {
+            'json': {'expected_revision': 1, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
+        },
+        # a created project already holds its default keymap row, at revision 1
         ('PUT', '/keymap'): {
-            'json': {'expected_revision': 0, 'overrides': {'cluster.ignore': ['k']}}
+            'json': {'expected_revision': 1, 'overrides': {'cluster.ignore': ['k']}}
         },
         ('POST', '/keymap/validate'): {'json': {'overrides': {'cluster.ignore': ['k']}}},
         # Runs after PUT /keymap in route-declaration order, which already
-        # bumped the doc to revision 1.
+        # bumped the doc to revision 2.
         ('POST', '/keymap/reset'): {
-            'json': {'expected_revision': 1, 'action_ids': ['cluster.ignore']}
+            'json': {'expected_revision': 2, 'action_ids': ['cluster.ignore']}
         },
+        # a created project has no text policy row: revision 0 creates it
+        ('PUT', '/identity_text/policy'): {'json': {'mode': 'off', 'expected_revision': 0}},
         ('POST', '/train/preflight'): {'json': {}},
         # force: the preflight's class-balance/disk gates are not what
         # this test is about; the job files written are.
@@ -217,7 +302,7 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
             'params': force,
             'json': {
                 'campaign_id': f'{slug}-campaign-0001',
-                'dataset_export_dir': str(export_root / f'{slug}-v1'),
+                'dataset_export': {'export_name': f'{slug}-export'},
                 'runs': [{'profile': 'probe', 'model_size': 'n'}],
             },
         },
@@ -304,9 +389,9 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         # Open-vocabulary prompt sets: same shape as the region-profile routes.
         ('POST', '/open_vocab'): {'json': {'name': f'{slug}-newset', 'body': _open_vocab_body()}},
         ('POST', '/open_vocab/validate'): {'json': {'name': None, 'body': _open_vocab_body()}},
-        ('POST', '/search/image'): {'data': {'image_id': f'{slug}-img-0001'}},
+        ('POST', '/search/image'): {'data': {'image_id': image_id(slug)}},
         ('POST', '/open_vocab/test'): {
-            'json': {'image_id': f'{slug}-img-0001', 'target': _open_vocab_body()['targets'][0]}
+            'json': {'image_id': image_id(slug), 'target': _open_vocab_body()['targets'][0]}
         },
         ('POST', '/open_vocab/active/rollback'): {'json': {'expected_active': None}},
         ('POST', '/open_vocab/deactivate'): {'json': {'expected_active': None}},

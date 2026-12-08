@@ -1,0 +1,2 @@
+# Lane L-SR (chapter 9): a test renamed because the served ready-made rules went from two to five.
+tests/library/test_rule_presets.py::test_the_served_presets_are_the_two_the_grammar_can_say	python: tests/library/test_rule_presets.py::test_the_served_presets_are_the_five_the_grammar_can_say

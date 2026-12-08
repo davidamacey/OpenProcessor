@@ -15,6 +15,9 @@ from typing import Any
 
 import pytest
 
+from ._ingest_support import count_rows
+from .conftest import PROJECT_SLUG
+
 
 pytestmark = pytest.mark.live
 
@@ -76,13 +79,8 @@ def test_lifecycle_and_activation_gate(api_client: Any, named_set: str) -> None:
     assert (busy.status_code, busy.json()['detail']['error']) == (409, 'in_use')
 
 
-def test_reprocess_dry_run_estimates_without_writing(
-    api_client: Any, named_set: str, opensearch: Any
-) -> None:
-    from .conftest import INDEXES, refresh
-
-    refresh(opensearch, INDEXES['items'])
-    before = opensearch.get(f'/{INDEXES["items"]}/_count').json()['count']
+def test_reprocess_dry_run_estimates_without_writing(api_client: Any, named_set: str) -> None:
+    before = count_rows(PROJECT_SLUG, 'items')
     api_client.post(f'/open_vocab/{named_set}/activate', json={'force': True})
 
     resp = api_client.post(
@@ -97,8 +95,7 @@ def test_reprocess_dry_run_estimates_without_writing(
     assert scope['detail']['estimated_calls'] == scope['selected']
     assert scope['detail']['estimated_minutes'] >= 1
 
-    refresh(opensearch, INDEXES['items'])
-    assert opensearch.get(f'/{INDEXES["items"]}/_count').json()['count'] == before
+    assert count_rows(PROJECT_SLUG, 'items') == before
 
 
 def test_reprocess_without_an_active_set_is_refused(api_client: Any) -> None:
@@ -121,16 +118,12 @@ def test_image_selectors_refuse_item_scopes(api_client: Any) -> None:
     assert resp.status_code == 422
 
 
-def test_the_test_route_reports_a_missing_segmenter_as_an_outage(
-    api_client: Any, opensearch: Any
-) -> None:
-    from .conftest import INDEXES, search
-
-    hits = search(opensearch, INDEXES['images'], {'size': 1, '_source': False})['hits']['hits']
-    assert hits, 'the seeded harness has images'
+def test_the_test_route_reports_a_missing_segmenter_as_an_outage(api_client: Any) -> None:
+    cards = api_client.get('/images', params={'limit': 1}).json()['items']
+    assert cards, 'the seeded harness has images'
     resp = api_client.post(
         '/open_vocab/test',
-        json={'image_id': hits[0]['_id'], 'target': {'prompt': 'traffic cone'}},
+        json={'image_id': cards[0]['image_id'], 'target': {'prompt': 'traffic cone'}},
     )
     # 502 when no segmenter answers; a stack that has one returns 200 with hits.
     assert resp.status_code in (200, 502), resp.text

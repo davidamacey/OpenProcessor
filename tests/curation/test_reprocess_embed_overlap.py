@@ -4,15 +4,15 @@ event-loop thread (#259). Neither changes what is embedded or in which order."""
 from __future__ import annotations
 
 import asyncio
-import threading
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
-from curation.reprocess_fixtures import item, jpeg_bytes, make_fake, servable_root
-from src.services.curation import reprocess_embed, reprocess_images
+from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
+from src.clients.photo_path_keys import file_key
+from src.services.curation import reprocess_images
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 
@@ -29,27 +29,21 @@ class _Pass:
         self.fail_chunk = fail_chunk
         self.processed: list[list[str]] = []
         monkeypatch.setattr(reprocess_images, 'CHUNK', 2)
-        monkeypatch.setattr(reprocess_images, 'existing_images', self.existing_images)
+        monkeypatch.setattr(reprocess_images, 'photos_for_image_ids', self.photos_for_image_ids)
         monkeypatch.setattr(reprocess_images, 'embed_targets', self.embed_targets)
         monkeypatch.setattr(reprocess_images, 'reembed_items', self.reembed_items)
-        monkeypatch.setattr(reprocess_images, 'get_ingest_policy', self.policy)
-        monkeypatch.setattr(
-            reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
-        )
 
-    async def existing_images(self, _os: Any, ids: list[str], *, index: str) -> dict[str, Any]:  # noqa: ARG002
+    async def photos_for_image_ids(self, ids: list[str]) -> list[Any]:
         self.events.append(('read', tuple(ids)))
-        return {i: {'image_id': i} for i in ids}
+        return [SimpleNamespace(image_id=i, photo_key=n) for n, i in enumerate(ids)]
 
-    async def embed_targets(self, _os: Any, docs: dict[str, Any], _spec: Any) -> list[str]:
-        if self.fail_chunk is not None and IDS[2 * self.fail_chunk] in docs:
+    async def embed_targets(self, photos: list[Any], _spec: Any) -> list[str]:
+        found = [p.image_id for p in photos]
+        if self.fail_chunk is not None and IDS[2 * self.fail_chunk] in found:
             raise RuntimeError('targets read failed')
-        return list(docs)
+        return found
 
-    async def policy(self, _os: Any) -> Any:
-        return SimpleNamespace(clustering=SimpleNamespace(automatic=False))
-
-    async def reembed_items(self, _os: Any, _pe: Any, targets: list[str], **_kw: Any) -> dict:
+    async def reembed_items(self, _pe: Any, targets: list[str], **_kw: Any) -> dict:
         self.events.append(('embed', tuple(targets)))
         self.processed.append(list(targets))
         if len(self.processed) == 1:
@@ -67,9 +61,8 @@ class _Pass:
 
 async def _run(**kw: Any) -> Any:
     # GPU decode off: every photo takes the CPU route, which these fakes stand in for.
-    service = SimpleNamespace(pe_encoder=object(), config=SimpleNamespace(ingest_gpu_decode=False))
+    service = SimpleNamespace(pe_encoder=object())
     return await reprocess_images.process_images(
-        object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
         scopes=['embed'],
         image_ids=IDS,
@@ -119,17 +112,13 @@ async def test_a_chunk_embed_is_not_overlapped_when_another_scope_runs_first(
     p = _Pass(monkeypatch)
     detected: list[str] = []
 
-    async def redetect(_os: Any, _svc: Any, image_id: str, _doc: Any) -> dict[str, int]:
-        detected.append(image_id)
-        return dict.fromkeys(
-            ('locked_untouched', 'merged', 'refreshed', 'replaced', 'created', 'removed'), 0
-        )
+    async def detect_chunk(_svc: Any, photos: list[Any], _res: Any, _models: Any) -> None:
+        detected.extend(p.image_id for p in photos)
 
-    monkeypatch.setattr(reprocess_images, 'redetect_image', redetect)
+    monkeypatch.setattr(reprocess_images, '_detect_chunk', detect_chunk)
     p.release.set()
-    service = SimpleNamespace(pe_encoder=object(), config=SimpleNamespace(ingest_gpu_decode=False))
+    service = SimpleNamespace(pe_encoder=object())
     await reprocess_images.process_images(
-        object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
         scopes=['detect', 'embed'],
         image_ids=IDS,
@@ -164,38 +153,6 @@ async def test_cancel_stops_the_read_ahead(monkeypatch: pytest.MonkeyPatch) -> N
     _, cancelled = await _run(should_cancel=lambda: next(calls))
     assert cancelled
     assert p.processed == [['img-0', 'img-1']]
-
-
-@pytest.mark.asyncio
-async def test_the_embed_pass_preprocess_runs_on_the_pool_not_the_loop(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
-    doc = item('c0', image_id='img-0', image_path=str(path), bbox_norm=(0.1, 0.1, 0.6, 0.6))
-    target = EmbedTarget(image_id='img-0', image_path=str(path), items=[('c0', doc)])
-    fake = make_fake([doc], [{'image_id': 'img-0', 'image_path': str(path)}])
-
-    seen: list[str] = []
-    real = reprocess_embed.crop_pil
-
-    def spy(img: Any, box: Any) -> Any:
-        seen.append(threading.current_thread().name)
-        return real(img, box)
-
-    monkeypatch.setattr(reprocess_embed, 'crop_pil', spy)
-
-    class PE:
-        async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
-            return np.ones((len(crops), 3), np.float32)
-
-        async def embed_whole_frame_image(self, img: Any) -> np.ndarray:  # noqa: ARG002
-            return np.ones(3, np.float32)
-
-    await reembed_items(fake, PE(), [target], parts=frozenset({'crop'}))
-    assert seen
-    assert all(name.startswith('op-cpu-') for name in seen), seen
 
 
 @pytest.mark.asyncio
@@ -244,17 +201,15 @@ async def test_chunks_in_flight_share_one_image_bound(
             f'c{i}', image_id=f'img-{i}', image_path=str(path), bbox_norm=(0.1, 0.1, 0.6, 0.6)
         )
         targets.append(
-            EmbedTarget(image_id=f'img-{i}', image_path=str(path), items=[(f'c{i}', doc)])
+            EmbedTarget(
+                image_id=f'img-{i}', storage_key=file_key(str(path)), items=[(f'c{i}', doc)]
+            )
         )
-    fake = make_fake(
-        [t.items[0][1] for t in targets],
-        [{'image_id': t.image_id, 'image_path': t.image_path} for t in targets],
-    )
 
     class PE:
         inflight = peak = 0
 
-        async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
+        async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:
             PE.inflight += 1
             PE.peak = max(PE.peak, PE.inflight)
             await asyncio.sleep(0.02)
@@ -263,7 +218,7 @@ async def test_chunks_in_flight_share_one_image_bound(
 
     gate = asyncio.Semaphore(2)
     await asyncio.gather(
-        reembed_items(fake, PE(), targets[:3], parts=frozenset({'crop'}), gate=gate),
-        reembed_items(fake, PE(), targets[3:], parts=frozenset({'crop'}), gate=gate),
+        reembed_items(FakeEngineRoute(PE()), targets[:3], parts=frozenset({'crop'}), gate=gate),
+        reembed_items(FakeEngineRoute(PE()), targets[3:], parts=frozenset({'crop'}), gate=gate),
     )
     assert PE.peak == 2  # six images, two calls, one bound of two

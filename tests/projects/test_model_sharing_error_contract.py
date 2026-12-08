@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from curation.cross_project_leak import _env as _sweep
+import pytest
 from curation.cross_project_leak._seeders import _promoted_model
 from fastapi.testclient import TestClient
 
@@ -13,11 +13,11 @@ from src.routers.curation import _models_sharing as sharing
 
 
 if TYPE_CHECKING:
-    import pytest
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
-leak_env = _sweep.leak_env
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+
 
 PATH = '/curation/projects/{slug}/models/{model_name}/sharing'
 URL = '/curation/projects/alpha/models/alpha__model/sharing'

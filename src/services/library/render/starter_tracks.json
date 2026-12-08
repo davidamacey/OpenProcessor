@@ -1,0 +1,70 @@
+{
+  "source_page": "https://archive.org/details/musopen-chopin",
+  "metadata_page": "https://archive.org/metadata/musopen-chopin",
+  "download_base": "https://archive.org/download/musopen-chopin",
+  "licence": "cc0",
+  "licence_url": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "verified_on": "2026-11-24",
+  "tracks": [
+    {
+      "slug": "chopin-nocturne-op15-no1",
+      "file": "Nocturne Op. 15 no. 1 In F major.mp3",
+      "title": "Nocturne, Op. 15 no. 1 in F major",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "calm",
+      "duration_s": 305,
+      "size_bytes": 4979712,
+      "sha1": "7177338f710f1b9e6ba02733754776ffad1b32cc"
+    },
+    {
+      "slug": "chopin-nocturne-op55-no1",
+      "file": "Nocturne Op. 55 no. 1 in F minor.mp3",
+      "title": "Nocturne, Op. 55 no. 1 in F minor",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "calm",
+      "duration_s": 316,
+      "size_bytes": 5023232,
+      "sha1": "af045f6106c20d3644fd7dfc4bcdddf9bd1afe0c"
+    },
+    {
+      "slug": "chopin-nocturne-op55-no2",
+      "file": "Nocturne Op. 55 no. 2 in E flat major.mp3",
+      "title": "Nocturne, Op. 55 no. 2 in E flat major",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "warm",
+      "duration_s": 309,
+      "size_bytes": 5346816,
+      "sha1": "0fd26b3d24f44edbcb65b4a98f2244f9e3ecfc9a"
+    },
+    {
+      "slug": "chopin-nocturne-op32-no2",
+      "file": "Nocturne Op. 32 no. 2 in A flat major.mp3",
+      "title": "Nocturne, Op. 32 no. 2 in A flat major",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "warm",
+      "duration_s": 343,
+      "size_bytes": 6925312,
+      "sha1": "b3caf3472877fbf6cea5afaf56c98c0bf1a45920"
+    },
+    {
+      "slug": "chopin-grande-valse-brillante-op18",
+      "file": "Grande Valse Brilliante Op.18 In E flat major.mp3",
+      "title": "Grande Valse Brillante, Op. 18 in E flat major",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "upbeat",
+      "duration_s": 319,
+      "size_bytes": 6899712,
+      "sha1": "900805b7ad87f43d9b09b19ef4d3f2e5055169f3"
+    },
+    {
+      "slug": "chopin-mazurka-op24-no2",
+      "file": "Mazurka Op. 24 no. 2 in C major.mp3",
+      "title": "Mazurka, Op. 24 no. 2 in C major",
+      "artist": "Frederic Chopin, played by Aaron Dunn (Musopen)",
+      "mood": "upbeat",
+      "duration_s": 132,
+      "size_bytes": 2558976,
+      "sha1": "b975f3f94804c37e0fd4e85d5eeea2df8f28e9fc"
+    }
+  ]
+}

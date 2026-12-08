@@ -1,11 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
-  "entry": ["scripts/*.mjs"],
-  "ignoreDependencies": ["axe-core"],
+  "entry": ["scripts/*.mjs", "eslint.complexity.config.js"],
+  "ignoreDependencies": ["axe-core", "jscpd"],
   "exclude": ["types"],
+  "ignore": ["static/runtime-config.js"],
   "ignoreIssues": {
     "src/lib/annotations/registeredSlots.ts": ["duplicates"]
   },
-  "ignoreBinaries": ["sha256sum", "pgrep"]
+  "ignoreBinaries": ["sha256sum"]
 }

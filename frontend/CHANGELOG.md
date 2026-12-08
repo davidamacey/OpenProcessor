@@ -7,65 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [0.7.0] - 2026-12-08
 
-- Ingest policy page (`/settings/ingest-policy`): an "Ingest profiles" list (`GET /ingest_profiles`) marks the active profile and activates another (`POST /ingest_profiles/{name}/activate`). A refused activation shows the served message and each served issue (`detector_model_not_ready`, `detector_model_unusable`, `triton_unreachable`) verbatim; "Activate anyway" appears only when the served report says `force_allowed`. A successful activation re-reads the active-profile card; a failing follow-up read is reported as that, never as a refused activation. A 404 or any 409 refusal re-reads the stale list, and only the newest list read is kept. Each button is named for its profile ("Activate yolo-large"), a refusal is an alert that takes focus, warnings are announced through a status region, focus lands on the newly active row, and the in-flight button stays focusable with `aria-disabled` (#440).
+### Highlights
 
-### Fixed
+Cropwright 0.7.0 is the web app of a photo library as well as a curation workspace. The library has a timeline, albums and smart
+albums, a map, people, memories, search, videos, print products, sharing, accounts and backup, and it works on a phone-width
+screen. The workspace (clusters, detections, Review, Train, embedding spaces, near-duplicates) is rebuilt on the PostgreSQL
+backend: every list is paged by the server's cursor and every screen reads the facts and words the server serves.
 
-- `/export` takes its source chips from the same stats request as the class table, so Refresh updates them (it used to make a second raw request that never re-ran).
-- The diverse review page loads its items with one `GET /crops?ids=` request instead of one request per item.
-- Links to another project preload on tap, not hover, so hovering no longer binds that project in the background.
-- After the event stream reconnects, the keymap and the pack, region-profile, open-vocabulary and VLM pages re-read their state (missed `config.changed` events are not replayed); an editor with unsaved edits flags the change instead of replacing the draft.
-- `/projects` at phone width: the table becomes stacked rows (counts under the project, actions below) instead of needing sideways scrolling to reach Embedded and the Open/Edit/Archive buttons. The count labels are real text ("Images 0"), not CSS-generated content that read as "Images0".
+### Upgrade notes / behaviour changes
 
-- Ingest policy page: with no active ingest profile the card now says ingest uses the deployment's default detector (naming it from `GET /ingest/config`) instead of claiming ingest is refused (#411).
-- Search by image popover on `/clusters` opens under its button at phone width instead of pinned to the top of the viewport over the header.
-- The live e2e tier (`npm run test:live`) accepts basic-auth credentials through `OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE`.
-- Auto-label loop: the budget stop now says clusters it could not cover were left not visited, and each not-visited cluster row states which budget could not cover it, with the sentence the backend serves in `reason_message` (#411).
-- Auto-label loop run view: a loop that stopped because every VLM call of a node failed shows the served `vlm_failed` reason and error, and offers Resume for that case only (other failed loops stay non-resumable) (#286).
-
-### Changed
-
-- Dev dependency bumps within their ranges (the closed Dependabot group #474, regenerated with `npm update`): vite 8.3.6, vitest 5.1.0, eslint 10.14.0, eslint-plugin-svelte 3.24.0, globals 17.14.0, knip 6.44.1, svelte-check 4.7.8, tailwindcss and `@tailwindcss/vite` 4.3.4. TypeScript stays on 6.0 and jsdom on 30.x.
-- Dev dependency bumps (dependabot #433, re-applied by hand): `@sveltejs/adapter-static` 4.0.1, `@sveltejs/kit` 3.1.1, `@types/node` 26.6.6, `knip` 6.44.0; the `node` and `nginx-unprivileged` image digests (#423).
-
-- Ingest policy page (`/settings/ingest-policy`): the per-project "Detector override" section is removed, because the backend no longer serves `IngestPolicy.detector` (#366). The page shows the project's active ingest profile read-only (`GET /ingest_profiles/active`) with a pointer to the ingest-profile docs; the detector is now chosen by activating an ingest profile through the API. `ConfigAxis` gains `ingest_profile`, and the detector contract tests are pinned to the new `IngestPolicy` shapes.
+- Cropwright 0.7.0 needs the 0.7.0 backend. The app asks who is signed in before anything else and sends a person without a
+  session to `/login`; the first owner is made from the one-time link printed by `./openprocessor user setup-link`.
+- The shared basic-auth login in front of the container is gone, and so are its environment variables; sign-in is the account
+  system of the backend (password, passkey or single sign-on).
+- The workspace is one page, `/workspace`, with Clusters, Detections and Review views; Review is a view of it
+  (`/workspace?view=review`), not a page of its own.
+- `scripts/capture_docs_screenshots.py` is replaced for the user pages by `scripts/capture_user_screenshots.py`, which signs in as
+  a demo account.
 
 ### Added
 
-- Search by image (#402): a "Search by image" control on `/clusters` takes a dropped or chosen picture, optionally with a region dragged on its preview, and lists the crops nearest to it through `POST /search/image`. A Crops / Regions switch next to the search box applies to text, "More like this" and picture search; with Regions each result names the region that matched (`region b2`, marked stale when its vector predates a move of the box).
-- "More like this": a crop card action (cluster and search grids) and a link in the review pane open `/clusters?similar_to=<crop id>`, which lists the crops nearest to that crop through `GET /search/similar`. A crop with no vector shows the served refusal; the control is absent when semantic search is not served. The axe check covers the results page, the cluster page action and the review link.
-- Label operations page (`/label-ops`): the project's recorded bulk labels and moves from `GET /label_ops` (newest first, Load older pages through the served `next_after` to the end of the kept history), a detail dialog with the served fields and last undo pass, and undo as a served dry run first (restored, kept, conflicts) with Confirm as a separate step. Served refusals show verbatim; empty and error states have Retry. nginx gives `label_ops` routes a 600 s read timeout.
-- Thumbnail tiles and the review crop pane show a "Source not mounted" or "Image file missing" state with the served source root alias and message when the backend answers `source_missing`, instead of only dimming the tile.
-- Optional HTTP basic auth in the nginx container (`OP_CROPWRIGHT_BASIC_AUTH`, htpasswd file mounted read-only; `/nginx-health` stays open). The entrypoint-sandbox tests now map the new `auth.d` directory like `gateway.d`.
-- Auto-label loop panel on `/clusters`: a served dry run (clusters, eligible items, root-level cost, budget fit) before a start, then live status, VLM and audit budget meters, per-level counts, totals, the second-opinion result (or that it was off), cancel and resume, the node table with votes and member crops, and a two-step rollback (served dry run, then confirm), whole or per node. The panel is absent when the backend does not serve `/assist/loops`. It has no pause button and no event log because the API serves neither. The axe check covers its plan, finished and live states.
-- Cluster list: the sort and filters are the server's. The toolbar renders the served sort options and flag vocabulary and filters by dominant class, detector class, size range, validation state, flags and needs review; the choice goes out as query parameters, lives in the URL and in session storage, and "Clear filters" resets it. Cards show the detector's top class with its share and mean confidence, the validation state, the review count (per-tab counts as the tooltip) and the flags (served label, served description as tooltip). A truncated list says so; load and error states have a Retry.
-- Cluster page: facet chips from the served facets (detector class, validation, review tab, detector-confidence band, each with the served count; label-source options carry their count) that send the matching crop-list parameter, and a sort by detector confidence. The panel folds on a narrow screen.
-- An axe-core accessibility check in the stubbed e2e suite (`e2e/stubbed/test_a11y_axe.py`) on projects, clusters, cluster detail, review, classes, settings, prompt packs and open-vocab sets; it fails on any violation.
+- **Library screens.** A timeline with a zoom and a tile-size slider, albums and smart albums, events and trips, stacks,
+  duplicates and clean up, places and a map with GPS tracks, things, folders, metadata, statistics and a health report. A
+  filmstrip photo viewer with an info panel, "What is this?", editing, marks and picks, a command palette (Ctrl+K or Cmd+K) and a
+  layout that works at 430 px.
+- **People and pets.** People, groups, "Often with", birth dates, choosing many faces as a gallery, "Add a face" for a face the
+  detector missed, and a person's page of memories.
+- **Memories and calendars.** A memory player that follows the server's motion plan, "Why this memory", calendar albums and
+  suggestions with Accept and Reject, holidays picked by country, and rules that act on photos by themselves.
+- **Videos.** A Videos screen, playback with captions, a search hit that opens the right frame, tracks and a video's people.
+- **Print products.** A dialog that starts a photo book, calendar, prints, collage or contact sheet, with the list and export.
+- **Search.** A sentence search with the words it understood, search in six languages, plate text and colours.
+- **Accounts and administration.** Sign-in (password, passkey, provider), the account page (profile, sign-in, sessions, API keys),
+  the Users and audit pages for an administrator, and a locked folder behind a PIN.
+- **Sharing.** Share an album with people and groups, a partner's library, public links with an optional password, comments and
+  likes, and uploads into a shared album; a share link's page is its own page with no app chrome.
+- **Backup.** The Backup page: places, schedules, restore points, checks and a restore with the server's reason when a button is off.
+- **Workspace.** Clusters and Detections with the server's queues and classes, label operations with undo (Z), Review queues,
+  Train with cohorts and a preflight, Embedding spaces, Near-duplicates levels and runs, Data quality, Projects with exact counts,
+  and auto-label runs with pause, resume and cancel.
+- `scripts/capture_user_screenshots.py` takes the signed-in app screenshots for the docs-site user pages as WebP at 1440 px, plus
+  430 px for the pages with a phone layout.
 
 ### Changed
 
-- The cluster list no longer sorts or narrows on the client and no longer fetches thumbnails one request per card: the first screen is one list request that also carries its thumbnails, and each further window is one more. The "Unlabeled only" toggle is gone (use the validation and dominant-class filters). Readers of `label_purity` moved to `label_agreement`.
+- Every grid pages by the server's `next_cursor`, and long lists draw only the rows near the screen.
+- Tile sizes and other interface preferences are kept by the server for every device, not in the browser.
+- Dates, times and numbers follow the person's locale; user-visible text is US English.
+- Screens switch layout on the width of their pane, and touch controls are at least 44 px.
+- The event streams resume from `Last-Event-ID` after a reconnect; a failed network call says the server could not be reached.
+
+### Removed
+
+- The dedup threshold of the exports, the region-cluster, refine and status calls, and the screens that used them.
+- The path of a photo on the server is no longer shown in the item panel.
 
 ### Fixed
 
-- The assist-run dialog and the auto-label loop panel kept Start enabled for a moment after the form changed, while the shown dry run still answered the old settings. Start now waits until the dry run for the current settings has arrived.
-- An unknown URL shows a not-found page instead of the "Something went wrong / Reload" prompt.
-- A thumbnail the server cannot serve shows a dimmed empty tile instead of spilling its alt text across the cluster grid.
-- On search results the cluster badge no longer runs under the MATCH chip.
-- Accessible names for the settings axis selects and the class table's group select, hotkey input and actions header; the bake-off page no longer nests a second `main`; the review page has an `h1`.
-- Dim text and the labels on filled buttons and the LIVE badge meet WCAG AA contrast.
-- The blocked-start screen no longer repeats its title as the reason.
-- A project that is still building opens by itself once it becomes selectable.
-- `/projects` no longer probes a combine job id on every load (a logged 404); "Combine projects…" is always offered because the backend always mounts the combine router.
-- A crop card in the cluster grid is a container with one select button (the thumbnail) and sibling action buttons, so no interactive control nests inside another; the class list in the sidebar no longer inherits a list-item role on its buttons; every empty table header (scores, prompt packs, region profiles, open-vocab sets, VLM tables, config, deprecated classes) has a visually hidden label.
-- After a bulk assign on a cluster page the grid and the footer count are re-read from the server, so the footer no longer reads `60 / 3 listed`.
-- The review page shows the `Proposed` row only when the server served a proposal.
-- One timestamp format everywhere (`YYYY-MM-DD HH:MM:SS UTC`, as on Settings): the dashboard's clustering run and export finish, the export page's last run, the combine job's start and finish, and the ingest sources' poll and scan times.
-- The default search hint is short enough not to be clipped on a phone-width screen.
-- The cluster list's badge lookup for search results no longer asks for a zero-size representatives window (the server refuses it).
-- The docs screenshot seeding binds a project (`--project`) like the other scripts.
+- The Projects page header has the account menu, so a member there can reach the account; it is the same component the other pages use.
+- A member no longer sends `GET /curation/projects/<default slug>` on every page, a 404 and a console error each time. The project list reads
+  the served default project by slug only when the served list is a partial page that lacks it; a complete list without it means the person has no access.
+- A member who opens the Backup screen by address no longer sees a blank "Library section" select on a phone. The sidebar and the select
+  keep the entry of an administrator screen the member is on, so both name where they are; the page says only an administrator manages backups.
+- Add to album in the bulk bar: a dialog with a searchable list of your albums, or a new album by name.
+- The Backup screen and its sidebar entry are for administrators; a member who opens the address sees "Only an administrator can manage backups".
+
+- Controls that did nothing when pressed in a state with nothing to do, and controls below the 24 px pointer target.
+- Opening a drill-down and going back keeps the search query, the grid position and the selection.
+- A thumbnail on the first screen of a grid is fetched at once.
+- Emptying the trash counts the videos in it, and a video still being analysed no longer says nobody was found in it.
 
 ## [0.6.0] - 2026-10-16
 

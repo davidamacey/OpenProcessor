@@ -4,10 +4,11 @@ Drives ``GET /curation/projects/{project}/search/text`` with distinct real COCO 
 per-worker text LRU never hits), discards a warm-up longer than the worker count (kept apart as
 the ``cold`` rows), and reads the per-stage durations the route serves in its ``Server-Timing``
 header. Filter bands are classes whose share of the project's embedded items is nearest to the
-targets; the shares are measured from OpenSearch at the start and written into the result.
+targets; the shares are measured from the record (the primary item space's vector table joined
+with ``item_state``) at the start and written into the result.
 A short repeated-query pass reports the encode-cache path.
 
-The result keeps the item count, the host load, the OpenSearch segment count and the API git
+The result keeps the item count, the host load and the API git
 sha so a table in docs/PERFORMANCE.md can be traced to one run.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -24,7 +26,7 @@ import httpx
 
 from scripts.bench.retrieval_eval_metrics import latency_summary
 from scripts.curation._project_worker_utils import curation_api_prefix
-from src.domain.embedding_state import embedded_clause
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -102,29 +104,37 @@ def load_captions(path: Path, n: int, seed: int) -> list[str]:
     return texts[:n]
 
 
-def opensearch_facts(os_url: str, index: str) -> dict[str, Any]:
-    """Item count, class counts of embedded items, segment count and heap, read-only."""
-    with httpx.Client(base_url=os_url, timeout=120) as http:
-        agg = http.post(
-            f'/{index}/_search',
-            json={
-                'size': 0,
-                'track_total_hits': True,
-                'query': embedded_clause(),
-                'aggs': {'c': {'terms': {'field': CLASS_FIELD, 'size': 200}}},
-            },
-        ).json()
-        segs = http.get(f'/_cat/segments/{index}', params={'format': 'json'}).json()
-        heap = http.get('/_nodes/stats/jvm', params={'filter_path': '**.heap_max_in_bytes'}).json()
-    buckets = agg['aggregations']['c']['buckets']
-    return {
-        'embedded_items': agg['hits']['total']['value'],
-        'class_counts': {b['key']: b['doc_count'] for b in buckets},
-        'segments': len(segs),
-        'heap_max_bytes': [
-            n['jvm']['mem']['heap_max_in_bytes'] for n in (heap.get('nodes') or {}).values()
-        ],
-    }
+FACTS_SQL = """
+SELECT e.vector_table, p.id FROM projects p
+JOIN embedding_spaces e ON e.project_id = p.id AND e.target = 'item' AND e.role = 'primary'
+WHERE p.slug = %s
+"""
+VECTOR_TABLE = re.compile(r'^vec\.v\d+_i_[a-z][a-z0-9_]{2,47}$')
+
+
+def record_facts(database_url: str, project: str) -> dict[str, Any]:
+    """Embedded item count and class counts of the project, read-only from the record: the items
+    that have a vector in the primary item space's table, by detector class name."""
+    import psycopg
+
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        found = conn.execute(FACTS_SQL, (project,)).fetchone()
+        if found is None:
+            raise SystemExit(f'no project {project!r} with a primary item space')
+        table, project_id = found
+        if not VECTOR_TABLE.fullmatch(table):
+            raise SystemExit(f'not a vector table name: {table!r}')
+        rows = conn.execute(
+            f'SELECT s.detector_class_name, count(*) FROM {table} v '  # nosec B608  the name passed VECTOR_TABLE
+            'JOIN item_state s ON s.item_key = v.subject_key '
+            'WHERE s.project_id = %s AND s.detector_class_name IS NOT NULL '
+            'GROUP BY 1 ORDER BY 2 DESC LIMIT 200',
+            (project_id,),
+        ).fetchall()
+        total = conn.execute(
+            f'SELECT count(*) FROM {table}'  # nosec B608  the name passed VECTOR_TABLE
+        ).fetchone()
+    return {'embedded_items': total[0] if total else 0, 'class_counts': dict(rows)}
 
 
 def run_condition(
@@ -145,7 +155,7 @@ def run_condition(
 
 def run(a: argparse.Namespace) -> dict[str, Any]:
     url = f'{a.api}{curation_api_prefix()}/projects/{a.project}/search/text'
-    facts = opensearch_facts(a.opensearch_url, a.index)
+    facts = record_facts(a.database_url, a.project)
     bands = pick_bands(facts['class_counts'], facts['embedded_items'])
     need = (a.warmup + a.measured) * (1 + len(bands)) + a.repeat
     queries = load_captions(Path(a.captions_file), need, a.seed)
@@ -153,7 +163,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(f'only {len(queries)} distinct captions, need {need}')
     load0 = os.getloadavg()
     conditions: dict[str, Any] = {}
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(headers=api_auth.headers_for(a.api, a), timeout=120.0) as client:
         offset = 0
         step = a.warmup + a.measured
         conditions['unfiltered'] = run_condition(
@@ -171,7 +181,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         'schema_version': 1,
         'api': a.api,
         'project': a.project,
-        'opensearch': {k: v for k, v in facts.items() if k != 'class_counts'},
+        'record': {k: v for k, v in facts.items() if k != 'class_counts'},
         'captions': {'source': Path(a.captions_file).name, 'seed': a.seed},
         'params': {
             'warmup': a.warmup,
@@ -187,8 +197,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
 
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
-    p.add_argument('--opensearch-url', default='http://127.0.0.1:4627')
-    p.add_argument('--index', default='', help='the project items index (read only)')
+    p.add_argument('--database-url', default='', help='a read-only PostgreSQL URL of the record')
     p.add_argument('--captions-file', default='', help='COCO captions_*2017.json')
     p.add_argument('--warmup', type=int, default=128, help='discarded; keep above the worker count')
     p.add_argument('--measured', type=int, default=300, help='measured requests per condition')

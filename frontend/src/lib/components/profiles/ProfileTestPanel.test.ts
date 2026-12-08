@@ -76,9 +76,14 @@ function serve(response: () => Response) {
         testBodies.push(JSON.parse(String(init.body)));
         return response();
       }
-      if (u.includes('/context')) {
+      if (u.endsWith('/images/img_1')) {
         return json({
-          image: { image_id: 'img_1', width: 100, height: 100 },
+          image: {
+            image_id: 'img_1',
+            width: 100,
+            height: 100,
+            file_url: '/f/x/file?c=k',
+          },
           items: [
             {
               crop_id: 'c_123',
@@ -86,6 +91,8 @@ function serve(response: () => Response) {
               bbox_norm: [0.1, 0.1, 0.5, 0.5],
             },
           ],
+          boxes: [],
+          detectors: [],
         });
       }
       return json({}, 404);
@@ -140,9 +147,11 @@ describe('ProfileTestPanel', () => {
   it('cannot run without a crop id', () => {
     serve(() => json(regionTestResponseFixture()));
     render();
-    expect((q('test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     type('profile-test-crop-id', 'c_1');
-    expect((q('test-run') as HTMLButtonElement).disabled).toBe(false);
+    expect((q('test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('read-only profiles only offer the saved source', () => {
@@ -177,7 +186,7 @@ describe('ProfileTestPanel', () => {
     });
   });
 
-  it('renders each leg with its served status, time and candidates; a dropped one is greyed with its reason', async () => {
+  it('renders each leg with its served status, time and candidates; a dropped one is grayed with its reason', async () => {
     serve(() => json(regionTestResponseFixture()));
     render();
     await run();
@@ -233,7 +242,7 @@ describe('ProfileTestPanel', () => {
       'Error',
     );
     expect(det!.querySelector('[data-testid="test-leg-status"]')?.className).toContain(
-      'text-red-300',
+      'text-danger-text',
     );
   });
 

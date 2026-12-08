@@ -121,7 +121,6 @@ describe('request body', () => {
     fill(wizard);
     wizard.setTarget({ description: ' tags ' });
     wizard.setLabelStates('widgets-b', 'validated_only');
-    wizard.setOption('dedup', 'none');
     wizard.setOption('dedup_iou', 0.5);
     wizard.setOption('holdout', 'recompute');
     wizard.setOption('settings_from', 'widgets-b');
@@ -132,13 +131,12 @@ describe('request body', () => {
         { project: 'widgets-b', include: { label_states: 'validated_only' } },
         { project: 'widgets-a' },
       ],
-      dedup: 'none',
       dedup_iou: 0.5,
       holdout: 'recompute',
       settings_from: 'widgets-b',
     });
-    wizard.setOption('dedup', undefined);
-    expect(wizard.requestBody()).not.toHaveProperty('dedup');
+    wizard.setOption('dedup_iou', undefined);
+    expect(wizard.requestBody()).not.toHaveProperty('dedup_iou');
   });
 
   it('removing a source drops its rows and a settings_from naming it', () => {
@@ -245,6 +243,40 @@ describe('served suggestions', () => {
 });
 
 describe('start', () => {
+  it('says why Start is blocked: what is missing first, then the served error, then a stale preview', async () => {
+    const { wizard } = setup(async () =>
+      combinePreview({
+        ok: false,
+        errors: [
+          {
+            code: 'unmapped_class',
+            id: 'unmapped_class:widgets-a',
+            severity: 'error',
+            project: 'widgets-a',
+            message: 'Class "widget" has no mapping.',
+          },
+        ],
+      }),
+    );
+    expect(wizard.startBlockedReason).toMatch(/at least one project/i);
+    wizard.addSource('widgets-a');
+    expect(wizard.startBlockedReason).toMatch(/new project a name/i);
+    wizard.setTarget({ slug: 'merged', displayName: 'Merged' });
+    expect(wizard.startBlockedReason).toMatch(/preview/i);
+    await settle();
+    await settle();
+    expect(wizard.startBlockedReason).toBe('Class "widget" has no mapping.');
+  });
+
+  it('has no blocked reason when Start is allowed', async () => {
+    const { wizard } = setup();
+    fill(wizard);
+    await settle();
+    await settle();
+    expect(wizard.canStart).toBe(true);
+    expect(wizard.startBlockedReason).toBeNull();
+  });
+
   it('is blocked until a fresh, ok preview is on screen', async () => {
     const { wizard } = setup(async () => combinePreview({ ok: false }));
     fill(wizard);

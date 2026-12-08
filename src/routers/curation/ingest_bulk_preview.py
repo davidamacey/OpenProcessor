@@ -1,7 +1,7 @@
 """``POST /ingest/bulk/preview``: what a bulk ingest would touch and cost, with no ingestion.
 
 A read-only look at a folder, manifest, S3 prefix or registered source, bounded by the
-served caps and cancelled when the client disconnects. Nothing is written and no
+served caps and canceled when the client disconnects. Nothing is written and no
 datastore is read; the source must obey the same rules a start does (inside a source
 root, readable, inside ``OP_S3_ALLOWED``).
 """
@@ -13,11 +13,11 @@ import threading
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from fastapi import Request  # noqa: TC002 - FastAPI resolves the annotation
+from fastapi import Request
 
-from src.config import get_curation_config
 from src.routers._errors import server_error
-from src.routers.curation._api_error import api_error
+from src.routers._read_only import READ_ONLY_POST
+from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import router
 from src.routers.curation._ingest_bulk_preview_models import (
     BulkPreview,
@@ -47,7 +47,7 @@ from src.services.curation.bulk_ingest.sources import load_source
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from src.services.curation.bulk_ingest.preflight import PreviewResult
 
@@ -57,18 +57,12 @@ _POLL_DISCONNECT_S = 0.5
 
 def preview_config() -> BulkPreviewConfig:
     """Served inside ``GET /ingest/bulk/config``."""
-    config = get_curation_config()
     return BulkPreviewConfig(
         max_files=PREVIEW_LIMITS.max_files,
         max_seconds=PREVIEW_LIMITS.max_seconds,
         header_sample=PREVIEW_LIMITS.header_sample,
-        gpu_decode=config.ingest_gpu_decode,
-        gpu_min_megapixels=config.ingest_gpu_min_megapixels,
         rates=[PreviewRateWire(**asdict(r)) for r in preflight_rates.RATES],
         embeddings_per_image=PreviewMeasuredWire(**asdict(preflight_rates.EMBEDDINGS_PER_IMAGE)),
-        opensearch_bytes_per_image=PreviewMeasuredWire(
-            **asdict(preflight_rates.OPENSEARCH_BYTES_PER_IMAGE)
-        ),
         source_document='docs/PERFORMANCE.md',
     )
 
@@ -94,18 +88,15 @@ def _wire(
         missing=result.missing,
         outside_roots=result.outside_roots,
         unreadable_files=result.unreadable_files,
-        gpu_decode=result.gpu_decode,
     )
 
 
-def _plan(
+async def _plan(
     body: BulkPreviewRequest,
-) -> tuple[str, str, tuple[str, ...], Callable[..., PreviewResult]]:
+) -> tuple[str, str, tuple[str, ...], Callable[..., Awaitable[PreviewResult]]]:
     """``(kind, target, extensions, run)`` for the request; ``run`` takes ``should_stop``."""
-    config = get_curation_config()
-    gpu_decode = config.ingest_gpu_decode
     if body.source_id is not None:
-        defn = load_source(body.source_id)
+        defn = await load_source(body.source_id)
         if defn is None:
             raise api_error(
                 404,
@@ -127,7 +118,7 @@ def _plan(
         s3 = body.s3
         prefix = s3.prefix.lstrip('/')
 
-        def run_s3(should_stop: Callable[[], bool]) -> PreviewResult:
+        def list_s3(should_stop: Callable[[], bool]) -> PreviewResult:
             s3_config = S3Config.from_env()
             s3_config.check(s3.bucket, prefix)
             return preflight.preview_s3(
@@ -138,33 +129,33 @@ def _plan(
                 extensions,
                 limits=PREVIEW_LIMITS,
                 should_stop=should_stop,
-                gpu_decode=gpu_decode,
             )
+
+        async def run_s3(should_stop: Callable[[], bool]) -> PreviewResult:
+            return await asyncio.to_thread(list_s3, should_stop)
 
         return 's3', f's3://{s3.bucket}/{prefix}', extensions, run_s3
     kind = 'folder' if body.folder is not None else 'manifest'
     path = body.folder or body.manifest or ''
     source = BulkSource(kind, path, extensions)  # type: ignore[arg-type]
 
-    def run_path(should_stop: Callable[[], bool]) -> PreviewResult:
-        return preflight.preview_source(
+    async def run_path(should_stop: Callable[[], bool]) -> PreviewResult:
+        return await preflight.preview_source(
             source,
             limits=PREVIEW_LIMITS,
             should_stop=should_stop,
-            gpu_decode=gpu_decode,
-            gpu_min_megapixels=config.ingest_gpu_min_megapixels,
         )
 
     return kind, path, extensions, run_path
 
 
-@router.post('/ingest/bulk/preview', response_model=BulkPreview)
+@router.post('/ingest/bulk/preview', response_model=BulkPreview, openapi_extra=READ_ONLY_POST)
 async def preview_bulk_ingest(body: BulkPreviewRequest, request: Request) -> BulkPreview:
     """Count the files, bytes and extensions of a source, sample image sizes, and estimate
     duration and index footprint from measured figures (``GET /ingest/bulk/config``).
     Capped by file count and seconds (``partial: true`` then); a client disconnect stops
     the walk."""
-    kind, target, extensions, run = _plan(body)
+    kind, target, extensions, run = await _plan(body)
     cancelled = threading.Event()
 
     async def watch_disconnect() -> None:
@@ -176,13 +167,13 @@ async def preview_bulk_ingest(body: BulkPreviewRequest, request: Request) -> Bul
 
     watcher = asyncio.create_task(watch_disconnect())
     try:
-        result = await asyncio.to_thread(run, cancelled.is_set)
+        result = await run(cancelled.is_set)
     except InvalidSourceError as exc:
         raise api_error(422, 'bulk_ingest_invalid_source', str(exc), project=slug()) from None
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc), project=slug()) from None
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc), project=slug()) from None
+        raise s3_refused(exc, project=slug()) from None
     except ObjectStoreError as exc:
         raise server_error(502, 'object store request failed', exc) from None
     finally:

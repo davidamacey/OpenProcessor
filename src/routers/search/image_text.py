@@ -1,18 +1,11 @@
 """POST /search/image and POST /search/text: image-to-image and text-to-image search."""
 
-import logging
-import time
-
 from fastapi import File, HTTPException, Query, UploadFile, status
 
-from src.core.dependencies import VisualSearchDep
-from src.routers._errors import server_error
+from src.core.db_session import DbSessionDep
 from src.routers.search._router import router
-from src.routers.search.models import SearchResponse, SearchResult
-from src.utils.upstream_errors import UpstreamError
-
-
-logger = logging.getLogger(__name__)
+from src.schemas.search import SearchResponse
+from src.services import core_search
 
 
 @router.post(
@@ -20,12 +13,12 @@ logger = logging.getLogger(__name__)
     response_model=SearchResponse,
     status_code=status.HTTP_200_OK,
     summary='Image-to-image similarity search',
-    description='Find visually similar images using MobileCLIP embeddings. '
+    description='Find visually similar images using the core encoder embeddings. '
     'Encodes the query image and searches the global visual search index.',
     response_description='List of similar images with similarity scores',
 )
 async def search_by_image(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     image: UploadFile = File(..., description='Query image file (JPEG/PNG)'),
     top_k: int = Query(
         10,
@@ -34,18 +27,18 @@ async def search_by_image(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.5,
+        0.0,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score threshold',
+        description='Minimum cosine similarity; 0 keeps every hit and top_k decides',
     ),
 ) -> SearchResponse:
     """
-    Find visually similar images using MobileCLIP global embeddings.
+    Find visually similar images using the core encoder's global embeddings.
 
     Pipeline:
-    1. Encode query image via MobileCLIP image encoder
-    2. k-NN search on visual_search_global index in OpenSearch
+    1. Encode the query image via the core image encoder (OP_CORE_ENCODER)
+    2. Nearest-neighbor search over the frame vectors of the core library
     3. Return top-k results above min_score threshold
 
     Use cases:
@@ -56,58 +49,21 @@ async def search_by_image(
     Args:
         image: Query image file (JPEG/PNG)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.0-1.0)
+        min_score: Minimum cosine similarity (0.0-1.0, default 0.0)
 
     Returns:
         SearchResponse with similar images ordered by similarity score.
 
     Raises:
         HTTPException 400: Empty or invalid image file
-        HTTPException 500: Search or embedding generation failed
+        409 encoder_mismatch: the vectors of ``core`` are of another encoder than this API serves
+        503: the image engine cannot take the photo now (with ``Retry-After``)
+        504: Triton missed its deadline for the image encoder
     """
-    start_time = time.perf_counter()
-
-    try:
-        image_bytes = image.file.read()
-        if not image_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Empty image file',
-            )
-
-        # Search using visual search service
-        results = await search_service.search_by_image(
-            image_bytes=image_bytes,
-            top_k=top_k,
-            min_score=min_score,
-        )
-
-        search_time_ms = (time.perf_counter() - start_time) * 1000
-
-        # Format results
-        formatted_results = [
-            SearchResult(
-                image_id=r.get('image_id', ''),
-                image_path=r.get('image_path'),
-                score=r.get('score', 0.0),
-                metadata=r.get('metadata'),
-            )
-            for r in results
-        ]
-
-        return SearchResponse(
-            status='success',
-            query_type='image',
-            results=formatted_results,
-            total_results=len(formatted_results),
-            search_time_ms=round(search_time_ms, 2),
-        )
-
-    except (HTTPException, UpstreamError):
-        raise
-    except Exception as e:
-        logger.error(f'Image search failed: {e}')
-        raise server_error(500, 'Image search failed', e) from e
+    image_bytes = await image.read()
+    if not image_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Empty image file')
+    return await core_search.search_by_image(session, image_bytes, top_k, min_score)
 
 
 @router.post(
@@ -116,11 +72,11 @@ async def search_by_image(
     status_code=status.HTTP_200_OK,
     summary='Text-to-image search',
     description='Search for images using natural language queries. '
-    'Encodes the text query using MobileCLIP and searches the global index.',
+    'Encodes the text query with the core text encoder and searches the global index.',
     response_description='List of matching images with similarity scores',
 )
 async def search_by_text(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     text: str = Query(
         ...,
         min_length=1,
@@ -134,10 +90,10 @@ async def search_by_text(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.2,
+        0.0,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score threshold',
+        description='Minimum cosine similarity; 0 keeps every hit and top_k decides',
     ),
     use_cache: bool = Query(
         True,
@@ -148,8 +104,8 @@ async def search_by_text(
     Search images using natural language text queries (CLIP text-to-image).
 
     Pipeline:
-    1. Tokenize and encode query text via MobileCLIP text encoder
-    2. k-NN search on visual_search_global index in OpenSearch
+    1. Tokenize and encode query text via the core text encoder (OP_CORE_ENCODER)
+    2. Nearest-neighbor search over the frame vectors of the core library
     3. Return top-k results above min_score threshold
 
     Use cases:
@@ -157,13 +113,15 @@ async def search_by_text(
     - Find images by content description
     - Zero-shot image retrieval
 
-    Note: Text-to-image scores are typically lower than image-to-image.
-    A min_score of 0.2 is usually appropriate for text queries.
+    Note: the score is the cosine between the text and the photo vectors, and text-to-image
+    cosines are low (a good match is often 0.1 to 0.3, and the range depends on the encoder), so
+    no fixed floor fits every encoder: the default 0 lets top_k decide. Raise min_score only
+    after looking at the scores your encoder gives.
 
     Args:
         text: Search query in natural language (max 500 chars, truncated to 77 tokens)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.0-1.0)
+        min_score: Minimum cosine similarity (0.0-1.0, default 0.0)
         use_cache: Use cached text embeddings for repeated queries
 
     Returns:
@@ -171,48 +129,13 @@ async def search_by_text(
 
     Raises:
         HTTPException 400: Empty or invalid query text
-        HTTPException 500: Search or embedding generation failed
+        409 encoder_mismatch: the vectors of ``core`` are of another encoder than this API serves
+        504: Triton missed its deadline for the text encoder
     """
-    start_time = time.perf_counter()
-
-    try:
-        if not text.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Query text cannot be empty',
-            )
-
-        # Search using visual search service
-        results = await search_service.search_by_text(
-            text=text.strip(),
-            top_k=top_k,
-            min_score=min_score,
-            use_cache=use_cache,
+    if not text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail='Query text cannot be empty'
         )
-
-        search_time_ms = (time.perf_counter() - start_time) * 1000
-
-        # Format results
-        formatted_results = [
-            SearchResult(
-                image_id=r.get('image_id', ''),
-                image_path=r.get('image_path'),
-                score=r.get('score', 0.0),
-                metadata=r.get('metadata'),
-            )
-            for r in results
-        ]
-
-        return SearchResponse(
-            status='success',
-            query_type='text',
-            results=formatted_results,
-            total_results=len(formatted_results),
-            search_time_ms=round(search_time_ms, 2),
-        )
-
-    except (HTTPException, UpstreamError):
-        raise
-    except Exception as e:
-        logger.error(f'Text search failed: {e}')
-        raise server_error(500, 'Text search failed', e) from e
+    return await core_search.search_by_text(
+        session, text.strip(), top_k, min_score, use_cache=use_cache
+    )

@@ -2,7 +2,7 @@
   {
     "title": "Object detection",
     "icon": "box",
-    "desc": "YOLO11 (EfficientNMS end2end, GPU NMS) and YOLO26 (natively NMS-free) served side by side from one Triton instance. POST /detect, /detect/batch; pick a model per request."
+    "desc": "YOLO11 and YOLO26, each a fused `[300, 6]` engine, served side by side from one Triton instance. POST /detect, /detect/batch; pick a model per request."
   },
   {
     "title": "Faces",
@@ -12,17 +12,17 @@
   {
     "title": "Embeddings and visual search",
     "icon": "search",
-    "desc": "MobileCLIP image and text embeddings (512-dim) indexed in OpenSearch k-NN: image-to-image, text-to-image, face, OCR-text and object-level search."
+    "desc": "MobileCLIP image and text embeddings (512-dim) stored in PostgreSQL and searched by nearest neighbour: image-to-image, text-to-image, face, OCR-text and object-level search."
   },
   {
     "title": "OCR",
     "icon": "text",
-    "desc": "PP-OCRv5 text detection and recognition behind a Triton Python-backend (BLS) pipeline: POST /ocr/predict and /ocr/batch, plus text search over ingested images."
+    "desc": "PP-OCRv6 text detection and recognition run by the frame engine's ocr branch on two TensorRT models: POST /ocr/predict and /ocr/batch, plus text search over ingested images."
   },
   {
     "title": "Combined analysis and ingest",
     "icon": "layers",
-    "desc": "POST /analyze runs detection, faces, CLIP and OCR on one image; /ingest indexes everything into OpenSearch, one image, a batch of up to 64, or a server directory."
+    "desc": "POST /analyze runs detection, faces, CLIP and OCR on one image; /ingest stores everything in the core library, one image, a batch of up to 64, or a server directory."
   },
   {
     "title": "Curation backend",

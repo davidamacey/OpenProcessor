@@ -1,0 +1,2 @@
+# Lane c-queuefair: queue list of 0037 is the start of TaskQueues.ALL now that 0049 appends library_scan, so the test is renamed.
+tests/storage/test_video_schema_offline.py::test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares	python: tests/storage/test_video_schema_offline.py::test_the_queue_list_is_frozen_and_is_the_start_of_the_queues_the_build_declares

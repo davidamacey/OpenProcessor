@@ -98,10 +98,5 @@ class FakeObjectStore:
         data, _ = self.objects[(ref.bucket, ref.key)]
         return self.ref(ref.bucket, ref.key), data
 
-    def head(self, ref: ObjectRef) -> ObjectRef:
-        if (ref.bucket, ref.key) not in self.objects:
-            raise ObjectGoneError('NoSuchKey')
-        return self.ref(ref.bucket, ref.key)
-
     def presign(self, ref: ObjectRef, expires_in: int) -> str:
         return f'https://fake.example/{ref.bucket}/{ref.key}?expires={expires_in}'

@@ -11,27 +11,27 @@ title: Training, bake-off and promote
   caption="Training setup over the train routes (captured from Cropwright, a frontend for this backend)"
 />
 
-## The file protocol
+## How a run reaches the trainer
 
-`/curation/projects/{project}/train/*` is a control plane over files on the
-shared `/jobs` volume; the API never calls the trainer. Routes in this
-page are project-scoped; the prefix is omitted. Each project's job files
-live in its own directory, `/jobs/projects/<slug>/`, and the one trainer
-serves every project (it scans each project's directory for jobs). A run
-trains on, and is promoted from, one project's export.
+`/curation/projects/{project}/train/*` is a control plane over the job runtime; the API never
+calls the trainer. `POST /train/start` writes a `jobs` row of kind `train` and a `training_runs`
+row (the spec, the class names, the artifact prefix), and queues one message on the `gpu_train`
+queue. The trainer (`docker/trainer/`, service `curation-trainer`) is a Celery worker on that
+queue that takes one run per process (`-c 1 --max-tasks-per-child=1`, so GPU memory is released
+when a run ends). Routes in this page are project-scoped; the prefix is omitted. A run trains
+on, and is promoted from, one project's export.
 
-| File | Written by | Meaning |
-|---|---|---|
-| `<job_id>.job.json` | API (`POST /train/start`) | The job spec; the trainer claims it |
-| `<job_id>.cancel` | API (`POST /train/cancel/{job_id}`) | Cancel sentinel |
-| `<job_id>.status.json` | Trainer, every ~5 s | State, epochs, metrics, the `eval` block |
-| `<job_id>.run.log` | Trainer | Log, served by `GET /train/log/tail/{job_id}` |
-| `<job_id>.manifest.json` | Trainer, at the end | Lineage: dataset SHA, code versions, class remap, eval |
-| `.trainer_capabilities.json` | Trainer, every ~30 s | Heartbeat used by preflight |
+| Where | Holds |
+|---|---|
+| `jobs` row | Live state: `queued`, `running`, `cancelling`, `completed`, `failed`, `cancelled`, `interrupted`, with epoch progress and the heartbeat |
+| `training_runs` row | What the run is and produced: spec, class names, artifact prefix, the lineage manifest (dataset SHA, code versions, class remap, eval) |
+| Artifact blobs under the run's prefix | Weights, metric artifacts, the run log (`GET /train/log/tail/{job_id}`) |
+| `worker_capabilities` row | The trainer's heartbeat that preflight reads |
 
-The shipped trainer (`docker/trainer/`, service `curation-trainer`) runs
-jobs through Ultralytics. Any trainer that speaks this protocol can
-replace it.
+Cancel is cooperative: `POST /train/cancel/{job_id}` is a database write, and the trainer checks it
+at the next epoch boundary. The cards a run needs are reserved first; a start that cannot get them is
+refused (`gpu_busy`). The shipped trainer runs jobs through Ultralytics; the queue message carries only the
+job id.
 
 ## Running a training job
 
@@ -53,7 +53,9 @@ curl -s "$T/status"
   does not pull those values in. Copy every value you want into
   `hyperparameters`. A top-level `epochs` (outside `hyperparameters`) is
   a `422`.
-- `dataset_export_dir` defaults to the current export. With no export at
+- `dataset_export` names the export to train on (`{"profile_name": null, "export_name": "<version folder>"}`;
+  `profile_name` is the single-class profile's name for a narrowed export). It defaults to the
+  current export; a name the project does not have is `422 export_not_found`. With no export at
   all, preflight returns one clear blocking check telling you to run
   `POST /export/yolo` first.
 - **Subsets:** `hyperparameters.include_classes` trains on a subset of a
@@ -155,31 +157,24 @@ also claims its GPU through the arbiter, like training.
 ## Promote
 
 `POST /curation/projects/{project}/train/promote/{job_id}` takes a finished
-run's ONNX export, writes it into the Triton model repository
-(`models/<name>/1/model.onnx` plus a YOLO26 single-output `config.pbtxt`
-and a `labels.txt`), and asks Triton to load it, then runs two warm-up inferences so the TensorRT
-engine is built before the first real request.
+run's ONNX export, builds its TensorRT engine (FP16, uint8 input, the same
+recipe as the shipped detectors), places it in the Triton model repository
+(`models/<name>/<version>/model.plan` plus a `tensorrt_plan` `config.pbtxt` and
+a `labels.txt`), asks Triton to load it and runs two warm-up inferences. The
+Triton image serves TensorRT engines only, so the build runs on the
+model-export worker (`model-export-worker`, which `--profile training` starts
+with the trainer); while it is down the call answers `503`.
 
-That takes 2-3 minutes, so by default the call validates the request (gate,
-class remap, name) and returns `202` with a `promote_id`. Poll
+That takes minutes, so the call validates the request (gate, class remap,
+name) and returns `202` with a `promote_id`. Poll
 `GET .../train/promote/{job_id}/jobs/{promote_id}`: `status` moves through
-`queued`, `exporting` (copy and config), `loading` (Triton load), `building`
-(first warm-up, where the engine compiles), `warming` (max-batch warm-up) and
-ends at `done` (with `result`, the same body a synchronous promote returns) or
-`failed` (with `error` and `error_status`, the HTTP status a synchronous call
-would have returned). The latest promote also appears as `promote` in
-`GET .../train/status/{job_id}`. A second promote of the same run while one is
-active returns that job with `200` (`409 promote_in_progress` if it asked for a
-different `triton_name`); a job whose API process died reads `failed`. Use the `202` job
-and polling for UIs and for anything behind a reverse proxy: proxies time out
-near 120 seconds (an nginx in front of the API answers `504` at 120 s), well
-before a promote ends. `?wait=true` blocks and returns the `200` body
-directly; use it only from scripts that call the API directly, with a client
-timeout of at least 300 seconds. If a `wait=true` connection is cut (a proxy
-`504`, a client timeout), the promote is not cancelled: it keeps running and
-the model finishes loading and warming, so check
-that the model reports ready in the project's model list instead of
-re-submitting.
+`queued`, `exporting` (checks of the ONNX), `building` (the TensorRT build),
+`loading` (placing the engine and the Triton load), `warming` (warm-up at
+batch 1 and the max batch) and ends at `done` (with `result`) or `failed`
+(with `error`). The latest promote also appears as `promote` in
+`GET .../train/status/{job_id}`. A second promote of the same Triton name while
+one is active is `409 job_busy`. A promote that fails leaves the repository as
+it was: no new version, and no model folder without a version.
 
 Promote is gated on the run's metrics (mAP50, per-class precision and support). To
 bypass the gate, send `"force": true` in the JSON body or add `?force=true` to the
@@ -213,9 +208,7 @@ class's own name from the project registry; a run that collapsed several
 classes into one keeps the trainer's name for it.
 
 The promote response's `cold_start_expected_on_first_inference` is `false` only
-after the promote ran a warm-up inference at batch 1 and at the model's
-`max_batch_size`; a request with a batch size outside what the engine has seen
-makes the TensorRT accelerator rebuild (about 90 s), so both are warmed.
+after both warm-up inferences succeeded.
 
 It is gated on the run's `eval` block:
 
@@ -231,15 +224,16 @@ example `map50_below_floor` when mAP50 is under `0.65`. A failing gate is a
 `422` whose body lists structured `failures` and says
 whether `force=true` can bypass that particular failure (a run that isn't
 finished can't be forced). Other outcomes: `404` (no job or no ONNX yet),
-`409` (a model with that name exists; pass `overwrite=true`), `502`
-(Triton refused the load).
+`409` (a model with that name exists; pass `overwrite=true`), `503` (no
+model-export worker). A failed engine build or a load Triton refuses ends the
+job `failed` with the reason in `error`.
 
 For a subset or single-class run, promote resolves the class remap (from
 the manifest's lineage, then the weights directory) before writing
 `labels.txt`, so a subset model never serves the full registry's names.
 
 Triton runs in explicit model-control mode, so a restart forgets promoted
-models that aren't in its `--load-model` list. `POST /train/reload_promoted`
+models that aren't in its `OP_TRITON_PRELOAD` list. `POST /train/reload_promoted`
 (or `make reload-promoted`, which `make restart-triton` runs for you) loads
 them again.
 
@@ -254,8 +248,9 @@ detector contract, so don't point `OP_INGEST_PRIMARY_DETECTOR_MODEL` or
 
 `POST /curation/projects/{project}/probe/run` runs the active-learning probe over the item
 pool and stores its prediction, confidence and entropy per item. The
-`model_disagreements` review queue then shows items where the model and
-the human label disagree, and `uncertainty` sorts by entropy. A
+`disagreements` review queue then includes items where the model and
+the human label disagree (`review_tab=model_disagreements` lists just those),
+and `uncertainty` sorts by entropy. A
 disagreement is offered as a one-click fix only when the probe's
 confidence is at least `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (default
 `0.5`). Those corrections feed the next export.

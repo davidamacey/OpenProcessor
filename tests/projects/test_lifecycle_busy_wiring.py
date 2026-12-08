@@ -11,26 +11,13 @@ import asyncio
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.services.projects import lifecycle, lifecycle_checks
+from src.services.projects import delete as delete_mod, lifecycle, lifecycle_checks
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from .conftest import seed_default_project
 
 
-@pytest.fixture(autouse=True)
-def _env(tmp_path, monkeypatch):
-    import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
-
-    monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-    yield
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
 def test_running_jobs_delegates_to_busy_module() -> None:
@@ -40,13 +27,12 @@ def test_running_jobs_delegates_to_busy_module() -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         # P3F item 3 (B2(a) residual): create_project's registry
         # refresh_strict() needs a real, reachable registry bound during
         # the create itself -- set it before create_project runs.
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         calls = []
 
@@ -73,10 +59,9 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -85,7 +70,7 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
         )
 
         with pytest.raises(RequestRejectedError) as exc_info:
-            await lifecycle.archive_project(client, slug='cars', expected_revision=record.revision)
+            await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
 
         detail = exc_info.value.detail
         assert detail['error'] == 'project_busy'
@@ -110,10 +95,9 @@ def test_running_jobs_uses_the_real_label_when_the_source_provides_one(monkeypat
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -132,11 +116,10 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        _record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        _record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         monkeypatch.setattr(
             busy,
@@ -145,7 +128,7 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
         )
 
         with pytest.raises(RequestRejectedError) as exc_info:
-            await lifecycle.delete_project(client, slug='cars', confirm='cars')
+            await delete_mod.delete_project(slug='cars', confirm='cars')
 
         detail = exc_info.value.detail
         assert detail['error'] == 'project_busy'
@@ -162,26 +145,81 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     asyncio.run(_run())
 
 
+def test_delete_with_force_starts_past_running_jobs_and_leaves_the_cancel_to_the_drain(
+    monkeypatch,
+) -> None:
+    """``force`` no longer answers 409 ``project_busy`` for running jobs: the delete flips to
+    ``deleting`` and the finish cancels them through the job system (``_wait_for_drain``)."""
+    from src.services.projects import busy
+
+    async def _run() -> None:
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [busy.JobRef(kind='vlm_label_batch', job_id='job-1')],
+        )
+        with pytest.raises(RequestRejectedError) as refused:
+            await delete_mod.delete_project(slug='cars', confirm='cars')
+        assert refused.value.detail['error'] == 'project_busy'
+
+        record = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
+        assert record.status == 'deleting'
+
+    asyncio.run(_run())
+
+
 def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch) -> None:
     """#249: a 409 right after an ingest says which job is busy, and that a
     detection worker's in-flight batch clears on its own within seconds."""
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
-        set_project_registry(ProjectRegistry(lambda: client))
-        await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,
             'running_jobs',
             lambda _rec: [busy.JobRef(kind='detection_worker', job_id='host-a')],
         )
         with pytest.raises(RequestRejectedError) as exc_info:
-            await lifecycle.archive_project(client, slug='cars', expected_revision=record.revision)
+            await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
         message = exc_info.value.detail['message']
         assert 'detection_worker' in message or 'Detection worker' in message
         assert 'host-a' in message
         assert 'retry' in message
+
+    asyncio.run(_run())
+
+
+def test_a_maintenance_job_does_not_refuse_an_archive(monkeypatch) -> None:
+    """A periodic summary compaction starts on its own and rewrites no item, class or box."""
+    from src.services.projects import busy
+
+    async def _run() -> None:
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [busy.JobRef(kind='sum_compact', job_id='job-1')],
+        )
+        archived = await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
+        assert archived.status == 'archived'
+        assert [j.kind for j in await lifecycle_checks.running_jobs(record)] == ['sum_compact']
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [
+                busy.JobRef(kind='sum_compact', job_id='job-1'),
+                busy.JobRef(kind='train', job_id='run-7'),
+            ],
+        )
+        assert [j.kind for j in await lifecycle_checks.blocking_jobs(record)] == ['train']
 
     asyncio.run(_run())

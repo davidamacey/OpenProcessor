@@ -17,8 +17,16 @@ st_add() { printf '%s\n' "$2" >> "$WORKDIR/state/$1"; }
 
 EV_FILE=""
 ev() { printf '%s\n' "$*" >> "$EV_FILE"; }
-fail() { ev "FAIL: $*"; exit 1; }
-skip() { ev "SKIP: $*"; exit 77; }
+# `exit` inside $(...) or <(...) leaves only that subshell, so fail also drops a marker file the phase
+# runner checks: a failure anywhere under a phase fails the phase (bash manual, "Command Execution
+# Environment": command substitution and process substitution run in a subshell environment).
+fail() {
+    ev "FAIL: $*"
+    : > "${EV_FILE}.failed"; exit 1
+}
+skip() {
+    ev "SKIP: $*"; exit 77
+}
 
 HTTP_CODE=000
 BODY=""
@@ -28,25 +36,25 @@ api() {
     shift 2
     BODY="$WORKDIR/body.$RANDOM$RANDOM"
     HTTP_CODE="$(curl -sS -o "$BODY" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" \
-        -X "$method" "$@" "${BASE_URL}${path}" 2>>"$WORKDIR/curl.err")" || HTTP_CODE=000
+        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>> "$WORKDIR/curl.err")" || HTTP_CODE=000
 }
 api_json() { api "$1" "$2" -H 'Content-Type: application/json' --data "${3:-{\}}"; }
-snippet() { head -c 300 "$BODY" 2>/dev/null | tr '\n' ' '; }
+snippet() { head -c 300 "$BODY" 2> /dev/null | tr '\n' ' '; }
 # expect CODE...: fail unless HTTP_CODE is one of the listed codes
 expect() {
     local c
     for c in "$@"; do [[ "$HTTP_CODE" == "$c" ]] && return 0; done
     fail "HTTP ${HTTP_CODE} (wanted $*): $(snippet)"
 }
-jqb() { jq -r "$1" "$BODY" 2>/dev/null; }
+jqb() { jq -r "$1" "$BODY" 2> /dev/null; }
 # poll TIMEOUT_S CMD...: run CMD every POLL_S until it returns 0.
 poll() {
     local timeout="$1" deadline
     shift
-    deadline=$(( $(date +%s) + timeout ))
+    deadline=$(($(date +%s) + timeout))
     while true; do
         "$@" && return 0
-        (( $(date +%s) >= deadline )) && return 1
+        (($(date +%s) >= deadline)) && return 1
         sleep "$POLL_S"
     done
 }
@@ -96,7 +104,7 @@ cancel_project_jobs() {
     api DELETE "${PROJECT_API}?confirm=${SLUG}&dry_run=true"
     [[ "$HTTP_CODE" == 200 ]] || return 0
     local kind id jobs
-    jobs="$(jq -r '.running_jobs[]? | "\(.kind) \(.id)"' "$BODY" 2>/dev/null)"
+    jobs="$(jq -r '.running_jobs[]? | "\(.kind) \(.id)"' "$BODY" 2> /dev/null)"
     while read -r kind id; do
         [[ -n "$kind" ]] || continue
         case "$kind" in
@@ -108,6 +116,21 @@ cancel_project_jobs() {
     done <<< "$jobs"
 }
 
+# wait_project_gone [SLUG]: DELETE answers 202 and removes the project in the background (job
+# project_delete); the documented end signal is GET /projects/{project} -> 404. Bounded;
+# HTTP_CODE keeps the last answer for the caller's message. Default: the run's own project.
+wait_project_gone() {
+    local slug="${1:-$SLUG}"
+    _gone() {
+        api GET "${API_PREFIX}/projects/${slug}"
+        [[ "$HTTP_CODE" == 404 ]]
+    }
+    poll "${GONE_TIMEOUT}" _gone && return 0
+    GONE_MSG="project ${slug} still resolves after ${GONE_TIMEOUT}s (last HTTP ${HTTP_CODE}); DELETE answered 202 and the project_delete job has not finished"
+    echo "acceptance_run.sh: ${GONE_MSG}" >&2
+    return 1
+}
+
 cleanup_resources() {
     [[ "$(st_get cleaned)" == 1 ]] && return 0
     local rc=0 m
@@ -117,7 +140,7 @@ cleanup_resources() {
         while IFS= read -r m; do
             [[ -z "$m" ]] && continue
             api DELETE "${PROJECT_API}/models/${m}?force=true"
-            case "$HTTP_CODE" in 200|202|404) ;; *) rc=1 ;; esac
+            case "$HTTP_CODE" in 200 | 202 | 404) ;; *) rc=1 ;; esac
         done <<< "$models"
     fi
     # throwaway projects of the import and combine phases (listed before they are created)
@@ -126,17 +149,18 @@ cleanup_resources() {
         [[ -z "$extra" ]] && continue
         _delete_extra() {
             api DELETE "${API_PREFIX}/projects/${extra}?confirm=${extra}&force=true"
-            case "$HTTP_CODE" in 200|202|404) return 0 ;; esac
+            case "$HTTP_CODE" in 200 | 202 | 404) return 0 ;; esac
             return 1
         }
-        poll 120 _delete_extra || rc=1
+        # the delete is asynchronous: wait for the project_delete job's end signal (404), bounded
+        { poll "$PHASE_TIMEOUT" _delete_extra && wait_project_gone "$extra"; } || rc=1
     done <<< "$(st_get extra_projects)"
     if [[ "$(st_get project_created)" == 1 ]]; then
         # project_busy (409) while a job runs: cancel it and retry until it drains
         _delete_project() {
             api DELETE "${PROJECT_API}?confirm=${SLUG}&force=true"
             case "$HTTP_CODE" in
-                200|202|404) return 0 ;;
+                200 | 202 | 404) return 0 ;;
                 409) cancel_project_jobs ;;
             esac
             return 1
@@ -145,8 +169,7 @@ cleanup_resources() {
     fi
     if [[ "$(st_get project_created)" == 1 && $rc == 0 ]]; then
         # project delete is asynchronous (status "deleting"): wait for 404
-        _gone() { api GET "${PROJECT_API}"; [[ "$HTTP_CODE" == 404 ]]; }
-        poll 120 _gone || rc=1
+        wait_project_gone || rc=1
     fi
     stop_evaluator || rc=1
     ((rc == 0)) && st_set cleaned 1
@@ -157,14 +180,15 @@ on_exit() {
     local code=$?
     trap - EXIT INT TERM
     cleanup_resources || echo "acceptance_run.sh: WARNING: cleanup of project '${SLUG}' did not complete" >&2
+    rm -f "${AUTH_HEADER_FILE:-}"
     exit "$code"
 }
 CHILD=""
 on_signal() {
     echo "acceptance_run.sh: interrupted" >&2
     if [[ -n "$CHILD" ]]; then
-        pkill -TERM -P "$CHILD" 2>/dev/null || true
-        kill -TERM "$CHILD" 2>/dev/null || true
+        pkill -TERM -P "$CHILD" 2> /dev/null || true
+        kill -TERM "$CHILD" 2> /dev/null || true
     fi
     exit 130
 }

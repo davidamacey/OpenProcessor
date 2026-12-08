@@ -66,7 +66,7 @@ and then processed, encoded, stored and shipped at that full size:
 | # | Stage | Code | What happens at full crop size |
 |---|---|---|---|
 | 1 | Cut | `src/services/curation/ingest_index.py:88` (`crop_pil`), `:115` | `PIL.Image.crop` copies the full-resolution region per item |
-| 2 | PE embed | `ingest_index.py:118-119`; `src/clients/pe_encoder.py:359` (`embed_crops`); `src/utils/pe_preprocess.py:34` (`resize_crop_rgb`) | `np.asarray` of the full crop (second copy), then `cv2.resize` from full size to 336 (INTER_LINEAR from, say, 2700x1900: an 8x downscale) |
+| 2 | PE embed | `ingest_index.py:118-119`; `src/clients/pe_encoder.py:359` (`embed_crops`); `scripts/bench/pe_preprocess.py:34` (`resize_crop_rgb`) | `np.asarray` of the full crop (second copy), then `cv2.resize` from full size to 336 (INTER_LINEAR from, say, 2700x1900: an 8x downscale) |
 | 3 | Blur | `ingest_index.py:156-158,182`; `src/services/detection/crop_quality.py:68-100` | RGB to BGR reversed-stride full-frame copy, CV_64F Laplacian on the full frame, then per crop |
 | 4 | Crop cache | `ingest_index.py:185`; `src/services/curation/source_image_cache.py:130` (`write_crop_cache`), quality 90 at `:43` | **JPEG-encodes the full-size crop** and writes it to tmpfs for every stored item |
 | 5 | Cache cap | `src/config/curation.py:154-158` (`crop_cache_dir`, 3 GiB), `ingest_index.py:224` | Full-size crops fill the cap fast; evicted crops fall to the disk path below |
@@ -391,7 +391,7 @@ Each wave names its rollback switch. Order: 0, then 1 to 4 in any order after 0
 Goal: remove the redundant full-size copies without changing any output.
 
 - Files: `src/services/curation/ingest_index.py` (`crop_pil`, `index_items`),
-  `src/utils/pe_preprocess.py`, `src/clients/pe_encoder.py`
+  `scripts/bench/pe_preprocess.py`, `src/clients/pe_encoder.py`
   (`embed_crops`), `src/services/detection/crop_quality.py`,
   `src/services/curation/ingest_batch.py`, `src/services/curation/ingest.py`.
 - Changes:
@@ -427,7 +427,7 @@ Goal: remove the redundant full-size copies without changing any output.
 ### Wave 2: faster decode and letterboxes (CPU, parity-gated)
 
 - Files: `src/services/curation/ingest.py` (`_decode_image`),
-  `src/services/detection/geometry.py` (`letterbox_to_square`),
+  `scripts/bench/letterbox.py` (`letterbox_to_square`),
   `src/services/curation/ingest_detect.py`.
 - Changes: `cv2.imdecode(..., IMREAD_COLOR)` (applies EXIF) then one RGB
   conversion; an ndarray path in `letterbox_to_square` using `cv2.resize`;

@@ -9,41 +9,16 @@ covers projects that already existed when the process booted."""
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, patch
 
 import pytest
-from _registry_doc_fake import registry_of
+from _class_registry_fake import registry_of
 
 from src.config import DetectionProfile
 from src.services.projects import lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
 
-
-@pytest.fixture(autouse=True)
-def _env(tmp_path, monkeypatch):
-    import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
-
-    monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-    yield
-    curation_mod._default_curation_config = None
-    capacity_mod._cache = None
-    set_project_registry(None)
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
 @pytest.fixture(autouse=True)
@@ -57,8 +32,8 @@ def _region_profile(monkeypatch):
     )
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
-    registry = ProjectRegistry(lambda: client)
+def _registry_for() -> ProjectRegistry:
+    registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
 
@@ -68,19 +43,17 @@ def _class_names(record) -> list[str]:
 
 
 def test_create_project_seeds_the_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
-    record, _ = asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
+    record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
 
     assert _class_names(record) == ['wheel']
 
 
 def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
-    source, _ = asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     # alpha already has 'wheel' seeded by its own create_project call;
     # add a second class so a full-classes clone would differ from a
     # settings-only clone.
@@ -88,7 +61,6 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
 
     target, _ = asyncio.run(
         lifecycle.create_project(
-            client,
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',
@@ -103,15 +75,13 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
 
 
 def test_clone_settings_with_classes_axis_does_not_duplicate_the_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
-    source, _ = asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     assert _class_names(source) == ['wheel']
 
     target, _ = asyncio.run(
         lifecycle.create_project(
-            client,
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',

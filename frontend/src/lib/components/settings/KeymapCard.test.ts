@@ -1,6 +1,6 @@
 /**
  * Mount-based behavior test for `/settings#keyboard`'s `KeymapCard`
- * (K2, docs/design/configurable-keyboard-shortcuts-plan-2026-09-26.md
+ * (K2, configurable keyboard shortcuts plan
  * §5.4/§5.6): rows per context, a locked action is read-only, a served
  * 422 validation report renders on the offending row, and a 409
  * `class_hotkey_conflict` opens the unbind dialog.
@@ -59,9 +59,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** A row's own text plus the headings of the sections around it (a group's name is its heading). */
+function rowText(tr: Element): string {
+  const headings: string[] = [];
+  for (
+    let d = tr.closest('details');
+    d;
+    d = d.parentElement?.closest('details') ?? null
+  ) {
+    headings.push(d.querySelector(':scope > summary')?.textContent ?? '');
+  }
+  return `${headings.join(' ')} ${tr.textContent ?? ''}`;
+}
+
 function changeButtonForRow(labelText: string): HTMLElement {
   const row = [...target.querySelectorAll('tr')].find((tr) =>
-    tr.textContent?.includes(labelText),
+    rowText(tr).includes(labelText),
   );
   if (!row) throw new Error(`no row for ${labelText}`);
   const btn = [...row.querySelectorAll('button')].find(
@@ -258,9 +271,9 @@ describe('KeymapCard', () => {
     instance = mount(KeymapCard, { target });
     flushSync();
 
-    // 'undo' spans review / cluster / clusters_search / region_gallery.
+    // 'discard' spans review.queue and cluster.
     const groupSummary = [...target.querySelectorAll('summary')].find((s) =>
-      s.textContent?.includes('Undo'),
+      s.textContent?.includes('Discard'),
     );
     expect(groupSummary).toBeTruthy();
     const groupRow = groupSummary!.closest('details') as HTMLElement;
@@ -279,10 +292,8 @@ describe('KeymapCard', () => {
     expect(putKeymap).toHaveBeenCalledWith(
       expect.objectContaining({
         overrides: expect.objectContaining({
-          'review.undo': expect.arrayContaining(['y']),
-          'cluster.undo': expect.arrayContaining(['y']),
-          'clusters_search.undo': expect.arrayContaining(['y']),
-          'region_gallery.undo': expect.arrayContaining(['y']),
+          'review.queue.discard': expect.arrayContaining(['y']),
+          'cluster.discard': expect.arrayContaining(['y']),
         }),
       }),
     );
@@ -292,21 +303,23 @@ describe('KeymapCard', () => {
     instance = mount(KeymapCard, { target });
     flushSync();
 
-    // Expand "Customize per page" for the undo group.
+    // Expand "Customize per page" for the discard group.
     const customizeSummary = [...target.querySelectorAll('summary')].find(
       (s) => s.textContent?.trim() === 'Customize per page',
     );
     expect(customizeSummary).toBeTruthy();
 
-    memberChangeButton('cluster.undo').dispatchEvent(
+    memberChangeButton('cluster.discard').dispatchEvent(
       new MouseEvent('click', { bubbles: true }),
     );
     flushSync();
-    pressKeyOnCaptureIn(memberRow('cluster.undo'), 'y');
+    pressKeyOnCaptureIn(memberRow('cluster.discard'), 'y');
 
     // Detached marker on the edited member, not on its siblings.
-    expect(target.querySelector('[data-testid="detached-cluster.undo"]')).toBeTruthy();
-    expect(target.querySelector('[data-testid="detached-review.undo"]')).toBeNull();
+    expect(target.querySelector('[data-testid="detached-cluster.discard"]')).toBeTruthy();
+    expect(
+      target.querySelector('[data-testid="detached-review.queue.discard"]'),
+    ).toBeNull();
 
     saveButton().click();
     flushSync();
@@ -314,27 +327,199 @@ describe('KeymapCard', () => {
     flushSync();
 
     const call = putKeymap.mock.calls.at(-1)?.[0];
-    expect(call.overrides['cluster.undo']).toEqual(expect.arrayContaining(['y']));
-    expect(call.overrides['review.undo']).toBeUndefined();
+    expect(call.overrides['cluster.discard']).toEqual(expect.arrayContaining(['y']));
+    expect(call.overrides['review.queue.discard']).toBeUndefined();
   });
 
   it('"reset to group" clears a detached member back to the shared value', () => {
     instance = mount(KeymapCard, { target });
     flushSync();
 
-    memberChangeButton('cluster.undo').dispatchEvent(
+    memberChangeButton('cluster.discard').dispatchEvent(
       new MouseEvent('click', { bubbles: true }),
     );
     flushSync();
-    pressKeyOnCaptureIn(memberRow('cluster.undo'), 'y');
-    expect(target.querySelector('[data-testid="detached-cluster.undo"]')).toBeTruthy();
+    pressKeyOnCaptureIn(memberRow('cluster.discard'), 'y');
+    expect(target.querySelector('[data-testid="detached-cluster.discard"]')).toBeTruthy();
 
-    const resetBtn = [...memberRow('cluster.undo').querySelectorAll('button')].find(
+    const resetBtn = [...memberRow('cluster.discard').querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === 'reset to group',
     ) as HTMLElement;
     resetBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     flushSync();
 
-    expect(target.querySelector('[data-testid="detached-cluster.undo"]')).toBeNull();
+    expect(target.querySelector('[data-testid="detached-cluster.discard"]')).toBeNull();
+  });
+
+  it('the search box has a visible label, not only a placeholder', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const input = target.querySelector<HTMLInputElement>(
+      '[data-testid="keymap-search"]',
+    )!;
+    const label = input.closest('label')!.querySelector('span')!;
+    expect(label.textContent).toBe('Search shortcuts');
+    expect(label.classList.contains('sr-only')).toBe(false);
+    expect(input.placeholder).not.toBe('Search shortcuts');
+  });
+
+  it('the search keeps only the rows that match every term', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const rows = () => target.querySelectorAll('tr').length;
+    const all = rows();
+    const input = target.querySelector<HTMLInputElement>(
+      '[data-testid="keymap-search"]',
+    )!;
+    input.value = 'discard';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(rows()).toBeGreaterThan(0);
+    expect(rows()).toBeLessThan(all);
+    input.value = 'zzzz';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(rows()).toBe(0);
+  });
+
+  it('Discard in the sticky bar drops the unsaved draft and hides itself', async () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    expect(target.querySelector('[data-testid="save-bar"]')!.textContent).toContain(
+      'No changes',
+    );
+    changeButtonForRow('Discard').dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    flushSync();
+    (target.querySelector('[data-capture]') as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    const bar = target.querySelector('[data-testid="save-bar"]')!;
+    expect(bar.textContent).toContain('unsaved changes');
+    [...bar.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Discard')!
+      .click();
+    flushSync();
+    expect(bar.textContent).toContain('No changes');
+  });
+
+  it('a group heading names the act and where it applies, and its row does not repeat the name', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const discard = target.querySelector('[data-testid="group-discard"]')!;
+    const heading = discard.querySelector(':scope > summary')!.textContent ?? '';
+    expect(heading).toContain('Discard');
+    expect(heading).toMatch(/\d+ pages/);
+    const firstRow = discard.querySelector('tr')!;
+    expect(firstRow.textContent).toContain('Every page');
+    expect(firstRow.textContent).not.toContain('Discard on every page');
+  });
+
+  it('a group is headed by its served label, not its id', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        groups: FALLBACK_KEYMAP.groups.map((g) =>
+          g.id === 'prev' ? { ...g, label: 'Served previous name' } : g,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const heading =
+      target.querySelector('[data-testid="group-prev"] > summary')?.textContent ?? '';
+    expect(heading).toContain('Served previous name');
+  });
+
+  it('a group on one page has no per-page disclosure: it would only repeat the row', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        actions: FALLBACK_KEYMAP.actions.map((a) =>
+          a.group === 'discard' && a.context !== 'review.queue'
+            ? { ...a, group: null }
+            : a,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const discard = target.querySelector('[data-testid="group-discard"]')!;
+    expect(discard.textContent).not.toContain('Customize per page');
+    expect(discard.querySelector(':scope > summary')!.textContent).toContain(
+      'Review queue',
+    );
+  });
+
+  it('the group shows the one description its members share, as help', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        actions: FALLBACK_KEYMAP.actions.map((a) =>
+          a.group === 'discard' ? { ...a, description: 'Dismiss this item.' } : a,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    expect(target.querySelector('[data-testid="group-discard"]')!.textContent).toContain(
+      'Dismiss this item.',
+    );
+  });
+
+  it('every shortcut table lays its label column out the same, so the chips share one left edge', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const tables = [...target.querySelectorAll('table')];
+    expect(tables.length).toBeGreaterThan(3);
+    for (const t of tables) {
+      expect(t.className).toContain('table-fixed');
+      expect(t.querySelector('tr td:first-child')!.className).toContain('w-2/5');
+    }
+  });
+
+  it('a jump list links to every section, and each link has a section with that id', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const links = [
+      ...target.querySelectorAll<HTMLAnchorElement>('[data-testid="keymap-jump"] a'),
+    ];
+    expect(links.length).toBeGreaterThan(5);
+    for (const a of links) {
+      const id = a.getAttribute('href')!.slice(1);
+      expect(target.querySelector(`details[id="${id}"]`), id).not.toBeNull();
+    }
+  });
+
+  it('sections start closed so the page is short, open while a search is typed, and a jump link opens its section', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const sections = [...target.querySelectorAll<HTMLDetailsElement>('details[id]')];
+    expect(sections.length).toBeGreaterThan(5);
+    expect(sections.every((d) => !d.open)).toBe(true);
+    const link = target.querySelector<HTMLAnchorElement>(
+      '[data-testid="keymap-jump"] a',
+    )!;
+    link.addEventListener('click', (e) => e.preventDefault());
+    link.click();
+    flushSync();
+    expect(
+      target.querySelector<HTMLDetailsElement>(
+        `details[id="${link.getAttribute('href')!.slice(1)}"]`,
+      )!.open,
+    ).toBe(true);
+    const search = target.querySelector<HTMLInputElement>(
+      'input[placeholder="An action or a key"]',
+    )!;
+    search.value = 'discard';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(
+      [...target.querySelectorAll<HTMLDetailsElement>('details[id]')].every(
+        (d) => d.open,
+      ),
+    ).toBe(true);
   });
 });

@@ -88,8 +88,20 @@ describe('ProfileVocabularyPanel', () => {
     expect(target.textContent).toContain('(not available)');
   });
 
-  it('no segmenter says so', () => {
-    render({ ...vocabularyFixture(), segmenters: [] });
-    expect(q('segmenter-status')!.textContent).toContain('No segmenter is configured');
+  it('no segmenter says so, with the served next step and no setting name', () => {
+    render({
+      ...vocabularyFixture(),
+      segmenters: [],
+      segmenter_status: {
+        configured: false,
+        reachable: false,
+        message: 'No segmenter is set up for this installation.',
+        next_step: 'Ask whoever installed this to set up a segmenter.',
+      },
+    });
+    const text = q('segmenter-status')!.textContent!;
+    expect(text).toContain('No segmenter is set up');
+    expect(text).toContain('Ask whoever installed this');
+    expect(text).not.toContain('OP_');
   });
 });

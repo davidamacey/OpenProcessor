@@ -1,6 +1,6 @@
 /**
  * Mount-based behavior test for TrainForm's GPU picker
- * (docs/design/test-audit-2026-09-24.md P1-4): it must render the served
+ * (test audit P1-4): it must render the served
  * options and preselect the backend's marked default. `getTrainGpus` goes
  * through the real `api.ts` fetch path, mocked at the `fetch` boundary so
  * the assertion covers the actual wiring (effect -> getTrainGpus ->
@@ -98,7 +98,7 @@ describe('TrainForm — GPU picker', () => {
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/data/export',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,
@@ -118,6 +118,9 @@ describe('TrainForm — GPU picker', () => {
     );
     expect(radios.map((r) => r.value)).toEqual(['0', '1', '2']);
     expect(target.textContent).toContain('GPU 1 (3080 Ti)');
+    const group = target.querySelector('[role="radiogroup"]');
+    expect(group?.getAttribute('aria-label')).toBe('GPUs');
+    expect(group?.querySelectorAll('input[name="cuda-devices"]').length).toBe(3);
 
     const checked = radios.find((r) => r.checked);
     expect(checked?.value).toBe('1');
@@ -137,7 +140,7 @@ describe('TrainForm — GPU picker', () => {
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/data/export',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { sourceBadge } from '$lib/sourceBadge';
   import { sourceShortCode } from '$lib/cropCardText';
   import { vlmEmptyReasonText } from '$lib/review/reviewCopy';
@@ -16,7 +19,7 @@
   import SourceImageOverlay from './SourceImageOverlay.svelte';
   import ReprocessControl from './datasets/ReprocessControl.svelte';
   import EmbeddingStateBadge from './embedding/EmbeddingStateBadge.svelte';
-  import { noVectorCopy } from './embedding/embeddingCopy';
+  import { noVectorAnywhereCopy, noVectorEntries } from './embedding/embeddingCopy';
   import DetectorClass from './labelConfirmation/DetectorClass.svelte';
   import Modal from '$components/Modal.svelte';
   import AssistSuggestions from './assistRun/AssistSuggestions.svelte';
@@ -79,6 +82,23 @@
   let expanded = $state<boolean>(false);
   let sourceMissing = $state<SourceMissing | null>(null);
   let editorOpen = $state<boolean>(false);
+  // A thumbnail that fails is asked for once more (a worker may have been busy); a second
+  // failure leaves a neutral "No preview" tile instead of a black square.
+  let thumbTries = $state(0);
+  const thumbSrc = $derived.by(() => {
+    const url = getThumbUrl(crop.thumbnail_url, tileSizeStore.cropSide());
+    return url === undefined || thumbTries === 0 ? url : `${url}&retry=${thumbTries}`;
+  });
+  function onThumbError(e: Event): void {
+    if (thumbTries === 0) {
+      thumbTries = 1;
+      return;
+    }
+    thumbTries = 2;
+    void fetchSourceMissing((e.currentTarget as HTMLImageElement).src).then(
+      (m) => (sourceMissing = m),
+    );
+  }
 
   // Track the natural pixel size of the rendered thumbnail so we can
   // letterbox-compensate the region-ring overlay. The thumbnail is
@@ -104,7 +124,7 @@
 
   // The predicate for "a human has confirmed this box" is the boolean
   // `verified` field, not a status string (see Finding C.3,
-  // docs/genericization-plan-2026-09-13.md §2.7 / §3.8).
+  // genericization plan §2.7 / §3.8).
   const slotVerified = $derived<boolean>(!!slotData?.lifecycle?.verified);
 
   const noSlot = $derived(
@@ -188,7 +208,7 @@
 
   // Scalar-box slot ring color: green when a human has confirmed the box
   // (verified === true), yellow for unverified machine-suggested boxes
-  // (Finding C.3, docs/genericization-plan-2026-09-13.md §2.7: `verified`
+  // (Finding C.3, genericization plan §2.7: `verified`
   // — not any status value — is the confirmed-ring predicate).
   const scalarRingColorClass = $derived(
     slotVerified
@@ -222,16 +242,19 @@
     crop.label_confidence != null ? `${(crop.label_confidence * 100).toFixed(0)}%` : null,
   );
 
-  // Primary-subject rank + blur chip — tells the operator why a crop is in
-  // or out of the size/clarity filters. rank 1 = largest in its photo.
-  const rank = $derived<number | null>(crop.crop_rank_in_image ?? null);
-  const blurRatio = $derived<number | null>(crop.blur_lap_ratio ?? null);
-  const rankBlurLabel = $derived.by<string | null>(() => {
-    const parts: string[] = [];
-    if (rank != null) parts.push(rank === 1 ? '★1' : `#${rank}`);
-    if (blurRatio != null) parts.push(`b${blurRatio.toFixed(2)}`);
-    return parts.length ? parts.join(' ') : null;
-  });
+  // Why a crop is in or out of the size and clarity filters: the server's words for its
+  // size rank in the photo and its sharpness.
+  const rankClarityLabel = $derived(
+    [crop.rank_label, crop.clarity_label].filter(Boolean).join(' · ') || null,
+  );
+
+  /** A dialog returns focus to the button that opened it. The grid's drag zone keeps a pressed
+   *  button from taking focus, so the button takes it before the dialog opens. */
+  function opening(e: MouseEvent, open: () => void): void {
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).focus();
+    open();
+  }
 </script>
 
 <!-- The card is a container, not a button: its actions are real buttons and
@@ -239,41 +262,58 @@
      button (Enter and Space work natively). -->
 <div
   style="content-visibility:auto;contain-intrinsic-size:auto 260px"
-  class="group relative flex flex-col rounded-md border bg-zinc-900 text-left transition {selected
-    ? 'border-blue-500 ring-2 ring-blue-500/40'
-    : 'border-zinc-800 hover:border-zinc-600'}"
+  class="group relative flex flex-col rounded-md border bg-surface-1 text-left transition {selected
+    ? 'border-accent ring-2 ring-accent/40'
+    : 'border-line hover:border-line-strong'}"
 >
-  <div class="relative aspect-square w-full overflow-hidden rounded-t-md bg-zinc-950">
+  <div class="relative aspect-square w-full overflow-hidden rounded-t-md bg-surface-0">
     <button
       type="button"
-      class="block h-full w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-400"
+      class="block h-full w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       aria-pressed={selected}
-      aria-label="Select crop {crop.id}"
+      data-crop-id={crop.id}
+      aria-label={thumbTries >= 2
+        ? `Select crop ${crop.id}, no preview`
+        : `Select crop ${crop.id}`}
+      title="Select this crop"
       onclick={(e) => onclick?.(crop, e)}
     >
-      {#if !sourceMissing}
+      {#if thumbTries >= 2}
+        <span
+          class="flex h-full w-full items-center justify-center text-meta text-fg-3"
+          data-testid="no-preview"
+        >
+          No preview
+        </span>
+      {:else if !sourceMissing}
         <img
-          src={getThumbUrl(crop.id)}
+          src={thumbSrc}
           alt=""
           loading="lazy"
           draggable="false"
           class="h-full w-full object-contain [-webkit-user-drag:none]"
           onload={onImgLoad}
-          onerror={(e) => {
-            const t = e.currentTarget as HTMLImageElement;
-            t.style.opacity = '0.2';
-            void fetchSourceMissing(t.src).then((m) => (sourceMissing = m));
-          }}
+          onerror={onThumbError}
         />
       {/if}
     </button>
     {#if sourceMissing}
       <SourceMissingBadge missing={sourceMissing} compact />
     {/if}
+    {#if selected}
+      <!-- Selection is not carried by colour alone. -->
+      <span
+        class="pointer-events-none absolute top-1/2 left-1 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-accent-fill text-white"
+        data-testid="crop-selected-mark"
+        aria-hidden="true"
+      >
+        <Icon name="check" size={14} />
+      </span>
+    {/if}
 
     {#if noSlot}
       <span
-        class="pointer-events-none absolute top-1 left-1 max-w-[40%] truncate rounded-sm border border-zinc-500/60 bg-zinc-700/70 px-1 py-0.5 font-mono text-[10px] text-zinc-200"
+        class="pointer-events-none absolute top-1 left-1 max-w-[40%] truncate rounded-sm border border-fg-3/60 bg-surface-3/70 px-1 py-0.5 text-caption text-fg-1"
         title="{activeSlot?.label.title ??
           'Slot'} marked as not visible by a human reviewer"
       >
@@ -302,7 +342,7 @@
         ></div>
       {/each}
       <span
-        class="pointer-events-none absolute top-1 left-1 max-w-[40%] truncate rounded-sm border border-blue-400/60 bg-blue-500/30 px-1 py-0.5 font-mono text-[10px] text-white"
+        class="pointer-events-none absolute top-1 left-1 max-w-[40%] truncate rounded-sm border border-accent/60 bg-accent/30 px-1 py-0.5 text-caption text-white"
       >
         {activeSlot?.label.singular ?? 'box'}
       </span>
@@ -310,18 +350,19 @@
 
     {#if conf}
       <span
-        class="absolute right-1 bottom-1 rounded-sm bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white"
+        class="absolute right-1 bottom-1 rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white tabular-nums"
       >
         {conf}
       </span>
     {/if}
 
-    {#if rankBlurLabel}
+    {#if rankClarityLabel}
       <span
-        class="absolute bottom-1 left-1 rounded-sm bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200"
-        title="★1 = largest subject in its photo (#2 = second largest) · b = clarity score (higher is sharper)"
+        data-testid="rank-clarity-chip"
+        class="absolute bottom-1 left-1 rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-fg-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100"
+        title="Size rank among the objects in its photo, and how sharp it is"
       >
-        {rankBlurLabel}
+        {rankClarityLabel}
       </span>
     {/if}
 
@@ -336,23 +377,20 @@
       {#if ondetail}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-[10px] text-white"
-          onclick={(e) => {
-            e.stopPropagation();
-            ondetail?.(crop);
-          }}
+          class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+          onclick={(e) => opening(e, () => ondetail?.(crop))}
           aria-label="Show crop details"
           title="Details (provenance + metadata)"
         >
-          ⓘ
+          <Icon name="info" size={14} />
         </button>
       {/if}
 
       {#if onsimilar}
-        {@const noVector = noVectorCopy(crop.embedding_state)}
+        {@const noVector = noVectorAnywhereCopy(crop.embedding_states)}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-[10px] text-white disabled:opacity-50"
+          class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white disabled:opacity-50"
           onclick={(e) => {
             e.stopPropagation();
             onsimilar?.(crop);
@@ -371,25 +409,19 @@
       {#if activeSlot?.capabilities.subBox?.listField != null}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-[10px] text-white"
-          onclick={(e) => {
-            e.stopPropagation();
-            editorOpen = true;
-          }}
+          class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+          onclick={(e) => opening(e, () => (editorOpen = true))}
           aria-label="Edit {activeSlot.label.singular}"
-          title="Edit {activeSlot.label.singular} (✎)"
+          title="Edit {activeSlot.label.singular}"
         >
-          ✎
+          <Icon name="pencil" size={14} />
         </button>
       {/if}
 
       <button
         type="button"
-        class="rounded-sm bg-black/60 px-1.5 py-0.5 text-[10px] text-white"
-        onclick={(e) => {
-          e.stopPropagation();
-          expanded = true;
-        }}
+        class="inline-flex min-h-6 touch:min-h-11 min-w-6 touch:min-w-11 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+        onclick={(e) => opening(e, () => (expanded = true))}
         aria-label="Expand"
       >
         view
@@ -406,22 +438,20 @@
   <div class="flex min-w-0 items-center gap-1 px-2 py-1.5">
     {#if crop.label_locked}
       <span
-        class="shrink-0 text-zinc-400"
+        class="shrink-0 text-fg-2"
         title={reprocessVocabularyStore.lockText()}
         aria-label="Label locked"
         data-testid="label-locked-badge"
       >
-        <svg viewBox="0 0 16 16" fill="currentColor" class="h-3 w-3" aria-hidden="true">
-          <path
-            d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z"
-          />
-        </svg>
+        <Icon name="lock" size={12} />
       </span>
     {/if}
-    <EmbeddingStateBadge state={crop.embedding_state ?? null} compact />
+    {#each noVectorEntries(crop.embedding_states) as [space, state] (space)}
+      <EmbeddingStateBadge {state} {space} compact />
+    {/each}
     {#if hasClass}
       <span
-        class="shrink-0 rounded-sm border px-1 py-0.5 font-mono text-[10px] font-medium {badge.cls}"
+        class="shrink-0 rounded-sm border px-1 py-0.5 text-caption font-medium {badge.cls}"
         title="Label source: {badge.text.replace(/ ·$/, '')}{badge.unvalidated
           ? ' — not yet validated'
           : ''}"
@@ -432,7 +462,7 @@
           : ''}
       </span>
       <span
-        class="min-w-0 grow truncate text-xs text-zinc-200"
+        class="min-w-0 grow truncate text-meta text-fg-1"
         title={crop.class_name ?? ''}
         data-testid="class-name"
       >
@@ -440,7 +470,7 @@
       </span>
     {:else}
       <span
-        class="min-w-0 grow truncate text-xs text-amber-300/90"
+        class="min-w-0 grow truncate text-meta text-warn-text"
         data-testid="class-name"
       >
         Unlabeled
@@ -448,7 +478,7 @@
     {/if}
     {#if hasClass && crop.class_confidence != null}
       <span
-        class="shrink-0 font-mono text-[10px] text-zinc-500"
+        class="shrink-0 text-caption text-fg-3 tabular-nums"
         title="{crop.class_confidence_source === 'vlm'
           ? 'VLM'
           : crop.class_confidence_source === 'model'
@@ -462,18 +492,16 @@
 
   <DetectorClass
     {crop}
-    class="block border-t border-zinc-800 px-2 py-1 text-[10px] text-zinc-500"
+    class="block border-t border-line px-2 py-1 text-caption text-fg-3"
   />
 
   {#if crop.vlm_class_empty_reason}
-    <div
-      class="border-t border-zinc-800 bg-orange-500/5 px-2 py-1 text-[10px] text-orange-300"
-    >
+    <div class="border-t border-line bg-warn/5 px-2 py-1 text-caption text-warn-text">
       {vlmEmptyReasonText(crop.vlm_class_empty_reason)}
     </div>
   {:else if crop.vlm_raw_class && crop.vlm_raw_class !== crop.class_name}
     <div
-      class="border-t border-zinc-800 px-2 py-1 text-[10px] text-zinc-500"
+      class="border-t border-line px-2 py-1 text-caption text-fg-3"
       title={crop.vlm_raw_class}
     >
       VLM said: {crop.vlm_raw_class}
@@ -482,43 +510,43 @@
 
   {#if crop.vlm_suggested_class_id != null && !crop.class_validated}
     <div
-      class="flex items-center gap-1 border-t border-zinc-800 bg-yellow-500/5 px-2 py-1 text-xs"
+      class="flex items-center gap-1 border-t border-line bg-warn/5 px-2 py-1 text-meta"
     >
       <span
-        class="grow truncate text-yellow-200"
+        class="grow truncate text-warn-text"
         title={crop.vlm_suggested_class_name ?? ''}
       >
         VLM: {crop.vlm_suggested_class_name ?? '—'}
         {#if crop.vlm_confidence}
-          <span class="ml-1 text-yellow-400/70">{crop.vlm_confidence}</span>
+          <span class="ml-1 text-warn-text">{crop.vlm_confidence}</span>
         {/if}
       </span>
       <button
         type="button"
-        class="rounded border border-green-500/40 bg-green-500/20 px-1 text-green-200 hover:bg-green-500/30"
+        class="rounded border border-success/40 bg-success/20 px-1 text-success-text hover:bg-success/30"
         onclick={(e) => {
           e.stopPropagation();
           onacceptVlm?.(crop);
         }}
         aria-label="Accept VLM suggestion"
       >
-        ✓
+        <Icon name="check" size={14} />
       </button>
       <button
         type="button"
-        class="rounded border border-red-500/40 bg-red-500/20 px-1 text-red-200 hover:bg-red-500/30"
+        class="rounded border border-danger/40 bg-danger/20 px-1 text-danger-text hover:bg-danger/30"
         onclick={(e) => {
           e.stopPropagation();
           onrejectVlm?.(crop);
         }}
         aria-label="Reject VLM suggestion"
       >
-        ×
+        <Icon name="x" size={14} />
       </button>
     </div>
   {:else if crop.vlm_suggested_class_name && !crop.class_validated}
     <div
-      class="border-t border-zinc-800 bg-yellow-500/5 px-2 py-1 text-xs text-yellow-200"
+      class="border-t border-line bg-warn/5 px-2 py-1 text-meta text-warn-text"
       title="The VLM proposed a class that isn't in the registry yet"
     >
       VLM suggests new class: {crop.vlm_suggested_class_name}
@@ -526,7 +554,7 @@
   {/if}
 
   {#if crop.assist}
-    <div class="border-t border-zinc-800 px-2 py-1" data-testid="card-assist">
+    <div class="border-t border-line px-2 py-1" data-testid="card-assist">
       <AssistSuggestions assist={crop.assist} className={crop.class_name} />
     </div>
   {/if}
@@ -558,11 +586,22 @@
     scrim="bg-black/80"
     panelClass="max-h-full max-w-6xl"
   >
-    <SourceImageOverlay
-      cropId={crop.id}
-      class="max-h-[85vh] max-w-full rounded-md border border-zinc-700"
-    />
+    <div class="mb-1 flex justify-end">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="x"
+        aria-label="Close"
+        title="Close"
+        onclick={() => (expanded = false)}
+      />
+    </div>
     {#if crop.image_id}
+      <SourceImageOverlay
+        imageId={crop.image_id}
+        selectedCropId={crop.id}
+        class="max-h-[85vh] max-w-full rounded-md border border-line-strong"
+      />
       <div class="mt-2 flex justify-end" data-testid="card-reprocess-image">
         <ReprocessControl
           target={{ kind: 'image', imageId: crop.image_id }}
@@ -571,13 +610,5 @@
         />
       </div>
     {/if}
-    <button
-      type="button"
-      class="absolute -top-3 -right-3 rounded-full border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-white"
-      onclick={() => (expanded = false)}
-      aria-label="Close"
-    >
-      ×
-    </button>
   </Modal>
 {/if}

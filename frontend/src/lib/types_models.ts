@@ -111,6 +111,14 @@ export interface ModelInfo {
   kind: ModelKind;
   model_type: string;
   status: ModelStatus;
+  /** The status in words, served. */
+  status_label: string;
+  /** The kind in words ("Model server"), served. */
+  kind_label: string;
+  /** What to do when the card is not working; null when nothing is needed. */
+  next_step?: string | null;
+  /** The page of this app that step opens, as a project path (`/settings/models`). */
+  next_step_path?: string | null;
   version: string | null;
   inference_count: number | null;
   exec_count: number | null;
@@ -119,7 +127,7 @@ export interface ModelInfo {
   last_error: string | null;
   endpoint: string | null;
   /**
-   * Follow-up gap 2 (docs/design/audit-remediation-plan-2026-09.md
+   * Follow-up gap 2 (audit remediation plan
    * Appendix D item 3, 2026-09-11): `DELETE {API_PREFIX}/models/{name}` guard
    * flags, mirrored from the same checks the endpoint enforces
    * server-side so the UI never has to re-derive them (and can't drift

@@ -33,18 +33,19 @@ curl -X POST "http://localhost:4603/detect?confidence=0.3" -F "image=@photo.jpg"
 | POST | `/faces/verify` | `image1`, `image2`; `threshold`, `confidence` | 1:1 comparison |
 | POST | `/faces/search` | `image`; `face_index`, `top_k`, `min_score` | Similar faces in the index |
 | POST | `/faces/identify` | `image`; `top_k`, `threshold` | 1:N identification |
-| POST | `/persons/cluster` | `similarity_threshold`, `min_faces_per_person` | Group indexed faces into persons |
+| POST | `/persons/cluster` | | Queue the grouping of the faces into persons (202, job id) |
+| GET | `/persons/cluster` | | The last finished grouping run (404 before the first) |
 | GET | `/persons`, `/persons/{person_id}` | `limit` | List / get persons |
 | PUT | `/persons/{person_id}/name` | | Name a person |
 | POST | `/persons/merge` | | Merge persons |
-| DELETE | `/persons/{person_id}` | `delete_faces` | Delete a person |
+| DELETE | `/persons/{person_id}` | `delete_faces` | Queue the deletion of a person (202, job id) |
 
 ## Embeddings
 
 | Method | Path | Inputs | Returns |
 |---|---|---|---|
-| POST | `/embed/image` | `image`; `use_cache`, `index`, `image_id` | 512-dim MobileCLIP image embedding |
-| POST | `/embed/text` | JSON `{"text": "..."}`; `use_cache` | 512-dim text embedding (77-token limit) |
+| POST | `/embed/image` | `image`; `use_cache` | Image embedding of the core encoder; the answer's `encoder` names its space and the width follows `OP_CORE_ENCODER` |
+| POST | `/embed/text` | JSON `{"text": "..."}`; `use_cache` | Text embedding of the same family (77-token limit); `encoder` as above |
 | POST | `/embed/batch` | `images` | One embedding per image |
 | POST | `/embed/boxes` | `image`, `boxes` (JSON `[[x1,y1,x2,y2], ...]`, normalized) | One embedding per crop |
 
@@ -58,6 +59,12 @@ curl -X POST "http://localhost:4603/detect?confidence=0.3" -F "image=@photo.jpg"
 | POST | `/search/ocr` | query `text`, `top_k`, `min_score`, `page`, `fuzzy` | Images by recognized text |
 | POST | `/search/object` | `image`; `box_index`, `top_k`, `min_score`, `class_filter` | Object-crop search over the vehicle and people indexes; a box of any other class answers `422` with `object_class_not_indexed` |
 
+A hit's `score` is the plain cosine of the two vectors. `min_score` defaults to `0` for the image,
+text and object searches (`top_k` decides; a good text-to-image match often scores only 0.1 to 0.3,
+and the range depends on the encoder) and to `0.45` for the face searches (`/search/face`,
+`/faces/search`, and `threshold` of `/faces/identify`), the cosine at which the library assigns a
+face to a person automatically; 0.30 to 0.45 is a possible match.
+
 ```bash
 curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 ```
@@ -66,7 +73,7 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 
 | Method | Path | Inputs | Purpose |
 |---|---|---|---|
-| POST | `/ingest` | `image`; form `image_id`, `image_path`, `metadata`, `skip_duplicates`, `detect_near_duplicates`, `near_duplicate_threshold`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip` | Run every enabled model and index the results |
+| POST | `/ingest` | `image`; form `image_id`, `image_path`, `metadata`, `skip_duplicates`, `detect_near_duplicates`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip` | Run every enabled model and index the results |
 | POST | `/ingest/batch` | `images` (up to 64); form `image_ids`, `image_paths`, same toggles, `defer_heavy_ops` | Batch ingest |
 | POST | `/ingest/directory` | query `directory`, `recursive`, `max_images`, `batch_size`, same toggles | Ingest a server-side directory |
 | POST | `/analyze` | `image`; `include_embedding`, `include_face_embeddings`, `enable_ocr`, `confidence`, `face_confidence` | Detection + faces + CLIP + OCR in one call, no indexing |
@@ -76,20 +83,16 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 
 | Method | Path | Inputs | Purpose |
 |---|---|---|---|
-| POST | `/ocr/predict` | `image`; `min_det_score`, `min_rec_score`, `filter_by_score` | PP-OCRv5 text boxes, strings, scores |
+| POST | `/ocr/predict` | `image`; `min_det_score`, `min_rec_score`, `filter_by_score` | PP-OCRv6 text boxes, strings, scores |
 | POST | `/ocr/batch` | `images`; `min_det_score`, `min_rec_score`, `max_workers` | Batch OCR |
 
 ## Clustering, albums and queries
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/clusters/train/{index}` | Train FAISS clustering for an index (`n_clusters`, `max_samples`) |
-| POST | `/clusters/assign/{index}` | Assign vectors to clusters |
-| GET | `/clusters/stats/{index}` | Cluster statistics |
-| GET | `/clusters/{index}/{cluster_id}` | Cluster members (`page`, `size`) |
-| POST | `/clusters/rebalance/{index}` | Force a rebalance |
-| GET | `/clusters/balance/{index}` | Check whether clusters are balanced |
-| GET | `/clusters/albums` | Auto-generated albums (`min_size`) |
+| GET | `/clusters/stats/{index}` | Statistics of the clustering run that serves `vehicles` or `people` |
+| GET | `/clusters/{index}/{cluster_id}` | Cluster members, best score first (`page`, `size`) |
+| GET | `/clusters/balance/{index}` | Whether the serving run still fits the index |
 | GET | `/query/stats` | Statistics for every index |
 | GET, DELETE | `/query/image/{image_id}` | Stored image data (`include_embedding`) / delete from all indexes |
 | GET | `/query/duplicates`, `/query/duplicates/stats`, `/query/duplicates/{group_id}` | Duplicate groups |
@@ -99,11 +102,11 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/models` | Models in the Triton repository |
-| POST | `/models/upload` | Upload a checkpoint (`file`; form `triton_name`, `max_batch`, `formats`, `normalize_boxes`, `auto_load`) |
+| POST | `/models/upload` | Upload a checkpoint (`file`; form `triton_name`, `max_batch`, `formats`, `auto_load`) |
 | POST | `/models/{model_name}/export` | Export to TensorRT in the background |
 | GET | `/models/export/{task_id}`, `/models/exports` | Export task status |
 | GET | `/models/{model_name}/status` | Load status |
-| POST | `/models/{model_name}/load`, `/models/{model_name}/unload` | Runtime load / unload |
+| POST | `/models/{model_name}/load`, `/models/{model_name}/unload` | Runtime load / unload (a load of a loaded model unloads it first and waits, so it answers unavailable for a second or two) |
 | DELETE | `/models/{model_name}` | Remove from the repository. Refused (403, even with `force`) for the configured detector and OCR models, and 409 for other core pipeline models unless `?force=true`; nothing is deleted when refused |
 | POST | `/models/{model_name}/test` | Run a test image through a model |
 
@@ -143,20 +146,31 @@ five x/y pairs):
 }
 ```
 
-`POST /embed/image`: `{"embedding": [...512 floats], "embedding_norm": 1.0, "indexed": false, "status": "success"}`.
+Status codes of the face routes (`/faces/*` and the face search routes): `400` when the image
+cannot be decoded, `503` when the face models fail (the Triton call, or a landmark count that does
+not match the boxes), `400 faces_disabled` while `OP_FACES_ENABLED=false`. They used to answer `500`
+with `status: error` for the first two.
+
+`POST /embed/image`: `{"embedding": [...512 floats], "embedding_norm": 1.0, "status": "success"}`.
 
 `POST /search/text` and the other search routes: `{"status": "success", "query_type": "text",
 "results": [{"image_id": "...", "image_path": "...", "score": 0.31}], "total_results": 1, "search_time_ms": 8.2}`.
 
 `POST /ingest`: `{"status": "success", "image_id": "photo_001", "num_detections": 1,
 "num_faces": 2, "indexed": {"global": true, "vehicles": 1, "people": 0, "faces": 2}}`;
-`status` is `duplicate` when the image is already stored.
+`status` is `duplicate` when the image is already stored. `near_duplicate_candidates`
+(`[{"image_id": "...", "cosine": 0.99}]`, closest first) lists stored images above the core cut
+(cosine 0.98); the group appears once the `near_dup_core_group` job has run, and
+`GET /query/duplicates` serves it. `POST /ingest/batch` answers `near_duplicate_candidates` as
+`[{"image_id": "...", "candidates": [...]}]` and `near_duplicates`, the number of such images.
 
 `POST /ocr/predict`: `texts`, `full_text`, `num_texts` and `regions[]` (`text`,
 `box`, `box_normalized`, `det_score`, `rec_score`).
 
 `POST /analyze`: `detections`, `faces`, `num_detections`, `num_faces`, `ocr`,
-`global_embedding` (with `include_embedding`) and `total_time_ms` in one body.
+`global_embedding` (with `include_embedding`) and `total_time_ms` in one body. A stage that fails
+does not fail the call: `ocr_error` or `faces_error` carries the reason (otherwise `null`) and the
+other stages are returned. `POST /analyze/batch` lists such an image under `failures`.
 
 Search, ingest and curation schemas in full: the running API's `/docs` and
 `docs/design/curation_api_contract.md`.

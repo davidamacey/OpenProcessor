@@ -4,6 +4,7 @@
   is shown as served; the served per-class strata of the last draw follow.
 -->
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import type { AuditController } from '$lib/labelConfirmation/auditController.svelte';
 
   interface Props {
@@ -19,54 +20,66 @@
 
 <section class="surface flex flex-col gap-3 p-4" data-testid="audit-start">
   <div>
-    <h2 class="text-base font-semibold">Draw a sample</h2>
-    <p class="text-xs text-zinc-400">
-      Picks machine-labelled crops that no human has validated, spread over the detector's
+    <h2 class="text-title font-semibold">Draw a sample</h2>
+    <p class="text-meta text-fg-2">
+      Picks machine-labeled crops that no human has validated, spread over the detector's
       classes. Labeling them (in Review or from the list below) is what measures the
       detector and the VLM. Drawing a sample never changes a class.
     </p>
   </div>
-  <div class="flex flex-wrap items-end gap-3">
-    <label class="flex flex-col gap-1 text-xs text-zinc-300">
+  <div class="flex flex-wrap items-start gap-3">
+    <label class="flex flex-col gap-1 text-meta text-fg-2">
       Sample size
       <input
-        class="input w-32"
+        class="input w-44"
         type="number"
         min="1"
         step="50"
-        placeholder="server default"
+        placeholder="Standard amount"
+        aria-describedby="audit-sample-size-help"
         value={audit.sampleSize ?? ''}
         oninput={(e) => (audit.sampleSize = num(e))}
         data-testid="audit-sample-size"
       />
+      <span id="audit-sample-size-help" class="text-caption text-fg-3">
+        How many crops to draw in all.
+      </span>
     </label>
-    <label class="flex flex-col gap-1 text-xs text-zinc-300">
+    <label class="flex flex-col gap-1 text-meta text-fg-2">
       Crops per class
       <input
-        class="input w-32"
+        class="input w-44"
         type="number"
         min="1"
         step="5"
-        placeholder="server default"
+        placeholder="Standard amount"
+        aria-describedby="audit-min-per-class-help"
         value={audit.minPerClass ?? ''}
         oninput={(e) => (audit.minPerClass = num(e))}
         data-testid="audit-min-per-class"
       />
+      <span id="audit-min-per-class-help" class="text-caption text-fg-3">
+        The fewest crops to draw for any one class.
+      </span>
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
-      disabled={audit.starting}
-      onclick={() => void audit.start()}
-      data-testid="audit-start-button"
-    >
-      {audit.starting ? 'Drawing…' : 'Draw sample'}
-    </button>
+    <!-- The hidden line gives the button the height of the labels, so it sits level with the inputs, not their help text. -->
+    <div class="flex flex-col gap-1 max-sm:w-full">
+      <span class="invisible text-meta max-sm:hidden" aria-hidden="true">Draw</span>
+      <Button
+        variant="primary"
+        class="max-sm:w-full"
+        loading={audit.starting}
+        onclick={() => void audit.start()}
+        data-testid="audit-start-button"
+      >
+        {audit.starting ? 'Drawing…' : 'Draw sample'}
+      </Button>
+    </div>
   </div>
 
   {#if audit.startLines.length > 0}
     <div
-      class="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+      class="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-meta text-danger-text"
       data-testid="audit-start-error"
     >
       {#each audit.startLines as line (line)}
@@ -77,14 +90,14 @@
 
   {#if audit.started}
     {@const s = audit.started}
-    <div class="flex flex-col gap-1 text-xs text-zinc-300" data-testid="audit-started">
+    <div class="flex flex-col gap-1 text-meta text-fg-2" data-testid="audit-started">
       <p>Drew {s.sampled} of the {s.requested} requested crops.</p>
       <ul class="flex flex-wrap gap-1.5">
         {#each s.strata as st (st.detector_class)}
           <li
             class="rounded border px-1.5 py-0.5 {st.short_of_floor
-              ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-              : 'border-zinc-700 text-zinc-300'}"
+              ? 'border-warn/40 bg-warn/10 text-warn-text'
+              : 'border-line-strong text-fg-2'}"
             title={st.short_of_floor
               ? `The budget left ${st.detector_class} fewer than ${s.min_per_class} crops although more exist.`
               : ''}

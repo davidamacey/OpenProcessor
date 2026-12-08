@@ -1,0 +1,5 @@
+# Lane FX-MEMVOTE (chapter 5): the memories eval picks the person by the identity's own main face; the any-face vote person_of is deleted.
+tests/scripts/test_exclusion_eval.py::test_a_single_vote_for_a_bystander_is_no_person	python: tests/scripts/test_exclusion_eval.py::test_an_identity_with_no_person_of_its_own_face_has_none
+tests/scripts/test_exclusion_eval.py::test_a_near_tie_is_no_person	python: tests/scripts/test_exclusion_eval.py::test_a_near_tie_of_main_faces_is_no_person
+tests/scripts/test_exclusion_eval.py::test_a_clear_majority_is_the_person	python: tests/scripts/test_exclusion_eval.py::test_a_bystander_with_more_photos_than_the_split_cluster_does_not_win
+tests/scripts/test_exclusion_eval.py::test_a_winner_under_half_of_the_face_photos_is_no_person	gone: the half-of-the-face-photos rule is deleted: a split identity is scored and its split reported (tests/scripts/test_exclusion_eval.py::test_a_split_identity_is_scored_and_the_split_is_reported)

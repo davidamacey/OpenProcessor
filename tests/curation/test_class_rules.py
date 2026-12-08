@@ -11,20 +11,14 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from _registry_doc_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
 from src.services.curation.keymap import reserved_hotkeys
-
-
-# The legacy hardcoded set, kept only as a regression fixture: the
-# derived default must equal this set plus the per-box accept/reject keys
-# y/r and the overlay's backtick.
-LEGACY_RESERVED_HOTKEY_LETTERS = frozenset('gndzxuam/feb')
 
 
 def _entry(registry: InMemoryRegistry, class_id: int) -> Any:
@@ -42,39 +36,57 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 
 @pytest.fixture
-def fake_os() -> AsyncMock:
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'aggregations': {}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    from opensearchpy.exceptions import NotFoundError
-
-    fake.get = AsyncMock(side_effect=NotFoundError('not found'))
-    fake.update = AsyncMock(return_value={})
-    fake.index = AsyncMock(return_value={})
-    return fake
+def merge_counts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
+    """``class_counts`` of the merge route (holdout, relabel, validated), read from the record in
+    production; a test sets ``merge_counts[0]``; the ``client`` serves them."""
+    return [(0, 0, 0)]
 
 
 @pytest.fixture
-def client(registry: InMemoryRegistry, fake_os: AsyncMock, monkeypatch: pytest.MonkeyPatch):
+def client(
+    registry: InMemoryRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    merge_counts: list[tuple[int, int, int]],
+):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from _class_registry_fake import serve_class_counts
+
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
+    serve_class_counts(app, monkeypatch, lambda: merge_counts[0])
     with TestClient(app) as c:
         yield c
 
 
-@pytest.mark.parametrize('name', ['Pickup Truck', 'pickup-truck', 'SUV', '', 'bus!'])
-def test_create_rejects_non_slug_names(
+@pytest.mark.parametrize('name', ['', '!!!'])
+def test_create_rejects_names_with_no_letter_or_digit(
     client: TestClient, registry: InMemoryRegistry, name: str
 ) -> None:
     r = client.post('/curation/projects/default/classes', json={'name': name})
     assert r.status_code == 422, r.text
     assert len(registry.load().classes) == 2
+
+
+@pytest.mark.parametrize(
+    ('typed', 'slug'),
+    [
+        ('Pickup Truck', 'pickup_truck'),
+        ('pickup-truck', 'pickup_truck'),
+        ('Box Truck', 'box_truck'),
+    ],
+)
+def test_create_stores_a_typed_name_as_its_slug(
+    client: TestClient, registry: InMemoryRegistry, typed: str, slug: str
+) -> None:
+    r = client.post('/curation/projects/default/classes', json={'name': typed})
+    assert r.status_code == 201, r.text
+    assert r.json()['class_name'] == slug
+    assert registry.load().classes[-1].class_name == slug
 
 
 def test_rename_rejects_non_slug_names(client: TestClient, registry: InMemoryRegistry) -> None:
@@ -96,10 +108,10 @@ def test_create_and_rename_accept_slug_names(client: TestClient) -> None:
 
 def test_create_with_hotkey(client: TestClient, registry: InMemoryRegistry) -> None:
     r = client.post(
-        '/curation/projects/default/classes', json={'name': 'van', 'hotkey_letter': 'V'}
+        '/curation/projects/default/classes', json={'name': 'van', 'hotkey_letter': 'K'}
     )
     assert r.status_code == 201, r.text
-    assert _entry(registry, r.json()['class_id']).hotkey_letter == 'v'
+    assert _entry(registry, r.json()['class_id']).hotkey_letter == 'k'
 
 
 @pytest.mark.parametrize('letter', ['d', '/', 'b'])
@@ -127,24 +139,17 @@ def test_create_rejects_duplicate_hotkey(client: TestClient, registry: InMemoryR
 
 def test_list_serves_reserved_hotkeys_and_added_at(client: TestClient) -> None:
     body = client.get('/curation/projects/default/classes').json()
-    assert body['reserved_hotkeys'] == sorted(LEGACY_RESERVED_HOTKEY_LETTERS | {'y', 'r', '`'})
+    assert body['reserved_hotkeys'] == sorted(DEFAULT_RESERVED_HOTKEYS)
     assert body['reserved_hotkeys'] == reserved_hotkeys({})
     assert all(c['added_at'] for c in body['classes'])
 
 
 def test_merge_dry_run_reports_counts_without_writing(
-    client: TestClient, registry: InMemoryRegistry, fake_os: AsyncMock
+    client: TestClient,
+    registry: InMemoryRegistry,
+    merge_counts: list[tuple[int, int, int]],
 ) -> None:
-    async def _count(*, index: str, body: dict[str, Any]) -> dict[str, int]:
-        text = str(body)
-        if 'must_not' not in text:
-            # holdout-blocking query: source class AND test_holdout, no negation.
-            return {'count': 2}
-        if 'class_validated' in text:
-            return {'count': 7}
-        return {'count': 40}
-
-    fake_os.count = AsyncMock(side_effect=_count)
+    merge_counts[0] = (2, 40, 7)
     r = client.post(
         '/curation/projects/default/classes/merge?dry_run=true',
         json={'source_id': 1, 'target_id': 0},
@@ -160,7 +165,6 @@ def test_merge_dry_run_reports_counts_without_writing(
         'blocked': True,
     }
     assert not _entry(registry, 1).deprecated
-    fake_os.update_by_query.assert_not_called()
 
 
 def test_merge_dry_run_unknown_class_is_400(client: TestClient) -> None:

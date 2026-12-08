@@ -26,14 +26,13 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from scripts.curation.worker.cascade import _crop_region_jpeg, _expand_bbox
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.verify import (
     candidate_actor,
     candidate_box,
     chain_entry,
     item_verification_fields,
 )
-from src.config import get_region_fields
 from src.config.region_rejection import REJECT_REASON_SANITY_PREFIX
 from src.config.region_source import (
     CANDIDATE_DETECTOR,
@@ -45,18 +44,20 @@ from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
 from src.domain.region_boxes import has_human_text, new_box_placeholder
-from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
-from src.services.detection.region_text import (
+from src.domain.region_text import text_tier
+from src.domain.text_consensus import (
     TEXT_CHOICE_OCR_ONLY,
     TEXT_CHOICE_VLM_INVALID,
     TEXT_SOURCE_OCR,
-    DominantTextConfig,
-    DominantTextReading,
-    OcrLine,
-    ocr_engine_id,
-    ocr_needed,
-    read_dominant_text,
-    resolve_region_text,
+    reading_fields,
+)
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
+from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
+from src.services.detection.region_text import TEXT_BOX_ATTRS, OcrLine, ocr_needed, ocr_reader
+from src.services.detection.region_text_read import (
+    read_region_text,
+    resolve_text_fields,
+    text_region_box,
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
     from scripts.curation.worker.state import _ItemTask
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
+    from src.services.curation.item_cuts import Box, ItemCuts
     from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 
 
@@ -96,7 +98,7 @@ async def read_item_lines(
     caller then writes no item text, so the next pass retries)."""
     try:
         return await ocr.read_lines(crop_jpeg)
-    except Exception as exc:
+    except OcrUnavailableError as exc:
         logger.warning('item_text_ocr_failed', crop_id=crop_id, error=str(exc))
         return None
 
@@ -108,45 +110,8 @@ def item_text_fields(lines: list[OcrLine] | None, *, min_confidence: float) -> d
     return item_text_update(lines, min_confidence=min_confidence)
 
 
-async def read_region_text(
-    ocr: PaddleOcrTextRecognizer,
-    crop_jpeg: bytes,
-    region_in_crop: tuple[float, float, float, float],
-    profile: DetectionProfile,
-    crop_id: str,
-) -> DominantTextReading | None:
-    """OCR the region (cut from the item crop) and pick its dominant text.
-
-    ``None`` when the OCR call failed -- distinct from a reading with no
-    text, which is a real "nothing legible" answer.
-    """
-    margin = max(0.0, profile.text_crop_margin)
-    box = _expand_bbox(region_in_crop, 1.0 + 2.0 * margin) if margin else region_in_crop
-    try:
-        region_jpeg = _crop_region_jpeg(crop_jpeg, box)
-        lines = await ocr.read_region_lines(region_jpeg, min_height=profile.text_crop_min_height)
-    except Exception as exc:
-        logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
-        return None
-    return read_dominant_text(lines, DominantTextConfig.from_profile(profile))
-
-
-_TEXT_ATTRS = (
-    'text',
-    'text_raw',
-    'text_source',
-    'text_confidence',
-    'text_engine_version',
-    'text_vlm',
-    'text_ocr',
-    'text_disagreement',
-    'text_choice',
-    'text_vlm_invalid',
-)
-
-
 def _drop_region_text(doc: dict[str, Any]) -> None:
-    for attr in _TEXT_ATTRS:
+    for attr in TEXT_BOX_ATTRS:
         doc.pop(attr, None)
 
 
@@ -154,8 +119,8 @@ async def apply_region_text(
     doc: dict[str, Any],
     *,
     ocr: PaddleOcrTextRecognizer,
-    crop_jpeg: bytes | None,
-    region_in_crop: tuple[float, float, float, float],
+    cuts: ItemCuts | None,
+    region_in_crop: Box,
     profile: DetectionProfile,
     crop_id: str,
     vlm_text: str | None,
@@ -184,36 +149,23 @@ async def apply_region_text(
     rules = rules or region_text_rules(profile)
     vlm_usable = vlm_text if vlm_text and rules.invalid_reason(vlm_text) is None else None
     reading = None
-    if crop_jpeg is not None and ocr_needed(
+    if cuts is not None and ocr_needed(
         profile.text_reader, vlm_text=vlm_usable, vlm_available=vlm_available
     ):
-        reading = await read_region_text(ocr, crop_jpeg, region_in_crop, profile, crop_id)
-    fields = resolve_region_text(
-        profile.text_reader,
+        try:
+            reading = await read_region_text(ocr, cuts, region_in_crop, profile)
+        except OcrUnavailableError as exc:
+            logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
+    fields = resolve_text_fields(
+        profile,
+        reading,
+        rules=rules,
         vlm_text=vlm_text,
         vlm_confidence=vlm_confidence,
-        vlm_engine=vlm_model or '',
-        ocr=reading,
-        ocr_engine=ocr_engine_id(profile),
-        normalizer=DominantTextConfig.from_profile(profile).normalizer,
-        rules=rules,
+        vlm_model=vlm_model,
     )
     _drop_region_text(doc)
     doc.update(fields)
-
-
-_TEXT_BOX_ATTRS = (
-    'text',
-    'text_raw',
-    'text_source',
-    'text_engine_version',
-    'text_confidence',
-    'text_vlm',
-    'text_ocr',
-    'text_choice',
-    'text_vlm_invalid',
-    'text_disagreement',
-)
 
 
 def _box_with_resolved_text(box: RegionBox, doc: dict[str, Any]) -> RegionBox:
@@ -231,8 +183,8 @@ def _box_with_resolved_text(box: RegionBox, doc: dict[str, Any]) -> RegionBox:
     """
     if has_human_text(box):
         return box
-    updates: dict[str, Any] = dict.fromkeys(_TEXT_BOX_ATTRS)
-    updates.update({attr: doc[attr] for attr in _TEXT_BOX_ATTRS if attr in doc})
+    updates: dict[str, Any] = dict.fromkeys(TEXT_BOX_ATTRS)
+    updates.update({attr: doc[attr] for attr in TEXT_BOX_ATTRS if attr in doc})
     return dataclasses.replace(box, **updates)
 
 
@@ -288,7 +240,9 @@ async def accept_without_vlm(
     if not t.candidates or t.crop_jpeg is None:
         msg = f'accept_without_vlm needs at least one candidate and crop bytes (crop {t.crop_id})'
         raise ValueError(msg)
-    F = get_region_fields()
+    cuts = cuts_of(t)
+    if profile.reads_text:
+        await cuts.load([text_region_box(profile, c.bbox_in_crop) for c in t.candidates])
     boxes: list[RegionBox] = []
     for i, cand in enumerate(t.candidates):
         actor = candidate_actor(cand)
@@ -313,7 +267,7 @@ async def accept_without_vlm(
             await apply_region_text(
                 text_doc,
                 ocr=ocr,
-                crop_jpeg=t.crop_jpeg,
+                cuts=cuts,
                 region_in_crop=cand.bbox_in_crop,
                 profile=profile,
                 crop_id=t.crop_id,
@@ -338,8 +292,8 @@ async def accept_without_vlm(
     # read from ``update_doc`` before that merge (see ``pipeline._box_list_doc``).
     t.pending_boxes = boxes
     t.update_doc = {
-        F.status: status,
-        F.detector_chain: list(t.detection_trace),
+        'region_status': status,
+        'region_detector_chain': list(t.detection_trace),
         **item_verification_fields(verified=False, verifier=None),
     }
 
@@ -363,7 +317,8 @@ def apply_text_hint_fallback(
     doc['text'] = text
     doc['text_raw'] = text
     doc['text_source'] = TEXT_SOURCE_OCR
-    doc['text_engine_version'] = ocr_engine_id(profile)
+    doc.update(reading_fields(text, ocr_reader(profile), profile.text_confusables))
+    doc['text_tier'] = text_tier(text, None, profile.text_confident_char_min)
     doc['text_confidence'] = confidence
     doc['text_choice'] = (
         TEXT_CHOICE_VLM_INVALID if doc.get('text_vlm_invalid') else TEXT_CHOICE_OCR_ONLY
@@ -378,6 +333,5 @@ __all__ = [
     'candidate_detector',
     'item_text_fields',
     'read_item_lines',
-    'read_region_text',
     'resolve_rejected_box_text',
 ]

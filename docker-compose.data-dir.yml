@@ -1,0 +1,59 @@
+# Opt-in overlay: keep the PostgreSQL and Valkey data under one host directory
+# (OP_DATA_DIR in .env, an absolute path on SSD or NVMe) instead of Docker named volumes.
+# Docker's data root is often a spinning array; a database commit waits on the disk, so ingest
+# is several times slower there. The CLI, the Makefile and scripts/setup.sh add this file by
+# themselves when OP_DATA_DIR is set; with plain Compose add it with -f.
+#
+# Usage:
+#   OP_DATA_DIR=/srv/openprocessor docker compose -f docker-compose.yml -f docker-compose.data-dir.yml up -d
+#
+# Long syntax with create_host_path: false: a missing directory is an error, never a silent
+# empty database (the short syntax would create it root-owned and start empty). The CLI
+# (scripts/lib/data_dir.sh) creates the directories and refuses to start when a named
+# volume still holds data and the directory is empty. Service volumes merge by container path,
+# so each entry below replaces the base file's named volume at the same path.
+# https://docs.docker.com/reference/compose-file/services/#volumes
+# https://docs.docker.com/reference/compose-file/merge/
+
+services:
+  postgres:
+    volumes:
+      - type: bind
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+  # The backup worker reads the free space of the Postgres disk through a read-only view of an empty
+  # folder beside the cluster folder (the installer and the CLI create it, scripts/lib/data_dir.sh). Under
+  # OP_DATA_DIR the named volume the base file mounts stays empty, so its `volume.subpath` cannot be used.
+  # A path inside the cluster cannot be bound either: `compose up` creates every container before it
+  # starts any, the daemon checks a bind source at create time, and `initdb` makes the cluster folders
+  # only when postgres first runs (and refuses a data directory that is not empty). No cluster file is
+  # readable through this folder.
+  # https://docs.docker.com/engine/storage/bind-mounts/
+  backup-worker:
+    volumes:
+      - type: bind
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres-free-space
+        target: /pgdata
+        read_only: true
+        bind:
+          create_host_path: false
+  valkey:
+    volumes:
+      - type: bind
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/valkey
+        target: /data
+        bind:
+          create_host_path: false
+
+# The store (uploaded originals, with the landing folder inside it) is one named volume shared by
+# many services, so the overlay re-points the volume itself instead of each mount. A missing
+# directory is an error (no create_host_path for a driver_opts bind), never an empty store.
+volumes:
+  openprocessor-store:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/store

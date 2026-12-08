@@ -7,23 +7,31 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
     <title>Cropwright</title>
-    <!-- __INGEST_MAX_REQUEST_MB__ is substituted at container start
-         (docker-entrypoint.sh) from OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB —
-         the deployment-owned nginx client_max_body_size cap ingestConfig.ts's
-         upload chunk planner needs to know (docs/design/
-         ingest-ui-and-acceptance-plan-2026-09-24.md §A.4). The
-         unresolved literal `__INGEST_MAX_REQUEST_MB__` (local dev, or
-         a skipped entrypoint) is recognized by ingestConfig.ts as
-         "unset" the same way normalizeApiPrefix treats __API_PREFIX__. -->
-    <script>
-      window.__CROPWRIGHT_INGEST_MAX_REQUEST_MB__ = '__INGEST_MAX_REQUEST_MB__';
-      // W10 dataset-archive upload cap (OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB);
-      // the unresolved literal means "unset" (src/lib/datasets/uploadCap.ts).
-      window.__CROPWRIGHT_DATASET_UPLOAD_MAX_MB__ = '__DATASET_UPLOAD_MAX_MB__';
-    </script>
+    <!-- The deployment's own values (the upload caps) come from /runtime-config.js, a file the
+         container's entrypoint rewrites at start. They are not an inline script because the
+         content security policy allows an inline script only by its hash, and the hash of a
+         script rewritten at start cannot be known at build. -->
+    <script src="/runtime-config.js"></script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>
+    <!-- Shown until the app mounts: the first loads (session, projects, region profile) can take
+         seconds on a busy API, and the page was a blank dark screen meanwhile. -->
+    <p
+      id="boot-splash"
+      role="status"
+      style="
+        margin: 0;
+        padding: 1.5rem;
+        font:
+          14px system-ui,
+          sans-serif;
+        color: #a1a1aa;
+        background: #09090b;
+      "
+    >
+      Loading…
+    </p>
   </body>
 </html>

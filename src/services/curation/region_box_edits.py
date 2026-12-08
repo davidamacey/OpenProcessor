@@ -1,58 +1,59 @@
-"""Human edits over the per-item region-box list.
+"""A person's box edits as acts on the record.
 
-Pure (no I/O). Every human writer -- ``PUT /crops/{id}/regions`` and its
-batch form, ``PATCH /crops/{id}/regions/{box_id}``, ``POST
-/regions/batch_box_state``, ``PATCH region_meta`` and ``POST
-/regions/batch_status`` -- builds its new box list through the functions
-here, so each invariant has exactly one implementation:
-
-- a box's state transition (:func:`with_state`): the rejection reason and
-  the false-positive cluster placement follow the state, whichever writer
-  made the transition;
-- a human-moved box is human geometry (:func:`human_geometry`);
-- a human-typed text carries the human stamps (:func:`human_text_fields`);
-- a whole-set status over the list (:func:`boxes_with_status`);
-- bbox validation (:func:`validate_bbox_norm`) and same-box detection
-  (:func:`same_box`).
+Each function here returns the builder of one act (:data:`~src.services.record.human.Builder`): it
+reads the item as the person saw it (the box list of the fold, read under the item lock), compares
+the revision the editor held, and turns the edit into claims with
+:mod:`src.domain.claim_builders_region`. The box rules themselves (state transitions, whole-set
+verdicts, the diff) are the pure functions of :mod:`src.domain.region_edit_rules`; this module adds
+what needs the folded item: ids minted above every id the item ever had, the parent frame, the
+stale-revision check and the request validation (:func:`validate_bbox_norm`,
+:func:`validate_box_state`).
 """
 
 from __future__ import annotations
 
-import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
-from src.config.region_rejection import (
-    REJECT_REASON_HUMAN,
-    REJECT_REASON_NO_VERDICT,
-    REJECT_REASON_VERIFIER,
+from pydantic import ValidationError
+
+from src.config.region_state import BOX_STATE_ROUTES
+from src.domain import claim_builders_region as regions
+from src.domain.claims import ClaimError
+from src.domain.region_boxes import RegionBox, RegionBoxWriteError, box_seq_floor
+from src.domain.region_edit_rules import (
+    BOX_MATCH_TOLERANCE,
+    BoxEdit,
+    same_box as same_stored_box,
+    with_state,
 )
-from src.config.region_state import BOX_STATE_ROUTES, RegionStatus
-from src.domain.region_boxes import RegionBox, RegionBoxWriteError, next_box_id, read_boxes
-from src.services.curation.cluster_ids import FALSE_POSITIVE_REGION_CLUSTER_ID
-from src.services.detection.region_text import TEXT_CHOICE_HUMAN
+from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
+from src.services.record.human import Act
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+    from src.domain.claim_payloads import Box4
+    from src.services.record.human import Builder, Seen
 
 
-_FALSE_POSITIVE = RegionStatus.FALSE_POSITIVE.value
+class RegionRevisionConflictError(Exception):
+    """The editor's ``expected_region_revision`` is not the item's (wire 409 ``region_conflict``)."""
 
-BOX_MATCH_TOLERANCE = 1e-4
-"""Max per-coordinate difference (normalized source frame) for a PUT box
-to count as the stored box: well under a pixel at any practical image
-size, well over the float noise of a frame projection round trip."""
+    def __init__(self, crop_id: str, current: int) -> None:
+        super().__init__(f'{crop_id}: region revision is {current}')
+        self.crop_id = crop_id
+        self.current = current
 
 
 def same_box(a: Any, b: Any, *, tol: float = BOX_MATCH_TOLERANCE) -> bool:
-    """True when ``a`` and ``b`` are both 4-number boxes within ``tol``."""
+    """True when ``a`` and ``b`` are both 4-number boxes within ``tol``: the rule of
+    :func:`~src.domain.region_edit_rules.same_box` for boxes read from a document, where a value may
+    be missing or not a list."""
     if not isinstance(a, list | tuple) or not isinstance(b, list | tuple):
         return False
-    if len(a) != 4 or len(b) != 4:
-        return False
     try:
-        return all(abs(float(x) - float(y)) <= tol for x, y in zip(a, b, strict=True))
+        return same_stored_box([float(v) for v in a], [float(v) for v in b], tol=tol)
     except (TypeError, ValueError):
         return False
 
@@ -73,14 +74,12 @@ _BOX_STATE_ROUTES_BY_NAME = {r.route: r.states for r in BOX_STATE_ROUTES}
 
 
 def validate_box_state(route: str, state: str | None) -> None:
-    """Enforce ``BOX_STATE_ROUTES`` (``src/config/region_state.py``) on
-    write, not just serve it on ``GET .../regions/statuses``.
+    """Enforce ``BOX_STATE_ROUTES`` (``src/config/region_state.py``) on write, not just serve it on
+    ``GET .../regions/statuses``.
 
-    ``route`` is the exact ``BoxStateRoute.route`` string (e.g. ``'PATCH
-    /crops/{crop_id}/regions/{box_id}'``); a route this table doesn't know
-    about is a programming error (``ValueError``), never a client-facing
-    422. ``state=None`` (untouched / no state in this write) is always
-    fine -- the caller may not be setting a state at all.
+    ``route`` is the exact ``BoxStateRoute.route`` string; a route the table does not know is a
+    programming error (``ValueError``), never a client-facing 422. ``state=None`` (no state in this
+    write) is always fine.
     """
     if state is None:
         return
@@ -94,221 +93,260 @@ def validate_box_state(route: str, state: str | None) -> None:
         raise RegionBoxWriteError(msg)
 
 
-def with_state(box: RegionBox, state: str, *, rejection_reason: str | None = None) -> RegionBox:
-    """The one human state transition of a single box.
+def parent_to_source_bbox(
+    region_in_parent: Sequence[float], parent_bbox_norm: Sequence[float]
+) -> Box4:
+    """Project a box drawn in the item-crop frame into the source frame through the item's own box.
 
-    - ``rejected``: carries ``rejection_reason`` (default
-      :data:`REJECT_REASON_HUMAN`, which also marks the box human-owned,
-      :func:`~src.domain.region_boxes.is_human_owned`). A
-      re-reject re-stamps the reason: a human reject over a verifier
-      reject is a human decision now.
-    - every other state clears the reason, so a box never carries a stale
-      verdict from an earlier state.
-    - ``false_positive``: parked in the permanent FP cluster; leaving it
-      releases the box for re-clustering. Re-asserting the box's current
-      non-rejected state changes nothing (cluster placement stays).
-    """
-    if state == box.state and state != 'rejected':
-        return box
-    changes: dict[str, Any] = {
-        'state': state,
-        'rejection_reason': (rejection_reason or REJECT_REASON_HUMAN)
-        if state == 'rejected'
-        else None,
-    }
-    if state == _FALSE_POSITIVE:
-        changes.update(
-            cluster_id=FALSE_POSITIVE_REGION_CLUSTER_ID, cluster_subid=None, cluster_distance=0.0
+    Raises :class:`RegionBoxWriteError` when the item has no usable box to project through."""
+    px1, py1, px2, py2 = (float(v) for v in parent_bbox_norm)
+    if px2 <= px1 or py2 <= py1:
+        msg = 'item bbox_norm is degenerate'
+        raise RegionBoxWriteError(msg)
+    x1, y1, x2, y2 = (float(v) for v in region_in_parent)
+    return crop_norm_to_source_norm((x1, y1, x2, y2), (px1, py1, px2, py2))
+
+
+def shown_boxes(seen: Seen) -> list[RegionBox]:
+    """The boxes the person sees now: the folded box list of the item."""
+    return [
+        RegionBox(
+            box_id=b.box_id,
+            bbox_norm=tuple(b.bbox),  # type: ignore[arg-type]
+            state=b.state,
+            score=b.score,
+            detector=b.detector,
+            detector_version=b.detector_version,
+            source=b.source,
+            bbox_correct=b.bbox_correct,
+            confidence=b.confidence,
+            rejection_reason=b.rejection_reason,
+            text=b.text,
+            text_source=b.text_source,
+            text_fold=b.text_fold,
+            text_choice=b.text_choice,
+            text_disagreement=b.text_disagreement,
+            detected_at=b.detected_at,
         )
-    elif box.state == _FALSE_POSITIVE:
-        changes.update(cluster_id=None, cluster_subid=None, cluster_distance=None)
-    return dataclasses.replace(box, **changes)
+        for b in seen.fold.boxes
+    ]
 
 
-def human_geometry(
-    box: RegionBox, bbox: Sequence[float], *, detector: str, detector_version: str, now: str | None
-) -> RegionBox:
-    """``box`` moved to ``bbox`` by a human.
-
-    Within :data:`BOX_MATCH_TOLERANCE` of the stored geometry this is a
-    confirmation, not an edit: the stored box (its exact coordinates and
-    provenance) is kept. A different box is human geometry: the human is
-    the detector (found ``now``), the score is ``1.0``, and the verdict
-    keys that judged the old geometry are cleared. State, rejection
-    reason and text stay.
-    """
-    if same_box(bbox, box.bbox_norm):
-        return box
-    return dataclasses.replace(
-        box,
-        bbox_norm=tuple(float(v) for v in bbox),  # type: ignore[arg-type]
-        detector=detector,
-        detector_version=detector_version,
-        score=1.0,
-        source='human',
-        bbox_correct=None,
-        confidence=None,
-        detected_at=now,
+def box_seq_of(seen: Seen) -> int:
+    """The floor a person's new box id is minted above: the one rule the worker uses too
+    (:func:`~src.domain.region_boxes.box_seq_floor`), with the boxes shown now."""
+    return box_seq_floor(
+        seen.inputs.item.box_seq, seen.inputs.claims, (b.box_id for b in seen.fold.boxes)
     )
 
 
-def human_text_fields(text: str) -> dict[str, Any]:
-    """The text attributes a human-typed ``text`` sets on a box: the human
-    reading is ground truth, so the text readers know not to overwrite it
-    (``text_source == 'human'`` also marks the box human-owned)."""
-    return {
-        'text': text,
-        'text_source': 'human',
-        'text_confidence': 1.0 if text else None,
-        'text_choice': TEXT_CHOICE_HUMAN,
-    }
+def _checked(seen: Seen, expected: int | None) -> None:
+    if expected is not None and seen.state.region_revision != expected:
+        raise RegionRevisionConflictError(seen.view.crop_id, seen.state.region_revision)
 
 
-def apply_put_boxes(
-    current: dict[str, Any],
-    requested: Sequence[dict[str, Any]],
+NO_ACCEPTED_BOX = (
+    'no_accepted_box: no box is proposed or reopenable by a whole-set confirm; '
+    'accept false-positive or human-rejected boxes one by one with '
+    'PATCH /crops/{crop_id}/regions/{box_id} {"state": "accepted"}, '
+    'or undo the earlier edit'
+)
+"""What a person is told when a whole-set confirm has no box it may settle."""
+
+
+def _act(make: Callable[[], regions.RegionWrite]) -> Act:
+    """The claims of an edit; a payload the claim model refuses is the person's invalid edit."""
+    try:
+        return Act(claims=make().drafts)
+    except (ValidationError, ClaimError) as exc:
+        raise RegionBoxWriteError(str(exc)) from exc
+    except RegionBoxWriteError as exc:
+        if str(exc) == 'no_accepted_box':
+            raise RegionBoxWriteError(NO_ACCEPTED_BOX) from exc
+        raise
+
+
+def _edit(raw: Mapping[str, Any], frame: str, seen: Seen) -> BoxEdit:
+    bbox = raw.get('bbox_norm')
+    if bbox is not None:
+        validate_bbox_norm(bbox)
+        if frame == 'parent':
+            bbox = parent_to_source_bbox(bbox, seen.state.bbox)
+        bbox = tuple(float(v) for v in bbox)
+    return BoxEdit(raw.get('box_id'), bbox, raw.get('state'), raw.get('text'))
+
+
+def put_builder(
+    requested: Sequence[Mapping[str, Any]],
     *,
     frame: str,
-    F: RegionFields | None = None,
-    project_parent_to_source: Callable[[Sequence[float], Any], Sequence[float]] | None = None,
-    human_detector: str = 'human',
-    human_detector_version: str = '1',
-    now: str | None = None,
-) -> list[RegionBox]:
-    """Sibling-preserving merge for ``PUT /crops/{crop_id}/regions``.
+    whole_set_status: str | None,
+    expected_revision: int | None,
+    op_id: str,
+) -> Builder:
+    """``PUT /crops/{id}/regions`` and ``PUT /crops/batch_regions``: the full list, as a diff."""
 
-    ``requested`` is the full list, in display order: an element with only ``box_id`` keeps its stored box
-    untouched;
-    one with ``box_id`` plus other keys patches just those keys onto the
-    stored box (:func:`human_geometry`, :func:`with_state`,
-    :func:`human_text_fields`); ``box_id: None`` (or omitted) is a new
-    human box, assigned the next id (``bbox_norm`` required) and
-    defaulting to ``accepted`` when ``state`` is omitted.
-    Omitting a stored box from ``requested`` deletes it. A duplicate
-    ``box_id`` is an error.
-
-    ``now`` stamps ``detected_at`` on the boxes a human draws or moves.
-    ``project_parent_to_source(bbox, item_bbox_norm)`` is supplied by the
-    caller for ``frame == 'parent'`` (the item crop's own
-    ``bbox_norm`` is the frame to project through); this module stays pure
-    and does no frame geometry itself.
-    """
-    F = F or get_region_fields()
-    existing = {b.box_id: b for b in read_boxes(current, F)}
-    seq = int(current.get(F.box_seq) or 0)
-    result: list[RegionBox] = []
-    seen: set[str] = set()
-
-    for element in requested:
-        box_id = element.get('box_id')
-        bbox = element.get('bbox_norm')
-        if bbox is not None:
-            validate_bbox_norm(bbox)
-            if frame == 'parent':
-                if project_parent_to_source is None:
-                    msg = "frame='parent' requires project_parent_to_source"
-                    raise RegionBoxWriteError(msg)
-                bbox = project_parent_to_source(bbox, current.get('bbox_norm'))
-        if box_id is None:
-            if bbox is None:
-                msg = 'bbox_required: a new box needs a bbox_norm'
-                raise RegionBoxWriteError(msg)
-            new_id = next_box_id([*existing.values(), *result], seq=seq)
-            box = RegionBox(
-                box_id=new_id,
-                bbox_norm=tuple(float(v) for v in bbox),  # type: ignore[arg-type]
-                state='accepted',
-                score=1.0,
-                detector=human_detector,
-                detector_version=human_detector_version,
-                source='human',
-                detected_at=now,
+    def build(seen: Seen) -> Act:
+        _checked(seen, expected_revision)
+        return _act(
+            lambda: regions.put_regions(
+                seen.view,
+                shown_boxes(seen),
+                [_edit(r, frame, seen) for r in requested],
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+                whole_set_status=whole_set_status,
             )
-        else:
-            if box_id in seen:
-                msg = f'duplicate_box_id: {box_id!r}'
-                raise RegionBoxWriteError(msg)
-            seen.add(box_id)
-            stored = existing.get(box_id)
-            if stored is None:
-                msg = f'unknown box_id: {box_id!r}'
-                raise RegionBoxWriteError(msg)
-            box = stored
-            if bbox is not None:
-                box = human_geometry(
-                    box,
-                    bbox,
-                    detector=human_detector,
-                    detector_version=human_detector_version,
-                    now=now,
-                )
-        if element.get('state') is not None:
-            box = with_state(box, element['state'])
-        if element.get('text') is not None:
-            box = dataclasses.replace(box, **human_text_fields(element['text']))
-        result.append(box)
+        )
 
-    return result
+    return build
 
 
-def _is_verifier_rejected(box: RegionBox) -> bool:
-    return box.state == 'rejected' and box.rejection_reason in (
-        REJECT_REASON_VERIFIER,
-        REJECT_REASON_NO_VERDICT,
-    )
+def patch_builder(
+    box_id: str,
+    *,
+    state: str | None,
+    text: str | None,
+    expected_revision: int | None,
+    op_id: str,
+) -> Builder:
+    """``PATCH /crops/{id}/regions/{box_id}``: one box's state or text, the siblings untouched."""
 
-
-def boxes_with_status(
-    status: str, boxes: Sequence[RegionBox], *, rejection_reason: str | None = None
-) -> list[RegionBox]:
-    """Whole-set human status transition over the list.
-
-    A whole-set confirm never overrides a per-box decision that already
-    settled a box; it only settles the undecided ones. ``rejection_reason``
-    (a reviewer's note) replaces the default human reason on the boxes a
-    ``verify_rejected`` write rejects.
-    """
-    if status == RegionStatus.DETECTED.value:
-        if not boxes:
-            msg = 'no_boxes'
+    def build(seen: Seen) -> Act:
+        _checked(seen, expected_revision)
+        shown = shown_boxes(seen)
+        if box_id not in {b.box_id for b in shown}:
+            msg = f'unknown box_id: {box_id!r}'
             raise RegionBoxWriteError(msg)
-        result = [with_state(b, 'accepted') if b.state == 'proposed' else b for b in boxes]
-        if not any(b.state == 'accepted' for b in result):
-            # Nothing was proposed or accepted: this confirm is a human
-            # reversing the verifier's rejection of every box. Reopen only
-            # the boxes the VERIFIER rejected -- a human's
-            # own per-box reject or a sanity-gate reject is never silently
-            # overridden. A whole-set HUMAN reject followed by a confirm
-            # therefore 422s: a per-box and a whole-set human reject share
-            # the same reason and can't be told apart, and `POST
-            # .../region/undo` is the documented way back.
-            result = [with_state(b, 'accepted') if _is_verifier_rejected(b) else b for b in boxes]
-        if not any(b.state == 'accepted' for b in result):
-            msg = (
-                'no_accepted_box: no box is proposed or reopenable by a whole-set confirm; '
-                'accept false-positive or human-rejected boxes one by one with '
-                'PATCH /crops/{crop_id}/regions/{box_id} {"state": "accepted"}, '
-                'or undo the earlier edit'
+        return _act(
+            lambda: regions.patch_box(
+                seen.view,
+                shown,
+                box_id,
+                state=state,
+                text=text,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
             )
+        )
+
+    return build
+
+
+def add_box_builder(bbox_norm: Sequence[float], *, text: str | None, op_id: str) -> Builder:
+    """A box a person drew in the source frame (with its text when given), the siblings untouched:
+    the list is the boxes shown now plus the new one."""
+
+    def build(seen: Seen) -> Act:
+        validate_bbox_norm(bbox_norm)
+        shown = shown_boxes(seen)
+        edits = [BoxEdit(b.box_id) for b in shown] + [
+            BoxEdit(None, tuple(float(v) for v in bbox_norm), None, text)  # type: ignore[arg-type]
+        ]
+        return _act(
+            lambda: regions.put_regions(
+                seen.view,
+                shown,
+                edits,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+            )
+        )
+
+    return build
+
+
+def batch_state_builder(
+    box_ids_by_crop: Mapping[str, Sequence[str]],
+    state: str,
+    *,
+    expected_revisions: Mapping[str, int],
+    op_id: str,
+) -> Builder:
+    """``POST /regions/batch_box_state``: one state on the named boxes of each item."""
+
+    def build(seen: Seen) -> Act:
+        crop_id = seen.view.crop_id
+        _checked(seen, expected_revisions.get(crop_id))
+        shown = shown_boxes(seen)
+        named = list(box_ids_by_crop.get(crop_id, ()))
+        missing = sorted(set(named) - {b.box_id for b in shown})
+        if missing:
+            msg = f'unknown box_id(s): {missing!r}'
             raise RegionBoxWriteError(msg)
-        return result
-    if status == RegionStatus.FALSE_POSITIVE.value:
-        return [with_state(b, _FALSE_POSITIVE) for b in boxes]
-    if status == RegionStatus.VERIFY_REJECTED.value:
-        return [with_state(b, 'rejected', rejection_reason=rejection_reason) for b in boxes]
-    if status == RegionStatus.NO_REGION_VISIBLE.value:
-        return []
-    msg = f'unsupported whole-set status: {status!r}'
-    raise RegionBoxWriteError(msg)
+        return _act(
+            lambda: regions.batch_box_state(
+                seen.view,
+                shown,
+                named,
+                state,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+            )
+        )
+
+    return build
+
+
+def status_builder(
+    status: str, *, rejection_reason: str | None, expected_revision: int | None, op_id: str
+) -> Builder:
+    """``PATCH /crops/{id}/region_meta`` and ``POST /regions/batch_status``: a whole-set verdict,
+    one state claim for every box of the resulting list."""
+
+    def build(seen: Seen) -> Act:
+        _checked(seen, expected_revision)
+        return _act(
+            lambda: regions.set_region_status(
+                seen.view,
+                shown_boxes(seen),
+                status,
+                rejection_reason=rejection_reason,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+            )
+        )
+
+    return build
+
+
+def reason_builder(reason: str | None, *, expected_revision: int | None, op_id: str) -> Builder:
+    """A reason-only ``region_meta`` patch: every rejected box gets the person's reason."""
+
+    def build(seen: Seen) -> Act:
+        _checked(seen, expected_revision)
+        return _act(
+            lambda: regions.set_rejection_reason(
+                seen.view,
+                shown_boxes(seen),
+                reason,
+                box_seq=box_seq_of(seen),
+                region_seq=seen.state.region_seen_seq,
+                op_id=op_id,
+            )
+        )
+
+    return build
 
 
 __all__ = [
     'BOX_MATCH_TOLERANCE',
-    'apply_put_boxes',
-    'boxes_with_status',
-    'human_geometry',
-    'human_text_fields',
+    'RegionRevisionConflictError',
+    'add_box_builder',
+    'batch_state_builder',
+    'box_seq_of',
+    'parent_to_source_bbox',
+    'patch_builder',
+    'put_builder',
+    'reason_builder',
     'same_box',
+    'shown_boxes',
+    'status_builder',
     'validate_bbox_norm',
     'validate_box_state',
     'with_state',

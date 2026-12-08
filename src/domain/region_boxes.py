@@ -3,10 +3,10 @@
 Regions are always a list per item. N=1 is a list of one — there is no
 separate "single box" code path.
 
-This module is pure (no I/O): every OpenSearch reader/writer routes
+This module is pure (no I/O): every reader/writer routes
 through :func:`read_boxes` / :func:`boxes_write_fields` so the list, the
 item-level summary fields (``region_count``, ``region_revision``, …) and
-the nested query builder (:func:`box_query`) can never disagree.
+the nested query path can never disagree.
 
 Scope note: this pass implements the core primitives only (storage
 element, read/write, id assignment, status derivation, nested-query
@@ -21,13 +21,15 @@ import dataclasses
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN
+from src.config.region_source import CANDIDATE_IMPORT
 from src.config.region_state import RegionStatus
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from src.domain.claims import Claim
 
 
 BOX_STATES: tuple[str, ...] = (
@@ -42,7 +44,7 @@ BOX_STATES: tuple[str, ...] = (
 class RegionBox:
     """One element of the ``region_boxes`` nested list.
 
-    Element keys are fixed strings (not ``RegionFields``-indirected) —
+    Element keys are fixed strings —
     the list is new, so no deployment has legacy names for them.
     """
 
@@ -59,39 +61,61 @@ class RegionBox:
     text: str | None = None
     text_raw: str | None = None
     text_source: str | None = None
-    text_engine_version: str | None = None
+    text_frame: str | None = None
+    text_norm: str | None = None
+    text_fold: str | None = None
     text_confidence: float | None = None
+    text_conf_char_min: float | None = None
+    text_reader: str | None = None
+    text_reader_version: str | None = None
+    #: A vote over the frames of one object: its confidence tier, the frames voting, the frames
+    #: agreeing with the winner and the id of the vote. Null on a reading no vote made.
+    text_tier: str | None = None
+    text_frames: int | None = None
+    text_frames_agree: int | None = None
+    text_vote_id: str | None = None
     text_vlm: str | None = None
     text_ocr: str | None = None
     text_choice: str | None = None
     text_vlm_invalid: str | None = None
     text_disagreement: bool | None = None
-    cluster_id: int | None = None
-    cluster_subid: str | None = None
-    cluster_distance: float | None = None
+    cluster_partition_id: str | None = None
+    cluster_uid: str | None = None
+    cluster_state: str | None = None
+    cluster_score: float | None = None
+    cluster_margin: float | None = None
+    cluster_assigned_by: str | None = None
     detected_at: str | None = None
 
     def to_doc(self) -> dict[str, Any]:
-        """The nested-list element dict, as written to OpenSearch."""
-        doc = {f.name: getattr(self, f.name) for f in fields(self)}
+        """The nested-list element dict, as stored."""
+        doc = {name: getattr(self, name) for name in _BOX_FIELD_NAMES}
         doc['bbox_norm'] = list(doc['bbox_norm'])
         return doc
 
     @classmethod
     def from_doc(cls, doc: dict[str, Any]) -> RegionBox:
-        known = {f.name for f in fields(cls)}
-        kwargs = {k: v for k, v in doc.items() if k in known}
+        kwargs = {k: v for k, v in doc.items() if k in _BOX_FIELD_NAME_SET}
         bbox = kwargs.get('bbox_norm')
         if bbox is not None:
             kwargs['bbox_norm'] = tuple(bbox)
         return cls(**kwargs)
 
 
-def read_boxes(src: dict[str, Any], F: RegionFields | None = None) -> list[RegionBox]:
-    """Every OpenSearch reader goes through this. Order as stored."""
-    F = F or get_region_fields()
-    raw = src.get(F.boxes) or []
+_BOX_FIELD_NAMES: tuple[str, ...] = tuple(f.name for f in fields(RegionBox))
+_BOX_FIELD_NAME_SET = frozenset(_BOX_FIELD_NAMES)
+
+
+def read_boxes(src: dict[str, Any]) -> list[RegionBox]:
+    """Every reader goes through this. Order as stored."""
+    raw = src.get('region_boxes') or []
     return [RegionBox.from_doc(d) for d in raw]
+
+
+def region_box_display_name(box: RegionBox, *, slot_label: str, ordinal: int) -> str:
+    """The name a region box is drawn with: the text read from it, else ``<slot label> <n>``
+    where ``n`` is its 1-based place in the item's list."""
+    return box.text or f'{slot_label} {ordinal}'
 
 
 def accepted(boxes: Sequence[RegionBox]) -> list[RegionBox]:
@@ -113,6 +137,26 @@ class _HasBoxId(Protocol):
     def box_id(self) -> str: ...
 
 
+def box_id_number(box_id: str | None) -> int:
+    """``N`` of a ``b<N>`` box id; 0 for anything else."""
+    digits = box_id[1:] if box_id and box_id.startswith('b') else ''
+    return int(digits) if digits.isdigit() else 0
+
+
+def box_seq_floor(box_seq: int, claims: Iterable[Claim], shown: Iterable[str] = ()) -> int:
+    """The highest box number an item has ever had: its ``box_seq``, every box id its claim log names
+    (a withdrawn or deleted box too) and the ``shown`` ids. A person's edit does not write
+    ``items.box_seq``, so the person's edits and the worker both mint above this one floor and an id
+    is never reused."""
+    return max(
+        [
+            box_seq,
+            *(box_id_number(c.subject.box_id) for c in claims),
+            *(box_id_number(box_id) for box_id in shown),
+        ]
+    )
+
+
 def next_box_id(existing: Iterable[_HasBoxId], *, seq: int) -> str:
     """``b{max(region_box_seq, max existing id) + 1}``.
 
@@ -120,14 +164,7 @@ def next_box_id(existing: Iterable[_HasBoxId], *, seq: int) -> str:
     high-water mark (``seq``) only ever grows, it is not derived solely
     from what currently exists.
     """
-    max_existing = 0
-    for b in existing:
-        if b.box_id and b.box_id.startswith('b'):
-            try:
-                max_existing = max(max_existing, int(b.box_id[1:]))
-            except ValueError:
-                continue
-    return f'b{max(seq, max_existing) + 1}'
+    return f'b{max([seq, *(box_id_number(b.box_id) for b in existing)]) + 1}'
 
 
 @dataclass(frozen=True)
@@ -287,6 +324,35 @@ def is_human_owned(box: RegionBox) -> bool:
     )
 
 
+def is_locked_box(box: RegionBox) -> bool:
+    """True when no automated writer may touch the box: a person made, rejected or typed it
+    (:func:`is_human_owned`), or a dataset import wrote it and it is not a mere suggestion (a
+    ``label_trust: suggestion`` import writes ``proposed`` boxes, which the machine pipeline may
+    replace)."""
+    return is_human_owned(box) or (box.source == CANDIDATE_IMPORT and box.state != 'proposed')
+
+
+def expand_box(
+    bbox_in_crop: tuple[float, float, float, float], margin: float
+) -> tuple[float, float, float, float]:
+    """Return an axis-aligned expansion of ``bbox_in_crop`` by ``margin``.
+
+    ``margin=1.8`` means the resulting box is 1.8x the original size,
+    centered on the same point, clipped to ``[0, 1]``.
+    """
+    x1, y1, x2, y2 = bbox_in_crop
+    cx = (x1 + x2) * 0.5
+    cy = (y1 + y2) * 0.5
+    hw = (x2 - x1) * 0.5 * margin
+    hh = (y2 - y1) * 0.5 * margin
+    return (
+        max(0.0, cx - hw),
+        max(0.0, cy - hh),
+        min(1.0, cx + hw),
+        min(1.0, cy + hh),
+    )
+
+
 def derive_status(boxes: Sequence[RegionBox], *, empty_status: RegionStatus) -> RegionStatus:
     """Item status from the box list, in a fixed precedence order."""
     if any(b.state == 'accepted' for b in boxes):
@@ -309,38 +375,28 @@ def _best(boxes: Sequence[RegionBox]) -> RegionBox | None:
     return max(boxes, key=lambda b: b.score if b.score is not None else -1.0)
 
 
-def without_cluster(box: RegionBox) -> RegionBox:
-    """``box`` minus its server-owned cluster placement: what is left is
-    the box state a human sees and edits."""
-    return dataclasses.replace(box, cluster_id=None, cluster_subid=None, cluster_distance=None)
-
-
 def boxes_write_fields(
     boxes: Sequence[RegionBox],
     *,
     current_src: dict[str, Any] | None = None,
-    F: RegionFields | None = None,
     set_complete: Any = _UNCHANGED,
-    bump_revision: bool = True,
 ) -> dict[str, Any]:
     """The update-doc fields every box writer sets.
 
     ``current_src`` is the OCC-read ``_source`` every writer already
     holds; it supplies the current ``region_revision`` / ``region_box_seq``
     high-water marks (both default to 0 when absent). ``region_revision``
-    advances unless ``bump_revision`` is false: it is the token an open
-    editor's ``expected_region_revision`` is checked against, so a write
-    that changes nothing the editor sees (a re-cluster) must not advance it.
+    advances on every call: it is the token an open editor's
+    ``expected_region_revision`` is checked against.
 
     Also (re)computes the item-level ``rejection_reason`` on *every* call
     (see below), so it can't go stale on any writer: per-box PATCH, ``PUT
     .../regions``, ``POST regions/batch_box_state``, requeue, the worker.
     """
-    F = F or get_region_fields()
     current_src = current_src or {}
 
     scores = [b.score for b in boxes if b.score is not None]
-    current_seq = int(current_src.get(F.box_seq) or 0)
+    current_seq = int(current_src.get('region_box_seq') or 0)
     max_id_seen = 0
     for b in boxes:
         if b.box_id and b.box_id.startswith('b'):
@@ -350,12 +406,12 @@ def boxes_write_fields(
                 continue
 
     doc: dict[str, Any] = {
-        F.boxes: [b.to_doc() for b in boxes],
-        F.count: sum(1 for b in boxes if b.state == 'accepted'),
-        F.rejected_count: sum(1 for b in boxes if b.state == 'rejected'),
-        F.max_score: max(scores) if scores else None,
-        F.revision: int(current_src.get(F.revision) or 0) + int(bump_revision),
-        F.box_seq: max(current_seq, max_id_seen),
+        'region_boxes': [b.to_doc() for b in boxes],
+        'region_count': sum(1 for b in boxes if b.state == 'accepted'),
+        'region_rejected_count': sum(1 for b in boxes if b.state == 'rejected'),
+        'region_max_score': max(scores) if scores else None,
+        'region_revision': int(current_src.get('region_revision') or 0) + 1,
+        'region_box_seq': max(current_seq, max_id_seen),
     }
     # `rejection_reason` mirrors the highest-scoring REJECTED box, but only
     # when the item has no accepted or false_positive box:
@@ -365,11 +421,11 @@ def boxes_write_fields(
     # actually needs human confirmation.
     has_live_box = any(b.state in ('accepted', RegionStatus.FALSE_POSITIVE.value) for b in boxes)
     rejected_rep = _best([b for b in boxes if b.state == 'rejected'])
-    doc[F.rejection_reason] = (
+    doc['region_rejection_reason'] = (
         rejected_rep.rejection_reason if (not has_live_box and rejected_rep) else None
     )
     if set_complete is not _UNCHANGED:
-        doc[F.set_complete] = set_complete
+        doc['region_set_complete'] = set_complete
     return doc
 
 
@@ -377,38 +433,20 @@ class RegionBoxWriteError(ValueError):
     """A human box write the request can't satisfy (422)."""
 
 
-def box_query(clause: dict[str, Any], F: RegionFields | None = None) -> dict[str, Any]:
-    """Wrap a per-box clause in the one nested-query shape every reader uses."""
-    F = F or get_region_fields()
-    return {'nested': {'path': F.boxes, 'query': clause}}
-
-
-def has_any_box_query(F: RegionFields | None = None) -> dict[str, Any]:
-    """``region_count >= 1`` OR ``region_rejected_count >= 1``."""
-    F = F or get_region_fields()
-    return {
-        'bool': {
-            'should': [
-                {'range': {F.count: {'gte': 1}}},
-                {'range': {F.rejected_count: {'gte': 1}}},
-            ],
-            'minimum_should_match': 1,
-        }
-    }
-
-
 __all__ = [
     'BOX_STATES',
     'RegionBox',
     'RegionBoxWriteError',
     'accepted',
-    'box_query',
+    'box_id_number',
+    'box_seq_floor',
     'boxes_write_fields',
     'derive_status',
+    'expand_box',
     'finalize_box_ids',
-    'has_any_box_query',
     'has_human_text',
     'is_human_owned',
+    'is_locked_box',
     'merge_boxes_for_write',
     'new_box_placeholder',
     'next_box_id',

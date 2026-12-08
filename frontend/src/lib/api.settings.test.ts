@@ -12,7 +12,12 @@ import {
   getScoresCoverage,
   getScoresStatus,
 } from '$lib/api_scores';
-import { getCurationSettings, getMethods, putCurationDefaults } from '$lib/api_settings';
+import {
+  getCurationSettings,
+  getMethods,
+  isSettingsRevisionConflict,
+  putCurationDefaults,
+} from '$lib/api_settings';
 
 /**
  * getMethods() rejects on failure like every other read — there is no
@@ -38,13 +43,6 @@ describe('getMethods', () => {
     const serverBody = {
       strategies: [
         {
-          id: 'ivf',
-          axis: 'cluster',
-          label: 'FAISS IVF-512 (production)',
-          status: 'stable',
-          default: true,
-        },
-        {
           id: 'default',
           axis: 'sort',
           label: 'Recent first',
@@ -66,9 +64,6 @@ describe('getMethods', () => {
     const result = await getMethods();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.cluster_methods).toEqual([
-      { id: 'ivf', label: 'FAISS IVF-512 (production)', status: 'stable', default: true },
-    ]);
     expect(result.review_sorts).toEqual([
       { id: 'default', label: 'Recent first', status: 'stable', default: true },
       {
@@ -116,7 +111,6 @@ describe('getMethods', () => {
     // crash, and distinct from the true-failure fallback path.
     const result = await getMethods();
     expect(result).toEqual({
-      cluster_methods: [],
       review_sorts: [],
       overlays: [],
       scores: [],
@@ -167,7 +161,8 @@ describe('getCurationSettings / putCurationDefaults', () => {
   it('getCurationSettings composes ${API_PREFIX}/settings and parses the body', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
-        defaults: { cluster: 'ivf' },
+        defaults: { vlm: 'a' },
+        revision: 6,
         updated_at: '2026-09-20T23:04:39+00:00',
         updated_by: null,
         resource_links: [],
@@ -181,7 +176,8 @@ describe('getCurationSettings / putCurationDefaults', () => {
     const calledUrl = (fetchMock.mock.calls[0]?.[0] as string) ?? '';
     expect(calledUrl).toContain(`${API_PREFIX}/settings`);
     expect(result).toEqual({
-      defaults: { cluster: 'ivf' },
+      defaults: { vlm: 'a' },
+      revision: 6,
       updated_at: '2026-09-20T23:04:39+00:00',
       updated_by: null,
       resource_links: [],
@@ -198,14 +194,14 @@ describe('getCurationSettings / putCurationDefaults', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await putCurationDefaults({ sort: 'uncertainty_entropy' });
+    const result = await putCurationDefaults({ sort: 'uncertainty_entropy' }, 5);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(calledUrl).toContain(`${API_PREFIX}/settings`);
     expect(calledInit.method).toBe('PUT');
     expect(calledInit.body).toBe(
-      JSON.stringify({ defaults: { sort: 'uncertainty_entropy' } }),
+      JSON.stringify({ defaults: { sort: 'uncertainty_entropy' }, expected_revision: 5 }),
     );
     expect(result.defaults).toEqual({ sort: 'uncertainty_entropy' });
   });
@@ -220,11 +216,30 @@ describe('getCurationSettings / putCurationDefaults', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await putCurationDefaults({ sort: null });
+    const result = await putCurationDefaults({ sort: null }, 2);
 
     const [, calledInit] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(calledInit.body).toBe(JSON.stringify({ defaults: { sort: null } }));
+    expect(calledInit.body).toBe(
+      JSON.stringify({ defaults: { sort: null }, expected_revision: 2 }),
+    );
     expect(result.defaults).toEqual({});
+  });
+
+  it('a stale expected_revision is recognized as the 409 revision_conflict', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ detail: { error: 'revision_conflict', message: 'm' } }),
+            { status: 409 },
+          ),
+        ),
+    );
+    const err = await putCurationDefaults({ sort: null }, 1).catch((e: unknown) => e);
+    expect(isSettingsRevisionConflict(err)).toBe(true);
+    expect(isSettingsRevisionConflict(new Error('x'))).toBe(false);
   });
 
   it('getCurationSettings throws on 404', async () => {
@@ -241,8 +256,7 @@ describe('getCurationSettings / putCurationDefaults', () => {
 });
 
 /**
- * `/scores/*` wrappers (docs/design/frontend-coverage-audit-2026-09-24.md
- * §G10). Wire shapes confirmed against OpenProcessor `main`'s
+ * `/scores/*` wrappers (frontend coverage audit §G10). Wire shapes confirmed against OpenProcessor `main`'s
  * `crop_scores/job.py::compute_coverage`/`_JobState` — `coverage` is
  * `{scorer_id: {field, n_scored, total, pct}}`, and every job snapshot
  * is `{job_id, status, scorers, processed, total, started_at,
@@ -264,9 +278,22 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         coverage: {
-          uniqueness: { field: 'uniqueness_score', n_scored: 0, total: 7961, pct: 0 },
-          near_dup: { field: 'dup_group_id', n_scored: 12, total: 7961, pct: 0.15 },
+          uniqueness: {
+            label: 'Uniqueness',
+            field: 'uniqueness_score',
+            n_scored: 0,
+            total: 7961,
+            pct: 0,
+          },
+          near_dup: {
+            label: 'Near duplicates',
+            field: 'dup_group_id',
+            n_scored: 12,
+            total: 7961,
+            pct: 0.15,
+          },
           mistakenness: {
+            label: 'Mistakenness',
             field: 'mistakenness_score',
             n_scored: 3200,
             total: 7961,
@@ -283,6 +310,7 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     expect(calledUrl).toContain(`${API_PREFIX}/scores/coverage`);
     expect(Object.keys(result)).toEqual(['uniqueness', 'near_dup', 'mistakenness']);
     expect(result.mistakenness).toEqual({
+      label: 'Mistakenness',
       field: 'mistakenness_score',
       n_scored: 3200,
       total: 7961,
@@ -294,7 +322,13 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         coverage: {
-          uniqueness: { field: 'uniqueness_score', n_scored: 5, total: 10, pct: 50 },
+          uniqueness: {
+            label: 'Uniqueness',
+            field: 'uniqueness_score',
+            n_scored: 5,
+            total: 10,
+            pct: 50,
+          },
           broken: { field: 'x' }, // missing n_scored/total/pct
           alsoBroken: null,
         },
@@ -425,7 +459,7 @@ describe('getScoresCoverage / computeScores / getScoresStatus / cancelScores', (
     expect(job.scorers).toEqual([]);
   });
 
-  it('cancelScores POSTs to /scores/cancel and reports the served cancelled flag', async () => {
+  it('cancelScores POSTs to /scores/cancel and reports the served canceled flag', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         cancelled: true,

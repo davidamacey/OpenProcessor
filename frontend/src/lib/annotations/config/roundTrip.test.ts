@@ -5,7 +5,7 @@
  * identical to the TypeScript original, with NO schema change. If it
  * cannot, the published §4 schema is wrong and this fixture is the bug
  * report — the fix belongs in the schema/parser and a new caveat in
- * docs/annotation-slots-contract-draft.md §5, never in loosening this
+ * the annotation slots contract draft §5, never in loosening this
  * test's assertions.
  */
 
@@ -38,7 +38,6 @@ describe('round-trip: JSON aircraftTailNumber profile === hand-written TypeScrip
         ...s.capabilities,
         subBox: s.capabilities.subBox && {
           ...s.capabilities.subBox,
-          thumbnail: undefined, // function — compared below
         },
         text: s.capabilities.text && {
           ...s.capabilities.text,
@@ -54,9 +53,6 @@ describe('round-trip: JSON aircraftTailNumber profile === hand-written TypeScrip
     const id = 'a/b?c';
     expect(parsed.endpoints.patchMeta!(id)).toBe(
       aircraftTailNumberSlot.endpoints.patchMeta!(id),
-    );
-    expect(parsed.capabilities.subBox!.thumbnail!.path(id, 'b1', 192)).toBe(
-      aircraftTailNumberSlot.capabilities.subBox!.thumbnail!.path(id, 'b1', 192),
     );
     expect(parsed.endpoints.patchMeta!(id)).toBe('/crops/a%2Fb%3Fc/tail_meta');
   });

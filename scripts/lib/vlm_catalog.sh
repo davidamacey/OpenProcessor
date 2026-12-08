@@ -7,7 +7,7 @@
 # id  hf_repo  licence  vram_gb  served_context  max_context  max_images
 # status  rank  gated  vllm_image_key  family  params_b  quantization
 # disk_gb  reasoning_parser  chat_template  extra_args  multi_box_verified
-# text_reading_verified). '#' lines are comments. The API reads the same
+# text_reading_verified  revision). '#' lines are comments. The API reads the same
 # file (src/services/labeling/vlm_catalog.py); only bash PICKS.
 #
 # Status column: "tested" rows are auto-pickable; every other status
@@ -102,7 +102,7 @@ vlm_catalog_floor_gb() {
 # FIELD_NAME one of: hf_repo licence vram_gb served_context max_context
 # max_images status rank gated vllm_image_key family params_b quantization
 # disk_gb reasoning_parser chat_template extra_args multi_box_verified
-# text_reading_verified
+# text_reading_verified revision
 vlm_catalog_field() {
     local id="$1" field="$2" path="${3:-$VLM_CATALOG_DEFAULT_PATH}"
     local col
@@ -126,6 +126,7 @@ vlm_catalog_field() {
         extra_args) col=18 ;;
         multi_box_verified) col=19 ;;
         text_reading_verified) col=20 ;;
+        revision) col=21 ;;
         *) return 1 ;;
     esac
     awk -F'\t' -v id="$id" -v col="$col" '/^#/ { next } NR>1 && $1==id { print $col; found=1 } END { exit !found }' "$path"

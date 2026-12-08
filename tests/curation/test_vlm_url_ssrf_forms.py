@@ -30,5 +30,5 @@ def test_every_ipv6_spelling_of_the_metadata_address_is_denied(host: str) -> Non
 
 
 def test_a_fullwidth_service_name_is_the_service_name() -> None:
-    assert parse_endpoint_url('http://ｏｐｅｎｓｅａｒｃｈ:9200/v1').host == 'opensearch'
-    assert url_denial('http://ｏｐｅｎｓｅａｒｃｈ:9200/v1') is not None
+    assert parse_endpoint_url('http://ｖａｌｋｅｙ:6379/v1').host == 'valkey'
+    assert url_denial('http://ｖａｌｋｅｙ:6379/v1') is not None

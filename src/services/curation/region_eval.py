@@ -1,30 +1,23 @@
 """Evaluate the region-detection cascade against a ground-truth dataset.
 
-The region cascade (``OP_REGION_PROFILE``) writes one region box per item
-into the items index (:class:`~src.config.region_fields.RegionFields`).
-This module checks those boxes against YOLO ground truth drawn on the
+The region cascade (``OP_REGION_PROFILE``) writes the region boxes of each
+item into the record. This module checks those boxes against YOLO ground truth drawn on the
 *whole source frame* (e.g. a single-class region-of-interest dataset with
 background images) and reports recall / precision / F1 / mean IoU, the
 false-positive gate on background images, and why each missed box was
 missed.
 
-Coordinate frames. Boxes come from the item's
-``region_boxes`` list (:mod:`src.domain.region_boxes`), whose
-element ``bbox_norm`` is ALWAYS stored in source-frame coordinates --
+Coordinate frames. Boxes come from the item's live boxes, whose
+``bbox`` is ALWAYS stored in source-frame coordinates --
 every writer (the cascade, the human PUT-box routes) projects into source
-frame before a box is appended to the list, so there is no longer a
-per-box (or per-item) stored frame marker to read. ``to_source_frame`` /
-:class:`RegionFrameError` / ``CROP_FRAMES`` stay as pure, tested geometry
-helpers (a future crop-relative ingestion path would need them again) but
-:func:`region_records` no longer calls them -- an item with no boxes at
-all (pending, or a terminal box-less status) falls back to the item-level
-``RegionFields.status`` field, which the worker still writes as a
-same-request denormalization of the box list.
+frame before a box is written, so there is no per-box stored frame marker
+to read. An item with no boxes at all (pending, or a terminal box-less
+status) falls back to the item's ``region_status``.
 
 Image states (a frame is one cohort image; its items are the objects the
 ingest detector found on it):
 
-- ``not_ingested`` — no images-index doc for the path; excluded from metrics.
+- ``not_ingested`` — no stored photo for the path; excluded from metrics.
 - ``pending`` — at least one item still in a pending region status; the
   cascade has not finished the frame, so it is excluded from metrics (and
   reported) rather than read as a miss.
@@ -48,9 +41,8 @@ from src.config.region_state import PENDING_STATUSES, RegionStatus
 from src.services.curation.region_eval_data import (
     CohortImage,
     RegionRecord,
-    fetch_regions,
+    RegionSource,
     normalize_status,
-    resolve_image_ids,
 )
 from src.services.curation.region_eval_geometry import greedy_match, iou
 
@@ -58,8 +50,6 @@ from src.services.curation.region_eval_geometry import greedy_match, iou
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
 
-    from src.config.curation import CurationConfig
-    from src.config.region_fields import RegionFields
     from src.services.curation.region_eval_geometry import Box
 
 
@@ -338,7 +328,7 @@ def evaluate(
     iou_threshold: float = 0.5,
     dedup_iou: float = 0.7,
 ) -> EvalResult:
-    """Score the cohort. Pure — ``regions`` is :func:`fetch_regions`' output."""
+    """Score the cohort. Pure — ``regions`` is :meth:`RegionSource.regions_for`'s output."""
     accepted_set = {normalize_status(s) for s in accepted}
     run = _EvalRun()
     for img in cohort:
@@ -374,11 +364,9 @@ def evaluate(
 
 
 async def run_eval(
-    opensearch: Any,
+    source: RegionSource,
     cohort: list[CohortImage],
     *,
-    config: CurationConfig,
-    fields: RegionFields,
     accepted: Iterable[str] = DEFAULT_ACCEPTED_STATUSES,
     iou_threshold: float = 0.5,
     dedup_iou: float = 0.7,
@@ -396,10 +384,7 @@ async def run_eval(
     accepted = tuple(accepted)
     deadline = clock() + max(0.0, wait_pending_s)
     while True:
-        await resolve_image_ids(opensearch, cohort, config=config)
-        regions = await fetch_regions(
-            opensearch, [c.image_id for c in cohort if c.image_id], config=config, fields=fields
-        )
+        regions = await source.regions_for(cohort)
         result = evaluate(
             cohort, regions, accepted=accepted, iou_threshold=iou_threshold, dedup_iou=dedup_iou
         )

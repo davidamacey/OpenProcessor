@@ -1,0 +1,72 @@
+---
+sidebar_position: 14
+title: Plate text (developers)
+---
+
+# Plate text, for developers
+
+The code and the wire use the neutral name `identity_text` ("text on an object"). Router
+`src/routers/curation/identity_text.py` (workspace routes only); setting `src/config/identity_text.py`;
+behavior in
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), section
+"Text on objects". `{P}` is `/curation/projects/{project}`.
+
+| Purpose | Route |
+|---|---|
+| Mode, ceiling, effective mode, revision | `GET {P}/identity_text/policy`; `PUT {P}/identity_text/policy` |
+| One group per folded text | `GET {P}/identity_text/groups` (paged; none while the effective mode is `off`) |
+| Labels and help lines | `GET {P}/identity_text/words` |
+| Read the boxes again | `POST {P}/region_text/reread` (202, a job; reads accepted stored boxes, validated ones too, and writes only readings; run counts `boxes_read`, `typed_skipped`, `claim_only`, `changed_skipped`, `unreadable`) |
+| Vote again over one object's photos | `POST {P}/region_text/vote` (202; 409 `job_busy`, 422 `vote_filter_unsupported`) |
+| Runs | `GET {P}/region_text/runs` (codes and counts only) |
+| Open a group's photos | the crops list, with `region_text` and `same_text_as` (no route of its own) |
+
+## Storage and search
+
+- A reader's answer is a `box_texts` row (`reader` `ocr` or `vlm`); a vote writes one row per member box
+  with `reader = 'vote'`. The fold puts a person's typed reading first (a `box_text_set` claim), then
+  the vote, then the readers, into `box_state` with `text_fold`.
+- Exact search is equality on `box_state.text_fold`; fragment and fuzzy search use the search copy
+  `txt.item_box_text` with a 3-character minimum. No separate index service.
+
+## Privacy rules a change must keep
+
+- Mode `off` or `raw` per project from the `identity_text_policies` row; no row reads as `raw`
+  (`effective_mode` in `src/config/identity_text.py`, the one rule: owner decision of 6 Dec 2026, text
+  on an object is ordinary photo data read by default); the first `PUT` sends
+  `expected_revision` 0 and creates it; a stale one is 409 `revision_conflict`; a mode above the
+  ceiling `OP_IDENTITY_TEXT_MAX_MODE` is 422 `identity_text_mode_above_ceiling`; a typed reading under
+  `off` is 400 `identity_text_off`.
+- While the effective mode is `off`, a reading is not stored (readings, box state, search copy); the
+  crops list refuses `region_text` and `same_text_as`. In a workspace whose profile marks identity
+  text, a photo's text lines at least half inside a marked box are also dropped
+  (`lines_hidden` in `identity_text_mode.py`); a library never hides or scrubs its copy text.
+- In a library the folded text of a photo's boxes is part of the word-search document
+  (`photo_search.doc`, `src/db/repos/search_copy.py`): `apply` rebuilds the document of a photo whose
+  box text can change, and the purge rebuilds it after removing the readings. The purge's sink
+  `photo_search` counts the photos whose stored document differs from the one their record makes
+  without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
+  `txt.item_box_text` is counted by the definer function `txt.box_text_count` (migration 0059; the
+  application role reaches the copy through functions only), sink `txt`.
+- The word search leaves plate text out while the effective mode is `off` (policy row or ceiling), whatever an
+  earlier `raw` period left in the documents: the writer stores the text on boxes under the tsvector weight `C`
+  (`search_copy.IDENTITY_TEXT_WEIGHT`), and `public.op_photos_matching(query, plates)`, `op_search_query` and
+  `op_search_doc` (migration 0067) restrict the query and the rank to the other weights when `plates` is false.
+  The scope carries it as `FilterScope.identity_text_searchable`, set by `library_scope` from `identity_text_searchable`
+  (default false, so a scope that never read the mode hides plate text); the ranked words, the exclusion rules of
+  kind text and `/search/ocr` pass it too. No rebuild runs when the mode changes; the purge removes the text
+  from the documents afterwards. Whole-photo copy text is not weighted: it is ordinary text.
+- Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
+  project strip the identity fields; the settings clone copies the mode.
+- Off means purged. `PUT .../identity_text/policy` queues `identity_text_purge` for a library whose effective
+  mode turns to `off` and answers `purge_job_id` (the route takes an `Idempotency-Key`; the job is not run
+  inline, and the field is null on `job_busy`). The beat tick `op.periodic.identity_text_purge`
+  (`src/services/periodic/identity_text_purge.py`, every ten minutes, at most four starts per tick) covers a
+  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (two index-led
+  probes: `box_texts` and the `txt` copy, not the full count, which rebuilds every search document) and
+  starts the job when either holds a row. The command
+  `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]` runs the same job by hand, and is
+  the way to purge a workspace; it refuses unless the project's own mode is `off` and, in a workspace,
+  its active region profile marks identity text (`identity_text_not_marked`). A library is always
+  marked, so its purge covers every item.
+- Nothing in this repository looks up a plate against a vehicle or a person.

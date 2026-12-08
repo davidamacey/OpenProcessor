@@ -1,0 +1,142 @@
+{
+  "generated_by": "scripts/codegen/retired_env_contract.py",
+  "retired": [
+    {
+      "name": "GEMMA_CROP_CACHE_DIR",
+      "was": "removed: derived files live in the store; there is no crop cache"
+    },
+    {
+      "name": "GPU_IMAGE_PREP_MODEL",
+      "was": "removed: the GPU decode is the frame-engine service; the API finds it at OP_FRAME_ENGINE_URL"
+    },
+    {
+      "name": "OCR_PIPELINE_MODEL",
+      "was": "removed: the text runs on the frame engine; no OCR pipeline model is served"
+    },
+    {
+      "name": "OP_BACKBONE_EMBEDDING_DIM",
+      "was": "removed: the backbone_embedding field no longer exists"
+    },
+    {
+      "name": "OP_CLUSTER_REFRESH_AUTO_LABEL",
+      "was": "removed: the periodic refresh starts a cluster_run, never the auto-label job"
+    },
+    {
+      "name": "OP_CLUSTER_REFRESH_GROWTH_THRESHOLD",
+      "was": "removed: the growth rule is the cluster profile refresh.growth_threshold"
+    },
+    {
+      "name": "OP_CLUSTER_REFRESH_MAX_DEFERRAL_S",
+      "was": "removed: the deferral bound is the cluster profile refresh.max_deferral_s"
+    },
+    {
+      "name": "OP_CLUSTER_REFRESH_RETRY_BACKOFF_S",
+      "was": "removed: the retry backoff is the cluster profile refresh.retry_backoff_s"
+    },
+    {
+      "name": "OP_CROPWRIGHT_BASIC_AUTH",
+      "was": "removed: people sign in with an account; the shared basic-auth login is gone, and the gateway sub-paths now need an admin sign-in"
+    },
+    {
+      "name": "OP_CROPWRIGHT_BASIC_AUTH_FILE",
+      "was": "removed: people sign in with an account; the shared basic-auth login is gone, and the gateway sub-paths now need an admin sign-in"
+    },
+    {
+      "name": "OP_CROP_CACHE_DIR",
+      "was": "removed: derived files live in the store; there is no crop cache"
+    },
+    {
+      "name": "OP_CROP_CACHE_MAX_BYTES",
+      "was": "removed: derived files live in the store; there is no crop cache"
+    },
+    {
+      "name": "OP_CROP_DUP_THRESHOLD",
+      "was": "removed: the bucketed near-duplicate scorer is gone; near duplicates are run-scoped groups configured by a near_dup_profile"
+    },
+    {
+      "name": "OP_DB_BACKUP_DIR",
+      "was": "renamed to OP_BACKUP_DIR"
+    },
+    {
+      "name": "OP_DB_BACKUP_INTERVAL_H",
+      "was": "removed: the schedule is set per backup target on the Backup page"
+    },
+    {
+      "name": "OP_DB_BACKUP_KEEP",
+      "was": "removed: retention is set per backup target on the Backup page"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS",
+      "was": "removed: the engine is native and has no interpreter lock to tune"
+    },
+    {
+      "name": "OP_GPU_ARBITER_TRAINER_CONTAINER",
+      "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
+    },
+    {
+      "name": "OP_INGEST_GPU_DECODE",
+      "was": "removed: the frame engine decodes every photo; the API has no host stage to fall back to"
+    },
+    {
+      "name": "OP_INGEST_GPU_MIN_MEGAPIXELS",
+      "was": "removed: the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets where its nvJPEG route starts"
+    },
+    {
+      "name": "OP_INGEST_INFLIGHT_MB",
+      "was": "removed: the engine decodes every photo; the API holds no decoded pixels to bound"
+    },
+    {
+      "name": "OP_INGEST_PRIMARY_FEATURE_OUTPUT",
+      "was": "removed: the profile feature_output field was removed"
+    },
+    {
+      "name": "OP_INGEST_READ_THREADS",
+      "was": "removed: the front hashes a photo and the engine reads it by key; the API reads no photo file"
+    },
+    {
+      "name": "OP_INGEST_SECONDARY_FEATURE_OUTPUT",
+      "was": "removed: the profile feature_output field was removed"
+    },
+    {
+      "name": "OP_LOAD_PROFILE",
+      "was": "removed: OP_TRITON_PRELOAD lists the models Triton loads at start and OP_TRITON_ON_DEMAND=true loads every other model on first use"
+    },
+    {
+      "name": "OP_MAX_REFINE_MEMBERS",
+      "was": "removed: the per-cluster AHC refine is gone; the assist loop splits a node itself"
+    },
+    {
+      "name": "OP_OPEN_VOCAB_STALE_S",
+      "was": "removed: one exclusive open_vocab_drain job takes every pending image"
+    },
+    {
+      "name": "OP_PE_TEXT_BACKEND",
+      "was": "removed: the PE text tower runs on Triton only; OP_PE_TEXT_TRITON_MODEL names the model"
+    },
+    {
+      "name": "OP_PE_TEXT_ONNX_PATH",
+      "was": "removed: the PE text tower runs on Triton only; there is no in-process ONNX backend"
+    },
+    {
+      "name": "OP_PE_TEXT_ORT_THREADS",
+      "was": "removed: the in-process ONNX Runtime session is gone; Triton sizes its own instances"
+    },
+    {
+      "name": "OP_REGION_DETECTION_FEATURE_OUTPUT",
+      "was": "removed: the profile feature_output field was removed"
+    },
+    {
+      "name": "OP_REGION_DETECTION_OCR_PIPELINE_MODEL",
+      "was": "removed: the text runs on the frame engine; no OCR pipeline model is served"
+    },
+    {
+      "name": "OP_SEARCH_IMAGE_MAX_PIXELS",
+      "was": "removed: the engine's size limit answers the 413"
+    },
+    {
+      "name": "OP_TRITON_URL",
+      "was": "renamed to TRITON_URL"
+    }
+  ],
+  "source": "src/config/retired_env.py"
+}

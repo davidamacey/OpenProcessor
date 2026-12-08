@@ -55,7 +55,7 @@ a manual capture or a small extension that drives the clicks read-only.
 
 | File (`-1600.png`) | Page | Kind | What it must show |
 | --- | --- | --- | --- |
-| `projects` | `/projects` | route | List, capacity banner, row actions, a paused chip |
+| `projects` | `/projects` | route | List, row actions, a paused chip |
 | `projects-delete-dry-run` | `/projects` | state | Delete dialog showing the dry-run report and a blocking reason |
 | `projects-copy-settings` | `/projects` | state | Copy settings dialog with the cloneable groups |
 | `combine-wizard` | `/projects/combine` | route | Ordered sources, class mapping, preview |
@@ -63,9 +63,8 @@ a manual capture or a small extension that drives the clicks read-only.
 | `import-wizard` | `/datasets/import` | state | A previewed import with the class-mapping table |
 | `import-job` | `/datasets/imports/<id>` | state | A job with progress, report and the Undo dry run |
 | `reprocess-dialog` | an item's Details | state | Scopes and the locked-and-skipped counts |
-| `review-imported` | `/review?tab=imported&import_id=<id>` | state | Imported tab with an import chip |
-| `review-regions-multibox` | `/review?tab=regions` | state | One item with several boxes in different states |
-| `box-editor` | `/review?tab=regions` (edit mode) | state | A selected box, Add box and the "N / max" counter |
+| `review-regions-multibox` | `/workspace?view=review&queue=regions` | state | One item with several boxes in different states |
+| `box-editor` | `/workspace?view=review&queue=regions` (edit mode) | state | A selected box, Add box and the "N / max" counter |
 | `prompt-pack-editor` | `/settings/prompt-packs/<name>` | state | Grouped fields with a validation issue |
 | `prompt-pack-test` | same, Test on a crop | state | Prompt, raw reply and parsed answer |
 | `region-profile-editor` | `/settings/region-profiles/<name>` | state | Typed fields and model pickers |
@@ -110,7 +109,7 @@ these layouts is narrow-sensitive). The throwaway project is created and removed
 | File (`-1600.png`) | Project | What it shows |
 | --- | --- | --- |
 | `resources-menu` | `coco-sample` | The open Resources menu: bundled docs plus the served service links |
-| `wheels-inventory-card` | throwaway | The pinned Wheels inventory card on `/clusters` |
+| `wheels-inventory-card` | throwaway | The pinned Wheels inventory card on the Workspace Clusters view |
 | `region-gallery-boxes` | throwaway | The gallery toolbar's "N / M boxes listed (K items)" |
 | `import-job-actions` | `coco-import` | A completed import: Undo offered, Cancel and Resume with the served reason |
 | `reprocess-served-scopes` | `coco-import` | The Reprocess dialog's served scope labels and the dry-run counts (dry run only, never applied) |

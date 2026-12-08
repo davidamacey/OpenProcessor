@@ -20,11 +20,15 @@ SCOPED = f'{API}/projects/default'
 
 def mount_curation_routers(app: FastAPI, *routers: APIRouter) -> FastAPI:
     """Mount ``routers`` (default: every scoped curation router) plus the
-    project exception handlers on ``app``; return ``app``."""
+    project exception handlers on ``app``, signed in as the owner (``_signed_in.sign_in``); return
+    ``app``."""
+    from _signed_in import sign_in
+
     from src.routers.curation._mounting import curation_scoped_routers, mount_curation
     from src.routers.curation._project_deps import install_project_exception_handlers
 
     chosen: Iterable[APIRouter] = routers or curation_scoped_routers()
+    sign_in(app)
     mount_curation(app, api_prefix=API, global_router=APIRouter(), scoped_routers=list(chosen))
     install_project_exception_handlers(app)
     return app

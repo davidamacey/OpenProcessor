@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
 import { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
-import { loopDeps, loopNode, loopState } from '$lib/test/fixtures/assistLoop';
+import {
+  loopControl,
+  loopDeps,
+  loopNode,
+  loopState,
+} from '$lib/test/fixtures/assistLoop';
 
 let ctl: AssistLoopController;
 afterEach(() => ctl?.dispose());
@@ -105,13 +110,62 @@ describe('AssistLoopController', () => {
     expect(ctl.loop?.status).toBe('cancelled');
   });
 
+  it('pauses a live loop and edits its budget through the server, buttons from control', async () => {
+    const pause = vi.fn(async () =>
+      loopState('running', { control: loopControl('running', { state: 'pausing' }) }),
+    );
+    const editBudget = vi.fn(async () => loopState('running'));
+    ctl = new AssistLoopController(
+      loopDeps({
+        list: async () => ({ loops: [loopState('running')] }),
+        get: async () => loopState('running'),
+        pause,
+        editBudget,
+      }),
+    );
+    await ctl.load();
+    expect(ctl.control?.can_pause).toBe(true);
+    await ctl.pause();
+    expect(pause).toHaveBeenCalledWith('loop_abc123');
+    expect(ctl.control?.state).toBe('pausing');
+    const limits = [{ pool: 'vlm' as const, unit: 'crops' as const, limit_value: 3000 }];
+    expect(await ctl.editBudget(limits)).toBe(true);
+    expect(editBudget).toHaveBeenCalledWith('loop_abc123', limits);
+  });
+
+  it('keeps the served refusal of a budget edit below what is spent', async () => {
+    const editBudget = vi.fn(async () => {
+      throw new ApiError(409, '/x', {
+        detail: { error: 'budget_below_spent', message: 'crops limit is under spent' },
+      });
+    });
+    ctl = new AssistLoopController(
+      loopDeps({ list: async () => ({ loops: [loopState('paused')] }), editBudget }),
+    );
+    await ctl.load();
+    expect(await ctl.editBudget([{ pool: 'vlm', unit: 'crops', limit_value: 1 }])).toBe(
+      false,
+    );
+    expect(ctl.actionError).toContain('under spent');
+  });
+
+  it('sends the cluster scope as uids', async () => {
+    ctl = new AssistLoopController(loopDeps());
+    expect(ctl.request.scope).toEqual({ cluster_uids: null, min_root_size: null });
+  });
+
+  it('sends the smallest cluster only when the person set one', async () => {
+    ctl = new AssistLoopController(loopDeps());
+    ctl.minRootSize = 12;
+    expect(ctl.request.scope.min_root_size).toBe(12);
+  });
+
   it('rolls back only after a dry run, with the nodes it was asked about', async () => {
     const rollback = vi.fn(async (_id: string, b: { dry_run: boolean }) => ({
       dry_run: b.dry_run,
       matched: 10,
       restored: b.dry_run ? 9 : 9,
       kept_changed: 1,
-      conflicts: 0,
     }));
     ctl = new AssistLoopController(loopDeps({ rollback }));
     await ctl.load();
@@ -134,17 +188,28 @@ describe('AssistLoopController', () => {
   it('pages nodes and members with the server cursor', async () => {
     const nodes = vi
       .fn()
-      .mockResolvedValueOnce({ nodes: [loopNode()], next_after: 'r10001' })
-      .mockResolvedValueOnce({ nodes: [loopNode({ path: 'r10002' })], next_after: null });
-    const members = vi.fn(async () => ({ crop_ids: ['a', 'b'], next_after: null }));
+      .mockResolvedValueOnce({ nodes: [loopNode()], next_cursor: 'r10001' })
+      .mockResolvedValueOnce({
+        nodes: [loopNode({ path: 'r10002' })],
+        next_cursor: null,
+      });
+    const members = vi.fn(async () => ({
+      crop_ids: ['a', 'b'],
+      thumbnail_urls: ['/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa', null],
+      next_cursor: null,
+    }));
     ctl = new AssistLoopController(loopDeps({ nodes, members }));
     await ctl.load();
     expect(ctl.nodesNext).toBe('r10001');
     await ctl.loadNodes(false);
     expect(ctl.nodes.map((n) => n.path)).toEqual(['r10001', 'r10002']);
-    expect(nodes.mock.calls[1][1]).toMatchObject({ after: 'r10001' });
+    expect(nodes.mock.calls[1][1]).toMatchObject({ cursor: 'r10001' });
     await ctl.toggleNode('r10002');
     expect(ctl.members).toEqual(['a', 'b']);
+    expect(ctl.memberThumbnails).toEqual([
+      '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
+      null,
+    ]);
     await ctl.toggleNode('r10002');
     expect(ctl.openNode).toBeNull();
   });

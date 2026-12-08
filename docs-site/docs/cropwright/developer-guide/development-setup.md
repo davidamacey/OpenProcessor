@@ -11,15 +11,16 @@ cp .env.example .env   # run from frontend/; point PUBLIC_TRITON_API_URL at your
 npm run dev              # http://localhost:5173
 ```
 
-A running OpenProcessor backend (OpenSearch + the curation API, served
+A running OpenProcessor backend (PostgreSQL + the curation API, served
 under `PUBLIC_API_PREFIX`) is required for the app to do anything useful —
 there is no local database or mock-data mode.
 
 ## Building the Docker image from source
 
 `docker-compose.yml` only pulls the published image. To run your own
-build instead, add the build overlay (it tags the result
-`openprocessor-cropwright:dev` unless `OP_CROPWRIGHT_IMAGE` is set, so it never overwrites a pulled image):
+build instead, add the build overlay (it tags the result with the name the base file runs,
+`${OP_IMAGE_REPO}/cropwright:${OP_IMAGE_TAG}`, so an installer finds a local build; set `OP_IMAGE_REPO` and
+`OP_IMAGE_TAG` to keep it apart from a pulled image):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright

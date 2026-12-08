@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { embeddingCoverageSuffix } from './embeddingPlot';
 import {
-  colorForCluster,
+  colourForIndex,
   computeScale,
+  dragToBox,
+  nearestPointId,
+  PALETTE_SIZE,
+  pointAlpha,
   pointInPolygon,
   selectIdsInLasso,
   type ScreenPoint,
   classifyRebuildPoll,
-  legendEntries,
 } from './embeddingPlot';
 
 describe('computeScale', () => {
@@ -135,31 +138,69 @@ describe('selectIdsInLasso', () => {
   });
 });
 
-describe('colorForCluster', () => {
-  it('is deterministic — the same cluster_id always returns the same color', () => {
-    expect(colorForCluster(17)).toBe(colorForCluster(17));
+describe('colourForIndex', () => {
+  it('maps a served slot to a palette color and wraps past the palette', () => {
+    expect(colourForIndex(0)).toBe(colourForIndex(PALETTE_SIZE));
+    expect(colourForIndex(1)).not.toBe(colourForIndex(0));
+    expect(colourForIndex(-1)).toBe(colourForIndex(PALETTE_SIZE - 1));
+  });
+});
+
+describe('pointAlpha', () => {
+  it('dims a point the filter leaves out below every matched point', () => {
+    expect(pointAlpha(false, false, false)).toBeLessThan(pointAlpha(true, false, true));
+    expect(pointAlpha(false, true, true)).toBeLessThan(pointAlpha(true, false, true));
   });
 
-  it('returns a distinct neutral color for null (unassigned)', () => {
-    const unassigned = colorForCluster(null);
-    // Distinct from at least a spread sample of real cluster ids — not
-    // asserting against the whole palette, just that null doesn't
-    // silently collide with a "real" cluster color.
-    for (const id of [0, 1, 2, 3, 10173, 99999]) {
-      expect(colorForCluster(id)).not.toBe(unassigned);
-    }
+  it('keeps the selection bright and the rest of the matched points muted', () => {
+    expect(pointAlpha(true, true, true)).toBeGreaterThan(pointAlpha(true, false, true));
+    expect(pointAlpha(true, false, false)).toBe(pointAlpha(true, true, true));
+  });
+});
+
+describe('dragToBox', () => {
+  const scale = computeScale(
+    [
+      { x: 0, y: 0 },
+      { x: 10, y: 20 },
+    ],
+    120,
+    120,
+    10,
+  );
+
+  it('turns a drag into a data-space box whatever the drag direction', () => {
+    const from = scale.toScreen(2, 4);
+    const to = scale.toScreen(6, 12);
+    const forward = dragToBox(scale, from, to);
+    const backward = dragToBox(scale, to, from);
+    expect(forward[0]).toBeCloseTo(2);
+    expect(forward[1]).toBeCloseTo(4);
+    expect(forward[2]).toBeCloseTo(6);
+    expect(forward[3]).toBeCloseTo(12);
+    expect(backward).toEqual(forward);
   });
 
-  it('never throws on a non-finite or negative cluster_id', () => {
-    expect(() => colorForCluster(Number.NaN)).not.toThrow();
-    expect(() => colorForCluster(Number.POSITIVE_INFINITY)).not.toThrow();
-    expect(() => colorForCluster(-5)).not.toThrow();
-    expect(colorForCluster(Number.NaN)).toBe(colorForCluster(null));
+  it('round-trips toScreen and toData', () => {
+    const at = scale.toScreen(3, 7);
+    const back = scale.toData(at.x, at.y);
+    expect(back.x).toBeCloseTo(3);
+    expect(back.y).toBeCloseTo(7);
+  });
+});
+
+describe('nearestPointId', () => {
+  const pts = [
+    { id: 'a', x: 10, y: 10 },
+    { id: 'b', x: 14, y: 10 },
+  ];
+
+  it('picks the nearest point inside the radius', () => {
+    expect(nearestPointId(pts, { x: 13, y: 10 }, 8)).toBe('b');
   });
 
-  it('produces more than one distinct color across a spread of cluster ids', () => {
-    const colors = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(colorForCluster));
-    expect(colors.size).toBeGreaterThan(1);
+  it('is null when nothing is near enough', () => {
+    expect(nearestPointId(pts, { x: 100, y: 100 }, 8)).toBeNull();
   });
 });
 
@@ -167,6 +208,14 @@ describe('classifyRebuildPoll', () => {
   it('keeps polling while the job runs, tracked or not', () => {
     expect(classifyRebuildPoll('running', true)).toBe('running');
     expect(classifyRebuildPoll('running', false)).toBe('running');
+  });
+
+  it('keeps polling a queued, paused or canceling job', () => {
+    for (const s of ['queued', 'paused', 'cancelling']) {
+      expect(classifyRebuildPoll(s, true)).toBe('running');
+      expect(classifyRebuildPoll(s, false)).toBe('running');
+    }
+    expect(classifyRebuildPoll('interrupted', true)).toBe('failed');
   });
 
   it('reports the terminal status of a job this plot was watching', () => {
@@ -198,23 +247,5 @@ describe('embeddingCoverageSuffix (m20, 2026-09-24 interactive pass)', () => {
 
   it('never claims a gap when the pool total is smaller than shown (stale/inconsistent data)', () => {
     expect(embeddingCoverageSuffix(500, 422)).toBe('points');
-  });
-});
-
-describe('legendEntries (F-68)', () => {
-  it('lists the biggest clusters with their color and most common class name', () => {
-    const pts = [
-      { cluster_id: 3, class_name: 'widget_a' },
-      { cluster_id: 3, class_name: 'widget_a' },
-      { cluster_id: 3, class_name: 'widget_b' },
-      { cluster_id: 7, class_name: null },
-      { cluster_id: null, class_name: null },
-      { cluster_id: null, class_name: null },
-    ];
-    const e = legendEntries(pts, 2);
-    expect(e).toEqual([
-      { clusterId: 3, color: colorForCluster(3), count: 3, className: 'widget_a' },
-      { clusterId: null, color: colorForCluster(null), count: 2, className: null },
-    ]);
   });
 });

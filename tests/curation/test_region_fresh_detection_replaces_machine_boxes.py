@@ -32,8 +32,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.region_cascade_helpers import _accept, _drive_worker, _FakeOpenSearch, _item
-from src.config import get_region_fields
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _accept, _drive_worker, _item
 from src.config.region_state import RegionStatus
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -44,8 +44,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
-
-F = get_region_fields()
 
 
 def _stale_machine_box(box_id: str = 'b_stale') -> dict[str, Any]:
@@ -86,25 +84,24 @@ class TestFreshDetectionNotVisibleNeverFabricatesARejectedBox:
     async def test_no_stored_boxes_not_visible_ends_no_region_visible_empty(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(img_id='c1', region_visible=False, region_boxes=[])
 
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=reply,
         )
 
-        doc = fake_os.live['c1']
+        (write,) = record.writes_of('c1')
         # Before the fix: this landed `verify_rejected` with a phantom
         # rejected box (the flag was misread as "Path 1 re-verify").
-        assert doc[F.status] == RegionStatus.NO_REGION_VISIBLE.value
-        assert doc[F.boxes] == []
-        assert doc[F.rejected_count] == 0
-        assert doc[F.verified] is False
+        assert write.status == RegionStatus.NO_REGION_VISIBLE.value
+        assert write.boxes == []
+        assert write.result['verified'] is False
 
 
 class TestFreshDetectionReplacesStaleMachineBox:
@@ -118,30 +115,30 @@ class TestFreshDetectionReplacesStaleMachineBox:
     ) -> None:
         seeded = {
             **_item(),
-            F.boxes: [_stale_machine_box()],
-            F.rejected_count: 1,
+            'region_boxes': [_stale_machine_box()],
+            'region_rejected_count': 1,
         }
-        fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': seeded})
 
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),  # never consulted: no candidate ever reaches the VLM
             visible=True,
         )
 
-        doc = fake_os.live['c1']
+        (write,) = record.writes_of('c1')
         # Before the fix: `merge_boxes_for_write` kept the untouched stale
         # box (its id never appeared in this pass's own empty candidate
         # list), and `derive_status` re-derived `verify_rejected` from it
         # forever -- a verifier verdict that never actually happened this
         # pass.
-        assert doc[F.status] == RegionStatus.NO_REGION_BOX.value
-        assert doc[F.boxes] == []
-        assert doc[F.rejected_count] == 0
+        assert write.status == RegionStatus.NO_REGION_BOX.value
+        assert write.boxes == []
+        assert record.stored_boxes('c1') == []
 
     @pytest.mark.asyncio
     async def test_stale_machine_box_replaced_by_a_fresh_accepted_one(
@@ -152,26 +149,25 @@ class TestFreshDetectionReplacesStaleMachineBox:
         alongside it either."""
         seeded = {
             **_item(),
-            F.boxes: [_stale_machine_box()],
-            F.rejected_count: 1,
+            'region_boxes': [_stale_machine_box()],
+            'region_rejected_count': 1,
         }
-        fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': seeded})
 
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_accept(),
         )
 
-        doc = fake_os.live['c1']
-        box_ids = {b['box_id'] for b in doc[F.boxes]}
-        assert 'b_stale' not in box_ids, f'stale machine box survived: {doc[F.boxes]}'
-        assert doc[F.status] == RegionStatus.DETECTED.value
-        assert doc[F.rejected_count] == 0
-        assert any(b['state'] == 'accepted' for b in doc[F.boxes])
+        boxes = record.stored_boxes('c1')
+        assert 'b_stale' not in {b['box_id'] for b in boxes}, f'stale machine box survived: {boxes}'
+        assert record.status('c1') == RegionStatus.DETECTED.value
+        assert not any(b['state'] == 'rejected' for b in boxes)
+        assert any(b['state'] == 'accepted' for b in boxes)
 
 
 class TestFreshDetectionKeepsHumanBoxAndReplacesMachineBox:
@@ -185,36 +181,32 @@ class TestFreshDetectionKeepsHumanBoxAndReplacesMachineBox:
     ) -> None:
         seeded = {
             **_item(),
-            F.boxes: [_human_box(), _stale_machine_box()],
-            F.count: 1,
-            F.rejected_count: 1,
+            'region_boxes': [_human_box(), _stale_machine_box()],
+            'region_count': 1,
+            'region_rejected_count': 1,
         }
-        fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': seeded})
 
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_accept(),
         )
 
-        doc = fake_os.live['c1']
-        boxes_by_id = {b['box_id']: b for b in doc[F.boxes]}
-
-        # Human box: untouched (the stored doc round-trips through
-        # RegionBox.to_doc/from_doc, which fills in every other field with
-        # its None default -- compare only the fields the seed set).
-        human = boxes_by_id['b_human']
-        seed = _human_box()
-        assert {k: human[k] for k in seed} == seed
+        (write,) = record.writes_of('c1')
+        # A person's box is a claim, not a machine row (15a:287-293): the
+        # worker's write holds machine boxes only, so it can never rewrite
+        # or drop the human box's id. The new box takes a fresh id.
+        boxes_by_id = {b['box_id']: b for b in write.boxes}
+        assert 'b_human' not in boxes_by_id
         # Stale machine box: gone.
         assert 'b_stale' not in boxes_by_id
         # This pass's own fresh candidate: present, accepted.
-        fresh_ids = set(boxes_by_id) - {'b_human'}
-        assert len(fresh_ids) == 1
-        fresh = boxes_by_id[next(iter(fresh_ids))]
+        assert len(boxes_by_id) == 1
+        (fresh,) = boxes_by_id.values()
         assert fresh['state'] == 'accepted'
         assert fresh['source'] != 'human'
-        assert doc[F.status] == RegionStatus.DETECTED.value
+        assert write.status == RegionStatus.DETECTED.value

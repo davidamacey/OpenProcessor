@@ -25,25 +25,8 @@ OUTCOMES: tuple[AuditOutcome, ...] = ('agree', 'detector_wrong', 'vlm_wrong', 'b
 
 _Z95 = 1.96
 
-# Item fields the audit writes. ``audit_label_*`` snapshot the machine label the
-# crop carried when it was drawn, so a later relabel cannot change what the audit
-# judged; ``audit_outcome`` / ``audit_human_name`` are the human's verdict.
+# The item field that marks a crop drawn into the audit.
 AUDIT_SAMPLE = 'audit_sample'
-AUDIT_BATCH = 'audit_batch_id'
-AUDIT_SAMPLED_AT = 'audit_sampled_at'
-AUDIT_LABEL_NAME = 'audit_label_name'
-AUDIT_LABEL_SOURCE = 'audit_label_source'
-AUDIT_OUTCOME = 'audit_outcome'
-AUDIT_HUMAN = 'audit_human_name'
-AUDIT_FIELDS: dict[str, dict[str, str]] = {
-    AUDIT_SAMPLE: {'type': 'boolean'},
-    AUDIT_BATCH: {'type': 'keyword'},
-    AUDIT_SAMPLED_AT: {'type': 'date'},
-    AUDIT_LABEL_NAME: {'type': 'keyword'},
-    AUDIT_LABEL_SOURCE: {'type': 'keyword'},
-    AUDIT_OUTCOME: {'type': 'keyword'},
-    AUDIT_HUMAN: {'type': 'keyword'},
-}
 
 
 def audit_outcome(*, detector: str, label: str, human: str) -> AuditOutcome:
@@ -59,20 +42,6 @@ def audit_outcome(*, detector: str, label: str, human: str) -> AuditOutcome:
     if label_ok:
         return 'detector_wrong'
     return 'both_wrong'
-
-
-def audit_outcome_fields(current: dict[str, Any], human_name: str) -> dict[str, Any]:
-    """The verdict fields a human class write adds to a crop drawn into the audit
-    (empty for any other crop). The latest human verdict wins, so a re-label
-    after an undo restamps."""
-    detector = current.get('detector_class_name')
-    label = current.get(AUDIT_LABEL_NAME)
-    if current.get(AUDIT_SAMPLE) is not True or not detector or not label:
-        return {}
-    return {
-        AUDIT_OUTCOME: audit_outcome(detector=detector, label=label, human=human_name),
-        AUDIT_HUMAN: normalize_class_name(human_name),
-    }
 
 
 def wilson_interval(successes: int, n: int, z: float = _Z95) -> tuple[float, float]:

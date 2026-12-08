@@ -1,5 +1,5 @@
 {
-  "_comment": "Example prompt pack for general objects (COCO-style classes): the generic item prompts plus three domain-neutral item attributes (brand as free text, colour and material as closed vocabularies). Select it for an assist run with the attributes action; the answers are stored as suggestions in each item's assist object, apart from the class. Import it with the body of POST /prompt_packs (see the selective-assist guide).",
+  "_comment": "Example prompt pack for general objects (COCO-style classes): the generic item prompts plus three domain-neutral item attributes (brand as free text, color and material as closed vocabularies). Select it for an assist run with the attributes action; the answers are stored as suggestions in each item's assist object, apart from the class. Import it with the body of POST /prompt_packs (see the selective-assist guide).",
   "name": "general_objects",
   "class_system": "You are a photo-classification assistant. Classify each numbered item crop into one of the provided class names. If unsure, choose the most likely AND set confidence='low'. Return strict JSON only — no prose, no markdown.",
   "class_user_template": "Class names: {class_names_csv}\nLabel each numbered crop. Respond as a JSON array:\n[{{\"img\": 1, \"class\": \"<name>\", \"confidence\": \"high|medium|low\"}}, ...]",
@@ -60,7 +60,7 @@
     },
     {
       "key": "colour",
-      "description": "the main colour of the object",
+      "description": "the main color of the object",
       "values": [
         "black",
         "white",

@@ -1,0 +1,350 @@
+# The home layout (OP_FOOTPRINT=tiny or small): about 10 containers on one machine with one GPU.
+# `compose_file_args` (scripts/lib/compose_files.sh) adds this file after docker-compose.yml when the
+# footprint is tiny or small; with plain Compose add it with -f. docker-compose.yml stays the standard
+# layout, one container per queue.
+#
+# What it changes (docs/design/deployment_profiles_plan.md section 5):
+#   - `worker` and `worker-fast` replace the one-queue workers, which move into the profile
+#     `split-workers` and so do not start. Together they consume every queue of the always-on workers
+#     (and the curation tier's queues when OP_HOME_CURATION_QUEUES is set, see below), each queue once.
+#     Both run the one worker image, which carries ffmpeg.
+#   - memory limits on the Python containers, the front and the small web services, a smaller host-memory
+#     reservation on Triton and the frame engine. Postgres and Valkey are sized by OP_PG_* and
+#     OP_VALKEY_* (docker-compose.yml), which the footprint table writes.
+#
+# Merged workers hold the union of the services they replace: every secret and mount of the members
+# (the database owner and superuser passwords of `backup`, the SMTP password of `periodic`, the
+# library secrets, the VLM keys), and the media card for NVDEC and NVENC. That trades isolation for
+# footprint on a one-owner host; the standard and scale layouts keep each secret in its own container.
+# The media workers' isolation from `.env` is gone too: the merged workers read it like the jobs worker.
+#
+# Celery docs read (stable): workers (`-Q`, `--hostname`, `--concurrency`, `--max-tasks-per-child`,
+# `--max-memory-per-child`, graceful shutdown), optimizing (`--prefetch-multiplier=1` for long tasks),
+# periodic tasks (`-B` is not for production: the beat stays its own container, `jobs-beat`).
+# https://docs.celeryq.dev/en/stable/userguide/workers.html
+# https://docs.celeryq.dev/en/stable/userguide/optimizing.html#prefetch-limits
+# https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
+# Compose docs: profiles (https://docs.docker.com/compose/how-tos/profiles/), merge rules
+# (https://docs.docker.com/reference/compose-file/merge/: `!override` replaces a list),
+# `deploy.resources` (https://docs.docker.com/reference/compose-file/deploy/#resources), healthcheck
+# and `stop_grace_period` (https://docs.docker.com/reference/compose-file/services/).
+#
+# The PgBouncer overlay (docker-compose.pgbouncer.yml) is for the scale layout and does not name these two
+# workers: on a home footprint they talk to Postgres directly, which the connection budget allows.
+#
+# A checkout's hot-reload mounts (docker-compose.dev.yml) do not reach `worker` and `worker-fast`: add
+# them in docker-compose.local.yml if you edit ./src on a home footprint. The settings that follow come
+# from scripts/lib/footprint.sh through `.env`; each default below is the `tiny` value.
+#
+# `shm_size: 8g` on Triton and `256m` on Postgres stay as in docker-compose.yml: they are caps, not
+# allocations, so they cost nothing until used (matters under an 8 GB WSL VM only if it were used).
+
+x-home-logging: &home-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# One-queue workers this file replaces, and the home worker that now consumes each queue.
+x-home-split: &home-split
+  profiles: !override
+    - split-workers
+
+x-home-worker: &home-worker
+  init: true
+  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+  logging: *home-logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+  env_file:
+    - path: ./.env
+      required: false
+  tmpfs:
+    - /run/op-prom-worker:mode=1777
+  depends_on:
+    volumes-init:
+      condition: service_completed_successfully
+    db-migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+    triton-server:
+      condition: service_healthy
+  networks:
+    - triton_net
+
+services:
+  # Bulk queues: `jobs` (bulk ingest and the long jobs), `library`, `library_scan`, `open_vocab`,
+  # `media_analyse`, `media_transcode` and `backup`; with OP_HOME_CURATION_QUEUES also `cluster`, `autolabel`
+  # and `assist_loop` (the curation tier's workers). One slot on `tiny` on purpose: a second slot adds the
+  # memory of a second ingest batch. A task that outgrows OP_HOME_MAX_MEMORY_PER_CHILD_KB is recycled
+  # (`--max-memory-per-child`, prefork only), which replaces the one-task-per-child of backup and library.
+  worker:
+    <<: *home-worker
+    command: >-
+      celery -A src.tasks.app worker
+      -Q jobs,library,library_scan,open_vocab,media_analyse,media_transcode,backup${OP_HOME_CURATION_QUEUES:+,${OP_HOME_CURATION_QUEUES}}
+      --concurrency=${OP_HOME_BULK_CONCURRENCY:-1} --prefetch-multiplier=1
+      --max-tasks-per-child=20 --max-memory-per-child=${OP_HOME_MAX_MEMORY_PER_CHILD_KB:-1200000}
+      --hostname worker@%h -E
+    # The longest member: autolabel and assist_loop stop in 210 s.
+    stop_grace_period: ${OP_STOP_GRACE_HOME:-210}s
+    # `assist_loop` reaches a model run on the Docker host (http://host.docker.internal:PORT/v1).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # media_transcode: NVDEC, the CUDA tone map and NVENC on the media card (libx264 when NVENC is absent).
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
+      OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
+      OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
+      OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/op_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/op_s3/secret_access_key
+      OP_STORAGE_SCRATCH_ROOT: /var/lib/openprocessor/scratch
+      OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
+      OP_CORE_ENCODER: ${OP_CORE_ENCODER:-}
+      OP_DB_HOST: ${OP_DB_HOST:-postgres}
+      OP_DB_PORT: ${OP_DB_PORT:-5432}
+      OP_DB_NAME: ${OP_DB_NAME:-openprocessor}
+      OP_DB_APP_USER: ${OP_DB_APP_USER:-op_app}
+      OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
+      # backup: pg_dump as the owner role, pg_restore and the swap as the superuser, straight to Postgres.
+      OP_DB_DIRECT_HOST: ${OP_DB_DIRECT_HOST:-postgres}
+      OP_DB_OWNER_USER: ${OP_DB_OWNER_USER:-op_owner}
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
+      OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
+      # project_create and the re-index build create the per-space vector tables as op_vector.
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
+      OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
+      OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
+      OP_TRITON_MODEL_REPO: /models
+      TRITON_URL: triton-server:8001
+      # The front's internal listener (never published) and bulk_ingest_run's batches.
+      OP_PHOTO_PATH_URL: http://api:8001
+      OP_API_LOOPBACK_URL: http://api:8000
+      OP_VIDEO_ANALYSE: ${OP_VIDEO_ANALYSE:-}
+      OP_VIDEO_ENGINE_URLS: ${OP_VIDEO_ENGINE_URLS:-}
+      OP_IDENTITY_TEXT_MAX_MODE: ${OP_IDENTITY_TEXT_MAX_MODE:-}
+      OP_LIBRARY_SECRETS_DIR: ${OP_LIBRARY_SECRETS_DIR:-}
+      OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
+      OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
+      OP_TRANSCRIBE_PASSWORD: ${OP_TRANSCRIBE_PASSWORD:-}
+      # The probe job maps host GPU ids to local indices: must equal the trainer's value.
+      OP_TRAIN_GPU_ORDER: ${OP_TRAIN_GPU_ORDER:-0}
+      OP_GPU_ARBITER_CONTAINERS: ${OP_GPU_ARBITER_CONTAINERS:-}
+      # autolabel: the embedding libraries run on a few threads.
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      MKL_NUM_THREADS: ${MKL_NUM_THREADS:-4}
+      OPENBLAS_NUM_THREADS: ${OPENBLAS_NUM_THREADS:-4}
+      REMAP_SIGTERM: SIGQUIT
+      PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+      # backup's dump scratch.
+      - /tmp
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SECRETS_DIR:-./secrets}/backup:/run/secrets/op_backup:ro
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
+      - ${OP_BACKUP_DIR:-./library-backup}:/backup/local
+      # The media workers and backup write the store; the state volume is every worker's.
+      - openprocessor-store:/data/store
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      # A project delete (a job) unloads its promoted models and removes their folders (/app/models);
+      # backup copies the promoted models' files and writes them back (/models).
+      - ./models:/app/models
+      - ./models:/models
+      # Free space of the Postgres volume, read before a restore (backup-worker's mount, same folder).
+      - type: volume
+        source: openprocessor-pg
+        target: /pgdata
+        read_only: true
+        volume:
+          subpath: 18/docker/pg_twophase
+      # The install files a backup target may include. A missing settings file stops the start
+      # instead of becoming a folder.
+      - type: bind
+        source: ./.env
+        target: /install/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker-compose.yml:/install/docker-compose.yml:ro
+    # The probe asks the node the worker runs as (`--hostname worker@%h`).
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "worker"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_HOME_BULK_MEM_LIMIT:-1536m}
+        reservations:
+          memory: 512m
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
+  # The queues a person waits on: `interactive` (labels, undo), `periodic` (the beat's 60 s ticks, the
+  # idle unload, the reaper) and `media_remux` (video playback preparation, the storyboard's NVDEC decode).
+  # Three slots on both footprints, so a long photo import on `worker` never holds them.
+  worker-fast:
+    <<: *home-worker
+    command: >-
+      celery -A src.tasks.app worker -Q interactive,periodic,media_remux
+      --concurrency=${OP_HOME_FAST_CONCURRENCY:-3} --prefetch-multiplier=1 --max-tasks-per-child=200
+      --hostname worker-fast@%h -E
+    stop_grace_period: 60s
+    # Matches api's extra_hosts: the "What is this?" look-up reaches a model run on the Docker host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
+      OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
+      OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
+      OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/op_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/op_s3/secret_access_key
+      OP_STORAGE_SCRATCH_ROOT: /var/lib/openprocessor/scratch
+      OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
+      OP_CORE_ENCODER: ${OP_CORE_ENCODER:-}
+      OP_DB_HOST: ${OP_DB_HOST:-postgres}
+      OP_DB_PORT: ${OP_DB_PORT:-5432}
+      OP_DB_NAME: ${OP_DB_NAME:-openprocessor}
+      OP_DB_APP_USER: ${OP_DB_APP_USER:-op_app}
+      OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
+      OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
+      OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
+      OP_TRITON_MODEL_REPO: /models
+      OP_TRITON_HTTP_URL: http://triton-server:8000
+      OP_PHOTO_PATH_URL: http://api:8001
+      OP_VIDEO_ANALYSE: ${OP_VIDEO_ANALYSE:-}
+      OP_VIDEO_ENGINE_URLS: ${OP_VIDEO_ENGINE_URLS:-}
+      OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
+      # The transcript job sends the sound to the person's OpenTranscribe; the sweep keeps its token.
+      OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
+      OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
+      # periodic: the mail the account flows send.
+      OP_SMTP_HOST: ${OP_SMTP_HOST:-}
+      OP_SMTP_PORT: ${OP_SMTP_PORT:-}
+      OP_SMTP_SECURITY: ${OP_SMTP_SECURITY:-}
+      OP_SMTP_FROM: ${OP_SMTP_FROM:-}
+      OP_SMTP_USERNAME: ${OP_SMTP_USERNAME:-}
+      OP_SMTP_PASSWORD_FILE: /run/secrets/op_smtp/password
+      REMAP_SIGTERM: SIGQUIT
+      PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # media_remux writes the prepared versions to the store, and the phone uploads folder is inside it.
+      - openprocessor-store:/data/store
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+      - ./models:/models:ro
+    # The probe asks the node the worker runs as (`--hostname worker-fast@%h`).
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "worker-fast"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_HOME_FAST_MEM_LIMIT:-1g}
+        reservations:
+          memory: 256m
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
+  # The one-queue workers the two above consume for. They stay defined (the backup CLI runs
+  # `backup-worker` by name for a restore) and start only when `--profile split-workers` or the service
+  # name is given.
+  jobs-worker: *home-split
+  interactive-worker: *home-split
+  periodic-worker: *home-split
+  backup-worker: *home-split
+  open-vocab-worker: *home-split
+  library-worker: *home-split
+  library-scan-worker: *home-split
+  media-analyse-worker: *home-split
+  media-remux-worker: *home-split
+  media-transcode-worker: *home-split
+  cluster-worker: *home-split
+  curation-auto-label-worker: *home-split
+  curation-assist-loop-worker: *home-split
+
+  # Limits (section 5.5). An out-of-memory then kills one container, which compose restarts, and the host
+  # does not thrash. Triton and the frame engine get a smaller reservation and no limit: a model server
+  # pins host memory unpredictably.
+  triton-server:
+    deploy:
+      resources:
+        reservations:
+          memory: ${OP_HOME_TRITON_MEM_RESERVATION:-1g}
+  frame-engine:
+    deploy:
+      resources:
+        reservations:
+          memory: 512m
+  api:
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+  api-py:
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_HOME_API_MEM_LIMIT:-1g}
+  phone-upload:
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+  cropwright:
+    deploy:
+      resources:
+        limits:
+          memory: 64m

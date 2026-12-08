@@ -26,6 +26,14 @@ class S3Location(BaseModel):
     prefix: str = Field(default='', max_length=1024)
 
 
+def require_exactly_one_source(
+    folder: str | None, manifest: str | None, s3: S3Location | None, source_id: str | None
+) -> None:
+    """The shared check of the bulk start and preview requests."""
+    if sum(x is not None for x in (folder, manifest, s3, source_id)) != 1:
+        raise ValueError('send exactly one of folder, manifest, s3 and source_id')
+
+
 class WatchTriggerWire(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -150,6 +158,15 @@ class SourceObjectError(BaseModel):
     error: str
 
 
+class SourceErrorPage(BaseModel):
+    """A page of the objects of a source that failed, newest first."""
+
+    errors: list[SourceObjectError]
+    next_cursor: str | None = Field(
+        description='The cursor of the next page; null when this is the last.'
+    )
+
+
 class IngestSourceStatus(BaseModel):
     project: str
     source_id: str
@@ -172,6 +189,11 @@ class IngestSourceStatus(BaseModel):
     webhook: SourceWebhookStatus
     last_run: SourceRunSummary | None = None
     errors: list[SourceObjectError] = Field(default_factory=list)
+    errors_next_cursor: str | None = Field(
+        default=None,
+        description='Set when more failed objects exist than `errors` holds: pass it as the '
+        '`cursor` of `GET .../errors`.',
+    )
     can_run: bool
     can_retry_dead: bool
     blocked_reason: BlockedReason | None = None

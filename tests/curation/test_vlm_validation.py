@@ -40,7 +40,7 @@ def _dns(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _body(**over: object) -> VlmEndpointBody:
     fields: dict[str, object] = {'base_url': 'http://vlm:8000/v1', 'model': 'm'}
     fields.update(over)
-    return VlmEndpointBody(**fields)  # type: ignore[arg-type]
+    return VlmEndpointBody(**fields)
 
 
 def _probe(*, errors: list[dict[str, object]] | None = None, ok: bool = True) -> VlmProbeRecord:
@@ -117,7 +117,7 @@ async def test_a_bad_url_is_an_error_with_no_locality() -> None:
 
 @pytest.mark.asyncio
 async def test_ssrf_targets_are_errors_and_are_never_bypassable() -> None:
-    for url in ('http://169.254.169.254/v1', 'http://opensearch:9200/v1', 'http://[::]/v1'):
+    for url in ('http://169.254.169.254/v1', 'http://postgres:5432/v1', 'http://[::]/v1'):
         report, locality = await _validate(_body(base_url=url), for_activation=True)
         assert not report.ok, url
         assert locality is None

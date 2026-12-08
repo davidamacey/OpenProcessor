@@ -1,0 +1,5 @@
+# Lane C6-BK10a (chapter 6): the refusal of the store's bucket moved into the allow list; its tests moved to tests/curation/test_store_bucket_refused.py.
+tests/curation/test_direct_upload_sign.py::test_a_pending_upload_of_the_store_bucket_is_refused	python: tests/curation/test_store_bucket_refused.py::test_ingest_by_object_key_refuses_the_store_bucket
+tests/curation/test_direct_upload_sign.py::test_the_same_key_in_another_bucket_goes_to_the_allow_list	python: tests/curation/test_store_bucket_refused.py::test_the_same_key_in_another_bucket_goes_to_the_allow_list
+tests/curation/test_direct_upload_sign.py::test_a_local_store_has_no_bucket_to_refuse	python: tests/curation/test_store_bucket_refused.py::test_a_local_store_names_no_bucket
+tests/curation/test_direct_upload_sign.py::test_other_keys_of_the_store_bucket_go_to_the_allow_list	gone: the store's bucket is refused whole, not only under incoming/; tests/curation/test_store_bucket_refused.py::test_ingest_by_object_key_refuses_the_store_bucket covers an original's key

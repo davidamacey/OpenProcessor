@@ -13,15 +13,14 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.config.env import env_path, env_str
+from src.config.env import env_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    import uuid
     from pathlib import Path
 
     from src.config.curation import CurationConfig
-    from src.config.curation_roles import IndexRole
 
 
 # 2..32 chars, lowercase letters/digits, single hyphens between segments.
@@ -45,10 +44,16 @@ RESERVED_SLUGS = frozenset(
         'settings',
         'vlm',
         'health',
+        'core',
     }
 )
 
 DEFAULT_SLUG = 'default'
+# The built-in library the inference API's stored routes (/ingest, /search, /query, /persons ...)
+# are served from; created at start, never listed, never deleted.
+CORE_SLUG = 'core'
+# A project's export root is <projects data root>/<slug>/EXPORTS_DIR.
+EXPORTS_DIR = 'exports'
 
 _SLUG_PATTERN = re.compile(PROJECT_SLUG_RE)
 
@@ -68,26 +73,23 @@ class ProjectResources:
     (bootstrap, for ``default``) and then treated as immutable — a later env change must never remap a live
     project's data."""
 
-    indexes: Mapping[IndexRole, str]
     class_registry_path: Path
     export_root: Path
     upload_root: Path
     bakeoff_eval_root: Path
     project_state_dir: Path
-    train_jobs_dir: Path
-    autolabel_dir: Path
-    bakeoff_jobs_dir: Path
+    bakeoff_results_dir: Path
     mlflow_experiment: str
     model_prefix: str
 
 
 ProjectStatus = Literal['building', 'active', 'archived', 'deleting', 'deleted', 'failed']
+ProjectKind = Literal['workspace', 'library']
 
 
 @dataclass(frozen=True)
 class ProjectRecord:
-    """The persisted, wire-facing shape of a project (index ``op_projects``,
-    doc id ``project:<slug>``)."""
+    """The wire-facing shape of a project, built from its ``projects`` row."""
 
     slug: str
     display_name: str
@@ -98,66 +100,130 @@ class ProjectRecord:
     updated_at: str
     origin: dict | None
     resources: ProjectResources
-    # M3: the status a 'deleting' record should roll back to if the drain
-    # wait times out (the plan's machine, not the 'failed' the old no-op
-    # drain always wrote). None once terminal / not mid-delete.
+    # The status a 'deleting' record rolls back to if the drain wait times out;
+    # None when the project is not mid-delete.
     pre_delete_status: str | None = None
-
-
-def project_index_prefix() -> str:
-    return env_str('OP_PROJECT_INDEX_PREFIX', 'op_prj_')
+    # The database row's identity (what ``project_tx`` scopes to). None only for a
+    # record built without a database behind it.
+    id: uuid.UUID | None = None
+    # ``projects.lock_key``, the integer the native services name the project by. None only for a
+    # record built without a database behind it.
+    lock_key: int | None = None
+    paused_at: str | None = None
+    paused_by: str | None = None
+    # Relative key prefix of the project's files behind the storage seam ('projects/<slug>').
+    storage_prefix: str = ''
+    # 'library' projects serve the library routes; 'workspace' ones are labelling and training
+    kind: ProjectKind = 'workspace'
+    # the built-in library: not listed, not deletable, not settable by a person
+    reserved: bool = False
 
 
 def projects_data_root() -> Path:
     return env_path('OP_PROJECTS_DATA_ROOT', './data/projects')
 
 
-def trainer_jobs_root() -> Path:
-    """The shared trainer volume root (``OP_TRAIN_JOBS_DIR``). Each
-    project's ``train_jobs_dir`` nests under ``<root>/projects/<slug>``;
-    trainer-global files (``.trainer_capabilities.json``) live at the
-    root itself, since one trainer serves every project."""
-    return env_path('OP_TRAIN_JOBS_DIR', '/jobs')
+def is_project_export_path(resolved: Path) -> bool:
+    """Whether ``resolved`` (symlinks already resolved) is an export root of any project of this
+    deployment or lies under one: ``<projects data root>/<slug>/exports/...``, the layout
+    :func:`resources_from_stored` gives every project. Needs no project list."""
+    try:
+        parts = resolved.relative_to(projects_data_root().resolve()).parts
+    except ValueError:
+        return _is_store_export_path(resolved)
+    return (len(parts) >= 2 and parts[1] == EXPORTS_DIR) or _is_store_export_path(resolved)
 
 
-def resources_for_new(slug: str, base: CurationConfig) -> ProjectResources:
-    """Resources for a brand-new project ``slug``, per the §2.2 naming
-    table. Computed once at create time and persisted -- never
-    recomputed from a later env on every boot."""
-    from src.config.curation_roles import IndexRole
+def _is_store_export_path(resolved: Path) -> bool:
+    """``<store>/projects/<key>/derived/exports/...``: where an export of a project with a key is."""
+    from src.config.storage import store_local_dir
 
-    prefix = project_index_prefix()
+    store = store_local_dir()
+    if store is None:
+        return False
+    try:
+        parts = resolved.relative_to(store.resolve()).parts
+    except ValueError:
+        return False
+    return len(parts) >= 4 and parts[0] == 'projects' and parts[2:4] == ('derived', EXPORTS_DIR)
+
+
+def _export_root(slug: str, lock_key: int | None) -> Path:
+    """The folder of a project's exports: in the store for a project with a key (and a local
+    store), the scratch folder where an export is built for a bucket store, else under the
+    projects data root."""
+    if lock_key is not None:
+        from src.config.storage import scratch_exports_dir, storage_root_paths, store_is_bucket
+        from src.domain.storage_keys import store_kind_key
+
+        if store_is_bucket():
+            return scratch_exports_dir(lock_key)
+        store = storage_root_paths().store
+        if store is not None:
+            return store / store_kind_key(str(lock_key), 'exports').removeprefix('store/')
+    return projects_data_root() / slug / EXPORTS_DIR
+
+
+def resources_from_stored(
+    slug: str,
+    base: CurationConfig,
+    *,
+    model_prefix: str,
+    mlflow_experiment: str,
+    lock_key: int | None = None,
+) -> ProjectResources:
+    """A project's resources from what its row stores (prefixes, experiment);
+    the directories derive from the slug and the deployment's roots. With ``lock_key`` the export
+    root is in the store (``projects/<key>/derived/exports``); without, the unbound default config,
+    a record not yet stored and the capacity probe, it stays under the projects data root and
+    nothing writes an export there."""
     data_root = projects_data_root() / slug
-    indexes = {role: f'{prefix}{slug}__{role.value}' for role in IndexRole}
-    # Shard folding (owner D4, projects_plan.md §2.3): every project --
-    # ``default`` included, since it is now an ordinary project built by
-    # this same function -- never gets its own settings / umap-viz-state
-    # indexes; both roles resolve to the configs index name instead (6
-    # indexes, not 8). Safe because both folded roles are addressed by a
-    # single fixed doc id only (never searched) and their mappings merge
-    # without a type conflict -- see _configs_body().
-    configs_name = f'{prefix}{slug}__{IndexRole.CONFIGS.value}'
-    indexes[IndexRole.SETTINGS] = configs_name
-    indexes[IndexRole.UMAP_VIZ_STATE] = configs_name
     return ProjectResources(
-        indexes=indexes,
         class_registry_path=data_root / 'class_registry.json',
-        export_root=data_root / 'exports',
+        export_root=_export_root(slug, lock_key),
         upload_root=base.state_dir / 'projects' / slug / 'uploads',
         bakeoff_eval_root=data_root / 'bakeoff_eval',
         project_state_dir=base.state_dir / 'projects' / slug,
-        train_jobs_dir=trainer_jobs_root() / 'projects' / slug,
-        autolabel_dir=env_path('OP_AUTO_LABEL_STATE_DIR', '/jobs/auto_label') / 'projects' / slug,
-        bakeoff_jobs_dir=base.state_dir / 'projects' / slug / 'bakeoff_jobs',
-        mlflow_experiment=f'openprocessor-{slug}',
-        # §5.3/§5.5: `default`'s model_prefix stays empty (not `default__`)
-        # so every model promoted before projects existed -- and every
-        # core pipeline model, which never carries a project prefix --
-        # keeps resolving as `default`'s own. This is a model-naming
-        # exception only; every OTHER resource (indexes, state dirs,
-        # class registry) still follows the ordinary per-slug convention
-        # (D-A, P1R §6.1) with no other `default` special case.
+        # The on-disk name predates the rename: existing bake-off results stay where they are.
+        bakeoff_results_dir=base.state_dir / 'projects' / slug / 'bakeoff_jobs',
+        mlflow_experiment=mlflow_experiment,
+        model_prefix=model_prefix,
+    )
+
+
+@dataclass(frozen=True)
+class ProjectNames:
+    """The names a project is created with; stored on its row, never recomputed."""
+
+    storage_prefix: str
+    model_prefix: str
+    mlflow_experiment: str
+
+
+def new_project_names(slug: str) -> ProjectNames:
+    """The names a brand-new project ``slug`` is created with, per the naming table.
+
+    ``default``'s model prefix stays empty (not ``default__``) so every model promoted before
+    projects existed, and every core pipeline model, keeps resolving as ``default``'s own.
+    """
+    return ProjectNames(
+        storage_prefix=f'projects/{slug}',
         model_prefix='' if slug == DEFAULT_SLUG else f'{slug}__',
+        mlflow_experiment=f'openprocessor-{slug}',
+    )
+
+
+def resources_for_new(
+    slug: str, base: CurationConfig, *, lock_key: int | None = None
+) -> ProjectResources:
+    """Resources for a brand-new project ``slug``."""
+    names = new_project_names(slug)
+    return resources_from_stored(
+        slug,
+        base,
+        model_prefix=names.model_prefix,
+        mlflow_experiment=names.mlflow_experiment,
+        lock_key=lock_key,
     )
 
 

@@ -1,6 +1,6 @@
 /**
  * Shared raw-item fixture builder for `{API_PREFIX}/crops` payloads
- * (docs/design/test-audit-2026-09-24.md, recommendation 4 / P0-3).
+ * (test audit, recommendation 4 / P0-3).
  *
  * Every field carries a distinct, non-default value (distinct strings/
  * numbers, `true` where the mapped default is `false`, non-null where the
@@ -20,7 +20,6 @@ import { RAW_CROP_KEYS, type RawCrop } from '$lib/api_cropMap';
 const DEFAULT_ITEM: Required<RawCrop> = {
   crop_id: 'crop-fixture-001',
   image_id: 'image-fixture-777',
-  image_path: '/fixtures/img-001.jpg',
   bbox_norm: [0.1, 0.2, 0.6, 0.8],
   class_id: 42,
   class_name: 'widget_a',
@@ -31,12 +30,14 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   vlm_raw_class: 'widget_a-ish',
   vlm_class_attempted_at: '2026-09-24T01:02:03Z',
   vlm_class_empty_reason: 'no_match',
-  cluster_id: 17,
-  cluster_distance: 0.33,
-  cluster_nearest_id: 23,
-  cluster_similarity: 0.81,
-  cluster_is_core: true,
-  cluster_subid: '47a',
+  cluster: {
+    uid: '0b9f9a38-0000-4000-8000-000000000017',
+    partition_id: '5e1c0000-0000-4000-8000-000000000001',
+    state: 'assigned',
+    score: 0.81,
+    margin: 0.12,
+    display_no: 17,
+  },
   label_validated: true,
   class_validated: true,
   label_source: 'human_review',
@@ -49,6 +50,8 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   crop_rank_in_image: 2,
   crop_area_norm: 0.19,
   blur_lap_ratio: 4.5,
+  clarity_label: 'sharp',
+  rank_label: '2nd',
   classifier_raw_confidence: 0.61,
   proposal_name: 'widget_g',
   detector_class_name: 'widget_h',
@@ -64,6 +67,8 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   vlm_proposed_class_name: 'pickup_truck',
   proposed_class_id: 101,
   proposed_class_name: 'widget_b',
+  display_name: 'widget_a',
+  display_name_kind: 'class',
   mistakenness_score: 0.27,
   mistakenness_method: 'entropy',
   mistakenness_version: 'v3',
@@ -73,6 +78,7 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   probe_actionable: true,
   probe_model_version: 'probe-v1',
   thumbnail_url: '/thumb/crop-fixture-001.jpg',
+  preview_url: '/preview/crop-fixture-001.jpg',
   updated_at: '2026-03-04T05:06:07Z',
   class_excluded: true,
   excluded_reason: 'blurry',
@@ -98,7 +104,10 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   combine_conflict: true,
   combine_conflict_origins: ['widgets_a', 'widgets_b'],
   combine_merged_origins: ['widgets_c'],
-  embedding_state: 'deferred',
+  embedding_states: { primary: 'deferred' },
+  near_dup_group_id: 'grp-1',
+  near_dup_group_size: 3,
+  near_dup_is_representative: false,
   source_prompt: 'red widget',
   open_vocab_set: 'widget_set',
   open_vocab_revision: 4,
@@ -125,6 +134,10 @@ const DEFAULT_ITEM: Required<RawCrop> = {
       },
     ],
   },
+  geometry_revision: 3,
+  geometry_source: 'human',
+  geometry_locked: true,
+  lock_label: 'Placed by a person',
 };
 
 // Runtime cross-check that DEFAULT_ITEM's own keys match RAW_CROP_KEYS

@@ -1,7 +1,7 @@
 # MobileCLIP2-S2 Image Encoder - TensorRT
 # Converts preprocessed images to 512-dim L2-normalized embeddings
 #
-# Input: [B, 3, 256, 256] FP32, normalized [0, 1]
+# Input: [B, 3, 256, 256] UINT8 RGB pixels; the engine's graph does v / 255
 # Output: [B, 512] FP32, L2-normalized
 
 name: "mobileclip2_s2_image_encoder"
@@ -11,7 +11,7 @@ max_batch_size: 64
 input [
   {
     name: "images"
-    data_type: TYPE_FP32
+    data_type: TYPE_UINT8
     dims: [ 3, 256, 256 ]
   }
 ]
@@ -27,7 +27,7 @@ output [
 # Dynamic batching for maximum throughput
 dynamic_batching {
   preferred_batch_size: [ 8, 16, 32, 64 ]
-  max_queue_delay_microseconds: 25000  # 25ms - faster batch formation for Track E
+  max_queue_delay_microseconds: 2000  # 2 ms: a lone photo does not wait for a batch (bulk fills 32 to 128 in flight anyway)
   preserve_ordering: false
 
   # Queue policy for high concurrency

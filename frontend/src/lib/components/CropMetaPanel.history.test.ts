@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import { formatInstant } from '$lib/format/date';
 import type { Crop } from '$lib/types';
 
 vi.mock('$lib/api_cropRead', () => ({
@@ -26,8 +27,10 @@ vi.mock('$lib/api_cropRead', () => ({
       },
     ],
   })),
-  getCropContext: vi.fn(async () => ({ image: null, items: [] })),
-  getThumbUrl: (id: string) => `/thumb/${id}`,
+  getThumbUrl: (url?: string) => url,
+}));
+vi.mock('$lib/api_images', () => ({
+  getImage: vi.fn(async () => ({ image: null, items: [] })),
 }));
 vi.mock('$lib/api_errors', () => ({ apiErrorText: (e: unknown) => String(e) }));
 
@@ -79,7 +82,7 @@ describe('CropMetaPanel history (K7)', () => {
   it('formats timestamps instead of printing raw ISO with microseconds', async () => {
     const el = await render();
     const text = el.textContent ?? '';
-    expect(text).toContain('2026-09-24 16:26:57 UTC');
+    expect(text).toContain(formatInstant('2026-09-24T16:26:57+00:00'));
     expect(text).not.toContain('.832024');
     expect(text).not.toContain('.123456');
   });

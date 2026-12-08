@@ -5,22 +5,16 @@ PE-Core-L14-336 Image Encoder Export Script
 
 Export the Perception Encoder (PE-Core-L14-336) **vision tower** to ONNX and
 render the Triton ``config.pbtxt`` the curation stack's PE client already
-expects. The heavyweight TensorRT engine build lives in the two companion
-shell scripts so it can run inside the Triton container (which is where
-``trtexec`` lives):
+expects. The TensorRT engine build lives in a companion shell script that
+runs ``export/build_pe_engine.py`` in this image (TensorRT and Polygraphy are
+installed here; Triton only serves the plan):
 
 1. ``export/export_pe_image_encoder.py`` — PyTorch -> ONNX (this file)
-2. ``export/build_pe_trt.sh``            — ONNX -> TensorRT plan  (Path 1)
-3. ``export/build_pe_ort_fallback.sh``   — ONNX served as-is      (Path 2)
-
-Path 2 exists because PE's attention-pooling head has, on some TensorRT
-releases, hit unsupported ops. Triton's ``onnxruntime_onnx`` backend serves
-the same graph on the CUDA execution provider instead, at lower throughput
-but with identical numerics.
+2. ``export/build_pe_trt.sh``            — ONNX -> TensorRT plan
 
 Why this model matters
 ----------------------
-``src/clients/pe_encoder.py`` (``PEEncoder.encode_images``) calls the Triton
+The frame engine calls the Triton
 model ``pe_image_encoder`` with a single UINT8 input named ``images`` shaped
 ``[B, 3, 336, 336]`` and reads a single FP32 output named
 ``image_embeddings`` shaped ``[B, 1024]``. That embedding is written to the
@@ -30,7 +24,7 @@ visualization. Without this export a fresh deployment has no way to build
 the model its own curation code requires.
 
 The input tensor must be preprocessed exactly the way
-``src/utils/pe_preprocess.py`` does it: resize shorter edge to
+``scripts/bench/pe_preprocess.py`` does it: resize shorter edge to
 336, center-crop 336x336, CHW uint8 RGB pixels. The exported ONNX takes float
 input already scaled to [0, 1] and PE-Core 0.5/0.5 normalized; the two build
 scripts put that arithmetic in the graph (``export/uint8_input.py``) so the
@@ -67,16 +61,22 @@ Usage
     python export/export_pe_image_encoder.py \\
         --onnx-out /tmp/pe_image_encoder.onnx --no-write-config
 
-    # Re-render just the config.pbtxt for the ONNX-Runtime fallback path
-    python export/export_pe_image_encoder.py --config-only \\
-        --platform onnxruntime_onnx --models-dir ./models
+    # Re-render just the config.pbtxt
+    python export/export_pe_image_encoder.py --config-only --models-dir ./models
 
 Then build the engine:
 
-    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx \\
-        bash export/build_pe_trt.sh        # Path 1 (preferred)
-    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx \\
-        bash export/build_pe_ort_fallback.sh  # Path 2 (fallback)
+    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+
+The crop encoder (``--crop``)
+-----------------------------
+The same weights are exported a second time as a model of its own, ``pe_crop_encoder``, at a 224
+input (``pe_image_constants.CROP_IMAGE_SIZE``): the encoder of object crops, each box letterboxed
+whole (``scripts/bench/pe_preprocess.py`` ``letterbox_crop_rgb``). ``--crop`` presets the Triton name,
+the input size and the ONNX path for it; the build script takes ``PE_ROLE=crop``:
+
+    python export/export_pe_image_encoder.py --crop
+    PE_ROLE=crop bash export/build_pe_trt.sh
 """
 
 from __future__ import annotations
@@ -86,7 +86,10 @@ import logging
 import sys
 from pathlib import Path
 
+from download_pe_weights import resolve_checkpoint
+from onnx_cache import reuse_or_build
 from pe_image_constants import (
+    CROP_TRITON_MODEL_NAME,
     DEFAULT_MAX_BATCH,
     EMBEDDING_DIM,
     EXPORT_DIR,
@@ -94,11 +97,10 @@ from pe_image_constants import (
     IMAGE_SIZE,
     MODELS_DIR,
     ONNX_OPSET_VERSION,
-    ORT_PLATFORM,
     PE_VARIANT,
-    PLATFORMS,
     TRITON_MODEL_NAME,
     TRT_PLATFORM,
+    crop_image_size,
 )
 from pe_image_onnx_export import export_via_optimum, export_via_perception_models
 from pe_image_triton_config import PETritonConfig, write_triton_config
@@ -179,10 +181,17 @@ def build_parser() -> argparse.ArgumentParser:
         help='Refuse to execute custom modeling code',
     )
     parser.add_argument(
+        '--crop',
+        action='store_true',
+        help=f'Export the crop encoder: the Triton name defaults to {CROP_TRITON_MODEL_NAME}, '
+        f'the input size to PE_CROP_SIZE (224 or 336, default 224) and the ONNX to '
+        f'{EXPORT_DIR / f"{CROP_TRITON_MODEL_NAME}.onnx"}',
+    )
+    parser.add_argument(
         '--onnx-out',
         type=Path,
-        default=EXPORT_DIR / f'{TRITON_MODEL_NAME}.onnx',
-        help=f'ONNX destination (default: {EXPORT_DIR / f"{TRITON_MODEL_NAME}.onnx"})',
+        default=None,
+        help=f'ONNX destination (default: {EXPORT_DIR / "<triton name>.onnx"})',
     )
     parser.add_argument(
         '--models-dir',
@@ -192,15 +201,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         '--triton-name',
-        default=TRITON_MODEL_NAME,
-        help=f'Triton model name (default: {TRITON_MODEL_NAME}; the client hardcodes this)',
-    )
-    parser.add_argument(
-        '--platform',
-        choices=list(PLATFORMS),
-        default=TRT_PLATFORM,
-        help=f'Triton platform to write into config.pbtxt (default: {TRT_PLATFORM}). '
-        f'Use {ORT_PLATFORM} for the ONNX-Runtime fallback path.',
+        default=None,
+        help=f'Triton model name (default: {TRITON_MODEL_NAME}, or {CROP_TRITON_MODEL_NAME} '
+        'with --crop; the client reads it from PE_IMAGE_MODEL / PE_CROP_MODEL)',
     )
     parser.add_argument(
         '--max-batch',
@@ -211,8 +214,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--image-size',
         type=int,
-        default=IMAGE_SIZE,
-        help=f'Input resolution (default {IMAGE_SIZE})',
+        default=None,
+        help=f'Input resolution (default {IMAGE_SIZE}, or PE_CROP_SIZE with --crop)',
     )
     parser.add_argument(
         '--embedding-dim',
@@ -255,17 +258,46 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def resolve_role(args: argparse.Namespace) -> None:
+    """Fill the Triton name, the input size and the ONNX path the caller left out: the frame
+    encoder's, or the crop encoder's with ``--crop``."""
+    name, size = (
+        (CROP_TRITON_MODEL_NAME, crop_image_size())
+        if args.crop
+        else (TRITON_MODEL_NAME, IMAGE_SIZE)
+    )
+    args.triton_name = args.triton_name or name
+    args.image_size = args.image_size or size
+    args.onnx_out = args.onnx_out or EXPORT_DIR / f'{args.triton_name}.onnx'
+
+
 def config_from_args(args: argparse.Namespace) -> PETritonConfig:
     """Build the (validated) Triton config from parsed CLI arguments."""
+    resolve_role(args)
     return PETritonConfig(
         model_name=args.triton_name,
-        platform=args.platform,
         max_batch_size=args.max_batch,
         image_size=args.image_size,
         embedding_dim=args.embedding_dim,
         instance_count=args.instance_count,
         gpu_ids=tuple(args.gpus) if args.gpus else None,
     )
+
+
+def _export_with_perception_models(args: argparse.Namespace, onnx_path: Path) -> None:
+    export_via_perception_models(
+        onnx_path,
+        variant=args.variant,
+        opset=args.opset,
+        image_size=args.image_size,
+        perception_models_path=args.perception_models_path,
+        checkpoint_path=args.checkpoint_path,
+        verify_checkpoint=args.verify_checkpoint,
+    )
+    # Same function, contiguous rotary halves: the engine is faster (export/pe_rope_layout.py).
+    from pe_rope_layout import Geometry, apply_if_supported
+
+    apply_if_supported(onnx_path, Geometry.for_input(args.image_size))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -298,19 +330,16 @@ def main(argv: list[str] | None = None) -> int:
             library_name=args.library,
         )
     else:
-        onnx_path = export_via_perception_models(
+        onnx_path = reuse_or_build(
             onnx_path,
-            variant=args.variant,
-            opset=args.opset,
-            image_size=args.image_size,
-            perception_models_path=args.perception_models_path,
-            checkpoint_path=args.checkpoint_path,
-            verify_checkpoint=args.verify_checkpoint,
+            lambda: _export_with_perception_models(args, onnx_path),
+            inputs=[
+                resolve_checkpoint(
+                    args.variant, args.checkpoint_path, verify=args.verify_checkpoint
+                )
+            ],
+            params=f'perception_models {args.variant} opset {args.opset} size {args.image_size}',
         )
-        # Same function, contiguous rotary halves: the engine is faster (export/pe_rope_layout.py).
-        from pe_rope_layout import apply_if_supported
-
-        apply_if_supported(onnx_path)
 
     problems: list[str] = []
     if not args.skip_validate:
@@ -321,14 +350,13 @@ def main(argv: list[str] | None = None) -> int:
 
     logger.info('=' * 70)
     logger.info(f'ONNX:     {onnx_path}')
-    logger.info(f'Model:    {cfg.model_name} ({cfg.platform}, max_batch={cfg.max_batch_size})')
+    logger.info(f'Model:    {cfg.model_name} ({TRT_PLATFORM}, max_batch={cfg.max_batch_size})')
     logger.info(
         f'Contract: {cfg.input_name} [B, 3, {cfg.image_size}, {cfg.image_size}] UINT8 -> '
         f'{cfg.output_name} [B, {cfg.embedding_dim}] FP32'
     )
     logger.info('Next:')
-    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_trt.sh          # Path 1: TensorRT')
-    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_ort_fallback.sh # Path 2: ORT')
+    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_trt.sh')
     logger.info('=' * 70)
 
     if problems:

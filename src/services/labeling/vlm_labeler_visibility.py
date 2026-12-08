@@ -11,16 +11,16 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.services.labeling.vlm_client import extract_message_content
-from src.services.labeling.vlm_labeler_core import VlmLabelerCore, _b64_jpeg
+from src.services.labeling.vlm_labeler_core import CHAT_CALL_ERRORS, VlmLabelerCore, _b64_jpeg
 from src.services.labeling.vlm_reply_parse import (
     _align_batch_entries,
     _coerce_bool,
+    _extract_batch_array,
     _strip_markdown_fences,
 )
 
 
 if TYPE_CHECKING:
-    from src.config import RegionFields
     from src.services.labeling.vlm_models import RegionCrop
 
 
@@ -62,14 +62,14 @@ class VisibilityOps(VlmLabelerCore):
                     ],
                 },
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             'max_tokens': 1024,
             **self._json_mode_kwargs(),
         }
         try:
             response = await self._post_chat(payload)
             parsed = json.loads(_strip_markdown_fences(extract_message_content(response)))
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.warning(
                 'vlm_labeler.prompt_visible_failed', error=str(exc), error_type=type(exc).__name__
             )
@@ -144,7 +144,7 @@ class VisibilityOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.region_visible_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             # Reply is a tight array of ~12 tokens per image, but a
             # reasoning model can emit a 200-400 token chain-of-thought
             # preamble on multi-image prompts. 1024 leaves comfortable
@@ -161,7 +161,7 @@ class VisibilityOps(VlmLabelerCore):
 
         try:
             response = await self._post_chat(payload)
-        except Exception as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.region_visible_chunk_failed',
                 chunk_size=len(chunk),
@@ -175,13 +175,12 @@ class VisibilityOps(VlmLabelerCore):
             return {c.crop_id: True for c in chunk}
 
         raw = _strip_markdown_fences(extract_message_content(response))
-        return self._parse_region_visible_response(raw, chunk, self._fields)
+        return self._parse_region_visible_response(raw, chunk)
 
     @staticmethod
     def _parse_region_visible_response(
         raw: str,
         chunk: list[RegionCrop],
-        fields: RegionFields,
     ) -> dict[str, bool]:
         """Parse the visibility batch reply into ``{crop_id: bool}``.
 
@@ -211,40 +210,13 @@ class VisibilityOps(VlmLabelerCore):
         # garbled a few entries — keep recall on those).
         out: dict[str, bool] = {c.crop_id: True for c in chunk}
 
-        candidates: list[str] = [raw]
-        depth = 0
-        start = -1
-        for i, ch in enumerate(raw):
-            if ch == '[':
-                if depth == 0:
-                    start = i
-                depth += 1
-            elif ch == ']' and depth > 0:
-                depth -= 1
-                if depth == 0 and start >= 0:
-                    candidates.append(raw[start : i + 1])
-                    start = -1
-
-        parsed: Any = None
-        for c in candidates:
-            try:
-                parsed = json.loads(c)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict):
-                for key in ('results', 'predictions', 'data'):
-                    if key in parsed and isinstance(parsed[key], list):
-                        parsed = parsed[key]
-                        break
-            if isinstance(parsed, list):
-                break
-            parsed = None
+        parsed = _extract_batch_array(raw)
 
         if not isinstance(parsed, list):
             logger.warning(
                 'vlm_labeler.region_visible_parse_failed',
                 chunk_size=len(chunk),
-                raw_preview=raw[:200],
+                raw_len=len(raw),
             )
             return out
 
@@ -265,7 +237,7 @@ class VisibilityOps(VlmLabelerCore):
             visible_raw = entry.get('visible')
             if visible_raw is None:
                 # Tolerate alternate keys callers might emit.
-                visible_raw = entry.get('is_region') or entry.get(fields.visible)
+                visible_raw = entry.get('is_region') or entry.get('region_visible')
             if isinstance(visible_raw, bool):
                 out[crop.crop_id] = visible_raw
             elif isinstance(visible_raw, str):

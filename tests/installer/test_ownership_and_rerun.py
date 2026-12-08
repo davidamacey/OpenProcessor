@@ -352,12 +352,6 @@ def test_leading_zero_octets_are_rejected(shimmed: Shimmed, bind: str) -> None:
     assert shimmed.run(['--dry-run', '--bind', bind]).returncode == 2
 
 
-def test_monitoring_is_refused_with_control_plane_only(shimmed: Shimmed) -> None:
-    result = shimmed.run(['--dry-run', '--cpu', '--control-plane-only', '--with-monitoring'])
-    assert result.returncode == 2
-    assert 'not available with --control-plane-only' in result.stderr
-
-
 def test_monitoring_health_verifies_the_loaded_config(shimmed: Shimmed) -> None:
     ok = install(shimmed, '--with-monitoring', '--skip-models')
     assert ok.returncode == 0, ok.stderr[-2000:]
@@ -402,6 +396,28 @@ def test_rerun_subtracts_its_own_vram_so_the_installed_vlm_still_fits(shimmed: S
     shimmed.flag('own_pids', '4242\n')
     shimmed.flag('gpu_uuids.csv', '0, GPU-aaaa\n')
     # 31 GB used, 26 GB of it by this project's own VLM process; pid 999 is someone else's.
+    shimmed.flag('compute_apps.csv', '4242, GPU-aaaa, 26000\n999, GPU-aaaa, 5000\n')
+    shimmed.gpus('0, NVIDIA RTX A6000, 49140, 31000, 8.6\n')
+    again = install(shimmed, '--no-start', tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert env_value(inst / '.env', 'VLM_CATALOG_ID') == installed
+
+
+def test_a_crash_looping_container_does_not_hide_the_installs_own_vram(shimmed: Shimmed) -> None:
+    """`docker top` fails for a container that is between two restarts; the services that do run
+    must still be credited, or a re-run plans as if the stack were not loaded."""
+    assert install(shimmed, '--no-start', tiers='vlm').returncode == 0
+    inst = shimmed.root / 'inst'
+    installed = env_value(inst / '.env', 'VLM_CATALOG_ID')
+    shimmed.containers(
+        [
+            (PROJECT, str(inst), f'{PROJECT}-curation-detection-worker-1', ''),
+            (PROJECT, str(inst), f'{PROJECT}-vlm', ''),
+        ]
+    )
+    shimmed.flag('top_fail', f'{PROJECT}-curation-detection-worker-1\n')
+    shimmed.flag('own_pids', '4242\n')
+    shimmed.flag('gpu_uuids.csv', '0, GPU-aaaa\n')
     shimmed.flag('compute_apps.csv', '4242, GPU-aaaa, 26000\n999, GPU-aaaa, 5000\n')
     shimmed.gpus('0, NVIDIA RTX A6000, 49140, 31000, 8.6\n')
     again = install(shimmed, '--no-start', tiers=None)
@@ -474,25 +490,24 @@ def test_fresh_install_sets_a_working_primary_ingest_detector(shimmed: Shimmed) 
     )
 
 
+# The frame engine runs the uint8 face builds; the FP32 pair loads on demand and is not required.
 CORE_REQUIRED_MODELS = (
-    'yolov11_small_trt_end2end,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,'
-    'scrfd_10g_bnkps,arcface_w600k_r50'
+    'yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
+    'pe_image_encoder,pe_crop_encoder'
 )
 
 
-def test_core_only_install_does_not_require_the_pe_encoder(shimmed: Shimmed) -> None:
-    """The PE models belong to the curation tier; /health must not wait on them."""
+def test_core_only_install_requires_the_pe_encoders_and_not_mobileclip(shimmed: Shimmed) -> None:
+    """PE is the default core encoder; MobileCLIP is built only with OP_CORE_ENCODER=mobileclip."""
     assert install(shimmed, '--no-start', '--tiers', 'core').returncode == 0
     inst = shimmed.root / 'inst'
     assert env_value(inst / '.env', 'OP_REQUIRED_MODELS') == CORE_REQUIRED_MODELS
 
 
-def test_curation_install_requires_the_pe_image_encoder_too(shimmed: Shimmed) -> None:
+def test_curation_install_requires_the_same_models_as_core(shimmed: Shimmed) -> None:
     assert install(shimmed, '--no-start', '--tiers', 'core,curation').returncode == 0
     inst = shimmed.root / 'inst'
-    assert (
-        env_value(inst / '.env', 'OP_REQUIRED_MODELS') == f'{CORE_REQUIRED_MODELS},pe_image_encoder'
-    )
+    assert env_value(inst / '.env', 'OP_REQUIRED_MODELS') == CORE_REQUIRED_MODELS
 
 
 def test_rerun_from_inside_the_install_dir_needs_no_dir_flag(shimmed: Shimmed) -> None:
@@ -556,7 +571,9 @@ def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: 
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'segmenter=0' in again.stdout
-    assert re.search(r'SEGMENTER_GPU_ID\s+0\b', again.stdout), again.stdout[-2500:]
+    # The tier is off, so the printed plan has no segmenter line (it names it as off); the placement is kept in .env.
+    assert not re.search(r'SEGMENTER_GPU_ID\s', again.stdout), again.stdout[-2500:]
+    assert 'segmenter (tier off)' in again.stdout
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
 
 
@@ -571,3 +588,108 @@ def test_segmenter_tier_turned_on_later_keeps_the_explicit_gpu(shimmed: Shimmed)
     again = install(shimmed, '--no-start', tiers='core,segmenter', HF_TOKEN_FILE=str(tok))
     assert again.returncode == 0, again.stderr[-1500:]
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
+
+
+# --- a running install's own GPU use never refuses its own upgrade ----------------------
+
+THREE_UUIDS = '0, GPU-aaaa\n1, GPU-bbbb\n2, GPU-cccc\n'
+GPU_PLAN_GATE = 'triton=0,segmenter=0,vlm=0,trainer=2'
+# GPU 0 (48 GB) holds 41 GB: 40 GB of it by the processes below, 1 GB by pid 999.
+BUSY_GPU0 = (
+    '0, NVIDIA RTX A6000, 49140, 41000, 8.6\n'
+    '1, NVIDIA GeForce RTX 3080 Ti, 12288, 2300, 8.6\n'
+    '2, NVIDIA RTX A6000, 49140, 0, 8.6\n'
+)
+
+
+def _running_install(shimmed: Shimmed, own_pids: str, apps: str) -> Path:
+    """An installed project whose containers' processes hold GPU memory."""
+    shimmed.gpus(TWO_GPUS)
+    first = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers='core')
+    assert first.returncode == 0, first.stderr[-1500:]
+    inst = shimmed.root / 'inst'
+    shimmed.containers(
+        [
+            (PROJECT, str(inst), f'{PROJECT}-triton-server-1', ''),
+            (PROJECT, str(inst), f'{PROJECT}-vlm-1', ''),
+        ]
+    )
+    shimmed.flag('own_pids', own_pids)
+    shimmed.flag('gpu_uuids.csv', THREE_UUIDS)
+    shimmed.flag('compute_apps.csv', apps)
+    shimmed.gpus(BUSY_GPU0)
+    return inst
+
+
+def test_no_start_rerun_with_an_explicit_plan_counts_its_own_vram_as_free(
+    shimmed: Shimmed,
+) -> None:
+    inst = _running_install(
+        shimmed,
+        '4242\n4243\n',
+        '4242, GPU-aaaa, 20000\n4243, GPU-aaaa, 20000\n999, GPU-aaaa, 1000\n',
+    )
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert 'GPU plan refused' not in again.stderr
+    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+
+
+def test_no_start_rerun_still_refuses_when_another_project_holds_the_card(
+    shimmed: Shimmed,
+) -> None:
+    _running_install(
+        shimmed,
+        '4242\n',
+        '4242, GPU-aaaa, 1000\n999, GPU-aaaa, 20000\n998, GPU-aaaa, 20000\n',
+    )
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 4, again.stderr[-1500:]
+    assert 'GPU plan refused' in again.stderr
+
+
+def _stops(shimmed: Shimmed) -> list[str]:
+    return [ln for ln in shimmed.mutating_docker_calls() if ' stop' in ln]
+
+
+def test_rerun_that_restarts_stops_its_own_services_before_it_plans_the_gpus(
+    shimmed: Shimmed,
+) -> None:
+    # nvidia-smi lists no process of this project (another pid namespace): attribution finds
+    # nothing, so only stopping the stack shows the card as it will be when the models export.
+    inst = _running_install(shimmed, '4242\n', '')
+    shimmed.flag('gpus_after_stop.csv', TWO_GPUS)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert 'GPU plan refused' not in again.stderr, again.stderr[-1500:]
+    assert len(_stops(shimmed)) == 1, shimmed.mutating_docker_calls()
+    assert f'-p {PROJECT} ' in _stops(shimmed)[0]
+    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+    assert again.returncode == 0, again.stderr[-1500:]
+
+
+def test_rerun_that_restarts_still_refuses_when_another_project_holds_the_card(
+    shimmed: Shimmed,
+) -> None:
+    # The card stays full after this project's containers stop: someone else holds it.
+    _running_install(shimmed, '4242\n', '')
+    shimmed.flag('gpus_after_stop.csv', BUSY_GPU0)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 4, again.stderr[-1500:]
+    assert 'GPU plan refused' in again.stderr
+    assert len(_stops(shimmed)) == 1
+
+
+def test_no_start_rerun_leaves_the_running_services_alone(shimmed: Shimmed) -> None:
+    _running_install(shimmed, '4242\n', '4242, GPU-aaaa, 40000\n')
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert _stops(shimmed) == []
+
+
+def test_rerun_with_no_running_service_stops_nothing(shimmed: Shimmed) -> None:
+    shimmed.gpus(TWO_GPUS)
+    assert install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers='core').returncode == 0
+    reset(shimmed)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert _stops(shimmed) == []

@@ -7,7 +7,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scrfd_constants import ALL_OUTPUT_NAMES, DOWNLOAD_URLS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
+from hub_pins import ChecksumMismatchError, matches_any, verify_file
+from scrfd_constants import ALL_OUTPUT_NAMES, DOWNLOAD_PINS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
 
 
 if TYPE_CHECKING:
@@ -18,32 +19,34 @@ logger = logging.getLogger(__name__)
 
 
 def download_onnx(output_path: Path, force: bool = False) -> bool:
-    """Download SCRFD ONNX model from HuggingFace."""
+    """Download the pinned SCRFD ONNX model from HuggingFace; a file that is not the pin is refused."""
     from urllib.error import HTTPError, URLError
     from urllib.request import urlretrieve
 
     if output_path.exists() and not force:
-        size_mb = output_path.stat().st_size / (1024 * 1024)
-        if 15 < size_mb < 20:  # Expected ~17MB
-            logger.info(f'ONNX already exists: {output_path} ({size_mb:.1f} MB)')
+        if matches_any(output_path, DOWNLOAD_PINS):
+            logger.info(f'ONNX already exists and is the pinned file: {output_path}')
             return True
-        logger.info(f'Existing file wrong size ({size_mb:.1f} MB), re-downloading')
+        logger.info(f'Existing file is not the pinned SCRFD model: {output_path}, re-downloading')
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    for i, url in enumerate(DOWNLOAD_URLS):
-        logger.info(f'Downloading from source {i + 1}/{len(DOWNLOAD_URLS)}...')
-        logger.info(f'  URL: {url[:80]}...')
+    for i, pin in enumerate(DOWNLOAD_PINS):
+        logger.info(f'Downloading from source {i + 1}/{len(DOWNLOAD_PINS)}...')
+        logger.info(f'  URL: {pin.url}')
         try:
             start = time.time()
-            urlretrieve(url, output_path)  # nosec B310  URL comes from the hardcoded DOWNLOAD_URLS list
+            urlretrieve(pin.url, output_path)  # nosec B310  URL comes from the pinned DOWNLOAD_PINS list
             elapsed = time.time() - start
             size_mb = output_path.stat().st_size / (1024 * 1024)
             logger.info(f'  Downloaded: {size_mb:.1f} MB in {elapsed:.1f}s')
+            verify_file(output_path, pin)
             return True
         except (URLError, HTTPError) as e:
             logger.warning(f'  Failed: {e}')
-            continue
+        except ChecksumMismatchError as e:
+            logger.warning(f'  Refused: {e}')
+            output_path.unlink(missing_ok=True)
 
     logger.error('Failed to download from all sources')
     return False
@@ -62,7 +65,7 @@ def analyze_onnx(onnx_path: Path) -> dict:
     info: dict[str, dict[str, Any]] = {'inputs': {}, 'outputs': {}}
 
     for inp in model.graph.input:
-        shape = []
+        shape: list[int | str] = []
         for d in inp.type.tensor_type.shape.dim:
             if d.dim_value > 0:
                 shape.append(d.dim_value)
@@ -133,8 +136,8 @@ def _rename_outputs_semantically(model: Any) -> dict[str, str]:
     return rename_map
 
 
-def _find_output_transposes(model: Any, rename_map: dict[str, str]) -> tuple[set[int], set[str]]:
-    """Find the Transpose nodes (by ``id``) and Reshape shape initializers feeding the outputs."""
+def _find_output_transposes(model: Any, rename_map: dict[str, str]) -> tuple[set[str], set[str]]:
+    """Find the Transpose nodes (by output tensor name; protobuf wrappers have no stable ``id``) and Reshape shape initializers feeding the outputs."""
     producer = {}
     for node in model.graph.node:
         for o in node.output:
@@ -146,7 +149,7 @@ def _find_output_transposes(model: Any, rename_map: dict[str, str]) -> tuple[set
         output_names.add(name)
 
     # Find Transpose nodes that feed into output-connected Reshape nodes
-    transpose_ids = set()
+    transpose_ids: set[str] = set()
     reshape_init_names = set()
     for out_name in output_names:
         node = producer.get(out_name)
@@ -157,7 +160,7 @@ def _find_output_transposes(model: Any, rename_map: dict[str, str]) -> tuple[set
             if current.op_type == 'Reshape':
                 reshape_init_names.add(current.input[1])
             if current.op_type == 'Transpose':
-                transpose_ids.add(id(current))
+                transpose_ids.add(current.output[0])
                 break
             if current.input:
                 prev = producer.get(current.input[0])
@@ -170,11 +173,11 @@ def _find_output_transposes(model: Any, rename_map: dict[str, str]) -> tuple[set
     return transpose_ids, reshape_init_names
 
 
-def _fix_transpose_perms(model: Any, transpose_ids: set[int]) -> None:
+def _fix_transpose_perms(model: Any, transpose_ids: set[str]) -> None:
     """Transpose perm [2,3,0,1] -> [0,2,3,1] so the batch stays first."""
     fixed_transposes = 0
     for node in model.graph.node:
-        if node.op_type == 'Transpose' and id(node) in transpose_ids:
+        if node.op_type == 'Transpose' and node.output[0] in transpose_ids:
             for attr in node.attribute:
                 if attr.name == 'perm' and list(attr.ints) == [2, 3, 0, 1]:
                     attr.ints[:] = [0, 2, 3, 1]
@@ -235,7 +238,9 @@ def _set_batched_outputs(model: Any, rename_map: dict[str, str]) -> None:
         model.graph.output.append(new_out)
 
 
-def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path:
+def make_batch_dynamic(
+    onnx_path: Path, output_path: Path | None = None, *, reuse: bool = False
+) -> Path:
     """
     Fix SCRFD ONNX to support dynamic batch dimension with Triton batching.
 
@@ -255,10 +260,23 @@ def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path
     Args:
         onnx_path: Input ONNX path
         output_path: Output path (default: adds _batched suffix)
+        reuse: Keep an output already written from the same input by the same recipe untouched
+            (``onnx_cache``); the build script sets it for the file it keeps in the model cache.
 
     Returns:
         Path to batch-compatible ONNX model
     """
+    if output_path is None:
+        output_path = onnx_path.parent / f'{onnx_path.stem}_batched.onnx'
+    if reuse:
+        from onnx_cache import reuse_or_build
+
+        return reuse_or_build(
+            output_path,
+            lambda: make_batch_dynamic(onnx_path, output_path),
+            inputs=[onnx_path],
+            params='scrfd make_batch_dynamic',
+        )
     import onnx
 
     logger.info('Patching ONNX for batch support (rename + transpose + reshape)...')
@@ -271,10 +289,6 @@ def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path
     _fix_reshape_shapes(model, reshape_init_names)
     _set_dynamic_batch_input(model)
     _set_batched_outputs(model, rename_map)
-
-    # --- Save ---
-    if output_path is None:
-        output_path = onnx_path.parent / f'{onnx_path.stem}_batched.onnx'
 
     onnx.save(model, str(output_path))
     logger.info(f'  Batch-compatible model saved: {output_path}')

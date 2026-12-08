@@ -9,11 +9,11 @@ import requests
 
 from scripts.datasets.fetch_test_images import IMAGE_DIR
 from scripts.validation.validate_models_lib import (
-    API_BASE,
     CONF_TOL,
     COSINE_TOL,
     NORM_TOL,
     ValidationResult,
+    api_post,
     boxes_match,
     cosine_similarity,
 )
@@ -29,7 +29,7 @@ def validate_detection(image_path: Path, expected: dict) -> ValidationResult:
 
     try:
         with image_path.open('rb') as f:
-            r = requests.post(f'{API_BASE}/detect', files={'image': f}, timeout=30)
+            r = api_post('/detect', files={'image': f}, timeout=30)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))
@@ -97,7 +97,7 @@ def validate_faces(expected: dict) -> ValidationResult:
 
     try:
         with (IMAGE_DIR / expected['image']).open('rb') as f:
-            r = requests.post(f'{API_BASE}/faces/recognize', files={'image': f}, timeout=30)
+            r = api_post('/faces/recognize', files={'image': f}, timeout=30)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))
@@ -176,7 +176,7 @@ def validate_clip_image(expected: dict) -> ValidationResult:
 
     try:
         with (IMAGE_DIR / expected['image']).open('rb') as f:
-            r = requests.post(f'{API_BASE}/embed/image', files={'image': f}, timeout=30)
+            r = api_post('/embed/image', files={'image': f}, timeout=30)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))
@@ -225,7 +225,7 @@ def validate_clip_text(expected: dict) -> ValidationResult:
     vr = ValidationResult(f'CLIP Text Embedding ("{expected["text"]}")')
 
     try:
-        r = requests.post(f'{API_BASE}/embed/text', json={'text': expected['text']}, timeout=30)
+        r = api_post('/embed/text', json={'text': expected['text']}, timeout=30)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))
@@ -265,7 +265,7 @@ def validate_ocr(expected: dict) -> ValidationResult:
 
     try:
         with (IMAGE_DIR / expected['image']).open('rb') as f:
-            r = requests.post(f'{API_BASE}/ocr/predict', files={'image': f}, timeout=30)
+            r = api_post('/ocr/predict', files={'image': f}, timeout=30)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))
@@ -330,7 +330,7 @@ def validate_analyze(expected: dict) -> ValidationResult:
 
     try:
         with (IMAGE_DIR / expected['image']).open('rb') as f:
-            r = requests.post(f'{API_BASE}/analyze', files={'image': f}, timeout=60)
+            r = api_post('/analyze', files={'image': f}, timeout=60)
         data = r.json()
     except (requests.RequestException, OSError, ValueError) as e:
         vr.check('API request', False, str(e))

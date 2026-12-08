@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
 import { exportYolo, freezeTestHoldout } from '$lib/api_export';
 import { ingestBatch } from '$lib/api_ingest';
+import { trainPreflight, trainStart, trainStartCampaign } from '$lib/api_train';
+import { buildCampaign, buildSpec, profileHyperparams } from '$lib/train/trainSpec';
+import type { TrainFormValues } from '$lib/train/trainSpec';
 
 type Schema = { properties?: Record<string, unknown>; additionalProperties?: boolean };
 const schemas = (
@@ -64,6 +67,47 @@ describe('strict request bodies send only declared keys', () => {
     const itemAllowed = declared('IngestBatchItem');
     for (const item of body.items as Record<string, unknown>[]) {
       for (const k of Object.keys(item)) expect(itemAllowed).toContain(k);
+    }
+  });
+
+  const trainForm: TrainFormValues = {
+    datasetExport: { profile_name: 'widgets', export_name: '20260924T211523Z' },
+    modelSize: 'm',
+    profileName: 'medium',
+    cudaDevices: '0',
+    selectedClasses: [1],
+    singleCls: false,
+    singleClassExport: false,
+    hp: profileHyperparams({}),
+    augmentation: null,
+    autoQuantizeBakeoff: true,
+    campaignSizes: ['n'],
+    autoPromoteBest: true,
+    stopWhenMap50: 0.9,
+  };
+
+  it('POST /train/preflight and /train/start (TrainStartRequest + ExportRef)', async () => {
+    const cap = captureBody();
+    await trainPreflight(buildSpec(trainForm));
+    await trainStart(buildSpec(trainForm));
+    const allowed = declared('TrainStartRequest');
+    const refAllowed = declared('ExportRef');
+    for (const body of cap.calls()) {
+      for (const k of Object.keys(body)) expect(allowed).toContain(k);
+      for (const k of Object.keys(body.dataset_export as object)) {
+        expect(refAllowed).toContain(k);
+      }
+    }
+  });
+
+  it('POST /train/start_campaign (TrainCampaignSpec + ExportRef)', async () => {
+    const cap = captureBody();
+    await trainStartCampaign(buildCampaign(trainForm));
+    const body = cap.calls()[0]!;
+    const allowed = declared('TrainCampaignSpec');
+    for (const k of Object.keys(body)) expect(allowed).toContain(k);
+    for (const k of Object.keys(body.dataset_export as object)) {
+      expect(declared('ExportRef')).toContain(k);
     }
   });
 });

@@ -8,25 +8,27 @@ so each keeps its own writers here rather than sharing one.
 
 from __future__ import annotations
 
-import asyncio
 import json
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import run_in_executor_bound
 from src.core.logging import get_logger
-from src.services.curation.export_images import image_file_stem, yolo_line
+from src.services.curation.export_images import (
+    copy_image_jobs_from_store,
+    image_file_stem,
+    yolo_line,
+)
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
     CLASS_REGISTRY_FILENAME,
+    IDENTITY_TEXT_FILENAME,
     LABEL_STATS_FILENAME,
     SingleClassExportProfile,
     SplitCounts,
 )
 from src.services.curation.export_support import (
-    _copy_or_resize_one,
+    ImageJob,
     _resolve_source_path,
     atomic_write_text,
     source_frozen_test_sha,
@@ -34,12 +36,12 @@ from src.services.curation.export_support import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-    from src.clients.curation_opensearch import ClassRegistryFile
-    from src.config import CurationConfig
+    from src.services.classes.registry import RegistryDoc
     from src.services.curation.export_images import _ExportImage
+    from src.services.curation.export_single_class_rows import _FrameRow
 
 
 logger = get_logger(__name__)
@@ -104,12 +106,17 @@ def write_label_stats_from_disk(export_dir: Path, names: list[str]) -> None:
     )
 
 
+def single_class_id_map(profile: SingleClassExportProfile) -> dict[int, int]:
+    """Registry class id to dense label id of a single-class export: the profile's class order."""
+    return {cid: i for i, cid in enumerate(profile.class_ids)}
+
+
 def write_class_registry(
     export_dir: Path,
     names: list[str],
     *,
     profile: SingleClassExportProfile,
-    registry: ClassRegistryFile,
+    registry: RegistryDoc,
 ) -> None:
     """Freeze the vocabulary + dense-id map next to the dataset.
 
@@ -117,7 +124,7 @@ def write_class_registry(
     id means; reading the live registry instead would silently describe
     a different dataset once the registry moves on.
     """
-    export_id_map = {str(cid): i for i, cid in enumerate(profile.class_ids)}
+    export_id_map = {str(cid): i for cid, i in single_class_id_map(profile).items()}
     payload = {
         'version': 1,
         'exported_at': datetime.now(UTC).isoformat(),
@@ -133,7 +140,7 @@ def write_class_registry(
 
 
 def class_entries(
-    profile: SingleClassExportProfile, registry: ClassRegistryFile, names: list[str]
+    profile: SingleClassExportProfile, registry: RegistryDoc, names: list[str]
 ) -> list[dict[str, Any]]:
     """``class_registry.json``'s ``classes``: the dataset's classes, or --
     in region mode, where the one dataset class is the region itself -- the
@@ -149,36 +156,17 @@ def class_entries(
 
 
 async def copy_single_class_images(
-    jobs: list[tuple[str, str, Any]],
+    jobs: Sequence[ImageJob],
     *,
     max_workers: int,
     img_max_side: int,
     copy_images: bool,
 ) -> dict[str, Any]:
-    if not copy_images or not jobs:
+    # The long side is cut down without padding, so the normalized labels stay valid -- a
+    # letterbox offset here would silently shift every box in the dataset.
+    if not copy_images:
         return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
-    loop = asyncio.get_running_loop()
-    copied = failed = 0
-    errors: list[str] = []
-    with ProcessPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            # 'aspect' resizes the longest side down without padding, so
-            # the normalized labels stay valid -- a letterbox offset here
-            # would silently shift every box in the dataset.
-            run_in_executor_bound(
-                loop, pool, _copy_or_resize_one, src, dest, 'aspect', img_max_side, crop
-            )
-            for src, dest, crop in jobs
-        ]
-        for fut in asyncio.as_completed(futures):
-            _dest, ok, err = await fut
-            if ok:
-                copied += 1
-            else:
-                failed += 1
-                if err:
-                    errors.append(err)
-    return {'attempted': len(jobs), 'copied': copied, 'failed': failed, 'errors': errors[:20]}
+    return await copy_image_jobs_from_store(jobs, max_side=img_max_side, max_workers=max_workers)
 
 
 @dataclass
@@ -190,7 +178,7 @@ class WrittenLabels:
     per_class: dict[int, SplitCounts] = field(default_factory=dict)
     item_ids: list[str] = field(default_factory=list)
     holdout_item_ids: list[str] = field(default_factory=list)
-    image_jobs: list[tuple[str, str]] = field(default_factory=list)
+    image_jobs: list[ImageJob] = field(default_factory=list)
     # (import_source_stem, own label stem) of every test image, for the
     # manifest's source_frozen_test_sha.
     test_stems: list[tuple[str | None, str]] = field(default_factory=list)
@@ -203,7 +191,6 @@ def write_image_labels(
     names: list[str],
     labels_root: Path,
     images_root: Path,
-    config: CurationConfig,
     copy_images: bool,
 ) -> WrittenLabels:
     """One label file per image under ``labels_root/<split>``; plans the pixel copies."""
@@ -227,11 +214,11 @@ def write_image_labels(
                 written.holdout_item_ids.append(obj.item_id)
 
         if copy_images:
-            src_path = _resolve_source_path(image.image_path, config)
+            src_path = _resolve_source_path(image.image_path)
             if src_path is not None:
                 ext = src_path.suffix or '.jpg'
                 dest = images_root / split / f'{stem}{ext}'
-                written.image_jobs.append((str(src_path), str(dest)))
+                written.image_jobs.append(ImageJob(str(src_path), str(dest), image.image_id))
             else:
                 logger.warning(
                     'export_source_image_unresolved',
@@ -239,6 +226,47 @@ def write_image_labels(
                     image_path=image.image_path,
                 )
     return written
+
+
+def render_identity_text_lines(
+    rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
+) -> str:
+    """The text of ``identity_text.jsonl``: one JSON line per exported box that has a reading
+    record, in label-file then line order. A line names the box (``box_id``), the label line it
+    belongs to (``label`` is the file's path in the export, ``line`` its 0-based line), the dataset
+    class by NAME (never its index), and the reading: ``text``, ``tier``, ``reader`` and
+    ``agreement`` (``null`` for a box with no reading)."""
+    entries = []
+    for row in rows:
+        label = f'labels/{splits[row.item_id]}/{row.item_id}.txt'
+        for line, reading in sorted(row.readings.items()):
+            entries.append(
+                (
+                    label,
+                    line,
+                    {
+                        'box_id': reading.box_id,
+                        'label': label,
+                        'line': line,
+                        'class': names[row.boxes[line][0]],
+                        'text': reading.text,
+                        'tier': reading.tier,
+                        'reader': reading.reader,
+                        'agreement': reading.agreement,
+                    },
+                )
+            )
+    entries.sort(key=lambda e: (e[0], e[1]))
+    return ''.join(json.dumps(e[2], separators=(',', ':')) + '\n' for e in entries)
+
+
+def write_identity_text(
+    export_dir: Path, rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
+) -> None:
+    """``identity_text.jsonl`` next to the labels (see :func:`render_identity_text_lines`)."""
+    atomic_write_text(
+        export_dir / IDENTITY_TEXT_FILENAME, render_identity_text_lines(rows, splits, names)
+    )
 
 
 def write_data_yaml(export_dir: Path, names: list[str]) -> Path:
@@ -273,7 +301,7 @@ def write_label_stats(export_dir: Path, names: list[str], per_class: dict[int, S
 
 def write_registry_snapshot(
     export_dir: Path,
-    registry_file: ClassRegistryFile,
+    registry_file: RegistryDoc,
     id_map: dict[int, int],
     *,
     exported_at: str,

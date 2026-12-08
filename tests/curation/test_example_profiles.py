@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from src.domain.text_consensus import validate_text_reader
 from src.services.detection.profile_registry import region_profile_from_file
-from src.services.detection.region_text import validate_text_reader
 from src.services.labeling.vlm_prompts import (
     GENERIC_REGION_PACK,
     PromptPack,
@@ -93,7 +93,7 @@ class TestExampleRegionProfiles:
             str(_EXAMPLES / 'region_profiles' / 'license_plate.json')
         )
         assert profile.reads_text is True
-        assert profile.detector_model == ''
+        assert profile.detector_model == 'identity_text_detector'
         assert profile.text_hint_enabled is True
         assert profile.text_hint_require_letters_and_digits is True
 

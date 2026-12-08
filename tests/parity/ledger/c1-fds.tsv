@@ -1,0 +1,4 @@
+# Lane FDs (chapter 1, stage D fixes): tests renamed or reversed by a rule change.
+tests/test_frame_engine_wire.py::test_a_plan_with_no_branch_holds_no_detector_settings_and_no_renditions	gone: split; the detector half is test_a_plan_with_no_branch_holds_no_detector_settings, the renditions half is reversed (renditions are valid with no branch) and is test_a_plan_with_no_branch_is_valid_with_renditions_of_its_own and the plan case no_branch_with_plan_renditions
+tests/curation/test_open_vocab_test_route.py::test_decode_upload_rejects_an_image_over_the_pixel_cap_before_decoding	python: tests/curation/test_open_vocab_test_route.py::test_decode_upload_turns_an_engine_refusal_into_the_callers_error
+tests/curation/test_open_vocab_test_route.py::test_an_uploaded_image_works_without_a_stored_one	python: tests/curation/test_open_vocab_test_route.py::test_an_uploaded_image_is_one_engine_call_that_decodes_and_scales_it

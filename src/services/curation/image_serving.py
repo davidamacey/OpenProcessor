@@ -1,28 +1,9 @@
 """Image-serving primitives for the curation labeling pipeline.
 
-The labeler frontend needs two things:
-
-1. Stream a source JPEG from disk (any mounted volume — NAS, NVM, object
-   store passthrough, etc.), optionally downscaled.
-2. Crop+resize a 128px thumbnail of a single item bbox, cached LRU
-   (2000 entries ~50MB). Used by cluster grids.
-
-This module used to also burn bbox overlays into the full-resolution
-source image server-side (the "expand to source" view). Every served
-image is now the clean source render (resize + EXIF transpose + crop,
-never a drawn box or label) — the frontend draws its own boxes from the
-geometry ``GET {prefix}/crops/{id}/context`` already serves in
-source-image-normalized coordinates. There is no overlay flag to opt
-back into: the drawing code was removed, not hidden behind a query
-param.
-
-Why the API service and not a static file server: it is the only service
-with both OpenSearch metadata and the source files mounted, so the crop
-endpoint can derive the thumbnail from ``bbox_norm + JPEG`` without a
-second hop.
-
-The OpenSearch item lookup is intentionally factored into a private
-``_fetch_crop()`` helper so unit tests can mock it easily.
+What the picture routes still use from here: the safe path of a stored original, its source
+root and the typed ``source_missing`` answer, and the item lookup. The pictures themselves (crops,
+thumbnails, previews) are files the engine writes, served by
+:mod:`src.services.curation.derived_files`.
 
 Source-root configuration is data, not code — see
 ``src.config.curation.CurationConfig.source_root`` (the primary root)
@@ -32,22 +13,33 @@ archive or a training-corpus mount).
 
 from __future__ import annotations
 
-import io
-import os
 from pathlib import Path
-from threading import Lock
 from typing import TYPE_CHECKING, Any
 
-from cachetools import LRUCache
-from PIL import Image, ImageOps
-
+from src.clients.photo_path_keys import originals_dir
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
+from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config
+from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
+from src.config.storage import allowed_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
-from src.utils.cpu_pool import run_cpu
+from src.db.repos import photo_reads
+from src.db.session import project_tx
+from src.domain.content_ref import ContentRef
+from src.domain.derived_keys import cache_key_of_hex
+from src.domain.storage_keys import STORE_ROOT, parse_key
+from src.domain.wire_ids import WireIdError, to_uuid
+from src.services.accounts import locked_access
+from src.services.curation.derived_files import DerivedPhoto
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.photo_reads import CropSource, PhotoSource
 
 
 # Use the structured logger when available; fall back to a structlog-
@@ -56,13 +48,13 @@ if TYPE_CHECKING:
 # Production always takes the first branch.
 try:
     from src.core.logging import get_logger as _get_logger
-except Exception:
+except ImportError:
     try:
         import structlog as _structlog
 
         def _get_logger(name: str) -> Any:
             return _structlog.get_logger(name)
-    except Exception:
+    except ImportError:
         import logging as _stdlib_logging
 
         class _KwargLogger:
@@ -106,19 +98,26 @@ logger = get_logger(__name__)
 # =============================================================================
 
 
-def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
-    """All configured source roots for a deployment.
+def _bound_originals_dir() -> Path | None:
+    """The kept originals of the bound project; ``None`` (fail closed) with no project bound,
+    a project without a key, or a store that is not a local folder."""
+    try:
+        return originals_dir(current_project_key())
+    except (ProjectNotBound, ProjectHasNoKeyError):
+        return None
 
-    The primary ``source_root`` plus every ``source_path_aliases`` value.
+
+def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
+    """Every root a photo of the bound project may be served from: the roots of
+    :func:`~src.config.storage.allowed_source_roots` (the person's) plus the project's kept originals.
+
     Consulted by :func:`resolve_safe_path`'s absolute-path branch and by
-    :func:`resolve_crop_root` — anything outside this list is rejected /
-    unmatched.
+    :func:`resolve_crop_root` — anything outside this list is rejected / unmatched. The folder
+    a run walks is only ``allowed_source_roots``: a run is never pointed at the originals.
     """
-    cfg = config or get_curation_config()
-    # The upload root is a server-managed root too -- an uploaded
-    # item's persisted image_path must pass the same servability guard
-    # as any mounted source root.
-    return (cfg.source_root, cfg.upload_root, *cfg.source_path_aliases.values())
+    roots = allowed_source_roots(config or get_curation_config())
+    kept = _bound_originals_dir()
+    return roots if kept is None else (*roots, kept)
 
 
 def is_servable_image_path(path: str) -> bool:
@@ -145,39 +144,6 @@ UNSERVABLE_PATH_ERROR = (
     'image path is not under a configured source root (OP_SOURCE_ROOT / '
     'OP_SOURCE_PATH_ALIASES), so its images could not be served'
 )
-
-
-def persist_uploaded_bytes(
-    payload: bytes,
-    *,
-    imohash: str,
-    extension: str,
-    config: CurationConfig | None = None,
-) -> Path:
-    """Persist uploaded image bytes under ``CurationConfig.upload_root``,
-    content-addressed.
-
-    Path shape: ``<upload_root>/<imohash[:2]>/<imohash><extension>`` —
-    the same bytes always resolve to the same path, so re-uploading the
-    same image is a no-op write (dedup by content hash) and the file is
-    written atomically (temp file + ``os.replace``) so a concurrent
-    reader never observes a partial file. Returns the absolute
-    destination path; the caller stores this as the item's ``image_path``
-    (it is guaranteed servable -- ``upload_root`` is one of
-    :func:`_configured_roots`).
-    """
-    cfg = config or get_curation_config()
-    root = cfg.upload_root
-    shard = imohash[:2] if len(imohash) >= 2 else '00'
-    dest_dir = root / shard
-    dest = dest_dir / f'{imohash}{extension}'
-    if dest.exists():
-        return dest
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    tmp = dest_dir / f'.{imohash}{extension}.{os.getpid()}.tmp'
-    tmp.write_bytes(payload)
-    tmp.replace(dest)
-    return dest
 
 
 # =============================================================================
@@ -263,294 +229,112 @@ def resolve_safe_path(
 
 
 # =============================================================================
-# Source-image media type
-# =============================================================================
-
-_SOURCE_MEDIA_TYPES = {
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.png': 'image/png',
-    '.webp': 'image/webp',
-    '.heic': 'image/heic',
-    '.heif': 'image/heif',
-}
-
-
-def source_media_type(path: Path) -> str:
-    """Best-effort media type of a source image from its suffix."""
-    return _SOURCE_MEDIA_TYPES.get(path.suffix.lower(), 'application/octet-stream')
-
-
-# =============================================================================
-# Thumbnail Cache (LRU 2000 entries)
+# The photo and the item's box, from the record
 # =============================================================================
 
 
-THUMBNAIL_CACHE_MAX_ENTRIES = 2000  # ~50MB at 128x128 JPEG q=85.
-
-
-class ThumbnailCache:
-    """LRU cache of item-crop thumbnails (JPEG bytes).
-
-    Key: ``(image_path, bbox_norm_tuple, size)``. Value: encoded JPEG
-    bytes ready to stream. Hits/misses are tracked for the cache-stats
-    diagnostics endpoint.
-    """
-
-    def __init__(self, maxsize: int = THUMBNAIL_CACHE_MAX_ENTRIES) -> None:
-        self._cache: Any = LRUCache(maxsize=maxsize)
-        self._lock = Lock()
-        self._hits = 0
-        self._misses = 0
-        self._maxsize = maxsize
-
-    @staticmethod
-    def _normalize_bbox(
-        bbox_norm: tuple[float, ...] | list[float],
-    ) -> tuple[float, float, float, float]:
-        if len(bbox_norm) != 4:
-            raise ValueError(f'bbox_norm must have 4 elements, got {len(bbox_norm)}')
-        x1, y1, x2, y2 = (float(v) for v in bbox_norm)
-        # Round to 6 decimals so floating-point noise doesn't fragment
-        # the cache for what is morally the same bbox.
-        return (round(x1, 6), round(y1, 6), round(x2, 6), round(y2, 6))
-
-    def get_or_compute(
-        self,
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int = 128,
-    ) -> bytes:
-        """Return cached or freshly-computed thumbnail for ``image_path``.
-
-        Args:
-            image_path: Absolute path to the source JPEG (must already be
-                resolved+validated by ``resolve_safe_path``).
-            bbox_norm: ``(x1, y1, x2, y2)`` normalized 0-1 coords.
-            size: Square thumbnail size in pixels (default 128).
-
-        Returns:
-            JPEG-encoded bytes (q=85).
-        """
-        key = (str(image_path), self._normalize_bbox(bbox_norm), int(size))
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached is not None:
-                self._hits += 1
-                typed: bytes = cached
-                return typed
-
-        # Miss — compute outside the lock so concurrent requests for
-        # different keys can run in parallel.
-        thumb_bytes = self._render_thumbnail(image_path, bbox_norm, size)
-
-        with self._lock:
-            self._cache[key] = thumb_bytes
-            self._misses += 1
-        return thumb_bytes
-
-    async def get_or_compute_offloaded(
-        self,
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int = 128,
-    ) -> bytes:
-        """:meth:`get_or_compute` for async handlers: a hit is served in place, a miss
-        decodes on the CPU pool. Concurrent misses for one key may each compute it once
-        (a per-process cache; the last write wins)."""
-        key = (str(image_path), self._normalize_bbox(bbox_norm), int(size))
-        with self._lock:
-            cached: bytes | None = self._cache.get(key)
-            if cached is not None:
-                self._hits += 1
-                return cached
-        return await run_cpu(self.get_or_compute, image_path, bbox_norm, size)
-
-    @staticmethod
-    def _render_thumbnail(
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int,
-    ) -> bytes:
-        """Open, exif-rotate, crop, resize, JPEG-encode."""
-        with Image.open(image_path) as src:
-            img = ImageOps.exif_transpose(src)
-            if img.mode != 'RGB':
-                img = img.convert('RGB')
-            w, h = img.size
-            x1 = max(0, int(bbox_norm[0] * w))
-            y1 = max(0, int(bbox_norm[1] * h))
-            x2 = min(w, int(bbox_norm[2] * w))
-            y2 = min(h, int(bbox_norm[3] * h))
-            if x2 <= x1 or y2 <= y1:
-                raise ValueError(
-                    f'invalid bbox after pixel mapping: ({x1},{y1},{x2},{y2}) for {image_path}'
-                )
-            # PIL.Image.thumbnail() preserves aspect ratio — fits the largest
-            # dimension to ``size`` and scales the other proportionally. The
-            # frontend pairs this with object-contain + neutral letterbox so a
-            # 200x600 tall crop displays at 43x128 inside a 128x128 cell
-            # instead of being squashed to a 128x128 square.
-            crop = img.crop((x1, y1, x2, y2))
-            crop.thumbnail((size, size), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            crop.save(buf, format='JPEG', quality=85)
-            return buf.getvalue()
-
-    def cache_info(self) -> dict[str, int]:
-        """Return cache stats for the diagnostics endpoint."""
-        with self._lock:
-            return {
-                'hits': self._hits,
-                'misses': self._misses,
-                'current_size': len(self._cache),
-                'max_size': self._maxsize,
-            }
-
-    def clear(self) -> None:
-        """Drop all cached thumbnails (test helper)."""
-        with self._lock:
-            self._cache.clear()
-            self._hits = 0
-            self._misses = 0
-
-
-# Module-level singleton used by the router. The router imports this
-# directly so the cache survives across requests.
-THUMBNAIL_CACHE = ThumbnailCache()
-
-
-# =============================================================================
-# Clean source-image rendering (no server-side overlays)
-# =============================================================================
-
-
-def _maybe_downscale(img: Image.Image, max_dim: int | None) -> Image.Image:
-    """Resize ``img`` so its longest edge is <= ``max_dim`` (Lanczos).
-
-    For full-res sources (e.g. 5472x3648) Lanczos on the decoded buffer
-    costs ~600 ms by itself. Callers that open the image with
-    ``Image.draft('RGB', (max_dim, max_dim))`` before calling here pay
-    a fraction of that because the JPEG decoder hands back a 4x or 8x
-    pre-scaled buffer; this function then tightens it the rest of the
-    way.
-    """
-    if max_dim is None or max_dim <= 0:
-        return img
-    w, h = img.size
-    longest = max(w, h)
-    if longest <= max_dim:
-        return img
-    scale = max_dim / longest
-    new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
-    return img.resize(new_size, Image.Resampling.LANCZOS)
-
-
-async def render_source_image(
-    image_path: Path,
-    max_dim: int | None = None,
-) -> bytes:
-    """Render the clean source image as JPEG bytes on the CPU pool (see
-    :func:`_render_source_image`)."""
-    return await run_cpu(_render_source_image, image_path, max_dim)
-
-
-def _render_source_image(image_path: Path, max_dim: int | None) -> bytes:
-    """Render the clean source image as JPEG bytes: EXIF-transpose,
-    RGB-convert, optionally downscale, re-encode. No box, label or other
-    overlay is ever drawn — the frontend draws every box itself from
-    the geometry ``GET {prefix}/crops/{id}/context`` serves.
-
-    Pass ``max_dim`` to cap the longest side so the labeler can pull a
-    review-friendly preview (~1024px) instead of the full-resolution
-    source — the JPEG drops from ~2.2 MB to ~200 KB.
-    """
-    with Image.open(image_path) as src:
-        # JPEG draft mode lets the decoder return a pre-scaled buffer
-        # directly — for a 5472x3648 source asked to fit in 1280px the
-        # decoder hands back a 1368x912 image without a separate resize
-        # pass. ``_maybe_downscale`` then tightens it to the exact cap.
-        if max_dim and src.format == 'JPEG':
-            src.draft('RGB', (max_dim, max_dim))
-        img = ImageOps.exif_transpose(src)
-        if img.mode != 'RGB':
-            img = img.convert('RGB')
-        img = _maybe_downscale(img, max_dim)
-        buf = io.BytesIO()
-        img.save(buf, format='JPEG', quality=88)
-        return buf.getvalue()
-
-
-# =============================================================================
-# OpenSearch crop fetcher (stub-friendly)
-# =============================================================================
-
-
-def _crop_source_includes() -> list[str]:
-    """``_source_includes`` for :func:`_fetch_crop`.
-
-    Every field any ``crops_router`` route actually reads off the
-    returned doc: ``image_path`` (all three routes), ``bbox_norm``
-    (``crop_thumbnail``), and the region box list (``crop_region_thumbnail``
-    renders one box by id). Without this narrowed list, a bare ``.get()``
-    also decompresses the item's embedding vectors + nested history JSON,
-    none of which any caller reads.
-    """
-    from src.config import get_region_fields
-
-    return ['image_path', 'bbox_norm', get_region_fields().boxes]
-
-
-async def _fetch_crop(
-    crop_id: str,
-    opensearch_client: Any,
-    config: CurationConfig | None = None,
-) -> dict[str, Any]:
-    """Fetch a single item document from the configured items index.
-
-    We expect at least these fields:
-
-    - ``image_path``: relative (or whitelisted-absolute) path under one
-      of the configured source roots
-    - ``bbox_norm``: ``[x1, y1, x2, y2]`` normalized 0-1
-    - region-of-interest bbox (optional): see
-      ``src.config.region_fields.RegionFields.bbox_norm``
-
-    Fetches only :func:`_crop_source_includes` via ``_source_includes``
-    — embedding vectors and history arrays are never read by any
-    ``crops_router`` route, so there's no reason to decompress them on
-    every thumbnail/image request.
-
-    Tests mock this function; production wires the real OpenSearch
-    client through the router dependency.
+def derived_photo(source: PhotoSource) -> DerivedPhoto:
+    """The photo as the derived-file readers take it: its key, its path and the content row.
 
     Raises:
-        RequestRejectedError(404) if the crop does not exist.
-    """
-    cfg = config or get_curation_config()
+        RequestRejectedError: 404 when the key names no reachable root on this host."""
     try:
-        # ``AsyncOpenSearch.get`` raises ``opensearchpy.NotFoundError`` if
-        # the doc is missing. We avoid a hard import on opensearchpy here
-        # so unit tests can pass a plain mock with ``.get``.
-        result = await opensearch_client.get(
-            index=cfg.items_index,
-            id=crop_id,
-            _source_includes=_crop_source_includes(),
+        path = str(build_rooted_store(storage_root_paths()).local_path_for(source.storage_key))
+    except NoLocalPathError:
+        path = source.storage_key  # a bucket object has no path; its key names it
+    except (ValueError, RootNotConfiguredError) as exc:
+        raise RequestRejectedError(
+            status_code=404, detail=f'image file not reachable: {source.image_id}'
+        ) from exc
+    content = (
+        None
+        if source.content_sha256 is None
+        else ContentRef(
+            size=source.size_bytes, imohash=source.imohash, sha256=source.content_sha256
         )
-    except Exception as exc:
-        msg = str(exc).lower()
-        if 'notfound' in msg or 'not found' in msg or '404' in msg:
-            raise RequestRejectedError(
-                status_code=404, detail=f'crop not found: {crop_id}'
-            ) from exc
-        logger.error('fetch_crop_failed', crop_id=crop_id, error=str(exc))
-        raise RequestRejectedError(status_code=500, detail=f'crop lookup failed: {exc}') from exc
+    )
+    return DerivedPhoto(
+        source.image_id,
+        path,
+        storage_key=source.storage_key,
+        content=content,
+        media_kind=source.media_kind,
+        cache_key=cache_key_of_hex(source.content_sha256, source.imohash),
+        locked=source.locked,
+    )
 
-    source = result.get('_source') if isinstance(result, dict) else None
-    if not source:
-        raise RequestRejectedError(status_code=404, detail=f'crop has no source: {crop_id}')
-    typed: dict[str, Any] = source
-    return typed
+
+def stored_original_key(photo: DerivedPhoto) -> str | None:
+    """The ``store/...`` key of the photo's kept original, or ``None`` for a file read in place from a
+    source folder (that one a route sends itself)."""
+    key = photo.storage_key
+    return key if key is not None and parse_key(key).root == STORE_ROOT else None
+
+
+def stored_original_present(key: str) -> bool:
+    """Whether the store holds the kept original ``key`` (blocking: a bucket asks the network; callers
+    off the loop use a thread). A root with no store here is "not there"."""
+    try:
+        return build_rooted_store(storage_root_paths()).exists(key)
+    except RootNotConfiguredError:
+        return False
+
+
+async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> PhotoSource:
+    """The bound project's photo ``image_id`` (404 for any other id, so a photo another project
+    holds is not distinguishable from a missing one)."""
+    try:
+        wanted = to_uuid(image_id)
+    except WireIdError as exc:
+        raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
+    async with project_tx(session, project_id):
+        found = await read_photo(session, project_id, wanted)
+    if found is None:
+        raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
+    return found
+
+
+async def read_photo(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
+) -> PhotoSource | None:
+    """The photo read inside the caller's open transaction, through the locked-folder gate
+    (:func:`may_read`): ``None`` for a missing photo and for a locked one this request may not read. For a
+    caller that owns its transaction (a share's read-only one); everyone else uses :func:`find_photo`."""
+    found = await photo_reads.photo_source(session, project_id, image_id)
+    return found if found is not None and await may_read(found) else None
+
+
+async def may_read(photo: PhotoSource) -> bool:
+    """A photo in the locked folder is read only inside a session that unlocked it (a worker, a key and a
+    locked session all find it missing, as a photo of another project is); a read moves the end of the
+    elevation. Every file route and every service that opens a photo by its id passes through here."""
+    if not photo.locked:
+        return True
+    if not locked_access.is_open():
+        return False
+    await locked_access.extend()
+    return True
+
+
+async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) -> CropSource:
+    """The bound project's item ``crop_id`` with its photo and box (404 when there is none)."""
+    try:
+        wanted = to_uuid(crop_id)
+    except WireIdError as exc:
+        raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}') from exc
+    async with project_tx(session, project_id):
+        found = await photo_reads.crop_source(session, project_id, wanted)
+    if found is None or not await may_read(found.photo):
+        raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}')
+    return found
+
+
+async def find_region_box(
+    session: AsyncSession, project_id: uuid.UUID, item_key: int, box_id: str
+) -> tuple[float, float, float, float] | None:
+    """The box ``box_id`` of the item, whatever its state; ``None`` when the item has none."""
+    async with project_tx(session, project_id):
+        return await photo_reads.region_bbox(session, item_key, box_id)
 
 
 def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> Path:
@@ -590,11 +374,12 @@ def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> 
 
 
 SOURCE_MISSING = 'source_missing'
+SOURCE_CHANGED = 'source_changed'
 
 
 def source_root_name(root: Path, config: CurationConfig | None = None) -> str:
     """The operator-facing name of a configured root: its ``source_path_aliases``
-    key, ``upload_root`` or ``source_root``. Names only; host paths stay out of
+    key, ``upload_root``, ``store`` (the bound project's kept originals) or ``source_root``. Names only; host paths stay out of
     the answer."""
     cfg = config or get_curation_config()
     for alias, alias_root in cfg.source_path_aliases.items():
@@ -602,6 +387,8 @@ def source_root_name(root: Path, config: CurationConfig | None = None) -> str:
             return alias
     if root == cfg.upload_root:
         return 'upload_root'
+    if root == _bound_originals_dir():
+        return 'store'
     return 'source_root'
 
 
@@ -628,4 +415,21 @@ def source_missing_detail(
         'root_mounted': mounted,
         'image_path': rel_path,
         'message': message,
+    }
+
+
+def source_missing_detail_for(image_path: str) -> dict[str, Any]:
+    """:func:`source_missing_detail` for ``image_path`` under the root :func:`resolve_crop_root` picks."""
+    return source_missing_detail(resolve_crop_root(image_path), image_path)
+
+
+def source_changed_detail(image_path: str) -> dict[str, Any]:
+    """Typed 409 body for an image whose original is not the file that was ingested."""
+    return {
+        'error': SOURCE_CHANGED,
+        'image_path': image_path,
+        'message': (
+            'the image file changed on disk after it was ingested; '
+            're-scan its source so the photo is read again'
+        ),
     }

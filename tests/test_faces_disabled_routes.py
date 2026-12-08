@@ -21,10 +21,6 @@ REFUSED = [
     ('PUT', '/persons/p1/name'),
     ('POST', '/persons/merge'),
     ('DELETE', '/persons/p1'),
-    ('POST', '/search/face'),
-    ('POST', '/clusters/train/faces'),
-    ('GET', '/clusters/stats/faces'),
-    ('GET', '/clusters/faces/1'),
 ]
 
 
@@ -36,9 +32,7 @@ def _boom(*_a: object, **_k: object) -> None:
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.main import app
 
-    monkeypatch.setattr('src.clients.fast_face_client._cached_face_client', _boom, raising=False)
-    monkeypatch.setattr('src.services.face_identity.get_face_identity_service', _boom)
-    monkeypatch.setattr('src.routers.persons.get_face_identity_service', _boom)
+    monkeypatch.setattr('src.services.engine_inference.detect_faces', _boom)
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -70,15 +64,6 @@ def test_non_face_cluster_index_is_not_refused(
     assert (resp.json() if resp.headers['content-type'].startswith('application/json') else {}).get(
         'error'
     ) != 'faces_disabled'
-
-
-def test_face_client_factory_refuses_when_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.clients.fast_face_client import get_fast_face_client
-    from src.config.faces import FacesDisabledError
-
-    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    with pytest.raises(FacesDisabledError):
-        get_fast_face_client()
 
 
 def test_malformed_switch_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

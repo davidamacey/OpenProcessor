@@ -1,55 +1,27 @@
 """A real-state reason for a zero-result ``GET /review/{tab}``.
 
-Split out of :mod:`review_queries` (which owns tab *selection*) to keep
-that module under the 700-LOC pre-commit ceiling -- this module owns
-*why a tab came back empty*, computed from live index state rather than
+This module owns *why a queue came back empty*, computed from the record's state rather than
 a canned string, so the labeler can tell an operator what to actually do
-("run a probe") instead of a bare "Queue empty."
+instead of a bare "Queue empty."
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.config import IndexRole, get_curation_config, index_name
-from src.domain.embedding_state import not_embedded_clause
-from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
+from src.db.repos import embedding_spaces
+from src.db.repos.review_counts import has_item_scores, has_probe_predictions
+from src.db.repos.vector_search import count_unembedded
+from src.db.session import project_tx
+from src.domain.embedding_spaces import Target
+from src.domain.item_filter import ItemFilter
 from src.services.curation.detections_summary import suggested_embed_request
-from src.services.curation.item_filter import ItemFilter
 
 
-# Tabs whose own selection requires a probe-scored item
-# (review_queries.build_tab_query's 'uncertainty' / 'model_disagreements'
-# branches both add an `exists` clause on one of these fields) -- an
-# empty result on one of these almost always means no probe pass has run
-# yet, not that the pool has nothing uncertain.
-_PROBE_GATED_TABS: dict[str, str] = {
-    'uncertainty': 'probe_pred_entropy',
-    'model_disagreements': 'probe_pred_class',
-}
+if TYPE_CHECKING:
+    import uuid
 
-
-def _items_index() -> str:
-    return index_name(get_curation_config(), IndexRole.ITEMS)
-
-
-async def _field_has_any_value(opensearch: Any, field: str) -> bool:
-    resp = await opensearch.count(
-        index=_items_index(), body={'query': {'exists': {'field': field}}}
-    )
-    return int(resp.get('count', 0)) > 0
-
-
-async def _count_unembedded(opensearch: Any) -> int:
-    resp = await opensearch.count(index=_items_index(), body={'query': not_embedded_clause()})
-    return int(resp.get('count', 0))
-
-
-async def _imported_labels_exist(opensearch: Any) -> bool:
-    resp = await opensearch.count(
-        index=_items_index(), body={'query': {'term': {'class_source': LABEL_IMPORT_CLASS_SOURCE}}}
-    )
-    return int(resp.get('count', 0)) > 0
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 REGION_PROFILE_OFF_REASON = (
@@ -65,58 +37,57 @@ def region_queue_is_off(tab: str) -> bool:
     return tab == 'regions' and get_active_region_profile() is None
 
 
-async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
-    """A real-state reason for a zero-result ``GET /review/{tab}``:
+async def compute_empty_reason(
+    tab: str, filters: Any, session: AsyncSession, project_id: uuid.UUID
+) -> str:
+    """A real-state reason for a zero-result ``GET /review/{queue}``:
 
-    - a probe-gated tab (``uncertainty`` / ``model_disagreements``) with
-      no probe-scored item at all -> "no probe predictions — run a probe";
     - the caller asked for a ``min_mistakenness`` floor but no item has
       ever been scored -> "item scores never computed";
     - ``new_class_proposals`` with nothing pending -> "no unclassified
       proposals";
-    - ``imported`` with an import filter set -> "no imported labels match
-      these filters", with no imported label at all -> "no imported labels:
-      import a dataset first";
     - otherwise -> "no items match".
     """
-    probe_field = _PROBE_GATED_TABS.get(tab)
-    if probe_field is not None and not await _field_has_any_value(opensearch, probe_field):
-        return 'no probe predictions — run a probe'
-    if getattr(filters, 'min_mistakenness', None) is not None and not await _field_has_any_value(
-        opensearch, 'mistakenness_score'
+    if getattr(filters, 'min_mistakenness', None) is not None and not await has_item_scores(
+        session, project_id, 'mistakenness'
     ):
         return 'item scores never computed'
     if tab == 'new_class_proposals':
         return 'no unclassified proposals'
-    if tab == 'imported':
-        if getattr(filters, 'import_id', None) or getattr(filters, 'dataset_split', None):
-            return 'no imported labels match these filters'
-        if not await _imported_labels_exist(opensearch):
-            return 'no imported labels: import a dataset first'
-    if tab == 'all':
-        unembedded = await _count_unembedded(opensearch)
-        if unembedded:
-            return f'{unembedded} items have no embedding, so this queue skips them: embed them'
     return 'no items match'
 
 
-async def review_tabs_empty_state(opensearch: Any) -> dict[str, Any]:
-    """The underlying-state flags :func:`compute_empty_reason` reads,
-    served once on ``GET /review/tabs`` so a client can annotate ANY
-    tab's zero-result state without one ``count`` round-trip per tab.
-    ``suggested_reprocess`` (the shared embed request) is set exactly when
+async def _has_unembedded_items(session: AsyncSession, project_id: uuid.UUID) -> bool | None:
+    """Some item of the project has no vector in the primary item space (a capped ``EXISTS``); ``None``
+    when the project has no primary item space, so no embed action is offered."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        return None
+    missing = await count_unembedded(
+        session,
+        project_id,
+        target=Target.ITEM,
+        table=space.vector_table,
+        where='',
+        params={},
+        cap=1,
+    )
+    return missing > 0
+
+
+async def review_tabs_empty_state(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
+    """The underlying-state flags :func:`compute_empty_reason` reads, served once on
+    ``GET /review/tabs`` so a client can annotate ANY tab's zero-result state without a read per
+    tab. ``suggested_reprocess`` (the shared embed request) is set exactly when
     ``has_unembedded_items``, so an empty queue can offer the embed action."""
-    has_probe_predictions = await _field_has_any_value(opensearch, 'probe_pred_entropy')
-    has_item_scores = await _field_has_any_value(opensearch, 'mistakenness_score')
-    has_imported_labels = await _imported_labels_exist(opensearch)
-    unembedded = await _count_unembedded(opensearch)
-    return {
-        'has_probe_predictions': has_probe_predictions,
-        'has_item_scores': has_item_scores,
-        'has_imported_labels': has_imported_labels,
-        'has_unembedded_items': unembedded > 0,
-        'suggested_reprocess': suggested_embed_request(ItemFilter()) if unembedded else None,
-    }
+    async with project_tx(session, project_id):
+        unembedded = await _has_unembedded_items(session, project_id)
+        return {
+            'has_probe_predictions': await has_probe_predictions(session, project_id),
+            'has_item_scores': await has_item_scores(session, project_id, 'mistakenness'),
+            'has_unembedded_items': unembedded,
+            'suggested_reprocess': suggested_embed_request(ItemFilter()) if unembedded else None,
+        }
 
 
 __all__ = [

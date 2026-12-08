@@ -1,0 +1,129 @@
+{
+ "commit": "0d9412024bfb0da0d94705c15076f04141b6c141",
+ "complete": false,
+ "counts": {
+  "acts_committed": {
+   "accept": 69,
+   "adopt": 175,
+   "box_batch_state": 89,
+   "box_delete": 92,
+   "box_move": 103,
+   "box_new": 102,
+   "box_none": 74,
+   "box_state": 83,
+   "box_text": 116,
+   "classifier": 168,
+   "discard": 98,
+   "exclude": 81,
+   "freeze": 74,
+   "geometry": 87,
+   "import_label": 88,
+   "label": 94,
+   "open_vocab_target": 161,
+   "probe_dismiss": 71,
+   "propagate": 163,
+   "redetect": 152,
+   "region_status": 86,
+   "region_write": 231,
+   "restore": 95,
+   "review_dismiss": 83,
+   "review_undismiss": 82,
+   "unlabel": 111,
+   "vlm": 167,
+   "vlm_dismiss": 92
+  },
+  "apply_cases": 14,
+  "apply_runs": 18,
+  "claim_kinds_committed": {
+   "box_created": 102,
+   "box_deleted": 66,
+   "box_moved": 35,
+   "box_state_set": 144,
+   "box_text_set": 46,
+   "class_cleared": 141,
+   "class_set": 150,
+   "excluded": 81,
+   "geometry_set": 87,
+   "holdout_frozen": 74,
+   "probe_dismissed": 71,
+   "region_status_set": 124,
+   "restored": 95,
+   "review_dismissed": 143,
+   "review_restored": 82,
+   "vlm_dismissed": 26,
+   "withdraw": 51
+  },
+  "claim_match_cases": {
+   "match_boxes": 3,
+   "match_items": 18,
+   "registry_resolve": 6
+  },
+  "sequences_committed": 387,
+  "sequences_full": 2000,
+  "steps_committed": 3087,
+  "steps_full": 15988,
+  "truth_table_rows": 7230
+ },
+ "files": {
+  "0010_storage_record.sql": {
+   "bytes": 54461,
+   "sha256": "5e3797b297f8f40194eda137643aaa18475b2b10b88ad926828e15e7d8a1ef2d"
+  },
+  "apply_outcomes.json": {
+   "bytes": 42001,
+   "sha256": "4d9df06d6e5ba11c57fc9fbf5b4ba304131be88c86012fe0c1f04c5a682552f5"
+  },
+  "claim_match.json": {
+   "bytes": 20166,
+   "sha256": "37c77ce801965f592a2580510fbef0a195ba7e24512a160c8ff29fb617a41890"
+  },
+  "result_tables.json": {
+   "bytes": 2116,
+   "sha256": "afd35810d3cda3715a527458d5f3e8b22e9e6c05b18d2847b177ec19dbaec13d"
+  },
+  "sequences_000.json": {
+   "bytes": 8989994,
+   "sha256": "ab591682ae149c8513fcd0b2b9c25c5c7e051f34d0e2737a9502903f5e0fecb6"
+  },
+  "sequences_001.json": {
+   "bytes": 1714546,
+   "sha256": "e7eb0d8f19f58f507c99a649b7fe888ca322c132a64b9a01d5e1c6b14aa8e219"
+  },
+  "truth_table_000.json": {
+   "bytes": 9003852,
+   "sha256": "45347271a00baa9c2f6deb140a337d412365ed22b6e1beafeeaa90f6fad3c792"
+  },
+  "truth_table_001.json": {
+   "bytes": 9003436,
+   "sha256": "5b95580fd758261b297e24363cdf3d3f942ebb72a2a2e9f2edc7551c465d5529"
+  },
+  "truth_table_002.json": {
+   "bytes": 6219550,
+   "sha256": "080d40c85968d5d054d04ae84354ab84cab4267afad3240daee36992edc07a80"
+  }
+ },
+ "sequence_files": [
+  {
+   "file": "sequences_000.json",
+   "records": 331
+  },
+  {
+   "file": "sequences_001.json",
+   "records": 56
+  }
+ ],
+ "truth_table_files": [
+  {
+   "file": "truth_table_000.json",
+   "records": 2765
+  },
+  {
+   "file": "truth_table_001.json",
+   "records": 2669
+  },
+  {
+   "file": "truth_table_002.json",
+   "records": 1796
+  }
+ ]
+}

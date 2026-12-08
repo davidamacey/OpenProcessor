@@ -1,7 +1,7 @@
 """Wire models for the region list routes: rows and their page envelope.
 
 Documentation/OpenAPI models only -- handlers return
-:func:`~src.services.curation.region_rows.search_region_rows` output
+:func:`~src.services.curation.region_box_page.region_page_to_wire` output
 directly. Leaf module.
 """
 
@@ -44,21 +44,38 @@ class RegionRow(ItemDoc):
     )
 
 
-class RegionRowPage(BaseModel):
-    """``GET /regions``, ``/regions/training_candidates`` and
-    ``/regions/suspected_false_positives``."""
-
+class RegionRowBase(BaseModel):
     items: list[RegionRow]
     total: int = Field(
-        description='Items matching (page math: hasMore = page * page_size < total). '
+        description='Items matching; at most 10,000 when `total_capped`. '
         'suspected_false_positives pages rows directly, so there total == total_rows.'
     )
-    total_rows: int = Field(description='Rows matching (boxes when the request selects boxes).')
-    rows_truncated: bool = Field(
-        default=False,
-        description='True when an item on this page matched more boxes than the '
-        'index reports per item (index.max_inner_result_window), so some of its '
-        'rows are missing; total_rows still counts them.',
+    total_capped: bool = Field(description='More items match than `total` says.')
+    total_unknown: bool = Field(
+        description='The count did not finish in time (or a fuzzy text search read its candidate '
+        'limit): `total` means nothing, show "many".'
     )
+    total_rows: int = Field(
+        description='Rows matching (boxes when the request selects boxes); at most 10,000 when '
+        '`total_rows_capped`.'
+    )
+    total_rows_capped: bool = Field(description='More rows match than `total_rows` says.')
+    total_rows_unknown: bool = Field(
+        description='The row count did not finish in time: `total_rows` means nothing.'
+    )
+
+
+class RegionRowPage(RegionRowBase):
+    """``GET /regions`` and ``/regions/training_candidates``."""
+
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page of items; null on the last page.'
+    )
+    limit: int = Field(description='Items per page.')
+
+
+class RegionFpPage(RegionRowBase):
+    """``GET /regions/suspected_false_positives``: rows scored in Python, paged by number."""
+
     page: int
-    page_size: int = Field(description='Items per page (suspected_false_positives: rows).')
+    page_size: int = Field(description='Rows per page.')

@@ -14,9 +14,10 @@ from src.utils.issue_ids import stamp_issue_ids
 
 
 MAX_SOURCES = 8
+# The target is a new project: its own keymap and classes are not cloned.
+CLONE_AXES = ['settings_defaults', 'activations', 'prompt_packs']
 
 LabelStates = Literal['all', 'validated_only']
-Dedup = Literal['content_hash', 'none']
 HoldoutMode = Literal['preserve_union', 'recompute', 'none']
 
 
@@ -50,7 +51,6 @@ class CombineRequest(BaseModel):
     donates the image of a duplicate."""
     class_mapping: dict[str, list[ClassMappingEntry]] = Field(default_factory=dict)
     target_classes: list[str] | None = None
-    dedup: Dedup = 'content_hash'
     dedup_iou: float = Field(default=0.9, gt=0.0, le=1.0)
     holdout: HoldoutMode = 'preserve_union'
     settings_from: str | None = None
@@ -105,7 +105,6 @@ __all__ = [
     'CombineSource',
     'CombineStartRequest',
     'CombineTarget',
-    'Dedup',
     'HoldoutMode',
     'LabelStates',
 ]

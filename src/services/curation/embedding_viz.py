@@ -10,94 +10,73 @@ Non-negotiable design rules:
    lives at ``umap_viz_state.joblib``
    (disk) and the ``op_umap_viz_state`` index — deliberately distinct
    names, never imported by/from ``embedding_reduce.py`` / ``umap_state.py`` /
-   ``routers/curation/umap.py`` / ``clustering/orchestrator.py`` /
-   ``clustering/methods/``.
+   ``routers/curation/umap.py``.
 2. **Never fits on a request path.** ``fit_projection`` (the only
    function importing ``umap`` / calling ``.fit_transform``) is reachable
-   solely from :func:`run_projection_job`, scheduled only by
-   :func:`start_job` (``POST /curation/viz/projection/rebuild``).
+   solely from :func:`run_projection_job`, queued only by
+   :func:`start` (``POST /curation/viz/projection/rebuild``).
    ``GET /curation/viz/projection`` calls only
-   :func:`get_cached_projection`, a plain OpenSearch ``search`` over
-   already-written ``viz_x``/``viz_y`` fields — enforced by
+   :func:`get_cached_projection`, a plain read of the ``item_projections`` rows —
+   enforced by
    ``tests/curation/test_embedding_viz.py::test_get_cached_projection_never_triggers_a_fit``.
-3. **Color comes from the real ``cluster_id`` field, computed by FAISS
-   IVF elsewhere** — this module doesn't invent a second cluster concept
-   and never assigns or writes ``cluster_id``; it only reads it verbatim
-   off the crop doc for the consumer to color by.
-4. **Only writes ``viz_x`` / ``viz_y`` / ``viz_projection_version``**
-   (the three fields declared by
-   :func:`src.clients.curation_opensearch.ensure_overlay_fields.ensure_items_viz_fields`).
-   Never ``cluster_id`` / ``cluster_subid`` / ``cluster_distance`` (guarded
-   by
-   ``tests/curation/test_embedding_viz.py::test_writes_never_include_cluster_fields``).
+3. **Color comes from the served ``cluster_uid`` of the serving partition** — this module
+   doesn't invent a second cluster concept and never assigns or writes it; the read serves it
+   verbatim for the consumer to color by.
+4. **Only writes ``item_projections``** (one ``x``, ``y`` row per item under the projection
+   analyser). Never a cluster placement.
 
-Embedding fetch reuses the two existing helpers rather than a third
-scroll/PIT-fetch implementation: ``scope='residual'``
-delegates to
-:func:`src.services.curation.clustering.residual_fetch.fetch_residual_embeddings_parallel`
-(same pool + ``CONFIDENT_CLASS_SOURCES``/``class_excluded`` gate
-``item_scores.job`` uses); ``scope='cluster'`` delegates to
-:func:`src.services.curation.selection.pool_fetch.fetch_pool_embeddings`
-with a ``cluster_id`` term filter (same building block the select router
-uses). Both paths already exclude ``test_holdout=true`` crops.
+The pool is read from the record: ``scope='residual'`` delegates to
+:func:`src.services.curation.clustering.residual_fetch.fetch_residual_embeddings`
+(the same pool ``item_scores.job`` uses); ``scope='cluster'`` reads the members of the cluster
+through :func:`src.services.curation.selection.pool_fetch.fetch_pool` (the building block the select
+router uses). Both leave the frozen test holdout out.
 
-Job-runner pattern mirrors :mod:`src.services.curation.item_scores.job`'s
-singleton state.json/heartbeat/cancel.flag conventions rather than
-:mod:`src.services.curation.selection.job`'s, since (like
-``item_scores.job``, unlike the read-only ``selection.job``) this job
-*writes* fields back via a bulk update. Every rebuild does one full fresh
-``fit_transform`` and writes coordinates; persisting the fitted reducer
-is for provenance only, not a functional requirement.
+The job is a queued ``embedding_viz`` job (one at a time per project); a Celery worker runs
+:func:`run_projection_job`. UMAP is imported inside the task, never at module import. Every
+rebuild does one full fresh ``fit_transform`` and writes coordinates; persisting the fitted
+reducer is for provenance only, not a functional requirement.
 """
 
 from __future__ import annotations
 
 import asyncio
-import io
-import time
 import uuid
-from dataclasses import asdict, dataclass
-from pathlib import Path
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from sqlalchemy.exc import SQLAlchemyError
 
-from src.config import get_curation_config
-from src.config.curation_accessors import items_index, umap_viz_state_index
-from src.config.env import env_path
-from src.config.project_context import project_jobs_dir
 from src.core.logging import get_logger
-from src.domain.embedding_state import embedded_clause
-from src.domain.job_lease import LeaseKind
-from src.services.curation.file_job import HEARTBEAT_STALE_S, FileJob
-from src.services.curation.lease_heartbeat import acquire_heartbeat, run_leased
+from src.db.repos import settings as settings_repo
+from src.db.session import async_session_factory, project_tx
+from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.clustering.umap_state import reducer_stored, save_reducer
+from src.services.curation.latest_job import common_state
+from src.services.jobs.service import start_job
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.jobs import JobRow
+    from src.db.session import OpenSession
+    from src.schemas.jobs import JobView
+    from src.tasks.runtime.context import JobContext
 
 
 logger = get_logger(__name__)
 
 
-# Run metadata goes to its own index, ``umap_viz_state_index()`` --
-# deliberately NOT the retired clustering reducer's index
-# (umap_state.py) -- routed through CurationConfig like every other
-# index name so a deployment renaming its indexes via env vars doesn't
-# leave this one behind.
-
-
-def viz_state_joblib_path() -> str:
-    """The bound project's state dir (same one umap_state.py
-    reads), but a distinct filename -- never umap_state.joblib /
-    umap_state_cuml.joblib."""
-    return str(Path(get_curation_config().project_state_dir) / 'umap_viz_state.joblib')
+# Run metadata is the project's ``projection_states`` row; the fitted reducer is a blob behind the
+# storage seam under its own slot, never one of the clustering reducer's (umap_state.py).
+VIZ_REDUCER_STATE_ID = 'viz'
 
 
 # Viz-only UMAP hyperparameters. min_dist is higher than the clustering
 # reducer's 0.0 (UMAP_MIN_DIST in pool_size.py) -- a viz scatter
 # benefits from a bit more visual spread between points; this has zero
-# effect on clustering since nothing here ever feeds cluster_id.
+# effect on clustering since nothing here ever feeds the clustering.
 VIZ_N_COMPONENTS = 2
 VIZ_N_NEIGHBORS = 15
 VIZ_MIN_DIST = 0.1
@@ -108,145 +87,58 @@ VIZ_RANDOM_STATE = 42
 # so a served point's provenance is unambiguous -- mirrors item_scores'
 # per-scorer ``version`` stamp.
 VIZ_PROJECTION_VERSION = 'umap_viz_v1'
+# The integer the projection_states row stores; the items keep the string stamp above.
+VIZ_PROJECTION_NUMBER = int(VIZ_PROJECTION_VERSION.rsplit('v', 1)[1])
 
-EMBEDDING_FIELD = 'pe_embedding'
-
-# max_result_window is 10000; get_cached_projection() pages with search_after
-# in chunks of this size instead of a single oversized `size: max_points`.
+KIND = 'embedding_viz'
 
 # Job pool cap. Residual-scope fetch has no built-in cap (unlike
 # selection.pool_fetch's `cap` kwarg), so this module samples down to
-# max_n *after* the fetch, deterministically (seeded) to avoid shard bias.
+# max_n *after* the fetch, deterministically (seeded).
 DEFAULT_MAX_N = 20_000
 
-_ACTIVE = frozenset({'running'})
 
-# See item_scores.job's identical comment: asyncio only holds a weak
-# reference internally, so an unreferenced task can be garbage-collected
-# mid-run. Kept alive per the singleton contract start_job()/_is_busy()
-# enforce via the state file.
-_active_tasks: dict[str, asyncio.Task[None]] = {}  # per project slug
-
-
-def _jobs_dir() -> Path:
-    """Resolved fresh each call so tests can override via monkeypatch
-    (same convention as ``item_scores.job._state_dir``)."""
-    return project_jobs_dir(env_path('OP_VIZ_JOBS_DIR', '/jobs/viz'))
-
-
-def _job() -> FileJob:
-    return FileJob(_jobs_dir())
-
-
-@dataclass
-class _JobState:
-    job_id: str = ''
-    status: str = 'idle'  # 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
-    scope: str = ''
-    cluster_id: int | None = None
-    n_pool: int = 0
-    n_written: int = 0
-    started_at: float = 0.0
-    finished_at: float = 0.0
-    error: str | None = None
-    projection_version: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-def _read_state() -> _JobState:
-    state = _JobState()
-    for k, v in _job().read().items():
-        if hasattr(state, k):
-            setattr(state, k, v)
-    return state
-
-
-def is_cancelled() -> bool:
-    return _job().cancel_requested()
-
-
-def _is_busy() -> bool:
-    return _job().is_live(_ACTIVE)
-
-
-def reconcile_orphaned_jobs() -> bool:
-    """Startup-only repair: see :mod:`src.services.curation.job_reconcile`.
-
-    Called from ``src.main``'s lifespan before any request is served —
-    nothing in this process can legitimately hold ``status='running'``
-    yet, so a leftover 'running' state.json is necessarily orphaned by a
-    prior process. Returns True if the file was rewritten.
-    """
-    return _job().reconcile(active_statuses=_ACTIVE, error_prefix='viz projection job')
-
-
-def get_state() -> dict[str, Any]:
-    """Read-only snapshot. A stale heartbeat is reported as ``failed`` in the returned view
-    only: a status poll never writes state (persisting stays with the lease/startup
-    reconcile and ``FileJob.served_state``; mirrors ``item_scores.job.get_state``'s contract)."""
-    state = _read_state()
-    if state.status == 'running':
-        age = _job().heartbeat_age()
-        if age is not None and age > HEARTBEAT_STALE_S:
-            state.status = 'failed'
-            state.error = state.error or f'viz projection job heartbeat stale ({age:.1f}s ago)'
-            state.finished_at = state.finished_at or time.time()
-    return state.to_dict()
-
-
-async def start_job(
-    opensearch: AsyncOpenSearch,
+async def start(
+    session: AsyncSession,
+    project: uuid.UUID,
     *,
     scope: str,
-    cluster_id: int | None = None,
+    cluster_uid: uuid.UUID | None = None,
     max_n: int = DEFAULT_MAX_N,
-) -> dict[str, Any]:
-    """Take the projection lease, write 'running' state, then schedule the background fit
-    job. Raises ``RuntimeError`` if a run is already in flight -- the router surfaces this
-    as HTTP 409 (same contract as ``item_scores.job.start_job``).
-    """
+) -> JobRow:
+    """Queue the projection fit (409 ``job_busy`` while one is active; ``ValueError`` for a bad
+    ``scope``)."""
     if scope not in {'residual', 'cluster'}:
         raise ValueError(f"scope must be 'residual' or 'cluster', got {scope!r}")
-    if scope == 'cluster' and cluster_id is None:
-        raise ValueError("cluster_id is required when scope='cluster'")
-    busy = RuntimeError('viz projection job already in progress')
-    if _is_busy():
-        raise busy
-    job_id = uuid.uuid4().hex
-    beat = await acquire_heartbeat(
-        opensearch, LeaseKind.EMBEDDING_VIZ, None, job_id, job=_job(), busy=lambda _holder: busy
+    if scope == 'cluster' and cluster_uid is None:
+        raise ValueError("cluster_uid is required when scope='cluster'")
+    started = await start_job(
+        session,
+        KIND,
+        project,
+        params={
+            'scope': scope,
+            'cluster_uid': None if cluster_uid is None else str(cluster_uid),
+            'max_n': max_n,
+        },
+        requested_by='api',
     )
-    try:
-        _job().clear_signals()
-        state = _JobState(
-            job_id=job_id,
-            status='running',
-            scope=scope,
-            cluster_id=cluster_id,
-            started_at=time.time(),
-        )
-        _job().write(state.to_dict())
-    except BaseException:
-        await beat.release(opensearch)
-        raise
-    beat.start()
-    _active_tasks[get_curation_config().project_slug] = asyncio.create_task(
-        run_leased(
-            beat,
-            opensearch,
-            run_projection_job(job_id, opensearch, scope=scope, cluster_id=cluster_id, max_n=max_n),
-        )
-    )
-    return state.to_dict()
+    return started.job
 
 
-def cancel_job() -> bool:
-    if not _is_busy():
-        return False
-    _job().request_cancel()
-    return True
+def state_dict(view: JobView | None) -> dict[str, Any]:
+    """The ``/viz/projection/status`` wire of a job row."""
+    params = (view.params if view else None) or {}
+    progress = (view.progress if view else None) or {}
+    result = (view.result if view else None) or {}
+    return {
+        **common_state(view),
+        'scope': params.get('scope', ''),
+        'cluster_uid': params.get('cluster_uid'),
+        'n_pool': int(progress.get('total') or 0),
+        'n_written': int(result.get('n_written') or 0),
+        'projection_version': result.get('projection_version'),
+    }
 
 
 def _l2_normalize(x: np.ndarray) -> np.ndarray:
@@ -270,54 +162,46 @@ def _subsample(
     return [ids[i] for i in idx.tolist()], embeddings[idx]
 
 
+CLUSTER_POOL_FACTOR = 10
+"""A cluster larger than ``max_n`` is read up to this many times ``max_n`` and sampled down."""
+
+
 async def _fetch_pool(
-    opensearch: AsyncOpenSearch,
+    open_session: OpenSession,
+    project: uuid.UUID,
     *,
     scope: str,
-    cluster_id: int | None,
+    cluster_uid: uuid.UUID | None,
     max_n: int,
 ) -> tuple[list[str], np.ndarray]:
-    """Reuse the two existing embedding-fetch helpers rather than a third
-    scroll/PIT implementation (module docstring point 3)."""
+    """The pool of ``scope`` as ``(wire ids, rows)``, at most ``max_n`` of them, read from the record
+    (module docstring). A project with no primary item space raises ``PoolSpaceError``: a map is
+    never drawn from nothing."""
     if scope == 'cluster':
-        from src.services.curation.selection.pool_fetch import fetch_pool_embeddings
+        from src.services.curation.selection.pool_fetch import fetch_pool, open_pool
+        from src.services.curation.selection.scope import pool_scope
 
-        query = {
-            'bool': {
-                'filter': [
-                    embedded_clause(EMBEDDING_FIELD),
-                    {'term': {'cluster_id': cluster_id}},
-                ],
-                'must_not': [{'term': {'test_holdout': True}}],
-            }
-        }
-        ids, embeddings, truncated = await fetch_pool_embeddings(
-            opensearch, items_index(), query, cap=max_n, embedding_field=EMBEDDING_FIELD
-        )
-        if truncated:
-            # fetch_pool_embeddings returns an empty array when truncated
-            # (its "give up on this cap" contract) -- refetch uncapped and
-            # subsample ourselves instead, since a viz job is allowed to
-            # take longer than an inline request.
-            ids, embeddings, _ = await fetch_pool_embeddings(
-                opensearch,
-                items_index(),
-                query,
-                cap=10 * max_n,
-                embedding_field=EMBEDDING_FIELD,
+        async with open_session() as session:
+            query = await open_pool(
+                session,
+                project,
+                pool_scope(item_filter=None, review_tab=None, cluster_uid=cluster_uid),
             )
-            ids, embeddings = _subsample(ids, embeddings, max_n)
-        return ids, embeddings
+            read = await fetch_pool(session, project, query, cap=max_n)
+            if read.truncated:
+                # a viz job may take longer than an inline request: read more and sample down
+                read = await fetch_pool(session, project, query, cap=CLUSTER_POOL_FACTOR * max_n)
+        if read.truncated:
+            msg = f'the cluster holds more than {CLUSTER_POOL_FACTOR * max_n} items with a vector'
+            raise ValueError(msg)
+        return _subsample(read.ids, read.matrix, max_n)
 
     # Remaining branch: scope is 'residual' (the only other value start_job accepts).
-    from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings_parallel
+    from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
 
-    ids, embeddings = await fetch_residual_embeddings_parallel(
-        opensearch,
-        extra_must=[{'bool': {'must_not': [{'term': {'test_holdout': True}}]}}],
-    )
-    ids, embeddings = _subsample(ids, embeddings, max_n)
-    return ids, embeddings
+    async with open_session() as session:
+        ids, embeddings = await fetch_residual_embeddings(session, project, exclude_holdout=True)
+    return _subsample(ids, embeddings, max_n)
 
 
 def _build_reducer() -> Any:
@@ -336,93 +220,87 @@ def _build_reducer() -> Any:
         min_dist=VIZ_MIN_DIST,
         metric=VIZ_METRIC,
         random_state=VIZ_RANDOM_STATE,
+        compatibility_layout=True,
     )
 
 
-def _serialize_reducer(reducer: Any) -> bytes:
-    import joblib
-
-    buf = io.BytesIO()
-    joblib.dump(reducer, buf)
-    return buf.getvalue()
-
-
-def _save_reducer_to_disk(reducer: Any) -> None:
+def _save_reducer(reducer: Any) -> None:
     """Provenance-only persist -- see module docstring: nothing ever
     reloads this to `.transform()` new points, so a save failure must
     never fail the job (logged, not raised)."""
     try:
-        p = Path(viz_state_joblib_path())
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(_serialize_reducer(reducer))
-    except Exception as exc:
-        logger.warning('curation_umap_viz_state_disk_save_failed', error=str(exc))
+        save_reducer(reducer, state_id=VIZ_REDUCER_STATE_ID)
+    except OSError as exc:
+        logger.warning('curation_umap_viz_state_save_failed', error=str(exc))
 
 
 async def _save_run_metadata(
-    opensearch: AsyncOpenSearch,
-    *,
-    scope: str,
-    cluster_id: int | None,
-    n_points: int,
-    fitted_at: str,
+    *, scope: str, cluster_uid: uuid.UUID | None, n_points: int, fitted_at: str
 ) -> None:
-    """Own metadata slot (a dedicated viz-state index, state_id='current') --
-    distinct from the retired clustering reducer's own umap-state index.
-    Metadata only (no pickled reducer blob) so this never risks the 100 MB
-    OpenSearch request-body ceiling the reference embedding_reduce module had to work
-    around for the (much larger, per-crop) clustering reducer blob."""
-    body = {
-        'state_id': 'current',
-        'projection_version': VIZ_PROJECTION_VERSION,
-        'scope': scope,
-        'cluster_id': cluster_id,
-        'n_points': n_points,
-        'fitted_at': fitted_at,
-        'n_components': VIZ_N_COMPONENTS,
-        'metric': VIZ_METRIC,
-    }
+    """The project's current view state (one ``projection_states`` row): metadata only, the
+    reducer blob is behind the storage seam and the row names its key."""
+    project_id = await bound_project_id()
     try:
-        await opensearch.index(index=umap_viz_state_index(), id='current', body=body, refresh=False)
-    except Exception as exc:
+        async with async_session_factory()() as session, project_tx(session, project_id):
+            await settings_repo.put_projection_state(
+                session,
+                project_id,
+                projection_version=VIZ_PROJECTION_NUMBER,
+                scope=scope,
+                cluster_uid=cluster_uid,
+                n_points=n_points,
+                n_components=VIZ_N_COMPONENTS,
+                metric=VIZ_METRIC,
+                fitted_at=datetime.fromisoformat(fitted_at),
+                reducer_storage_key=reducer_stored(state_id=VIZ_REDUCER_STATE_ID),
+            )
+    except SQLAlchemyError as exc:
         logger.warning('curation_umap_viz_state_metadata_save_failed', error=str(exc))
 
 
-async def _bulk_write_coordinates(
-    opensearch: AsyncOpenSearch,
-    ids: list[str],
-    xy: np.ndarray,
-    *,
-    chunk_size: int = 500,
-) -> int:
-    """Write ``viz_x``/``viz_y``/``viz_projection_version`` only -- never
-    ``cluster_id``/``cluster_subid``/``cluster_distance`` (guarded by
-    ``tests/curation/test_embedding_viz.py::test_writes_never_include_cluster_fields``)."""
-    from src.clients.opensearch.bulk import failed_bulk_items
+WRITE_CHUNK = 1_000
+"""Wire ids turned into item keys per read, and rows written per upsert."""
 
-    index = items_index()
+
+async def _write_coordinates(
+    open_session: OpenSession, project: uuid.UUID, ids: list[str], xy: np.ndarray
+) -> int:
+    """Write one ``item_projections`` row per id under the projection analyser; returns how many
+    were written (an id no item holds any more is skipped). One key read and one upsert per chunk."""
+    from src.db.repos.analysers import get_or_create_analyser
+    from src.db.repos.items import item_keys_by_crop_id
+    from src.db.repos.results import ResultWrite, upsert_results
+
+    async with open_session() as session:
+        analyser = await get_or_create_analyser(
+            session,
+            kind='projection',
+            name='umap',
+            version=VIZ_PROJECTION_VERSION,
+            params={
+                'n_components': VIZ_N_COMPONENTS,
+                'n_neighbors': VIZ_N_NEIGHBORS,
+                'min_dist': VIZ_MIN_DIST,
+                'metric': VIZ_METRIC,
+                'random_state': VIZ_RANDOM_STATE,
+            },
+        )
     n_written = 0
-    for start in range(0, len(ids), chunk_size):
-        chunk_ids = ids[start : start + chunk_size]
-        chunk_xy = xy[start : start + chunk_size]
-        bulk: list[dict[str, Any]] = []
-        for crop_id, (x, y) in zip(chunk_ids, chunk_xy.tolist(), strict=True):
-            bulk.append({'update': {'_index': index, '_id': crop_id}})
-            bulk.append(
-                {
-                    'doc': {
-                        'viz_x': float(x),
-                        'viz_y': float(y),
-                        'viz_projection_version': VIZ_PROJECTION_VERSION,
-                    }
-                }
-            )
-        if bulk:
-            resp = await opensearch.bulk(body=bulk, refresh=False)
-            refused = len(failed_bulk_items(resp)) if isinstance(resp, dict) else 0
-            n_written += len(chunk_ids) - refused
+    for start in range(0, len(ids), WRITE_CHUNK):
+        chunk = ids[start : start + WRITE_CHUNK]
+        async with open_session() as session:
+            keys = await item_keys_by_crop_id(session, project, chunk)
+            rows = [
+                {'item_key': keys[crop_id], 'analyser_id': analyser, 'x': float(x), 'y': float(y)}
+                for crop_id, (x, y) in zip(
+                    chunk, xy[start : start + WRITE_CHUNK].tolist(), strict=True
+                )
+                if crop_id in keys
+            ]
+            await upsert_results(session, project, [ResultWrite('item_projections', rows)])
+        n_written += len(rows)
     if ids and n_written == 0:
-        msg = f'no viz coordinate was written ({len(ids)} bulk items refused)'
+        msg = f'no viz coordinate was written ({len(ids)} items are gone)'
         raise RuntimeError(msg)
     return n_written
 
@@ -430,105 +308,59 @@ async def _bulk_write_coordinates(
 async def fit_projection(embeddings: np.ndarray) -> tuple[np.ndarray, str]:
     """The one function in this module that fits UMAP (note: fits only —
     despite the module writing coordinates elsewhere, this function does
-    not itself touch OpenSearch; :func:`_bulk_write_coordinates` does that
+    not itself touch the store; :func:`_write_coordinates` does that
     separately). Only ever called from :func:`run_projection_job` (module
     docstring point 2) -- never from the reference embedding-viz router's GET handler."""
-    from datetime import UTC, datetime
+    from datetime import UTC
 
     reducer = _build_reducer()
     xy_raw = await asyncio.to_thread(reducer.fit_transform, _l2_normalize(embeddings))
     xy = np.asarray(xy_raw, dtype=np.float32)
-    _save_reducer_to_disk(reducer)
+    _save_reducer(reducer)
     fitted_at = datetime.now(UTC).isoformat()
     return xy, fitted_at
 
 
-async def run_projection_job(
-    job_id: str,
-    opensearch: AsyncOpenSearch,
-    *,
-    scope: str,
-    cluster_id: int | None,
-    max_n: int,
-) -> None:
-    """Actual compute body: one pool fetch, one UMAP fit, one bulk write.
-    A dedicated (non-underscore) symbol so tests can monkeypatch it
-    wholesale, same reasoning as ``item_scores.job.run_scoring_job``."""
-    state = _read_state()
-    if state.job_id != job_id:
-        return
-    _job().touch_heartbeat()
-    try:
-        ids, embeddings = await _fetch_pool(
-            opensearch, scope=scope, cluster_id=cluster_id, max_n=max_n
-        )
-        state.n_pool = len(ids)
-        _job().write(state.to_dict())
-        _job().touch_heartbeat()
-
-        if not ids:
-            state.status = 'completed'
-            state.n_written = 0
-            state.finished_at = time.time()
-            _job().write(state.to_dict())
-            return
-
-        if is_cancelled():
-            state.status = 'cancelled'
-            state.finished_at = time.time()
-            _job().write(state.to_dict())
-            return
-
-        xy, fitted_at = await fit_projection(embeddings)
-        _job().touch_heartbeat()
-
-        if is_cancelled():
-            state.status = 'cancelled'
-            state.finished_at = time.time()
-            _job().write(state.to_dict())
-            return
-
-        n_written = await _bulk_write_coordinates(opensearch, ids, xy)
-        await _save_run_metadata(
-            opensearch,
-            scope=scope,
-            cluster_id=cluster_id,
-            n_points=n_written,
-            fitted_at=fitted_at,
-        )
-
-        state.status = 'completed'
-        state.n_written = n_written
-        state.projection_version = VIZ_PROJECTION_VERSION
-        state.finished_at = time.time()
-        _job().write(state.to_dict())
-    except asyncio.CancelledError:
-        state.status = 'cancelled'
-        state.finished_at = time.time()
-        _job().write(state.to_dict())
-        raise
-    except Exception as exc:
-        logger.error('curation_viz_projection_job_failed', job_id=job_id, error=str(exc))
-        state.status = 'failed'
-        state.error = str(exc)
-        state.finished_at = time.time()
-        _job().write(state.to_dict())
+async def run_projection_job(ctx: JobContext) -> dict[str, Any]:
+    """Actual compute body: one pool fetch, one UMAP fit, one write. A cancel is checked
+    before the fit and before the write (the fit itself cannot be interrupted)."""
+    if ctx.project_id is None:
+        raise RuntimeError('the projection job needs a project')
+    params = ctx.params
+    cluster_uid = None if params['cluster_uid'] is None else uuid.UUID(params['cluster_uid'])
+    ids, embeddings = await _fetch_pool(
+        ctx.session,
+        ctx.project_id,
+        scope=params['scope'],
+        cluster_uid=cluster_uid,
+        max_n=params['max_n'],
+    )
+    await ctx.progress(0, len(ids), 'fitting')
+    if not ids:
+        return {'n_written': 0}
+    if ctx.cancelled():
+        return {'cancelled': True}
+    xy, fitted_at = await fit_projection(embeddings)
+    if ctx.cancelled():
+        return {'cancelled': True}
+    n_written = await _write_coordinates(ctx.session, ctx.project_id, ids, xy)
+    await _save_run_metadata(
+        scope=params['scope'], cluster_uid=cluster_uid, n_points=n_written, fitted_at=fitted_at
+    )
+    return {'n_written': n_written, 'projection_version': VIZ_PROJECTION_VERSION}
 
 
 __all__ = [
     'DEFAULT_MAX_N',
+    'KIND',
     'VIZ_METRIC',
     'VIZ_MIN_DIST',
     'VIZ_N_COMPONENTS',
     'VIZ_N_NEIGHBORS',
     'VIZ_PROJECTION_VERSION',
     'VIZ_RANDOM_STATE',
-    'cancel_job',
     'fit_projection',
-    'get_state',
-    'is_cancelled',
-    'reconcile_orphaned_jobs',
     'run_projection_job',
-    'start_job',
-    'viz_state_joblib_path',
+    'start',
+    'state_dict',
 ]

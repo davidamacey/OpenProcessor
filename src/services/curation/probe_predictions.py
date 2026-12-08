@@ -1,20 +1,22 @@
-"""Probe inference + uncertainty queue (active-learning wave).
+"""Probe inference (active-learning wave).
 
 The "probe" is a small/fast model (typically a `profile='probe'`
 quick-smoke training run — see :mod:`src.services.training.profiles`)
 exported ONNX-without-NMS-baked-in. We run it across every non-holdout
-item document and record:
+item and write one ``probe_predictions`` row per item, under the run's analyser
+(``kind='probe'``, the run's version):
 
-- ``probe_pred_class`` — top-1 class name predicted on the crop.
-- ``probe_pred_class_id`` — that name's class-registry id (``None`` when the
+- ``class_name`` — top-1 class name predicted on the crop; ``None`` when the item carries a class
+  the probe cannot predict (a probe trained on a class subset has no opinion on it, so it cannot
+  disagree with it).
+- ``class_id_hint`` — that name's class-registry id (``None`` when the
   registry has no active class of that name).
-- ``probe_pred_confidence`` — top-1 posterior probability, ``p(ŷ)``.
-- ``probe_pred_entropy`` — real Shannon entropy of the class posterior.
-- ``probe_pred_margin`` — ``p(top1) - p(top2)`` (feeds the
-  ``item_scores.mistakenness`` overlay).
-- ``probe_disagreement`` — ``true`` iff the probe's top-1 differs from the
-  current ``class_name``; ``null`` when that class is not one the probe
-  can predict (a probe trained on a class subset has no opinion on it).
+- ``confidence`` — top-1 posterior probability, ``p(ŷ)``.
+- ``entropy`` — real Shannon entropy of the class posterior.
+- ``margin`` — ``p(top1) - p(top2)`` (feeds the ``mistakenness`` score).
+
+A person's "keep my label" is a claim and is never cleared by a run: it lapses by itself when the
+new row names another class (``review_tabs``).
 
 **Class-posterior fix:** naively calling a high-level ``model.predict()``
 runs NMS (``ultralytics.utils.nms.non_max_suppression``) before this module
@@ -43,8 +45,7 @@ This module is intentionally importable in tests **without** ultralytics or
 onnxruntime installed — those heavy imports happen inside
 :py:func:`_build_yolo11_predictor` / :py:func:`_build_yolov5_objectness_predictor`, invoked
 lazily from :py:func:`run_probe_inference` only when the function is
-actually called. Tests that just want to exercise
-:py:func:`build_uncertainty_queue` do not need either dependency.
+actually called.
 
 **Second architecture family (``architecture='yolov5_objectness'``):** some deployments
 already have an alternate (non-ultralytics) detector checkpoint deployed
@@ -63,31 +64,37 @@ convention ``_summarize_prediction_raw`` uses above.
 from __future__ import annotations
 
 import asyncio
+import io
 import math
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
+from PIL import Image
 
-from src.clients.opensearch.bulk import failed_bulk_items
-from src.config import CurationConfig, get_curation_config
+from src.clients import photo_path_keys
+from src.clients.storage.roots import RootNotConfiguredError
 from src.core.logging import get_logger
-from src.services.curation.probe_models import (  # noqa: F401 - re-exported for callers and tests
-    PROBE_ARCHITECTURES,
-    _build_predictor,
-    _build_raw_predictor,
-    _PredictFn,
-    _RawPreds,
-    _summarize_prediction_raw,
-    _summarize_prediction_yolov5_objectness_raw,
-    _use_class_score_head,
+from src.db.repos import analysers, results, score_reads
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
 )
+from src.services.curation.probe_models import _build_predictor, _PredictFn
+from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
+    import uuid
+    from collections.abc import Callable, Sequence
 
-    from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.session import OpenSession
 
 
 logger = get_logger(__name__)
@@ -98,56 +105,135 @@ logger = get_logger(__name__)
 # =============================================================================
 
 
-async def _registry_class_ids(opensearch: AsyncOpenSearch) -> dict[str, int]:
+async def _registry_class_ids() -> dict[str, int]:
     """Active class name -> id from the bound project's registry (an unreadable registry
     raises, so a probe never runs with no class names)."""
-    from src.clients.curation_opensearch.registry import get_class_registry
+    from src.services.classes.registry import get_class_registry
 
-    reg = await get_class_registry().snapshot(opensearch)
+    reg = await get_class_registry().snapshot()
     from src.services.curation.region_class import item_classes
 
     return {c.class_name: c.class_id for c in item_classes(reg.classes)}
 
 
-def _crop_and_predict(
-    image_path: str,
-    bbox: list[float],
-    predict_fn: _PredictFn,
-    cfg: CurationConfig,
-    crop_id: str,
-) -> tuple[str, float, float, float] | None:
-    """Crop one item from its source image and run the probe on it.
+@dataclass(frozen=True)
+class _Candidate:
+    """One item the probe scores: its photo (opened by the photo's key), its box and its class."""
 
-    ``None`` when the image is missing, unreadable, or the probe makes no
-    prediction. The probe bypasses NMS so it sees a real per-class
-    posterior (see the module docstring and ``_build_predictor``).
-    """
-    from PIL import Image
+    item_key: int
+    crop_id: str
+    image_id: str
+    image_path: str
+    storage_key: str
+    bbox: tuple[float, float, float, float]
+    class_name: str | None
 
-    resolved = _resolve_image(image_path, config=cfg)
-    if resolved is None:
-        return None
+
+_Prediction = tuple[str, float, float, float]
+#: Why a photo's crops cannot be made: the file is gone or unreadable, or a box the key rule
+#: refuses. A busy engine is not in the list: it stops the run (a retry resumes it).
+_UNREADABLE = (FileNotFoundError, DerivedRenderError, ValueError, OSError)
+
+
+def _predict_crops(
+    group: Sequence[_Candidate], keys: Sequence[str], predict_fn: _PredictFn
+) -> dict[int, _Prediction]:
+    """Run the probe on each derived crop (blocking: decode and inference). The probe model runs
+    in this process, so it needs decoded pixels of the crop the engine already cut; no original is
+    opened. A crop that cannot be decoded, or that the probe makes no prediction for, is left out."""
+    found: dict[int, _Prediction] = {}
+    for item, key in zip(group, keys, strict=True):
+        try:
+            with Image.open(io.BytesIO(derived_bytes(key))) as raw:
+                crop = raw.convert('RGB')
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            logger.warning('probe_crop_failed', crop_id=item.crop_id, err=repr(exc))
+            continue
+        pred_cls, pred_conf, entropy, margin = predict_fn(crop)
+        if pred_cls is not None:
+            found[item.item_key] = (pred_cls, pred_conf, entropy, margin)
+    return found
+
+
+async def _predict_photo(
+    group: Sequence[_Candidate], predict_fn: _PredictFn
+) -> dict[int, _Prediction]:
+    """The probe's answer for each item of one photo: one ``crop_store_keys`` call cuts the boxes
+    at the probe's input size (the bytes of the cut, never the original). A photo that cannot be
+    read gives no predictions; ``DerivedBusyError`` stops the run.
+
+    The probe bypasses NMS so it sees a real per-class posterior (see the module docstring and
+    ``_build_predictor``)."""
+    size = int(getattr(predict_fn, 'input_size', 0))
+    first = group[0]
+    photo = DerivedPhoto(first.image_id, first.image_path, storage_key=first.storage_key)
     try:
-        with Image.open(resolved) as raw:
-            rgb = raw.convert('RGB')
-            w, h = rgb.size
-            x1, y1, x2, y2 = bbox
-            crop = rgb.crop((round(x1 * w), round(y1 * h), round(x2 * w), round(y2 * h)))
-    except Exception as exc:
-        logger.warning('probe_crop_failed', crop_id=crop_id, err=repr(exc))
+        keys = await crop_store_keys(photo, [CropCut(item.bbox, max_side=size) for item in group])
+    except _UNREADABLE as exc:
+        logger.warning('probe_photo_unreadable', image_id=photo.image_id, err=repr(exc))
+        return {}
+    return await asyncio.to_thread(_predict_crops, group, keys, predict_fn)
+
+
+def _candidate(row: score_reads.ProbeCandidate) -> _Candidate | None:
+    """The item a record row describes, ``None`` when its photo file cannot be opened."""
+    path = _resolve_image(row.storage_key)
+    if path is None:
         return None
-    pred_cls, pred_conf, entropy, margin = predict_fn(crop)
-    if pred_cls is None:
-        return None
-    return pred_cls, pred_conf, entropy, margin
+    return _Candidate(
+        row.item_key, row.crop_id, row.image_id, path, row.storage_key, row.bbox, row.class_name
+    )
+
+
+def _by_photo(rows: Sequence[score_reads.ProbeCandidate]) -> dict[str, list[_Candidate]]:
+    photos: dict[str, list[_Candidate]] = {}
+    for row in rows:
+        if (item := _candidate(row)) is not None:
+            photos.setdefault(item.image_id, []).append(item)
+    return photos
+
+
+async def probe_analyser(session: AsyncSession, *, version: str, architecture: str) -> int:
+    """The analyser of one probe run: its version tag and architecture name it."""
+    return await analysers.get_or_create_analyser(
+        session, kind='probe', name='probe', version=version, params={'architecture': architecture}
+    )
+
+
+def _row(
+    item: _Candidate,
+    prediction: _Prediction,
+    *,
+    analyser: int,
+    class_ids: dict[str, int],
+    probe_classes: set[str] | None,
+    scored_at: datetime,
+) -> dict[str, Any]:
+    pred_cls, pred_conf, entropy, margin = prediction
+    # A probe trained on a class subset has no opinion on another class: an item carrying one gets
+    # no class, so it cannot be listed as a disagreement (the entropy and margin stay).
+    out_of_scope = (
+        item.class_name is not None
+        and probe_classes is not None
+        and normalize_class_name(item.class_name) not in probe_classes
+    )
+    return {
+        'item_key': item.item_key,
+        'analyser_id': analyser,
+        'class_name': None if out_of_scope else pred_cls,
+        'class_id_hint': class_ids.get(pred_cls),
+        'confidence': pred_conf,
+        'entropy': entropy,
+        'margin': margin,
+        'scored_at': scored_at,
+    }
 
 
 async def run_probe_inference(
     model_path: Path,
-    opensearch: AsyncOpenSearch,
+    open_session: OpenSession,
+    project_id: uuid.UUID,
     *,
-    config: CurationConfig | None = None,
-    batch_size: int = 32,  # noqa: ARG001 - kept for call-site compat; raw path is one-crop-at-a-time
     max_crops: int | None = None,
     model_version: str | None = None,
     architecture: str = 'yolo26',
@@ -156,8 +242,8 @@ async def run_probe_inference(
     class_ids: dict[str, int] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> int:
-    """Run the probe checkpoint over every non-holdout item and record
-    uncertainty.
+    """Run the probe checkpoint over every non-holdout item and record its answer in
+    ``probe_predictions``.
 
     Args:
         model_path: Path to the probe checkpoint. For ``architecture='yolo26'``
@@ -165,166 +251,99 @@ async def run_probe_inference(
             ``'yolo11'``, an ultralytics-loadable ONNX. For
             ``architecture='yolov5_objectness'`` an already-deployed
             second-family ONNX (reused rather than training a fresh probe).
-        opensearch: AsyncOpenSearch client.
-        config: :class:`CurationConfig` supplying ``items_index`` and the
-            filesystem roots used to resolve stored ``image_path`` values
-            (defaults to :func:`get_curation_config`).
-        batch_size: Unused since the class-posterior fix (raw-tensor path
-            processes one crop per forward call); kept for call-site
-            compatibility.
+        open_session: Opens one session inside the project's scope; a session is held only for a
+            read or a write, never across inference.
+        project_id: The project whose items are scored.
         max_crops: Optional cap (useful in tests + smoke runs).
-        model_version: Provenance tag stamped onto ``probe_model_version``.
-            Defaults to ``model_path.name``.
+        model_version: Provenance tag, the analyser's version. Defaults to ``model_path.name``.
         architecture: ``'yolo26'`` (default), ``'yolo11'``, or
             ``'yolov5_objectness'``.
-        page_size: Items per scroll page. Every page is fully inferred
-            before the next scroll call, so a slow (CPU) probe needs a
-            page small enough to finish inside the scroll keep-alive.
-        resume: Skip items whose ``probe_model_version`` already equals
-            this run's version tag, so an interrupted pass picks up
+        page_size: Items per page, keyed on ``item_key``. A page is fully inferred and written
+            before the next is read.
+        resume: Skip items this run's analyser already answered, so an interrupted pass picks up
             where it stopped instead of re-scoring everything.
-        class_ids: class name -> registry id, for ``probe_pred_class_id``.
+        class_ids: class name -> registry id, for ``class_id_hint``.
             Defaults to the active classes of the configured registry.
-        should_cancel: Optional cheap callable checked once per scroll page
-            (after that page's bulk write). Defaults to a no-op;
-            :mod:`src.services.curation.probe_job` passes its file-backed
-            ``is_cancelled`` here.
+        should_cancel: Optional cheap callable checked once per page (after that page's write).
+            :mod:`src.services.curation.probe_job` passes the job's cancel flag here.
 
     Returns:
-        Number of item docs updated.
+        Number of items scored.
     """
-    # Lazy-import heavy deps so test environments without ultralytics/onnxruntime
-    # can still import this module.
-    from datetime import UTC, datetime
-
-    cfg = config or get_curation_config()
     if class_ids is None:
-        class_ids = await _registry_class_ids(opensearch)
+        class_ids = await _registry_class_ids()
 
     logger.info('probe_init', model=str(model_path), architecture=architecture)
     predict_fn, default_version = _build_predictor(model_path, architecture)
     version_tag = model_version or default_version
     names = getattr(predict_fn, 'class_names', None)
-    probe_classes = set(names) if names is not None else None
+    probe_classes = None if names is None else {normalize_class_name(n) for n in names}
 
-    body: dict[str, Any] = {
-        'size': page_size,
-        'query': probe_candidate_query(skip_version=version_tag if resume else None),
-        '_source': [
-            'crop_id',
-            'image_path',
-            'bbox_norm',
-            'class_name',
-        ],
-        # Scroll hygiene, no relevance scoring needed here.
-        'sort': ['_doc'],
-    }
-    resp = await opensearch.search(
-        index=cfg.items_index,
-        body=body,
-        scroll='5m',
-    )
-    scroll_id = resp.get('_scroll_id')
-    hits = resp.get('hits', {}).get('hits', [])
+    async with open_session() as session:
+        analyser = await probe_analyser(session, version=version_tag, architecture=architecture)
     processed = 0
-    try:
-        while hits:
-            # One bulk() per scroll page instead of one update() per
-            # item — page_size items become 1 round-trip instead of N.
-            bulk_body: list[dict[str, Any]] = []
-            for hit in hits:
-                if max_crops is not None and processed >= max_crops:
-                    if bulk_body:
-                        processed -= await _flush_bulk(opensearch, bulk_body)
-                    return processed
-                src = hit.get('_source') or {}
-                crop_id = src.get('crop_id') or hit.get('_id')
-                image_path = src.get('image_path')
-                bbox = src.get('bbox_norm')
-                if not image_path or bbox is None or len(bbox) != 4:
-                    continue
-                # Image decode and inference are blocking; off the event loop
-                # so the worker keeps serving requests and its job heartbeat.
-                prediction = await asyncio.to_thread(
-                    _crop_and_predict, image_path, bbox, predict_fn, cfg, crop_id
+    after = 0
+    while True:
+        async with open_session() as session:
+            page = await score_reads.probe_candidates(
+                session,
+                project_id,
+                after=after,
+                limit=page_size,
+                skip_analyser=analyser if resume else None,
+            )
+        if not page:
+            break
+        after = page[-1].item_key
+        if max_crops is not None:
+            page = page[: max(0, max_crops - processed)]
+        by_photo = await asyncio.to_thread(_by_photo, page)
+        scored_at = datetime.now(UTC)
+        rows: list[dict[str, Any]] = []
+        for group in by_photo.values():
+            predictions = await _predict_photo(group, predict_fn)
+            rows.extend(
+                _row(
+                    item,
+                    predictions[item.item_key],
+                    analyser=analyser,
+                    class_ids=class_ids,
+                    probe_classes=probe_classes,
+                    scored_at=scored_at,
                 )
-                if prediction is None:
-                    continue
-                pred_cls, pred_conf, entropy, margin = prediction
-                stored = src.get('class_name')
-                # A probe trained on a class subset has no opinion on other
-                # classes: their items get null, not a disagreement.
-                disagreement: bool | None
-                if not stored or (probe_classes is not None and stored not in probe_classes):
-                    disagreement = None
-                else:
-                    disagreement = pred_cls != stored
-                bulk_body.append({'update': {'_index': cfg.items_index, '_id': hit['_id']}})
-                bulk_body.append(
-                    {
-                        'doc': {
-                            'probe_pred_class': pred_cls,
-                            'probe_pred_class_id': class_ids.get(pred_cls),
-                            'probe_pred_confidence': pred_conf,
-                            'probe_pred_entropy': entropy,
-                            'probe_pred_margin': margin,
-                            'probe_disagreement': disagreement,
-                            'probe_model_version': version_tag,
-                            'probe_scored_at': datetime.now(UTC).isoformat(),
-                        }
-                    }
+                for item in group
+                if item.item_key in predictions
+            )
+        if rows:
+            async with open_session() as session:
+                await results.upsert_results(
+                    session, project_id, [results.ResultWrite('probe_predictions', rows)]
                 )
-                processed += 1
-            if bulk_body:
-                processed -= await _flush_bulk(opensearch, bulk_body)
-            if should_cancel is not None and should_cancel():
-                logger.info('probe_cancelled', processed=processed)
-                return processed
-            resp = await opensearch.scroll(scroll_id=scroll_id, scroll='5m')
-            scroll_id = resp.get('_scroll_id')
-            hits = resp.get('hits', {}).get('hits', [])
-    finally:
-        if scroll_id:
-            try:
-                await opensearch.clear_scroll(scroll_id=scroll_id)
-            except OpenSearchException as exc:
-                logger.warning('probe_clear_scroll_failed', err=str(exc))
+        processed += len(rows)
+        if max_crops is not None and processed >= max_crops:
+            break
+        if should_cancel is not None and should_cancel():
+            logger.info('probe_cancelled', processed=processed)
+            return processed
     logger.info('probe_done', processed=processed)
     return processed
 
 
-async def _flush_bulk(opensearch: Any, bulk_body: list[dict[str, Any]]) -> int:
-    """Send one bulk page; returns how many items OpenSearch refused so the caller does not
-    count them as probed."""
-    resp = await opensearch.bulk(body=bulk_body, refresh=False)
-    failed = failed_bulk_items(resp) if isinstance(resp, dict) else []
-    if failed:
-        logger.warning('probe_bulk_item_errors', failed=len(failed), sample=failed[:3])
-    return len(failed)
-
-
-def probe_candidate_query(*, skip_version: str | None = None) -> dict[str, Any]:
-    """Items the probe scores: every non-holdout item, optionally minus those
-    already stamped with ``skip_version`` (resume)."""
-    must_not: list[dict[str, Any]] = [{'term': {'test_holdout': True}}]
-    if skip_version:
-        must_not.append({'term': {'probe_model_version': skip_version}})
-    return {'bool': {'must_not': must_not}}
-
-
 async def count_probe_candidates(
-    opensearch: AsyncOpenSearch,
+    open_session: OpenSession,
+    project_id: uuid.UUID,
     *,
-    config: CurationConfig | None = None,
+    architecture: str = 'yolo26',
     skip_version: str | None = None,
 ) -> int:
     """How many items :func:`run_probe_inference` would visit (no model load)."""
-    cfg = config or get_curation_config()
-    resp = await opensearch.count(
-        index=cfg.items_index,
-        body={'query': probe_candidate_query(skip_version=skip_version)},
-    )
-    return int(resp.get('count', 0))
+    async with open_session() as session:
+        skip = (
+            None
+            if skip_version is None
+            else await probe_analyser(session, version=skip_version, architecture=architecture)
+        )
+        return await score_reads.count_probe_candidates(session, project_id, skip_analyser=skip)
 
 
 def _entropy(probs: list[float]) -> float:
@@ -347,103 +366,22 @@ def _entropy(probs: list[float]) -> float:
     return e
 
 
-def _resolve_image(image_path: str, *, config: CurationConfig) -> Path | None:
-    from pathlib import Path as _Path
-
-    from src.services.curation.image_serving import resolve_crop_root
-
-    p = _Path(image_path)
-    if p.is_absolute() and p.is_file():
-        return p
-    root = resolve_crop_root(image_path, config)
-    candidate = root / image_path
-    if candidate.is_file():
-        return candidate
-    return None
-
-
-# =============================================================================
-# Uncertainty queue
-# =============================================================================
-
-
-async def build_uncertainty_queue(
-    opensearch: AsyncOpenSearch,
-    percent: float = 5.0,
-    *,
-    min_size: int = 50,
-    max_size: int = 5000,
-    config: CurationConfig | None = None,
-) -> list[str]:
-    """Return the most-uncertain ``percent``% of items as ``crop_id`` list.
-
-    "Uncertain" = highest entropy OR ``probe_disagreement=true``. We rank
-    by ``probe_pred_entropy`` desc with disagreements pushed to the top
-    via a ``constant_score`` boost.
-
-    Args:
-        opensearch: AsyncOpenSearch client.
-        percent: 0-100; the slice to surface.
-        min_size: Lower bound on the queue size (avoids degenerate empty
-            queues during early labeling).
-        max_size: Upper bound to keep the labeler UI responsive.
-        config: :class:`CurationConfig` supplying ``items_index``.
-    """
-    if percent <= 0:
-        return []
-
-    cfg = config or get_curation_config()
-
-    # Total non-holdout items with at least a probe entropy score.
-    count_body: dict[str, Any] = {
-        'query': {
-            'bool': {
-                'filter': [{'exists': {'field': 'probe_pred_entropy'}}],
-                'must_not': [{'term': {'test_holdout': True}}],
-            }
-        }
-    }
-    count_resp = await opensearch.count(index=cfg.items_index, body=count_body)
-    total = int(count_resp.get('count', 0))
-    if total == 0:
-        return []
-
-    target = max(min_size, min(max_size, math.ceil(total * percent / 100.0)))
-
-    body: dict[str, Any] = {
-        'size': target,
-        '_source': ['crop_id'],
-        'query': {
-            'function_score': {
-                'query': count_body['query'],
-                'functions': [
-                    {
-                        'filter': {'term': {'probe_disagreement': True}},
-                        'weight': 2.0,
-                    }
-                ],
-                'score_mode': 'sum',
-                'boost_mode': 'sum',
-            }
-        },
-        'sort': [
-            '_score',
-            {'probe_pred_entropy': 'desc'},
-        ],
-    }
-    resp = await opensearch.search(index=cfg.items_index, body=body)
-    hits = resp.get('hits', {}).get('hits', [])
-    out: list[str] = []
-    for hit in hits:
-        crop_id = (hit.get('_source') or {}).get('crop_id') or hit.get('_id')
-        if crop_id:
-            out.append(str(crop_id))
-    return out
+def _resolve_image(storage_key: str) -> str | None:
+    """The name of the photo of a storage key (:func:`~src.clients.photo_path_keys.kept_location`): its
+    file, or the key of an object of a bucket store, which the engine reads by the key and reports
+    missing when it is gone; ``None`` (never raises) for a key that names no configured root or no
+    file."""
+    try:
+        name = photo_path_keys.kept_location(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
+        return None
+    if photo_path_keys.in_bucket(storage_key):
+        return name
+    return name if Path(name).is_file() else None
 
 
 __all__ = [
-    'build_uncertainty_queue',
     'count_probe_candidates',
-    'probe_candidate_query',
+    'probe_analyser',
     'run_probe_inference',
 ]

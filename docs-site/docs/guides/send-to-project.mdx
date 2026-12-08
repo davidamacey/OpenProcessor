@@ -1,0 +1,32 @@
+---
+sidebar_position: 31
+title: Send photos to a project
+---
+
+# Send photos to a project
+
+The library is for browsing; a **project** (a workspace) is for labeling your own classes and training a
+model. **Send to project** copies photos from your library into a project so you can label them.
+
+**Needs the project tiers** (`curation`, `vlm`, `trainer`). On a library-only install, creating a project is
+refused with one sentence that names the tiers and the installer command; run the installer again with the
+wider `--tiers` and nothing is ingested again
+([Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+
+## Send
+
+1. **Select photos** with a search, an album, a person, a date range or by hand, and choose **Send to project**
+   (the bulk bar's More menu, or the viewer).
+2. **Choose the target:** an existing active project, or a new one.
+3. **Check the counts first.** A dry run says how many photos and objects would be copied and how many classes
+   (by name). It also says how many photos are left out by your exclusion rules or because they are in the trash.
+4. **Send.** A job copies them; follow it under **Jobs**. A photo the project already holds is not copied twice.
+5. **Label in the project:** the objects the engine found come over with their class names. Label by cluster
+   and train as usual ([Workspace](../cropwright/user-guide/workspace.md)).
+
+## Limits
+
+- Faces, people and text read on objects do not cross.
+- Photos covered by a `hide` or `block` exclusion rule are not sent.
+- The library stays as it is; your source files are not touched.
+- Developer view: [Send to project, for developers](../developer-guide/send-to-project-dev.mdx).

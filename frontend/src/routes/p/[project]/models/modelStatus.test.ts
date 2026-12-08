@@ -67,10 +67,11 @@ describe('/models optional + not_installed', () => {
         name: 'region_detector_v1',
         friendly_name: 'Region Detector',
         status: 'not_installed',
+        status_label: 'Optional, not installed',
         optional: true,
       },
     ]);
-    expect(pills()).toEqual(['optional · not installed']);
+    expect(pills()).toEqual(['Optional, not installed']);
     const pill = target.querySelector('[data-testid="model-status-pill"]')!;
     expect(pill.className).not.toMatch(/yellow|red/);
     expect(target.textContent).not.toMatch(/protected/i);
@@ -83,10 +84,11 @@ describe('/models optional + not_installed', () => {
         name: 'region_detector_v1',
         friendly_name: 'Region Detector',
         status: 'not_ready',
+        status_label: 'Not ready',
         optional: true,
       },
     ]);
-    expect(pills()).toEqual(['not ready']);
+    expect(pills()).toEqual(['Not ready']);
     expect(target.textContent).toMatch(/protected/i);
   });
 
@@ -97,9 +99,66 @@ describe('/models optional + not_installed', () => {
         name: 'encoder',
         friendly_name: 'Encoder',
         status: 'ready',
+        status_label: 'Ready',
         is_region_protected: false,
       },
     ]);
-    expect(pills()).toEqual(['ready']);
+    expect(pills()).toEqual(['Ready']);
+  });
+});
+
+describe('/models next step', () => {
+  it('a card that is not working shows the served next step and its link', async () => {
+    await render([
+      {
+        ...BASE,
+        name: 'seg',
+        friendly_name: 'Segmenter',
+        kind: 'vlm',
+        status: 'unreachable',
+        status_label: 'Unreachable',
+        next_step: 'Test the endpoint on Models and VLM, or switch to another one.',
+        next_step_path: '/settings/models',
+      },
+      {
+        ...BASE,
+        name: 'enc',
+        friendly_name: 'Encoder',
+        status: 'ready',
+        status_label: 'Ready',
+        is_region_protected: false,
+      },
+    ]);
+    const steps = [...target.querySelectorAll('[data-testid="model-next-step"]')];
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.textContent).toContain('Test the endpoint');
+    expect(
+      steps[0]!
+        .querySelector('[data-testid="model-next-step-link"]')!
+        .getAttribute('href'),
+    ).toMatch(/\/settings\/models$/);
+  });
+});
+
+describe('/models plain words', () => {
+  it('prints the served status word as served, the kind in words and plain stat labels', async () => {
+    await render([
+      {
+        ...BASE,
+        name: 'enc',
+        friendly_name: 'Encoder',
+        status: 'not_configured',
+        status_label: 'Not set up',
+        kind_label: 'Model server',
+        exec_count: 3,
+        is_region_protected: false,
+      },
+    ]);
+    const pill = target.querySelector('[data-testid="model-status-pill"]')!;
+    expect(pill.className).not.toContain('capitalize');
+    const kind = target.querySelector('[data-testid="model-kind"]')!;
+    expect(kind.textContent?.trim()).toBe('Model server');
+    expect(target.textContent).not.toContain('Batched execs');
+    expect(target.textContent).not.toContain('Inferences');
   });
 });

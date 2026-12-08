@@ -1,0 +1,135 @@
+---
+sidebar_position: 6
+title: Curation internals
+---
+
+# Curation internals
+
+How the labeling workspace is built: projects, ingest, the region cascade, clustering, VLM labeling,
+review, and the train, bake-off and promote loop. The user view is [the curation
+workflow](../operations/curation-workflow.mdx); the routes are in
+[`contracts/openapi/curation.json`](./contracts.mdx) and `docs/design/curation_api_contract.md`. This
+page says where each step lives in the code and which rules every change must keep.
+
+<ArchitectureDiagram id="curation-workflow" title="Curation workflow" height={1000} />
+
+## Projects
+
+A project is a row in `projects` (kind `workspace` or `library`; status `building`, `active`, `archived`,
+`deleting`, `deleted` or `failed`, `src/config/projects.py`). It owns its rows in every project-scoped
+table (row-level security keyed on `project_id`), its class registry (`class_registries`,
+`project_classes`), its config documents, its folders under `store/projects/<n>/` and its model prefix.
+Create, clone, archive, combine and delete are jobs (`src/services/projects/`: `create_stages.py`,
+`clone*.py`, `combine/`, `delete.py`). A route binds one project through the path dependency
+(`src/routers/curation/_project_deps.py`); workers visit each active project in turn
+(`scripts/curation/_project_worker_utils.py`). Code reads names through the bound project
+(`src/config/project_context.py`), never a constant, and a project that is not bound refuses the
+operation (fail closed). The registry service (`src/services/projects/registry.py`) is the one read of the project list.
+
+## Ingest
+
+Entry points: the upload receiver in Rust (`POST /curation/projects/{project}/ingest/upload`, see
+[the image engine](./image-engine.mdx)), source-folder and bucket scans (`ingest_sources`,
+`src/services/curation/ingest_*`, `bulk_ingest/`), dataset import (`dataset_import/`, the
+`/datasets/imports` routes) and the library importers. Per request, `ingest_batch.py` dedups once by
+`imohash` and SHA-256, checks that the engine is ready, and hands photos to `ingest_finish.py`, which
+runs them as a pipeline of stage workers (the engine call: `ingest_stage.py`, `ingest_gpu_decode.py`)
+feeding one committer that stores at most three **commit groups**. `ingest_index.commit_group` writes a
+group in one transaction of the bound project or none of it: analyzers, photo rows, then
+`record/attach.py` (items, detections, derivatives, capture, the fold), vectors in the primary embedding
+spaces, the analysis ledger and one `crop.created` event per new item. The failure table is on
+[Frame engine and the ingest flow](../architecture/frame-engine-and-ingest.mdx).
+
+An **ingest profile** (config store document) chooses which branches run and which detector, encoder and
+region profile a project uses; `ingest_policy*.py` previews the cost before a bulk run.
+
+## The record: claims, fold, summaries
+
+Every human or import decision is an append-only **claim**; the current state is a pure fold of machine
+results and live claims (`src/domain/fold.py`, writers in `src/services/record/`). This makes the lock
+rule structural: a machine layer is read after every claim layer, so an automated writer cannot overwrite
+a validated class or box, or an item in the frozen test holdout (`src/domain/fold_locks.py` holds the
+rule). Undo is a withdraw claim. See [The storage record](./storage-record.mdx).
+Label operations (`label_ops`, `src/services/curation/label_ops/`) record what a bulk label changed so
+an undo restores it exactly.
+
+## Regions and the cascade
+
+A region is a **list** of boxes on an item (`region_boxes`), each with its own state, text, cluster and
+vector. Status lives in `RegionStatus` (`src/config/region_state.py`): `pending_detection`,
+`pending_verification`, `detected`, `verify_rejected`, `no_region_box`, `no_region_visible`,
+`detection_failed`, `false_positive`. The detection worker (`python -m scripts.curation.worker`,
+service `curation-detection-worker`) runs the cascade per the project's active **region profile**:
+
+| Stage | Module | Does |
+|---|---|---|
+| A.primary | `stage_a.py` | Routes to the region detector (Triton or the engine); candidates selected up to `max_regions_per_item` |
+| A.vlm_visible | `stage_a.py` | An optional VLM visibility filter |
+| A.secondary | `stage_sam.py` | The segmenter leg (`segmenter`, circuit breaker in `client.py`) with an OCR text-hint fallback |
+| B | `stage_b.py`, `verify*.py` | One numbered, batched VLM verify and classify call per item; per-box verdicts and text |
+| Write | `bulk_writer.py` | Bulk claims and events |
+
+The profile, prompt packs and the active VLM endpoint are **config store** documents, revisioned
+(`src/services/config_store/`); workers re-read them at quiesce points. The VLM endpoint registry is
+deployment-wide, activation is per project. VLM calls go through `src/services/labeling/` (client,
+prompts, reply parsing, a catalog in `examples/vlm/catalog.tsv`); the local server is the `vlm` service.
+
+## Clustering
+
+Clustering produces **versioned partitions** (`cluster_partitions`, `cluster_memberships`,
+`cluster_identities`), never a mutable assignment: `src/services/clustering/` (`partitions.py`, `run.py`
+the `cluster_run` job body, `carry_over.py` keeps cluster identities across runs, `activation.py` serves
+a partition to search, `assign.py` places a new item). The periodic task `op.periodic.cluster_refresh`
+starts a run when a project's pool has grown (`refresh_schedule.py` decides, under the `CLUSTER_REFRESH`
+advisory lock) and only if a `cluster` consumer refreshed its `worker_capabilities` row within a minute.
+The backend (UMAP and kNN on CPU, or cuML on GPU when VRAM allows) is probed per run in
+`src/services/curation/clustering/backend.py`; the GPU overlay is `docker-compose.gpu-clustering.yml`.
+The **cluster-sampled auto-label loop** (`src/services/curation/assist_loop/`, worker
+`curation-assist-loop-worker`, queue `assist_loop`) labels cluster samples with the VLM, propagates,
+audits and can roll back; the older **auto-label run** is `src/services/curation/autolabel/` on queue
+`autolabel`.
+
+## Review and labels
+
+Review tabs, cluster cards and counts are served from the summary tables, not recomputed
+(`src/services/curation/cluster_cards.py`, `cohort_counts.py`, routers `review.py`, `clusters.py`). A
+human label writes a claim through `src/services/curation/class_label.py` and `record/human.py`; a new
+class goes through `new_class_resolve.py` and the registry (class identity is the **name**: a class is
+never carried across import, combine, export, train or promote by index).
+
+## Train, bake-off and promote
+
+All three are jobs; nothing calls a trainer over HTTP.
+
+1. **Export.** `src/services/curation/export*.py` writes a dataset (YOLO layout, split, optional hard
+   negatives, a manifest with the dataset SHA); `holdout_freeze.py` freezes the test holdout.
+2. **Train.** `POST /curation/projects/{project}/train/start` inserts a `jobs` row of kind `train` and a
+   `training_runs` row, takes the GPUs through the claim in `src/tasks/runtime/gpu_claim.py` (a start that
+   cannot get them is refused `gpu_busy`), and queues one message on `gpu_train`. The trainer
+   (`docker/trainer/`, service `curation-trainer`, Ultralytics) is a Celery worker with
+   `--max-tasks-per-child=1` so GPU memory is released per run; cancel is a database write read at the next
+   epoch. Metrics go to MLflow when it is up (every hook degrades to a warning).
+3. **Bake-off.** `curation-evaluator` (queue `gpu_eval`, `scripts/curation/bakeoff/`) compares candidate
+   models and VLM setups (`POST /curation/projects/{project}/bakeoff/run`); results in `bakeoff_runs`.
+4. **Promote.** `POST /curation/projects/{project}/train/promote/{job_id}` validates synchronously
+   (`promote_run.py`, `promote_gate.py`: mAP50 at least 0.65, per-class precision at least 0.50 with at
+   least 5 supporting objects) and queues a `promote` job on `gpu_export`. `triton_promote.py` builds a
+   TensorRT plan in the export image, places `models/<project prefix>/<version>/model.plan` plus
+   `config.pbtxt`, `labels.txt` and `class_remap.json`, stores `models` and `promotions` rows, has Triton
+   load it and runs two warm-up inferences; a failure leaves the repository as it was.
+5. **Serve and probe.** A promoted model is served at once; `curation-probe-worker` (queue `gpu_probe`)
+   writes `probe_predictions` back into review.
+
+Every dataset, run and promote carries a lineage (dataset SHA, code versions, class remap) in
+`training_runs`, so a model can be traced to its labels. The user guide is
+[Training, bake-off and promote](../operations/training-and-promote.mdx).
+
+## Rules every curation change keeps
+
+- Every curation route is project-scoped and goes through the bound project and row-level security.
+- Automated writers never overwrite human- or import-validated state or the holdout.
+- Writes go through the record services (`src/services/record/`), never a blind update; a singleton job
+  claims a **database lease**, never a file lock (`scripts/codegen/check_file_locks.py` ratchets the few left).
+- One serializer (`src/services/curation/wire.py`) maps storage to wire names; after a route or model
+  change run `make contracts` and commit `contracts/` in the same change.
+- Fail closed: an unbound project, a stale registry or an ambiguous state refuses.

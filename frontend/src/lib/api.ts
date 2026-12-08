@@ -24,6 +24,7 @@ import {
   isNoRegionProfileDetail,
   notifyRegionProfileUnavailable,
 } from '$lib/regionProfileUnavailable';
+import type { MaintenanceState } from '$contracts/ts/libraryWire';
 
 // Vite exposes only PUBLIC_-prefixed env vars to the client. SvelteKit uses
 // `$env/dynamic/public` but importing that here would force every consumer
@@ -43,7 +44,7 @@ export const apiBase: string = RAW_BASE.replace(/\/+$/, '');
  * must equal it: the backend also builds some URLs itself (thumbnail
  * URLs in `/regions` rows) from its own prefix, and nginx only proxies
  * this one. Flipped from a transitional prefix at T-E2
- * (`docs/design/backend-integration-phase-b-plan-2026-09-20.md`).
+ * (backend integration phase B plan).
  */
 const RAW_API_PREFIX = (import.meta.env?.PUBLIC_API_PREFIX as string | undefined) ?? '';
 
@@ -182,6 +183,48 @@ function parseRetryAfterMs(res: Response): number | null {
   return secs * 1000;
 }
 
+/**
+ * The server's maintenance mode (a restore swapping databases) answers every request it
+ * refuses with a 503 whose body is `{detail, error: "maintenance", maintenance: <state>}`. That
+ * is the served state of the whole server, not a fault that may pass by retrying: the request
+ * is thrown as this error at once and the state goes to the one listener (the maintenance
+ * store), which polls until the server is open again.
+ */
+export class MaintenanceError extends ApiError {
+  state: MaintenanceState;
+  constructor(
+    url: string,
+    body: unknown,
+    state: MaintenanceState,
+    requestId?: string | null,
+  ) {
+    super(503, url, body, undefined, requestId);
+    this.name = 'MaintenanceError';
+    this.state = state;
+  }
+}
+
+let maintenanceListener: ((state: MaintenanceState) => void) | null = null;
+
+/** Registered once by the maintenance store. */
+export function setMaintenanceListener(
+  listener: ((state: MaintenanceState) => void) | null,
+): void {
+  maintenanceListener = listener;
+}
+
+/** The served state of a maintenance 503 body, or null for any other body. */
+function maintenanceStateOf(body: unknown): MaintenanceState | null {
+  if (!isPlainObject(body)) return null;
+  const rec = body as Record<string, unknown>;
+  if (rec.error !== 'maintenance') return null;
+  const state = rec.maintenance;
+  if (!isPlainObject(state) || typeof (state as { level?: unknown }).level !== 'string') {
+    return null;
+  }
+  return state as unknown as MaintenanceState;
+}
+
 async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -221,10 +264,107 @@ export function resolveApiUrl(url: string): string {
   return `${apiBase}${url}`;
 }
 
+// -- the signed-in gate ---------------------------------------------------
+
+/** The public pages: the sign-in page, the setup page of a link and the page of a share link
+ *  (`/s`, which a visitor with no account opens). They render with no session, and a 401 there
+ *  is the page's own answer, never a redirect. `/shared` (a signed-in recipient) is not one. */
+const PUBLIC_PATH = /^\/(login|setup|s)(\/|$)/;
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATH.test(pathname);
+}
+
+/** A 401 with one of these served codes means "sign in": the others (`login_failed`, a wrong
+ *  step-up password) are an answer the screen shows. */
+const SIGN_IN_CODES: ReadonlySet<string> = new Set([
+  'not_signed_in',
+  'session_expired',
+  'setup_required',
+]);
+
+let leaveTo: (url: string) => void = (url) => window.location.assign(url);
+let leaving = false;
+
+/** The page leaves by a full navigation, so no store keeps the previous person's data. Tests
+ *  replace it; `reset` re-arms the once-only redirect. */
+export function setNavigator(fn: ((url: string) => void) | null, reset = false): void {
+  leaveTo = fn ?? ((url) => window.location.assign(url));
+  if (reset) leaving = false;
+}
+
+export function navigateAway(url: string): void {
+  leaveTo(url);
+}
+
+/** Sends the page to `/login?return_to=<where it was>`, once. */
+function sendToSignIn(code: string | null): void {
+  if (leaving || !code || !SIGN_IN_CODES.has(code)) return;
+  if (typeof window === 'undefined' || isPublicPath(window.location.pathname)) return;
+  leaving = true;
+  const here = `${window.location.pathname}${window.location.search}`;
+  leaveTo(`/login?return_to=${encodeURIComponent(here)}`);
+}
+
 export interface ApiFetchOptions {
   /** A GLOBAL route (`/projects*`, global `/health`): never dropped as
    *  stale when the active project changes mid-request. */
   global?: boolean;
+}
+
+/** Bodies the browser types itself (a multipart boundary, a form encoding, a blob's own type):
+ *  a hardcoded `application/json` would break them. */
+function hasBrowserTypedBody(body: RequestInit['body']): boolean {
+  return (
+    body instanceof FormData || body instanceof URLSearchParams || body instanceof Blob
+  );
+}
+
+/**
+ * The one place the JSON defaults are set. A `Headers` object is case-insensitive
+ * (https://fetch.spec.whatwg.org/#headers-class), so a caller's `content-type` replaces the
+ * default instead of sitting beside it, which the browser would send as one doubled value that
+ * FastAPI refuses to parse as JSON. A caller never needs to name the JSON content type.
+ */
+function requestHeaders(init: RequestInit): Headers {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+  if (init.body && !hasBrowserTypedBody(init.body) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return headers;
+}
+
+async function readOkBody<T>(res: Response, assertFresh: () => void): Promise<T> {
+  if (res.status === 204) return undefined as T;
+  const ct = res.headers.get('content-type') ?? '';
+  // `+json` covers structured-syntax types such as the map's application/geo+json (RFC 6839).
+  const out =
+    ct.includes('application/json') || ct.includes('+json')
+      ? ((await res.json()) as T)
+      : ((await res.text()) as unknown as T);
+  assertFresh();
+  return out;
+}
+
+async function readErrorBody(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    try {
+      return await res.text();
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** A served `Retry-After` (503 only) replaces this attempt's fixed backoff
+ *  delay, clamped to MAX_RETRY_AFTER_MS; it never adds an attempt. */
+function backoffDelayMs(attempt: number, retryAfterMs: number | null): number {
+  return retryAfterMs != null
+    ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)
+    : RETRY_DELAYS_MS[attempt]!;
 }
 
 export async function apiFetch<T>(
@@ -246,7 +386,6 @@ export async function apiFetch<T>(
       throw staleProjectError();
     }
   };
-  let attempt = 0;
   let lastError: unknown;
   // Reads: 1 initial + 3 retries on 5xx => 4 attempts max. A write may
   // already have been executed server-side (a 504 or a lost response), so it
@@ -254,74 +393,73 @@ export async function apiFetch<T>(
   const method = (init.method ?? 'GET').toUpperCase();
   const maxAttempts =
     method === 'GET' || method === 'HEAD' ? RETRY_DELAYS_MS.length + 1 : 1;
-  for (; attempt < maxAttempts; attempt++) {
-    let retryAfterMs: number | null = null;
-    try {
-      const res = await fetch(url, {
-        ...init,
-        signal: signal ?? init.signal ?? null,
-        headers: {
-          Accept: 'application/json',
-          // A multipart body (ingestUpload) must let the browser set its
-          // own `Content-Type: multipart/form-data; boundary=...` — a
-          // hardcoded `application/json` here breaks the boundary and the
-          // backend can't parse the parts at all.
-          ...(init.body && !(init.body instanceof FormData)
-            ? { 'Content-Type': 'application/json' }
-            : {}),
-          ...(init.headers ?? {}),
-        },
-      });
-      assertFresh();
-      if (res.ok) {
-        if (res.status === 204) return undefined as T;
-        const ct = res.headers.get('content-type') ?? '';
-        const out = ct.includes('application/json')
-          ? ((await res.json()) as T)
-          : ((await res.text()) as unknown as T);
-        assertFresh();
-        return out;
-      }
-      let body: unknown = null;
-      try {
-        body = await res.json();
-      } catch {
-        try {
-          body = await res.text();
-        } catch {
-          /* ignore */
-        }
-      }
-      if (res.status === 409 && isNoRegionProfileDetail(structuredErrorCode(body))) {
-        notifyRegionProfileUnavailable();
-        throw new RegionProfileUnavailableError(url, body);
-      }
-      const err = new ApiError(res.status, url, body);
-      // Don't retry on 4xx — they won't get better.
-      if (res.status < 500) throw err;
-      if (res.status === 503) retryAfterMs = parseRetryAfterMs(res);
-      lastError = err;
-    } catch (e) {
-      if (e instanceof ApiError && e.status < 500) throw e;
-      if (e instanceof DOMException && e.name === 'AbortError') throw e;
-      lastError = e;
-    }
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const result = await attemptFetch<T>(url, init, signal, assertFresh);
+    if ('value' in result) return result.value;
+    lastError = result.error;
     // A retry after the project changed would fetch the OLD project's
     // URL again — stop instead.
     assertFresh();
     if (attempt < maxAttempts - 1) {
-      // A served `Retry-After` (503 only) replaces this attempt's fixed
-      // backoff delay, clamped to MAX_RETRY_AFTER_MS — it never adds an
-      // attempt or extends the total retry budget.
-      const delay =
-        retryAfterMs != null
-          ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)
-          : RETRY_DELAYS_MS[attempt]!;
       // An abort during the backoff propagates — the caller cancelled.
-      await sleep(delay, signal);
+      await sleep(backoffDelayMs(attempt, result.retryAfterMs), signal);
     }
   }
   throw lastError ?? new Error(`apiFetch failed: ${url}`);
+}
+
+/** The error of a refused response: the region-profile and maintenance 503/409 shapes get their
+ *  own typed error (and tell their listener once); everything else is a plain `ApiError`. */
+function errorOf(res: Response, url: string, body: unknown): ApiError {
+  if (res.status === 409 && isNoRegionProfileDetail(structuredErrorCode(body))) {
+    notifyRegionProfileUnavailable();
+    return new RegionProfileUnavailableError(url, body);
+  }
+  const requestId = res.headers.get('x-request-id');
+  const maintenance = res.status === 503 ? maintenanceStateOf(body) : null;
+  if (maintenance) {
+    maintenanceListener?.(maintenance);
+    return new MaintenanceError(url, body, maintenance, requestId);
+  }
+  const err = new ApiError(res.status, url, body, undefined, requestId);
+  const wait = res.headers.get('Retry-After');
+  err.retryAfterSeconds =
+    wait !== null && /^\d+$/.test(wait.trim()) ? Number(wait) : null;
+  return err;
+}
+
+type AttemptResult<T> = { value: T } | { error: unknown; retryAfterMs: number | null };
+
+/** One request: the parsed body, or the retryable failure. Non-retryable
+ *  failures (4xx, abort, stale project) throw. */
+async function attemptFetch<T>(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  assertFresh: () => void,
+): Promise<AttemptResult<T>> {
+  let retryAfterMs: number | null = null;
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: signal ?? init.signal ?? null,
+      headers: requestHeaders(init),
+    });
+    assertFresh();
+    if (res.ok) return { value: await readOkBody<T>(res, assertFresh) };
+    const body = await readErrorBody(res);
+    const err = errorOf(res, url, body);
+    if (res.status === 401) sendToSignIn(structuredErrorCode(body));
+    // Don't retry on 4xx — they won't get better.
+    if (res.status < 500 || err instanceof MaintenanceError) throw err;
+    if (res.status === 503) retryAfterMs = parseRetryAfterMs(res);
+    return { error: err, retryAfterMs };
+  } catch (e) {
+    if (e instanceof ApiError && (e.status < 500 || e instanceof MaintenanceError))
+      throw e;
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    return { error: e, retryAfterMs: null };
+  }
 }
 
 // -- query string helpers ------------------------------------------------

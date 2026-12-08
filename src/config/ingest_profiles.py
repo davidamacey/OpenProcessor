@@ -2,8 +2,8 @@
 
 Two :class:`~src.config.DetectionProfile` instances drive ingest:
 
-* **Primary** (``OP_INGEST_PRIMARY_<FIELD>``, default name ``item``) — an
-  end2end item proposer. ``assigns_class`` says whether its label space
+* **Primary** (``OP_INGEST_PRIMARY_<FIELD>``, default name ``item``) — a
+  fused-output item proposer. ``assigns_class`` says whether its label space
   *is* the class registry. When false (the default) its detections are
   always unlabeled proposals: no ``class_id``/``class_name``, a
   ``{name}_proposal`` class_source, and the proposer's own label (from
@@ -20,6 +20,7 @@ Lives in config (not the router) so services and workers can derive the
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 
 from src.config.detection_profile import DetectionProfile, reject_legacy_detection_env
@@ -52,9 +53,9 @@ def ingest_primary_profile() -> DetectionProfile:
 
 
 def ingest_secondary_profile() -> DetectionProfile | None:
-    """The secondary classifier profile, or ``None`` when not configured."""
+    """The deployment's second detector profile (always ``raw`` output), or ``None`` when not configured."""
     profile = DetectionProfile.from_env(INGEST_SECONDARY_ENV_PREFIX, name='secondary')
-    return profile if profile.detector_model else None
+    return replace(profile, detector_output='raw') if profile.detector_model else None
 
 
 def ingest_primary_name() -> str:

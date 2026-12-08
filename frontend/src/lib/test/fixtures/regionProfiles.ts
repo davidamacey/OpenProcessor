@@ -249,7 +249,7 @@ export function profileSchemaFixture(): RegionProfileSchema {
         applies_when: 'detector',
         choices_from: null,
         empty_choice: null,
-        help: 'Padding colour.',
+        help: 'Padding color.',
       },
       {
         field: 'auto_confirm_area_frac',
@@ -275,6 +275,7 @@ export function profileDocFixture(
 ): RegionProfileDoc {
   return {
     name: 'widget_tag',
+    profile_display_name: 'Widget tag',
     source: 'stored',
     read_only: false,
     revision: 3,
@@ -303,6 +304,7 @@ export function profileListFixture(): RegionProfileList {
     profiles: [
       {
         name: 'env_tags',
+        profile_display_name: 'Env tags',
         source: 'env',
         read_only: true,
         revision: null,
@@ -313,6 +315,7 @@ export function profileListFixture(): RegionProfileList {
         text_reader: 'ocr',
         reads_text: true,
         detector_model: 'tag_detector_v1',
+        detector_display_name: 'Tag detector v1',
         segmenter_text_prompt: '',
         parent_classes: ['widget'],
         max_regions_per_item: 1,
@@ -321,6 +324,7 @@ export function profileListFixture(): RegionProfileList {
       },
       {
         name: 'widget_tag',
+        profile_display_name: 'Widget tag',
         source: 'stored',
         read_only: false,
         revision: 3,
@@ -331,6 +335,7 @@ export function profileListFixture(): RegionProfileList {
         text_reader: 'none',
         reads_text: false,
         detector_model: '',
+        detector_display_name: '',
         segmenter_text_prompt: 'tag',
         parent_classes: ['widget', 'gadget'],
         max_regions_per_item: 4,
@@ -459,6 +464,8 @@ export function reprocessVocabularyFixture(): ReprocessVocabulary {
       e('region', 'Region stage'),
       e('vlm', 'Vision model'),
       e('embed', 'Compute vectors'),
+      e('faces', 'Faces'),
+      e('ocr', 'Text'),
     ],
     filter_fields: [e('all_images', 'Every image')],
     job_statuses: [e('queued', 'Waiting')],
@@ -492,6 +499,11 @@ export function vocabularyFixture(): ConfigVocabulary {
       }),
       model('item_detector_base'),
     ],
+    segmenter_status: {
+      configured: true,
+      reachable: true,
+      message: 'The segmenter is ready.',
+    },
     segmenters: [
       {
         name: 'segmenter_v1',
@@ -508,6 +520,7 @@ export function vocabularyFixture(): ConfigVocabulary {
       endpoints: [
         {
           name: 'env',
+          display_name: 'Built-in VLM',
           source: 'env',
           model: 'local-vlm',
           resolved_model: 'example/vision-model',
@@ -521,9 +534,9 @@ export function vocabularyFixture(): ConfigVocabulary {
     },
     ocr: {
       available: true,
-      pipeline_models: [model('ocr_pipeline', { configured: true })],
       det_models: [model('ocr_det_v1', { configured: true }), model('ocr_det_v2')],
       rec_models: [model('ocr_rec_v1', { configured: true })],
+      line_reader_models: [model('identity_text_reader', { configured: true })],
     },
     model_choices: [],
     text_reader_modes: [
@@ -542,6 +555,20 @@ export function vocabularyFixture(): ConfigVocabulary {
         reads_text: true,
         needs_vlm: false,
         needs_ocr: true,
+      },
+    ],
+    text_recognizers: [
+      {
+        id: 'ocr',
+        choice: { id: 'ocr', label: 'Text detector and recognizer' },
+        label: 'Text detector and recognizer',
+        needs_line_reader_model: false,
+      },
+      {
+        id: 'line_reader',
+        choice: { id: 'line_reader', label: 'Line reader (the whole cut is one line)' },
+        label: 'Line reader (the whole cut is one line)',
+        needs_line_reader_model: true,
       },
     ],
     registry_classes: [

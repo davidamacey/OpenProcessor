@@ -1,0 +1,14 @@
+# Run R7 (docs/research/identity_text_eval.md). Install into a venv OUTSIDE the repo:
+#   python3.12 -m venv <venv>
+#   <venv>/bin/python -m pip install -r scripts/research/identity_text/requirements.txt
+# Resolved 19 November 2026 (pip freeze of the run's venv). The accuracy rows run on the CPU provider; the
+# throughput rows on a quiet card replace onnxruntime by onnxruntime-gpu==1.32.0 (same version) first.
+fast-plate-ocr[onnx]==1.1.0
+httpx==0.29.0
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+PyYAML==6.0.4
+pytest==9.2.0
+RapidFuzz==3.14.6
+scipy==1.18.1

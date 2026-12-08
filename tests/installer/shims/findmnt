@@ -1,0 +1,27 @@
+#!/bin/bash
+# Test double for findmnt.
+#   `-o SOURCE --target <path>`: the line in $SHIM_STATE/findmnt_source (no file: no answer and a failing
+#   exit, like an unmounted path).
+#   `-o TARGET --target <path>`: the mount point of the longest prefix of <path> listed in
+#   $SHIM_STATE/findmnt_targets (one "<path prefix> <mount point>" per line); no match: failing exit.
+state="${SHIM_STATE:-/nonexistent}"
+if [[ " $* " == *" TARGET "* ]]; then
+    path=""
+    while (($# > 0)); do
+        [[ "$1" == --target ]] && path="$2"
+        shift
+    done
+    [[ -f "$state/findmnt_targets" ]] || exit 1
+    best="" bestlen=-1
+    while read -r prefix mount; do
+        if [[ "$path" == "$prefix" || "$path" == "$prefix"/* ]] && ((${#prefix} > bestlen)); then
+            best="$mount" bestlen=${#prefix}
+        fi
+    done < "$state/findmnt_targets"
+    [[ -n "$best" ]] || exit 1
+    echo "$best"
+    exit 0
+fi
+f="$state/findmnt_source"
+[[ -f "$f" ]] || exit 1
+cat "$f"

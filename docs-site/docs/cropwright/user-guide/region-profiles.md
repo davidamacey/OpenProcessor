@@ -32,7 +32,7 @@ profile configured"; an explicit off shows "off: region detection is off".
 ## The editor
 
 `/settings/region-profiles/<name>` builds the form from the backend's schema:
-fields are grouped, typed (text, number, toggle, choice, list, pair, colour)
+fields are grouped, typed (text, number, toggle, choice, list, pair, color)
 and checked by the backend as you edit. Advanced fields are behind a toggle;
 a field that doesn't currently apply (given the other values) is dimmed,
 never disabled. Model fields offer the backend's choices, including an
@@ -70,7 +70,7 @@ an optional segmenter prompt, and whether to **Verify with the VLM** (with
 the same optional endpoint picker as the pack test). The result shows each
 stage of the pipeline with its status, reason and time; a table of candidates
 with score, whether it was selected, why it was dropped, and which detector
-made it (dropped ones greyed out); the candidates drawn over the source image
+made it (dropped ones grayed out); the candidates drawn over the source image
 (boxes and mask outlines, dropped ones dimmed) and in the crop's own frame;
 and a preview of the item under either **Selection (not verified)** or **VLM
 verdicts**. A crop the profile can't be tested on shows the backend's reason instead.

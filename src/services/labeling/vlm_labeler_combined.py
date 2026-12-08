@@ -24,6 +24,7 @@ from src.services.labeling.vlm_models import (
 from src.services.labeling.vlm_reply_parse import (
     _align_batch_entries,
     _combined_reply_from_entry,
+    _extract_batch_array,
     _strip_markdown_fences,
 )
 from src.utils.upstream_errors import describe_upstream_error
@@ -32,7 +33,6 @@ from src.utils.upstream_errors import describe_upstream_error
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import RegionFields
     from src.services.labeling.vlm_attributes import AttributeSpec
 
 
@@ -129,7 +129,7 @@ class CombinedOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.combined_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             'max_tokens': 768 if ask else 256,
             **self._json_mode_kwargs(),
         }
@@ -155,7 +155,7 @@ class CombinedOps(VlmLabelerCore):
             logger.info(
                 'vlm_labeler.combined_parse_failure',
                 img_id=img_id,
-                raw_excerpt=raw[:200],
+                raw_len=len(raw),
             )
             raise CombinedParseFailure(f'invalid json: {exc}') from exc
 
@@ -167,7 +167,6 @@ class CombinedOps(VlmLabelerCore):
             return _combined_reply_from_entry(
                 parsed,
                 img_id=img_id,
-                fields=self._fields,
                 class_names=class_names,
                 n_boxes=len(boxes),
                 attribute_specs=specs_for(self._pack.attributes, 'item') if class_names else (),
@@ -302,7 +301,7 @@ class CombinedOps(VlmLabelerCore):
                 {'role': 'system', 'content': self._pack.combined_batch_system},
                 {'role': 'user', 'content': user_content},
             ],
-            'temperature': 0.0,
+            **self._sampling_kwargs(),
             # Combined prompt is bigger than batched verify (per-image
             # directive + class catalog + 8-field JSON schema); some
             # VLMs also emit 1000-1500 tokens of chain-of-thought
@@ -346,17 +345,15 @@ class CombinedOps(VlmLabelerCore):
                 chunk_size=len(chunk),
                 finish_reason=finish_reason,
                 raw_len=len(raw),
-                raw_preview=raw[:300],
             )
         return self._parse_combined_batch_response(
-            raw, chunk, self._fields, class_names=class_names, pack_attributes=self._pack.attributes
+            raw, chunk, class_names=class_names, pack_attributes=self._pack.attributes
         )
 
     @staticmethod
     def _parse_combined_batch_response(
         raw: str,
         chunk: list[CombinedCrop],
-        fields: RegionFields,
         *,
         class_names: list[str] | None = None,
         pack_attributes: Sequence[AttributeSpec] = (),
@@ -377,41 +374,13 @@ class CombinedOps(VlmLabelerCore):
             logger.warning('vlm_labeler.combined_batch_parse_empty', chunk_size=len(chunk))
             return {c.crop_id: None for c in chunk}
 
-        candidates: list[str] = [raw]
-        depth = 0
-        start = -1
-        for i, ch in enumerate(raw):
-            if ch == '[':
-                if depth == 0:
-                    start = i
-                depth += 1
-            elif ch == ']' and depth > 0:
-                depth -= 1
-                if depth == 0 and start >= 0:
-                    candidates.append(raw[start : i + 1])
-                    start = -1
-
-        parsed: Any = None
-        for c in candidates:
-            try:
-                parsed = json.loads(c)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict):
-                for key in ('results', 'predictions', 'data'):
-                    if key in parsed and isinstance(parsed[key], list):
-                        parsed = parsed[key]
-                        break
-            if isinstance(parsed, list):
-                break
-            parsed = None
+        parsed = _extract_batch_array(raw)
 
         if not isinstance(parsed, list):
             logger.warning(
                 'vlm_labeler.combined_batch_parse_failed',
                 chunk_size=len(chunk),
                 raw_len=len(raw),
-                raw_preview=raw[:400],
             )
             return {c.crop_id: None for c in chunk}
 
@@ -421,7 +390,7 @@ class CombinedOps(VlmLabelerCore):
                 'vlm_labeler.combined_batch_misaligned',
                 chunk_size=len(chunk),
                 n_entries=len(parsed),
-                raw_preview=raw[:400],
+                raw_len=len(raw),
             )
             return {c.crop_id: None for c in chunk}
 
@@ -434,7 +403,6 @@ class CombinedOps(VlmLabelerCore):
                 out[crop.crop_id] = _combined_reply_from_entry(
                     entry,
                     img_id=crop.crop_id,
-                    fields=fields,
                     class_names=class_names if crop.classify else None,
                     n_boxes=len(crop.region_bboxes_norm),
                     attribute_specs=(
@@ -445,8 +413,8 @@ class CombinedOps(VlmLabelerCore):
                 logger.warning(
                     'vlm_labeler.combined_batch_entry_invalid',
                     crop_id=crop.crop_id,
-                    error=str(exc),
-                    entry_preview=json.dumps(entry, default=str)[:300],
+                    error_type=type(exc).__name__,
+                    entry_type=type(entry).__name__,
                 )
                 out[crop.crop_id] = None
         return out

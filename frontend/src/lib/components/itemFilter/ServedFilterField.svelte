@@ -4,7 +4,7 @@
    * `kind` and nothing else: `enum` (one `<select>`), `multi_enum` (toggle
    * chips), `class_names` (an add-a-class `<select>` over the registry),
    * `bool` (any / yes / no), `number` / `integer` (a bounded input) and
-   * `text`. The label, the options, the bounds and the help text are the
+   * `date` (an ISO day) and `text`. The label, the options, the bounds and the help text are the
    * served ones; no param name is read here.
    *
    * Values are strings (a list for `multi_enum` / `class_names`); `''` and
@@ -49,7 +49,7 @@
   data-testid="served-filter-{spec.param}"
   title={spec.description || undefined}
 >
-  <span class="text-zinc-400">{spec.label}</span>
+  <span class="text-fg-2">{spec.label}</span>
   {#if spec.kind === 'enum'}
     <select
       value={enumValue}
@@ -67,8 +67,8 @@
         <button
           type="button"
           class="chip {list.includes(opt.value)
-            ? 'border-blue-500/60 bg-blue-600 text-white'
-            : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-700'}"
+            ? 'border-accent/60 bg-accent-fill text-white'
+            : 'bg-surface-1 text-fg-2 hover:bg-surface-3'}"
           aria-pressed={list.includes(opt.value)}
           {disabled}
           onclick={() => toggle(opt.value)}
@@ -116,6 +116,14 @@
       placeholder="any"
       onchange={(e) => onchange(spec.param, e.currentTarget.value)}
       class="input-sm w-20"
+    />
+  {:else if spec.kind === 'date'}
+    <input
+      type="date"
+      value={text}
+      {disabled}
+      onchange={(e) => onchange(spec.param, e.currentTarget.value)}
+      class="input-sm"
     />
   {:else}
     <input

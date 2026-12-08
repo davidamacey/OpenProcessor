@@ -4,7 +4,7 @@
 #
 # NOT included here: the engine-build toolchain (requirements-export.txt, image-only),
 # pandas, matplotlib, seaborn,
-# open-clip-torch, ftfy, timm, huggingface_hub (lazy-imported, and no
+# open-clip-torch, timm, huggingface_hub (lazy-imported, and no
 # not-live test calls them -- see requirements.txt for their call sites).
 # faiss-cpu, umap-learn, hdbscan, imohash, onnxruntime, pycocotools and docker
 # are lazy-imported by src/ but exercised by not-live tests, so they ARE here.
@@ -13,7 +13,7 @@
 # cannot mix inline with the default PyPI index. Install this file in two
 # passes:
 #
-#   pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
 #   pip install -r requirements-test.txt
 #
 # (or use `pip install -r requirements-test.txt --extra-index-url
@@ -24,98 +24,212 @@
 # OpenAPI contract (contracts/openapi/curation.json) is generated from them and
 # schema naming/shape changes between releases; bump together with
 # `make contracts`.
-fastapi==0.162.0
-pydantic==2.14.3
-uvicorn[standard]==0.54.0
-python-multipart==0.0.33
+fastapi==0.165.0
+pydantic==2.14.4
+# fastapi only floors starlette (>=1.6.0); contracts/json/cors_cases.json records what this exact
+# release answers and the Rust front is held to it, so the generator's release is pinned.
+starlette==1.10.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
 orjson==3.13.0
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
 
 # tests/test_pe_rearrange_shim.py compares the shim with einops.rearrange (it skips without it)
 einops==0.8.2
 
 # torch import site: src/routers/health.py; ultralytics: src/clients/triton_client.py
-torch
-torchvision
-ultralytics==8.4.197
+torch==2.15.0
+torchvision==0.29.1
+ultralytics==8.4.220
 
 # transformers import site: src/utils/cache.py (CLIP tokenizer)
-transformers>=4.30.0
+transformers==5.24.1
+# ftfy import site: src/utils/cache.py (PE text cleaning before the tokenizer); `import src.main` needs it
+ftfy==6.3.1
 
-# cv2 import sites: src/clients/triton_client.py, fast_face_client.py,
-# src/utils/face_align.py, image_processing.py, src/utils/cpu_preprocess.py,
-# src/services/detection/{pe_preprocess,crop_quality}.py
-opencv-python
-# models/ocr_pipeline/1/ocr_postprocess.py (DB unclip), imported by the BLS tests
-pyclipper==1.4.0
-# src/services/curation/image_decode.py
-simplejpeg
+# cv2 import sites (scripts and tests only): scripts/bench/gpu_decode_bench.py,
+# scripts/curation/bakeoff/, scripts/validation/, tests/_image_helpers.py
+opencv-python==5.1.0.95
+# PIL import sites: src/services/labeling/contact_sheet.py, region_overlay.py,
+# vlm_endpoint_probe.py and src/services/curation/probe_models.py, probe_predictions.py
+pillow==13.0.0
+# ultralytics' patched PIL.Image.open (utils/patches.py) imports pi_heif when a file does not decode as an image; with
+# no pi-heif installed it tries a pip install (off in CI) and raises ModuleNotFoundError instead of the decode error
+# the tests expect. The runtime images never reach that path, so no other manifest lists it.
+pi-heif==1.4.0
 
-numpy
-scipy
-pyyaml==6.0.3
+numpy==2.5.5
+scipy==1.18.1
+pyyaml==6.0.4
+rapidfuzz==3.14.6
 requests==2.34.2
 
 # src/core/logging.py (imported by src/main.py)
-cachetools==7.3.0
+cachetools==7.3.4
 structlog==26.1.0
 
-# src/clients/opensearch/client.py (imported transitively via src/clients/__init__.py
-# and src/core/dependencies.py, both on the src.main import path)
-# [async] pulls aiohttp: without it opensearch-py does not export
-# AsyncOpenSearch and `import src.main` fails with an ImportError.
-opensearch-py[async]==3.2.0
-
 # src/clients/triton_client.py (gRPC) -- on the src.main import path
-tritonclient[grpc,http]==2.74.0
+tritonclient[grpc,http]==2.75.0
 
 # src/core/metrics.py / src/services/curation/metrics.py
 prometheus-client==0.26.0
 
 # src/services/labeling/vlm_client.py -- reached via curation router imports
 tenacity==9.2.1
-httpx==0.28.1
+httpx==0.29.0
 httpcore==1.0.9
 
 # src/services/curation/bulk_ingest/object_store.py (S3 and S3-compatible ingest sources)
-boto3==1.43.125
-botocore==1.43.125
+boto3==1.44.13
+botocore==1.44.13
 
 # tests/curation/test_mistakenness.py imports sklearn.metrics directly (not
 # marked live) -- this is the one non-lazy scikit-learn use in the base suite
-scikit-learn
+scikit-learn==1.9.1
 
 # Test runner
 pytest==9.2.0
 pytest-cov==7.1.0
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
 pytest-timeout==2.4.0
 pytest-xdist==3.8.0
 pytest-split==0.11.0
-coverage[toml]==7.17.2
+coverage[toml]==7.17.5
 
 # Static checks. The mypy hook runs from this environment so numpy, fastapi and pydantic
 # types are real; ruff and vulture are the versions scripts/codegen/check_ruff_ratchet.py
 # and check_vulture.py run (keep ruff equal to the rev in .pre-commit-config.yaml).
 mypy==2.4.1
-ruff==0.17.4
+ruff==0.17.6
 vulture==2.16
-types-PyYAML==6.0.12.20261103
+types-PyYAML==6.0.12.20261122
 types-requests==2.33.0.20261030
 types-tabulate==0.10.0.20261006
-types-tqdm==4.70.0.20261102
+types-tqdm==4.70.0.20261122
+
+# scripts/codegen/video_engine_stubs.py: the generator of src/clients/_video_engine_pb/. grpcio-tools 1.82 is
+# yanked and 1.83+ need protobuf 7 (onnx and onnxruntime need 6): 1.81.0 is the newest that resolves.
+grpcio-tools==1.81.0
+mypy-protobuf==5.1.0
+types-protobuf==7.35.1.20261122
 
 # tests/curation/test_seed_class_registry.py (reads ONNX metadata)
-onnx
+onnx==1.21.0
 # tests/test_trt_utils.py runs the real FP16 graph rewrite (skipped without it)
 onnxconverter-common==1.16.0
 
 # Lazy-imported by src/, but exercised by tests that are not marked live.
-faiss-cpu
-umap-learn
-hdbscan
+faiss-cpu==1.16.0
+umap-learn==0.6.0
+hdbscan==0.8.44
 joblib==1.6.0
 imohash==1.1.0
-onnxruntime
+gpxpy==1.6.2
+pyexiftool==0.5.6
+onnxruntime==1.30.0
 pycocotools==2.0.11
 docker==7.2.0
+
+# Control plane (docs/design/v070_rebuild/01_package_pins.md section 4): PostgreSQL through
+# SQLAlchemy and Alembic, Celery on Valkey, the request id carried into every log line.
+SQLAlchemy[asyncio]==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9  # same version as the image; the binary wheel needs no system libpq
+celery[redis]==5.7.0
+kombu==5.7.0
+billiard==4.3.2  # 4.3.0 acks a task interrupted by a cold shutdown instead of requeuing it
+redis==8.2.0  # inside kombu 5.7.0's redis<9,>=6.4.0; the client for the Valkey server
+asgi-correlation-id==5.0.1
+
+# Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
+# Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
+argon2-cffi==25.1.0  # src/services/accounts/passwords.py
+anyio==4.15.1  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
+limits==5.8.0  # src/services/accounts/rate_limits.py
+ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
+ua-parser-builtins==202610  # the precompiled rules ua-parser needs
+webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration and authentication ceremonies)
+
+# Single sign-on (chapter 13, OpenID Connect): Authlib 1.9.10's httpx client makes the authorization URL (PKCE S256)
+# and the token call; joserfc 1.8.0 checks the ID token. Authlib's client imports httpx2 (not httpx), which needs
+# httpcore2, truststore and idna (RN13, docs/research/accounts_libraries.md section 4).
+authlib==1.9.10  # src/services/accounts/oidc_provider.py
+joserfc==1.8.0  # src/services/accounts/oidc_provider.py
+httpx2==2.13.1  # the client Authlib 1.9.10 builds on
+httpcore2==2.13.1  # httpx2's transport
+truststore==0.10.4  # httpx2 reads the system certificate store through it
+idna==3.20  # httpx2
+
+# Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
+# (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
+# Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.
+cryptography==50.0.2
+google-auth==2.63.1
+google-auth-oauthlib==1.5.0
+oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
+
+# Calendar files and holidays (src/services/library/calendar/ics.py, src/domain/holidays.py): icalendar
+# reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
+# tzdata), holidays knows the public holidays per country and pycountry names its countries and
+# regions (ISO 3166) for the settings picker.
+holidays==0.109
+icalendar==7.3.2
+pycountry==26.2.16
+recurring-ical-events==3.8.2
+tzdata==2026.6
+x-wr-timezone==2.0.1
+
+# Social groups of the photo library's knowledge graph (src/services/library/graph/groups.py): the Rust
+# Leiden of graspologic (MIT; seeded hierarchical_leiden, abi3 wheels, needs only numpy and scipy)
+graspologic-native==1.3.1
+
+# One typed sentence into chips (src/domain/query_sentence.py): dateparser reads the date phrases the own
+# rules do not cover (BSD-3-Clause, https://dateparser.readthedocs.io/en/latest/, search_dates and its
+# RELATIVE_BASE and PREFER_DATES_FROM settings). Its regex and tzdata pins are above; python-dateutil comes
+# with the other packages that need it.
+dateparser==1.5.1
+
+# Which language a typed search is in (src/domain/query_language.py): Lingua, the most accurate detector on short
+# text, thread-safe (Apache-2.0, https://github.com/pemistahl/lingua-py, 2.2.0). About 170 MB wheel and 290 MB
+# installed in the shared image; the image-slimming chapter's first candidate (py3langid 0.4.0 under the same tests).
+lingua-language-detector==2.2.0
+pytz==2026.6
+tzlocal==5.4.5
+
+# CalDAV accounts: the niquests-free alpha of caldav 3.7.0 and its requirements; the reason is in requirements.txt.
+caldav==3.7.0a0
+calendaring-config==0.5.0
+dnspython==2.9.2
+icalendar-searcher==1.3.0
+lxml==6.2.0
+
+# The `db` tier (pytest -m db): one throwaway PostgreSQL (and Valkey) per session; needs Docker
+testcontainers[postgres,redis]==4.15.0
+
+# tests/differential/: the OpenAPI-driven differential runner generates its requests with the
+# Schemathesis Python API (pytest -m differential; never part of the offline suite)
+schemathesis==4.34.4
+
+# scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
+# (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
+pgvector==0.5.1
+
+# The PDF rule list of chapter 12 (scripts/bench/_print_rules.py, the evaluation kit and its tests): pikepdf reads
+# the dictionaries and runs qpdf's check (MPL-2.0, https://pikepdf.readthedocs.io/en/latest/); pypdfium2 renders
+# pages and extracts their text (Apache-2.0 or BSD-3-Clause, https://pypdfium2.readthedocs.io/en/stable/).
+# Test only: never in the API image.
+pikepdf==10.18.3
+pypdfium2==5.15.2
+# scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
+# 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
+webvtt-py==0.8.0
+# scripts/bench/_phone_upload.py (the chapter 16 kit): the tus 1.0 client of the scripted phone. It needs
+# requests and aiohttp, which the app pins in requirements.txt, and tinydb for its URL store. Imported late:
+# the offline suite does not need it, the live kit run does.
+tuspy==1.1.0
+tinydb==4.9.0
+# scripts/bench/accounts_eval.py (the accounts gate's single sign-on overlay): Dex reads its static users'
+# passwords as bcrypt hashes, which the kit makes from random passwords at run time.
+bcrypt==5.0.0
+# scripts/research/video/trackers_eval.py (run RV6) scores tracks with the CLEAR MOT and identity measures; pandas 3.1.1 arrives with it.
+motmetrics==1.4.0

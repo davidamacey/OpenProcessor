@@ -11,24 +11,35 @@
 [[ -n "${_CLI_CORE_SH_LOADED:-}" ]] && return 0
 _CLI_CORE_SH_LOADED=1
 
+# shellcheck source=cli_footprint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cli_footprint.sh"
+
 # =============================================================================
 # Model Management
 # =============================================================================
 
 cmd_models() {
     local sub="${1:-status}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
     case "$sub" in
-        status|list) cmd_models_status ;;
-        install|repair)
+        status | list) cmd_models_status ;;
+        install | repair)
             local only=""
             while [[ $# -gt 0 ]]; do
                 case "$1" in
-                    --only) only="${2:?--only needs a group name}"; shift 2 ;;
-                    --build-target) OP_TRT_BUILD_TARGET="${2:?--build-target needs default or small}"; shift 2 ;;
-                    --workspace) OP_TRT_WORKSPACE_GB="${2:?--workspace needs a whole number of GB}"; shift 2 ;;
-                    --yes|-y) shift ;; # never prompts; accepted so scripted callers can pass the same flag everywhere
-                    *) log_error "unknown option: $1"; return 2 ;;
+                    --only)
+                        only="${2:?--only needs a group name}"; shift 2
+                        ;;
+                    --build-target)
+                        OP_TRT_BUILD_TARGET="${2:?--build-target needs default or small}"; shift 2
+                        ;;
+                    --workspace)
+                        OP_TRT_WORKSPACE_GB="${2:?--workspace needs a whole number of GB}"; shift 2
+                        ;;
+                    --yes | -y) shift ;; # never prompts; accepted so scripted callers can pass the same flag everywhere
+                    *)
+                        log_error "unknown option: $1"; return 2
+                        ;;
                 esac
             done
             export OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB
@@ -66,11 +77,34 @@ _models_precision_section() {
     echo ""
 }
 
+# Every engine of the install's groups against its build stamp: current, stale (the release pins
+# another ONNX, another TensorRT, another recipe or build setting) or missing. Local files only,
+# so it prints even when Triton is down. A stale engine keeps serving its old build until rebuilt.
+_models_engine_section() {
+    local row group model state why
+    local -a groups=() rows=()
+    mapfile -t groups < <(model_setup_groups_for_tiers "$_MODELS_TIERS")
+    mapfile -t rows < <(model_setup_engine_report "${groups[@]}")
+    [[ ${#rows[@]} -gt 0 ]] || return 0
+    echo -e "${BOLD}Engines against this release:${NC}"
+    for row in "${rows[@]}"; do
+        IFS=$'\t' read -r group model state why <<< "$row"
+        case "$state" in
+            current) echo -e "  ${GREEN}[CURRENT]${NC} ${model}" ;;
+            stale) echo -e "  ${YELLOW}[STALE]${NC} ${model}: ${why}. It keeps serving its old build; run ./openprocessor models repair --only ${group}" ;;
+            *) echo -e "  ${RED}[MISSING]${NC} ${model}: ${why}; run ./openprocessor models install --only ${group}" ;;
+        esac
+    done
+    echo ""
+}
+
 cmd_models_status() {
     _models_precision_section
+    _models_load_env
+    _models_engine_section
     log_info "Fetching the model repository index from Triton..."
     local response
-    response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2>/dev/null)
+    response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2> /dev/null)
     if [[ -z "$response" ]]; then
         log_error "Triton not responding"
         return 1
@@ -91,15 +125,18 @@ cmd_models_status() {
     done
 }
 
-# One implementation with the installer: scripts/lib/model_setup.sh.
-cmd_models_install() {
-    local only="$1" tiers="core" profiles
+# _models_load_env: the settings scripts/lib/model_setup.sh reads, from .env and .install/state.json
+# (OP_DIR and the rest, exported), and the tiers the install runs in _MODELS_TIERS. Sources model_setup.sh.
+_models_load_env() {
+    local profiles
     # shellcheck source=scripts/lib/model_setup.sh
     source "${SCRIPT_DIR}/lib/model_setup.sh"
+    _MODELS_TIERS="core"
     profiles="$(_env_value COMPOSE_PROFILES)"
-    [[ ",${profiles}," == *",curation,"* ]] && tiers="core curation"
+    [[ ",${profiles}," == *",curation,"* ]] && _MODELS_TIERS="core curation"
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
+    OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
     OP_HEALTH_HOST=127.0.0.1
     GPU_PROFILE="$(_env_value GPU_PROFILE)"
     TRITON_GPU_ID="$(_env_value TRITON_GPU_ID)"
@@ -107,23 +144,41 @@ cmd_models_install() {
     # A flag beats .env; .env (what the model-export-worker also reads) beats the profile.
     OP_TRT_BUILD_TARGET="${OP_TRT_BUILD_TARGET:-$(_env_value OP_TRT_BUILD_TARGET)}"
     OP_TRT_WORKSPACE_GB="${OP_TRT_WORKSPACE_GB:-$(_env_value OP_TRT_WORKSPACE_GB)}"
-    MODEL_SETUP_TRITON_DIGEST=""
+    PE_CROP_SIZE="${PE_CROP_SIZE:-$(_env_value PE_CROP_SIZE)}"
     if [[ -f "$PROJECT_DIR/.install/state.json" ]]; then
-        MODEL_SETUP_TRITON_DIGEST="$(sed -n -E 's/^  "triton_image_digest": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)"
-    else
-        log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
+        # --encoder both was recorded: both engine sets are built whichever one serves.
+        [[ "$(sed -n -E 's/^  "encoders": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)" == both ]] \
+            && MODEL_SETUP_BOTH_ENCODERS=1
     fi
-    export OP_DIR OP_FACES_ENABLED OP_HEALTH_HOST GPU_PROFILE MODEL_SETUP_TRITON_DIGEST \
-        TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB
+    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
+        TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+}
+
+# One implementation with the installer: scripts/lib/model_setup.sh.
+cmd_models_install() {
+    local only="$1"
+    _models_load_env
+    [[ -f "$PROJECT_DIR/.install/state.json" ]] \
+        || log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
+    # shellcheck source=scripts/lib/uint8_config_heal.sh
+    source "${SCRIPT_DIR}/lib/uint8_config_heal.sh"
+    heal_uint8_engine_configs "$PROJECT_DIR/models"
     dc up -d triton-server
-    if model_setup_run_groups "$tiers" "$only"; then
+    if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
+        if [[ -n "${MODEL_SETUP_STALE_GROUPS:-}" ]]; then
+            log_error "the rebuild failed for: ${MODEL_SETUP_STALE_GROUPS}; the old engines keep serving; see ${PROJECT_DIR}/.install/logs"
+            return 1
+        fi
+        if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
+            log_warn "no ONNX asset set to install from for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; set OP_ONNX_ASSET_SOURCE in .env (a folder, a file:// URL or an https:// URL), then run ./openprocessor models install --only <group>"
+        fi
         log_success "model groups done"
     else
         log_error "some model groups failed; see ${PROJECT_DIR}/.install/logs"
         return 1
     fi
-    if [[ -z "$only" || "$only" == pe ]] && [[ "$tiers" == *curation* ]]; then
-        dc restart api
+    if [[ -z "$only" || "$only" == pe ]] && [[ "$_MODELS_TIERS" == *curation* ]]; then
+        dc restart api-py
     fi
 }
 
@@ -140,7 +195,7 @@ cmd_faces() {
     local -a flags=()
     for flag in "$@"; do
         case "$flag" in
-            --dry-run|--yes) flags+=("$flag") ;;
+            --dry-run | --yes) flags+=("$flag") ;;
             *)
                 log_error "unknown option '${flag}'; usage: openprocessor faces purge [--dry-run] [--yes]"
                 return 2
@@ -151,24 +206,218 @@ cmd_faces() {
         local configured running
         configured="$(_env_value OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')"
         case "$configured" in
-            0|false|no|off) ;;
+            0 | false | no | off) ;;
             *)
-                log_error "refusing to purge while faces are on: set OP_FACES_ENABLED=false in ${PROJECT_DIR}/.env and restart the api first"
+                log_error "refusing to purge while faces are on: set OP_FACES_ENABLED=false in ${PROJECT_DIR}/.env and restart api-py first"
                 return 2
                 ;;
         esac
-        if [[ -n "$(dc ps --status running -q api 2>/dev/null)" ]]; then
-            running="$(dc exec -T api printenv OP_FACES_ENABLED 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
+        if [[ -n "$(dc ps --status running -q api-py 2> /dev/null)" ]]; then
+            running="$(dc exec -T api-py printenv OP_FACES_ENABLED 2> /dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
             case "$running" in
-                0|false|no|off) ;;
+                0 | false | no | off) ;;
                 *)
-                    log_error "the running api still has faces on: ./openprocessor restart api, then purge again"
+                    log_error "the running api-py still has faces on: ./openprocessor restart api-py, then purge again"
                     return 2
                     ;;
             esac
         fi
     fi
-    dc run --rm --no-deps -T -w /app api python -m scripts.purge_face_data "${flags[@]}"
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_face_data "${flags[@]}"
+}
+
+# user service-keys [--rotate] [--service NAME]...: make or rotate the API keys of the services that call
+# the API (the detection worker, the VLM worker). Runs scripts.admin.service_keys in the API image with
+# secrets/service_keys mounted writable; the files are mounted read-only into the services, so restart a
+# service after its key changed. The database must be up (a key is a row).
+# user setup-link | reset-link EMAIL: print a one-time setup link (72 hours) for the install owner, or for
+# the person with that email, through scripts.admin.users in the API image. The owner's first link comes
+# only from here; the link is shown once.
+# user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL: look at people, stop or
+# restore one, or end their sessions, through the same script. No password is ever asked for or passed here:
+# a person sets theirs on the page a setup link opens.
+# _user_link_flags -> the flags of a link command: nothing when this install has the cropwright tier (its
+# page serves the link); otherwise --no-web-app and --api-url, this install's own API address (API_PORT and
+# OP_BIND_ADDRESS of its .env, 127.0.0.1 when published on every address), where the link is redeemed when
+# no OP_PUBLIC_URL names a page. It never names the Cropwright port of another install.
+_user_link_flags() {
+    [[ ",$(_env_value COMPOSE_PROFILES)," == *,cropwright,* ]] && return 0
+    local port bind
+    port="$(_env_value API_PORT)"
+    bind="$(_env_value OP_BIND_ADDRESS)"
+    case "$bind" in '' | 0.0.0.0 | 127.*) bind=127.0.0.1 ;; esac
+    echo --no-web-app --api-url "http://${bind}:${port:-4603}"
+}
+
+cmd_user() {
+    local -a link_flags
+    read -r -a link_flags <<< "$(_user_link_flags)"
+    local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
+    local sub="${1:-}"
+    case "$sub" in
+        service-keys)
+            shift
+            _user_service_keys "$usage" "$@"
+            ;;
+        setup-link)
+            shift
+            if (($#)); then
+                log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
+            fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link ${link_flags[@]+"${link_flags[@]}"}
+            ;;
+        reset-link)
+            shift
+            if (($# != 1)); then
+                log_error "reset-link takes one email; $usage"; return 2
+            fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1" ${link_flags[@]+"${link_flags[@]}"}
+            ;;
+        list)
+            shift
+            local -a filter=()
+            if (($#)); then
+                if [[ "$1" != "--state" || $# != 2 ]]; then
+                    log_error "list takes only --state STATE; $usage"; return 2
+                fi
+                filter=("$1" "$2")
+            fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users list "${filter[@]}"
+            ;;
+        disable | enable | sessions-revoke)
+            shift
+            if (($# != 1)); then
+                log_error "${sub} takes one email; $usage"; return 2
+            fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users "$sub" "$1"
+            ;;
+        *)
+            log_error "$usage"; return 2
+            ;;
+    esac
+}
+
+_user_service_keys() {
+    local usage="$1"
+    shift
+    local -a flags=()
+    while (($#)); do
+        case "$1" in
+            --rotate)
+                flags+=("$1"); shift
+                ;;
+            --service)
+                if [[ -z "${2:-}" ]]; then
+                    log_error "--service needs a name; $usage"
+                    return 2
+                fi
+                flags+=("$1" "$2"); shift 2
+                ;;
+            *)
+                log_error "unknown option '$1'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    ensure_service_key_files "$PROJECT_DIR" || return 1
+    dc run --rm --no-deps -T -w /app -v "${PROJECT_DIR}/secrets/service_keys:/out" api-py \
+        python -m scripts.admin.service_keys --out-dir /out "${flags[@]}"
+    log_info "restart the services that read a changed key: ./openprocessor restart <service>"
+}
+
+# ocr purge [--dry-run] [--yes]: forwards exactly the flags given to the purge script, which
+# removes every recognised text line of every project through the erasure runner (one job per
+# project; the queue's workers must be running).
+cmd_ocr() {
+    local sub="${1:-}" flag
+    if [[ "$sub" != purge ]]; then
+        log_error "usage: openprocessor ocr purge [--dry-run] [--yes]"
+        return 2
+    fi
+    shift
+    local -a flags=()
+    for flag in "$@"; do
+        case "$flag" in
+            --dry-run | --yes) flags+=("$flag") ;;
+            *)
+                log_error "unknown option '${flag}'; usage: openprocessor ocr purge [--dry-run] [--yes]"
+                return 2
+                ;;
+        esac
+    done
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_text_data "${flags[@]}"
+}
+
+# places install [--force]: fetch the GeoNames place names and load them (the library's place job
+# does nothing until they are loaded). The installer runs the same step.
+cmd_places() {
+    local sub="${1:-}" flag
+    if [[ "$sub" != install ]]; then
+        log_error "usage: openprocessor places install [--force]"
+        return 2
+    fi
+    shift
+    local -a flags=()
+    for flag in "$@"; do
+        case "$flag" in
+            --force) flags+=("$flag") ;;
+            *)
+                log_error "unknown option '${flag}'; usage: openprocessor places install [--force]"
+                return 2
+                ;;
+        esac
+    done
+    # shellcheck source=scripts/lib/model_setup.sh
+    source "${SCRIPT_DIR}/lib/model_setup.sh"
+    model_setup_places "${flags[@]}"
+}
+
+# identity-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
+# purge script, which removes every stored reading of text on objects (plates and the like) of that
+# project through the job identity_text_purge (the library workers must be running). The project's own
+# mode decides: the script and the job refuse unless the project's effective mode is off (its policy row
+# is in the database, so every container sees a change at once) and an active region profile marks
+# identity text. No deployment-wide setting is needed: one project can be purged while others stay raw.
+cmd_identity_text() {
+    local usage="usage: openprocessor identity-text purge --project SLUG [--dry-run | --yes]"
+    local sub="${1:-}" project="" flag="" arg
+    if [[ "$sub" != purge ]]; then
+        log_error "$usage"
+        return 2
+    fi
+    shift
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        case "$arg" in
+            --project)
+                project="${2:-}"
+                if [[ -z "$project" ]]; then
+                    log_error "--project needs a project slug; $usage"
+                    return 2
+                fi
+                shift 2
+                ;;
+            --dry-run | --yes)
+                if [[ -n "$flag" && "$flag" != "$arg" ]]; then
+                    log_error "use --dry-run or --yes, not both; $usage"
+                    return 2
+                fi
+                flag="$arg"
+                shift
+                ;;
+            *)
+                log_error "unknown option '${arg}'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    if [[ -z "$project" ]]; then
+        log_error "name the project: $usage"
+        return 2
+    fi
+    local -a flags=(--project "$project")
+    [[ -n "$flag" ]] && flags+=("$flag")
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
 }
 
 cmd_export() {
@@ -206,7 +455,7 @@ cmd_download() {
         essential)
             download_essential_models
             ;;
-        ocr|paddleocr)
+        ocr | paddleocr)
             download_paddleocr_models
             ;;
         status)
@@ -223,50 +472,22 @@ cmd_download() {
 # =============================================================================
 # Mirrors the `curation-*` Makefile targets. The curation worker services
 # (curation-detection-worker, curation-vlm-worker, curation-auto-label-worker,
-# curation-assist-loop-worker, curation-cluster-refresh) all carry `profiles: [curation]` in
+# curation-assist-loop-worker,) all carry `profiles: [curation]` in
 # docker-compose.yml, so `start`/`stop` above never touch them.
 
 # Every service in the curation profile, plus the on-demand evaluator (profile
 # `evaluator`, so a bare `curation up` leaves it alone).
-CURATION_SERVICES="curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh curation-evaluator"
-
-# `curation migrate-registry [--project SLUG | --all] [--dry-run] [--reverse]`: move each
-# project's class registry between class_registry.json and its OpenSearch document (0.7.0 keeps it
-# in OpenSearch). Needs OpenSearch up; `upgrade`/`repair` run it themselves.
-_curation_migrate_registry() {
-    local usage="usage: openprocessor curation migrate-registry [--project SLUG | --all] [--dry-run] [--reverse]"
-    local -a flags=()
-    while (( $# > 0 )); do
-        case "$1" in
-            --all|--dry-run|--reverse) flags+=("$1"); shift ;;
-            --project)
-                if [[ -z "${2:-}" ]]; then
-                    log_error "--project needs a slug; ${usage}"
-                    return 2
-                fi
-                flags+=("$1" "$2"); shift 2 ;;
-            *)
-                log_error "unknown option '$1'; ${usage}"
-                return 2
-                ;;
-        esac
-    done
-    if [[ -z "$(dc ps --status running -q opensearch 2>/dev/null)" ]]; then
-        log_error "OpenSearch is not running: start the stack first (./openprocessor start)"
-        return 1
-    fi
-    dc run --rm --no-deps -T -w /app api python -m scripts.curation.migrate_class_registry "${flags[@]}"
-}
+CURATION_SERVICES="curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator"
 
 cmd_curation() {
     local subcommand="${1:-status}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
 
     cd "$PROJECT_DIR"
 
     case "$subcommand" in
         up)
-            if (( $# > 0 )); then
+            if (($# > 0)); then
                 local svc
                 for svc in "$@"; do
                     case " $CURATION_SERVICES " in
@@ -293,15 +514,12 @@ cmd_curation() {
         logs)
             dc --profile curation logs -f \
                 curation-detection-worker curation-vlm-worker \
-                curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh
+                curation-auto-label-worker curation-assist-loop-worker
             ;;
         status)
             dc --profile curation ps \
                 curation-detection-worker curation-vlm-worker \
-                curation-auto-label-worker curation-assist-loop-worker curation-cluster-refresh curation-evaluator
-            ;;
-        migrate-registry)
-            _curation_migrate_registry "$@"
+                curation-auto-label-worker curation-assist-loop-worker curation-evaluator
             ;;
         seed)
             log_warn "curation seed: not yet implemented."
@@ -310,7 +528,7 @@ cmd_curation() {
             ;;
         *)
             log_error "Unknown curation subcommand: $subcommand"
-            echo "Available: up [service...], down, logs, status, migrate-registry, seed"
+            echo "Available: up [service...], down, logs, status, seed"
             return 1
             ;;
     esac
@@ -351,12 +569,14 @@ show_help() {
     cat << EOF
 OpenProcessor Management CLI
 
-Usage: ./scripts/openprocessor.sh <command> [options]
+Usage: ./openprocessor <command> [options]
 
 Service Commands:
-  start               Start all services
+  start               Start all services, then wait until the models are loaded and the API
+                      is ready (bound: OP_READY_TIMEOUT seconds, default 3600; exit 2 when
+                      they are still loading, the services keep going)
   stop                Stop all services
-  restart [service]   Restart service(s)
+  restart [service]   Recreate a service from the current config (all: plain restart)
   logs [service] [-f] View logs (optionally follow)
   status              Show service status and health
   health              Check API health endpoint
@@ -374,6 +594,13 @@ Model Commands:
 Configuration:
   profile [name]      Show/switch GPU profile
                       Options: minimal, small, standard, full
+  footprint [show]    Show the install's footprint (tiny, small or standard), its layout and the
+                      values in force
+  footprint set auto|tiny|small|standard
+                      Change the footprint: re-runs this install's installer, which checks the host
+                      against the footprint's floors (exit 4 below them, unless --force), rewrites
+                      its values in .env and restarts the services;
+                      refused while a training, probe or bake-off run holds the GPUs
 
 Testing:
   test [type]         Run tests
@@ -383,6 +610,56 @@ Face data (OP_FACES_ENABLED):
   faces purge [--dry-run] [--yes]
                       Report (default, or --dry-run) or delete (--yes) every stored face
                       record, person id and name; --yes needs OP_FACES_ENABLED=false first
+                      (the library workers must be running)
+
+Recognized text:
+  ocr purge [--dry-run] [--yes]
+                      Report (default, or --dry-run) or delete (--yes) every recognized text
+                      line of every project (the library workers must be running)
+
+Place names (the library's places and map):
+  places install [--force]
+                      Fetch the GeoNames place names (CC BY 4.0) and load them; a loaded data
+                      set is left alone unless --force. The installer runs this once.
+
+Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
+  identity-text purge --project SLUG [--dry-run | --yes]
+                      Report (default, or --dry-run) or remove (--yes) every stored reading of
+                      text on objects of one project; --yes needs that project's mode off and,
+                      in a workspace, an active region profile that marks identity text (the
+                      library workers must be running; other projects keep their own mode)
+
+People and sign-in (run on the server's terminal; the stack must be up):
+  user list [--state STATE]
+                      List people: email, name, role, state, last sign-in
+  user disable EMAIL | enable EMAIL
+                      Stop a person's way in (ends their sessions and keys) or restore it
+  user sessions-revoke EMAIL
+                      End every session of a person
+  user setup-link | reset-link EMAIL
+                      Print a one-time link (72 hours) to set a password: the install owner's
+                      (setup-link), or for any person including the owner (reset-link)
+  user service-keys [--rotate] [--service NAME]...
+                      Make or rotate the API keys of the services that call the API
+
+Library backup (restic; what is and is not copied: INSTALLATION.md):
+  backup init         Make the default backup place and print the recovery sheet (safe to repeat)
+  backup target add NAME --repository URL [--create]
+                      Add a place (a folder below OP_BACKUP_DIR, s3:..., rest:...); passwords and
+                      keys are asked for on the terminal, never taken from the command line
+  backup target list | target remove NAME
+                      List the places; remove one (its repository and password file stay)
+  backup now|verify [--target NAME] [--offline]
+                      Back up now, or check the newest copy (--offline: the stack is stopped)
+  backup list [--target NAME] [--offline]
+                      List the restore points
+  backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]
+                      Go back to a restore point; --offline works on a stopped stack, --fresh on an
+                      empty new machine
+  backup recovery-sheet
+                      Print where each backup place and its password file are
+  backup maintenance status|resume
+                      Show a restore that stopped, or carry it on from its step
 
 Curation (experimental, opt-in compose profile):
   curation [action]   Manage the curation worker services
@@ -398,10 +675,12 @@ Maintenance:
 
 Deploy:
   sample coco [--full]  Fetch the public COCO sample (inside the API image)
-  config show           Print .env with every secret redacted
+  config show           Print the footprint, where files are kept and .env with every secret redacted
   gpu plan              Show the GPU placement from .env
-  cropwright password   Set the Cropwright basic-auth login (an empty answer generates one)
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
+  quarantine on|off|status
+                        Let the front write to the source folder (the quarantine overlay), or not;
+                        recreates what changed and prints the front's mount
   train-mode on|off     Stop/start the VLM (and a co-located segmenter) for training
 
 Setup:
@@ -424,7 +703,7 @@ EOF
 
 cmd_sample() {
     local sub="${1:-coco}"
-    shift 2>/dev/null || true
+    shift 2> /dev/null || true
     case "$sub" in
         coco)
             # shellcheck source=scripts/lib/model_setup.sh
@@ -439,29 +718,33 @@ cmd_sample() {
     esac
 }
 
-# cropwright password: set the basic-auth login in front of Cropwright (an empty answer
-# generates one). The password goes to secrets/cropwright/ only, never to the terminal log.
-cmd_cropwright() {
-    local sub="${1:-}" pw=""
-    if [[ "$sub" != "password" ]]; then
-        log_error "usage: openprocessor cropwright password"
-        return 2
+# _config_storage_line: the one line that says where the product keeps its own files. It reads the URL
+# and the endpoint only, never a credential.
+_config_storage_line() {
+    local url endpoint
+    url="$(_env_value OP_STORAGE_URL)"
+    endpoint="$(_env_value OP_STORAGE_S3_ENDPOINT)"
+    if [[ "$url" != s3://* ]]; then
+        echo "storage: local folders"
+    elif [[ "$endpoint" == "http://s3-local:9000" ]]; then
+        echo "storage: local S3 server (profile s3local)"
+    else
+        echo "storage: bucket ${url#s3://} at ${endpoint:-the default S3 endpoint}"
     fi
-    [[ -f "${PROJECT_DIR}/.env" ]] || { log_error "no .env at ${PROJECT_DIR}/.env"; return 1; }
-    if { : </dev/tty; } 2>/dev/null; then
-        printf "New Cropwright password (input hidden, empty = generate one): " >/dev/tty
-        IFS= read -rs pw </dev/tty || true
-        printf '\n' >/dev/tty
+}
+
+# _config_upload_line: the one line that says how photos reach the product's storage. It reads the switch and
+# the two addresses only, never a credential.
+_config_upload_line() {
+    local direct public endpoint
+    direct="$(_env_value OP_UPLOAD_DIRECT)"
+    if [[ ! "$direct" =~ ^([Tt]rue|1|[Yy]es|[Oo]n)$ ]]; then
+        echo "upload: through the API"
+        return 0
     fi
-    if [[ -z "$pw" ]]; then
-        pw="$(cropwright_generate_password)" || { log_error "cannot generate a password (is openssl installed?)"; return 1; }
-    fi
-    cropwright_write_login "$PROJECT_DIR" "$pw" || return 1
-    pw=""
-    _vlm_env_set OP_CROPWRIGHT_BASIC_AUTH true \
-        && _vlm_env_set OP_CROPWRIGHT_BASIC_AUTH_FILE ./secrets/cropwright/htpasswd || return 1
-    log_success "Cropwright login '${CROPWRIGHT_AUTH_USER}' stored (password in secrets/cropwright/password, mode 600)"
-    log_info "apply it: ./openprocessor restart cropwright"
+    public="$(_env_value OP_STORAGE_S3_PUBLIC_ENDPOINT)"
+    endpoint="$(_env_value OP_STORAGE_S3_ENDPOINT)"
+    echo "upload: direct to the bucket, the browser reaches it at ${public:-${endpoint:-the default S3 endpoint}}"
 }
 
 cmd_config() {
@@ -469,7 +752,12 @@ cmd_config() {
     case "$sub" in
         show)
             local env_file="${PROJECT_DIR}/.env"
-            [[ -f "$env_file" ]] || { log_error "no .env at ${env_file}"; return 1; }
+            [[ -f "$env_file" ]] || {
+                log_error "no .env at ${env_file}"; return 1
+            }
+            _config_footprint_line
+            _config_storage_line
+            _config_upload_line
             # Redact every token/key/secret/password/credential/auth value, with or
             # without a leading `export`.
             sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)=.*/\1=***/' "$env_file"

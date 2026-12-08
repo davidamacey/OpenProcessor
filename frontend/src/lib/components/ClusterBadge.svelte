@@ -1,50 +1,67 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { clusterScopeSearch } from '$lib/workspace/workspaceUrl';
   import { projectHref } from '$lib/projectPaths';
   /**
    * Cluster-origin badge for a search-result crop (global search on
-   * `/clusters`, see `CropResultGrid.svelte`). Renders "#{id} ·
-   * {dominant_class_name}" in the same idiom as the cluster-card chip on
-   * `/clusters` (dominant-class name + id), or an amber "Unlabeled #{id}"
-   * variant when the cluster has no dominant class yet — mirrors the
-   * `Unlabeled #{c.id}` branch in `src/routes/clusters/+page.svelte`.
+   * `/clusters`, see `CropResultGrid.svelte`). Renders "{#N} ·
+   * {display_name}" with the number the serving partition gave the
+   * cluster (blank when it served none; the uid stays in the title), or an amber "Unlabeled"
+   * variant when the server served no name.
    *
-   * Clicking navigates to `/clusters/{id}`. Purely presentational
-   * otherwise — the caller supplies `dominant_class_name` (batched from
+   * Clicking opens the cluster in the Workspace. Purely presentational
+   * otherwise — the caller supplies the served `display_name` (batched from
    * `getClusters()`, never recomputed client-side per this repo's
    * CLAUDE.md).
    */
+  import type { ClusterNameKind } from '$lib/types';
   import { goto } from '$app/navigation';
+  import { displayNameNote, displayNoText } from '$lib/clusters/clusterCardText';
 
   interface Props {
-    clusterId: number;
-    dominantClassName?: string | null;
+    clusterUid: string;
+    displayName?: string | null;
+    displayNameKind?: ClusterNameKind;
+    displayNo?: number | null;
   }
 
-  let { clusterId, dominantClassName = null }: Props = $props();
+  let {
+    clusterUid,
+    displayName = null,
+    displayNameKind = 'none',
+    displayNo = null,
+  }: Props = $props();
+
+  const numberText = $derived(displayNoText({ display_no: displayNo }));
+
+  // The button's text is cut with an ellipsis in a narrow card: its tooltip holds the same words.
+  const shownText = $derived(
+    `${numberText} · ${displayName}${displayNameNote(displayNameKind) ? ' (detector)' : ''}`,
+  );
+  const unlabeledText = $derived(`Unlabeled ${numberText}`.trim());
 
   function open(e: MouseEvent): void {
     e.stopPropagation();
-    void goto(resolve(projectHref(`/clusters/${clusterId}`)));
+    void goto(resolve(projectHref(`/workspace${clusterScopeSearch(clusterUid)}`)));
   }
 </script>
 
-{#if dominantClassName}
+{#if displayName && displayNameKind !== 'none'}
   <button
     type="button"
     onclick={open}
-    class="pointer-events-auto block max-w-full truncate rounded border border-zinc-700 bg-zinc-900/90 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:border-blue-500/60 hover:text-blue-200"
-    title="Open cluster #{clusterId}"
+    class="pointer-events-auto block max-w-full truncate rounded border border-line-strong bg-surface-1/90 px-1.5 py-0.5 text-caption text-fg-1 hover:border-accent/60 hover:text-accent-text"
+    title="{shownText}: open cluster {clusterUid}"
   >
-    #{clusterId} · {dominantClassName}
+    {shownText}
   </button>
 {:else}
   <button
     type="button"
     onclick={open}
-    class="pointer-events-auto block max-w-full truncate rounded border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20"
-    title="Open cluster #{clusterId} (unlabeled)"
+    class="pointer-events-auto min-h-6 block max-w-full truncate rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 text-caption text-warn-text hover:bg-warn/20"
+    title="{unlabeledText}: open cluster {clusterUid}"
   >
-    Unlabeled #{clusterId}
+    {unlabeledText}
   </button>
 {/if}

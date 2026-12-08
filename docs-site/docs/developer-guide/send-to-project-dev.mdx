@@ -1,0 +1,36 @@
+---
+sidebar_position: 15
+title: Send to project (developers)
+---
+
+# Send to project, for developers
+
+Route: `POST /curation/projects/{project}/library/send_to_project`
+(`src/routers/curation/library_send.py`); service `src/services/library/send_to_project.py`; wire
+models `SendToProjectRequest`, `SendToProjectResponse` and `SendToProjectJobResult` in
+`src/schemas/curation/library_people.py`.
+
+## Request and answer
+
+| Field | Meaning |
+|---|---|
+| `selection` | `image_ids`, a `filter` (with optional `buckets`), or both (their union), read through the exclusion view |
+| `target` | `{"slug": ...}` of an existing active workspace, or `{"new": {"slug": ..., "display_name": ...}}` |
+| `include_items` | copy the objects (items) with their classes; default true |
+| `dry_run` | true answers the counts only |
+
+A dry run answers `n_photos`, `n_items`, `classes` (by name), `n_left_out_by_rules` and
+`n_left_out_trashed`, with `job_id` null. Without `dry_run` the answer holds the `job_id`, followed with
+`GET /jobs/{job_id}`; the job result is `n_photos_copied`, `n_items_copied`, `n_classes_copied`,
+`n_left_out_by_rules`. A 400 answers a refused selection or filter.
+
+## Rules
+
+- **Class identity is the name.** Classes cross by name, never by index.
+- **Exclusion rules are read again** when each page is copied, so a rule turned on after the request
+  still applies (counted in `n_left_out_by_rules`); `hide` and `block` both leave a photo out.
+- **Content-addressed.** A photo whose content the target already holds is not copied again.
+- **Identity fields are stripped.** Faces, people and text read on objects do not cross.
+- **Tiers.** The target is a workspace, which needs the project tiers; with them off the create of a
+  new target answers 409 `project_tiers_off` (`src/services/projects/lifecycle.py`).
+- **Handler shape.** The router validates and calls one service function; the copy is a Celery job.

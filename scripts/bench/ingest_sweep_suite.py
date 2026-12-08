@@ -10,17 +10,17 @@ Phases (``--phases``, comma list), merged into one JSON document like ``baseline
   configs are restored afterwards). One run of the phase per image set gives the high-resolution
   numbers: point ``--manifest`` and ``--images`` at set B.
 * ``stages``: per-endpoint cost of the stages ingest does not call (faces, OCR, the combined
-  analyze route) and of detection/embedding, as images/s, API and Triton CPU per image, and the
+  analyze route) and of detection/embedding, as images/s, Python API, front and Triton CPU per image, and the
   Triton model time per image.
-* ``attrib``: py-spy sampling of the API container while ingest runs, aggregated into where the
+* ``attrib``: py-spy sampling of the Python API container (``api-py``) while ingest runs, aggregated into where the
   Python-side CPU goes.
 
     ingest_sweep_suite.py --manifest scripts/datasets/manifests/coco_bench_2000.json \\
         --images data/samples/coco_bench_2000/images --out artifacts_local/bench/w0_sweep.json \\
         --project w0tp --api-url http://127.0.0.1:4703 --triton-url http://127.0.0.1:4700 \\
-        --opensearch-url http://127.0.0.1:4707 --models-dir /path/to/stack/models \\
+        --models-dir /path/to/stack/models \\
         --source-map HOST_DIR=/data/source/coco_bench_2000 --phases env,sweep \\
-        --sweep-points 32x1,32x4,32x16 --skip-cluster --skip-settle
+        --sweep-points 32x1,32x4,32x16 --skip-cluster
 
 Nothing here reads image content into the report; paths and names are not recorded.
 """
@@ -46,7 +46,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# ruff: noqa: E402
 from scripts.bench import baseline_suite as bs
 from scripts.bench.baseline_report import percentile
 from scripts.bench.ingest_sweep_lib import (
@@ -64,8 +63,17 @@ from scripts.bench.ingest_sweep_probes import (
 )
 from scripts.bench.suite_ingest import ingest_rep
 from scripts.bench.suite_lib import SCHEMA, summarize_runs, triton_stats_delta
-from scripts.bench.suite_probes import cgroup_cpu_s, phase_env, run_cmd, triton_snapshot, wait_idle
+from scripts.bench.suite_probes import (
+    PYTHON_API,
+    api_cpu_fields,
+    container_cpu_s,
+    phase_env,
+    run_cmd,
+    triton_snapshot,
+    wait_idle,
+)
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth_httpx
 
 
 PHASES = ('env', 'sweep', 'stages', 'attrib')
@@ -211,7 +219,7 @@ def phase_sweep(args: argparse.Namespace) -> dict[str, Any]:
         },
         'arms': {},
     }
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=60.0) as client:
         models = TritonModels(client, args.triton_url, args.models_dir)
         try:
             for arm_spec in arms:
@@ -255,7 +263,7 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
     if not args.triton_arms:
         return stages_once(args)
     out: dict[str, Any] = {'arms': {}}
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=60.0) as client:
         models = TritonModels(client, args.triton_url, args.models_dir)
         try:
             for spec in args.triton_arms.split(';'):
@@ -277,7 +285,7 @@ def stages_once(args: argparse.Namespace) -> dict[str, Any]:
         'mean_megapixels': statistics.fmean(dims[p.name][0] * dims[p.name][1] / 1e6 for p in files),
         'mean_jpeg_bytes': statistics.fmean(len(b) for b in blobs),
     }
-    with httpx.Client(timeout=300.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=300.0) as client:
         for name, path, params in STAGE_ENDPOINTS:
             if args.stage_endpoints and name not in args.stage_endpoints.split(','):
                 continue
@@ -286,7 +294,7 @@ def stages_once(args: argparse.Namespace) -> dict[str, Any]:
                 wait_idle(args.project)
                 for _ in range(args.reps):
                     before = triton_snapshot(client, args.triton_url)
-                    cpu0 = {c: cgroup_cpu_s(f'{args.project}-{c}') for c in ('api', 'triton')}
+                    cpu0 = container_cpu_s(args.project)
                     lat: list[float] = []
                     failures = 0
 
@@ -314,7 +322,7 @@ def stages_once(args: argparse.Namespace) -> dict[str, Any]:
                     ):
                         list(pool.map(one, blobs))
                     wall = time.monotonic() - started
-                    cpu = {c: cgroup_cpu_s(f'{args.project}-{c}') - cpu0[c] for c in cpu0}
+                    cpu = {c: v - cpu0[c] for c, v in container_cpu_s(args.project).items()}
                     delta = triton_stats_delta(before, triton_snapshot(client, args.triton_url))
                     n = len(blobs)
                     flat = {
@@ -323,7 +331,7 @@ def stages_once(args: argparse.Namespace) -> dict[str, Any]:
                         'failed': float(failures),
                         'p50_ms': statistics.median(lat) * 1000,
                         'p95_ms': percentile(lat, 95) * 1000,
-                        'api_cpu_s_per_image': cpu['api'] / n,
+                        **api_cpu_fields(cpu, n),
                         'triton_cpu_s_per_image': cpu['triton'] / n,
                         'host_busy_pct': gauges.result()['host_busy_pct'],
                     }
@@ -353,7 +361,7 @@ def delayed_census(container: str, delay_s: float, seconds: float) -> dict[str, 
 def phase_attrib(args: argparse.Namespace) -> dict[str, Any]:
     pin = load_pin(args.manifest)
     files = [args.images / r['file_name'] for r in pin['images']][: args.limit or None]
-    container = f'{args.project}-api'
+    container = f'{args.project}-{PYTHON_API}'
     image = run_cmd(['docker', 'inspect', '--format', '{{.Config.Image}}', container]).strip()
     out_dir = args.perf_dir / 'pyspy'
     results: dict[str, Any] = {
@@ -433,7 +441,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         'stages': lambda: phase_stages(args),
         'attrib': lambda: phase_attrib(args),
     }
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=30.0) as client:
         for phase in phases:
             started = time.monotonic()
             result = phase_env_sweep(args, client) if phase == 'env' else runners[phase]()

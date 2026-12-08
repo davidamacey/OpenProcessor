@@ -1,9 +1,17 @@
 <script lang="ts">
+  import AboutModal from '$components/AboutModal.svelte';
+  import AccountMenu from '$components/account/AccountMenu.svelte';
+  import AppLogo from '$components/AppLogo.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
   /**
    * `/projects` — the global project management page (not
    * project-scoped). Lists the served projects (the server decides which
-   * statuses are listed; archived ones only with "Show archived"), the
-   * served shard `capacity`, and the P3 lifecycle actions: create, edit,
+   * statuses are listed; archived ones only with "Show archived") and the
+   * P3 lifecycle actions: create, edit,
    * archive / unarchive, copy settings, delete. Every action is offered
    * from served flags alone:
    *
@@ -14,7 +22,6 @@
    * - Pause / Resume pipeline: `writable`, once the row's served pause
    *   state (`GET {prefix}/pause`, read for every `selectable` row) has
    *   loaded; the button offered is the opposite of the served `paused`
-   * - Create: disabled only by a served `capacity.status === 'blocked'`
    * - Combine projects: always offered; the backend mounts the combine router
    *   unconditionally, so there is nothing to probe
    * - A project the server says came from a combine (`origin.kind ===
@@ -23,16 +30,19 @@
    *
    * State and writes live in `projectsAdminController.svelte.ts`.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import CloneSettingsDialog from '$components/projects/CloneSettingsDialog.svelte';
   import CreateProjectDialog from '$components/projects/CreateProjectDialog.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import DeleteProjectDialog from '$components/projects/DeleteProjectDialog.svelte';
   import EditProjectDialog from '$components/projects/EditProjectDialog.svelte';
   import PauseProjectDialog from '$components/projects/PauseProjectDialog.svelte';
-  import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
+  import { createKindOf } from '$lib/projects/spaceSwitch';
   import {
     createProjectsAdmin,
     type ActionResult,
@@ -42,12 +52,36 @@
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
+  let aboutOpen = $state(false);
+
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
 
+  const COLUMN_HELP = {
+    images: 'Photos and video frames in the project',
+    items: 'Objects found in the images',
+    validated: 'Items whose class a person has confirmed',
+  } as const;
   const admin = createProjectsAdmin();
 
-  let createOpen = $state(false);
+  // `?create=<kind>` is the space switch's "no project of that kind yet" link: it opens the
+  // create dialog on that kind.
+  const askedKind = createKindOf(page.url.searchParams);
+  let createOpen = $state(askedKind !== null);
+
+  let createButton = $state<HTMLButtonElement | null>(null);
+
+  /** A link-opened dialog has no opener on this screen (the switch that was pressed is on the screen
+   *  left behind, and this page has no top bar), so focus would fall to the body. APG modal dialog:
+   *  when the invoker is gone, focus goes to the element that continues the work: "New project". */
+  function closeCreate(): void {
+    createOpen = false;
+    if (askedKind === null) return;
+    void tick().then(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      createButton?.focus();
+    });
+  }
   let editing = $state<ProjectSummary | null>(null);
   let cloning = $state<ProjectSummary | null>(null);
   let deleting = $state<ProjectSummary | null>(null);
@@ -74,8 +108,6 @@
   /** "Back to a project": the active one when there is one, else the
    *  served default. */
   const home = $derived(projectsStore.current ?? projectsStore.defaultProject);
-  const capacity = $derived(admin.capacity);
-  const createBlocked = $derived(capacity?.status === 'blocked');
 
   async function lifecycle(
     p: ProjectSummary,
@@ -93,55 +125,104 @@
       toastStore.error(res.message);
     }
   }
+
+  // Rows stack below md with the actions on the left, so the menu opens from its left edge.
+  const wide =
+    typeof matchMedia === 'function' ? new MediaQuery('min-width: 768px') : null;
+
+  /** The row's More menu: only the actions the served flags allow. */
+  function rowMenu(p: ProjectSummary): MenuItem[] {
+    const items: MenuItem[] = [];
+    if (p.selectable)
+      items.push({
+        id: 'edit',
+        label: 'Edit',
+        testid: `project-edit-${p.slug}`,
+        onselect: () => (editing = p),
+      });
+    if (p.writable) {
+      items.push({
+        id: 'clone',
+        label: 'Copy settings',
+        testid: `project-clone-${p.slug}`,
+        onselect: () => (cloning = p),
+      });
+      items.push({
+        id: 'pause',
+        label: p.paused ? 'Resume pipeline' : 'Pause pipeline',
+        testid: `project-${p.paused ? 'resume' : 'pause'}-${p.slug}`,
+        onselect: () => (pausing = { project: p, pause: !p.paused }),
+      });
+    }
+    if (p.archivable)
+      items.push({
+        id: 'archive',
+        label: 'Archive',
+        testid: `project-archive-${p.slug}`,
+        disabled: pending === p.slug,
+        onselect: () => void lifecycle(p, 'Archived', admin.archive),
+      });
+    if (p.unarchivable)
+      items.push({
+        id: 'unarchive',
+        label: 'Unarchive',
+        testid: `project-unarchive-${p.slug}`,
+        disabled: pending === p.slug,
+        onselect: () => void lifecycle(p, 'Restored', admin.unarchive),
+      });
+    if (p.deletable)
+      items.push({
+        id: 'delete',
+        label: combineJobOf(p) ? 'Undo combine' : 'Delete',
+        testid: `project-delete-${p.slug}`,
+        tone: 'danger',
+        onselect: () => (deleting = p),
+      });
+    return items;
+  }
 </script>
 
-<div class="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
-  <header class="flex h-12 shrink-0 items-center gap-4 border-b border-zinc-800 px-4">
-    <span class="shrink-0 text-sm font-semibold tracking-tight">{appName}</span>
-    <span class="shrink-0 text-zinc-600">/</span>
-    <h1 class="shrink-0 text-sm text-zinc-200">Projects</h1>
+<div class="flex min-h-screen flex-col bg-surface-0 text-fg-1">
+  <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
+    <button
+      type="button"
+      class="flex shrink-0 items-center gap-2 text-body font-semibold tracking-tight hover:text-white"
+      onclick={() => (aboutOpen = true)}
+      aria-label="About {appName}"
+      data-testid="projects-about"
+    >
+      <AppLogo class="h-6 w-6 rounded border border-line-strong" />
+      {appName}
+    </button>
     <span class="grow"></span>
-    {#if home}
-      <a
-        data-sveltekit-preload-data="tap"
-        href={resolve(projectHref('/dashboard', home.slug))}
-        class="min-w-0 truncate text-sm text-zinc-300 hover:text-white"
-        title="Open {home.display_name}"
-        data-testid="projects-back">Open {home.display_name}</a
-      >
-    {/if}
+    <AccountMenu onabout={() => (aboutOpen = true)} />
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 p-4">
-    {#if capacity}
-      <section
-        class="mb-4 rounded border px-3 py-2 text-sm {capacity.status === 'blocked'
-          ? 'border-red-900 bg-red-950/30'
-          : capacity.status === 'warn'
-            ? 'border-amber-900 bg-amber-950/30'
-            : 'border-zinc-800 bg-zinc-900/40'}"
-        data-testid="projects-capacity"
-        data-status={capacity.status}
-      >
-        <p class="font-semibold">{capacity.labels[capacity.status] ?? capacity.status}</p>
-        <p class="text-xs text-zinc-400">{capacity.message}</p>
-        <p class="mt-1 text-xs text-zinc-500">
-          {capacity.active_shards} of {capacity.soft_limit} recommended shards in use (hard
-          limit
-          {capacity.hard_limit}) · {capacity.per_project_shards} per project ·
-          {capacity.projects_until_soft_limit} more project(s) before the recommended limit
-          ·
-          {formatBytes(capacity.heap_max_bytes)} heap
-        </p>
-      </section>
-    {:else if !admin.loading && !admin.loadError}
-      <p class="mb-4 text-xs text-zinc-500" data-testid="projects-capacity-unknown">
-        Capacity is unavailable right now; the server checks it when a project is created.
-      </p>
-    {/if}
+    <PageHeader
+      title="Projects"
+      back={home
+        ? backTo('/dashboard', { slug: home.slug, name: home.display_name })
+        : undefined}
+    >
+      {#snippet actions()}
+        <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine">
+          Combine projects…
+        </a>
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-testid="projects-create"
+          bind:this={createButton}
+          onclick={() => (createOpen = true)}
+        >
+          New project
+        </button>
+      {/snippet}
+    </PageHeader>
 
-    <div class="mb-3 flex items-center gap-3">
-      <label class="flex items-center gap-2 text-sm text-zinc-300">
+    <div class="mb-3 flex flex-wrap items-center gap-3">
+      <label class="flex min-h-6 touch:min-h-11 items-center gap-2 text-body text-fg-2">
         <input
           type="checkbox"
           checked={admin.includeArchived}
@@ -151,185 +232,246 @@
         />
         Show archived
       </label>
-      <span class="grow"></span>
-      <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine"
-        >Combine projects…</a
-      >
-      <button
-        type="button"
-        class="btn btn-primary"
-        data-testid="projects-create"
-        disabled={createBlocked}
-        title={createBlocked ? capacity?.message : undefined}
-        onclick={() => (createOpen = true)}>New project</button
-      >
+      <label class="flex min-w-0 items-center gap-2 text-body text-fg-2">
+        Find a project
+        <input
+          type="search"
+          class="min-w-0 max-w-56 grow rounded border border-line-strong bg-surface-0 px-2 py-1 text-body text-fg-1"
+          data-testid="projects-search"
+          value={admin.query}
+          oninput={(e) => admin.type(e.currentTarget.value)}
+        />
+      </label>
+      <label class="flex items-center gap-2 text-body text-fg-2">
+        Status
+        <select
+          class="select"
+          data-testid="projects-status-filter"
+          value={admin.statusFilter}
+          onchange={(e) => void admin.setStatusFilter(e.currentTarget.value)}
+        >
+          <option value="">Any status</option>
+          {#each admin.statusOptions as st (st.id)}
+            <option value={st.id}>{st.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="flex items-center gap-2 text-body text-fg-2">
+        Sort by
+        <select
+          class="select"
+          data-testid="projects-sort"
+          value={admin.sort}
+          onchange={(e) => void admin.setSort(e.currentTarget.value)}
+        >
+          {#each admin.sortOptions as o (o.id)}
+            <option value={o.id}>{o.label}</option>
+          {/each}
+        </select>
+      </label>
     </div>
 
-    {#if admin.loadError}
-      <p class="mb-3 text-sm text-red-300" data-testid="projects-load-error">
-        {admin.loadError}
-      </p>
-    {/if}
+    {#if admin.loadError && admin.list.length === 0}
+      <ErrorState
+        title="Your projects did not load"
+        message={admin.loadError}
+        onretry={() => void admin.load()}
+      />
+    {:else if admin.loading && admin.list.length === 0}
+      <div data-testid="projects-loading"><Skeleton lines={6} /></div>
+    {:else}
+      {#if admin.loadError && !admin.hasMore}
+        <p class="mb-3 text-body text-danger-text" data-testid="projects-load-error">
+          {admin.loadError}
+        </p>
+      {/if}
 
-    <div class="relative overflow-x-auto rounded border border-zinc-800">
-      <table class="w-full text-sm max-md:block" data-testid="projects-table">
-        <thead class="bg-zinc-900 text-left text-xs text-zinc-400 max-md:hidden">
-          <tr>
-            <th class="px-3 py-2 font-normal">Project</th>
-            <th class="px-3 py-2 font-normal">Status</th>
-            <th class="px-3 py-2 text-right font-normal">Images</th>
-            <th class="px-3 py-2 text-right font-normal">Items</th>
-            <th class="px-3 py-2 text-right font-normal">Validated</th>
-            <th class="px-3 py-2 text-right font-normal">Embedded</th>
-            <th class="px-3 py-2 font-normal"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody class="max-md:block">
-          {#each admin.list as p (p.slug)}
-            <tr
-              class="border-t border-zinc-800 align-top max-md:flex max-md:flex-wrap"
-              data-testid="project-row-{p.slug}"
-            >
-              <td class="px-3 py-2 max-md:w-full">
-                <div class="text-zinc-100">
-                  {p.display_name}
-                  {#if p.is_default}
-                    <span class="ml-1 rounded bg-zinc-800 px-1 text-[10px] text-zinc-400"
-                      >default</span
-                    >
-                  {/if}
-                </div>
-                <div class="font-mono text-[11px] text-zinc-500">{p.slug}</div>
-                {#if p.description}
-                  <div class="mt-0.5 text-xs text-zinc-400">{p.description}</div>
-                {/if}
-                {#if combineJobOf(p)}
-                  <a
-                    class="mt-0.5 inline-block text-xs text-blue-300 hover:underline"
-                    href={resolve('/projects/combine/[job_id]', {
-                      job_id: encodeURIComponent(combineJobOf(p) ?? ''),
-                    })}
-                    data-testid="project-combine-job-{p.slug}">Combine job</a
-                  >
-                {/if}
-              </td>
-              <td class="px-3 py-2 max-md:w-full max-md:pt-0">
-                <div class="flex flex-wrap items-center gap-1">
-                  <span
-                    class="rounded px-1.5 py-0.5 text-xs {p.status === 'active'
-                      ? 'bg-emerald-950/60 text-emerald-300'
-                      : 'bg-amber-950/60 text-amber-300'}"
-                    data-testid="project-status-{p.slug}"
-                    >{admin.statusLabel(p.status)}</span
-                  >
-                  {#if p.paused}
-                    <span
-                      class="rounded bg-amber-950/60 px-1.5 py-0.5 text-xs text-amber-300"
-                      title="Pipeline paused: workers skip this project until it's resumed"
-                      data-testid="project-paused-{p.slug}">paused</span
-                    >
-                  {/if}
-                </div>
-              </td>
-              <td class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                ><span class="mr-1 text-xs text-zinc-500 md:hidden">Images&#32;</span
-                >{formatCount(p.counts.images)}</td
-              >
-              <td class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                ><span class="mr-1 text-xs text-zinc-500 md:hidden">Items&#32;</span
-                >{formatCount(p.counts.items)}</td
-              >
-              <td class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                ><span class="mr-1 text-xs text-zinc-500 md:hidden">Validated&#32;</span
-                >{formatCount(p.counts.validated)}</td
-              >
-              <td
-                class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                data-testid="project-embedded-{p.slug}"
-                ><span class="mr-1 text-xs text-zinc-500 md:hidden">Embedded&#32;</span
-                >{formatCount(p.counts.items_embedded)}</td
-              >
-              <td class="px-3 py-2 max-md:w-full">
-                <div class="flex flex-wrap justify-end gap-1.5 max-md:justify-start">
-                  {#if p.selectable}
-                    <a
-                      data-sveltekit-preload-data="tap"
-                      href={resolve(projectHref('/dashboard', p.slug))}
-                      class="btn btn-sm"
-                      data-testid="project-open-{p.slug}">Open</a
-                    >
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      data-testid="project-edit-{p.slug}"
-                      onclick={() => (editing = p)}>Edit</button
-                    >
-                  {/if}
-                  {#if p.writable}
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      data-testid="project-clone-{p.slug}"
-                      onclick={() => (cloning = p)}>Copy settings</button
-                    >
-                  {/if}
-                  {#if p.writable}
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      data-testid="project-{p.paused ? 'resume' : 'pause'}-{p.slug}"
-                      onclick={() => (pausing = { project: p, pause: !p.paused })}
-                      >{p.paused ? 'Resume pipeline' : 'Pause pipeline'}</button
-                    >
-                  {/if}
-                  {#if p.archivable}
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      data-testid="project-archive-{p.slug}"
-                      disabled={pending === p.slug}
-                      onclick={() => void lifecycle(p, 'Archived', admin.archive)}
-                      >Archive</button
-                    >
-                  {/if}
-                  {#if p.unarchivable}
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      data-testid="project-unarchive-{p.slug}"
-                      disabled={pending === p.slug}
-                      onclick={() => void lifecycle(p, 'Restored', admin.unarchive)}
-                      >Unarchive</button
-                    >
-                  {/if}
-                  {#if p.deletable}
-                    <button
-                      type="button"
-                      class="btn btn-sm text-red-300"
-                      data-testid="project-delete-{p.slug}"
-                      onclick={() => (deleting = p)}
-                      >{combineJobOf(p) ? 'Undo combine' : 'Delete'}</button
-                    >
-                  {/if}
-                </div>
-              </td>
+      <div class="relative rounded border border-line">
+        <table class="w-full text-body max-md:block" data-testid="projects-table">
+          <thead class="bg-surface-1 text-left text-meta text-fg-2 max-md:hidden">
+            <tr>
+              <th class="px-3 py-2 font-normal">Project</th>
+              <th class="px-3 py-2 font-normal">Status</th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.images}>
+                Images
+              </th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.items}>
+                Items
+              </th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.validated}>
+                Validated
+              </th>
+              <th class="px-3 py-2 font-normal"><span class="sr-only">Actions</span></th>
             </tr>
-          {:else}
-            {#if !admin.loading}
-              <tr>
-                <td colspan="7" class="px-3 py-6 text-center text-sm text-zinc-500">
-                  No projects.
+          </thead>
+          <tbody class="max-md:block">
+            {#each admin.list as p (p.slug)}
+              <tr
+                class="border-t border-line align-top max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-1"
+                data-testid="project-row-{p.slug}"
+              >
+                <td class="px-3 py-2 max-md:w-full">
+                  <div class="flex flex-wrap items-center gap-1 text-fg-1">
+                    {p.display_name}
+                    {#if p.is_default}
+                      <span class="rounded bg-surface-2 px-1 text-caption text-fg-2">
+                        Default project
+                      </span>
+                    {/if}
+                    <CopyId what="Project address" value={p.slug} />
+                  </div>
+                  {#if p.description}
+                    <div class="mt-0.5 text-meta text-fg-2">{p.description}</div>
+                  {/if}
+                  {#if combineJobOf(p)}
+                    <a
+                      class="mt-0.5 inline-block text-meta text-accent-text hover:underline"
+                      href={resolve('/projects/combine/[job_id]', {
+                        job_id: encodeURIComponent(combineJobOf(p) ?? ''),
+                      })}
+                      data-testid="project-combine-job-{p.slug}"
+                    >
+                      Combine job
+                    </a>
+                  {/if}
+                </td>
+                <td class="px-3 py-2 max-md:w-auto max-md:py-1">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <span
+                      class="rounded px-1.5 py-0.5 text-meta {p.status === 'active'
+                        ? 'bg-success-soft text-success-text'
+                        : 'bg-warn-soft text-warn-text'}"
+                      data-testid="project-status-{p.slug}"
+                    >
+                      {admin.statusLabel(p.status)}
+                    </span>
+                    {#if p.paused}
+                      <span
+                        class="rounded bg-warn-soft px-1.5 py-0.5 text-meta text-warn-text"
+                        title="Pipeline paused: workers skip this project until it's resumed"
+                        data-testid="project-paused-{p.slug}"
+                      >
+                        paused
+                      </span>
+                    {/if}
+                  </div>
+                </td>
+                <td
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
+                >
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.images}
+                  >
+                    Images&#32;
+                  </span>{formatCount(p.counts.images)}
+                </td>
+                <td
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
+                >
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.items}
+                  >
+                    Items&#32;
+                  </span>{formatCount(p.counts.items)}
+                </td>
+                <td
+                  class="px-3 py-2 text-right tabular-nums max-md:w-auto max-md:py-1 max-md:text-left"
+                >
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.validated}
+                  >
+                    Validated&#32;
+                  </span>{formatCount(p.counts.validated)}
+                </td>
+                <td class="px-3 py-2 max-md:w-full max-md:py-1">
+                  <div
+                    class="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start md:flex-nowrap"
+                  >
+                    {#if p.selectable}
+                      <a
+                        data-sveltekit-preload-data="tap"
+                        href={resolve(projectHref('/dashboard', p.slug))}
+                        class="btn btn-sm"
+                        aria-label="Open {p.display_name}"
+                        data-testid="project-open-{p.slug}"
+                      >
+                        Open
+                      </a>
+                    {:else if p.status === 'building'}
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        disabled
+                        data-testid="project-building-{p.slug}"
+                      >
+                        Building…
+                      </button>
+                    {/if}
+                    {#if rowMenu(p).length > 0}
+                      <span data-testid="project-more-{p.slug}">
+                        <Menu
+                          label="More actions for {p.display_name}"
+                          triggerIcon="ellipsis"
+                          align={(wide?.current ?? true) ? 'end' : 'start'}
+                          triggerClass="btn btn-sm"
+                          items={rowMenu(p)}
+                        />
+                      </span>
+                    {/if}
+                  </div>
                 </td>
               </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-    </div>
+            {:else}
+              {#if !admin.loading}
+                <tr>
+                  <td colspan="7" class="px-3 py-6 text-center text-body text-fg-3">
+                    No projects.
+                  </td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div
+        class="mt-2 flex items-center gap-3 text-meta text-fg-3"
+        data-testid="projects-pager"
+      >
+        {#if admin.hasMore}
+          <InfiniteFooter
+            compact
+            shown={admin.list.length}
+            total={admin.total}
+            capped={false}
+            unknown={false}
+            noun="projects"
+            loading={admin.loading}
+            error={admin.loadError}
+            testid="projects-more"
+            onmore={() => admin.more()}
+          />
+        {:else}
+          <span>Showing {admin.list.length} of {admin.total}</span>
+        {/if}
+        {#if admin.sortCap !== null}
+          <span data-testid="projects-sort-cap">
+            Ranked among the {admin.sortCap} most recently updated.
+          </span>
+        {/if}
+      </div>
+    {/if}
   </main>
 </div>
 
-<CreateProjectDialog open={createOpen} {admin} onclose={() => (createOpen = false)} />
+<CreateProjectDialog
+  open={createOpen}
+  {admin}
+  initialKind={askedKind ?? 'workspace'}
+  onclose={closeCreate}
+/>
 <EditProjectDialog project={editing} {admin} onclose={() => (editing = null)} />
 <CloneSettingsDialog project={cloning} {admin} onclose={() => (cloning = null)} />
 <DeleteProjectDialog
@@ -343,3 +485,4 @@
   onclose={() => (pausing = null)}
   onchanged={() => void admin.load()}
 />
+<AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />

@@ -263,3 +263,39 @@ def test_path_seed_is_stable_and_depends_on_both_parts() -> None:
 def test_the_registered_loop_defaults_and_guard_percentile() -> None:
     assert (ls.BRANCHING, ls.MAX_DEPTH, ls.MIN_NODE, ls.MAX_REFINE) == (4, 3, 40, 8000)
     assert ls.GUARD_PERCENTILE == 95.0
+
+
+def _pure_pool(n: int, **kw: object) -> tuple[ls.Run, list[str]]:
+    truth = ['car'] * n
+    codes = np.zeros(n, dtype=np.int64)
+    run = ls.run_loop(codes, truth, _vectors(n), _must_not_split, seed=0, **kw)  # type: ignore[arg-type]
+    return run, truth
+
+
+def test_answers_given_in_an_earlier_round_are_reused_and_cost_nothing() -> None:
+    prior = dict.fromkeys(range(30), 'car')
+    run, _ = _pure_pool(150, prior=prior, fixed=set(prior))
+    assert (len(run.asked), len(run.review), len(run.propagated)) == (0, 0, 120)
+    assert set(run.propagated) == set(range(30, 150))
+
+
+def test_a_labelled_item_is_never_drawn_reviewed_or_relabelled() -> None:
+    fixed = set(range(100))
+    run, _ = _pure_pool(150, fixed=fixed)
+    assert (len(run.asked), len(run.propagated)) == (30, 20)
+    assert not (set(run.asked) | set(run.propagated) | run.review) & fixed
+    assert run.nodes == {'pass': 1}
+
+
+def test_a_cluster_with_nothing_left_to_label_is_not_looked_at() -> None:
+    run, _ = _pure_pool(150, fixed=set(range(150)))
+    assert (run.asked, run.review, run.propagated, run.nodes) == ({}, set(), {}, {})
+
+
+def test_items_outside_the_pool_are_skipped() -> None:
+    truth = ['car'] * 150
+    codes = np.zeros(150, dtype=np.int64)
+    codes[100:] = -1
+    run = ls.run_loop(codes, truth, _vectors(150), _must_not_split, seed=0)
+    assert all(i < 100 for i in [*run.asked, *run.propagated])
+    assert len(run.asked) + len(run.propagated) == 100

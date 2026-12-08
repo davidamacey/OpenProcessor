@@ -48,6 +48,16 @@ function render(over: Record<string, unknown> = {}) {
 const rows = () => [...target.querySelectorAll('[data-testid="target-row"]')];
 
 describe('OpenVocabTargetsTable', () => {
+  it('numbers the targets from 1 in words, not as #0', () => {
+    render();
+    expect(rows()[0]!.textContent).toContain('Target 1');
+    expect(rows()[1]!.textContent).toContain('Target 2');
+    expect(target.textContent).not.toContain('#0');
+    expect(
+      rows()[0]!.querySelector('[data-testid="target-up"]')!.getAttribute('aria-label'),
+    ).toBe('Move target 1 up');
+  });
+
   it('renders one row per target in served order with served cell labels', () => {
     render();
     expect(rows()).toHaveLength(2);
@@ -118,9 +128,10 @@ describe('OpenVocabTargetsTable', () => {
     expect(f.onremove).toHaveBeenCalledWith(0);
     expect(f.onadd).toHaveBeenCalledTimes(1);
     expect(
-      (rows()[0]!.querySelector('[data-testid="target-up"]') as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      rows()[0]!
+        .querySelector('[data-testid="target-up"]')!
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 
   it('offers no editing controls when read-only', () => {

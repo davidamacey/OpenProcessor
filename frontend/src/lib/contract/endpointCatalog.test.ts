@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
+import frontRoutes from '$contracts/json/front_routes.json';
 import { scanApiCallSites, type ApiCallSite } from './apiCallScanner';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,8 @@ const SCANNED_FILES = [
   'lib/api_cropWrites.ts',
   'lib/api_datasetImport.ts',
   'lib/api_export.ts',
+  'lib/api_images.ts',
+  'lib/api_libraryTidy.ts',
   'lib/api_ingest.ts',
   'lib/api_models.ts',
   'lib/api_packs.ts',
@@ -54,10 +57,10 @@ const SCANNED_FILES = [
   'lib/api_select.ts',
   'lib/api_settings.ts',
   'lib/api_stats.ts',
+  'lib/api_table.ts',
   'lib/api_train.ts',
   'lib/api_viz.ts',
   'lib/sse.ts',
-  'lib/components/SlotCard.svelte',
   'lib/api_vlm.ts',
   'lib/api_configTest.ts',
   'lib/api_openVocab.ts',
@@ -65,8 +68,47 @@ const SCANNED_FILES = [
   'lib/api_detector.ts',
   'lib/api_labelConfirmation.ts',
   'lib/api_labelOps.ts',
+  'lib/api_quality.ts',
+  'lib/api_map.ts',
   'lib/api_bulkIngest.ts',
   'lib/api_ingestSources.ts',
+  'lib/api_embeddingSpaces.ts',
+  'lib/api_jobs.ts',
+  'lib/api_nearDup.ts',
+  'lib/api_workflow.ts',
+  'lib/api_presets.ts',
+  'lib/api_library.ts',
+  'lib/api_libraryMetadata.ts',
+  'lib/api_librarySend.ts',
+  'lib/api_libraryPeople.ts',
+  'lib/api_libraryCollections.ts',
+  'lib/api_libraryReport.ts',
+  'lib/api_libraryPlaces.ts',
+  'lib/api_libraryPoints.ts',
+  'lib/api_libraryVideo.ts',
+  'lib/api_identityText.ts',
+  'lib/api_libraryExclusions.ts',
+  'lib/api_libraryThings.ts',
+  'lib/api_librarySettings.ts',
+  'lib/api_libraryEncoder.ts',
+  'lib/api_libraryCalendar.ts',
+  'lib/api_libraryMemories.ts',
+  'lib/api_libraryPrints.ts',
+  'lib/api_libraryStacks.ts',
+  'lib/api_libraryRanking.ts',
+  'lib/api_libraryToday.ts',
+  'lib/api_libraryRunning.ts',
+  'lib/api_libraryTidy.ts',
+  'lib/api_libraryViewer.ts',
+  'lib/api_libraryLookup.ts',
+  'lib/api_sharing.ts',
+  'lib/api_libraryLocked.ts',
+  'lib/api_libraryPhones.ts',
+  'lib/api_libraryBrowse.ts',
+  'lib/api_libraryPlates.ts',
+  'lib/api_libraryPlateAdmin.ts',
+  'lib/api_libraryVehicles.ts',
+  'lib/library/viewBeacon.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -82,6 +124,16 @@ const GLOBAL_SCANNED_FILES = [
   'lib/sse.ts',
   'lib/api_vlm.ts',
   'lib/api_combine.ts',
+  'lib/api_jobs.ts',
+  'lib/api_presets.ts',
+  'lib/api_embeddingSpaces.ts',
+  'lib/api_backup.ts',
+  'lib/api_sharing.ts',
+  'lib/api_sharingRecipient.ts',
+  'lib/api_libraryPhones.ts',
+  'lib/components/sharing/link/linkUpload.ts',
+  'lib/api_about.ts',
+  'lib/api_capabilities.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -93,11 +145,60 @@ const PROJECT_PREFIX_MARKER = '${projectPrefix(project)}';
 const PROJECT_PREFIX_SCANNED_FILES = [
   'lib/api_projects.ts',
   'lib/api_combine.ts',
+  'lib/api_libraryCalendar.ts',
+  'lib/api_sharingRecipient.ts',
 ] as const;
 
 function read(rel: string): string {
   return readFileSync(path.join(srcRoot, rel), 'utf-8');
 }
+
+/** The query keys of the library filter, as `LibraryFilter` (generated `libraryWire.ts`) sends
+ *  them: the four library reads below spread it with `qs({ ...query })`, which the scanner cannot
+ *  expand, so their overrides list the keys. A test pins this list to the generated type. */
+const LIBRARY_FILTER_KEYS = [
+  'taken_from',
+  'taken_to',
+  'on_this_day',
+  'class_name',
+  'place',
+  'geo_bbox',
+  'camera_model',
+  'lens_model',
+  'keyword',
+  'favourite',
+  'pick',
+  'album',
+  'not_in_album',
+  'has_location',
+  'text',
+  'smart_album',
+  'person',
+  'person_any',
+  'visibility',
+  'collapse_stacks',
+  'quality',
+  'event',
+  'trip',
+  'folder',
+  'rule',
+  'size_min_bytes',
+  'size_max_bytes',
+  'colour',
+  'media_kind',
+  'identity_text',
+  'identity_text_match',
+  'identity_text_to_check',
+];
+
+/** The query keys `getPlayback` and `getMotionPlayback` send: the generated `PlaybackQuery`, repeated keys (`supported`,
+ *  `failed`). A test pins this list to the generated type. */
+const PLAYBACK_KEYS = ['supported', 'failed'];
+
+/** The query keys `getSearch` sends: the library filter and the search terms; the generated
+ *  `SearchQuery` also holds `example_image_id`, which the screens do not send. A test pins this
+ *  list to the generated type. */
+const LIBRARY_SEARCH_KEYS = [...LIBRARY_FILTER_KEYS, 'q', 'language', 'cursor', 'limit'];
 
 /**
  * A handful of call sites compose the path from a runtime object
@@ -175,22 +276,12 @@ const MANUAL_OVERRIDES: Array<{
     file: 'lib/api_reprocess.ts',
     marker: 'export function runServedNextStep(',
     // step.method/step.path: a finished import's served `next_steps`
-    // entry. The spec's one documented example is
-    // `POST /regions/cluster`; anything else it serves is the server's
-    // own route.
-    path: '/regions/cluster',
+    // entry: `POST /clusters/runs` (cluster_regions) or
+    // `POST /cluster/umap/rebuild` (recluster); anything else it serves is
+    // the server's own route.
+    path: '/clusters/runs',
     method: 'POST',
     queryParams: [],
-  },
-  {
-    file: 'lib/components/SlotCard.svelte',
-    marker: 'const thumbUrl = $derived.by(',
-    // thumbCap.path(id, boxId, size) — a region slot declares
-    // '/crops/{id}/region_thumbnail?box_id={boxId}&size={size}'
-    // (capabilities.subBox.thumbnail.path).
-    path: '/crops/*/region_thumbnail',
-    method: 'GET',
-    queryParams: ['box_id', 'size'],
   },
   {
     file: 'lib/api_combine.ts',
@@ -204,6 +295,73 @@ const MANUAL_OVERRIDES: Array<{
     path: '/cluster/umap/rebuild',
     method: 'POST',
     queryParams: [],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelineBuckets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnMonths(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnPhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit'],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelinePhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit', 'order'],
+  },
+  {
+    // The grid asks the month of a photo by its id; `date` is the other way to ask, unused.
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelineLocate(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'image_id', 'granularity'],
+  },
+  {
+    file: 'lib/api_libraryMetadata.ts',
+    marker: 'export function getPhotoNeighbours(',
+    queryParams: [
+      ...LIBRARY_FILTER_KEYS,
+      'context',
+      'order',
+      'q',
+      'example_image_id',
+      'language',
+    ],
+  },
+  {
+    file: 'lib/api_libraryPlaces.ts',
+    marker: 'export function getFacets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
+  },
+  {
+    file: 'lib/api_libraryVideo.ts',
+    marker: 'export function getPlayback(',
+    queryParams: PLAYBACK_KEYS,
+  },
+  {
+    // The same `PlaybackQuery` as `getPlayback`, for the clip of a Live or motion photo.
+    file: 'lib/api_libraryVideo.ts',
+    marker: 'export function getMotionPlayback(',
+    queryParams: PLAYBACK_KEYS,
+  },
+  {
+    file: 'lib/api_libraryPlaces.ts',
+    marker: 'export function getSearch(',
+    queryParams: LIBRARY_SEARCH_KEYS,
+  },
+  {
+    // `qs({ ...query })` of a Pick of the generated PeopleQuery; the keys are its members.
+    file: 'lib/api_libraryPeople.ts',
+    marker: 'export function getPeople(',
+    queryParams: ['cursor', 'limit', 'include_hidden', 'named', 'sort'],
   },
 ];
 
@@ -452,7 +610,7 @@ function findOperation(
   };
 }
 
-/** Per-track wrapper modules (docs/design/w9-p4-w5-w10-ui-plan-2026-10-01.md);
+/** Per-track wrapper modules (w9/w10 UI plan);
  *  each must exist and sit in the scanner lists its track needs. */
 const TRACK_WRAPPER_FILES = new Set<string>([
   'lib/api_vlm.ts',
@@ -470,18 +628,64 @@ const TRACK_WRAPPER_FILES = new Set<string>([
  *  entry, fails instead of reporting a check that asserted nothing. */
 const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_clusters.ts GET /clusters',
-  'lib/api_clusters.ts GET /crops',
   'lib/api_cropRead.ts GET /crops',
+  'lib/api_images.ts GET /images',
+  'lib/api_cropRead.ts GET /crops/locate',
   'lib/api_review.ts GET /review/*',
   'lib/api_review.ts GET /review/*/locate',
+  'lib/api_review.ts GET /review/tabs',
   'lib/api_cropRead.ts GET /search/similar',
   'lib/api_cropRead.ts POST /search/image',
   'lib/api_cropRead.ts GET /search/text',
   'lib/api_stats.ts GET /stats/dataset',
   'lib/api_autoLabel.ts POST /pipeline/auto_label/start',
   'lib/api_detector.ts GET /detections/summary',
+  'lib/api_images.ts GET /images/locate',
+  'lib/api_map.ts GET /map/cells',
+  'lib/api_table.ts GET /table',
+  // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
+  'lib/api_viz.ts GET /viz/projection',
+  // A spread of the library filter and the page limit (the events list).
+  'lib/api_libraryCalendar.ts GET /library/events',
+  // A spread of the match state, the cursor and the page limit (the calendar matches list).
+  'lib/api_libraryCalendar.ts GET /library/calendar/matches',
+  // A spread of the library filter and the page limit (the stacks and culling lists).
+  'lib/api_libraryStacks.ts GET /library/stacks',
+  'lib/api_libraryStacks.ts GET /library/culling/suggestions',
+  // A spread of the library filter, the cursor and the page limit (the photos of one colour).
+  'lib/api_libraryBrowse.ts GET /library/colours/*/photos',
 ]);
 const unresolvedSeen = new Set<string>();
+
+/** Routes the Rust front serves itself: they are not in the Python OpenAPI snapshot. The list is
+ *  `contracts/json/front_routes.json`, generated from the front's sources and read by
+ *  `scripts/docs/check_docs_vs_code.py` too. `METHOD path` as the scanner resolves a scoped call. */
+const SCOPE_PREFIX = '/curation/projects/{project}';
+const FRONT_ROUTES = new Set<string>(
+  frontRoutes.routes
+    .filter((route) => route.path.startsWith(`${SCOPE_PREFIX}/`))
+    .map((route) => `${route.method} ${route.path.slice(SCOPE_PREFIX.length)}`),
+);
+
+/** Routes the frontend already calls whose backend lane has not merged yet, like the backend's
+ *  PENDING filter families. A call is excused only when its `METHOD path` (as the scanner resolves
+ *  it) is listed. A listed route that now exists in the OpenAPI snapshot fails: the backend lane
+ *  deletes its own lines. A listed route no file calls fails too, so the list cannot rot. */
+const PENDING_ROUTES: Array<{
+  route: string;
+  lane: string;
+  chapter: number;
+  scope?: 'global';
+}> = [
+  { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
+  { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
+];
+const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
+  `${scope}:${route}`;
+const PENDING = new Map(
+  PENDING_ROUTES.map((p) => [pendingKey(p.scope ?? 'scoped', p.route), p]),
+);
+const pendingSeen = new Set<string>();
 
 function describeCalls(
   file: string,
@@ -495,6 +699,26 @@ function describeCalls(
 
     for (const call of calls) {
       const label = `${call.method} ${call.path}`;
+      if (scope === 'scoped' && FRONT_ROUTES.has(label)) {
+        it(`${label} is served by the Rust front and is not in the OpenAPI contract`, () => {
+          expect(
+            findOperation(call.path, call.method, scope),
+            `${label} is in FRONT_ROUTES but the OpenAPI contract still holds it`,
+          ).toBeNull();
+        });
+        continue;
+      }
+      const pending = PENDING.get(pendingKey(scope, label));
+      if (pending) {
+        pendingSeen.add(pendingKey(scope, label));
+        it(`${label} is pending its backend lane (${pending.lane}, chapter ${pending.chapter})`, () => {
+          expect(
+            findOperation(call.path, call.method, scope),
+            `${label} now exists in the OpenAPI contract: remove it from the pending list`,
+          ).toBeNull();
+        });
+        continue;
+      }
       it(`${label} exists in the OpenAPI contract`, () => {
         const op = findOperation(call.path, call.method, scope);
         expect(
@@ -543,6 +767,12 @@ describe('endpoint catalog: every GLOBAL call resolves to a real OpenAPI operati
   }
 });
 
+describe('endpoint catalog: the pending-route list', () => {
+  it('holds only routes some scanned file calls', () => {
+    expect([...PENDING.keys()].filter((r) => !pendingSeen.has(r))).toEqual([]);
+  });
+});
+
 describe('findOperation matching', () => {
   it('does not let a literal sibling route (/projects/combine/{job_id}) shadow a project-scoped one', () => {
     expect(findOperation('/clusters', 'GET')?.openApiPath).toBe(
@@ -581,5 +811,46 @@ describe('findOperation matching', () => {
 describe('endpoint catalog: query keys the scanner cannot resolve', () => {
   it('are exactly the named UNRESOLVED_QUERY entries', () => {
     expect([...unresolvedSeen].sort()).toEqual([...UNRESOLVED_QUERY].sort());
+  });
+});
+
+/** The members of an interface of the generated `contracts/ts/libraryWire.ts`. */
+function members(name: string): string[] {
+  const wire = readFileSync(
+    path.resolve(srcRoot, '..', '..', 'contracts', 'ts', 'libraryWire.ts'),
+    'utf-8',
+  );
+  const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(wire)?.[1] ?? '';
+  return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]);
+}
+
+describe('endpoint catalog: the library filter keys', () => {
+  it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
+    expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
+    expect(members('NeighboursQuery').sort()).toEqual(
+      [
+        ...LIBRARY_FILTER_KEYS,
+        'context',
+        'order',
+        'q',
+        'example_image_id',
+        'language',
+        'reach',
+      ].sort(),
+    );
+    expect(members('TimelineLocateQuery').filter((k) => k !== 'date')).toEqual([
+      ...LIBRARY_FILTER_KEYS,
+      'image_id',
+      'granularity',
+    ]);
+  });
+
+  it('the playback and search keys are members of the generated PlaybackQuery and SearchQuery', () => {
+    expect(members('PlaybackQuery')).toEqual(PLAYBACK_KEYS);
+    expect(
+      members('SearchQuery')
+        .filter((k) => k !== 'example_image_id')
+        .sort(),
+    ).toEqual([...LIBRARY_SEARCH_KEYS].sort());
   });
 });

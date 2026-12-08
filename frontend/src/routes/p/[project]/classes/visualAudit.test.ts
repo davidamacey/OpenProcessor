@@ -1,5 +1,5 @@
 /**
- * Mount tests for the /classes fixes from docs/design/visual-audit-2026-09-24.md:
+ * Mount tests for the /classes fixes from the visual audit:
  *
  *  - L1: "Total (in cluster)" showed `sample_count` (widget_a 271) though its
  *    header promised the cluster page's "in cluster" number (270).
@@ -19,10 +19,10 @@ const CLASSES = {
     {
       class_id: 5,
       class_name: 'widget_a',
+      display_name: 'widget_a',
       group: 'cars',
       sample_count: 271,
       validated_count: 35,
-      cluster_size: 270,
       deprecated: false,
       hotkey_letter: null,
       adequacy: 'warn',
@@ -31,10 +31,10 @@ const CLASSES = {
     {
       class_id: 6,
       class_name: 'widget_b',
+      display_name: 'widget_b',
       group: 'cars',
       sample_count: 12,
       validated_count: 0,
-      cluster_size: 12,
       deprecated: false,
       hotkey_letter: null,
       adequacy: 'block',
@@ -51,6 +51,7 @@ const SUMMARY = {
       label: 'classic_widget',
       count: 3,
       sample_crop_ids: [],
+      sample_thumbnail_urls: [],
       flag: null,
       class_id: null,
     },
@@ -60,6 +61,7 @@ const SUMMARY = {
       label: 'widget_c',
       count: 156,
       sample_crop_ids: [],
+      sample_thumbnail_urls: [],
       flag: 'generic_parent',
       class_id: null,
     },
@@ -67,6 +69,7 @@ const SUMMARY = {
       label: 'widget_bs',
       count: 9,
       sample_crop_ids: [],
+      sample_thumbnail_urls: [],
       flag: 'existing_class',
       class_id: 6,
     },
@@ -122,23 +125,23 @@ async function render(): Promise<HTMLDivElement> {
   return target;
 }
 
-describe('L1: Total (in cluster) is cluster_size', () => {
-  it('shows 270 (cluster_size), not 271 (sample_count)', async () => {
+describe('L1: the Items column is the served item count', () => {
+  it('shows 271 (sample_count): the API serves no per-class cluster size', async () => {
     const el = await render();
     const cell = el.querySelector(
-      '[data-testid="class-row-5"] [data-testid="in-cluster"]',
+      '[data-testid="class-row-5"] [data-testid="item-count"]',
     );
-    expect(cell?.textContent?.trim()).toBe('270');
+    expect(cell?.textContent?.trim()).toBe('271');
   });
 });
 
 describe('L5: Validated says how many are frozen test crops', () => {
-  it('adds "incl. 5 test" for a class with held-out crops, nothing otherwise', async () => {
+  it('adds "5 in test" for a class with held-out crops, nothing otherwise', async () => {
     const el = await render();
     const widget_a = el.querySelector('[data-testid="class-row-5"]');
     expect(
       widget_a?.querySelector('[data-testid="validated-test-suffix"]')?.textContent,
-    ).toBe('incl. 5 test');
+    ).toBe('5 in test');
     const widget_b = el.querySelector('[data-testid="class-row-6"]');
     expect(widget_b?.querySelector('[data-testid="validated-test-suffix"]')).toBeNull();
   });
@@ -148,7 +151,7 @@ describe('L2: every proposal term is actionable, biggest first', () => {
   it('lists flagged and un-flagged terms in one list, sorted by count', async () => {
     const el = await render();
     const labels = [...el.querySelectorAll('[data-testid="proposal-row"]')].map((r) =>
-      r.querySelector('.text-sm')?.textContent?.trim(),
+      r.querySelector('.text-body')?.textContent?.trim(),
     );
     expect(labels).toEqual(['widget_c', 'widget_bs', 'classic_widget']);
   });

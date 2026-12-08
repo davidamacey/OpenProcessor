@@ -6,7 +6,8 @@ Also the per-crop answers the assist chunk now reports.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+import uuid
+from typing import Any
 
 import pytest
 
@@ -16,12 +17,8 @@ from src.services.curation.assist.chunk import process_chunk
 from src.services.curation.assist.proposal import ClassAnswer
 from src.services.curation.assist.slot_write import RunMeta
 from src.services.curation.assist_loop.evaluate import GateParams, judge
-from src.services.curation.class_write_guard import ClassWriteGuard
 from src.services.curation.vlm_class_batch import class_context
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 GATE = GateParams(theta=0.9, alpha=0.05, max_dissent=1)
 REGISTRY = frozenset({'car', 'truck'})
@@ -29,7 +26,7 @@ N = 2000
 
 
 def _answers(**counts: int) -> list[ClassAnswer]:
-    out = []
+    out: list[Any] = []
     for name, count in counts.items():
         out.extend(ClassAnswer(class_name=name) for _ in range(count))
     return out
@@ -149,8 +146,8 @@ def test_two_validated_members_are_too_few_to_veto() -> None:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    w = make_world(tmp_path, monkeypatch)
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    w = make_world(monkeypatch)
     w.add_cluster(10001, {'car': 3, 'truck': 2}, prefix='a')
     return w
 
@@ -159,12 +156,10 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 def test_process_chunk_reports_which_crop_gave_which_answer(world: World) -> None:
     ids = sorted(world.truth)
     vlm = FakeVlm(world.truth, answers={ids[0]: None})
-    ctx = asyncio.run(class_context(vlm, ClassWriteGuard('assist_run'), revision=None))
-    meta = RunMeta('run1', CREATED_AT, 'fake-vlm@1', 'fake-vlm', 'generic', None)
+    ctx = asyncio.run(class_context(vlm, revision=None))
+    meta = RunMeta(str(uuid.UUID(int=1)), CREATED_AT, 'fake-vlm@1', 'fake-vlm', 'generic', None)
 
-    out = asyncio.run(
-        process_chunk(world.os, ctx, ids, classify=True, attributes=False, meta=meta)  # type: ignore[arg-type]
-    )
+    out = asyncio.run(process_chunk(ctx, ids, classify=True, attributes=False, meta=meta))
 
     by_crop = {a.crop_id: a.class_name for a in out.answers}
     assert by_crop == {cid: world.truth[cid] for cid in ids[1:]}

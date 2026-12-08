@@ -73,17 +73,23 @@ def _parse_inline(text: str) -> dict[int, str]:
 
 
 def read_names(data_yaml_path: str | Path) -> dict[int, str]:
-    """``{class_id: name}`` from a YOLO ``data.yaml`` without a YAML dependency.
-
-    Handles the forms the exporters and converters write: an inline list or
-    dict after ``names:`` (``names: ["a", "b"]``) and a block of
-    ``  <id>: <name>`` or ``  - <name>`` lines below ``names:``. Missing
-    file or no ``names`` key -> ``{}``.
-    """
+    """``{class_id: name}`` from a YOLO ``data.yaml`` file (see :func:`parse_names`); a missing
+    file -> ``{}``."""
     path = Path(data_yaml_path)
     if not path.is_file():
         return {}
-    lines = path.read_text(encoding='utf-8').splitlines()
+    return parse_names(path.read_text(encoding='utf-8'))
+
+
+def parse_names(text: str) -> dict[int, str]:
+    """``{class_id: name}`` from the text of a YOLO ``data.yaml`` without a YAML dependency.
+
+    Handles the forms the exporters and converters write: an inline list or
+    dict after ``names:`` (``names: ["a", "b"]``) and a block of
+    ``  <id>: <name>`` or ``  - <name>`` lines below ``names:``. No ``names``
+    key -> ``{}``.
+    """
+    lines = text.splitlines()
     for i, line in enumerate(lines):
         if not line.startswith('names:'):
             continue
@@ -111,11 +117,19 @@ def read_names(data_yaml_path: str | Path) -> dict[int, str]:
 
 def read_export_id_map(root: str | Path) -> dict[int, int]:
     """``{registry_id: export_id}`` from ``<root>/class_registry.json`` (``{}`` if absent)."""
-    path = Path(root) / 'class_registry.json'
     try:
-        raw = json.loads(path.read_text(encoding='utf-8')).get('export_id_map') or {}
+        return parse_export_id_map((Path(root) / 'class_registry.json').read_text(encoding='utf-8'))
+    except OSError:
+        return {}
+
+
+def parse_export_id_map(text: str) -> dict[int, int]:
+    """``{registry_id: export_id}`` from the text of a ``class_registry.json`` (``{}`` when it has
+    no readable map)."""
+    try:
+        raw = json.loads(text).get('export_id_map') or {}
         return {int(k): int(v) for k, v in raw.items()}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError):
         return {}
 
 
@@ -355,6 +369,8 @@ __all__ = [
     'from_given',
     'invert_export_id_map',
     'normalize_name',
+    'parse_export_id_map',
+    'parse_names',
     'read_export_id_map',
     'read_names',
     'resolve_by_names',

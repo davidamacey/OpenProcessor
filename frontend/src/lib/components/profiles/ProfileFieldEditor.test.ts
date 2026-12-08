@@ -67,6 +67,12 @@ const q = <T extends Element = HTMLElement>(sel: string) => target.querySelector
 describe('ProfileFieldEditor on the v0.4.0 gating rows', () => {
   const gate = (id: string) => gatingSchemaFixture().fields.find((f) => f.field === id)!;
 
+  it('keeps the label that names a checkbox a 24 px pointer target (WCAG 2.2, 2.5.8)', () => {
+    render({ field: gate('gate_hit_rate'), value: false });
+    const named = q<HTMLElement>('label[for]')!;
+    expect(named.classList.contains('min-h-6')).toBe(true);
+  });
+
   it('renders a bool, an int and a float gate row from the served schema alone', () => {
     const onchange = render({ field: gate('gate_hit_rate'), value: false });
     expect(target.textContent).toContain('Gate on hit rate');
@@ -101,6 +107,34 @@ describe('ProfileFieldEditor', () => {
     expect(q('[data-testid="field-facts"]')!.textContent).toMatch(
       /default: 1\s*· 1 to 64/,
     );
+  });
+
+  it("says a choice field's default by the choice's label, not the id it is stored under", () => {
+    render({
+      field: { ...field('text_reader'), default: 'ocr' },
+      value: 'ocr',
+    });
+    const facts = q('[data-testid="field-facts"]')!.textContent;
+    expect(facts).toMatch(/default:\s*OCR/);
+    expect(facts).not.toContain('default: ocr');
+  });
+
+  it('shows no facts line for a field with no default and no range', () => {
+    render({
+      field: { ...field('max_regions_per_item'), default: null, min: null, max: null },
+      value: 4,
+    });
+    expect(q('[data-testid="field-facts"]')).toBeNull();
+  });
+
+  it('shows the range alone when there is no default', () => {
+    render({
+      field: { ...field('max_regions_per_item'), default: null },
+      value: 4,
+    });
+    const facts = q('[data-testid="field-facts"]')!.textContent!;
+    expect(facts).toContain('1 to 64');
+    expect(facts).not.toContain('default');
   });
 
   it('int: a number input that emits numbers, and null when emptied', () => {
@@ -251,10 +285,13 @@ describe('ProfileFieldEditor', () => {
     expect(onchange).toHaveBeenLastCalledWith('{oops');
   });
 
-  it('applies_when off in the saved revision: dimmed with a note, still editable', () => {
+  it('applies_when off in the saved revision: marked with a note, never dimmed (contrast), still editable', () => {
     render({ field: field('segmenter_text_prompt'), value: 'tag', applies: false });
     const row = q('[data-testid="profile-field"]')!;
-    expect(row.classList.contains('opacity-60')).toBe(true);
+    expect(row.getAttribute('data-applies')).toBe('false');
+    expect(row.className).toContain('border-l-warn-line');
+    expect(row.className).not.toMatch(/opacity-/);
+    expect(q('[data-testid="field-not-applied"]')!.className).not.toMatch(/\/\d+/);
     expect(q('[data-testid="field-not-applied"]')!.textContent).toContain(
       'segmenter is off',
     );

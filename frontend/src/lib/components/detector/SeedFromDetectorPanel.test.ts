@@ -27,6 +27,7 @@ function render(over: Partial<SeedDeps> = {}) {
     getConfig: async () => ({
       detector: {
         model: 'm',
+        display_name: 'm',
         version: '1',
         input_size: 640,
         assigns_class: false,
@@ -107,6 +108,7 @@ describe('SeedFromDetectorPanel', () => {
       getConfig: async () => ({
         detector: {
           model: 'm',
+          display_name: 'm',
           version: '1',
           input_size: 640,
           assigns_class: false,

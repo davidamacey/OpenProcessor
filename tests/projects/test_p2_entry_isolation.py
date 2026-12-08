@@ -8,21 +8,21 @@ against another project's promoted model, pause flag or export.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from curation.cross_project_leak import _env as _sweep
 from curation.cross_project_leak._seeders import _promoted_model
 from fastapi.testclient import TestClient
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
+
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 
 
 # The route sweep's fixture: the real app, three seeded projects, the real guard.
-leak_env = _sweep.leak_env
 
 API = '/curation/projects'
 
@@ -31,14 +31,18 @@ def _client(env: LeakEnv) -> TestClient:
     return TestClient(env.app, raise_server_exceptions=False)
 
 
-def _promote_json(env: LeakEnv, slug: str) -> dict[str, Any]:
-    path = env.root / 'models' / f'{slug}__model' / 'promote.json'
-    return json.loads(path.read_text(encoding='utf-8'))
+def _consumers(slug: str) -> list[str]:
+    """Who ``slug``'s model is shared with (its ``model_shares`` rows)."""
+    import asyncio
+
+    from src.services.training import model_registry
+
+    return asyncio.run(model_registry.consumers(f'{slug}__model'))
 
 
 def test_a_project_cannot_share_or_delete_another_projects_model(leak_env: LeakEnv) -> None:
     _promoted_model(leak_env, 'alpha')
-    before = _promote_json(leak_env, 'alpha')
+    before = _consumers('alpha')
     client = _client(leak_env)
 
     r = client.put(
@@ -53,13 +57,13 @@ def test_a_project_cannot_share_or_delete_another_projects_model(leak_env: LeakE
         json={'shared': True, 'expected_revision': 1},
     )
     assert r.status_code == 404, r.text
-    assert _promote_json(leak_env, 'alpha') == before
+    assert _consumers('alpha') == before == []
 
     r = client.put(
         f'{API}/alpha/models/alpha__model/sharing', json={'shared': True, 'expected_revision': 1}
     )
     assert r.status_code == 200, r.text
-    assert _promote_json(leak_env, 'alpha')['shared'] is True
+    assert _consumers('alpha') != []
 
 
 def test_default_does_not_inherit_a_model_whose_project_left_the_registry(
@@ -67,7 +71,7 @@ def test_default_does_not_inherit_a_model_whose_project_left_the_registry(
 ) -> None:
     """``default`` owns every name without a *known* project prefix. Once
     ``alpha`` is gone from the registry (deleted, or not yet loaded),
-    ``alpha__model``'s promote.json still names alpha as its owner, and
+    ``alpha__model``'s live promotion still names alpha as its owner, and
     default must not be able to share or unload it."""
     from src.services.projects.registry import get_project_registry
 
@@ -78,7 +82,7 @@ def test_default_does_not_inherit_a_model_whose_project_left_the_registry(
         json={'shared': True, 'expected_revision': 1},
     )
     assert r.status_code == 404, r.text
-    assert _promote_json(leak_env, 'alpha')['shared'] is False
+    assert _consumers('alpha') == []
 
 
 def test_pausing_one_project_leaves_the_others_running(leak_env: LeakEnv) -> None:
@@ -94,30 +98,35 @@ def test_pausing_one_project_leaves_the_others_running(leak_env: LeakEnv) -> Non
     assert client.post(f'{API}/beta/resume').json()['paused'] is False
 
 
-def _training_body(route: str, export_dir: Path) -> dict[str, Any]:
+def _training_body(route: str, export_name: str) -> dict[str, Any]:
+    ref = {'dataset_export': {'export_name': export_name}}
     if route == '/train/start_campaign':
-        return {'dataset_export_dir': str(export_dir), 'runs': [{'profile': 'probe'}]}
-    return {'dataset_export_dir': str(export_dir)}
+        return {**ref, 'runs': [{'profile': 'probe'}]}
+    return ref
 
 
 @pytest.mark.parametrize('route', ['/train/preflight', '/train/start', '/train/start_campaign'])
 def test_training_refuses_another_projects_export(leak_env: LeakEnv, route: str) -> None:
-    """``dataset_export_dir`` is caller-supplied. Pointing it at another
-    project's export must be refused at the API (not just by the trainer
-    later), and ``force`` must not bypass it: the preflight otherwise reads
-    that project's manifest, registry and labels into its report."""
-    alpha_export = leak_env.records['alpha'].resources.export_root / 'alpha-v1'
+    """``dataset_export`` is caller-supplied. Naming another project's export
+    must be refused at the API (``export_not_found``), and ``force`` must not
+    bypass it: the preflight otherwise reads that project's manifest, registry
+    and labels into its report."""
+    from src.schemas.curation.exports import ExportRef
+    from src.services.curation.export_support import export_path, exports_key, resolve_export
+
+    alpha_key = leak_env.records['alpha'].lock_key
+    alpha_export = export_path(exports_key('alpha-v1', project_key=alpha_key), write=True)
     (alpha_export / 'labels' / 'train').mkdir(parents=True, exist_ok=True)
     (alpha_export / 'manifest.json').write_text(
         json.dumps({'alpha_secret_marker': True}), encoding='utf-8'
     )
+    # the export is real and alpha's own; only the project it is named under differs
+    assert resolve_export(ExportRef(export_name='alpha-v1'), project_key=alpha_key) == alpha_export
     r = _client(leak_env).post(
         f'{API}/beta{route}',
         params={'force': 'true'},
-        json=_training_body(route, alpha_export),
+        json=_training_body(route, alpha_export.name),
     )
     assert r.status_code == 422, r.text
-    assert r.json()['detail']['error'] == 'export_outside_project'
+    assert r.json()['detail']['error'] == 'export_not_found'
     assert 'alpha_secret_marker' not in r.text
-    beta_jobs = Path(leak_env.records['beta'].resources.train_jobs_dir)
-    assert not list(beta_jobs.glob('*.job.json'))

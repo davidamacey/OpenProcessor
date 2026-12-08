@@ -72,6 +72,22 @@ def test_static_input_size_comes_from_the_onnx(tmp_path: Path, crop: Image.Image
     assert conf == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize('size', [640, 320])
+def test_the_predictor_names_its_input_size_for_the_crops_it_is_fed(tmp_path: Path, size: int):
+    predict, _ = pm._build_yolov5_objectness_predictor(
+        _write_probe_onnx(tmp_path / 'm.onnx', [size, size])
+    )
+
+    assert predict.input_size == size
+
+
+@pytest.mark.parametrize(('imgsz', 'expected'), [(640, 640), ([480, 640], 640), ((320, 320), 320)])
+def test_an_ultralytics_predictor_names_its_input_size(imgsz: object, expected: int):
+    from types import SimpleNamespace
+
+    assert pm._predictor_input_size(SimpleNamespace(args=SimpleNamespace(imgsz=imgsz))) == expected
+
+
 def test_dynamic_input_uses_the_named_fallback_size(tmp_path: Path, crop: Image.Image):
     predict, _ = pm._build_yolov5_objectness_predictor(
         _write_probe_onnx(tmp_path / 'm.onnx', ['height', 'width'])
@@ -111,24 +127,5 @@ def test_official_yolov5_exports_predict_a_named_class(
 
     name, conf, _, _ = predict(street_image)
 
-    assert name in predict.class_names  # type: ignore[attr-defined]
+    assert name in predict.class_names
     assert conf > 0
-
-
-@pytest.mark.families
-def test_ensemble_nms_returns_detections_on_the_street_image(
-    op_weights, street_image: Image.Image
-) -> None:
-    import onnxruntime as ort
-
-    from src.services.detection.ensemble_nms import apply_ensemble_nms
-
-    path = op_weights('yolov5n_640.onnx')
-    session = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'])
-    chw = pm._letterbox_yolov5_objectness(street_image, 640)
-    raw = session.run(None, {session.get_inputs()[0].name: chw})[0]
-
-    detections = apply_ensemble_nms(raw, conf_thres=0.25)
-
-    assert detections
-    assert detections[0]

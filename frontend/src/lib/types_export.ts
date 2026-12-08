@@ -45,15 +45,13 @@ export interface ExportStatus {
    *  response never carries this). */
   progress?: number;
   job_id?: string | null;
-  /** On success: directory the manifest was written to. Same as `path`. */
-  export_dir?: string | null;
+  /** The current export's version folder name; `null` when there is none. */
+  export_name?: string | null;
   /** On failure: the error message (synthesized from `ExportResult`
    *  only — the GET response never carries this). */
   error?: string | null;
   /** Optional human-readable detail. */
   message?: string | null;
-  /** Resolved export directory — same value as `export_dir`. */
-  path?: string | null;
   version_tag?: string | null;
   dataset_sha?: string | null;
   seed?: number | null;
@@ -75,6 +73,11 @@ export interface ExportStatus {
   /** Objects per class per split. `null` for an export written before
    *  this was recorded. */
   class_split_counts?: ExportClassSplitCounts[] | null;
+  /** Objects a new unfiltered export would write with the saved training-set choice, counted to a
+   *  cap; `null` when the count failed. */
+  n_objects?: number | null;
+  /** True when `n_objects` stopped at the cap (it is at least that). */
+  n_objects_capped?: boolean | null;
   /** Whether `POST /export/yolo` would run now (an unfiltered export);
    *  `null` when the cohort count failed. Only `false` blocks. */
   can_export?: boolean | null;
@@ -101,6 +104,17 @@ export interface ExportSkippedItems {
   no_usable_box_or_class: number;
 }
 
+/** `POST {API_PREFIX}/export/yolo/preview`: what an export would write, nothing written. */
+export interface ExportPreview {
+  image_count: number;
+  object_count: number;
+  images_dropped_not_fully_labeled: number;
+  images_with_unlabeled_items: number;
+  unlabeled_items_on_exported_images: number;
+  /** The served reason to think twice; null when the export looks fine. */
+  warning: string | null;
+}
+
 /**
  * Server response from `POST {API_PREFIX}/export/yolo` — synchronous
  * (verified live against OpenProcessor's `export_yolo`, `src/routers/curation/export.py`:
@@ -113,9 +127,9 @@ export interface ExportSkippedItems {
  */
 export interface ExportResult {
   status: string;
-  export_dir?: string | null;
+  /** The version folder's name; the export is named by it. */
+  export_name?: string | null;
   version_tag?: string | null;
-  manifest_path?: string | null;
   dataset_sha?: string | null;
   /** Images per split. */
   split_counts?: Record<string, number> | null;
@@ -149,10 +163,9 @@ export interface ExportResult {
 /** Server response from `POST {API_PREFIX}/export/single_class`. */
 export interface SingleClassExportResult {
   status: string;
-  export_dir: string;
+  profile_name: string;
+  export_name: string;
   version_tag?: string | null;
-  manifest_path: string;
-  data_yaml_path: string;
   dataset_sha: string;
   frozen_test_sha?: string | null;
   split_counts: Record<string, number>;
@@ -161,7 +174,6 @@ export interface SingleClassExportResult {
   positive_images?: number | null;
   background_images?: number | null;
   positives_zero_warning?: boolean | null;
-  current_symlink?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
 }
@@ -171,7 +183,7 @@ export interface SingleClassExportStatus {
   status: 'idle' | 'unknown' | 'success' | string;
   profile_name: string;
   last_run: string | null;
-  export_dir?: string | null;
+  export_name?: string | null;
   dataset_kind?: string | null;
   dataset_sha?: string | null;
   frozen_test_sha?: string | null;
@@ -185,6 +197,12 @@ export interface SingleClassExportStatus {
   split_counts?: Record<string, number> | null;
 }
 
+/** An export named for the server: `profile_name` is `null` for a multi-class export. */
+export interface ExportRef {
+  profile_name: string | null;
+  export_name: string;
+}
+
 /** One materialized dataset version from `GET {API_PREFIX}/export/datasets`. */
 export interface ExportDataset {
   /** The `/methods` export-axis id that produced it: `yolo` (multi-class)
@@ -192,7 +210,8 @@ export interface ExportDataset {
   kind: string;
   /** Narrowed exports only — which single-class profile wrote it. */
   profile_name?: string | null;
-  export_dir: string;
+  /** The version folder's name; with `profile_name` it names the export. */
+  export_name: string;
   version_tag: string;
   image_count?: number | null;
   /** Exported objects (label lines) across all images. */
@@ -235,6 +254,8 @@ export interface TestHoldoutFreezeResult {
   percent: number;
   /** Floor per class — all of a class smaller than this is frozen. */
   min_per_class: number;
+  /** Frozen items pulled in as near-duplicates of a selected item (counted in `n_frozen`). */
+  moved_by_near_dup: number;
 }
 
 /** Server response from `GET {API_PREFIX}/test_holdout/stats`. */
@@ -245,4 +266,45 @@ export interface TestHoldoutStats {
    *  — the frontend's "below 5 test crops" copy reads this, never a
    *  hardcoded 5. */
   min_test_per_class: number;
+}
+
+/** `TrainingSetDetector` of `GET {P}/training_set`: one detector, two versions of a model are two. */
+export interface TrainingSetDetector {
+  /** Sent back unchanged; never built or split by the screen. */
+  id: string;
+  name: string;
+  version: string;
+  /** What to show. */
+  label: string;
+  in_training_set: boolean;
+  n_objects: number;
+  n_labelled: number;
+  /** Both counts stopped at the cap: more exist. */
+  counts_capped: boolean;
+}
+
+/** `GET {P}/training_set` (`TrainingSetResponse`). */
+export interface TrainingSet {
+  /** The settings revision; sent back as `expected_revision`. */
+  revision: number;
+  detectors: TrainingSetDetector[];
+}
+
+/** `PUT {P}/training_set/detectors` body (`TrainingSetDetectorsUpdate`): the detectors switched
+ *  OFF; every other one is in. */
+export interface TrainingDetectorsUpdate {
+  excluded_detectors: string[];
+  expected_revision: number;
+}
+
+/** `PUT {P}/training_set/detectors` answer (`TrainingSetSaved`). */
+export interface TrainingSetSaved {
+  revision: number;
+  excluded_detectors: string[];
+}
+
+/** The request field both export requests (`ExportYoloRequest`, `ExportSingleClassRequest`)
+ *  carry: detector ids to leave out of that one export instead of the saved choice. */
+export interface ExportDetectorOverride {
+  excluded_detectors?: string[] | null;
 }

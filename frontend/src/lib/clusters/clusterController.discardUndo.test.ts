@@ -66,7 +66,6 @@ describe('discardSelected then undoLast', () => {
     vi.mocked(discardCropsBatch).mockResolvedValue({
       items: [crop('a')],
       discarded: 1,
-      conflicts: [],
       not_found: ['b'],
     });
     const errorSpy = vi.spyOn(toastStore, 'error').mockImplementation(() => 'x');
@@ -138,7 +137,7 @@ describe('discardSelected then undoLast', () => {
 
 // ---------------------------------------------------------------------
 // undoLast: the `if (cropPager.items.some(...))` branch the audit found
-// surviving as an `if (false)` mutant (docs/design/test-audit-2026-09-24.md
+// surviving as an `if (false)` mutant (test audit
 // §2.2, old +page.svelte:634) -- both branches, in-place replace vs.
 // prepend, are exercised explicitly here.
 //

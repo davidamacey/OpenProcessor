@@ -4,19 +4,23 @@ write then changes."""
 
 from __future__ import annotations
 
-from typing import Any, Self
+from typing import TYPE_CHECKING, Self
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
-from src.config import get_curation_config
+from src.config.project_context import current_project_id
+from src.domain.item_filter import MAX_SELECTION_IDS
 from src.services.curation.item_selection import (
     MAX_BULK_SELECTION,
-    MAX_SELECTION_IDS,
     ItemSelection,
     SelectionError,
     resolve_selection,
 )
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class SelectionTargets(BaseModel):
@@ -35,16 +39,14 @@ class SelectionTargets(BaseModel):
         return self
 
 
-async def selected_crop_ids(opensearch: Any, targets: SelectionTargets) -> list[str]:
+async def selected_crop_ids(session: AsyncSession, targets: SelectionTargets) -> list[str]:
     """The ids the request names (``422`` when a selection is malformed or
     larger than :data:`MAX_BULK_SELECTION`)."""
     if targets.crop_ids is not None:
         return list(dict.fromkeys(targets.crop_ids))
     assert targets.selection is not None
     try:
-        ids = await resolve_selection(
-            opensearch, targets.selection, index=get_curation_config().items_index
-        )
+        ids = await resolve_selection(session, current_project_id(), targets.selection)
     except SelectionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if len(ids) > MAX_BULK_SELECTION:

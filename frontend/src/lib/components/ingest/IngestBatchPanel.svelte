@@ -1,7 +1,8 @@
 <script lang="ts">
+  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
-   * Piece 11 (docs/design/ingest-ui-and-acceptance-plan-2026-09-24.md
+   * Piece 11 (Ingest UI plan
    * §A.6) — server-path ingest for images already reachable inside the
    * API container. `POST {API_PREFIX}/ingest/batch` predates OpenProcessor
    * #36; what #36 (BA-2) added is the served `source_roots` list this
@@ -15,7 +16,7 @@
    * batches the detector inference internally.
    */
   import { ingestBatch } from '$lib/api_ingest';
-  import type { BatchIngestResponse } from '$lib/types_ingest';
+  import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
   import type { ResolvedIngestConfig } from '$lib/ingest/ingestConfig';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -27,7 +28,7 @@
   let source = $state('batch');
   let pathsText = $state('');
   let submitting = $state(false);
-  let result = $state<BatchIngestResponse | null>(null);
+  let result = $state<CurationBatchIngestResponse | null>(null);
   let submitError = $state<string | null>(null);
   let errorKindFilter = $state<string | null>(null);
 
@@ -47,8 +48,8 @@
   const notEmbedded = $derived(
     result ? result.results.filter((r) => r.n_not_embedded > 0) : [],
   );
-  const secondaryFailures = $derived(
-    result ? result.results.filter((r) => r.secondary_detector_error) : [],
+  const detectorFailures = $derived(
+    result ? result.results.filter((r) => r.detector_errors.length > 0) : [],
   );
   const errorKindCounts = $derived.by(() => {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local tally map consumed synchronously within this computation, never stored in reactive state
@@ -75,10 +76,13 @@
       result = await ingestBatch({
         items: paths.map((path) => ({ path, source })),
       });
-      toastStore.success(
+      const text =
         `Batch ingest ${result.status}: ${result.summary.successful} ingested, ` +
-          `${result.summary.duplicates} duplicate, ${result.summary.failed} failed`,
-      );
+        `${result.summary.duplicates} duplicate, ${result.summary.failed} failed`;
+      // The served status picks the style: only a full success is a success message.
+      if (result.status === 'success') toastStore.success(text);
+      else if (result.status === 'partial') toastStore.warn(text);
+      else toastStore.error(text);
     } catch (e) {
       submitError = apiErrorText(e);
       toastStore.error(`Batch ingest failed: ${submitError}`);
@@ -90,32 +94,32 @@
 
 <div class="space-y-3">
   <div>
-    <p class="text-xs text-zinc-500">
+    <p class="text-meta text-fg-3">
       Paths must be under one of these folders on the server:
     </p>
-    <ul class="mt-1 text-xs text-zinc-300">
+    <ul class="mt-1 text-meta text-fg-2">
       {#each config.batchSourceRoots as root (root)}
-        <li class="font-mono">{root}</li>
+        <li><code>{root}</code></li>
       {/each}
     </ul>
   </div>
 
   <div class="flex flex-wrap items-end gap-3">
-    <label class="text-xs text-zinc-400">
+    <label class="text-meta text-fg-2">
       Source tag
       <input class="input input-sm block" bind:value={source} disabled={submitting} />
     </label>
   </div>
 
-  <label class="block text-xs text-zinc-400">
+  <label class="block text-meta text-fg-2">
     Image paths (one per line, absolute paths inside the API container)
     <textarea
-      class="input block h-24 w-full font-mono text-xs"
+      class="input block h-24 w-full font-mono text-meta"
       bind:value={pathsText}
       disabled={submitting}></textarea>
   </label>
   {#if overLimit}
-    <p class="text-xs text-red-300">
+    <p class="text-meta text-danger-text">
       {paths.length} paths exceeds this backend's per-request limit of {config.batchMaxItems}
       — split into smaller batches.
     </p>
@@ -123,7 +127,7 @@
 
   <div class="flex gap-2">
     <button
-      class="btn btn-primary btn-sm"
+      class="btn btn-sm"
       type="button"
       disabled={submitting || paths.length === 0 || overLimit}
       onclick={() => void submit()}
@@ -135,64 +139,71 @@
   </div>
 
   {#if submitError}
-    <p class="text-xs text-red-300">{submitError}</p>
+    <p class="text-meta text-danger-text">{submitError}</p>
   {/if}
 
   {#if result}
-    <div class="flex flex-wrap gap-2 text-xs">
+    <div class="flex flex-wrap gap-2 text-meta">
       <span class="chip">status {result.status}</span>
       <span class="chip">successful {result.summary.successful}</span>
       <span class="chip">duplicate {result.summary.duplicates}</span>
       <span class="chip">failed {result.summary.failed}</span>
       <span class="chip">crops indexed {result.summary.crops_indexed}</span>
-      <span class="chip" data-testid="batch-embedding-totals"
-        >embedded {result.summary.n_embedded} · not embedded {result.summary
+      <span class="chip" data-testid="batch-embedding-totals">
+        embedded {result.summary.n_embedded} · not embedded {result.summary
           .n_not_embedded}{#if result.summary.n_embed_failed > 0}
           · encoder failed {result.summary
             .n_embed_failed}{/if}{#if result.summary.n_filtered > 0}
-          · filtered out {result.summary.n_filtered}{/if}</span
-      >
-      {#if (result.summary.secondary_detector_failures ?? 0) > 0}
+          · filtered out {result.summary.n_filtered}{/if}
+      </span>
+      {#if result.summary.detector_failures > 0}
         <span
-          class="chip border-amber-700 text-amber-200"
+          class="chip border-warn-line text-warn-text"
           data-testid="batch-secondary-failures"
-          >secondary detector failed {result.summary.secondary_detector_failures}</span
         >
+          detector failed {result.summary.detector_failures}
+        </span>
       {/if}
     </div>
 
     {#if notEmbedded.length > 0}
-      <ul class="max-h-32 overflow-y-auto text-xs" data-testid="batch-not-embedded-list">
-        {#each notEmbedded as r, i (i)}
-          <li class="border-b border-zinc-900 py-1 font-mono">
-            {r.image_path}
-            <span class="text-amber-300">
-              — embedded {r.n_embedded} / not embedded {r.n_not_embedded}{#if r.n_embed_failed > 0}
-                ({r.n_embed_failed} encoder failed){/if}</span
-            >
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Images not embedded" class="max-h-32">
+        <ul class="text-meta" data-testid="batch-not-embedded-list">
+          {#each notEmbedded as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              <span class="text-warn-text">
+                — embedded {r.n_embedded} / not embedded {r.n_not_embedded}{#if r.n_embed_failed > 0}
+                  ({r.n_embed_failed} encoder failed){/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </ScrollRegion>
     {/if}
 
-    {#if secondaryFailures.length > 0}
-      <!-- d72cc63: these images ingested with primary-detector crops only. -->
-      <ul class="max-h-32 overflow-y-auto text-xs" data-testid="batch-secondary-list">
-        {#each secondaryFailures as r, i (i)}
-          <li class="border-b border-zinc-900 py-1 font-mono">
-            {r.image_path}
-            <span class="text-amber-300">
-              — secondary detector: {r.secondary_detector_error}</span
-            >
-          </li>
-        {/each}
-      </ul>
+    {#if detectorFailures.length > 0}
+      <!-- These images ingested with the boxes of the detectors that did not fail. -->
+      <ScrollRegion label="Detector failures" class="max-h-32">
+        <ul class="text-meta" data-testid="batch-secondary-list">
+          {#each detectorFailures as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              {#each r.detector_errors as e (e.detector)}
+                <span class="text-warn-text">
+                  — detector {e.model} failed: {e.error}
+                </span>
+              {/each}
+            </li>
+          {/each}
+        </ul>
+      </ScrollRegion>
     {/if}
 
     {#if errorKindCounts.length > 0}
-      <div class="flex flex-wrap gap-1 text-xs">
+      <div class="flex flex-wrap gap-1 text-meta">
         <button
-          class="chip {errorKindFilter === null ? 'bg-blue-900 text-blue-100' : ''}"
+          class="chip {errorKindFilter === null ? 'bg-accent-soft text-accent-text' : ''}"
           type="button"
           onclick={() => (errorKindFilter = null)}
         >
@@ -200,7 +211,9 @@
         </button>
         {#each errorKindCounts as [kind, count] (kind)}
           <button
-            class="chip {errorKindFilter === kind ? 'bg-blue-900 text-blue-100' : ''}"
+            class="chip {errorKindFilter === kind
+              ? 'bg-accent-soft text-accent-text'
+              : ''}"
             type="button"
             onclick={() => (errorKindFilter = kind)}
           >
@@ -208,19 +221,21 @@
           </button>
         {/each}
       </div>
-      <ul class="max-h-48 overflow-y-auto text-xs">
-        {#each visibleFailures as r, i (i)}
-          <li class="border-b border-zinc-900 py-1 font-mono">
-            {r.image_path}
-            {#if r.error_kind}
-              <span class="text-zinc-500"> [{r.error_kind}]</span>
-            {/if}
-            {#if r.error}
-              <span class="text-red-300"> — {r.error}</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <ScrollRegion label="Failed images" class="max-h-48">
+        <ul class="text-meta">
+          {#each visibleFailures as r, i (i)}
+            <li class="border-b border-line py-1">
+              <code>{r.image_path}</code>
+              {#if r.error_kind}
+                <span class="text-fg-3"> [{r.error_kind}]</span>
+              {/if}
+              {#if r.error}
+                <span class="text-danger-text"> — {r.error}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </ScrollRegion>
     {/if}
   {/if}
 </div>

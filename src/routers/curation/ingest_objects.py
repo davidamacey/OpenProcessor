@@ -1,12 +1,12 @@
 """``POST /ingest/objects``: ingest images held in an S3-compatible object store.
 
-The object-store sibling of ``/ingest/upload``: the request carries references, the
-API fetches the bytes (bounded in-flight encoded bytes, classified per-object
-failures) and both routes then run the one shared staging-and-ingest function. The
-stored reference of the original is ``source_identifier``
-(``s3://bucket/key#etag=...``); an object whose exact reference is already stored is
-answered ``duplicate`` without a download. ``/ingest/objects/presign`` turns a stored
-reference into a time-limited download URL of the original.
+The request carries references; the Rust front fetches each object into the landing folder
+(``PhotoPathClient.land``: bounded in-flight bytes, classified per-object failures), keeps it
+in the project's store and the one ingest flow reads it by key (the flow is
+:mod:`src.services.curation.object_ingest`; this module validates and serializes). An object
+whose exact reference is already stored is answered ``duplicate`` without a download.
+``/ingest/objects/presign`` turns a stored reference into a time-limited download URL of the
+original.
 
 Which buckets and prefixes may be read is deployment configuration (``OP_S3_ALLOWED``;
 empty means off); credentials never travel in a request.
@@ -15,26 +15,23 @@ empty means off); credentials never travel in a request.
 from __future__ import annotations
 
 import asyncio
-from pathlib import PurePosixPath
 
 from fastapi import HTTPException
 
 from src.config import get_curation_config
+from src.core.disk_space import DISK_GUARD
 from src.routers._errors import server_error
-from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, images_index, router
+from src.routers.curation._api_error import api_error, s3_refused
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
-    BatchIngestResponse as _BatchIngestResponse,
-    IngestImageResponse,
+    CurationBatchIngestResponse as _BatchIngestResponse,
+    object_outcome_response,
 )
 from src.routers.curation._ingest_objects_models import (
     IngestObjectsRequest,
     ObjectPresignRequest,
     ObjectPresignResponse,
 )
-from src.routers.curation.ingest import _batch_response
-from src.routers.curation.ingest_upload import early_failures_to_wire
-from src.services.curation.bulk_ingest.object_fetch import held_fetch
 from src.services.curation.bulk_ingest.object_store import (
     ObjectRef,
     ObjectStoreError,
@@ -43,9 +40,8 @@ from src.services.curation.bulk_ingest.object_store import (
     S3NotConfiguredError,
     get_object_store,
 )
-from src.services.curation.index_bootstrap import ensure_indexes
 from src.services.curation.ingest_service_factory import get_ingest_service
-from src.services.curation.upload_ingest import EarlyFailure, StagedEntry, stage_and_ingest
+from src.services.curation.object_ingest import ingest_objects
 
 
 def _s3_config() -> S3Config:
@@ -63,39 +59,14 @@ def _check_allowed(config: S3Config, bucket: str, key: str) -> None:
     try:
         config.check(bucket, key)
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc)) from None
+        raise s3_refused(exc) from None
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc)) from None
 
 
-def _extension(key: str) -> str:
-    return PurePosixPath(key).suffix.lower()
-
-
-async def _already_stored(opensearch: OpenSearchDep, uris: list[str]) -> dict[str, str]:
-    """``{source_identifier: image_id}`` for the exact references already stored."""
-    if not uris:
-        return {}
-    resp = await opensearch.search(
-        index=images_index(),
-        body={
-            'size': len(uris),
-            '_source': ['image_id', 'source_identifier'],
-            'query': {'terms': {'source_identifier': uris}},
-        },
-    )
-    found: dict[str, str] = {}
-    for hit in resp.get('hits', {}).get('hits', []):
-        src = hit.get('_source') or {}
-        if src.get('source_identifier') and src.get('image_id'):
-            found[src['source_identifier']] = src['image_id']
-    return found
-
-
-@router.post('/ingest/objects', response_model=_BatchIngestResponse)
+@router.post('/ingest/objects', dependencies=[DISK_GUARD], response_model=_BatchIngestResponse)
 async def curation_ingest_objects(
     body: IngestObjectsRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> _BatchIngestResponse:
     """Fetch and ingest a batch of objects. A per-object failure (gone, forbidden,
@@ -113,59 +84,16 @@ async def curation_ingest_objects(
         )
     for item in body.items:
         _check_allowed(s3, item.bucket, item.key)
-    await ensure_indexes(opensearch)
-    service = await get_ingest_service(opensearch, registry)
-
+    service = await get_ingest_service(registry)
     refs = [ObjectRef(i.bucket, i.key, i.etag.strip('"'), i.version_id, i.size) for i in body.items]
-    stored = await _already_stored(opensearch, [r.to_uri() for r in refs if r.etag])
-    results: list[IngestImageResponse] = [
-        IngestImageResponse(
-            status='duplicate',
-            image_id=stored[r.to_uri()],
-            image_path=r.to_uri(),
-            source_identifier=r.to_uri(),
-        )
-        for r in refs
-        if r.etag and r.to_uri() in stored
-    ]
-    todo = [r for r in refs if not (r.etag and r.to_uri() in stored)]
-
-    failed: list[IngestImageResponse] = []
-    batch_result = None
-    early: list[EarlyFailure] = []
-    if todo:
-        async with held_fetch(get_object_store(), todo, s3) as outcomes:
-            entries = []
-            for outcome in outcomes:
-                if outcome.data is None or outcome.actual is None:
-                    uri = outcome.requested.to_uri()
-                    failed.append(
-                        IngestImageResponse(
-                            status='failed',
-                            image_path=uri,
-                            error=outcome.error or 'fetch failed',
-                            error_kind=outcome.error_kind or 'fetch_error',
-                            source_identifier=uri,
-                        )
-                    )
-                    continue
-                entries.append(
-                    StagedEntry(
-                        outcome.actual.to_uri(), outcome.data, _extension(outcome.actual.key)
-                    )
-                )
-            batch_result, early = await stage_and_ingest(
-                opensearch,
-                service,
-                entries,
-                config=cfg,
-                source=body.source,
-                run_id=body.ingest_run_id,
-            )
-    response = _batch_response(batch_result, [*failed, *early_failures_to_wire(early)])
-    response.results = [*results, *response.results]
-    response.summary.duplicates += len(results)
-    return response
+    outcome = await ingest_objects(
+        service,
+        refs,
+        accepted_extensions=cfg.upload_accepted_extensions,
+        source=body.source,
+        run_id=body.ingest_run_id,
+    )
+    return object_outcome_response(outcome)
 
 
 @router.post('/ingest/objects/presign', response_model=ObjectPresignResponse)

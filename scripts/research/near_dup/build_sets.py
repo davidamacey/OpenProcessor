@@ -21,6 +21,8 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageOps
 
+from src.utils.http_download import sha256_file
+
 
 # name -> (encoder format, saved extension)
 TRANSFORMS = (
@@ -40,14 +42,6 @@ TRANSFORMS = (
 )
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png'}
 HEX64 = frozenset('0123456789abcdef')
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def pinned_hashes(manifest_dir: Path) -> set[str]:

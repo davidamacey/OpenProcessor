@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | plan, not started |
-| Part of | [02_control_plane_database.md](02_control_plane_database.md); tables in [02a_postgres_schema.md](02a_postgres_schema.md) section 5 |
+| Part of | `02_control_plane_database.md`; tables in [02a_postgres_schema.md](02a_postgres_schema.md) section 5 |
 | Built by | B2 stage 1 (Celery app, queues, producer), stage 3 (job runtime, reaper, events), used by stages 4-6 |
 | Replaces | the shared contract of the former `03_b2_overview.md` section 9 (job files + OpenSearch lease + queued marker), B1's lease documents and heartbeat, the JSONL event hub |
 | Research seams | folded 2026-11-04 (approved by the owner 2026-11-04, RD-1 of [00d](reference/owner_questions.md)): the job-control changes of the auto-label plan (gaps G-1, G-2: `retry_count`, `pause_reason`, pausable kinds, time slices), the research job kinds, the `cluster` and `text_read` queues, the GPU-affinity field, the per-job performance summary and the resolved processing plan. Tables in [02d](02d_research_seam_schema.md) |
@@ -82,7 +82,7 @@ RD-70 answered as recommended (D-78)): "stop for now" is pause.
 | `project_delete` | NULL, scope slug | `jobs` | `project_delete`, slug | yes (idempotent) | 3 h / 3 h 15 m | 24 h |
 | `directory_ingest` | NULL | `jobs` | none | no | 24 h / 24 h 15 m | 24 h |
 | `persons_cluster` (keeps its name in 0.7.0; see the note below the table) | NULL | `jobs` | `persons_cluster`, '' | no | 3 h / 3 h 15 m | 24 h |
-| `label_op`, `label_undo` (owner decision 2026-11-05: Celery jobs like every other long job; they leave the request) | yes | `jobs` | `label_op`, op id; `label_undo`, '' | no | 1 h / 1 h 5 m | 1 h |
+| `label_op`, `label_undo` (owner decision 2026-11-05: Celery jobs like every other long job; they leave the request; D-75 amendment 2026-11-12: on the `interactive` queue) | yes | `interactive` | `label_op`, op id; `label_undo`, '' | no | 1 h / 1 h 5 m | 1 h |
 | `project_create` (B4 4D, R-21) | NULL, scope slug | `jobs` | `project_create`, slug | yes (idempotent: each step checks what exists) | 1 h / 1 h 5 m | 1 h |
 | `review_resolve_batch`, `edit_undo_batch`, `vlm_label_batch`, `vlm_verify_region_batch` (B4 4A; the two VLM kinds move to B2 4D-8 if D-29a is answered before W2.3a, D-84) | yes | `jobs` | own kind, '' | no | 3 h / 3 h 15 m | 1 h |
 | `gpu_arbiter` tick (R-20) | NULL | `arbiter` (periodic task, not a `jobs` row); scheduled only when `OP_GPU_ARBITER_CONTAINERS` is set, which the overlay sets (RC-3) | advisory lock | - | 120 s / 150 s | - |
@@ -154,6 +154,16 @@ on any `INSERT INTO jobs` or `jobs` model construction outside `src/db/repos/job
 `send_task` outside `src/clients/task_queue.py`.
 
 ### 2.5 No inline jobs
+
+**D-75 amendment (owner-approved 2026-11-12):** `label_op` and `label_undo` run on their own `interactive` queue and
+`interactive-worker`, not on `jobs`. A walk found cluster-label operations `queued` for 5 minutes behind bulk jobs
+(project deletes, ingest) that held all four `jobs` slots; a person is waiting on a label operation, so it gets its
+own pool ([Celery routing](https://docs.celeryq.dev/en/stable/userguide/routing.html): `task_routes` send a task
+to a queue, one worker pool consumes each queue). `GET /jobs/{id}` serves `queue_ahead` for a `queued` job: the
+count of `queued` rows on its queue with an earlier `queued_at` (the partial index `ix_jobs_queued`), over every
+project in a deployment transaction. Celery's `inspect` (reserved/active) only sees what workers already hold, not
+the broker backlog, and the broker also keeps stale messages of cancelled or paused rows, so the table is the
+correct source.
 
 Owner decision 2026-11-05 (D-75): `label_op` and `label_undo` are Celery jobs of the `jobs` queue (kind table,
 section 2.1), started through `start_job` like every other long job; the route answers 202 with the
@@ -239,7 +249,7 @@ leases go with the OpenSearch lease.
 8. **Worker shutdown**: the soft-shutdown cancel raises `SystemExit` in the child; the wrapper
    writes `interrupted` fenced (`auto_resume` from the kind table), the attempt outcome
    `interrupted`, and re-raises so Celery requeues the message (billiard behaviour verified in spike
-   S1, [03a](03a_stage1_foundation.md)). The requeued message then finds `interrupted` and acks; the
+   S1, `03a`). The requeued message then finds `interrupted` and acks; the
    reaper is what re-queues a resumable job (rule b), so recovery does not depend on the requeue.
 9. `finally`: stop the heartbeat thread, dispose the per-task engine.
 
@@ -272,7 +282,7 @@ One statement does it:
 ('queued','paused','interrupted') THEN 'cancelled' ELSE 'cancelling' END, finished_at = CASE WHEN
 status IN ('queued','paused','interrupted') THEN now() END WHERE id = :id AND status IN
 ('queued','running','paused','interrupted','cancelling') RETURNING status`.
-Cancel never calls Celery `revoke` (D-71): the Celery workers guide says revoked ids are kept in worker memory ("if all workers restart the list of revoked ids will also vanish"; [revoking tasks](https://docs.celeryq.dev/en/stable/userguide/workers.html#revoking-tasks), [persistent revokes](https://docs.celeryq.dev/en/stable/userguide/workers.html#persistent-revokes)), so a revoke is a hint that can be lost, while the row's status is the truth. The claim checks `status = 'queued'` and acks a message whose row is `cancelled`, `paused` or any terminal state, so the stale message needs no revoke, and one mechanism (the claim) covers cancel, pause and every restart. `tests/test_no_revoke_terminate.py` ([03a](03a_stage1_foundation.md) 1B-7) is widened to fail on any `revoke` call.
+Cancel never calls Celery `revoke` (D-71): the Celery workers guide says revoked ids are kept in worker memory ("if all workers restart the list of revoked ids will also vanish"; [revoking tasks](https://docs.celeryq.dev/en/stable/userguide/workers.html#revoking-tasks), [persistent revokes](https://docs.celeryq.dev/en/stable/userguide/workers.html#persistent-revokes)), so a revoke is a hint that can be lost, while the row's status is the truth. The claim checks `status = 'queued'` and acks a message whose row is `cancelled`, `paused` or any terminal state, so the stale message needs no revoke, and one mechanism (the claim) covers cancel, pause and every restart. `tests/test_no_revoke_terminate.py` (`03a` 1B-7) is widened to fail on any `revoke` call.
 
 Pause (pausable kinds only, else 409 `job_not_pausable`): `queued` -> `paused` at once, with
 **no revoke** (review RR-1; the claim acks the stale message); `running` -> `pause_requested_at = now()`, `pause_reason = 'user'` (or the
@@ -455,11 +465,11 @@ after a dump and restore into a new cluster the counter restarts and old cursors
 The `events` rows are only the 24-hour UI feed (the tables of the topics are the record), so
 `openprocessor db restore` and the 0.6.0 upgrade both `TRUNCATE events`, and a client holding an old
 `Last-Event-ID` gets the explicit `reset` event below and reloads its state
-([02c](02c_migration_ops_tests.md) tests: restore into a second cluster, then resume).
+(`02c` tests: restore into a second cluster, then resume).
 Every transaction below the snapshot's `xmin` has finished, so no later row can sort before the
 cursor ([transaction ID and snapshot functions](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-PG-SNAPSHOT)).
 The cost: a long write transaction anywhere delays the feed until it ends, which rule 4 of
-[02](02_control_plane_database.md) section 2 forbids anyway (trap register T-14).
+`02` section 2 forbids anyway (trap register T-14).
 
 Each API process subscribes (redis-py async pub/sub, on its existing Valkey connection settings)
 to `op:events:<project>` for every project that has subscribers in this process, plus
@@ -577,6 +587,7 @@ reaper rebuilds the queue from the `jobs` rows.
 | Queue | Service | Pool, concurrency | `--max-tasks-per-child` | Profile | GPU |
 |---|---|---|---|---|---|
 | `jobs` | `jobs-worker` | prefork, `${OP_JOBS_CONCURRENCY:-4}` (D-23) | 50 | core | `API_GPU_ID` (UMAP, cuML) |
+| `interactive` | `interactive-worker` | prefork, `${OP_INTERACTIVE_CONCURRENCY:-2}` | 200 | core | none |
 | `periodic` | `periodic-worker` | prefork, 2 | 200 | core | none |
 | `arbiter` (R-20) | `gpu-arbiter-worker` (api image, only with the GPU-arbiter overlay) | prefork, 1 | 200 | overlay | none; the only service that mounts the Docker socket |
 | `open_vocab` | `open-vocab-worker` | prefork, 1 | 50 | core | none (calls the segmenter) |
@@ -655,7 +666,7 @@ notes first ([migration_21](https://docs.sqlalchemy.org/en/21/changelog/migratio
 | Celery child (job wrapper) | sync, `pool_size=2` (wrapper + heartbeat thread), `max_overflow=0`; plus a per-task async engine with `NullPool` for handler queries (at most 2 at once) | 4 | 4 + 2 + 1 + 1 + 1 children in core and curation; + 3 GPU children | 48 |
 | Celery parent, Flower | none | 0 | - | 0 |
 | beat | 1 direct connection (single-beat lock) + sync `pool_size=1` | 2 | 1 | 2 |
-| detection and VLM stream workers | sync, `pool_size=2` | 2 | 2 | 4 |
+| detection and VLM stream workers | async, `pool_size=2`, bound for the process by `run_with_engine` (`src/db/engine.py`; one-shot scripts such as `db-migrate` and `db verify` use `NullPool`) | 2 | 2 | 4 |
 | `db-migrate`, backup | 1 direct, exits | 1 | - | 2 |
 | reserve (maintenance, `psql`) | | | | 10 |
 | `superuser_reserved_connections` | | | | 3 |

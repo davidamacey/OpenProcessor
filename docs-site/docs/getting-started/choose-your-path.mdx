@@ -19,7 +19,7 @@ want, so you can also answer its prompt instead of passing `--tiers`.
 
 ## A. Inference API only
 
-You need Triton, the API and OpenSearch. Nothing else.
+You need Triton, the API and the control plane (PostgreSQL, Valkey). Nothing else.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh \
@@ -43,7 +43,7 @@ Next:
   route is also under `/v1`. See the [Core API](../api-reference/core.mdx).
 - Swap the detector or add YOLO26 in [Model export](./model-export.mdx).
 - Size the card and the host in [GPU sizing](../deployment/gpu-sizing.mdx).
-- The API has no authentication. Read [Security](../deployment/security.mdx)
+- Sign-in is not hardening for the open internet. Read [Security](../deployment/security.mdx)
   before you bind it beyond loopback.
 
 ## B. Curation with Cropwright
@@ -124,6 +124,6 @@ it.
   [ingest policy](../guides/ingest-policy.mdx) instead.
 - **Read the release notes** for your target version under `docs/releases/` in
   the repository, and `CHANGELOG.md` for anything between versions.
-- **Back up** `data/` and the OpenSearch volume before a major step. The
+- **Back up** `data/` and the PostgreSQL data before a major step. The
   installer's own backup covers release files, `.env` and state, not your
   datasets.

@@ -7,11 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource, rows_from_docs
 
-from curation.export_fakes import FakeOpenSearch, generic_service, make_registry
+from curation.export_fakes import generic_service, make_registry
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
-from src.services.curation.export_support import frozen_test_sha_of, label_content_sha
+from src.services.curation.export_support import (
+    export_path,
+    exports_key,
+    frozen_test_sha_of,
+    label_content_sha,
+)
 
 
 def test_label_content_sha_tracks_content_and_class_names(tmp_path: Path):
@@ -33,9 +39,8 @@ def test_label_content_sha_tracks_content_and_class_names(tmp_path: Path):
 
 
 def test_resolve_current_export_dir_missing_raises(tmp_path):
-    cfg = CurationConfig(export_root=tmp_path / 'exports')
     with pytest.raises(FileNotFoundError):
-        resolve_current_export_dir(cfg)
+        resolve_current_export_dir()
 
 
 @pytest.mark.asyncio
@@ -69,10 +74,10 @@ async def test_export_dataset_writes_manifest_and_labels(tmp_path):
     assert result.classes_with_objects == 2
     assert result.split_counts.test == 1  # crop-1's test_holdout=True is honored
 
-    current_link = tmp_path / 'exports' / 'current'
+    current_link = export_path(exports_key('current'))
     assert current_link.resolve() == Path(result.export_dir).resolve()
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['dataset_sha'] == result.dataset_sha
     assert manifest['image_count'] == 2
     assert manifest['classes_with_objects'] == 2
@@ -95,7 +100,7 @@ async def test_manifest_structure_and_deterministic_sha(tmp_path, monkeypatch):
     ]
     service = generic_service(tmp_path, docs, ['car'])
     result = await service.export_dataset(seed=99, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     for key in (
         'version_tag',
         'seed',
@@ -158,7 +163,7 @@ async def test_manifest_has_frozen_test_sha_and_test_label_sha(tmp_path):
     ]
     service = generic_service(tmp_path, docs, ['car', 'truck'])
     result = await service.export_dataset(version_tag='t1', seed=7, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     export_dir = Path(result.export_dir)
 
     assert manifest['frozen_test_sha'] == frozen_test_sha_of(export_dir)
@@ -183,8 +188,7 @@ async def test_current_symlink_resolves_to_export_dir(tmp_path):
     ]
     service = generic_service(tmp_path, docs, ['car'])
     result = await service.export_dataset(copy_images=False)
-    cfg = service.config
-    resolved = resolve_current_export_dir(cfg)
+    resolved = resolve_current_export_dir()
     assert resolved == Path(result.export_dir).resolve()
 
 
@@ -213,15 +217,19 @@ async def test_export_is_rederivable_from_recorded_seed(tmp_path):
                 out[f'{split}/{f.name}'] = f.read_bytes()
         return out
 
-    cfg1 = CurationConfig(export_root=tmp_path / 'run1')
+    cfg1 = CurationConfig(export_root=tmp_path / 'run1', export_keep_last=0)
     registry1 = make_registry(tmp_path / 'reg1', ['car', 'truck'])
-    service1 = GenericYoloExportService(FakeOpenSearch(docs), config=cfg1, registry=registry1)
+    service1 = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg1, registry=registry1
+    )
     result1 = await service1.export_dataset(seed=123, copy_images=False)
-    manifest1 = json.loads(Path(result1.manifest_path).read_text())
+    manifest1 = json.loads((Path(result1.export_dir) / 'manifest.json').read_text())
 
-    cfg2 = CurationConfig(export_root=tmp_path / 'run2')
+    cfg2 = CurationConfig(export_root=tmp_path / 'run2', export_keep_last=0)
     registry2 = make_registry(tmp_path / 'reg2', ['car', 'truck'])
-    service2 = GenericYoloExportService(FakeOpenSearch(docs), config=cfg2, registry=registry2)
+    service2 = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg2, registry=registry2
+    )
     result2 = await service2.export_dataset(seed=manifest1['seed'], copy_images=False)
 
     assert _label_bytes(Path(result1.export_dir)) == _label_bytes(Path(result2.export_dir))
@@ -349,14 +357,18 @@ async def test_dataset_sha_differs_for_a_class_rename_with_byte_identical_labels
     ]
     registry = make_registry(tmp_path / 'registry', ['car'])
 
-    cfg_a = CurationConfig(export_root=tmp_path / 'a')
-    service_a = GenericYoloExportService(FakeOpenSearch(docs), config=cfg_a, registry=registry)
+    cfg_a = CurationConfig(export_root=tmp_path / 'a', export_keep_last=0)
+    service_a = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg_a, registry=registry
+    )
     result_a = await service_a.export_dataset(seed=1, copy_images=False)
 
     registry.rename_class(0, 'automobile')
 
-    cfg_b = CurationConfig(export_root=tmp_path / 'b')
-    service_b = GenericYoloExportService(FakeOpenSearch(docs), config=cfg_b, registry=registry)
+    cfg_b = CurationConfig(export_root=tmp_path / 'b', export_keep_last=0)
+    service_b = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg_b, registry=registry
+    )
     result_b = await service_b.export_dataset(seed=1, copy_images=False)
 
     label_a = (Path(result_a.export_dir) / 'labels' / 'train' / 'img-1.txt').read_bytes()
@@ -396,7 +408,7 @@ async def test_manifest_dataset_sha_equals_shared_label_content_sha(tmp_path):
     service = generic_service(tmp_path, docs, ['car', 'truck'])
 
     result = await service.export_dataset(seed=1, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     data_yaml = (Path(result.export_dir) / 'data.yaml').read_text()
     names = json.loads(data_yaml.splitlines()[-1].split('names: ', 1)[1])
 
@@ -406,10 +418,31 @@ async def test_manifest_dataset_sha_equals_shared_label_content_sha(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_export_item_filter_narrows_the_cohort_query_and_is_recorded(tmp_path):
-    from src.services.curation.item_filter import ItemFilter
+async def test_export_item_filter_reaches_the_cohort_source_and_is_recorded(tmp_path):
+    from src.domain.item_filter import ItemFilter
 
-    docs = [
+    docs = _one_doc()
+    cfg = CurationConfig(export_root=tmp_path / 'filtered', export_keep_last=0)
+    source = FakeExportSource(rows_from_docs(docs))
+    service = GenericYoloExportService(
+        source, config=cfg, registry=make_registry(tmp_path / 'reg', ['car'])
+    )
+    flt = ItemFilter(class_names=['car'], conf_min=0.5, min_area=0.01)
+
+    result = await service.export_dataset(version_tag='f1', copy_images=False, item_filter=flt)
+
+    assert source.filters == [flt]  # the filter is the source's, never applied in the exporter
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
+    assert manifest['item_filter'] == {'class_names': ['car'], 'conf_min': 0.5, 'min_area': 0.01}
+
+    plain = await generic_service(tmp_path / 'p', docs, ['car']).export_dataset(
+        version_tag='f2', copy_images=False
+    )
+    assert json.loads((Path(plain.export_dir) / 'manifest.json').read_text())['item_filter'] is None
+
+
+def _one_doc() -> list[dict[str, Any]]:
+    return [
         {
             'crop_id': 'crop-1',
             'image_id': 'img-1',
@@ -419,27 +452,6 @@ async def test_export_item_filter_narrows_the_cohort_query_and_is_recorded(tmp_p
             'class_name': 'car',
         },
     ]
-    service = generic_service(tmp_path, docs, ['car'])
-    queries: list[dict[str, Any]] = []
-    scroll = service._scroll_items
 
-    async def spy(query: dict[str, Any]) -> list[dict[str, Any]]:
-        queries.append(query)
-        return await scroll(query)
 
-    service._scroll_items = spy  # type: ignore[method-assign]
-    flt = ItemFilter(class_names=['car'], conf_min=0.5, min_area=0.01)
-
-    result = await service.export_dataset(version_tag='f1', copy_images=False, item_filter=flt)
-
-    clauses = queries[0]['bool']['filter']
-    assert {'term': {'class_validated': True}} in clauses
-    assert any('case_insensitive' in str(c) for c in clauses)  # the class-name clause
-    assert any('crop_area_norm' in str(c) for c in clauses)
-    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
-    assert manifest['item_filter'] == {'class_names': ['car'], 'conf_min': 0.5, 'min_area': 0.01}
-
-    plain = await generic_service(tmp_path / 'p', docs, ['car']).export_dataset(
-        version_tag='f2', copy_images=False
-    )
-    assert json.loads((Path(plain.export_dir) / 'manifest.json').read_text())['item_filter'] is None
+pytestmark = pytest.mark.usefixtures('export_store')

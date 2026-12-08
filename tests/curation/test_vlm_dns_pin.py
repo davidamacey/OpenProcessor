@@ -9,7 +9,7 @@ layer to open."""
 from __future__ import annotations
 
 import asyncio
-import time
+import re
 from typing import Any
 
 import httpcore
@@ -29,6 +29,7 @@ from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 GOOD = '10.0.0.9'
 EVIL = '10.0.0.66'  # also private/allowed by policy: only the pin can tell the two apart
 METADATA = '169.254.169.254'
+SLEEP_BUDGET_S = 10.0  # the most sleep one selection-path test asks for with DNS failing (3 s today); a retry loop backs off for longer
 
 
 class _Dns:
@@ -88,7 +89,9 @@ async def test_a_rebound_name_still_connects_to_the_validated_address(
     dns: _Dns, connects: list[tuple[str, int]]
 ) -> None:
     dns.answer['vlm.corp.example'] = [GOOD]
-    labeler = labeler_for(_endpoint('http://vlm.corp.example:8000/v1'), GENERIC_ITEM_PACK)
+    labeler = labeler_for(
+        _endpoint('http://vlm.corp.example:8000/v1'), GENERIC_ITEM_PACK, usage_source=None
+    )
 
     dns.answer['vlm.corp.example'] = [EVIL]  # the name is rebound after validation
     with pytest.raises(httpx.ConnectError):
@@ -103,7 +106,9 @@ async def test_the_pinned_client_does_not_resolve_the_name_itself(
     dns: _Dns, connects: list[tuple[str, int]]
 ) -> None:
     dns.answer['vlm.corp.example'] = [GOOD]
-    labeler = labeler_for(_endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK)
+    labeler = labeler_for(
+        _endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK, usage_source=None
+    )
     resolved_by_policy = len(dns.calls)
     with pytest.raises(httpx.ConnectError):
         await labeler._post_chat({}, attempts=1)
@@ -121,7 +126,9 @@ async def test_a_recheck_that_now_resolves_somewhere_denied_refuses_and_never_co
     clock = {'t': 1000.0}
     monkeypatch.setattr(vlm_factory, 'time', SimpleNamespace(monotonic=lambda: clock['t']))
     dns.answer['vlm.corp.example'] = [GOOD]
-    labeler = labeler_for(_endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK)
+    labeler = labeler_for(
+        _endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK, usage_source=None
+    )
 
     dns.answer['vlm.corp.example'] = [METADATA]
     clock['t'] += vlm_factory._RECHECK_S + 1
@@ -140,7 +147,9 @@ async def test_a_recheck_that_passes_re_pins_to_its_fresh_answer(
     clock = {'t': 1000.0}
     monkeypatch.setattr(vlm_factory, 'time', SimpleNamespace(monotonic=lambda: clock['t']))
     dns.answer['vlm.corp.example'] = [GOOD]
-    labeler = labeler_for(_endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK)
+    labeler = labeler_for(
+        _endpoint('http://vlm.corp.example/v1'), GENERIC_ITEM_PACK, usage_source=None
+    )
 
     dns.answer['vlm.corp.example'] = [EVIL]  # a legitimately moved container
     clock['t'] += vlm_factory._RECHECK_S + 1
@@ -154,7 +163,9 @@ async def test_a_recheck_that_passes_re_pins_to_its_fresh_answer(
 async def test_a_literal_ip_endpoint_is_not_pinned(
     dns: _Dns, connects: list[tuple[str, int]]
 ) -> None:
-    labeler = labeler_for(_endpoint('http://10.0.0.5:8000/v1'), GENERIC_ITEM_PACK)
+    labeler = labeler_for(
+        _endpoint('http://10.0.0.5:8000/v1'), GENERIC_ITEM_PACK, usage_source=None
+    )
     with pytest.raises(httpx.ConnectError):
         await labeler._post_chat({}, attempts=1)
     assert connects == [('10.0.0.5', 8000)]
@@ -248,7 +259,9 @@ async def test_the_real_labeler_client_reaches_the_pinned_address_with_the_endpo
     async with _Server() as server:
         dns.answer['vlm.corp.example'] = ['127.0.0.1']
         labeler = labeler_for(
-            _endpoint(f'http://vlm.corp.example:{server.port}/v1'), GENERIC_ITEM_PACK
+            _endpoint(f'http://vlm.corp.example:{server.port}/v1'),
+            GENERIC_ITEM_PACK,
+            usage_source=None,
         )
         dns.answer['vlm.corp.example'] = [EVIL]
         reply = await labeler._post_chat({'x': 1}, attempts=1)
@@ -322,9 +335,9 @@ async def test_https_handshake_uses_the_original_name_for_sni(
     class Stream(httpcore.AsyncNetworkStream):
         async def start_tls(
             self,
-            ssl_context: Any,  # noqa: ARG002 - protocol signature
+            ssl_context: Any,
             server_hostname: str | None = None,
-            timeout: float | None = None,  # noqa: ARG002 - protocol signature
+            timeout: float | None = None,
         ) -> Any:
             tls.append(server_hostname)
             raise httpcore.ConnectError('stop: the handshake target is known')
@@ -384,7 +397,6 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
 
     here = Path(__file__).resolve().parent
     env = {**os.environ, 'NODNS': mode, 'PYTHONPATH': str(here)}
-    started = time.monotonic()
     done = subprocess.run(
         [
             sys.executable,
@@ -408,4 +420,8 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
         cwd=here.parent.parent,
     )
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
-    assert time.monotonic() - started < 120
+    # The sleep a test asked for, not its wall time: a retry loop against an unreachable address backs
+    # off by sleeping, and the requested time does not stretch on a loaded host.
+    found = re.search(r'^MAX_SLEEP_S ([\d.]+)$', done.stdout, re.MULTILINE)
+    assert found, done.stdout[-3000:]
+    assert float(found.group(1)) < SLEEP_BUDGET_S, found.group(0)

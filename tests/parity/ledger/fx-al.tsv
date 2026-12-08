@@ -1,0 +1,2 @@
+# Lane FX-AL: a propagated label never shows on an item whose own VLM answer or import suggestion ranks above it (15a 4.2), so such an item is now counted outranked, not written; the free machine labels the opinion outranks are still written (test_a_machine_label_the_propagated_opinion_outranks_is_written).
+tests/curation/test_assist_loop_lock_rule.py::test_an_unvalidated_import_and_a_vlm_label_are_machine_labels_and_are_written	python: tests/curation/test_assist_loop_lock_rule.py::test_a_member_whose_own_higher_ranked_opinion_keeps_the_class_is_counted_not_written

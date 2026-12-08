@@ -1,0 +1,14 @@
+# Exact pins of the venv for the cluster growth replay (python3.12 -m venv <scratch>/venvs/c3-r2).
+# faiss-cpu 1.16.0 is the first release with faiss.contrib.e_means; the product's faiss-gpu-cu12
+# pin (1.14.1.post1) has none, and the package index lists no faiss-gpu-cu12 newer than that.
+faiss-cpu==1.16.0
+numpy==2.5.5
+pydantic==2.14.4
+pydantic-settings==2.16.3
+scikit-learn==1.9.1
+scipy==1.18.1
+# Only the repository's own imports (src.utils.class_names loads the settings module) need the
+# two pydantic lines. The GPU timing row (Emeans on a tensor) additionally needs, in the timing
+# venv only:
+#   torch==2.15.0
+#   triton==3.9.0

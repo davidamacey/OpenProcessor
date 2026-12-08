@@ -7,7 +7,7 @@ impact serves (``region_impact``), so a client can POST that value to
 
 The *shape* rules that pydantic cannot express as one structured error
 (exactly one target form, a non-empty filter) live in
-:func:`~src.services.curation.reprocess.validate_targets`, so the route
+:func:`~src.services.curation.reprocess_targets.validate_targets`, so the route
 reports them as ``reprocess_targets_invalid`` like every other 4xx.
 """
 
@@ -15,17 +15,21 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus  # noqa: TC001 - pydantic
-from src.services.curation.item_filter import ItemFilter
+from src.domain.item_filter import ItemFilter
+from src.domain.open_vocab_status import OpenVocabStatus
+from src.domain.staged_analysis import AnalysisScope
 from src.services.curation.item_selection import Sample
 
 
-ReprocessScope = Literal['detect', 'open_vocab', 'region', 'vlm', 'embed']
+ReprocessScope = Literal['detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr']
 RegionMode = Literal['redetect', 'reverify']
 
 MAX_TARGET_IDS = 5000
+# The filters of the photo (area, location, near-duplicate group): a re-run takes the item filter's
+# own fields only.
+IMAGE_PREDICATES = ('geo_bbox', 'geo_polygon', 'has_location', 'near_dup_group')
 
 
 class ReprocessFilter(ItemFilter):
@@ -38,6 +42,13 @@ class ReprocessFilter(ItemFilter):
     ``detected`` items and is only valid together with a profile selector.
     """
 
+    @model_validator(mode='after')
+    def _no_image_predicates(self) -> ReprocessFilter:
+        if any(getattr(self, name) is not None for name in IMAGE_PREDICATES):
+            msg = 'a reprocess does not take area, location or near-duplicate-group filters'
+            raise ValueError(msg)
+        return self
+
     region_status: list[str] = Field(default_factory=list)
     detector: list[str] = Field(default_factory=list)
     reason: list[str] = Field(default_factory=list)
@@ -48,9 +59,11 @@ class ReprocessFilter(ItemFilter):
     missing_provenance: bool = False
     all_images: bool = False
     open_vocab_status: list[OpenVocabStatus] = Field(default_factory=list)
-    """Image-level selectors (``all_images``, ``open_vocab_status``) select
-    from the images index, so they also reach images with no item yet; they
-    only combine with the image-unit scopes and not with the item selectors."""
+    analysis_pending: list[AnalysisScope] = Field(default_factory=list)
+    """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``) select
+    photos (the open-vocabulary entry of the analysis ledger, or the ``pending`` ledger entry of the
+    faces or text analysis a staged ingest left), so they also reach photos with no
+    item yet; they only combine with the image-unit scopes and not with the item selectors."""
 
 
 class ReprocessTargets(BaseModel):
@@ -117,14 +130,21 @@ class BreakdownRow(BaseModel):
 class ReprocessScopeResult(BaseModel):
     scope: ReprocessScope
     selected: int = 0
-    locked_skipped: int = 0
+    locked_skipped: int = Field(
+        default=0,
+        description=(
+            'Items whose class, box or region set a person (or a validated import) decided, and '
+            'holdout items: a run leaves them as they are. A re-detect does not skip their photo; '
+            'the claims keep the item.'
+        ),
+    )
     queued: int = 0
     not_found: int = 0
     failed: int = 0
     breakdown: list[BreakdownRow] = Field(default_factory=list)
     detail: dict[str, int | float | bool | str] = Field(default_factory=dict)
-    """Scope-specific facts: counters (``detect``: merged/refreshed/replaced/
-    created/removed; ``vlm``: restored/cleared; ``embed``: images/items and a
+    """Scope-specific facts: counters (``detect``: refreshed/created/removed and
+    ``protected_skipped``; ``vlm``: eligible; ``embed``: images/items and a
     float ``estimated_vector_kb``), and for ``open_vocab`` also a float
     ``estimated_minutes`` and a bool ``segmenter_reachable`` (see
     ``reprocess_open_vocab``)."""

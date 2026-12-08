@@ -3,17 +3,11 @@
   "images": {
    "IMG[both]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "both"
    },
    "IMG[neg]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "negative",
     "import_source_stem": "neg",
     "negative_for": [
@@ -23,17 +17,11 @@
    },
    "IMG[skipped]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "unlabeled",
     "import_source_stem": "skipped"
    },
    "IMG[unl]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "unlabeled",
     "import_source_stem": "unl"
    }
@@ -51,7 +39,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[both]",
     "import_ids": [
      "<import>"
@@ -72,7 +60,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[both]",
     "import_ids": [
      "<import>"
@@ -92,18 +80,15 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[both]|0.200,0.200,0.400,0.400]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[both]|0.200,0.200,0.400,0.400]"
      },
      {
       "action": "created",
-      "crop_id": "CROP[IMG[both]|0.600,0.600,0.800,0.800]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[both]|0.600,0.600,0.800,0.800]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[both]]",
     "rel_path": "images/train/both.jpg",
     "report": {
      "boxes_written": 0,
@@ -143,6 +128,7 @@
     "image_path": "<tmp>/ds/images/train/neg.jpg",
     "items": [],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -182,6 +168,7 @@
     "image_path": "<tmp>/ds/images/train/skipped.jpg",
     "items": [],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[skipped]]",
     "rel_path": "images/train/skipped.jpg",
     "report": {
      "boxes_written": 0,
@@ -221,6 +208,7 @@
     "image_path": "<tmp>/ds/images/train/unl.jpg",
     "items": [],
     "label_state": "unlabeled",
+    "photo_key": "PHOTO[IMG[unl]]",
     "rel_path": "images/train/unl.jpg",
     "report": {
      "boxes_written": 0,
@@ -284,17 +272,11 @@
   "images": {
    "IMG[e1]": {
     "dataset_split": "test",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "e1"
    },
    "IMG[e2]": {
     "dataset_split": "test",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "negative",
     "import_source_stem": "e2",
     "negative_for": [
@@ -303,9 +285,6 @@
    },
    "IMG[t1]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "t1"
    }
@@ -313,8 +292,8 @@
   "items": {
    "CROP[IMG[e1]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -323,7 +302,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "test",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[e1]",
     "import_ids": [
      "<import>"
@@ -336,15 +315,15 @@
     "bbox_norm": [
      0.75,
      0.75,
-     0.8500000000000001,
-     0.8500000000000001
+     0.85,
+     0.85
     ],
     "class_id": 0,
     "class_name": "car",
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "test",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[e1]",
     "import_ids": [
      "<import>"
@@ -355,8 +334,8 @@
    },
    "CROP[IMG[t1]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -365,7 +344,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[t1]",
     "import_ids": [
      "<import>"
@@ -385,12 +364,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[t1]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[t1]|0.100,0.100,0.500,0.500]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[t1]]",
     "rel_path": "images/train/t1.jpg",
     "report": {
      "boxes_written": 0,
@@ -431,18 +409,15 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[e1]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[e1]|0.100,0.100,0.500,0.500]"
      },
      {
       "action": "created",
-      "crop_id": "CROP[IMG[e1]|0.750,0.750,0.850,0.850]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[e1]|0.750,0.750,0.850,0.850]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[e1]]",
     "rel_path": "images/test/e1.jpg",
     "report": {
      "boxes_written": 0,
@@ -482,6 +457,7 @@
     "image_path": "<tmp>/ds/images/test/e2.jpg",
     "items": [],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[e2]]",
     "rel_path": "images/test/e2.jpg",
     "report": {
      "boxes_written": 0,
@@ -545,10 +521,6 @@
   "images": {
    "IMG[e1]": {
     "dataset_split": "test",
-    "import_ids": [
-     "<import>",
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "e1"
    }
@@ -556,8 +528,8 @@
   "items": {
    "CROP[IMG[e1]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -566,7 +538,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "test",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[e1]",
     "import_ids": [
      "<import>",
@@ -583,16 +555,15 @@
     "froze_test": true,
     "image_created": false,
     "image_id": "IMG[e1]",
-    "image_path": "<tmp>/ds1/images/test/e1.jpg",
+    "image_path": "<tmp>/ds2/images/test/e1.jpg",
     "items": [
      {
       "action": "updated",
-      "crop_id": "CROP[IMG[e1]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": false,
-      "snapshot_index": 0
+      "crop_id": "CROP[IMG[e1]|0.100,0.100,0.500,0.500]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[e1]]",
     "rel_path": "images/test/e1.jpg",
     "report": {
      "boxes_written": 0,
@@ -656,25 +627,16 @@
   "images": {
    "IMG[far]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "far"
    },
    "IMG[match]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "match"
    },
    "IMG[neg]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "negative",
     "import_source_stem": "neg",
     "negative_for": [
@@ -683,9 +645,6 @@
    },
    "IMG[unl]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "unlabeled",
     "import_source_stem": "unl"
    }
@@ -693,32 +652,38 @@
   "items": {
    "CROP[IMG[far]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
-    "embedding_state": "embedded",
+    "dataset_split": "train",
+    "embedded": true,
     "image_id": "IMG[far]",
-    "label_source": "primary_proposal",
-    "proposed_by_import": "<import>",
+    "import_ids": [
+     "<import>"
+    ],
+    "import_source_stem": "far",
+    "label_source": null,
     "test_holdout": false
    },
    "CROP[IMG[far]|0.750,0.750,0.850,0.850]": {
     "bbox_norm": [
      0.75,
      0.75,
-     0.8500000000000001,
-     0.8500000000000001
+     0.85,
+     0.85
     ],
     "class_id": 0,
     "class_name": "car",
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[far]",
     "import_ids": [
      "<import>"
@@ -729,8 +694,8 @@
    },
    "CROP[IMG[match]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -739,7 +704,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[match]",
     "import_ids": [
      "<import>"
@@ -753,33 +718,45 @@
    },
    "CROP[IMG[neg]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
-    "embedding_state": "embedded",
+    "dataset_split": "train",
+    "embedded": true,
     "image_id": "IMG[neg]",
-    "label_source": "primary_proposal",
+    "import_ids": [
+     "<import>"
+    ],
+    "import_source_stem": "neg",
+    "label_source": null,
     "on_negative_frame": true,
-    "proposed_by_import": "<import>",
     "test_holdout": false
    },
    "CROP[IMG[unl]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
-    "embedding_state": "embedded",
+    "dataset_split": "train",
+    "embedded": true,
     "image_id": "IMG[unl]",
-    "label_source": "primary_proposal",
-    "proposed_by_import": "<import>",
+    "import_ids": [
+     "<import>"
+    ],
+    "import_source_stem": "unl",
+    "label_source": null,
     "test_holdout": false
    }
   },
@@ -793,9 +770,7 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[far]|0.750,0.750,0.850,0.850]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[far]|0.750,0.750,0.850,0.850]"
      },
      {
       "action": "proposal",
@@ -803,6 +778,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[far]]",
     "rel_path": "images/train/far.jpg",
     "report": {
      "boxes_written": 0,
@@ -814,8 +790,8 @@
      "disagreement_samples": [
       {
        "bbox_norm": [
-        0.10000000149011612,
-        0.10000000149011612,
+        0.1,
+        0.1,
         0.5,
         0.5
        ],
@@ -830,8 +806,8 @@
        "bbox_norm": [
         0.75,
         0.75,
-        0.8500000000000001,
-        0.8500000000000001
+        0.85,
+        0.85
        ],
        "crop_id": "CROP[IMG[far]|0.750,0.750,0.850,0.850]",
        "detector_class": null,
@@ -872,12 +848,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[match]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[match]|0.100,0.100,0.500,0.500]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[match]]",
     "rel_path": "images/train/match.jpg",
     "report": {
      "boxes_written": 0,
@@ -889,14 +864,14 @@
      "disagreement_samples": [
       {
        "bbox_norm": [
-        0.09999999999999998,
-        0.09999999999999998,
+        0.1,
+        0.1,
         0.5,
         0.5
        ],
        "crop_id": "CROP[IMG[match]|0.100,0.100,0.500,0.500]",
        "detector_class": "0",
-       "iou": 0.9999999925494192,
+       "iou": 1.0,
        "kind": "class_mismatch",
        "label_class": "car",
        "rel_path": "images/train/match.jpg"
@@ -937,6 +912,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -948,8 +924,8 @@
      "disagreement_samples": [
       {
        "bbox_norm": [
-        0.10000000149011612,
-        0.10000000149011612,
+        0.1,
+        0.1,
         0.5,
         0.5
        ],
@@ -996,6 +972,7 @@
      }
     ],
     "label_state": "unlabeled",
+    "photo_key": "PHOTO[IMG[unl]]",
     "rel_path": "images/train/unl.jpg",
     "report": {
      "boxes_written": 0,
@@ -1038,8 +1015,8 @@
    "disagreement_samples": [
     {
      "bbox_norm": [
-      0.10000000149011612,
-      0.10000000149011612,
+      0.1,
+      0.1,
       0.5,
       0.5
      ],
@@ -1054,8 +1031,8 @@
      "bbox_norm": [
       0.75,
       0.75,
-      0.8500000000000001,
-      0.8500000000000001
+      0.85,
+      0.85
      ],
      "crop_id": "CROP[IMG[far]|0.750,0.750,0.850,0.850]",
      "detector_class": null,
@@ -1066,22 +1043,22 @@
     },
     {
      "bbox_norm": [
-      0.09999999999999998,
-      0.09999999999999998,
+      0.1,
+      0.1,
       0.5,
       0.5
      ],
      "crop_id": "CROP[IMG[match]|0.100,0.100,0.500,0.500]",
      "detector_class": "0",
-     "iou": 0.9999999925494192,
+     "iou": 1.0,
      "kind": "class_mismatch",
      "label_class": "car",
      "rel_path": "images/train/match.jpg"
     },
     {
      "bbox_norm": [
-      0.10000000149011612,
-      0.10000000149011612,
+      0.1,
+      0.1,
       0.5,
       0.5
      ],
@@ -1116,17 +1093,11 @@
   "images": {
    "IMG[a]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "a"
    },
    "IMG[neg]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "negative",
     "import_source_stem": "neg",
     "negative_for": [
@@ -1137,76 +1108,61 @@
   "items": {
    "CROP[IMG[a]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "a",
-    "label_source": "primary_proposal",
-    "proposed_by_import": "<import>",
+    "label_source": null,
     "region_boxes": [
      {
-      "bbox_correct": null,
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
       "box_id": "b1",
-      "cluster_distance": null,
-      "cluster_id": null,
-      "cluster_subid": null,
-      "confidence": null,
-      "detector": "import",
-      "detector_version": "<import>",
+      "detector": "human",
       "rejection_reason": null,
       "score": 1.0,
       "source": "import",
-      "state": "accepted",
-      "text": null,
-      "text_choice": null,
-      "text_confidence": null,
-      "text_disagreement": null,
-      "text_engine_version": null,
-      "text_ocr": null,
-      "text_raw": null,
-      "text_source": null,
-      "text_vlm": null,
-      "text_vlm_invalid": null
+      "state": "accepted"
      }
     ],
     "test_holdout": false
    },
    "CROP[IMG[neg]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[neg]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "neg",
-    "label_source": "primary_proposal",
+    "label_source": null,
     "on_negative_frame": true,
-    "proposed_by_import": "<import>",
-    "region_boxes": [],
     "test_holdout": false
    }
   },
@@ -1215,8 +1171,8 @@
     "boxes": [
      {
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
@@ -1236,6 +1192,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 1,
@@ -1280,6 +1237,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -1291,8 +1249,8 @@
      "disagreement_samples": [
       {
        "bbox_norm": [
-        0.10000000149011612,
-        0.10000000149011612,
+        0.1,
+        0.1,
         0.5,
         0.5
        ],
@@ -1337,8 +1295,8 @@
    "disagreement_samples": [
     {
      "bbox_norm": [
-      0.10000000149011612,
-      0.10000000149011612,
+      0.1,
+      0.1,
       0.5,
       0.5
      ],
@@ -1373,25 +1331,16 @@
   "images": {
    "IMG[a]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "a"
    },
    "IMG[b]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "b"
    },
    "IMG[neg]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "negative",
     "import_source_stem": "neg",
     "negative_for": [
@@ -1402,75 +1351,60 @@
   "items": {
    "CROP[IMG[a]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "a",
-    "label_source": "primary_proposal",
-    "proposed_by_import": "<import>",
+    "label_source": null,
     "region_boxes": [
      {
-      "bbox_correct": null,
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
       "box_id": "b1",
-      "cluster_distance": null,
-      "cluster_id": null,
-      "cluster_subid": null,
-      "confidence": null,
-      "detector": "import",
-      "detector_version": "<import>",
+      "detector": "human",
       "rejection_reason": null,
       "score": 1.0,
       "source": "import",
-      "state": "accepted",
-      "text": null,
-      "text_choice": null,
-      "text_confidence": null,
-      "text_disagreement": null,
-      "text_engine_version": null,
-      "text_ocr": null,
-      "text_raw": null,
-      "text_source": null,
-      "text_vlm": null,
-      "text_vlm_invalid": null
+      "state": "accepted"
      }
     ],
     "test_holdout": false
    },
    "CROP[IMG[b]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[b]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "b",
-    "label_source": "primary_proposal",
-    "proposed_by_import": "<import>",
-    "region_boxes": [],
+    "label_source": null,
     "test_holdout": false
    },
    "CROP[IMG[b]|0.875,0.875,0.925,0.925]": {
@@ -1480,19 +1414,20 @@
      0.925,
      0.925
     ],
-    "class_source": "external_label",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "unlabeled_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[b]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "b",
-    "label_source": "external_label",
+    "label_source": null,
     "region_boxes": [
      {
-      "bbox_correct": null,
       "bbox_norm": [
        0.875,
        0.875,
@@ -1500,50 +1435,35 @@
        0.925
       ],
       "box_id": "b1",
-      "cluster_distance": null,
-      "cluster_id": null,
-      "cluster_subid": null,
-      "confidence": null,
-      "detector": "import",
-      "detector_version": "<import>",
+      "detector": "human",
       "rejection_reason": null,
       "score": 1.0,
       "source": "import",
-      "state": "accepted",
-      "text": null,
-      "text_choice": null,
-      "text_confidence": null,
-      "text_disagreement": null,
-      "text_engine_version": null,
-      "text_ocr": null,
-      "text_raw": null,
-      "text_source": null,
-      "text_vlm": null,
-      "text_vlm_invalid": null
+      "state": "accepted"
      }
     ],
     "test_holdout": false
    },
    "CROP[IMG[neg]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.10000000149011612,
-     0.10000000149011612,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
-    "class_source": "primary_proposal",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "item_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[neg]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "neg",
-    "label_source": "primary_proposal",
+    "label_source": null,
     "on_negative_frame": true,
-    "proposed_by_import": "<import>",
-    "region_boxes": [],
     "test_holdout": false
    }
   },
@@ -1552,8 +1472,8 @@
     "boxes": [
      {
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
@@ -1573,6 +1493,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 1,
@@ -1614,7 +1535,8 @@
        0.925
       ],
       "box_id": "b1",
-      "crop_id": "CROP[IMG[b]|0.875,0.875,0.925,0.925]"
+      "crop_id": "CROP[IMG[b]|0.875,0.875,0.925,0.925]",
+      "state": "accepted"
      }
     ],
     "froze_test": false,
@@ -1632,6 +1554,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -1676,6 +1599,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -1739,25 +1663,16 @@
   "images": {
    "IMG[bare]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "bare"
    },
    "IMG[inside]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "inside"
    },
    "IMG[outside]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "outside"
    }
@@ -1775,20 +1690,19 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[bare]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "bare",
     "label_source": "import",
-    "region_boxes": [],
     "test_holdout": false
    },
    "CROP[IMG[inside]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -1797,7 +1711,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[inside]",
     "import_ids": [
      "<import>"
@@ -1806,34 +1720,18 @@
     "label_source": "import",
     "region_boxes": [
      {
-      "bbox_correct": null,
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
       "box_id": "b1",
-      "cluster_distance": null,
-      "cluster_id": null,
-      "cluster_subid": null,
-      "confidence": null,
-      "detector": "import",
-      "detector_version": "<import>",
+      "detector": "human",
       "rejection_reason": null,
       "score": 1.0,
       "source": "import",
-      "state": "accepted",
-      "text": null,
-      "text_choice": null,
-      "text_confidence": null,
-      "text_disagreement": null,
-      "text_engine_version": null,
-      "text_ocr": null,
-      "text_raw": null,
-      "text_source": null,
-      "text_vlm": null,
-      "text_vlm_invalid": null
+      "state": "accepted"
      }
     ],
     "test_holdout": false
@@ -1850,14 +1748,13 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[outside]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "outside",
     "label_source": "import",
-    "region_boxes": [],
     "test_holdout": false
    },
    "CROP[IMG[outside]|0.875,0.875,0.925,0.925]": {
@@ -1867,19 +1764,20 @@
      0.925,
      0.925
     ],
-    "class_source": "external_label",
+    "class_id": null,
+    "class_name": null,
+    "class_source": "unlabeled_proposal",
     "class_validated": false,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[outside]",
     "import_ids": [
      "<import>"
     ],
     "import_source_stem": "outside",
-    "label_source": "external_label",
+    "label_source": null,
     "region_boxes": [
      {
-      "bbox_correct": null,
       "bbox_norm": [
        0.875,
        0.875,
@@ -1887,26 +1785,11 @@
        0.925
       ],
       "box_id": "b1",
-      "cluster_distance": null,
-      "cluster_id": null,
-      "cluster_subid": null,
-      "confidence": null,
-      "detector": "import",
-      "detector_version": "<import>",
+      "detector": "human",
       "rejection_reason": null,
       "score": 1.0,
       "source": "import",
-      "state": "accepted",
-      "text": null,
-      "text_choice": null,
-      "text_confidence": null,
-      "text_disagreement": null,
-      "text_engine_version": null,
-      "text_ocr": null,
-      "text_raw": null,
-      "text_source": null,
-      "text_vlm": null,
-      "text_vlm_invalid": null
+      "state": "accepted"
      }
     ],
     "test_holdout": false
@@ -1922,12 +1805,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[bare]|0.500,0.500,0.700,0.700]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[bare]|0.500,0.500,0.700,0.700]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[bare]]",
     "rel_path": "images/train/bare.jpg",
     "report": {
      "boxes_written": 0,
@@ -1963,8 +1845,8 @@
     "boxes": [
      {
       "bbox_norm": [
-       0.27499999999999997,
-       0.27499999999999997,
+       0.275,
+       0.275,
        0.325,
        0.325
       ],
@@ -1980,12 +1862,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[inside]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[inside]|0.100,0.100,0.500,0.500]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[inside]]",
     "rel_path": "images/train/inside.jpg",
     "report": {
      "boxes_written": 1,
@@ -2027,7 +1908,8 @@
        0.925
       ],
       "box_id": "b1",
-      "crop_id": "CROP[IMG[outside]|0.875,0.875,0.925,0.925]"
+      "crop_id": "CROP[IMG[outside]|0.875,0.875,0.925,0.925]",
+      "state": "accepted"
      }
     ],
     "froze_test": false,
@@ -2037,9 +1919,7 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[outside]|0.200,0.200,0.400,0.400]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[outside]|0.200,0.200,0.400,0.400]"
      },
      {
       "action": "standalone",
@@ -2047,6 +1927,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[outside]]",
     "rel_path": "images/train/outside.jpg",
     "report": {
      "boxes_written": 0,
@@ -2110,10 +1991,6 @@
   "images": {
    "IMG[a]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>",
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "a"
    }
@@ -2121,23 +1998,24 @@
   "items": {
    "CROP[IMG[a]|0.150,0.150,0.250,0.250]": {
     "bbox_norm": [
-     0.15000000000000002,
-     0.15000000000000002,
+     0.15,
+     0.15,
      0.25,
      0.25
     ],
-    "class_id": 99,
+    "class_id": 2,
     "class_name": "bus",
     "class_source": "human",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
+     "<import>",
      "<import>"
     ],
     "import_source_stem": "a",
-    "label_source": "import",
+    "label_source": "human",
     "test_holdout": false
    },
    "CROP[IMG[a]|0.450,0.450,0.550,0.550]": {
@@ -2152,7 +2030,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
      "<import>",
@@ -2166,18 +2044,17 @@
     "bbox_norm": [
      0.75,
      0.75,
-     0.8500000000000001,
-     0.8500000000000001
+     0.85,
+     0.85
     ],
     "class_id": 0,
     "class_name": "car",
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
-     "<import>",
      "<import>"
     ],
     "import_source_stem": "a",
@@ -2191,28 +2068,23 @@
     "froze_test": false,
     "image_created": false,
     "image_id": "IMG[a]",
-    "image_path": "<tmp>/ds/images/train/a.jpg",
+    "image_path": "<tmp>/ds2/images/train/a.jpg",
     "items": [
      {
-      "action": "locked_conflict",
-      "crop_id": "CROP[IMG[a]|0.150,0.150,0.250,0.250]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "action": "updated",
+      "crop_id": "CROP[IMG[a]|0.150,0.150,0.250,0.250]"
      },
      {
       "action": "updated",
-      "crop_id": "CROP[IMG[a]|0.450,0.450,0.550,0.550]",
-      "holdout_prior": false,
-      "snapshot_index": 0
+      "crop_id": "CROP[IMG[a]|0.450,0.450,0.550,0.550]"
      },
      {
       "action": "noop",
-      "crop_id": "CROP[IMG[a]|0.750,0.750,0.850,0.850]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[a]|0.750,0.750,0.850,0.850]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 0,
@@ -2276,17 +2148,11 @@
   "images": {
    "IMG[a]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "a"
    },
    "IMG[b]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "b"
    }
@@ -2294,8 +2160,8 @@
   "items": {
    "CROP[IMG[a]|0.100,0.100,0.500,0.500]": {
     "bbox_norm": [
-     0.09999999999999998,
-     0.09999999999999998,
+     0.1,
+     0.1,
      0.5,
      0.5
     ],
@@ -2304,7 +2170,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
      "<import>"
@@ -2317,15 +2183,15 @@
     "bbox_norm": [
      0.75,
      0.75,
-     0.8500000000000001,
-     0.8500000000000001
+     0.85,
+     0.85
     ],
     "class_id": 0,
     "class_name": "car",
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[a]",
     "import_ids": [
      "<import>"
@@ -2346,7 +2212,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[b]",
     "import_ids": [
      "<import>"
@@ -2366,18 +2232,15 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[a]|0.100,0.100,0.500,0.500]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[a]|0.100,0.100,0.500,0.500]"
      },
      {
       "action": "created",
-      "crop_id": "CROP[IMG[a]|0.750,0.750,0.850,0.850]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[a]|0.750,0.750,0.850,0.850]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 0,
@@ -2418,12 +2281,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[b]|0.450,0.450,0.550,0.550]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[b]|0.450,0.450,0.550,0.550]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -2514,9 +2376,6 @@
   "images": {
    "IMG[b]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "b"
    }
@@ -2534,7 +2393,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[b]",
     "import_ids": [
      "<import>"
@@ -2589,12 +2448,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[b]|0.400,0.400,0.600,0.600]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[b]|0.400,0.400,0.600,0.600]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -2633,9 +2491,6 @@
   "images": {
    "IMG[ok]": {
     "dataset_split": "train",
-    "import_ids": [
-     "<import>"
-    ],
     "import_label_state": "labeled",
     "import_source_stem": "ok"
    }
@@ -2653,7 +2508,7 @@
     "class_source": "external_label",
     "class_validated": true,
     "dataset_split": "train",
-    "embedding_state": "embedded",
+    "embedded": true,
     "image_id": "IMG[ok]",
     "import_ids": [
      "<import>"
@@ -2665,7 +2520,7 @@
   },
   "ledger": [
    {
-    "error": "not a decodable image",
+    "error": "the engine could not read the image: corrupt",
     "error_kind": "decode_failed",
     "froze_test": false,
     "label_state": "labeled",
@@ -2709,12 +2564,11 @@
     "items": [
      {
       "action": "created",
-      "crop_id": "CROP[IMG[ok]|0.200,0.200,0.400,0.400]",
-      "holdout_prior": null,
-      "snapshot_index": null
+      "crop_id": "CROP[IMG[ok]|0.200,0.200,0.400,0.400]"
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[ok]]",
     "rel_path": "images/train/ok.jpg",
     "report": {
      "boxes_written": 0,

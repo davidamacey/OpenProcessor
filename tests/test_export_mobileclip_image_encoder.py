@@ -52,8 +52,15 @@ def _install_fake_tensorrt(monkeypatch: pytest.MonkeyPatch, build_results: list)
     builder.create_builder_config.return_value = MagicMock()
     builder.create_optimization_profile.return_value = MagicMock()
 
+    parsed: list[bytes] = []
+
+    def parse(data: bytes) -> bool:
+        parsed.append(data)
+        return True
+
     parser = MagicMock()
-    parser.parse.return_value = True
+    parser.parse.side_effect = parse
+    builder.parsed = parsed
 
     fake_trt = types.SimpleNamespace(
         Logger=lambda _level=None: MagicMock(),
@@ -64,6 +71,19 @@ def _install_fake_tensorrt(monkeypatch: pytest.MonkeyPatch, build_results: list)
     fake_trt.Logger.WARNING = 0
     monkeypatch.setitem(sys.modules, 'tensorrt', fake_trt)
     return builder
+
+
+def _write_float_encoder(path: Path) -> None:
+    """A one-node graph with the exporter's contract: float32 ``images`` with a dynamic batch."""
+    import onnx
+    from onnx import TensorProto, helper
+
+    images = helper.make_tensor_value_info('images', TensorProto.FLOAT, ['batch', 3, 256, 256])
+    out = helper.make_tensor_value_info('pooled', TensorProto.FLOAT, ['batch', 3, 256, 256])
+    graph = helper.make_graph(
+        [helper.make_node('Identity', ['images'], ['pooled'])], 'g', [images], [out]
+    )
+    onnx.save(helper.make_model(graph), str(path))
 
 
 @pytest.fixture
@@ -80,7 +100,7 @@ def mce(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delitem(sys.modules, 'trt_utils', raising=False)
     import trt_utils
 
-    monkeypatch.setattr(trt_utils, 'bake_fp16_onnx', lambda onnx_path: onnx_path)
+    monkeypatch.setattr(trt_utils, 'bake_fp16_onnx', lambda onnx_path, **_kw: onnx_path)
     monkeypatch.setattr(trt_utils, 'enable_fp16', lambda _builder, _config: True)
     monkeypatch.setattr(trt_utils, 'create_explicit_network', lambda _builder: MagicMock())
 
@@ -94,7 +114,7 @@ class TestConvertToTensorrtFp32Fallback:
         self, mce, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         onnx_path = tmp_path / 'image_encoder.onnx'
-        onnx_path.write_bytes(b'fake-onnx-graph')
+        _write_float_encoder(onnx_path)
         plan_path = tmp_path / 'models' / 'mobileclip2_s2_image_encoder' / '1' / 'model.plan'
 
         # First build_serialized_network call (FP16) fails; second (FP32
@@ -106,11 +126,31 @@ class TestConvertToTensorrtFp32Fallback:
         assert result == plan_path
         assert plan_path.read_bytes() == b'fp32-engine-bytes'
 
+    def test_the_graph_handed_to_the_build_takes_uint8_pixels(
+        self, mce, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import onnx
+        from onnx import TensorProto
+
+        onnx_path = tmp_path / 'image_encoder.onnx'
+        _write_float_encoder(onnx_path)
+        builder = _install_fake_tensorrt(monkeypatch, build_results=[b'engine'])
+
+        mce.convert_to_tensorrt(onnx_path, tmp_path / 'model.plan', fp16=True, max_batch_size=8)
+
+        [handed] = builder.parsed
+        graph = onnx.load_from_string(handed).graph
+        [only] = graph.input
+        shape = [d.dim_param or d.dim_value for d in only.type.tensor_type.shape.dim]
+        assert (only.name, only.type.tensor_type.elem_type) == ('images', TensorProto.UINT8)
+        assert shape == ['batch', 3, 256, 256]
+        assert [n.op_type for n in graph.node][:2] == ['Cast', 'Div'], 'v / 255 is in the graph'
+
     def test_both_precisions_failing_raises_instead_of_returning_none(
         self, mce, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         onnx_path = tmp_path / 'image_encoder.onnx'
-        onnx_path.write_bytes(b'fake-onnx-graph')
+        _write_float_encoder(onnx_path)
         plan_path = tmp_path / 'model.plan'
 
         _install_fake_tensorrt(monkeypatch, build_results=[None, None])
@@ -124,7 +164,7 @@ class TestConvertToTensorrtFp32Fallback:
         self, mce, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         onnx_path = tmp_path / 'image_encoder.onnx'
-        onnx_path.write_bytes(b'fake-onnx-graph')
+        _write_float_encoder(onnx_path)
         plan_path = tmp_path / 'model.plan'
 
         builder = _install_fake_tensorrt(monkeypatch, build_results=[b'fp16-engine-bytes'])
@@ -148,6 +188,8 @@ class TestMainExitsNonZeroOnTotalFailure:
             mce, 'load_mobileclip_model', lambda _model_name, _checkpoint_path: MagicMock()
         )
         monkeypatch.setattr(mce, 'export_to_onnx', lambda _model, _output_path: tmp_path / 'x.onnx')
+        # The reuse rule has its own tests (tests/export/test_onnx_cache.py); here the export runs.
+        monkeypatch.setattr(mce, 'reuse_or_build', lambda _output, build, **_kw: build())
         (tmp_path / 'x.onnx').write_bytes(b'fake')
         monkeypatch.setattr(mce, 'validate_onnx', lambda _encoder, _onnx_path: True)
         monkeypatch.setattr(mce, 'benchmark_onnx', lambda *_a, **_k: None)

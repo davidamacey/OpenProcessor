@@ -1,27 +1,17 @@
 <script lang="ts">
   /**
-   * The project-scoped app shell: top bar (project switcher, breadcrumb,
-   * primary nav, API chip), the class sidebar, and every project-scoped
-   * store subscription. Rendered only once `+layout.ts` resolved the
+   * The project-scoped app shell: the top bar (`TopNav`) and every
+   * project-scoped store subscription. Rendered only once `+layout.ts` resolved the
    * `/p/<slug>` segment to a selectable served project; otherwise the
    * "not available" page renders instead and no scoped call fires.
    */
   import type { Snippet } from 'svelte';
   import { untrack } from 'svelte';
-  import { page } from '$app/state';
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
-  import ProjectSwitcher from '$components/ProjectSwitcher.svelte';
   import ProjectUnavailable from '$components/ProjectUnavailable.svelte';
-  import ResourcesMenu from '$components/ResourcesMenu.svelte';
-  import { projectHref, sectionOf, SECTION_LABELS } from '$lib/projectPaths';
+  import TopNav from '$components/shell/TopNav.svelte';
+  import { APP_BADGE, APP_NAME } from '$lib/brand';
   import type { ProjectResolution } from '$stores/projects.svelte';
-  import AboutModal from '$components/AboutModal.svelte';
-  import ClassSidebar from '$components/ClassSidebar.svelte';
-  import {
-    slotForClassName,
-    slotRegistryWarnings,
-  } from '$lib/annotations/registeredSlots';
+  import { slotRegistryWarnings } from '$lib/annotations/registeredSlots';
   import { isPickerHiddenClass } from '$lib/classVisibility';
   import { dropOnClassStore } from '$stores/dropOnClass.svelte';
   import ShortcutOverlay from '$components/ShortcutOverlay.svelte';
@@ -35,8 +25,9 @@
   import { regionStatusesStore } from '$stores/regionStatuses.svelte';
   import { regionVocabularyStore } from '$stores/regionVocabulary.svelte';
   import { reviewTabsVocabularyStore } from '$stores/reviewTabsVocabulary.svelte';
-  import { healthStore, healthChip, HEALTH_CHIP_TEXT } from '$stores/health.svelte';
+  import { healthStore } from '$stores/health.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import { uiPreferencesStore } from '$lib/uiPreferences.svelte';
 
   interface Props {
     children?: Snippet;
@@ -55,14 +46,6 @@
   const active = $derived(data.resolution?.kind === 'ok' ? projectsStore.current : null);
   const slug = $derived(active?.slug ?? null);
 
-  // Wordmark/badge are env-configurable so a rebrand (or a white-label
-  // deployment) doesn't require another hardcoded string — same
-  // PUBLIC_* convention as PUBLIC_TRITON_API_URL in src/lib/api.ts.
-  const appName =
-    (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
-  const appBadge = (import.meta.env?.PUBLIC_APP_BADGE as string | undefined) || 'CW';
-  let aboutOpen = $state<boolean>(false);
-
   // Acquire singleton-store subscriptions for the lifetime of the layout.
   // Skipped entirely on a blocking projectsError: every one of these
   // fires a scoped() call, which throws ProjectNotSelectedError with no
@@ -72,6 +55,8 @@
     const releaseHealth = healthStore.acquire();
     const releaseClasses = classesStore.acquire();
     void classSourcesStore.init();
+    // How the screens look to this person on every device: tile sizes, folded sidebar groups.
+    void uiPreferencesStore.load();
     // Region vocabularies only exist with a served region profile; without
     // one no region route is called at all.
     if (regionProfileStore.configured) {
@@ -164,7 +149,7 @@
     return () => window.removeEventListener('keydown', onKeydown);
   });
 
-  // K2 (docs/design/configurable-keyboard-shortcuts-plan-2026-09-26.md
+  // K2 (configurable keyboard shortcuts plan
   // §5.1): the served keymap applies live, with no reload — a
   // `config.changed axis=keymap` frame refetches `GET {prefix}/keymap`
   // and swaps `keymapStore`'s document in place; every dispatch resolves
@@ -186,95 +171,6 @@
     );
     return () => sub.close();
   });
-
-  const path = $derived(page.url.pathname);
-  /** The page section under `/p/<slug>/` (`review`, `clusters`, ...). */
-  const section = $derived(sectionOf(path));
-
-  function navCurrent(s: string): 'page' | undefined {
-    return section === s ? 'page' : undefined;
-  }
-  function navLinkClass(s: string): string {
-    return `shrink-0 hover:text-white${section === s ? ' text-white' : ''}`;
-  }
-  const showSidebar = $derived(section === 'clusters');
-
-  // Class filter applied to the cluster grid. Page reads from URL (?class=ID).
-  const selectedClassId = $derived.by(() => {
-    const v = page.url.searchParams.get('class');
-    return v == null ? null : Number.isFinite(+v) ? +v : null;
-  });
-
-  function selectClass(cls: { id: number } | null): void {
-    void (async () => {
-      // For `cluster_kind === 'class'` clusters the backend guarantees
-      // cluster_id == class_id (see `ClusterKind` in src/lib/types.ts), so
-      // clicking a class in the sidebar navigates straight to that class's
-      // cluster instead of filtering the current page. Behaves the same on
-      // /classes since /clusters/{id} is the canonical view.
-      if (cls) {
-        // A class bound to a slot isn't a cluster — its regions are
-        // sub-bboxes on other items (region_bbox_norm). Route to the slot
-        // gallery so the operator sees every slot-bearing crop, not just
-        // the 1-2 rows whose PRIMARY class matches the slot's bound class
-        // name. Driven by registeredSlots, so a new registered slot gets
-        // this routing for free.
-        const clsName = classesStore.classes.find((c) => c.id === cls.id)?.name;
-        if (slotForClassName(clsName) != null) {
-          void goto(resolve(projectHref(`/clusters?class=${cls.id}`)), {
-            reset: false,
-          });
-          return;
-        }
-        void goto(resolve(projectHref(`/clusters/${cls.id}`)), {
-          reset: false,
-        });
-        return;
-      }
-      const q = [...page.url.searchParams]
-        .filter(([k]) => k !== 'class')
-        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
-        .join('&');
-      void goto(resolve(projectHref(`/clusters${q ? `?${q}` : ''}`)), {
-        reset: false,
-      });
-    })();
-  }
-
-  // Crumbs from the path below `/p/<slug>`: the section, plus the
-  // cluster id on `/clusters/<id>` (the only nested page).
-  const crumbs = $derived.by(() => {
-    // No crumb on /dashboard — it is "home", already labeled by the
-    // title/nav; a redundant lowercase "dashboard" crumb added nothing.
-    if (!section || section === 'dashboard') return [];
-    const out: Array<{ label: string; href: ReturnType<typeof projectHref> }> = [
-      { label: SECTION_LABELS[section] ?? section, href: projectHref(`/${section}`) },
-    ];
-    const rest = path.split('/').filter(Boolean).slice(3);
-    if (section === 'clusters' && rest[0]) {
-      out.push({
-        label: decodeURIComponent(rest[0]),
-        href: projectHref(`/clusters/${rest[0]}`),
-      });
-    }
-    return out;
-  });
-
-  const chipState = $derived(healthChip(healthStore.ok, healthStore.lastChecked));
-  const dotClass = $derived(
-    chipState === 'ok'
-      ? 'bg-green-500'
-      : chipState === 'down'
-        ? 'bg-red-500'
-        : 'bg-zinc-500',
-  );
-  const dotTitle = $derived(
-    chipState === 'checking'
-      ? `Checking API at ${data.apiBase || window.location.host}…`
-      : healthStore.ok
-        ? `API OK at ${data.apiBase || window.location.host} (last checked ${healthStore.lastChecked ? new Date(healthStore.lastChecked).toLocaleTimeString() : '—'})`
-        : `API unavailable at ${data.apiBase || window.location.host}: ${healthStore.error ?? 'no response'}`,
-  );
 </script>
 
 {#if !active}
@@ -285,151 +181,10 @@
     <ProjectUnavailable resolution={data.resolution} />
   {/if}
 {:else}
-  <div class="flex h-screen flex-col bg-zinc-950 text-zinc-100">
-    <!-- Top bar -->
-    <header
-      class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-zinc-800 bg-zinc-950 px-4 py-1.5 md:h-12 md:flex-nowrap md:py-0"
-    >
-      <div class="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight">
-        <button
-          type="button"
-          class="flex shrink-0 items-center justify-center rounded border border-zinc-700 transition-transform duration-150 hover:scale-110 hover:border-zinc-500"
-          onclick={() => (aboutOpen = true)}
-          aria-label="About {appName}"
-          title="About {appName}"
-        >
-          <svg viewBox="0 0 128 128" class="h-6 w-6" role="img" aria-label={appBadge}>
-            <rect width="128" height="128" rx="24" fill="#09090b" />
-            <rect x="26" y="70" width="30" height="30" rx="5" fill="#3f3f46" />
-            <rect x="60" y="70" width="30" height="30" rx="5" fill="#3f3f46" />
-            <rect x="26" y="34" width="30" height="30" rx="5" fill="#60a5fa" />
-            <rect x="60" y="34" width="30" height="30" rx="5" fill="#f59e0b" />
-            <path
-              d="M33 49 l6 6 l12 -12"
-              fill="none"
-              stroke="#09090b"
-              stroke-width="4"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-        <a
-          href={resolve(projectHref('/dashboard'))}
-          class="hidden hover:text-white sm:inline">{appName}</a
-        >
-      </div>
-
-      <ProjectSwitcher />
-
-      <AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
-
-      <!-- The crumb never shrinks (it truncated to "reviev" /
-         "classe" at 800px); the primary nav strip to its right scrolls
-         with a chevron instead. -->
-      <nav
-        class="hidden shrink-0 items-center gap-1 whitespace-nowrap text-sm sm:flex"
-        aria-label="Breadcrumb"
-        data-testid="breadcrumb"
-      >
-        {#each crumbs as c, i (c.href)}
-          {#if i > 0}
-            <span class="shrink-0 text-zinc-600">/</span>
-          {/if}
-          <a
-            href={resolve(c.href)}
-            class="shrink-0 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-900 hover:text-white"
-            aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-          >
-            {c.label}
-          </a>
-        {/each}
-      </nav>
-
-      <span class="grow"></span>
-
-      <!-- Narrow widths: the links wrap onto a second row so every one is
-         reachable without scrolling; from md up they sit in the one header
-         row. -->
-      <nav
-        aria-label="Primary"
-        class="order-last flex basis-full flex-wrap gap-x-3 gap-y-1 text-sm text-zinc-300 md:order-none md:basis-auto"
-        data-testid="primary-nav"
-      >
-        <a
-          href={resolve(projectHref('/dashboard'))}
-          class={navLinkClass('dashboard')}
-          aria-current={navCurrent('dashboard')}>Dashboard</a
-        >
-        <a
-          href={resolve(projectHref('/ingest'))}
-          class={navLinkClass('ingest')}
-          aria-current={navCurrent('ingest')}>Ingest</a
-        >
-        <a
-          href={resolve(projectHref('/clusters'))}
-          class={navLinkClass('clusters')}
-          aria-current={navCurrent('clusters')}>Clusters</a
-        >
-        <a
-          href={resolve(projectHref('/review'))}
-          class={navLinkClass('review')}
-          aria-current={navCurrent('review')}>Review</a
-        >
-        <a
-          href={resolve(projectHref('/audit'))}
-          class={navLinkClass('audit')}
-          aria-current={navCurrent('audit')}>Audit</a
-        >
-        <a
-          href={resolve(projectHref('/classes'))}
-          class={navLinkClass('classes')}
-          aria-current={navCurrent('classes')}>Classes</a
-        >
-        <a
-          href={resolve(projectHref('/export'))}
-          class={navLinkClass('export')}
-          aria-current={navCurrent('export')}>Export</a
-        >
-        <a
-          href={resolve(projectHref('/models'))}
-          class={navLinkClass('models')}
-          aria-current={navCurrent('models')}>Models</a
-        >
-        <a
-          href={resolve(projectHref('/train'))}
-          class={navLinkClass('train')}
-          aria-current={navCurrent('train')}>Train</a
-        >
-        <a
-          href={resolve(projectHref('/bakeoff'))}
-          class={navLinkClass('bakeoff')}
-          aria-current={navCurrent('bakeoff')}>Bake-off</a
-        >
-        <a
-          href={resolve(projectHref('/label-ops'))}
-          class={navLinkClass('label-ops')}
-          aria-current={navCurrent('label-ops')}>Label ops</a
-        >
-        <a
-          href={resolve(projectHref('/settings'))}
-          class={navLinkClass('settings')}
-          aria-current={navCurrent('settings')}>Settings</a
-        >
-      </nav>
-
-      <ResourcesMenu />
-
-      <span
-        class="chip shrink-0 gap-1.5 rounded-full border-zinc-700 bg-zinc-900 text-zinc-300"
-        title={dotTitle}
-      >
-        <span class="h-2 w-2 rounded-full {dotClass}"></span>
-        <span class="font-mono" data-testid="api-health-chip"
-          >{HEALTH_CHIP_TEXT[chipState]}</span
-        >
-      </span>
-    </header>
+  <div
+    class="flex h-[calc(100vh-var(--maintenance-bar-height,0px))] flex-col bg-surface-0 text-fg-1"
+  >
+    <TopNav apiBase={data.apiBase} appName={APP_NAME} appBadge={APP_BADGE} />
 
     <!-- Content. Keyed on the region profile's seedVersion: the
        slot registry is a plain module binding, so when a slow boot left
@@ -441,7 +196,7 @@
       <!-- Served `writable: false` (e.g. an archived project): reads
            work, every write answers 409 server-side. -->
       <div
-        class="shrink-0 border-b border-amber-900/60 bg-amber-950/40 px-4 py-1.5 text-xs text-amber-200"
+        class="shrink-0 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-meta text-warn-text"
         data-testid="project-read-only-banner"
       >
         {active.display_name} is {projectsStore.statusLabel(active.status).toLowerCase()} and
@@ -450,18 +205,11 @@
     {/if}
 
     <!-- Keyed on the project too: SvelteKit reuses a page instance across
-       a `/p/a/review` -> `/p/b/review` param change, so without the slug
+       a `/p/a/workspace` -> `/p/b/workspace` param change, so without the slug
        in the key the previous project's page-local state (queue, cursor,
        selection) would survive a switch. -->
     {#key `${active.slug}:${regionProfileStore.seedVersion}`}
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">
-        {#if showSidebar}
-          <ClassSidebar
-            selectedId={selectedClassId}
-            onselect={selectClass}
-            ondrop={(cls, ids) => void dropOnClassStore.dispatch(cls, ids)}
-          />
-        {/if}
         <main class="min-h-0 flex-1 overflow-auto">
           {@render children?.()}
         </main>

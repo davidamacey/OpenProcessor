@@ -1,0 +1,3 @@
+tests/storage/test_bootstrap_offline.py::test_the_application_gets_the_seven_text_functions_and_nothing_on_the_copies	gone: renamed test_the_application_gets_the_text_functions_and_nothing_on_the_copies; the list holds nine now (near_folds and deletion_keys, revision 0058; lane P18B1)
+tests/storage/test_txt_search_offline.py::test_the_file_creates_the_seven_functions_of_the_role_list_and_no_other	gone: renamed test_the_file_creates_the_functions_of_the_role_list_and_no_other; nine functions now (lane P18B1)
+tests/storage/test_vector_key_cover_offline.py::test_the_revision_follows_the_playable_attempts_and_is_the_head	gone: renamed test_the_revision_follows_the_playable_attempts_and_the_identity_text_library_follows_it; 0058 is the head (lane P18B1)

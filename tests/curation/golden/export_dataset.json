@@ -56,6 +56,7 @@
         "classes_with_objects": 2,
         "code_sha": "golden-sha",
         "computed_groups": 9,
+        "dataset_export_id": "01930000-0000-7000-8000-000000000001",
         "dataset_sha": "0350b6e07e5282b79e05323c2155f0495869e62c6dafdebf2fc0d7c0254ee04b",
         "dedup": {
           "enabled": false
@@ -63,6 +64,34 @@
         "dropped_unregistered_class_ids": {
           "2": 2
         },
+        "eval_summary": {
+          "class_names": [
+            "car",
+            "truck"
+          ],
+          "export_id_map": {
+            "0": 0,
+            "1": 1
+          },
+          "test": {
+            "background_images": 0,
+            "classes": [
+              {
+                "export_id": 0,
+                "images": 1,
+                "objects": 1
+              },
+              {
+                "export_id": 1,
+                "images": 1,
+                "objects": 1
+              }
+            ],
+            "images": 2,
+            "objects": 2
+          }
+        },
+        "excluded_detectors": [],
         "exported_at": "<time>",
         "finished_at": "<time>",
         "frozen_holdout_sha": null,
@@ -78,7 +107,6 @@
         "images_dropped_not_fully_labeled": 1,
         "images_with_unlabeled_items": 0,
         "item_filter": null,
-        "items_index": null,
         "max_images": 9,
         "negative_frames_skipped_partial": 0,
         "negative_images": 0,
@@ -91,7 +119,7 @@
         "sampling_mode": "stratified_even",
         "seed": 5,
         "skipped_items": {
-          "no_image_id": 1,
+          "no_image_id": 0,
           "no_usable_box_or_class": 1
         },
         "split_counts": {
@@ -114,18 +142,15 @@
     "result": {
       "class_count": 2,
       "classes_with_objects": 2,
-      "current_symlink": "<TMP>/exports/current",
-      "data_yaml_path": "<TMP>/dataset/data.yaml",
       "dataset_sha": "0350b6e07e5282b79e05323c2155f0495869e62c6dafdebf2fc0d7c0254ee04b",
       "export_dir": "<TMP>/dataset",
       "finished_at": "<time>",
       "image_count": 9,
       "images_dropped_not_fully_labeled": 1,
       "images_with_unlabeled_items": 0,
-      "manifest_path": "<TMP>/dataset/manifest.json",
       "object_count": 9,
       "skipped_items": {
-        "no_image_id": 1,
+        "no_image_id": 0,
         "no_usable_box_or_class": 1
       },
       "split_counts": {
@@ -215,6 +240,7 @@
         "classes_with_objects": 2,
         "code_sha": "golden-sha",
         "computed_groups": 17,
+        "dataset_export_id": "01930000-0000-7000-8000-000000000001",
         "dataset_sha": "81644210355adff4f811a31eac5990b9a94a633dc90bd8cbb8c4982d9c5f9ec5",
         "dedup": {
           "enabled": false
@@ -222,6 +248,34 @@
         "dropped_unregistered_class_ids": {
           "2": 2
         },
+        "eval_summary": {
+          "class_names": [
+            "car",
+            "truck"
+          ],
+          "export_id_map": {
+            "0": 0,
+            "1": 1
+          },
+          "test": {
+            "background_images": 0,
+            "classes": [
+              {
+                "export_id": 0,
+                "images": 1,
+                "objects": 1
+              },
+              {
+                "export_id": 1,
+                "images": 1,
+                "objects": 1
+              }
+            ],
+            "images": 2,
+            "objects": 2
+          }
+        },
+        "excluded_detectors": [],
         "exported_at": "<time>",
         "finished_at": "<time>",
         "frozen_holdout_sha": "49fda4a821d84436e76f96df2e7cf14a27da2010dd9c78b9f26729b99a326905",
@@ -237,7 +291,6 @@
         "images_dropped_not_fully_labeled": 0,
         "images_with_unlabeled_items": 1,
         "item_filter": null,
-        "items_index": null,
         "max_images": null,
         "negative_frames_skipped_partial": 1,
         "negative_images": 2,
@@ -250,7 +303,7 @@
         "sampling_mode": "all",
         "seed": 11,
         "skipped_items": {
-          "no_image_id": 1,
+          "no_image_id": 0,
           "no_usable_box_or_class": 1
         },
         "source_frozen_test_sha": "9d53eb3b49364821",
@@ -274,18 +327,15 @@
     "result": {
       "class_count": 2,
       "classes_with_objects": 2,
-      "current_symlink": "<TMP>/exports/current",
-      "data_yaml_path": "<TMP>/dataset/data.yaml",
       "dataset_sha": "81644210355adff4f811a31eac5990b9a94a633dc90bd8cbb8c4982d9c5f9ec5",
       "export_dir": "<TMP>/dataset",
       "finished_at": "<time>",
       "image_count": 24,
       "images_dropped_not_fully_labeled": 0,
       "images_with_unlabeled_items": 1,
-      "manifest_path": "<TMP>/dataset/manifest.json",
       "object_count": 23,
       "skipped_items": {
-        "no_image_id": 1,
+        "no_image_id": 0,
         "no_usable_box_or_class": 1
       },
       "split_counts": {

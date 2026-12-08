@@ -1,18 +1,11 @@
 """POST /search/ocr: search images by OCR text content."""
 
-import logging
-import time
-
 from fastapi import HTTPException, Query, status
 
-from src.core.dependencies import VisualSearchDep
-from src.routers._errors import server_error
+from src.core.db_session import DbSessionDep
 from src.routers.search._router import router
-from src.routers.search.models import OCRSearchResponse, OCRSearchResult
-from src.utils.upstream_errors import UpstreamError
-
-
-logger = logging.getLogger(__name__)
+from src.schemas.search import OCRSearchResponse
+from src.services import core_search
 
 
 @router.post(
@@ -20,12 +13,12 @@ logger = logging.getLogger(__name__)
     response_model=OCRSearchResponse,
     status_code=status.HTTP_200_OK,
     summary='Search images by text content',
-    description='Find images containing specific text using OCR index. '
-    'Searches the full-text OCR index with trigram matching.',
+    description='Find images containing specific text using the text read from the photos. '
+    'Ranked by the PostgreSQL text-search rank (ts_rank).',
     response_description='List of images containing matching text',
 )
 async def search_by_ocr(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     text: str = Query(
         ...,
         min_length=1,
@@ -39,23 +32,23 @@ async def search_by_ocr(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.5,
+        0.0,
         ge=0.0,
-        description='Minimum text relevance score (BM25, unbounded)',
+        description='Minimum text relevance score (ts_rank, unbounded)',
     ),
     page: int = Query(0, ge=0, description='Page number (0-indexed); each page holds top_k images'),
     fuzzy: bool = Query(
         True,
         description='Match on any word of the query (prefix/substring); false matches the '
-        'whole recognised line verbatim',
+        'whole recognized line verbatim',
     ),
 ) -> OCRSearchResponse:
     """
-    Search for images containing specific text using OCR index.
+    Search for images containing specific text read by OCR.
 
     Pipeline:
-    1. Query OpenSearch visual_search_ocr index using full-text search
-    2. Match against extracted text content (trigram-based fuzzy matching)
+    1. Match the words against the search copy of each photo (PostgreSQL full-text search)
+    2. Rank by ts_rank and read each photo's best-matching line
     3. Return images with matching text ordered by relevance
 
     Use cases:
@@ -63,15 +56,15 @@ async def search_by_ocr(
     - Search for images with signs, labels, or documents
     - Locate photos with visible text
 
-    The OCR index supports:
+    The search supports:
     - Exact phrase matching
-    - Partial word matching (trigram-based)
+    - Word-prefix matching
     - Case-insensitive search
 
     Args:
         text: Text to search for in images (supports partial matching)
         top_k: Results per page (1-100)
-        min_score: Minimum text relevance score (BM25, unbounded)
+        min_score: Minimum text relevance score (ts_rank, unbounded)
         page: Page number (0-indexed)
         fuzzy: Match on any word of the query; false matches the whole line verbatim
 
@@ -81,52 +74,12 @@ async def search_by_ocr(
 
     Raises:
         HTTPException 400: Empty query text
-        HTTPException 500: OCR search failed
+        HTTPException 400: A page deeper than 10,000 photos
     """
-    start_time = time.perf_counter()
-
-    try:
-        if not text.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Query text cannot be empty',
-            )
-
-        # Search OCR index via OpenSearch
-        results, total = await search_service.opensearch.search_ocr_page(
-            text.strip(),
-            offset=page * top_k,
-            size=top_k,
-            min_score=min_score,
-            exact=not fuzzy,
+    if not text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail='Query text cannot be empty'
         )
-
-        search_time_ms = (time.perf_counter() - start_time) * 1000
-
-        # Format results
-        formatted_results = [
-            OCRSearchResult(
-                image_id=r.get('image_id', ''),
-                image_path=r.get('image_path'),
-                score=r.get('score', 0.0),
-                metadata=r.get('metadata'),
-                matched_text=r.get('text', ''),
-                text_box=r.get('box_normalized'),
-            )
-            for r in results
-        ]
-
-        return OCRSearchResponse(
-            status='success',
-            query_type='ocr',
-            query_text=text.strip(),
-            results=formatted_results,
-            total_results=total,
-            search_time_ms=round(search_time_ms, 2),
-        )
-
-    except (HTTPException, UpstreamError):
-        raise
-    except Exception as e:
-        logger.error(f'OCR search failed: {e}')
-        raise server_error(500, 'OCR search failed', e) from e
+    return await core_search.search_by_ocr(
+        session, text.strip(), top_k, min_score, page, fuzzy=fuzzy
+    )

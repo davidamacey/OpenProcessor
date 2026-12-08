@@ -1,8 +1,8 @@
 """
 Visual Search Router.
 
-Provides visual similarity search endpoints using MobileCLIP and ArcFace embeddings
-with OpenSearch k-NN backend.
+Provides visual similarity search endpoints using the core encoder's (OP_CORE_ENCODER) and ArcFace embeddings
+with the library's PostgreSQL vector tables.
 
 Endpoints:
 - POST /search/image - Image-to-image similarity search
@@ -11,8 +11,7 @@ Endpoints:
 - POST /search/ocr - Search images by text content
 - POST /search/object - Object-level similarity (vehicles, people)
 
-All endpoints use the VisualSearchService for OpenSearch operations and
-InferenceService for embedding generation.
+All endpoints read the library's tables and use InferenceService for embedding generation.
 """
 
 # Importing the endpoint modules registers their routes on the shared router in

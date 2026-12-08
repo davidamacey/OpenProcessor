@@ -2,27 +2,30 @@
 Face Detection and Recognition Router.
 
 Provides face-related endpoints using SCRFD-10G for detection.
-All endpoints use CPU preprocessing for stability at high concurrency.
+The frame engine decodes each picture once; Triton runs the face models.
 
 Endpoints:
 - POST /faces/detect - Face detection only (SCRFD)
 - POST /faces/recognize - Detection + ArcFace 512-dim embeddings
 - POST /faces/verify - 1:1 face comparison (two images, return similarity)
-- POST /faces/search - Find similar faces in index (requires OpenSearch)
+- POST /faces/search - Find similar faces among the faces of the core library
 - POST /faces/identify - 1:N face identification
 """
 
 import logging
+from dataclasses import asdict
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from src.config.faces import require_faces
-from src.core.dependencies import VisualSearchDep
+from src.core.db_session import DbSessionDep
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
+from src.domain.person_identity import AUTO_COSINE
+from src.routers.core_binding import bind_core
 from src.schemas.detection import ImageMetadata
-from src.services.inference import InferenceService
-from src.utils.retry import RetryExhaustedError
+from src.services import core_face_search, engine_inference
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -85,7 +88,7 @@ class FaceVerifyResponse(BaseModel):
     total_time_ms: float | None = Field(default=None, description='Processing time in ms')
 
 
-class FaceSearchResult(BaseModel):
+class FaceImageSearchResult(BaseModel):
     """Single face search result."""
 
     face_id: str = Field(..., description='Face document ID')
@@ -98,11 +101,11 @@ class FaceSearchResult(BaseModel):
     confidence: float = Field(..., description='Original detection confidence')
 
 
-class FaceSearchResponse(BaseModel):
+class FaceImageSearchResponse(BaseModel):
     """Response for face similarity search."""
 
     query_face: FaceBox = Field(..., description='Query face used for search')
-    results: list[FaceSearchResult] = Field(default_factory=list, description='Search results')
+    results: list[FaceImageSearchResult] = Field(default_factory=list, description='Search results')
     total_results: int = Field(..., description='Number of results returned')
     search_time_ms: float | None = Field(default=None, description='Search execution time')
     total_time_ms: float | None = Field(default=None, description='Total processing time')
@@ -146,7 +149,7 @@ class FaceIdentifyResponse(BaseModel):
 
 
 @router.post('/detect', response_model=FaceDetectResponse)
-def detect_faces(
+async def detect_faces(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     confidence: float = Query(
         0.5,
@@ -159,9 +162,9 @@ def detect_faces(
     Detect faces in image using SCRFD-10G.
 
     Pipeline:
-    1. CPU image decode and preprocessing
+    1. Decode in the frame engine
     2. SCRFD face detection via TensorRT
-    3. CPU anchor decode + NMS
+    3. Anchor decode + NMS in the engine
     4. Returns face boxes, 5-point landmarks, and confidence scores
 
     Args:
@@ -172,13 +175,9 @@ def detect_faces(
         Face detections with normalized [0,1] coordinates and landmarks.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
+        image_bytes = await image.read()
 
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
-
-        if result.get('status') == 'error':
-            raise HTTPException(500, result.get('error', 'Face detection failed'))
+        result = await engine_inference.detect_faces(image_bytes, confidence, embed=False)
 
         orig_h, orig_w = result['orig_shape']
 
@@ -200,7 +199,7 @@ def detect_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face detection failed: {e}')
@@ -208,7 +207,7 @@ def detect_faces(
 
 
 @router.post('/recognize', response_model=FaceRecognizeResponse)
-def recognize_faces(
+async def recognize_faces(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     confidence: float = Query(
         0.5,
@@ -221,7 +220,7 @@ def recognize_faces(
     Detect faces and extract ArcFace identity embeddings.
 
     Pipeline:
-    1. CPU image decode and preprocessing
+    1. Decode in the frame engine
     2. SCRFD face detection via TensorRT
     3. Umeyama affine alignment (industry standard)
     4. ArcFace embedding extraction (512-dim L2-normalized)
@@ -232,19 +231,15 @@ def recognize_faces(
 
     Use embeddings for:
     - Face verification (1:1 matching) - cosine similarity > 0.6
-    - Face identification (1:N search) - OpenSearch k-NN
+    - Face identification (1:N search) - nearest-neighbor search over the stored embeddings
 
     Returns:
         Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
+        image_bytes = await image.read()
 
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
-
-        if result.get('status') == 'error':
-            raise HTTPException(500, result.get('error', 'Face recognition failed'))
+        result = await engine_inference.detect_faces(image_bytes, confidence)
 
         orig_h, orig_w = result['orig_shape']
 
@@ -267,7 +262,7 @@ def recognize_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face recognition failed: {e}')
@@ -275,7 +270,7 @@ def recognize_faces(
 
 
 @router.post('/verify', response_model=FaceVerifyResponse)
-def verify_faces(
+async def verify_faces(
     image1: UploadFile = File(..., description='First image with face'),
     image2: UploadFile = File(..., description='Second image with face'),
     threshold: float = Query(
@@ -311,17 +306,11 @@ def verify_faces(
         Match decision, similarity score, and face info from both images.
     """
     try:
-        image1_bytes = image1.file.read()
-        image2_bytes = image2.file.read()
-        inference_service = InferenceService()
+        image1_bytes = await image1.read()
+        image2_bytes = await image2.read()
 
-        result1 = inference_service.detect_faces(image1_bytes, confidence=confidence)
-        result2 = inference_service.detect_faces(image2_bytes, confidence=confidence)
-
-        if result1.get('status') == 'error':
-            raise HTTPException(500, f'Face detection failed on image1: {result1.get("error")}')
-        if result2.get('status') == 'error':
-            raise HTTPException(500, f'Face detection failed on image2: {result2.get("error")}')
+        result1 = await engine_inference.detect_faces(image1_bytes, confidence)
+        result2 = await engine_inference.detect_faces(image2_bytes, confidence)
 
         if result1['num_faces'] == 0:
             raise HTTPException(400, 'No face detected in first image')
@@ -352,16 +341,16 @@ def verify_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face verification failed: {e}')
         raise HTTPException(500, f'Face verification failed: {e!s}') from e
 
 
-@router.post('/search', response_model=FaceSearchResponse)
+@router.post('/search', response_model=FaceImageSearchResponse, dependencies=[Depends(bind_core)])
 async def search_faces(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     image: UploadFile = File(..., description='Image file with face to search'),
     face_index: int = Query(
         0,
@@ -375,10 +364,10 @@ async def search_faces(
         description='Number of results to return',
     ),
     min_score: float = Query(
-        0.7,
+        AUTO_COSINE,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score (0.7 recommended for identity)',
+        description='Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)',
     ),
     confidence: float = Query(
         0.5,
@@ -386,97 +375,56 @@ async def search_faces(
         le=0.99,
         description='Minimum face detection confidence',
     ),
-) -> FaceSearchResponse:
+) -> FaceImageSearchResponse:
     """
     Find similar faces in the indexed database.
 
     Pipeline:
     1. Detect faces in query image using SCRFD
     2. Extract ArcFace embedding for selected face
-    3. Search visual_search_faces index via OpenSearch k-NN
+    3. Nearest-neighbor search over the face vectors of the core library
 
     Args:
         image: Image file with face to search
         face_index: Which detected face to use as query (0-indexed)
         top_k: Number of results to return
-        min_score: Minimum similarity score threshold
+        min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)
         confidence: Minimum face detection confidence
 
-    Requires:
-        OpenSearch with visual_search_faces index populated via /ingest.
+    A face in a photo in the trash or hidden is never a match.
 
     Returns:
         Query face info and list of similar faces from database.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
-
-        # Detect and recognize faces
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
-
-        if result.get('status') == 'error':
-            raise HTTPException(500, result.get('error', 'Face detection failed'))
-
-        if result['num_faces'] == 0:
-            raise HTTPException(400, 'No faces detected in query image')
-
-        if face_index >= result['num_faces']:
-            raise HTTPException(
-                400,
-                f'Face index {face_index} out of range (0-{result["num_faces"] - 1})',
-            )
-
-        # Get query face info and embedding
-        query_embedding = np.array(result['embeddings'][face_index])
-        face_data = result['faces'][face_index]
-        query_face = FaceBox(
-            box=face_data['box'],
-            landmarks=face_data['landmarks'],
-            score=face_data['score'],
-            quality=face_data.get('quality'),
-        )
-
-        # Search faces index via OpenSearch
-        search_results = await search_service.opensearch.search_faces(
-            query_embedding=query_embedding,
+        found = await core_face_search.search_by_face(
+            session,
+            image.file.read(),
+            face_index=face_index,
             top_k=top_k,
             min_score=min_score,
+            confidence=confidence,
         )
+        results = [FaceImageSearchResult(**asdict(m)) for m in found.matches]
 
-        # Format results
-        results = [
-            FaceSearchResult(
-                face_id=r.get('face_id', r.get('_id', '')),
-                image_id=r.get('image_id', ''),
-                image_path=r.get('image_path'),
-                score=r.get('score', 0.0),
-                person_id=r.get('person_id'),
-                person_name=r.get('person_name'),
-                box=r.get('box', [0, 0, 0, 0]),
-                confidence=r.get('confidence', 0.0),
-            )
-            for r in search_results
-        ]
-
-        return FaceSearchResponse(
-            query_face=query_face,
+        return FaceImageSearchResponse(
+            query_face=FaceBox(**found.face),
             results=results,
             total_results=len(results),
         )
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face search failed: {e}')
         raise HTTPException(500, f'Face search failed: {e!s}') from e
 
 
-@router.post('/identify', response_model=FaceIdentifyResponse)
+@router.post('/identify', response_model=FaceIdentifyResponse, dependencies=[Depends(bind_core)])
 async def identify_faces(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     image: UploadFile = File(..., description='Image file with faces to identify'),
     top_k: int = Query(
         5,
@@ -485,10 +433,10 @@ async def identify_faces(
         description='Number of matches to return per face',
     ),
     threshold: float = Query(
-        0.6,
+        AUTO_COSINE,
         ge=0.0,
         le=1.0,
-        description='Similarity threshold for positive identification',
+        description='ArcFace cosine for a positive identification (0.45 is a same-person match)',
     ),
     confidence: float = Query(
         0.5,
@@ -502,13 +450,13 @@ async def identify_faces(
 
     For each detected face:
     1. Extract ArcFace embedding
-    2. Search visual_search_faces index
+    2. Search the face vectors of the core library
     3. Return best match if above threshold
 
     Args:
         image: Image file with faces to identify
         top_k: Number of matches to return per face
-        threshold: Similarity threshold for positive identification
+        threshold: ArcFace cosine for a positive identification (default 0.45)
         confidence: Minimum face detection confidence
 
     Use cases:
@@ -520,76 +468,38 @@ async def identify_faces(
         Identification results for each detected face.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
-
-        # Detect and recognize all faces
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
-
-        if result.get('status') == 'error':
-            raise HTTPException(500, result.get('error', 'Face detection failed'))
-
-        if result['num_faces'] == 0:
-            return FaceIdentifyResponse(
-                num_faces=0,
-                results=[],
-            )
-
-        # Identify each face
+        identified_faces = await core_face_search.identify_faces(
+            session,
+            image.file.read(),
+            top_k=top_k,
+            threshold=threshold,
+            confidence=confidence,
+        )
         identification_results = []
-
-        for i in range(result['num_faces']):
-            query_embedding = np.array(result['embeddings'][i])
-            face_data = result['faces'][i]
-
-            query_face = FaceBox(
-                box=face_data['box'],
-                landmarks=face_data['landmarks'],
-                score=face_data['score'],
-                quality=face_data.get('quality'),
-            )
-
-            # Search for matches
-            search_results = await search_service.opensearch.search_faces(
-                query_embedding=query_embedding,
-                top_k=top_k,
-                min_score=threshold,
-            )
-
-            # Format matches
+        for query in identified_faces:
             all_matches = [
                 FaceIdentifyMatch(
-                    face_id=r.get('face_id', r.get('_id', '')),
-                    image_id=r.get('image_id', ''),
-                    image_path=r.get('image_path'),
-                    score=r.get('score', 0.0),
-                    person_id=r.get('person_id'),
-                    person_name=r.get('person_name'),
+                    **{k: v for k, v in asdict(m).items() if k not in ('box', 'confidence')}
                 )
-                for r in search_results
+                for m in query.matches
             ]
-
-            # Determine if identified (best match above threshold)
-            identified = len(all_matches) > 0
-            best_match = all_matches[0] if identified else None
-
             identification_results.append(
                 FaceIdentifyResult(
-                    query_face=query_face,
-                    identified=identified,
-                    best_match=best_match,
+                    query_face=FaceBox(**query.face),
+                    identified=bool(all_matches),
+                    best_match=all_matches[0] if all_matches else None,
                     all_matches=all_matches,
                 )
             )
 
         return FaceIdentifyResponse(
-            num_faces=result['num_faces'],
+            num_faces=len(identified_faces),
             results=identification_results,
         )
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face identification failed: {e}')

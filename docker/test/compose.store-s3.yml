@@ -1,0 +1,104 @@
+# =============================================================================
+# The product's store on a bucket: an OVERLAY that puts every service that reads or writes the
+# durable store (originals, derived files, exports) on the throwaway S3 server of compose.s3.yml
+# instead of the folder under VERIFY_DATA_DIR. Use it with compose.s3.yml, never alone, and never on a
+# live deployment's default project name:
+#
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.s3.yml \
+#     -f docker/test/compose.store-s3.yml --profile s3test up -d
+#   export VERIFY_COMPOSE_OVERLAYS=compose.s3.yml,compose.store-s3.yml
+#   .venv/bin/python -m pytest tests/live/test_live_bucket_store.py -q --no-cov -m live
+#
+# * The bucket is `op-store-test` on the `minio` service of compose.s3.yml; the test makes it when
+#   it is missing (tests/live/_bucket.py).
+# * The store services read their credentials from two files that the harness leaves empty
+#   (verify-data-init makes them), and an empty pair means the standard AWS chain: they get the fixed
+#   throwaway AWS_* values of compose.s3.yml here, so no secret file is filled. The profile
+#   `s3local` of docker-compose.yml (service s3-local, the user limited to one bucket) is proven
+#   by the installer walk, not by this harness.
+# * The list of services is every harness service that carries OP_STORAGE_URL; the test
+#   tests/compose/test_local_s3_profile.py computes it from compose.yml and fails when one is missing.
+# =============================================================================
+x-store-bucket: &store-bucket
+  # The API refuses a store whose bucket versioning cannot be read (a missing bucket too), so every reader
+  # waits for the one-shot that makes the bucket.
+  depends_on:
+    store-bucket-setup:
+      condition: service_completed_successfully
+  environment:
+    OP_STORAGE_URL: s3://op-store-test
+    OP_STORAGE_S3_ENDPOINT: http://minio:9000
+    OP_STORAGE_S3_ALLOW_HTTP: 'true'
+    AWS_ACCESS_KEY_ID: verify-s3-access
+    AWS_SECRET_ACCESS_KEY: verify-s3-secret
+
+services:
+  # One-shot: the store's bucket, made once the throwaway server is healthy (safe to run again).
+  # mcli pages: https://silo.pgsty.com/reference/minio-mc/ (mb --ignore-existing).
+  store-bucket-setup:
+    profiles: ['s3test']
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - verify_net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        export MC_HOST_t="http://verify-s3-access:verify-s3-secret@minio:9000"
+        mcli mb --ignore-existing t/op-store-test
+  api:
+    <<: *store-bucket
+  front:
+    <<: *store-bucket
+  frame-engine:
+    <<: *store-bucket
+  jobs-worker:
+    <<: *store-bucket
+  interactive-worker:
+    <<: *store-bucket
+  periodic-worker:
+    <<: *store-bucket
+  backup-worker:
+    <<: *store-bucket
+  jobs-beat:
+    <<: *store-bucket
+  assist-loop-worker:
+    <<: *store-bucket
+  cluster-worker:
+    <<: *store-bucket
+  library-worker:
+    <<: *store-bucket
+  library-scan-worker:
+    <<: *store-bucket
+  media-remux-worker:
+    <<: *store-bucket
+  media-transcode-worker:
+    <<: *store-bucket
+  media-analyse-worker:
+    <<: *store-bucket
+  library-render:
+    <<: *store-bucket
+  trainer:
+    <<: *store-bucket
+  open-vocab-worker:
+    <<: *store-bucket
+  detection-worker:
+    <<: *store-bucket
+  arbiter-worker:
+    <<: *store-bucket
+  autolabel-worker:
+    <<: *store-bucket
+  export-worker:
+    <<: *store-bucket
+  probe-worker:
+    <<: *store-bucket
+  eval-worker:
+    <<: *store-bucket

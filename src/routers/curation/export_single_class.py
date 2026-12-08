@@ -18,21 +18,38 @@ dataset.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import Any
+import asyncio
+from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.domain.training_choice import TrainingChoiceInvalidError
 from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, logger, router
-from src.routers.curation._common_models import ExportSingleClassRequest
-from src.services.curation.export_models import MANIFEST_FILENAME, SingleClassExportProfile
+from src.routers.curation._api_error import api_error, identity_text_off_error
+from src.routers.curation._common import logger, router
+from src.routers.curation._export_models import (
+    ExportSingleClassRequest,
+    ExportSingleClassResponse,
+    ExportSingleClassStatus,
+)
+from src.routers.curation.near_dup_gate import require_near_dup_fresh
+from src.services.curation.export_datasets import read_manifest
+from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_readiness import NothingToExportError
 from src.services.curation.export_single_class import (
     SingleClassExportService,
     resolve_current_single_class_dir,
 )
+from src.services.curation.export_source import DbExportSource
+from src.services.curation.identity_text_mode import IdentityTextOffError
+from src.services.curation.training_set import UnknownDetectorError
+from src.services.near_duplicates.collapse import NoCurrentRunError
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _profile_from_request(payload: ExportSingleClassRequest) -> SingleClassExportProfile:
@@ -42,6 +59,9 @@ def _profile_from_request(payload: ExportSingleClassRequest) -> SingleClassExpor
         box_source=payload.box_source,
         region_class_name=payload.region_class_name,
         split_mode=payload.split_mode,
+        excluded_detectors=(
+            None if payload.excluded_detectors is None else tuple(payload.excluded_detectors)
+        ),
     )
 
 
@@ -51,10 +71,14 @@ def _resolve_current_dir(profile_name: str) -> Path:
     return resolve_current_single_class_dir(SingleClassExportProfile(name=profile_name))
 
 
-@router.post('/export/single_class')
+@router.post(
+    '/export/single_class',
+    response_model=ExportSingleClassResponse,
+    dependencies=[Depends(require_near_dup_fresh)],
+)
 async def export_single_class(
     payload: ExportSingleClassRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> dict[str, Any]:
     """Build a narrowed YOLO dataset for one class or a class subset.
 
@@ -64,24 +88,39 @@ async def export_single_class(
     caller can record exactly which dataset a training run consumed
     without re-reading the directory.
     """
-    service = SingleClassExportService(opensearch, profile=_profile_from_request(payload))
+    service = SingleClassExportService(
+        source=DbExportSource(session, current_project_id()),
+        profile=_profile_from_request(payload),
+    )
     try:
         result = await service.export(
-            export_dir=Path(payload.export_dir) if payload.export_dir else None,
+            export_name=payload.export_name,
             version_tag=payload.version_tag,
             seed=payload.seed,
             skip_test_split=payload.skip_test_split,
             empty_bg_ratio=payload.empty_bg_ratio,
             max_positive_images=payload.max_positive_images,
-            dedup_threshold=payload.dedup_threshold,
+            collapse_near_duplicates=payload.collapse_near_duplicates,
             image_mode=payload.image_mode,
             img_max_side=payload.img_max_side,
             copy_images=payload.copy_images,
+            include_identity_text=payload.include_identity_text,
         )
+    except IdentityTextOffError as exc:
+        raise identity_text_off_error(exc) from exc
     except NothingToExportError as exc:
         # Nothing matched: refused before any directory or symlink is written.
         logger.warning('single_class_export_refused_empty', reason=str(exc))
         raise HTTPException(status_code=422, detail=f'nothing to export: {exc}') from exc
+    except NoCurrentRunError as exc:
+        logger.warning('single_class_export_refused_no_near_dup_run', reason=str(exc))
+        raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
+    except TrainingChoiceInvalidError as exc:
+        # The stored choice is unreadable: a server state, not something the caller can fix.
+        logger.error('single_class_export_choice_invalid', error=str(exc))
+        raise server_error(500, 'the saved training-set choice is unreadable', exc) from exc
     except ValueError as exc:
         # Configuration the caller can fix (empty class_ids, an image_mode
         # that doesn't apply to the chosen box_source) — a 422, not a 500.
@@ -93,10 +132,9 @@ async def export_single_class(
 
     return {
         'status': 'success',
-        'export_dir': result.export_dir,
+        'profile_name': payload.profile_name,
+        'export_name': result.export_name,
         'version_tag': result.version_tag,
-        'manifest_path': result.manifest_path,
-        'data_yaml_path': result.data_yaml_path,
         'dataset_sha': result.dataset_sha,
         'frozen_test_sha': result.frozen_test_sha,
         'split_counts': result.split_counts.to_dict(),
@@ -108,13 +146,16 @@ async def export_single_class(
         # the response as well as the manifest so a caller that never opens
         # the export directory still sees it.
         'positives_zero_warning': result.positive_images == 0,
-        'current_symlink': result.current_symlink,
         'started_at': result.started_at or None,
         'finished_at': result.finished_at or None,
     }
 
 
-@router.get('/export/single_class/status')
+@router.get(
+    '/export/single_class/status',
+    response_model=ExportSingleClassStatus,
+    response_model_exclude_unset=True,
+)
 async def export_single_class_status(
     profile_name: str = Query(
         'single_class',
@@ -128,32 +169,22 @@ async def export_single_class_status(
     its manifest is missing or unreadable, ``success`` otherwise.
     """
     try:
-        target = _resolve_current_dir(profile_name)
+        target = await asyncio.to_thread(_resolve_current_dir, profile_name)
     except FileNotFoundError:
         return {'status': 'idle', 'last_run': None, 'profile_name': profile_name}
 
-    manifest = target / MANIFEST_FILENAME
-    if not manifest.exists():
+    meta = await asyncio.to_thread(read_manifest, target)
+    if meta is None:
         return {
             'status': 'unknown',
             'last_run': None,
             'profile_name': profile_name,
-            'export_dir': str(target),
-        }
-    try:
-        meta = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, ValueError) as exc:
-        logger.warning('single_class_export_manifest_read_failed', error=str(exc))
-        return {
-            'status': 'unknown',
-            'last_run': None,
-            'profile_name': profile_name,
-            'export_dir': str(target),
+            'export_name': target.name,
         }
     return {
         'status': 'success',
         'profile_name': profile_name,
-        'export_dir': str(target),
+        'export_name': target.name,
         'last_run': meta.get('finished_at') or meta.get('started_at'),
         'dataset_kind': meta.get('dataset_kind'),
         'dataset_sha': meta.get('dataset_sha'),

@@ -9,17 +9,40 @@ the same body.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
 from src.schemas.curation.config_common import ActiveRef, ErrorCode, error_body
+from src.services.curation.bulk_ingest.object_store import (
+    S3NotAllowedError,
+    StoreBucketRefusedError,
+)
+
+
+if TYPE_CHECKING:
+    from src.services.curation.identity_text_mode import IdentityTextOffError
 
 
 def api_error(status: int, code: ErrorCode, message: str, **fields: Any) -> HTTPException:
     """Build ``HTTPException(status, {"detail": ConfigErrorDetail})`` with only the
     top-level fields the code carries."""
     return HTTPException(status_code=status, detail=error_body(code, message, **fields))
+
+
+def identity_text_off_error(exc: IdentityTextOffError) -> HTTPException:
+    """The 400 ``identity_text_off`` for a request that needs text on objects while the project's
+    effective mode is ``off`` (a text search, an export that carries the readings)."""
+    return HTTPException(status_code=400, detail={'error': exc.code, 'message': str(exc)})
+
+
+def s3_refused(exc: S3NotAllowedError, **fields: Any) -> HTTPException:
+    """The 422 for a bucket or key the allow list refuses: ``store_bucket_refused`` for the
+    store's own bucket, else ``s3_not_allowed``."""
+    code: ErrorCode = (
+        'store_bucket_refused' if isinstance(exc, StoreBucketRefusedError) else 's3_not_allowed'
+    )
+    return api_error(422, code, str(exc), **fields)
 
 
 def active_conflict_error(what: str, current: dict[str, Any] | None) -> HTTPException:
@@ -35,3 +58,17 @@ def active_conflict_error(what: str, current: dict[str, Any] | None) -> HTTPExce
         '(omit it, or send null name, only when nothing is active)',
         current=ActiveRef(**current) if current else None,
     )
+
+
+def revision_conflict_error(name: str, current_revision: int | None) -> HTTPException:
+    """The 409 for every optimistic-concurrency miss on a revisioned document."""
+    return api_error(
+        409,
+        'revision_conflict',
+        f'{name!r} changed since you loaded it',
+        current_revision=current_revision,
+    )
+
+
+def unknown_revision_error(name: str, revision: int) -> HTTPException:
+    return api_error(404, 'unknown_revision', f'{name!r} has no revision {revision}')

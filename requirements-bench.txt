@@ -1,0 +1,5 @@
+# Benchmark-only packages, installed into a bench venv on top of requirements-test.txt (never the API image):
+#   .venv/bin/pip install -r requirements-bench.txt   (a gate venv that reuses the shared .venv through a .pth line is fine)
+# pgvector: the Python adapter of the PostgreSQL pgvector extension, imported by scripts/bench/vectordb/adapters/pgvector.py
+# (and so by scripts/bench/final/vectors_10m.py, the 10M-vector row).
+pgvector==0.5.1

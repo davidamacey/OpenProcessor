@@ -1,0 +1,5 @@
+# Lane K3a part B (chapter 4 stage 3): the full-system script drops its search-service checks.
+tests/test_full_system.py::test_opensearch_indexes	gone: the search service is not part of the product; the script has no index to list or delete (lane K3a part B)
+tests/test_full_system_guard.py::test_an_unsafe_prefix_is_refused_even_with_the_opt_in	gone: the search service is not part of the product; the script has no index to list or delete (lane K3a part B)
+tests/test_full_system_guard.py::test_with_the_opt_in_only_the_prefix_is_deleted	gone: the search service is not part of the product; the script has no index to list or delete (lane K3a part B)
+tests/test_full_system_guard.py::test_without_the_opt_in_no_delete_is_sent	gone: the search service is not part of the product; the script has no index to list or delete (lane K3a part B)

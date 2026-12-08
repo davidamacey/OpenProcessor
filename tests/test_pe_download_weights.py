@@ -19,12 +19,13 @@ EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import download_pe_weights as dl  # noqa: E402
+import download_pe_weights as dl
+import hub_pins
 
 
-def _pin_for_file(path: Path, *, size: bool = True) -> dl.PECheckpointPin:
+def _pin_for_file(path: Path, *, size: bool = True) -> hub_pins.HubFilePin:
     data = path.read_bytes()
-    return dl.PECheckpointPin(
+    return hub_pins.HubFilePin(
         repo_id='facebook/PE-Test',
         filename=path.name,
         revision='abc123',
@@ -76,37 +77,10 @@ class TestPins:
 
 
 class TestVerify:
-    def test_matching_file_passes(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.pt'
-        f.write_bytes(b'x' * 1000)
-        dl.verify_checkpoint(f, _pin_for_file(f))
-
-    def test_sha_mismatch_raises(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.pt'
-        f.write_bytes(b'x' * 1000)
-        pin = _pin_for_file(f, size=False)
-        f.write_bytes(b'y' * 1000)
-        with pytest.raises(dl.ChecksumMismatchError, match='SHA-256'):
-            dl.verify_checkpoint(f, pin)
-
-    def test_truncated_file_fails_fast_on_size(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.pt'
-        f.write_bytes(b'x' * 1000)
-        pin = _pin_for_file(f)
-        f.write_bytes(b'x' * 10)
-        with pytest.raises(dl.ChecksumMismatchError, match='truncated'):
-            dl.verify_checkpoint(f, pin)
-
     def test_unpinned_variant_verifies_nothing(self, tmp_path: Path) -> None:
         f = tmp_path / 'w.pt'
         f.write_bytes(b'anything')
-        dl.verify_checkpoint(f, dl.pin_for('PE-Core-S16-384'))
-
-    def test_streaming_hash_matches_hashlib(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.pt'
-        data = bytes(range(256)) * 300
-        f.write_bytes(data)
-        assert dl.sha256_file(f, chunk_size=1000) == hashlib.sha256(data).hexdigest()
+        hub_pins.verify_file(f, dl.pin_for('PE-Core-S16-384'))
 
 
 class TestDownload:
@@ -122,9 +96,9 @@ class TestDownload:
         monkeypatch.setitem(
             dl.PINS,
             'PE-Core-L14-336',
-            dl.PECheckpointPin(pin.repo_id, pin.filename, pin.revision, '0' * 64, None),
+            hub_pins.HubFilePin(pin.repo_id, pin.filename, pin.revision, '0' * 64, None),
         )
-        with pytest.raises(dl.ChecksumMismatchError):
+        with pytest.raises(hub_pins.ChecksumMismatchError):
             dl.download_checkpoint('PE-Core-L14-336')
 
     def test_revision_override_drops_the_checksum(self, fake_hub: dict) -> None:
@@ -142,7 +116,7 @@ class TestResolve:
     def test_explicit_path_is_verified_against_the_pin(self, tmp_path: Path) -> None:
         f = tmp_path / 'PE-Core-L14-336.pt'
         f.write_bytes(b'not the real checkpoint')
-        with pytest.raises(dl.ChecksumMismatchError):
+        with pytest.raises(hub_pins.ChecksumMismatchError):
             dl.resolve_checkpoint('PE-Core-L14-336', f)
         assert dl.resolve_checkpoint('PE-Core-L14-336', f, verify=False) == f
 

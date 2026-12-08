@@ -1,0 +1,8 @@
+# Chapter S lane T2: Dockerfile.triton is composed with the TensorRT backend only; the NGC Python environment (and its security floors) is gone.
+tests/installer/test_dockerfile_seed.py::test_dockerfile_triton_holds_tensorrt_before_upgrade	python: tests/test_triton_dockerfile_composition.py::test_tensorrt_is_installed_exactly_and_held_before_the_upgrade
+tests/installer/test_dockerfile_seed.py::test_dockerfile_triton_drops_unused_dev_packages_before_the_upgrade_rewrites_them	python: tests/test_triton_dockerfile_composition.py::test_the_builder_resource_is_purged_and_not_unpacked_again
+tests/installer/test_dockerfile_seed.py::test_dockerfile_triton_upgrades_the_python_packages_the_scan_flags	gone: the composed Triton image carries no Python packages (no pip, no Python), so no security floors exist; held by tests/test_triton_dockerfile_composition.py::test_the_image_carries_no_engine_builder_python_backend_or_pip
+tests/test_triton_dockerfile_cve_pins.py::test_anyio_pinned_past_cve_2026_63374	gone: the composed Triton image carries no Python packages, so there is no anyio to pin; the release scan covers its OS packages
+tests/test_triton_dockerfile_cve_pins.py::test_certifi_pinned_past_ghsa_6q48	gone: the composed Triton image carries no Python packages, so there is no certifi to pin; the release scan covers its OS packages
+tests/test_triton_dockerfile_cve_pins.py::test_starlette_pin_kept	gone: the composed Triton image carries no Python packages, so there is no starlette to pin; the release scan covers its OS packages
+tests/test_triton_dockerfile_cve_pins.py::test_the_dockerfile_installs_the_security_pins	gone: the composed Triton image carries no Python packages, so no security floors are installed

@@ -1,0 +1,1 @@
+tests/bench/test_library_eval_understand.py::test_a_region_is_held_by_the_served_label_name_before_its_country_suffix	gone: the kit no longer probes places through the suggestions; replaced by test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level in the same file (lane c10-kit2)

@@ -7,22 +7,20 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
-from src.clients.curation_opensearch.registry import get_class_registry
-from src.config import get_curation_config, get_region_fields
-from src.config.curation_accessors import items_index
+from src.config import get_curation_config
 from src.config.env import env_str
-from src.config.region_state import RegionStatus
-from src.core.logging import get_logger
+from src.domain.display_names import class_display_name
+from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
     MIN_TEST_CROPS_PER_CLASS,
     WARN_MIN_CROPS_PER_CLASS,
     dataset_thresholds,
 )
+from src.services.curation.export_manifest import read_manifest_file
 from src.services.training.augmentation_presets import unknown_preset_error
-from src.services.training.job_files import trainer_root_dir
 
 
 if TYPE_CHECKING:
@@ -31,13 +29,36 @@ if TYPE_CHECKING:
     from src.services.training.job_models import AugmentationSpec, TrainJobSpec
 
 
-logger = get_logger(__name__)
-
 config = get_curation_config()
-F = get_region_fields()
 
 
 PreflightSeverity = Literal['ok', 'warn', 'block', 'unknown']
+
+
+CHECK_LABELS: dict[str, str] = {
+    'active_run': 'Another run',
+    'augmentation_preset': 'Augmentation preset',
+    'class_balance': 'Class balance',
+    'dataset_export': 'Dataset export',
+    'empty_labels': 'Empty labels',
+    'export_class_split_coverage': 'Class coverage in the splits',
+    'export_manifest': 'Export manifest',
+    'export_not_empty': 'Export has images',
+    'export_splits_nonempty': 'Train, validation and test splits',
+    'export_unlabeled_objects': 'Unlabeled objects',
+    'free_disk': 'Free disk space',
+    'gpu_arbiter': 'GPU hand-over',
+    'include_classes_resolvable': 'Chosen classes',
+    'ingest_idle': 'Ingest backlog',
+    'optimizer_not_auto': 'Optimizer',
+    'region_pairing': 'Region pairing',
+    'test_holdout': 'Test set',
+    'trainer_gpus': 'Trainer GPUs',
+    'trainer_reachable': 'Trainer service',
+    'unregistered_class_ids': 'Classes in the export',
+}
+"""The served name of each preflight row, keyed by the row's ``name``. Every row the code can
+emit is here (``tests/curation/test_preflight_check_labels.py`` reads the sources for them)."""
 
 
 class PreflightCheck(BaseModel):
@@ -47,6 +68,12 @@ class PreflightCheck(BaseModel):
     severity: PreflightSeverity
     message: str
     detail: dict[str, Any] | None = None
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def label(self) -> str:
+        """What the form shows for ``name``; a ``KeyError`` for a row nobody named."""
+        return CHECK_LABELS[self.name]
 
 
 class PreflightReport(BaseModel):
@@ -63,115 +90,16 @@ class PreflightReport(BaseModel):
 MIN_FREE_DISK_GB = 50
 
 
-async def count_validated_and_test_per_class(
-    opensearch: Any,
-    class_ids: list[int],
-) -> tuple[dict[int, int], dict[int, int]]:
-    """Return ``({class_id: validated_crop_count}, {class_id: test_holdout_count})``.
-
-    Preflight used to issue these as two separate ``_search`` round trips
-    (identical ``class_id`` scope, one with an extra ``test_holdout``
-    filter) -- merged into one ``_search`` with two sibling ``filter``
-    aggs, each with its own ``by_class`` terms sub-agg, since both share
-    the same base document set.
-
-    The items-index schema uses a boolean ``label_validated`` field (set
-    true by both human-confirmation and auto-promotion) as the source of
-    truth; both human and auto-promoted labels count as eligible training
-    data. Test-holdout coverage (≥5 per class) is a subset of validated
-    crops.
-    """
-    if not class_ids:
-        return {}, {}
-    size = max(len(class_ids), 1)
-    body = {
-        'size': 0,
-        'query': {'bool': {'filter': [{'terms': {'class_id': class_ids}}]}},
-        'aggs': {
-            'validated_by_class': {
-                'filter': {'term': {'class_validated': True}},
-                'aggs': {'by_class': {'terms': {'field': 'class_id', 'size': size}}},
-            },
-            'test_by_class': {
-                'filter': {
-                    'bool': {
-                        'filter': [
-                            {'term': {'class_validated': True}},
-                            {'term': {'test_holdout': True}},
-                        ]
-                    }
-                },
-                'aggs': {'by_class': {'terms': {'field': 'class_id', 'size': size}}},
-            },
-        },
-    }
-    empty = dict.fromkeys(class_ids, 0)
-    try:
-        resp = await opensearch.search(index=items_index(), body=body)
-    except Exception as exc:
-        logger.warning('train_class_count_failed', error=str(exc))
-        return dict(empty), dict(empty)
-    aggs = resp.get('aggregations') or {}
-
-    def _by_class(agg_name: str) -> dict[int, int]:
-        counts = dict(empty)
-        for bucket in (aggs.get(agg_name) or {}).get('by_class', {}).get('buckets', []):
-            cid = bucket.get('key')
-            if isinstance(cid, int):
-                counts[cid] = int(bucket.get('doc_count', 0))
-        return counts
-
-    return _by_class('validated_by_class'), _by_class('test_by_class')
-
-
-async def count_pending_ingest(opensearch: Any) -> int | None:
-    """Count crops still awaiting region detection/verification, or ``None``
-    when they could not be counted (an outage is not an idle backlog).
-
-    A training claim that stops GPU-resident ingest containers
-    (``gpu_arbiter.containers_to_stop``) pauses that detection/verification
-    until the run ends. This lets preflight warn the operator how much
-    in-flight ingest that will stall.
-    """
-    body = {
-        'query': {
-            'terms': {
-                F.status: [
-                    RegionStatus.PENDING_DETECTION,
-                    RegionStatus.PENDING_VERIFICATION,
-                ]
-            }
-        }
-    }
-    try:
-        resp = await opensearch.count(index=items_index(), body=body)
-    except Exception as exc:
-        logger.warning('train_pending_count_failed', error=str(exc))
-        return None
-    return int(resp.get('count', 0))
-
-
-def ingest_idle_check(pending: int | None, stopped: Sequence[str]) -> PreflightCheck:
+def ingest_idle_check(pending: int, stopped: Sequence[str]) -> PreflightCheck:
     """The ``ingest_idle`` check for a claim that stops ``stopped`` containers.
-    An uncountable backlog warns: it must not read as "no ingest backlog"."""
+    ``pending`` is exact (the region summary); a database failure raises before this runs."""
     stopped_names = ', '.join(stopped)
-    if pending is None:
-        return PreflightCheck(
-            name='ingest_idle',
-            severity='warn',
-            message=(
-                'pending ingest could not be counted. This run stops '
-                f'{stopped_names}, which pauses any region detection/verification still '
-                'in flight until the run finishes (it auto-resumes afterward).'
-            ),
-            detail={'stops_containers': list(stopped)},
-        )
     if pending > 0:
         return PreflightCheck(
             name='ingest_idle',
             severity='warn',
             message=(
-                f'{pending:,} crops are still pending region '
+                f'{pending:,} objects are still pending region '
                 f'detection/verification. This run stops {stopped_names}, '
                 'pausing that ingest until the run finishes (it auto-resumes '
                 'afterward).'
@@ -186,7 +114,7 @@ def ingest_idle_check(pending: int | None, stopped: Sequence[str]) -> PreflightC
     )
 
 
-async def resolve_target_classes(spec: TrainJobSpec, opensearch: Any) -> list[int]:
+async def resolve_target_classes(spec: TrainJobSpec) -> list[int]:
     """Resolve the effective class list for a spec.
 
     ``include_classes=None`` → every non-deprecated item class in the registry
@@ -197,7 +125,7 @@ async def resolve_target_classes(spec: TrainJobSpec, opensearch: Any) -> list[in
         return list(spec.include_classes)
     from src.services.curation.region_class import item_classes
 
-    registry = await get_class_registry().snapshot(opensearch)
+    registry = await get_class_registry().snapshot()
     return [c.class_id for c in item_classes(registry.classes)]
 
 
@@ -211,6 +139,127 @@ def augmentation_preset_error(augmentation: AugmentationSpec | None) -> str | No
     if augmentation is None or not augmentation.enabled:
         return None
     return unknown_preset_error(augmentation.preset)
+
+
+def _class_name(registry: Any, class_id: int) -> str:
+    """The name a message says for a class: its display name, never the id it is stored by."""
+    entry = registry.get(class_id)
+    return class_display_name(entry.class_name) if entry else f'class_{class_id}'
+
+
+def classes_to_judge(
+    target_classes: Sequence[int], counts: dict[int, int], *, chosen: bool
+) -> list[int]:
+    """The classes a run trains on, which the balance and test-set checks judge: the ones the
+    person chose, else those with a checked object. Export and the trainer leave a class nobody
+    labeled out, so a registry seeded with classes the project does not use never fails a check.
+    ``counts`` is the checked objects per class id (:func:`validated_counts_per_class`)."""
+    if chosen:
+        return list(target_classes)
+    return [c for c in target_classes if counts.get(c, 0) > 0]
+
+
+def class_balance_check(
+    target_classes: list[int], counts: dict[int, int], registry: Any
+) -> PreflightCheck:
+    """The ``class_balance`` row: validated crops per class against the hard and recommended
+    floors. ``registry`` is anything with ``get(class_id)`` returning an entry with ``class_name``;
+    the dataset readiness checklist runs this same function. ``target_classes`` are the judged
+    ones (:func:`classes_to_judge`); with none, no class has a checked object."""
+    if not target_classes:
+        return PreflightCheck(
+            name='class_balance',
+            severity='block',
+            message='No class has a checked object yet, so there is nothing to train on.',
+        )
+    below_hard: list[dict[str, Any]] = []
+    below_recommended: list[dict[str, Any]] = []
+    for cid in target_classes:
+        n = counts.get(cid, 0)
+        row = {'class_id': cid, 'name': _class_name(registry, cid), 'validated': n}
+        if n < HARD_MIN_CROPS_PER_CLASS:
+            below_hard.append(row)
+        elif n < WARN_MIN_CROPS_PER_CLASS:
+            below_recommended.append(row)
+    if below_hard:
+        return PreflightCheck(
+            name='class_balance',
+            severity='block',
+            message=(
+                f'{_classes_phrase(len(below_hard))} fewer than {HARD_MIN_CROPS_PER_CLASS} '
+                f'checked objects, the least training can run on: '
+                f'{_weakest(below_hard, "validated")}'
+            ),
+            detail={'classes': below_hard},
+        )
+    if below_recommended:
+        return PreflightCheck(
+            name='class_balance',
+            severity='warn',
+            message=(
+                f'{_classes_phrase(len(below_recommended))} fewer than '
+                f'{WARN_MIN_CROPS_PER_CLASS} checked objects, the recommended amount: '
+                f'{_weakest(below_recommended, "validated")}'
+            ),
+            detail={'classes': below_recommended},
+        )
+    return PreflightCheck(
+        name='class_balance',
+        severity='ok',
+        message=(
+            f'All {len(target_classes)} classes have at least {WARN_MIN_CROPS_PER_CLASS} checked objects'
+        ),
+    )
+
+
+_LISTED_CLASSES = 5
+
+
+def _classes_phrase(n: int) -> str:
+    return f'{n:,} class has' if n == 1 else f'{n:,} classes have'
+
+
+def _weakest(rows: list[dict[str, Any]], count_key: str) -> str:
+    """The few classes with the least crops, as ``name (n)``, then how many more there are."""
+    shown = sorted(rows, key=lambda r: (r[count_key], r['name']))[:_LISTED_CLASSES]
+    text = ', '.join(f'{r["name"]} ({r[count_key]})' for r in shown)
+    more = len(rows) - len(shown)
+    return f'{text} and {more:,} more' if more else text
+
+
+def test_holdout_check(
+    target_classes: list[int], test_counts: dict[int, int], registry: Any, *, frozen: bool
+) -> PreflightCheck:
+    """The ``test_holdout`` row: test-holdout crops per class against the per-class floor.
+    ``target_classes`` are the judged ones (:func:`classes_to_judge`); ``frozen`` is whether any
+    object is held out now, so the advice is to freeze a test set or to freeze it again."""
+    if not target_classes:
+        return PreflightCheck(
+            name='test_holdout',
+            severity='unknown',
+            message='The test set cannot be judged until a class has a checked object.',
+        )
+    thin: list[dict[str, Any]] = []
+    for cid in target_classes:
+        n = test_counts.get(cid, 0)
+        if n < MIN_TEST_CROPS_PER_CLASS:
+            thin.append({'class_id': cid, 'name': _class_name(registry, cid), 'test_crops': n})
+    if thin:
+        return PreflightCheck(
+            name='test_holdout',
+            severity='block' if any(r['test_crops'] == 0 for r in thin) else 'warn',
+            message=(
+                f'{_classes_phrase(len(thin))} fewer than {MIN_TEST_CROPS_PER_CLASS} '
+                f'objects kept back for testing: {_weakest(thin, "test_crops")}. '
+                f'{"Freeze the test set again." if frozen else "Freeze a test set."}'
+            ),
+            detail={'classes': thin},
+        )
+    return PreflightCheck(
+        name='test_holdout',
+        severity='ok',
+        message=f'All classes have at least {MIN_TEST_CROPS_PER_CLASS} objects kept back for testing',
+    )
 
 
 def free_gb(path: str) -> float | None:
@@ -283,64 +332,14 @@ def training_volume_mount_sane(path: str) -> bool:
         return False
 
 
-# Written by docker/trainer/gpu_select.py's write_trainer_capabilities() at
-# startup, next to job.json in the shared /jobs volume. Kept in sync with
-# TRAINER_CAPABILITIES_FILENAME there -- there is no shared import (the
-# trainer ships as its own image with no src/ dependency), so
-# tests/curation/trainer_protocol/ conformance-tests both halves against the
-# literal name.
-TRAINER_CAPABILITIES_FILENAME = '.trainer_capabilities.json'
-
-
-def _read_trainer_capabilities() -> dict[str, Any] | None:
-    """The trainer's published ``gpu_order``/``visible_count``/``build_sha``.
-
-    ``None`` (not an error) when the file is absent -- an older trainer
-    image that predates this fix, or a container that hasn't started yet.
-    Callers must treat that as "can't verify" (a warning), not "no GPUs
-    attached" (which would incorrectly block every request).
-    """
-    path = trainer_root_dir() / TRAINER_CAPABILITIES_FILENAME
-    try:
-        typed: dict[str, Any] | None = json.loads(path.read_text(encoding='utf-8'))
-        return typed
-    except (OSError, ValueError):
-        return None
-
-
-def read_trainer_gpu_order() -> list[int] | None:
-    """``gpu_order`` from the trainer capabilities file, or ``None`` if
-    unknown (missing file, or a non-empty-but-unparseable field)."""
-    caps = _read_trainer_capabilities()
-    if caps is None:
-        return None
-    order = caps.get('gpu_order')
-    if not isinstance(order, list) or not all(isinstance(i, int) for i in order):
-        return None
-    return order
-
-
-class ExportManifestUnreadableError(ValueError):
-    """An export's ``manifest.json`` exists but cannot be read as a JSON object."""
-
-
 def read_export_manifest(dataset_export_dir: str | None) -> dict[str, Any]:
-    """An export's ``manifest.json``: ``{}`` when there is no export or no manifest
-    file; :class:`ExportManifestUnreadableError` when the file is there but unreadable."""
+    """The ``manifest.json`` of the export in a local folder (a bucket export's labels copy): ``{}``
+    when there is no export or no manifest file;
+    :class:`~src.services.curation.export_manifest.ExportManifestUnreadableError` when the file is
+    there but unreadable."""
     if not dataset_export_dir:
         return {}
-    path = Path(dataset_export_dir) / 'manifest.json'
-    try:
-        manifest = json.loads(path.read_text())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as exc:
-        msg = f'{path.name} in the export is unreadable: {exc}'
-        raise ExportManifestUnreadableError(msg) from exc
-    if not isinstance(manifest, dict):
-        msg = f'{path.name} in the export is not a JSON object'
-        raise ExportManifestUnreadableError(msg)
-    return manifest
+    return read_manifest_file(Path(dataset_export_dir)) or {}
 
 
 def unresolvable_include_classes(
@@ -357,12 +356,11 @@ def unresolvable_include_classes(
     """
     if not dataset_export_dir:
         return list(include_classes)
-    import json
     from pathlib import Path
 
     try:
         payload = json.loads((Path(dataset_export_dir) / 'class_registry.json').read_text())
-    except Exception:
+    except (OSError, ValueError):
         return list(include_classes)
     export_id_map = payload.get('export_id_map')
     if not isinstance(export_id_map, dict):

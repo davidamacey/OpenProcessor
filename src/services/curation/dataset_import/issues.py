@@ -39,6 +39,9 @@ ISSUE_CATALOG: dict[str, IssueSpec] = {
         'info', False, False, 'data.yaml class names have a gap in the index range'
     ),
     'split_dir_missing': IssueSpec('warning', False, False, 'A declared split resolves to nothing'),
+    'no_train_split': IssueSpec(
+        'info', False, False, 'The dataset declares splits but has no train split'
+    ),
     'coco_json_invalid': IssueSpec('error', True, False, 'COCO annotation file is invalid'),
     'coco_category_duplicate_name': IssueSpec(
         'error', True, False, 'Two COCO categories share one name'

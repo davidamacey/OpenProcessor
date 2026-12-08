@@ -7,242 +7,208 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases 0.2.0, 0.2.1 and 0.3.0 are published on GitHub; their entries below are
 the content of those tags. The entry headed `Pre-release 0.1.0` is the earliest private
-history of this codebase and was never published. This release is `[0.6.0]`.
+history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-08
+
+### Highlights
+
+0.7.0 turns OpenProcessor from a dataset-curation backend into a photo library and a curation workspace on one engine. The record
+moves from OpenSearch to PostgreSQL 18 (pgvector and VectorChord), jobs run on Celery and Valkey, every photo is decoded once on the
+GPU by a native Rust frame engine, and a Rust front answers on port 4603 and forwards the rest to the Python API. Cropwright, the web
+app, gains the library: a timeline, albums, a map, people, memories, search, video, print products, sharing, accounts and backup.
+Eleven images are published, each audited against the committed tree before it is pushed.
+
 ### Upgrade notes / behaviour changes
 
-- **Breaking: error bodies no longer carry `error_type`.** The 500 body and the Triton-unavailable 503 body hold `detail` and `request_id`; use `request_id` and the server log (which still records the exception class).
-- **Breaking: `/curation` JSON bodies no longer carry `total_time_ms` and `request_id`.** The `X-Process-Time` and `X-Request-ID` headers remain; core inference routes and their `/v1` aliases are unchanged.
-- **Breaking: `POST /ocr/search` is removed.** Use `POST /search/ocr`, which now also takes `page` (0-indexed, `top_k` results per page) and `fuzzy`; its `total_results` counts matching images across all pages.
-- **Breaking: `./openprocessor bench` is removed.** Its tool was never in the repository. Use the `make bench-*` targets or Triton's `perf_analyzer` in the `triton-sdk` service.
-- **`cachetools` is now a declared dependency** (bounded TTL and LRU caches), so the images rebuild. Saved clustering index metadata is now `<index>.meta.json`; an old `<index>.meta.npy` is ignored (it only held training counts and a timestamp).
-- **Breaking: singleton jobs start under an OpenSearch lease** (B1 job leases). A crashed job blocks a new start of the same kind for up to 120 s after its last renew (it was 30 s); OpenSearch must be reachable to start a job (503 otherwise, never a start without a lease).
-  - Covered: reprocess, assist run, assist loop (start, resume and the worker run), dataset import (start, resume, undo), item scores, selection, embedding projection, region-cluster and FP-centroid jobs, probe, promote (per run), combine (per job, in the target project), label operations (`label_op`, `label_undo`), `promote.json` writes, the legacy-project repair and the auto-label start. The bulk-ingest runner, the source scan, the ingest dispatcher, the open-vocabulary sweeper, the image cache and the event hub keep a file lock until B2 and B4 (`scripts/codegen/check_file_locks.py` lists them).
-  - A label operation that died is served `interrupted` / `undo_interrupted` once its lease expires (up to 120 s, was instant). A record that is `writing` or `undoing` is no longer pruned, dead or not.
-  - A job's heartbeat now runs on a thread of its own, so a blocked event loop no longer costs a live job its liveness. A holder that cannot renew for 90 s stops writing its state.
-  - Startup reconcile is a lease takeover: a sibling's freshly started job is left alone; a pre-lease or dead holder's stale record is repaired. Status reads never write job state (a dead run is reported `interrupted` in the response only).
-  - New index keys `lease` and `class_registry` (`enabled: false`) on the configs index, and on a legacy project's separate settings index; the bootstrap adds them on first start.
-  - A sharing write that finds `promote.json` being written answers the `revision_conflict` 409 (refresh and retry) instead of waiting.
-  - A multi-host deployment is not supported: lease times are compared on one host's clock.
-- **A trainer replica claims a job create-only**: `<job_id>.claim.g<N>` files (`O_EXCL`), a stale holder replaced by exactly one reclaimer, and the API writes the job spec create-only. A 0.6.0 job file with no claim is claimed `g1` by the new trainer.
-- **Breaking: the class registry is an OpenSearch document, not `class_registry.json`** (B1 1B). Each project's registry is one document (`class_registry`, in its settings index) written with optimistic concurrency, so two API workers or a worker and a request can no longer overwrite each other's class adds, merges or hotkey changes. The file is now an export snapshot and a migration input only.
-  - A project that still has the file and no document answers `409 registry_not_migrated` on every class route, and the ingest, import, combine and training paths refuse to start, until it is migrated. `./openprocessor upgrade` migrates every project after the health check; by hand: `./openprocessor curation migrate-registry [--dry-run]`. Class ids are preserved and `next_class_id` is `max(id) + 1`. The file is renamed to `class_registry.json.migrated`, never deleted.
-  - Rollback: `./openprocessor curation migrate-registry --reverse` writes the document back to `class_registry.json` (classes added after the upgrade are kept); the installer's rollback runs it before restoring the old version.
-  - New error codes `registry_not_migrated`, `registry_full` (10000 classes) and `registry_conflict` (five lost races in a row; retry). `contracts/` is regenerated.
-  - Scripts that read the registry (`seed_class_registry.py`, `repair_merged_active_classes.py`, `reclassify_after_registry_growth.py`) read the document. A registry backup now means exporting the document with the migrate script's `--reverse`, not copying the file.
-- **Breaking: the model export toolchain moved out of the API image into a new `openprocessor-export` image** (#41). The `openprocessor` image (API and curation workers) no longer holds TensorRT, ModelOpt, `/opt/venv-y11`, `/app/export` or the model-repo seed: it is 9.4 GB instead of 21.2 GB. The new image (`davidamacey/openprocessor-export`, `OP_EXPORT_IMAGE`, compose service `model-export`, profile `setup`) is the `export` target of the root `Dockerfile` and shares the runtime layers with the API, so a host pulls them once.
-  - `docker compose exec api python /app/export/...` no longer works. Use `./openprocessor models install|repair`, `./openprocessor export <model>`, the `make` export targets, or `docker compose run --rm model-export python /app/export/...`. Every script, doc and Makefile target was moved.
-  - `POST /models/upload` and `POST /models/{model_name}/export` still work, through a job-file hand-off: the API queues `/jobs/model_export/queue/<id>.job.json`, the new `model-export-worker` service (profile `export`, `docker compose --profile export up -d model-export-worker`) builds the engine and loads it into Triton. While the worker is down both routes answer 503 naming it, before anything is saved. Export tasks are no longer reconciled by the API at startup; the worker fails what a dead worker left claimed.
-  - `docker/evaluator/Dockerfile` is gone: the evaluator is the `evaluator` target of the root `Dockerfile` (9.6 GB, was 14.4 GB; about 1 GB of its layers are its own).
-  - The installer pulls and digest-verifies the export image with the rest and prints how to remove it afterwards. An upgrade keeps the old images; `docker image rm` the previous `openprocessor*` tags to reclaim their disk space. Engines built before stay valid.
-  - `requirements.txt` no longer carries the export toolchain (`requirements-export.txt`, `pyproject.toml` extra `export`); `cupy-cuda12x` is now declared (it used to arrive through ModelOpt) and `onnxruntime-gpu` is held to `>=1.24.2,<1.25` so the runtime and export images resolve one version.
-- **Breaking: `POST /persons/cluster` gives every face a person and keeps ids stable** (#354).
-  - Removed: the `max_persons` query parameter and the `persons_created` and `faces_assigned` response fields. A cap cannot hold when every face gets a person. The 100000-face read cap is gone too (it truncated silently).
-  - New response fields: `persons_total`, `persons_kept`, `persons_new`, `persons_retired`, `singletons`, `faces_updated`, `faces_locked`, `faces_skipped`.
-  - A group smaller than `min_faces_per_person` becomes one person per face. A re-run keeps each id by member overlap and writes nothing when nothing changed.
-  - A person that was named (`named_at`) or merged (`merged_at`) is locked: the clusterer never moves its faces, and new matching faces join it and take its name. Merges made before this change stamped only the moved faces, so the target side of an old merge is protected only if named. There is no migration.
-  - The similarity matrix is replaced by an exact range search (same partition as before, no n x n matrix).
-  - Fixed: rename and merge built their script by string interpolation, so a name containing `'` failed and could inject script code; they now pass parameters. Merge stamps both sides and gives the union one name; dissolving a person (`DELETE /persons/{id}`) clears its lock stamps.
-- **Cropwright gets optional HTTP basic auth** (#351). The installer turns it on when Cropwright is published beyond loopback (`OP_CROPWRIGHT_BASIC_AUTH`, `OP_CROPWRIGHT_BASIC_AUTH_FILE`); `./openprocessor cropwright password` changes the login. The container healthcheck moved to `/nginx-health`, which stays open. See SECURITY.md.
-- **Breaking: the unused `backbone_embedding` field is removed** (#410).
-  - Removed: the `backbone_embedding` item field, its ingest writer, the dual-head detector export (`export/export_detector_dual_head.*`), `make export-dual-head` and the region-profile field `feature_output`.
-  - A stored region profile that still has `feature_output` now fails to load with "unknown field". Remove the key, or re-save the profile from its template.
-  - `OP_BACKBONE_EMBEDDING_DIM` and the `OP_INGEST_PRIMARY_`, `OP_INGEST_SECONDARY_` and `OP_REGION_DETECTION_` `FEATURE_OUTPUT` variables are rejected at startup.
-  - Existing indexes keep the stored vectors and the dead mapping until the project is re-ingested. Nothing reads them.
-- **Every engine group now carries a build stamp** (#415, follows #209): the yolo, mobileclip, faces and ocr engines are stamped in `.install/precision.tsv` like the PE engine (precision, TensorRT version, GPU compute capability, ONNX sha256, flags). An install without stamps rebuilds those groups once on the next `./openprocessor models install` or `repair`; after that a missing stamp, another GPU architecture, a re-exported ONNX or a recorded fallback precision makes the group rebuild instead of being skipped. The precision ledger now lists only `*_fallback` rows as degraded, since FP32 is the designed precision of the OCR and MobileCLIP text engines.
-- **A running auto-label loop holds the cluster retrain** (#286): `POST /pipeline/auto_label/start` and `POST /pipeline/auto_label` with `train_clusters=true` answer `409 assist_loop_running`, and the cluster-refresh daemon and the auto-label worker's idle retrain skip that project, until the loop ends or is cancelled.
-- **The compose stack has a new service**, `curation-assist-loop-worker` (profile `curation`); `./openprocessor curation up` and `make curation-up` start it. The cluster-refresh daemon now needs the loops route of the same API version.
+Read these before moving from 0.6.x.
 
-- **Re-embed existing vectors before a large ingest.** Crop vectors of items touching the right or bottom image edge were made from a zero-padded crop, and region vectors were made after a JPEG round trip (#259, #360). New data is embedded from the stored box's decoded pixels on every route. For old projects run `POST /curation/projects/{project}/reprocess` with `scopes: ["embed"]` (parts `crop` and `region`). See `docs-site/docs/operations/upgrade-and-backup.mdx`.
-- **Image document ids are now derived from the content hash** (#358). Existing images keep their ids; new images get content ids. Re-ingesting identical content reports `duplicate` even when a lookup would have missed it.
-- **The crop cache is per project** (`<cache>/<slug>/<crop_id>.jpg`) and a project delete removes its directory (#359). Old flat cache files age out.
-- **`gpu_image_prep` runs one Triton instance in every profile.** Two instances (#268, 48.3 against 38.9 img/s) do not fit a 48 GB card next to the default load list (36.5 GB resident): photos fell back to the CPU decode, up to 23 percent. For two instances set `count: 2` in `models/gpu_image_prep/config.pbtxt` together with `OP_LOAD_PROFILE=ingest`. Existing installs keep their old count until the model config is regenerated: `./openprocessor upgrade` does it, or run `./openprocessor models install --only preflight` (`./openprocessor profile` needs a checkout).
-- **`gpu_image_prep` gained an optional `boxes` input.** The installer used to seed models with `cp -rn`, so an upgraded install kept the old model files and the GPU embed route stayed off. The seed step now replaces a model directory whose `MODEL_VERSION` is older than the release's (`export/sync_model_seed.py`) and then regenerates the profile values (#377). After an upgrade run `./openprocessor restart triton-server`; in a checkout `git pull` supplies the files.
-- **Index bootstrap and route warm-up run at API worker start** (#356), so a worker's first request no longer pays about 0.4 s plus 0.9 s.
-- **Semantic text search is on by default** (#371). A fresh install answers `GET /curation/projects/{project}/search/text` with 200 instead of 400. Set `OP_SEMANTIC_SEARCH_ENABLED=0` to turn it off. The text encoder warm-up already ran at every API start, so there is no new startup cost.
-- **Existing control-plane-only installs keep their old overlay** (#363): `./openprocessor start` still starts Triton until `./openprocessor upgrade` (or `./setup-openprocessor.sh --repair`) rewrites `docker-compose.cpu.yml`.
-- The installer's tier prompt is a numbered menu; `--tiers` is unchanged.
+- **0.6.x cannot be upgraded in place.** The installer refuses an install recorded as 0.6.x or older ("this version cannot upgrade in
+  place; export your datasets and import them"), before it changes anything. Export your labelled datasets from 0.6.0 and import them
+  into a new 0.7.0 install, or stay on 0.6.0. Photos in the old core indexes are not carried over: send them again.
+- **Sign-in is required on every route** except the probes, the docs assets and the sign-in routes. The first person to open
+  Cropwright sets up the owner account from a one-time link (`./openprocessor user setup-link`); scripts use API keys
+  (`Authorization: Bearer op_...`). The shared basic-auth login in front of Cropwright is gone. The API is still not meant for the
+  open internet (`SECURITY.md`).
+- **An NVIDIA GPU and the NVIDIA container runtime are required.** `--control-plane-only` and `OP_CONTROL_PLANE_ONLY` are removed:
+  every service needs its dependencies, and the API refuses to start without Triton.
+- **OpenSearch is gone.** Projects, items, classes, vectors, recognised text, configs, jobs and events are PostgreSQL rows
+  (schema migrations `0001` through `0069`, applied at start). The `op_*` indexes, the OpenSearch dashboards,
+  `./openprocessor curation migrate-registry` and the file job protocols are removed.
+- **The image set changed.** Published as `davidamacey/<name>:0.7.0`: `openprocessor`, `openprocessor-server` (the Rust front),
+  `openprocessor-frame-engine`, `openprocessor-triton`, `openprocessor-ml`, `openprocessor-export`, `openprocessor-segmenter`,
+  `openprocessor-trainer`, `openprocessor-library-render`, `openprocessor-postgres` and `cropwright`. The `media` and `evaluator`
+  images no longer exist (folded into the main and `ml` images).
+- **Rebuild the model engines** (`./openprocessor models repair`); Triton is 26.11.
+- **Retired variables are refused at start.** The list is in `env.template` and `contracts/json/retired_env.json`; `./openprocessor`
+  and the installer exit 2 and name each one. Among them: `OP_LOAD_PROFILE`, `OP_DB_BACKUP_INTERVAL_H`,
+  `OP_SEARCH_IMAGE_MAX_PIXELS`, `OP_INGEST_GPU_DECODE`, `OP_INGEST_INFLIGHT_MB`, `OP_CROP_CACHE_DIR` and `OP_CROP_CACHE_MAX_BYTES`.
+- **New tiers and footprints.** The installer adds the `render` and `video` tiers (eight tiers in all) and
+  `--footprint tiny|small|standard`, which sizes the stack for a laptop, a home server or a workstation.
+- **The library encoder is a choice:** `--encoder pe|mobileclip|both` (PE-Core by default, Apache-2.0; MobileCLIP2-S2 is under
+  Apple's research licence and is fetched only when you pick it). Changing it later re-embeds the library.
+- **Removed routes:** the Python `/ingest` routes and the `directory_ingest` job, `POST /clusters/train|assign|rebalance`,
+  `GET /clusters/albums`, the region-cluster refine routes, `/vlm/verify_region_batch`, `/vlm/region_visible_batch`,
+  `classes/sync_to_opensearch`, and `pool` and `assign` on the cluster profile body. `GET /clusters/stats/{index}` serves `clusters`
+  and `total_clusters` in place of the OpenSearch-named fields.
 
 ### Added
 
-- `scripts/codegen/check_file_locks.py`: a shrink-only guard against file locks guarding cross-process state, and a live lease race test (`tests/live/test_job_lease_live.py`).
-- **A `small` GPU profile for 12 GB cards** (#42). The installer and `setup.sh` pick it for a Triton card with 12 to 15 GB free (`standard` is now 16 GB and up, `minimal` under 12 GB): all models, one instance each, max batch 16. It builds engines with the new small TensorRT target (2 GB workspace, engine max batch halved, floor 16). `./openprocessor models install|repair` take `--build-target default|small` and `--workspace GB`; `.env` keys `OP_TRT_BUILD_TARGET` and `OP_TRT_WORKSPACE_GB`. `standard` is unchanged. See INSTALLATION.md, "12 GB cards".
-- Engine build stamps record the build target and workspace, so a changed target rebuilds only the affected engines and a switch between `standard` and `full` rebuilds nothing. Stamps written before this release count as the default target and workspace, so an upgrade rebuilds nothing.
-
-- **Per-stage timing on curation kNN search** (#414, #356). `GET /search/text` and `GET /search/similar` answer with a `Server-Timing` header naming the wall milliseconds of `bootstrap`, `encode` (text only), `source_vector` (similar only), `filter_build`, `knn_page`, `knn`, `unembedded_count` and `hydrate`, plus `encode_cache_hit` and OpenSearch's own `os_took_ms`; the same stages feed the `op_search_stage_seconds{route,stage}` Prometheus histogram. `knn` and `unembedded_count` run together, so `knn_page` is their wall span. The JSON body and `contracts/` are unchanged, and an error response carries no header. `retrieval_eval.py latency` reports p50/p95/p99 per stage on distinct COCO captions, unfiltered and by filter selectivity band, and `scripts/bench/replicate_items.py` grows a project's real items to a target size for the 100k and 1M item checks. The numbers are in `docs/PERFORMANCE.md`.
-- **Ingest profiles** (#366). A project's ingest detector is now a named, revisioned config document (`/curation/projects/{project}/ingest_profiles`: list, create, get, revisions, save, delete, validate, schema, clone, activate, active, rollback, deactivate), with the same history and rollback as prompt packs and region profiles. A profile has a required `primary` detector and an optional `secondary` classifier, each with `model`, `version`, `input_size`, `labels_path`, `confidence_floor` and `batch_limit`; a field left empty inherits the `OP_INGEST_*` value. Activation checks Triton serves the models (422 with the reasons; `force` bypasses only an outage). With no profile active the deployment's `OP_INGEST_*` settings apply. A read-only `coco80` template ships; the `ingest_profile` project-clone axis copies profiles and the activation.
-- Every reader of the ingest detector now resolves it through one function, so a project's own detector is also used by the open-vocabulary validation, the class-source catalog and the empty-VLM-answer repair, the model catalogs, and `DELETE /models/{name}` (refused with `detector_in_use` while an active profile names the model).
-
-- **Processing plan model, first slice** (#67 P1): `src/domain/processing_plan.py` (closed branch vocabulary, dependencies, per-route allowlists, default plans, `resolve` with typed refusals including `faces_disabled`) and the wire models in `src/schemas/processing_plan.py`, with `tests/test_processing_plan.py`. No route, model or wire uses them yet; `docs/design/processing_plans_plan.md` is updated for #379, #428 and #220 PR 1.
-- Deployment-wide face switch (#379): `OP_FACES_ENABLED=false` (installer flag `--no-faces`) turns the face models off everywhere. The face, person and `/search/face` routes and the `faces` cluster index answer `400 faces_disabled`; ingest and analyze skip faces and report `faces_enabled: false` (new field on the ingest and analyze responses); the opt-in overlay `docker-compose.faces-off.yml` (added by the CLI and the Makefile) stops Triton preloading SCRFD and ArcFace; the installer skips the `faces` model group.
-- `./openprocessor faces purge [--dry-run] [--yes]` (#379): deletes the face index, the face FAISS files and the face link on people documents, and writes a counts-only record to `data/audit/faces_purge.jsonl`. `--yes` requires faces to be off first. Command line only, no API route.
-- `GET /curation/projects/{project}/search/similar` (#402 step 1): kNN from the stored vector of a crop (`crop_id`), with the same filters, default exclusions and page as `/search/text` and no encoder. A crop that is not in the project is `404 not_found`; one without a vector is `409 crop_not_embedded`. Cropwright adds a "More like this" action on crop cards and in the review pane.
-- `POST /curation/projects/{project}/search/image` (#402): semantic search by a picture. The upload (or an `image_id` already in the project) is decoded once, optionally cut to a normalized `box`, encoded with the PE image tower and ranked like `/search/similar`; nothing is stored. Over `OP_SEARCH_IMAGE_MAX_BYTES` (20 MiB) or `OP_SEARCH_IMAGE_MAX_PIXELS` (50 MP) is `413`; an encoder that cannot answer is `503 image_encoder_unavailable`, never an empty page.
-- `target=item|box` on `/search/text`, `/search/similar` and `/search/image` (#402): `box` ranks the per-box vectors (nested kNN over `region_box_embeddings`) and returns the parent item with `matched_box_id` and `matched_box_stale`. `/search/similar` also takes `box_id` to use one box's stored vector as the query (`404 box_not_found`, `409 box_not_embedded`).
-- Native dataset import for Pascal VOC XML and Open Images CSV (boxes plus class descriptions, MID to name), auto-detected, with class identity by name (#370). New issue codes: `voc_xml_invalid`, `voc_size_missing`, `voc_difficult_skipped`, `openimages_csv_invalid`, `openimages_class_unknown`, `openimages_class_duplicate_name`, `openimages_group_skipped`, `openimages_image_split_conflict`, `openimages_image_unreferenced`, `image_file_missing`. The `image_size_mismatch` label is now format-neutral; its code is unchanged.
-- Native dataset import for CVAT for images 1.1 (`annotations.xml`), Label Studio (full JSON export, rectangle labels), KITTI (`label_2` + `image_2`), CreateML JSON and LabelMe JSON, plus YOLO datasets whose class names come from `classes.txt` / `obj.names` instead of a `data.yaml` (#370). Same path as VOC and Open Images: auto-detected, classes carried by name never by index (a YOLO dataset with no names source is refused), no-object images are negatives, rotated boxes and non-box shapes are skipped. New source formats `cvat`, `labelstudio`, `kitti`, `createml`, `labelme`; new issue codes `cvat_xml_invalid`, `labelstudio_json_invalid`, `labelstudio_task_skipped`, `createml_json_invalid`, `labelme_json_invalid`, `yolo_names_file_invalid`, `shape_not_box_skipped`. User guide: `docs-site/docs/guides/dataset-import.mdx`.
-- `GET /curation/projects/{project}/label_ops` pages with `after` and serves `next_after` (newest first by `op_id`; a malformed `after` is 422) (#419).
-- `gpu_image_prep` waits for device memory instead of failing into the CPU fallback (#392): each photo reserves its decoded frame from `DEVICE_BUDGET_MIB` (default 2048) and waits at most `BUDGET_WAIT_SECONDS` (20); the budget is reserved at load, so an instance that cannot hold it fails to load (ingest then decodes on the CPU, visibly); a failed allocation, a timed-out wait and an over-sized photo are the counted routes `cpu_gpu_memory` and `cpu_over_budget` in `op_ingest_decode_total` and `op_reprocess_decode_total`; a `budget` stage counter shows the wait.
-- Opt-in ingest load profile (#393): `OP_LOAD_PROFILE=ingest` (overlay `docker-compose.ingest-focus.yml`, added by the CLI) preloads only the detector and the PE encoders, which frees 27.7 GB on a 48 GB card; the face, MobileCLIP and OCR models load on their first call, so every endpoint still answers. Per-model memory and the endpoint check: `docs-site/docs/operations/ingest-load-profile.mdx`. The default (`full`) is unchanged.
-- `scripts/bench/gpu_prep_parity.py`: captures and compares `gpu_image_prep` answers before and after a change.
-- Auto-label loop (#286): `POST /assist/loops` (a dry-run plan by default, then a start), `GET /assist/loops`, `GET /assist/loops/{loop_id}`, `GET .../nodes`, `GET .../nodes/{node_path}/members`, `POST .../cancel`, `POST .../resume` and `POST .../rollback`. It samples each cluster, asks the VLM, writes the top class to the cluster's other free members when an exact bound shows the cluster homogeneous (`class_source: assist_propagated`, a machine label kept out of the training export until reviewed), splits what fails and recurses, within a hard crop, request and time budget, with an optional second-model audit that pauses the loop below its floor and a rollback that keeps anything changed since. It runs in the new `curation-assist-loop-worker` service (profile `curation`, `OP_ASSIST_LOOP_JOBS_DIR`) and never overwrites a human, validated, excluded or holdout item. See `docs-site/docs/guides/auto-label-loop.mdx`.
-- The scripted release acceptance run covers the 0.7.0 features: `health` asserts `services.models.ok` and `/live`, `cluster` checks the served sort and filter, `label_agreement` (no `label_purity`) and that cluster facets equal the filtered crop totals, the new `label_ops` phase batch-labels, dry-runs, undoes and re-undoes an operation with holdout and validated items unchanged, an optional `loop` phase dry-runs the auto-label loop, and `metrics` checks the GPU decode fallback rate and Triton's `op_gpu_prep_stage_*` counters (skipped when absent). New flags: `--control-plane-only`, `--triton-metrics-url`, `--decode-fallback-max`, `--label-ops-crops`.
-- Bulk label and move are recorded as label operations (`op_id` on `PUT /crops/batch_label` and `POST /crops/move`, a `label_op_id` tag on each written item, `op_id` on its class history entry), and `GET /label_ops` lists them with how many items still carry each label. `POST /label_ops/{op_id}/undo` undoes one by id, item by item: a later edit, an exclusion, a class merge or the test holdout keeps the item, a renamed restore target is refused, a dry run is the default, and an operation of up to 20,000 items is undone in one request. Records are files under the project's state dir, the newest 200 kept.
-- `GET /clusters` is typed (`ClusterListResponse`) and sorts and filters on the server: `sort`, `dominant_class`, `detector_class`, `min_size`, `max_size`, `validation_state`, `flag`, `needs_review`. Cards gain `detector_top_class`, `detector_top_share`, `detector_conf_mean`, `validation_state`, `review_counts`, `needs_review_count` and `flags`; the response gains `sort`, `sort_options`, `flag_vocabulary` and `truncated`.
-- The shared item filter takes `detector_class_name`, `detector_conf_min`, `detector_conf_max` (exclusive) and `review_tab`; `GET /crops` sorts by `detector_confidence`; new `GET /clusters/{cluster_id}/facets` counts a cluster's members by detector class, class source, validation, review tab and detector confidence for filter chips.
-- Self-seeding docs screenshots (#335): `capture_docs_screenshots.py --seeded` seeds its own public projects on an isolated GPU-less stack (`docker/test/compose.docs-shots.yml`, with a stand-in segmenter) and captures 17 states in one run; the harness host ports are `VERIFY_*_PORT` variables.
-- Research notes for the cluster program (outcome summary, decision per arm, fine-grained and standard-benchmark results, Leiden prototype, judge harness) under `docs/research/`, with their research scripts and tests. No product behaviour changes.
-- Cluster scoring: BCubed, AMI, risk-coverage and view/size pair strata in `scripts/bench/cluster_eval_metrics.py`; a scorecard envelope (`scripts/bench/scorecard.py`) that refuses quality fields on a synthetic dataset; seeded calibration/heldout splits by source image or identity (`scripts/bench/eval_split.py`, 3,000-item split under `scripts/datasets/manifests/splits/`) with a refusal to score on what was tuned on; `scripts/bench/setp_inventory.py`.
-- Cluster-quality evaluation harness: `scripts/bench/cluster_eval.py`, `cluster_eval_metrics.py` and `cluster_eval_set.py` (pair precision and recall, false-merge and false-split rates, stability, protected-item moves) and a recorded baseline (#341, `docs/research/cluster_eval_baseline.md`).
-- Host IO-pressure sampling in `scripts/bench/scale_run.py` (#337).
-- Stage timing inside `gpu_image_prep`: Triton counters `op_gpu_prep_stage_seconds` and `op_gpu_prep_stage_observations` per stage (queue, decode, letterbox, detect, embed_frame, embed_crops, embed_pe, crop_copy, crop_jpeg, blur) on the Triton metrics port; `STAGE_SYNC=1` attributes asynchronous kernel time for profiling runs.
-- `scripts/bench/run_baseline.py --reps N --drop-cache` (fresh project per repetition, page cache dropped, load average and a `gpu_prep_stages` block in the report); `scripts/bench/ingest_profile.py` (the stage profile protocol and per-stage table) and `scripts/bench/sample_copy.py` (seeded NVMe sample copies under neutral names).
-- The embed reprocess pass sends photos of at least 3 MP to the GPU decode model with the stored boxes (28 img/s against 12 on the CPU route for about 21 MP photos, API CPU 0.03 against 0.50 s per image) and counts routes in `op_reprocess_decode_total` (#259).
-- The embed reprocess pass embeds two 64-photo chunks at once, so no chunk boundary idles the encoder: 51 against 28 img/s on about 21 MP photos with the GPU decode, 85 to 92 percent GPU busy, API CPU 0.025 s per image (#259).
-- Measurement log for the 0.7.0 work: `docs/research/v070_measurement_log.md`; research notes on the three clustering kinds and on spatial memory.
-- `/health/pe_text` reports `pid` and `cache_scope`.
+- **Release tooling.** `scripts/release/preflight.sh` (also `make release-preflight`) runs release checklist step 1 in one go, and
+  `scripts/release/post_release_verify.sh --version vX.Y.Z` checks a published release: assets, installer, digests against
+  `images.lock`, and every image at the version and `latest`.
+- **Photo library in Cropwright.** A timeline with a zoom, albums and smart albums (rules, holidays, calendar entries), events and
+  trips, stacks of near-copies, marks, picks, archive and trash, a map with places and landmarks, people and pets, search by meaning
+  in English, Spanish, French, German, Portuguese and Chinese, "What is this?" on a photo, an image editor, a table view, a command
+  palette and a 430 px layout that works on a phone.
+- **Memories and calendar.** Standout memories with evidence-backed titles (an ordinary day is no memory), a saved memory stays as
+  saved, birthdays and holidays picked by country, and a Google, CalDAV or `.ics` calendar.
+- **Video as a library item.** Posters, storyboards, playback (HLS when the browser needs it), captions from the file or a
+  `.srt`/`.vtt`, GoPro and phone video metadata, Live Photos and motion photos, and the video engine (C++ on DeepStream, the opt-in
+  `video` tier, built on your machine after you accept NVIDIA's licence): faces, people and tracks, and a word spoken or shown in a
+  video finds it.
+- **Print products.** Photo books, calendars, prints, collages and contact sheets exported as PDF by `op-print`, with colour
+  profiles and a 300 ppi density.
+- **Accounts.** Passwords (Argon2id), passkeys, single sign-on through the household's identity provider, API keys with scopes,
+  sessions, administrators and roles, a locked folder behind a PIN, an audit log, and account deletion with seven days to change
+  your mind.
+- **Sharing.** Share an album or chosen photos with people or groups (viewer or contributor, comments and likes), share the whole
+  library with a partner, public links with a password and an expiry, and zip downloads that can strip or coarsen location.
+- **Backup and restore.** `./openprocessor backup ...` (restic) to a local folder, a NAS or S3, with schedules and retention,
+  restore points, a recovery sheet, a restore with a journal that survives a crash, a count check after every restore and a
+  maintenance mode while it runs; `./openprocessor db backup|restore|verify` for the database.
+- **Installer and CLI.** `--storage local|bucket|local-s3` with direct-to-bucket upload, `--source-root` and `--extra-source-root`,
+  `--data-dir`, `--backup-dir`, `--tls-cert` and `--tls-key`, `./openprocessor network lan|local`, `--transcribe-url` for
+  OpenTranscribe, `./openprocessor quarantine on|off|status`, `./openprocessor user list|disable|enable|setup-link|reset-link`, and a
+  home layout of about ten containers for the `tiny` and `small` footprints. A Helm chart and a cloud-init file set up a cloud GPU box.
+- **Plate text.** Text on an object, such as a registration plate, is read by default and kept as ordinary data of your photos:
+  shown and corrected in the photo's info panel, searched (with two wrong characters allowed), shared on request and listed as
+  vehicles. A library can switch it off, which removes the stored readings.
+- **Native frame engine** (`native/`, Rust). Every photo is decoded once on the GPU (nvJPEG, libheif and Rust decoders for the
+  other formats); detection, faces, OCR and embeddings run from that one frame, with a plan per request and crops cut from the kept
+  frame.
+- **Curation workspace.** Label operations with undo, near-duplicate levels, embedding spaces, versioned cluster partitions, accept
+  machine labels, training cohorts and selective VLM and segmenter assist, as in 0.6.0 with a reworked Workspace, Review and Train.
+- **Phone, server side.** Devices, connect by approval or by scanning a code, backup answers and resumable upload through tusd. The
+  iPhone and Android apps are in development and are not part of this release.
+- **Release tooling.** `./openprocessor` and the installer verify image digests from `images.lock`; the release script audits every
+  built image against the committed tree, checks each image's size and refuses an FFmpeg that links `libfdk-aac`.
 
 ### Changed
 
-- Every Python dependency outside the model-output set is pinned to an exact version (`==`), identical across `requirements.txt`, `requirements-test.txt` and `pyproject.toml`, at the newest release on 2026-11-05: the web layer (uvicorn 0.54.0, pydantic 2.14.3 now declared explicitly, pydantic-settings 2.16.2), the clients (opensearch-py 3.2.0, tritonclient 2.74.0, boto3 and botocore 1.43.125, aiohttp 3.14.5), the pure-Python libraries and the dev and test tools (pytest 9.2.0, pytest-asyncio 1.4.1.post1, pytest-cov 7.1.0, ruff 0.17.4, pre-commit 4.7.0). A test now fails on any floor or unpinned line outside a shrink-only list of the packages that can change model output (numpy, OpenCV, torch, the ONNX set, the Hugging Face stack, Pillow), which are pinned with the next GPU check. The images rebuild.
-- `make gate` (`scripts/dev/gate.sh [py|fe|all]`) runs the local pre-PR checks: the installs first, then the Python track (pre-commit, the offline suite with the `addopts` marker expression, the contract and docs checks) and the frontend track (check, lint, knip, unit tests, build, e2e, the docs site build) in parallel, one log per step and a summary with exit codes, holding new steps while the host load is high.
-- CI runs only the checks a change needs a change needs and runs the offline suite in 4 balanced shards: docs-only pull requests skip the full suite, each image is rebuilt and Trivy-scanned only when its base image or requirements change (the weekly scan still covers all), and the suite takes about 16 minutes instead of 77. Coverage is combined across shards and checked once.
+- **Triton preloads only the encoder family that serves.** `OP_TRITON_PRELOAD`'s default held both embedding families and the PE crop encoder, so an install with MobileCLIP built beside PE kept the idle family's engines on the card for nothing (finding F2 of `docs/design/rust_gpu_crates_plan.md`). The CLI, the installer and the Makefile now leave out of the default the models of the family `OP_CORE_ENCODER` does not name (the MobileCLIP image and text models with the default `pe`; the PE models with `mobileclip` unless the curation tier needs them), as they already did for the face models with faces off. The other family loads through Triton's model control API when a call needs it, on every footprint and whatever `OP_TRITON_ON_DEMAND` says: choosing it for a library, or a call of a library already on it, loads it first (a few seconds once; a load that fails fails the call with Triton's error, an engine that was never built is still refused). `/ready` accepts such a model while Triton holds it unloaded and still waits for one that is loading; a model that is missing or failed to load keeps it red. A job that calls the engine now always has the Triton pool a load needs (`triton_pool_for_job`, was `triton_pool_if_on_demand`). A list you set in `.env` or the shell still wins as written. To see it: `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` before and after `./openprocessor restart triton-server`.
+- **A single photo no longer waits 40 to 65 ms in Triton's batching queues.** The detectors (`yolov11_small_trt_end2end`, `yolo26_small_trt`, `identity_text_detector`, and the config a promoted detector is written with) waited up to 25 ms for a batch, MobileCLIP image 25 ms, PE image and crop and ArcFace 15 ms, and the second round of a photo waited behind the first. The delays are now 5 ms for the detectors and ArcFace and 2 ms for the three image encoders; the preferred sizes are unchanged, so a bulk ingest, which keeps 32 to 128 requests in flight, fills its batches as before (finding F5 of `docs/design/rust_gpu_crates_plan.md`; the sweeps in `docs/PERFORMANCE.md` lost nothing at 2 ms for the encoder and 5 ms for the detector). An upgrade refreshes an unedited installed `config.pbtxt`; a config you edited is kept and the shipped one is saved beside it as `config.pbtxt.dist`.
+- **The plate detector and reader, the PaddleOCR pair and the MobileCLIP text tower run one Triton instance.** Each instance of a TensorRT plan holds its own activation memory for the profile's largest batch, and a second instance gave no throughput in the measured sweeps, so these five models shipped `count: 2` for nothing (finding F1 of `docs/design/rust_gpu_crates_plan.md`). Their `config.pbtxt` and the exporters now say one; the installer's profile pass (`triton_instance_cap` in `scripts/lib/config.sh`, which now also visits the plate pair) keeps them at one on every GPU profile, so an upgrade that carries an installed count of two brings it down on its next run. The two detectors keep two instances. The larger saving, a smaller `max_batch_size` for ArcFace, SCRFD and MobileCLIP image (128 and 64 to 32), needs the TensorRT engine profiles rebuilt and is left to the native runtime.
+- **The plate reader is in the default install.** The model group `identity_text` (Triton model `identity_text_reader`, fast-plate-ocr's line reader) is built by every install that has the core tier and is preloaded by Triton (`OP_TRITON_PRELOAD` default), so a plate is read by both readers and a reading they agree on is `confident`. Like OCR and the plate detector it never holds `/health` red: without it PP-OCR reads alone. Owner decision of 5 December 2026; ATTRIBUTION.md records that the weights' licence and training data are not stated by their publisher.
+- **A video's poster is never a frame next to a scene cut.** A cut lies between two sampled stills (a new segment starts at the second), and the two stills on either side of it can show a dissolve, a fade or half of a flash. The poster is now the best usable still of the first third that is neither of them; when every candidate is next to a cut the poster is the best still anywhere, as before. The stored `poster_t_s` is still the second of the frame the poster is cut from. Videos analysed before this keep their poster until they are analysed again (the analysis version is unchanged: a poster alone does not justify opening every video again).
+- **The blur limit starts at 60 (was 30) now that sharpness is measured at 1024 px.** The default `blur_max` of the culling profile (and the limit of the `low` quality filter and of the memories score) is fitted on the new scale to flag the share of real photos the old limit flagged (1.5 % of a 4,289-photo phone library, 0.9 % of 1,500 public photos); the memories span (`SHARP_SPAN` 4, full marks at 240) and the print neutral (0.5, a sharpness of 120) keep their values and their quantiles. A saved profile keeps its own number. Photos stored at the old scale are re-analysed to carry the new one. Evidence: `docs/research/sharpness_thresholds.md`.
+- **The `media` image is folded into the main image.** The root `Dockerfile` has no `media` target; `openprocessor` (the `api` target) carries the pinned jellyfin-ffmpeg, its GPL licence text and the CUDA kernel cache folder, and `media-remux-worker` and `media-transcode-worker` run it (`OP_API_IMAGE`). `openprocessor-media`, `OP_MEDIA_IMAGE` and the `media` images.lock key are gone. The main image's licence label reads `AGPL-3.0-or-later AND GPL-3.0-or-later`, as the media image's did. Its size bar rises by the ffmpeg layers (109,992,960 bytes, measured on the w34d build): 3,109,992,960.
+- **The api and render images take ffmpeg from a pinned image built without libfdk-aac.** The Fraunhofer AAC library is incompatible with the GPL, and the jellyfin-ffmpeg 8.1.3-2 release binary links it. The root `Dockerfile` now reads the build argument `FFMPEG_BASE_IMAGE` (default `davidamacey/ffmpeg-base:8.1.3-2-nofdk`, a from-scratch image holding `ffmpeg` and the GPL-3.0 text, built from jellyfin's own builder with its fdk-aac step removed, so `tonemap_cuda` and `transpose_cuda` stay); the encoder for AAC is ffmpeg's native `aac`. `scripts/release/build_and_publish.sh` passes `FFMPEG_BASE_IMAGE` when it is set. `tests/docker/test_render_image_licence.py` checks the built image.
+- **Every language in the tree is formatted and linted by a hook, and the Rust is held to clippy's pedantic group.** New hooks: `shfmt` (every shell script was reformatted once), `yamllint`, `actionlint`, `taplo`, `markdownlint-cli2` (and the findings fixed), `gofmt` through golangci-lint, `cargo shear` (unused dependencies and unlinked sources; also a step of the CI job `native`) and Periphery for unused Swift code on the Mac build host (`phone/ios/scripts/test.sh --dead-code-only`). `native/rustfmt.toml` writes the Rust style out, `native/Cargo.toml` denies `clippy::pedantic` and names the 15 lints it allows, each with its reason, and every pedantic finding was fixed. The table of formatter, linter and dead-code tool per language is in CONTRIBUTING.md. A script that read the old one-line `case` labels of `./openprocessor` now reads them with spaces around the bars.
+- **Text on an object (a registration plate) is read by default and is ordinary data of your photos.** A project with no privacy setting now reads as `raw` instead of `off` (`GET identity_text/policy` answers mode `raw`, revision 0); `OP_IDENTITY_TEXT_MAX_MODE=off` still turns it off everywhere and a setting of `off` still stores nothing new. A library no longer hides or scrubs its own copy text on a plate box, and the text read on a photo's objects joins the photo's word-search document, so the library's word search finds a plate. Owner decision of 6 December 2026, replacing the off-by-default rule of the plate plan.
+- **Vector search runs on VectorChord instead of pgvector's HNSW.** Every space's index is a `vchordrq` index (`halfvec_cosine_ops`, residual quantization, spherical centroids, the vectors reranked from the table): at 957,196 PE vectors it built in 206 CPU-s against 1,914 for HNSW and takes 0.204 GB against 2.61 GB at the same recall (docs/research/vector_index_vectorchord.md). Its lists follow the row count (Immich's rule) and a search reads a share of them, `OP_VECTOR_PROBES_PERCENT` (default 12.5). A filter that keeps 20,000 to 200,000 rows is evaluated inside the index scan (`vchordrq.prefilter`) with the probes raised to cover the depth, and falls back to the exact read when the probed lists hold too few; the near-duplicate reads use the same probes. A build makes the new index beside the live one and renames it into place, so search keeps an index throughout. The embedding-backfill beat starts a `relist` run (a new run mode, `Resizing the index`) for a ready space that outgrew its lists. Revision `0054_vchord_indexes` rewrites every space's spec and swaps each HNSW index for a `vchordrq` one built concurrently as `op_vector` (about 206 CPU-s per million vectors; the way down rebuilds HNSW). The capacity estimate of a new space is its table plus the index codes.
+- **The database answers its hottest statements by index, and a foreign key is never looked up by a scan.** Migration `0055_query_indexes` (built without blocking writes) adds `ix_item_state_project_key`, `ix_photo_capture_project_key` (it replaces `ix_photo_capture_project_id`), `ix_faces_project_key`, `ix_geo_places_admin1`, the job-gauge, pause-sweep and retention indexes of `jobs`, and an index for each of 62 foreign keys that had none (a deleted job scanned `events`, `near_dup_pending`, `ingest_source_files` and `label_operations` once each). The VLM worker keeps a keyset cursor per project instead of restarting at the first item on every poll (its read was 74 percent of database time on a library of many projects) and sweeps the whole range again every five minutes; the pool count of the cluster refresh and the search coverage count probe the vector key index instead of reading the vector table; place and region suggestions start from the library's own places; the class facet reads its items once instead of once per photo; text lines are inserted many to a statement. `tests/db/test_foreign_key_indexes.py` fails on any foreign key, present or future, without a leading index.
+- **A vector key probe under row security reads no vector row.** Migration `0057_vector_key_cover` makes every vector table's primary key `PRIMARY KEY (subject_key) INCLUDE (project_id)` (rebuilt concurrently and swapped in per table; a new space's table is made that way): the row security policy tests `project_id`, so the key alone sent the pool count of the cluster refresh and the search coverage count to the heap, about 2 kB per candidate; they are index-only scans now.
+- **An API-key lookup and a library's settings are kept per process under a revision counter, so the idle statement rate drops.** The `api_keys` join and the `project_settings` row were read for nearly every request (3.2M and 3.9M statements in 2.3 days). Counter rows in `deployment_counters` (`accounts` and `project_settings:<project id>`) are bumped in the same transaction as every write that revokes a key, ends or changes a person (state, role), or changes the settings; each process reads them in the one statement the project registry already runs, at most once a second. A revoked key, a disabled person or a changed setting therefore shows in every process within about a second (the writer's own process at once). A key that is not found is never kept, and while the counters cannot be read nothing is served from the cache. `tests/auth/test_accounts_bump_guard.py` fails for a repository function that writes `api_keys`, `users` or `project_settings` without the bump.
+- **A week of standout days is several memories, not one: a chain is cut at three days.** Consecutive standout days join into one event memory, so in a library without positions (no trips) every busy stretch was one memory: on the owner library (108 events, May to July) an 8-day chain of days judged 3.5 to 4.5 was one memory of 30 photos from 172 distinct moments, and only 6 event memories were made over three months (July had none served). A chain longer than `standout.run_max_days` (new, default 3; 0 never cuts) calendar days is now cut into even pieces of at most that many days, each a memory when it holds a notable day; the events of one day stay in one piece. Measured read-only on that library with the product's own rules: 6 event memories (May 2, June 3, July 1) become 9 (3 a month). The threshold, the routine-day floor (`minimums.day_moments` 24), the monthly cap (5) and every curation rule are unchanged: lowering the threshold to 0.6 adds no memory, and the single days the 24-moment floor keeps out hold 8 and 9 moments and were judged 2.0 and 3.0 of 5. `GENERATOR_VERSION` is `memories/9`: rebuild with `POST {L}/memories/build`.
+- **A change of the memory rules reaches the memories already made.** A suggested memory is rebuilt by every build, but a rebuild the rules no longer allow (fewer than eight moments after look-alikes and bursts are thinned, a twin of an earlier kind, no eligible photo) was not written and the memory kept the picks the old rules made, so a one-photo memory and bursts of 18 pairs stayed served. A memory made under an older version of the rules (`memory_details.generator_version`) whose rebuild is not written is now retired and deleted at the end of the build; one a person saved, edited or rendered is never touched.
+- **Face tiles are cut before anyone looks.** The job `library_face_thumbs` writes the 160-pixel crop of every face a person holds and every face the review band asks about, one engine call per photo, after a grouping run, after an assignment that placed faces, and once for a library that had faces before the job existed. A first view of the Faces tab reads stored files instead of waiting for the engine on each. The tiles ask for the url as served (its `c=` content key), which the face thumbnail answer already marks `private, max-age=31536000, immutable`; the first screen of tiles loads eagerly with high priority and a failed load is asked again twice, so a face the engine could not cut at once (the next face after a confirm in the review) shows when it can. The tiles used to append `?size=` to a url that already had `?c=`, so the size was never read; the `size` argument is gone from the face picture.
+- **Everything a person reads is US English: "Favorites", "color", "canceled", "labeled", "analyze", "license".** The words the server serves to the screens (display names, status and error sentences, memory titles, sort and nav labels, the shortcut list), the OpenAPI descriptions, the installer and CLI output, the `env.template` comments, the example profiles and packs, and the README and user docs now use US spelling. Wire field names, routes, query parameters, enum and stored values, columns, env vars, config keys and service names keep their spelling (`colour` filter, `photo_colours`, `analyse` job words, `OP_ACCEPT_DEEPSTREAM_LICENCE`, `media-analyse-worker`): they are contracts and data. `scripts/codegen/check_us_spelling.py` and `tests/test_us_spelling.py` fail on a UK spelling in user-visible text; `tests/test_served_words_spelling.py` now keeps "labeled" instead of "labelled".
+- **Every keyset-paged list takes `cursor` and answers `next_cursor`.** The prints list and its candidates, the auto-label loop's nodes and members, the label operations list, the share links list and the shared album's activity took `after` and answered `next_after` (or a raw id as the marker). They now take the shared `cursor` query and answer an opaque `next_cursor`; a cursor another list served is `400 cursor_invalid`. `after` and `next_after` are gone.
+- **The neighbours answer serves each neighbour's preview url.** `GET {L}/photos/{image_id}/neighbours` adds `before_preview_urls` and `after_preview_urls`, parallel to `before` and `after` and carrying the content cache key, so the viewer can load the next and previous photo before a step.
+- **A photo's thumbnail or file url that carries its content key (`?c=`) is cached for a year and marked `immutable`.** `GET /images/{image_id}/thumbnail` and `GET /images/{image_id}/file` answered `Cache-Control: public, max-age=3600` for every url, so a browser fetched every grid thumbnail again each hour. A url with `c` names bytes that never change (an edit gives a new `c`), so it now answers `public, max-age=31536000, immutable`, as the photo preview already does; a url without `c` keeps the one-hour rule.
+- **A memory holds distinct moments and standout days only, whatever its kind, and no photo is the pick of two memories.** The choice of photos is the same for an event, a trip, a person, a group, a last time together, the rediscovered photos and a month or year. Two photos of one memory are never within `selection.burst_seconds` (new, 10 s) of each other, and never at or above `selection.lookalike_cosine` (0.80); a photo with no frame vector or no look score yet is judged by the clock or kept and no longer switches the thinning and the weak-photo floor off for the whole memory. A memory with fewer than `minimums.event_moments` (8) distinct moments is not made, now for every kind and not only an event or a trip (`minimums.last_seen` default 4 becomes 8 to match); an event of one ordinary day (nothing but its photo count behind it) needs `minimums.day_moments` (new, 24). A small event on the evening of a standout day no longer splits two standout days in a row. The cover shows people, is a favorite or is a clear picture (look score 0.5 or more), never a hazy frame with nobody in it, and is not the cover of another memory (`select` takes `avoid_covers`). A person, a group, a last time together, a trip, the rediscovered photos and a month or year are chosen from the photos the event, calendar and theme memories (and the aggregates before them) do not hold as picks (`yields_to`, statement H1 `held_by_photos`), and a trip holds only the photos of its days away from home. A person or group title says "year by year" or "over the years" only for picks from three years or more, else it names the year or the two years (new title rows `year` and `span`; the plain group title is "Together, {year}"). `GENERATOR_VERSION` is `memories/5`: rebuild with `POST {L}/memories/build`.
+- **Memories are curated: an ordinary day is no memory, a day's pieces are one outing, a memory holds distinct moments and a weak match does not title it.** The events job now joins events of one local day within `SAME_DAY_MERGE_GAP` (4 h) and at one place into one event (segmenter version 2, so every photo is regrouped). An event memory is made only when the event stands out (`memories_profile.standout`: an outing away from home or a trip, a stay of several days, six times the library's usual day, a rare place, or many people; the threshold, weights and factors are fields), consecutive notable days are one memory, and a month keeps at most `surfacing.max_events_per_month` (5). `GET /library/events` takes `notable` (default `true`) and the Events screen has a Notable / Every day switch. A memory is chosen from its distinct moments (`selection.lookalike_cosine` 0.80, no time window), holds `min(24, moments)` photos (one more a day for a stay, at most 30), is not made as an event under `minimums.event_moments` (8) moments, drops the weakest 30 percent of its pool by a zero-shot look score of the frame vector (15 percent for a photo with a face) and ranks with that score (`selection.quality_look`). An event kind names an event, sets its mood and feeds the hosted title only with `theme_evidence` (share 0.6, score at the encoder's phrase floor, margin 0.02), and a meaning threshold is never set under the phrase floor. A month memory is chosen from the photos of the standout events that start in it and the best `selection.period_rest_share` (0.25) of its other photos, behind the same look floor and thinning, not from all its photos; the Events list shows no event or trip of fewer photos than `minimums.event_moments`. `GENERATOR_VERSION` is `memories/3`: rebuild with `POST {L}/memories/build` and, after the events job has regrouped, `POST {L}/events/rebuild` with `full`.
 
-- Dependency bumps (dependabot #423, #433, #434 re-applied by hand): ruff 0.17.3 (with the `ruff-pre-commit` hook), mypy 2.4.1, pydantic 2.14.2, fastapi 0.162.0 (the segmenter image pin follows), the e2e `pytest` 9.2.0, and the `node` and `nginx-unprivileged` image digests. `onnxruntime-gpu` stays below 1.25 (`nvidia-modelopt` requires `~=1.24.2`); `.github/dependabot.yml` now ignores that cap, interpreter minor/major moves and Triton minor/major moves.
-- **YOLOv10 uploads use the NMS-free export path** (`[batch, 300, 6]`), like YOLO26, instead of the EfficientNMS toolchain.
-- **Ultralytics is pinned to one exact release, 8.4.197**, in `requirements.txt`, `requirements-test.txt` and `pyproject.toml` (it was `>=8.4.174,<8.5`), the release the current images already resolve. The detection export head changed inside 8.4.x without notice (#447), so a range let two builds export different heads. A test keeps the three files on one `==` pin. The isolated YOLO11 export venv keeps its own pin until the single-version move.
-- **TensorRT workspace and engine max batch are decided in one module** (`export/trt_build_settings.py`, `scripts/lib/trt_settings.sh`) instead of ten literals; the defaults are the old values. The unconditional 8 GB workspace of `scripts/export_paddleocr.sh` is gone: det builds with 4 GB and rec with 8 GB like the Python exporters.
-- The engine stamp's compute capability is read from the card that built the engine (`API_GPU_ID` for the export container, `TRITON_GPU_ID` for the PE trtexec) instead of always the Triton card.
-- The engine-build out-of-memory hint names `--build-target small`.
-
-- **Promoted detector models take uint8 pixels like the built-in engines** (#429). The promote step writes the served `model.onnx` with the `/255` scaling inside the graph (`src/utils/uint8_input.py`, the same prefix `export/uint8_input.py` applies to built-in engines) and declares `TYPE_UINT8`, so a request carries a quarter of the bytes. The trainer's `best.onnx` stays standard FP32. Models promoted earlier keep their FP32 input and are still served: the client sends each model the datatype it declares.
-
-- **OCR sends uint8 pixels** (#220, step 1). The `ocr_pipeline` model takes `ocr_images` and `original_image` as `UINT8` BGR (was FP32), a quarter of the request bytes; the BLS applies the `x/127.5 - 1` detector normalization itself, so recognition output is unchanged (the arithmetic is bit-identical; exact parity on public images still has to be run on a GPU). `models/ocr_pipeline/MODEL_VERSION` is new, so an upgrade replaces the installed pipeline files; a pipeline that still declares FP32 is refused by `/ocr`, `/analyze` and the curation OCR worker with a pointer to `./openprocessor models repair` (no FP32 fallback). A 16-bit image is scaled to 8 bits before OCR. The stale "batch=1 only, 4 instances" recognition docstring is corrected.
-- **Image sizes** (#41), local builds of the same commit: API 9.4 GB (21.2 on main, 22.8 in the issue), evaluator 9.6 GB (14.3; 0.27 GB of it its own), Triton 26.7 GB (32.1), trainer 7.6 GB (7.61), segmenter 8.2 GB (8.16; +11 MB from today's `apt-get upgrade`). The export image is 14.9 GB, 5.6 GB of it not shared with the API. Pulling API, export, evaluator and Triton takes 41.9 GB instead of 67.6. See `docs/image_size_audit.md` section 8 for the measurements and the Trivy counts.
-- **The release build is one multi-target `Dockerfile`** (`base`, `builder`, `builder-export`, `builder-eval`, `runtime-base`, `export`, `evaluator`, `api`); `scripts/lib/image_keys.sh` gains a build `target` field and an `export` key, `scripts/release/build_and_publish.sh` builds `--target`, audits each image against its own stage, and takes `--scan-severity` and `--report-dir` (a CRITICAL,HIGH JSON report per image next to the CRITICAL gate). `OP_BUILD_SHA` is declared last in every target so a commit rewrites only a metadata layer.
-- **CI scans every published image** (api, export, evaluator, trainer, segmenter, cropwright, triton), one image per job, not only the API.
-- **Triton image**: the unused `-dev` packages of the NGC base (cuBLAS, cuSOLVER, cuSPARSE, cuSPARSELt, NPP, NCCL, NVSHMEM headers and static libraries, and the TensorRT Windows builder resource) are removed before the TensorRT pin and the upgrade rewrite them, which keeps about 5 GB out of the image. `trtexec` and every runtime library stay.
-- **Trainer and segmenter**: no pip in the runtime stage; the segmenter probe is Python instead of `wget` (the package is gone), in the Dockerfile and the compose override; the trainer sets `OP_BUILD_SHA` and `ULTRALYTICS_SHA` last.
-- `/health` leaves the face models out of the required list when faces are off (also from an explicit `OP_REQUIRED_MODELS`) and reports `services.faces` with the counts of face data still stored; it never makes `/ready` fail (#379).
-- The IVF cluster fit runs one k-means restart instead of five (#337): the fit is about eight times cheaper (50 s against 388 s on 91,184 real photo crops, host load about 100) and on real vectors the clusters are as pure and as compact (public COCO set, 7 seeds: purity 0.7962 against 0.7963, false-merge rate 0.3008 against 0.3009). Cluster ids move on the next full recluster, as they do after any retrain.
-- `POST /crops/label/undo_batch` is typed (`CropUndoBatchResponse`) and writes in paged conditional bulks instead of one update per id; `POST /crops/discard_batch` does the same.
-- `GET /clusters` no longer serves `label_purity`; read `label_agreement` (same value). Test-holdout items are no longer counted in cluster cards.
-- Docs: the published site is linked from the README and the repository homepage; first-run steps corrected after a new-user review.
-- **`/search/object` answers 422 `object_class_not_indexed` for a box of a class that is neither a vehicle nor a person.** It used to query the whole-image index with a box vector (two different vector spaces). Use `/search/image` for whole-image similarity.
-- **`/embed/image` and `TritonClient.encode_image` share one MobileCLIP preprocessor** (`center_crop_cpu`, cv2 bilinear instead of Pillow). Vectors can differ slightly from earlier ones, and a 300x187 image no longer loses a row to truncation; stored vectors are not recomputed.
+- **`OP_FRAME_ENGINE_MAX_MEGAPIXELS` is the largest frame the engine holds, not a refusal limit.** A photo above it (100 MP by default) is decoded once, reduced, on the host (a JPEG by TurboJPEG scaling) and the original file is kept; host decodes wait for the new host decode budget. The refusal words now say what is too large and what to change: `huge` (past 2^30 pixels or a JPEG side over 65,500), `over_budget` (raise `OP_FRAME_ENGINE_BUDGET_MIB` or `OP_FRAME_ENGINE_HOST_DECODE_MIB`) and `too_large` (the file is above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB`). Stated limits: libheif keeps its own 2^30-pixel limit and refuses as `decoder`; the host memory formulas for HEIF, JXL and JP2 are not yet measured on real files.
+- **Copy text finds more of a sign's or menu's lines: OCR now runs the PP-OCRv6 medium detector and recogniser** (`PaddlePaddle/PP-OCRv6_medium_det_onnx` and `_rec_onnx`, pinned by commit and SHA-256, Apache-2.0) in place of the small ones. On 400 public photos it found 0.044 more lines (95% confidence interval +0.032 to +0.057) at 1.31 times the time per photo and about 1.2 GB more GPU memory per detector and recogniser pair. The dictionary is unchanged, and the recognition export now refuses to build if the model repo's `character_dict` ever differs from `ppocrv6_dict.txt`. Rebuild the OCR engines with `openprocessor models repair`.
+- **Colours are named by lightness, chroma and hue, and a photo's colours are rows with a strength.** The engine's `colour_counts` is INT64 `[2, 12]` (the eleven colours and an unnamed class, for the whole picture and its centre box) under the `lch3` rule of `docs/design/colour_naming_v2_plan.md`; muted, skin-like and beige pixels count toward no colour, and snow is white. `photo_colours` (migration `0047_colour_strengths`) replaces `photo_signals.colours`, and `photo_signals.colours_read` says the colours were counted under this rule. Colours the old rule stored are not kept: ingest a photo again to give it colours (`GET {L}/colours` counts the photos that have none).
+- **The health job writes a finding or a check stamp only for a photo whose content is still the one it read.** The statements are conditional on `content_sha256` (the photo rows are locked in key order, the order a refresh locks them in), so a refresh that commits between the job's read and its write is not undone by a stale finding, and a photo stored without a hash is still stamped.
+- **`image_id` is derived from the content at first ingest and stays the photo's id when a folder file is edited in place; the content is `content_sha256`.** The wording is changed where the invariant was stated.
+- **One rule for the spans of a video.** An object, a person, a picture or text moment and a caption cue that last less than a sample interval are served as one sample interval (2 seconds, `shown_span` in `src/domain/video_analysis.py`); the stored times stay as measured. A one-frame object track was 0.1 seconds long on the wire and is now 2 seconds; a caption cue with no length is served instead of refused.
+- **`PhotoDetail.motion_note` is replaced by `PhotoDetail.motion`**: `{code, note}`, the refusal code of a motion photo's clip (`MotionRefusalCode`) and its sentence, null for every other photo. A client that read `motion_note` reads `motion.note`.
+- **A search for a class lists each video at the moment the class is seen.** The class chip or the typed name of a class gives the video tile a `moment` with `why: object` at the best track's best second, and the moments of that video list every track of the class; a class that only a hide rule or a smart album names gives none.
+- **A transcript from OpenTranscribe is a caption track written by the one caption store and read by the one caption parser.** Its cues keep their speakers (the WebVTT voice span, `Cue.speaker`), a finished transcript with no speech stays a finished, empty transcript, and a language change writes the new file and removes the old after the commit. OpenTranscribe's own statements, parser and key helper are gone; `tests/library/test_caption_writers.py` fails for a second writer of the caption rows or a second importer of webvtt-py.
+- **The shortest password is a setting, `OP_PASSWORD_MIN_LENGTH`, 8 to 64 and 8 by default** (it was fixed at 15); a value outside the range refuses the start, and a public install should raise it to 15. The common-password list is optional: with no `src/domain/common_passwords.txt` there is no blocklist and the API logs that once at start, instead of answering 503 `password_list_unavailable` (that code is gone). The gate kits give the people they make one generic password, `OP_TEST_PASSWORD` or `openprocessor-test`.
+- The record store is PostgreSQL 18 with row-level security per project; vectors live in per-space tables with VectorChord indexes.
+  PostgreSQL runs from our own image and its memory is sized from the host.
+- Jobs run on Celery and Valkey with leases and scheduled ticks; events are PostgreSQL rows streamed over SSE with resumable ids;
+  `/ready` probes the database, the queue and free disk. PostgreSQL and Valkey publish no port and need passwords.
+- The API is a Rust front on port 4603 in front of the FastAPI app. The API image is slim (no CUDA machine-learning stack), model
+  export moved to `openprocessor-export`, and the evaluator is the `ml` image.
+- Triton 26.06 to 26.11 and TensorRT 11.1 to 11.5; Python dependencies moved to their latest releases (the pins, and the ones kept
+  back, are listed in `requirements.txt`). The Triton image carries only the TensorRT backend.
+- One setting, `OP_TRITON_PRELOAD`, says which models Triton loads at start and `/ready` follows it; with `OP_TRITON_ON_DEMAND`
+  idle base models give their card memory back.
+- Near-duplicates replace the duplicate threshold; search ranks recognised text by PostgreSQL text-search rank; colours are named by
+  lightness, chroma and hue.
+- `/faces/search` and `/faces/identify` search the library's face space; core ingest is answered by the Rust front on the built-in
+  `core` library.
+- Copy text reads more of a sign's or menu's lines (PP-OCRv6 medium); the blur limit starts at 60 now that sharpness is measured at
+  1024 px.
+- Everything a person reads is US English.
 
 ### Removed
 
-- **Breaking: `detector` is gone from the ingest policy** (`GET`/`PUT /ingest/policy`, and its 422 `detector_not_servable` / 503 responses). It moved to ingest profiles. There is no migration: a `detector` already stored in a project's policy is reset when the policy is next read (logged as `retired_policy_field_reset`, naming the replacement), and the project runs the deployment's `OP_INGEST_PRIMARY_*` detector until you create and activate an ingest profile.
-
-- The unused `ingest_faces` service and OpenSearch client methods, which nothing in production called (#379).
+(See Upgrade notes.) OpenSearch, its indexes and its dashboards; `--control-plane-only`; the Python `/ingest` routes; the file job
+protocols and the file event bus; the `curation-cluster-refresh` service; the hourly database dump of the periodic worker (the
+schedule is per backup target now); the ONNX Runtime serving fallback of the PE encoders; the shared basic-auth login in front of
+Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.yml` and `docker-compose.faces-off.yml` overlays;
+`./openprocessor curation migrate-registry`; the vendored Ultralytics export fork; and the `detector` field of the ingest policy
+(it moved to ingest profiles; a stored value is reset when the policy is next read).
 
 ### Fixed
 
-- **#447: YOLO26 uploads export the NMS-free `[batch, 300, 6]` head.** `export_yolo26.py` passes the documented `nms=False`, and both the export and `POST /curation/projects/{project}/train/promote/{job_id}` refuse an ONNX whose output is not `[300, 6]` (promote answers 422 naming the dims) instead of serving the raw one-to-many head.
-- **A YOLO26 upload is no longer routed to the YOLO11 toolchain.** Uploads route by head kind (`one2one` for YOLO26 and YOLOv10, `nms` for the rest) instead of `model.end2end`, which is `False` for a loaded YOLO26 checkpoint on Ultralytics 8.4.197. Export jobs queued before the upgrade fail with "re-upload the model". An original YOLOv5 checkpoint is refused with a message naming YOLOv5u.
-- **Ingest detectors map classes by name.** The secondary detector, and the primary when `OP_INGEST_PRIMARY_ASSIGNS_CLASS` is set, resolve the registry class named like the model's output instead of using the output index as a class id, so a registry that is not in the model's output order labels correctly. A model name with no active registry class leaves the item unlabeled (the secondary leaves the primary's class) and is logged as `detector_class_unmapped`.
-- **The YOLOv5 objectness probe reads its input size from the ONNX.** A static export of any square size works (the official `export.py` default is 640; the probe assumed 1280), a `--dynamic` export runs at 1280, and an output that is not `[.., N, 5 + nc]` with `nc` equal to the metadata names is refused when the probe is built.
-- **A hung Triton no longer holds a worker forever.** The sync Triton client, the face client, the PE text backend and the MobileCLIP embedding calls now pass a 30 s `client_timeout`; a missed deadline answers 504 and is never retried.
-- **Triton retries follow the error status.** `RESOURCE_EXHAUSTED` and `ABORTED` are retried (the old check read a `code()` that `InferenceServerException` does not have), and `INVALID_ARGUMENT` and `DEADLINE_EXCEEDED` are not.
-- **A huge-dimension image is refused from its header.** `decode_image` checks the 16384 bound before allocating the bitmap.
-- **A sliver crop no longer allocates up to 3 GB.** `center_crop_cpu` samples only the 256x256 centre window of a crop whose resize would exceed four times the output.
-- **A transient failure no longer pins ingest to the CPU decode.** `gpu_decode_ready` caches only a verdict, not an error from a Triton restart.
-- **Model readiness is read from Triton on every use** under `OP_LOAD_PROFILE=ingest`, so a model unloaded by hand or lost to a restart is loaded again.
-- **Filtered visual search returns `k` hits.** The class and cluster filters now sit inside the `knn` clause (efficient filtering) instead of post-filtering the global top k.
-- **`/audit/queue` answers 422, not 503, for a page past the OpenSearch result window**, and `/clusters/representatives` bounds `offset` (422 above 64535, so the aggregation stays within `search.max_buckets`).
-- **The embedded-state backfill runs as a polled OpenSearch task** instead of a blocking `update_by_query`.
-- **Scroll contexts are cleared on the error path** in the class merge and the cluster embedding extraction.
-- **A failed PIT slice cancels its siblings** in the clustering scans (no orphan searches against a deleted point-in-time view).
-- **The detection worker exits when a stage task dies** instead of reporting healthy and doing nothing.
-- **`/search/object` no longer blocks the event loop.** The detect-and-embed call and the other visual-search encoders run in a worker thread, and the upload is read asynchronously.
-- The class-name cache is keyed by the `labels.txt` version, so every API worker sees a promote at once (no cross-process invalidation call).
-- Per-process caches no longer serve stale or cached-error results: a failed settings read raises instead of caching an empty document, the diverse-order and outlier caches are bounded and expire, and the eval-dataset listing follows registry renames, new test images and `data.yaml` edits.
-- Thumbnail and source-image renders run off the event loop, so a large image no longer stalls other requests on the worker.
-- The VLM probe cap (two at a time) is documented and worded as per API worker process.
-- Two requests can no longer start one singleton job twice; a reconcile never flips a sibling's live job; a blocked event loop no longer loses a job's liveness (B1 job leases).
-- Two trainer replicas can no longer run one job, and a second export worker no longer fails the first one's running export at start.
-- The item-score, projection and probe writers counted every item as written even when OpenSearch refused some in the bulk response; they now count the refused items and fail a job that wrote nothing (OS-3).
-- Class adds, merges, renames, deprecations and hotkey changes no longer lose updates between API workers or against the VLM and detection workers: every registry write is a compare-and-set on the registry document and retries on a lost race. Dataset import and combine create their classes idempotently by name, so a resumed or concurrent run adopts a class instead of duplicating it.
-- **OCR box expansion uses pyclipper, and its absence is an error.** The detection post-processing imported `pyclipper` inside a `try` and, on `ImportError`, silently scaled each box about its centre instead of offsetting it by `area * ratio / perimeter` as PaddleOCR's DB unclip does (a 200x20 line at ratio 1.5 came out 300x30 instead of 227x47). Nothing installed it, so every OCR request used the fallback. `Dockerfile.triton` now installs `pyclipper==1.4.0` (the Triton Python backend runs the pipeline), the import is a plain top-level import so the `ocr_pipeline` model fails to load when it is missing, and the fallback is deleted. `requirements-test.txt` gains it so the offline BLS tests import the module. The Triton image needs a rebuild.
-- **`/ocr` reads the same frame it reports.** The service decoded with EXIF orientation applied and reported that `image_size`, but the Triton client decoded the bytes again with `IMREAD_UNCHANGED`, which ignores EXIF, so a phone photo with orientation 5-8 was recognised sideways and its normalised boxes did not match the reported size. The service now hands its single oriented decode to the client. Images with transparency are decoded with Pillow (`ImageOps.exif_transpose`, then `Image.alpha_composite` onto white), so transparent pixels stay white rather than black (`IMREAD_COLOR` alone would drop alpha) and the float64 numpy compositing is gone.
-- **`/ocr` boxes are no longer shifted up and left.** The client zero-padded the detector input to a multiple of 32, while the pipeline maps boxes back by dividing by the (padded) map size, so any image whose resized side was not a multiple of 32 got boxes and recognition crops cut from the wrong place (about 9 px high on a 427 px image). Each axis is now stretched to its own multiple of 32 with no padding, as PaddleOCR's `DetResizeForTest` does.
-- **Concurrent writers of a state file no longer raise `FileNotFoundError`.** File-backed job state (`FileJob.write`), the class registry, the holdout record, dataset-import and label-op stores, bake-off configs, bulk-ingest, assist-loop and region-cluster files wrote through one fixed temp name (`state.tmp`) and then renamed it, so when two processes wrote the same file the second rename found the temp file already gone and the request failed with a 500. Every such write now goes through `src/utils/atomic_write.py`, which uses a temp file unique to each writer in the target directory and an atomic replace (no lock; last whole document wins). The status polls of the scoring, embedding-projection and selection jobs also no longer write: a stale heartbeat is reported as `failed` in the response only, and persisting a repaired state stays with the startup reconcile and `FileJob.repair_if_stale`.
-- **`review_dismiss` no longer reports an OpenSearch outage as "crop not found".** Every exception from the update became a 404, so a degraded OpenSearch told the client the crop was gone. Only a missing document (`NotFoundError`) answers 404 now; any other failure answers 503.
-- **The API workers recycle with jitter, as `docs/PERFORMANCE.md` says.** The compose `api` command set `--limit-max-requests=10000` but not `--limit-max-requests-jitter`, so all workers reached the limit after similar request counts and restarted together, killing in-flight jobs at once. It now passes `--limit-max-requests-jitter=1000`; an offline compose test requires the jitter wherever a service recycles. The flag exists from uvicorn 0.41.0, so `requirements.txt`, `requirements-test.txt` and `pyproject.toml` now declare `uvicorn[standard]>=0.41.0` (a static test pins the floor).
-- **The first create of a config, activation or keymap doc is create-only.** `save_config`, `activate` (and so rollback) and `save_keymap_doc` left the OCC token empty when the document did not exist yet and called `index` with neither `if_seq_no` nor `op_type`, so two concurrent first writers both succeeded and bypassed `expected_revision`. The absent-doc branch now sends `op_type=create`, as do the immutable revision copy and the activation event; the loser gets the existing `RevisionConflictError` / `ActiveConflictError` / keymap 409. The last-write-wins singletons (probe record, local desired state, runtime heartbeat) are unchanged.
-- **The test holdout freeze fails closed on bulk item errors.** `POST /test_holdout/freeze` discarded the bulk response, so a crop deleted between selection and flagging (item 404) or a rejected item still produced a freeze record, sha and `n_frozen` for crops that were not flagged, which could leak into training. Any failed item now answers 502 naming the failed ids and persists no record; a rerun is idempotent. The per-item failure scan is now the public `failed_bulk_items` (`src/clients/opensearch/bulk.py`), which the clustering writers' logging reuses.
-- **No in-process lock stands in for cross-process safety.** The curation index bootstrap held one `asyncio.Lock`, which excluded nothing across the API's worker processes and failed with "bound to a different event loop" under a second loop; every bootstrap step is idempotent (create-if-absent, additive mapping puts, the schema marker last), so the lock is gone and concurrent bootstraps are tested. The SSE dashboard's stats cache used one lock for every project, so one project's slow aggregation held up all the others; concurrent tabs of a project now share one in-flight aggregation. An unused class-registry lock was deleted. The class registry file itself is still a read-modify-write across processes (tracked separately).
-- **Uploaded model files are validated in the restricted load mode.** `validate_pytorch_model` reads the checkpoint with `torch.load(weights_only=True)` and the Ultralytics class allow-list (`torch_safe_load(..., safe_only=True)`), requested explicitly at the call site. A checkpoint that references anything other than model weights and known model classes is refused at upload and at export; a regular Ultralytics detection checkpoint validates as before.
-- **Model lifecycle routes validate the model name.** The status, load, unload and delete routes now accept only a model slug (the check the export route already used) and, before touching the filesystem, confirm every target resolves strictly inside the model repository. A name that is empty, a dot segment, or contains a separator is refused with 400 and nothing is deleted.
-- **Engines already on disk are adopted, not rebuilt** (#411). A fresh install seeded with valid TensorRT engines and `.install/precision.tsv` rebuilt all eight (about 30 minutes) because Triton loads models only when it starts: engines copied in afterwards were never READY, and a group is skipped only when its models are READY. `models install` and the installer now ask Triton to load an existing engine first; the load is the proof it fits this GPU, TensorRT and config, and only an engine Triton refuses (or that is missing or stamp-stale) is rebuilt, with the reason logged. An engine whose ONNX is not on the host (a fresh install has none) is kept too; an unstamped one is adopted with an ONNX hash of `-`, replaced by the real hash the first time the ONNX is seen (the engine is kept, a later ONNX change is then caught). A Triton that cannot be reached stops the group with a clear error instead of being logged as "engine invalid, will be rebuilt"; a load Triton refuses still rebuilds. A GPU profile change does not invalidate engines (only the `small` target does).
-- **A re-run keeps the explicit segmenter GPU** (#411). With `--gpu-plan segmenter=N` and the segmenter tier off, the key was never recorded in `managed.env`, so a re-run printed another card and a later `--tiers +segmenter` could place it there. A key recorded in `managed.env` is now kept even while its tier is off, and an explicit `segmenter=` is written.
-- **`openprocessor models install|repair` accept `--yes`** like the other subcommands (it never prompts).
-- **`setup-openprocessor.sh --skip-models` no longer exits 1** (#411). It starts the stack without gating dependents on the API (which answers 503 without models), brings OpenSearch up healthy first (the API creates its kNN indexes once at boot), skips the per-model READY checks, accepts the 503 while OpenSearch is up, and says so. Real failures (compose, OpenSearch down, other tiers) still exit 8.
-- **`tests/test_full_system.py` no longer passes with missing inputs.** When the COCO test images could not be downloaded (for example into a root-owned `test_images/`) it warned, skipped every check that needs one and still reported success. It now stops with a non-zero exit and names the missing images; a directory ingest that was declared mounted (`OP_TEST_INGEST_DIR_MOUNTED=1`) but is absent fails instead of skipping.
-- **Demo targets, the setup smoke test and the model validation use public COCO images** (#445). `make download-test-images` fetches two val2017 images (`scripts/datasets/fetch_test_images.py`) instead of the Ultralytics bus and footballer pictures; `tests/expected_results.json` is re-recorded against them, and `validate_models.py` reads `API_PORT`. The setup smoke test and `validate_models.py` fail when the images cannot be fetched instead of skipping.
-- **The region detector decodes a promoted YOLO26 model** (#437). It read every output as a YOLO11 `[5, N]` head (`cx, cy, w, h, score`), so the end2end `[300, 6]` head (`x1, y1, x2, y2, score, class`) produced wrong boxes. The decoder now picks the head from the model's declared `output0` shape (`[B, 5, N]` or `[B, N, 6]`), never from the runtime array: an unrecognised declaration, or an array that contradicts it, yields no candidates and is logged. End2end padding rows (score 0 or an empty box) are dropped, and normalized versus pixel coordinates are decided once per tensor. The detector stays single-class: the class column is not used.
-- **Cluster refresh no longer starts a retrain while an ingest is still running** (#443). The daemon treated a flat item count and no pending region work as "quiet", which an ingest batch slower than one poll satisfies. It now also requires that no image was indexed within two poll intervals (logged as `recent_ingest`). The check asks OpenSearch for the first match only (no document count), and the schedule's `recent_ingest` input is required.
-- **Activating a VLM endpoint right after creating it no longer answers `not_found`** (#442). A by-name lookup that missed the registry snapshot (trusted for a second) now re-reads the revision counter and reloads only if it moved; concurrent misses share one read (at most one per second per store), and an unreadable registry answers 503 `config_store_unavailable` instead of "unknown endpoint" without marking the snapshot stale for other readers. The prompt-pack and region-profile activate routes use the same path.
-- **A validation issue's "can be overridden" flag now matches its own gate.** Ingest-profile and open-vocab validation built issues with the region-profile bypass set, so an ingest profile whose model was not ready said "can be overridden" although `force` cannot bypass it, and an unconfigured segmenter on an open-vocab set said it could not although `force` can. Each validator now stamps `bypassable` from its own `BYPASSABLE_CODES`. The set is required (`issue_builder(codes)`, no default), including for the prompt checks the region and open-vocab validators share.
-- **An installer re-run no longer changes the GPU plan** (#411). `./openprocessor upgrade`, `repair` and `--rollback` re-planned from live free VRAM, which includes the install's own Triton and VLM, so a single-GPU `--profile standard` install flipped to `minimal` and the api and workers were recreated. A re-run now keeps every installed GPU value (ids, `GPU_PROFILE`, `SEGMENTER_INSTANCES`, ...) unless `--profile` or `--gpu-plan` is given. Fresh installs are unchanged.
-- **Re-running or repairing an install made with `--release-dir` no longer needs `--version`**: the installed release is reused. An upgrade still names its version with `--version`.
-- **Release acceptance harness** (`scripts/release/acceptance_run.sh`): the `bakeoff` phase starts the on-demand `curation-evaluator` (it never did, so the job sat queued) and stops it afterwards if it started it; cleanup cancels the throwaway project's running jobs and retries the delete instead of stopping at `project_busy`; the `loop` phase passes `scope.min_root_size` (new `--loop-min-root-size`, default 10) so the dry run is exercised on a 100-image set instead of skipping with `no_roots`; `installer_upgrade` always passes its own `--version` last.
-- **A bake-off on a holdout no larger than `--warmup` no longer reports 0 ms latency and 0 fps** (#411). The warmup is clamped so at least one frame is timed and the report records `warmup_frames`; a run with no timed frame is refused, and an empty latency sample raises instead of returning zeros.
-- Tests no longer depend on a developer's local `.env` or ignored `models/` directories, and `tests/test_full_system.py` fetches public COCO images and skips the directory ingest unless the API container mounts `test_images` (`OP_TEST_INGEST_DIR_MOUNTED=1`). `docker/test/README.md` documents running the live harness under another project name.
-- **A small crop budget no longer disappears into clusters the loop cannot finish** (#411). With `node_concurrency` nodes running at once, each took a slice of the budget for its first draw and none was left for the top-up its dissent needed, so a 120-crop loop over 25 clusters of 18 to 26 members ended `completed` with every crop spent, nothing propagated and nearly every cluster `unvisited`. The scheduler now starts a node only when the crops it may still need (top-up included) fit beside those the running nodes may still need; alone, a node needs just its first draw (its top-up then counts as a claim like any other, so the next node is not admitted against crops the first still needs), and a node the budget cannot cover is left `unvisited` without asking the VLM, with the budget that bound it (`budget_crops`, `budget_requests` or `budget_time`; requests and time are checked too). Admissions are recorded as `admit` events and a resume restarts those nodes on their claim. With `node_concurrency` above 1 the set of clusters a binding budget covers can differ between runs (it depends on which running nodes have finished); at 1 it is reproducible. Every crop spent now belongs to a node with a decision. Node rows carry `reason_message`, a served sentence for `reason`. The requests of one draw (and of one audit batch) now run in a task group: when one raises, its siblings are cancelled and awaited instead of finishing, and spending budget, after the loop has failed.
-- **The auto-label loop no longer burns its budget when the VLM is down** (#286). A node whose sampled crops all got a failed VLM call was read as failing the gate and split, so the loop spent the whole crop budget with zero answers and ended `completed`. It now stops `failed` with `stop_reason: vlm_failed` and the error, leaves the node open, writes nothing and spends no more; that `failed` loop can be resumed once the endpoint works. The same applies to a top-up whose calls all fail and to an audit batch whose calls all fail (previously recorded as `ok`). An answer with no usable class is unchanged.
-
-- The export GPU-memory check logged the card's total memory as "free"; it now reads the free memory.
-- Project clone's `settings_defaults` axis dropped the ingest policy's `clustering` switch.
-- **Ingest profiles fail closed.** A project whose config store never loaded, or whose last refresh failed, now answers `503 config_store_unavailable` (and the empty-VLM-answer repair script refuses) instead of silently running the deployment's `OP_INGEST_*` detector. A config store that recovered at an unchanged revision now clears its stale flag. `PUT /ingest/policy` refuses rather than skipping the unknown-names check, and the class-source, models and region-vocabulary routes refresh the store first.
-- Unloading or deleting a model (`/models/...` and `/curation/projects/{project}/models/...`) is refused with 403, even with `force`, while another project's active ingest profile runs it; the models list marks it `is_region_protected`. An unreadable project refuses with 503.
-- `POST /ingest_profiles/{name}/activate` could not pin an older revision (404); it now can.
-- The `secondary_model` class source counts as classifier output even when the deployment sets no `OP_INGEST_SECONDARY_*` model, so a project-level secondary's rows are no longer treated as unclassified.
-
-- **The segmenter and Triton images clear the CI scan's fixable HIGH findings.** The segmenter builds fixed pillow, certifi, filelock, dnspython and fastapi (and so starlette) into its user site and deletes the base image's stale copies, with no pip in the runtime stage; Triton upgrades filelock and virtualenv after torch.
-- **`setup-openprocessor.sh --repair` of an `--image-tag` install keeps `OP_IMAGE_REPO`.** Repair reused the installed tag but reset the repo prefix to `davidamacey`, so a local build under another repo was looked up as `davidamacey/<image>:<tag>`. Tag mode resolves every image, the evaluator and export images included, to `${OP_IMAGE_REPO}/<image>:<tag>` and clears the per-image digest pins a lock install left behind.
-- **Stopping the model-export worker is seen by the API at once.** The worker now handles SIGTERM (what `docker compose stop` sends) by leaving its loop cleanly and removes its heartbeat file on every exit, so `POST /models/upload` answers 503 immediately instead of queueing a job nobody runs until the heartbeat ages out.
-- **`setup-openprocessor.sh --rollback` works across a library change.** The rollback sourced `scripts/lib/image_keys.sh` after restoring the previous release's files, so an older library replaced the running installer's functions and the image pull died with `compose_image_refs: command not found`. The installer now loads its library before the restore, never re-sources it mid-run, and reads the restored image pins from the restored `.env`.
-- The model-export worker stops an export that runs over 4 hours and marks it failed, so one hung build cannot hold the queue while the heartbeat says the worker is alive. At start it also fails a task left running with no job file (for example one the in-API export left behind at an upgrade).
-- **An upgrade from 0.6.0 no longer rebuilds every engine.** 0.6.0 stamped only `pe_image_encoder` in `.install/precision.tsv`, so the YOLO, MobileCLIP, face and OCR engines had no row and counted as stale. An unstamped engine is now adopted (a stamp with reason `adopted: built before per-engine stamps` is written) when it is provably valid: engine file non-empty, source ONNX present, model READY in Triton, config input datatype known, and TensorRT version and compute capability known and equal to the PE stamp's when there is one. Anything else still rebuilds.
-- **A promoted project model answered 500 on `/detect` and as an ingest detector.** The client sent uint8 pixels to the model's float32 `images` input. Detector requests now use the input datatype the model declares (read from its Triton metadata): uint8 for the built-in engines, float32 (pixels / 255, same letterbox) for a promoted model. Any other datatype is refused with a clear error.
-- A COCO image whose only annotations are crowd boxes is imported as `unlabeled`, not `negative`: it contains objects, so it is not a verified empty image (#370).
-- **The VLM connection is pinned to the validated address** (#101): the URL policy resolves the endpoint host once and the labeler and the endpoint probe connect only to those addresses (Host header, TLS server name and certificate check unchanged), closing the DNS-rebinding window between the check and the connect. A pinned client ignores proxy environment variables.
-- **`/health` and `/ready` report not ready when a required Triton model failed to load** (#391). Triton runs with `--exit-on-error=false`, so a missing engine (an empty `models/pe_image_encoder/1/`) used to leave `/health` at `status: ready`. The probe now reads the repository index and answers `503`, naming each model that is not `READY` in `services.models.not_ready`. Required models default to YOLO, SCRFD, ArcFace, MobileCLIP and the PE image encoder; `OP_REQUIRED_MODELS` replaces the list; the installer writes it from the installed tiers, so a core-only install is not held back by the PE encoder. `/live` and `GET /` are unchanged, and a control-plane-only install (no Triton) keeps its OpenSearch-only wait.
-- A refresh-daemon (assign-only) cluster pass that read under 99 percent of the pool it counted at its start, or whose write-back failed, reported `success`; it now reports `partial` with `expected_pool` and `coverage` and records no last run (#357). The whole-index cluster reset runs as a polled task: 250,000 rows reset in 592 to 799 s instead of failing after 34 minutes.
-- Undo and discard of many items ran one conditional update per id with no concurrency limit (`undo_batch`, `discard_batch`, and the region `undo_batch` now bounded at 32 in flight).
-- Undoing a class label left the accuracy-audit verdict the label had stamped; the undo now restores it, so the item returns to the audit queue.
-- Installer rough edges from the 0.7.0 drives (#363): Ctrl-C prints how to continue (exit 130 or 143); `./openprocessor status` skips services the install's tiers do not run and prints `HTTP 000`, not `HTTP 000000`; a dry run checks free disk on the target filesystem; the control-plane-only summary names the liveness URL; branch installs print a 12-character SHA; branch mode's `sha-<12 hex>` image tag is documented.
-- The model registry push in the trainer sets a `staging` alias instead of calling the deprecated `transition_model_version_stage` (#154).
-- Two ingest timing tests no longer fail on a loaded host; they assert ordering and thread identity (#383).
-- Installer: a control-plane-only install now passes its health wait (the API's `/health` is 503 without Triton) and `./openprocessor start` no longer starts Triton after one; upgrade and rollback replace release files by rename so a running installer is never rewritten in place; concurrent installer runs are serialized by a lock; `--rollback` honors `--no-start`; `secrets/vlm` and `data/source` are created as the installing user instead of root-owned by Docker; several confusing messages corrected (`docs/research/installer_drive_log.md`).
-- A dataset import job page crashed when the import had any issue: `issues_summary` served only code, count and severity where Cropwright renders id, message and samples. The job now serves the same issue shape as the preview (#335).
-- An empty or idle project no longer queues an `auto_label` job on every refresh cycle (#350).
-- Installer: the `full` profile (models plus one `gpu_image_prep` instance) is chosen only for a Triton card with 40 GB or more free; 24 and 32 GB cards get `standard` with the GPU decode off, so the plan no longer puts more on a card than it has (#373).
-- The region-embed stage decodes each source photo once per flush, however many boxes it has, with the concurrent decodes bounded by CPU count and `OP_INGEST_INFLIGHT_MB` (#362).
-- Activating a region profile whose detector model has no `output0` tensor (for example a YOLO end-to-end model) is refused with `detector_model_unusable`; saving it warns. Before, it activated and every item ended `no_region_box` (#362).
-- Identical content in concurrent ingest batches is stored once (#358).
-- Ingest and the embed pass embed the stored, image-clamped box instead of an unclamped one (#259).
-- Region vectors no longer depend on a JPEG round trip, so CPU and GPU routes agree (#360).
-- Project delete leaves no crop-cache files behind (#359).
+- The two-edit plate search reads its key index at any planner cost setting. The key probe of `txt.near_folds` could be planned as a sequential scan of the text copy with the key test as a join filter (2.7 s in a CI run; the index is about three times cheaper at the product's `random_page_cost` of 1.1, within a few percent at the PostgreSQL default of 4, dearer at 8). Each key probe is now planned alone (`OFFSET 0`), and revision `0069_near_folds_fence` installs the body on a database already at `0065_near_folds_key_probe` or later (safe to replay; nothing to undo).
+- `/ready` no longer answers 503 "required models not READY" after a Triton restart on an install with both encoders. Triton lists a
+  model it has not loaded since it started by name alone, with no state, and the check accepted the idle embedding family only when
+  the index said `UNAVAILABLE` / `unloaded`; the family now passes while Triton holds it unloaded either way and loads on its first use.
+- The installer no longer refuses a release install with "service image tusproject/tusd ... is not pinned by images.lock". The phone-upload (tusd), valkey and valkey-exporter images were literal or unkeyed in `docker-compose.yml`, so the release script never pinned their digests; they now have keys in `scripts/lib/image_keys.sh` (`TUSD_IMAGE`, `VALKEY_IMAGE`, `VALKEY_EXPORTER_IMAGE`), a test fails when any compose service image lacks a key, and `build_and_publish.sh --third-party-only` adds missing third-party lines to `images.lock` without a rebuild.
+- The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
+  the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
+- A member on the Backup screen sees it named in the library sidebar and in the narrow section select, not a blank select.
+- Photos can be added to an album from the timeline: the bulk bar's More menu has "Add to album" (pick an album or make a new one; Undo in the toast).
+- "Group new faces" on a library with no people yet now makes people: an incremental request runs the full grouping, and the answer says which job ran.
+- An uploaded video keeps the name its owner gave it, not its content hash.
+- A new library gets its first statistics and health check by itself instead of showing "Not computed yet".
+- The Backup page is for administrators only; a member no longer sees a red error panel.
+- The OpenAPI `info.version` comes from the one version source, so it matches `/health`.
+- The 0.6.0 API image shipped local, untracked model files; every published image is now built from an archive of the committed
+  revision and audited against the committed tree before a push (`scripts/release/audit_image_files.py`).
+- GoPro speeds were 3.6 times too high with ExifTool 13.04 or newer.
+- A JPEG with a RAW name is a photo, not a refused RAW; photos above 100 MP import.
+- A video is as long as its video and audio tracks play, not as its movie header says; a poster is never a mostly black frame or
+  a frame next to a scene cut; an AV1 video and an iPhone movie play the original in a browser that can.
+- A Live Photo or Android motion photo whose clip a browser cannot open plays in every browser.
+- A photo you save over in a watched folder stays the same photo.
+- A phone video is kept as a video and backs up by default; an upload that is refused part way reaches the browser as its 413,
+  401 or 404, not as a 502.
+- A forced project delete cancels the project's running jobs and no longer comes back.
+- `./openprocessor restart <service>` applies the current configuration; an upgrade rebuilds an engine whose pinned model changed
+  and says so when it cannot.
+- A fresh install with `--data-dir` starts, and the segmenter image starts again.
+- A sentence search no longer loses photos to a keyword or an object it only guessed, and a word spoken or shown in a video puts the
+  video on the first page of a search.
 
 ### Security
 
-- Saved clustering index metadata is stored as JSON instead of a pickle-capable format; `SECURITY.md` notes the trust boundary of the stored reducer state.
-- `openprocessor config show` masks more credential-style names (`PASSWD`, `CREDENTIAL`, `AUTH`).
-- Search routes answer an unavailable backend with a generic 503 message; the cause is logged server-side.
-- Error responses (500, 502, 503) no longer include the underlying exception text in the body on any route; the status codes are unchanged and the cause is logged server-side. A test scans the routers so it cannot come back.
-- The open-vocabulary target test upload refuses an image whose longest side is over the 16384-pixel cap other image paths use, before decoding it.
-- Renaming a person no longer logs the name (#379).
-- **Model upload and export refuse a model name that is not a slug.** `POST /models/upload` took `triton_name` (or the uploaded file name) straight into a path under `pytorch_models/`, the model directory and the export command, so `../` wrote outside the model directories and `:` broke the export argument. The name must now match `^[a-z0-9][a-z0-9_]{0,63}$` after the usual lower-casing (else 400, before anything is saved or queued); `POST /models/{model_name}/export` checks its path name the same way, and the export queue refuses a bad name too.
-- The release script refuses `--push` with a `--scan-severity` that drops CRITICAL from the gate.
-- The release Trivy gate blocks fixable findings only (`--ignore-unfixed`), as the CI scan already did; a finding with no upstream fix (today 14 kernel-header CVEs in `linux-libc-dev` in the Triton and segmenter images) no longer blocks a release. The `--report-dir` reports now list unfixed findings too.
-- **A detector `labels_path` set through the API must name a file inside the model repository.** A path outside it, or a symlink leading out, is refused when a project policy or region profile is saved and again when the file would be read. `OP_INGEST_PRIMARY_LABELS_PATH` is held to the same rule.
-- **Examples no longer use a real LAN address.** Docs, docstrings and tests now use the RFC 5737 documentation address `192.0.2.10`, and the naming-leak scan rejects the old host address anywhere in the tracked tree.
-- **The 0.6.0 API image shipped local, untracked model files.** `davidamacey/openprocessor:0.6.0` contained 24 files (about 1.55 GB) under `/opt/openprocessor/model_repo_seed`: a promoted throwaway project model, ONNX exports, TensorRT engine leftovers and bytecode from the build host's `models/` directory. The 0.6.0 tag is re-published clean. The release script now builds every image (including the segmenter and frontend contexts) from an archive of the committed revision, never from the working directory, refuses an uncommitted revision, and audits every built image against the committed tree (and for model artifacts) before anything is pushed. The `.dockerignore` files also exclude model artifacts and caches at any depth, so local builds stay clean.
+- The docs site's dependency lock moves to fixed releases of cross-spawn, websocket-driver, ws, http-proxy-middleware and
+  dompurify, which clears the fifteen high and critical findings in the release scan.
+- Every route asks who is calling; a route nobody classified is closed. CORS allows your own address and the product's loopback
+  ports, not the whole LAN, and the front believes a forwarded client address only from Cropwright.
+- The image routes serve only images the project ingested. A library no longer answers the workspace routes that read its photos,
+  and a combine no longer takes a library as a source, so a trashed or hidden photo cannot be reached around the library's own views.
+- Share-route refusals send `Cache-Control: no-store` and carry no server timing, so a cache never keeps "no such link"; a share
+  page sends one `Referrer-Policy: no-referrer`.
+- Cropwright speaks https when a certificate is mounted and its pages carry a content security policy.
+- The PostgreSQL image now upgrades its Debian packages when it is built (krb5, openssl, zstd and zlib fixes the pinned base predates),
+  and the release gate scans for fixable HIGH findings as well as CRITICAL ones, the same bar as the CI image scan.
+- Model upload and export refuse a model name that is not a slug; a detector `labels_path` must name a file inside the model
+  repository; the segmenter image builds SAM 3 from a pinned commit.
+- Error responses no longer include the underlying exception text; the cause is logged server-side.
+- Examples no longer use a real LAN address; they use the RFC 5737 documentation address.
 
 ## [0.6.0] - 2026-10-16
 
@@ -270,6 +236,7 @@ Read these before upgrading from 0.5.0.
 - **Compose changes**: the `evaluator` profile above; Triton gets `CUDA_DEVICE_ORDER=PCI_BUS_ID` (so `TRITON_GPU_ID=0,2` means the lowest listed id first), `CUPY_CACHE_DIR` and glibc malloc tuning for the API; Triton runs with `--log-verbose=0`; the API's memory reservation uses the `deploy.resources.reservations` form; an optional git-ignored `docker-compose.local.yml` is loaded after the stock files; the `gateway-wrap` message names `OP_CROPWRIGHT_BIND_ADDRESS`. Image defaults now point at `0.6.0`.
 
 ### Added
+
 - Stage timers `file_read` and `gpu_decode` in `op_pipeline_stage_seconds` and the bulk run's `stage_s`, so time spent reading source files and in the GPU decode call no longer lands in `opensearch_write`.
 - `OP_OPENSEARCH_DATA` (compose): the OpenSearch data directory as a Docker volume name (default) or a host path; docs-site Operations > Storage and sizing recommends local NVMe with measured numbers and the steps to move.
 
@@ -802,6 +769,7 @@ Read these before upgrading from 0.5.0.
   naming-leak scan and `tests/test_no_legacy_region_scalars.py` cover the same ground.
 
 ### Fixed
+
 - Bulk ingest of large photos was held back by its own admission gate and by file reads on the event loop (see `docs/design/ingest_write_path_investigation.md`). The per-process gate now charges a photo the GPU decode takes its encoded size, not the decoded pixels it never holds in the API (a 16-photo request of 20 MP counted 915 of 1,024 MiB, so a second request on the same worker waited, 41 percent of request time in the 100k 20 MP run). `/ingest/batch` and `/ingest/image` read their files in parallel on a per-process pool (`OP_INGEST_READ_THREADS`, default 8) instead of one after another on the loop thread.
 
 - Ingest no longer fails a JPEG that Pillow reads but libjpeg-turbo's header read refuses (`tjDecompressHeader3(): Could not determine subsampling level`, 2 of 100,000 Open Images files, `decode_failed`): that error alone sends the image to the Pillow decode; a damaged file still fails.
@@ -981,7 +949,7 @@ The monorepo release. The backend and the Cropwright frontend (`frontend/`, form
 repository) are now built, tested, pinned and released together from this repository, with one
 documentation site. It also delivers label confirmation (#119), the one-port gateway (#93), the
 detector hint for VLM labeling (#61 item 2), a refreshed dependency set and the file splits of
-#168.
+\#168.
 
 **BREAKING CHANGES.** (1) The compose service `yolo-api` is renamed `api` (#62): every
 `docker compose exec|logs|restart yolo-api`, `./openprocessor logs|restart yolo-api`, custom
@@ -1313,6 +1281,7 @@ A digest-pinned installer manages install, upgrade, rollback and uninstall. The
 optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 
 ### Breaking changes and migration from 0.3.0
+
 - No data migration. The curation wire is new (`/curation/projects/{project}/...`,
   260 operations in `contracts/openapi/curation.json` against 109 routes in 0.3.0):
   existing 0.3.0 `op_*` indexes are not migrated, so re-create projects and re-ingest.
@@ -1334,6 +1303,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   something is already active.
 
 ### Known issues
+
 - Accepted Trivy CRITICAL classes, each allowlisted per CVE with a reason in
   `scripts/release/trivy-allowlist.txt` and re-checked every release: libxml2
   `CVE-2026-6653` (Debian trixie, no fixed version); `linux-libc-dev` kernel headers
@@ -1355,6 +1325,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   its `docs` compose profile is enabled (the installer does not enable it).
 
 ### Security
+
 - Grafana keeps the default `admin` password for LAN-only installs. Change it before exposing the stack beyond a trusted LAN (`GF_SECURITY_ADMIN_PASSWORD` is overridable from `.env`).
 - Remote VLM endpoints need an explicit acknowledgement because crops leave the host; endpoint secrets live in `./secrets/vlm`, mounted read-only. `SECURITY.md` records the SSRF residual risk (#101 tracks pinning the connection to the validated IP).
 - Only the human-facing UIs are published on `OP_UI_BIND_ADDRESS`; OpenSearch, Triton, the VLM and the segmenter stay on `OP_BIND_ADDRESS`.
@@ -1362,14 +1333,17 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - Dependency fixes in the triton image (`anyio>=4.14.2`, starlette).
 
 ### Deprecated
+
 - None.
 
 ### Verified
+
 - Installer acceptance on 4 Oct 2026: clean install, lifecycle, upgrade/rollback and teardown, plus the installed-stack end-to-end run (ingest, cluster, VLM, export, train, promote, inference, delete).
 - Full gate on the release commit: 6,943 tests passed (12 skipped), `pre-commit run --all-files` and `generate_contracts.py --check` clean.
 - Measured on the public COCO set (2,000-image subset, one run): 13.39 images/s, 0 failed, 1.37 crops per image (`docs/PERFORMANCE.md`).
 
 ### Added
+
 - Every compose service rotates its logs (`json-file`, 10 MB x 5) and has a `mem_reservation` (OpenSearch reserves its heap size).
 - Installer warns when `vm.max_map_count` is below 262144, with the fix.
 - Optional `docker-compose.docs.yml` overlay serving the documentation site locally (port 4613); new "Memory, disk and storage" page.
@@ -1520,6 +1494,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     `gating.tier3_hit_rate.window`); `ReprocessScopeResult.detail` is typed `int | float | bool | str`.
 
 ### Documentation
+
 - Full v0.4.0 documentation pass, accurate to the code: `README.md`, `CLAUDE.md`,
   `INSTALLATION.md`, `docs/CURATION.md`, `docs/ARCHITECTURE.md`,
   `docs/opensearch_schema_design.md`, `docs/design/curation_api_contract.md` (every
@@ -1539,6 +1514,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   anchor that does not resolve.
 
 ### Changed
+
 - OpenSearch heap default is now half of host RAM, 2 GB minimum, 30 GB cap (was RAM/8, 1 to 8 GB); the shard budget follows the heap. A heap set in `.env` is kept.
 - Unverified VLM catalog entries are labelled "Unverified (experimental)" in the catalog and installer output; the verified default is unchanged and they are never auto-selected.
 - Release decisions recorded as DECIDED in `docs/releases/RELEASE_CHECKLIST.md`: `latest` ships with 0.4.0, control-plane-only stays optional, docs on GitHub Pages plus a local container (#63).
@@ -1582,6 +1558,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   sibling `enum` (static) or `choices_from` (dynamic source).
 
 ### Fixed
+
 - Installer sets `OP_SEGMENTER_URL` for the API when the segmenter tier is installed, so `/models/status` shows `sam3` as running (#113).
 - Installer: the API image now ships `config_templates/`, so the `preflight_profile` step works without a source checkout (#105).
 - Installer: the `/curation/health` functional probe no longer requires a `registry` key (#106).
@@ -2258,6 +2235,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   the Items 3-6 entries below.)
 
 ### Added
+
 - **W5: test a draft on stored crops.** `POST /prompt_packs/test` and `POST
   /region_profiles/test` run a draft or saved pack / profile / VLM endpoint
   against crops already in the project and return what the worker would
@@ -2535,6 +2513,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     busy-inventory hook) reports a project's live import.
 
 ### Changed
+
 - **W9 (wire changes; see the Cropwright delta list).** `region_verifier`,
   `text_engine_version` and the class `detector`/`labeler` provenance now
   record the resolved model of the endpoint that ran (the probe's model
@@ -2557,6 +2536,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `nc == max + 1` is accepted.
 
 ### Removed
+
 - **W5: the render-only behaviour of `POST /prompt_packs/test` and `POST
   /region_profiles/test`.** The old handlers rendered the draft's prompts, or
   its effective legs and validation report, and never touched a crop; the
@@ -2613,7 +2593,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `PUT /crops/batch_regions` / the per-box routes. `ItemRegionRequest` /
   `ItemBatchRegionRequest` are removed from the OpenAPI contract.
   The one-off same-box-confirm repair tool (`region_provenance_restore.py`
-  + `scripts/curation/restore_region_provenance.py`) is deleted with the
+  - `scripts/curation/restore_region_provenance.py`) is deleted with the
   route whose bug it repaired: it only restored detector provenance on
   legacy scalar docs, and a same-box confirm on the box routes now keeps
   provenance (tested below); a fresh build has no such data to repair.
@@ -2906,6 +2886,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   test.
 
 ### Changed
+
 - **W8 (breaking): `region_text` removed from `PATCH
   /crops/{id}/region_meta`.** D decision (owner, 2026-09-26): it was
   always a per-box value riding on an item-level route.
@@ -2925,6 +2906,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   the legacy scalars this pass).
 
 ### Fixed
+
 - **W3+W4 prompt-pack/region-profile CRUD fix pass, round 7 (independent
   Opus review, 2026-09-28): 1 blocker + 1 major (new, both introduced by
   round 6's `pipeline.py` 3-way split) + 1 minor test-quality gap + 1
@@ -4188,6 +4170,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   wording and that every `--help` flag is documented.
 
 ### Changed
+
 - **OpenSearch heap is sized from host RAM in one place.** New
   `scripts/lib/opensearch_heap.sh` (`opensearch_heap_for_host`: RAM/8,
   clamped to 1-8 GB; `opensearch_shard_budget`) is used by both
@@ -4199,6 +4182,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `OP_SHARDS_PER_HEAP_GB`, new advanced knob, default 20).
 
 ### Fixed
+
 - **P3F finish pass 4 (2026-09-27).** Closes the pass-3 confirmation
   re-review's two remaining small items (F1, F2) plus a nit (n-f):
   - **F1 (the important one -- a genuine data-loss bug under the real
@@ -4370,6 +4354,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     snapshot, not an instance that fell behind.
 
 ### Added
+
 - **W2 finish pass (config store worker wiring, glue G1).**
   `scripts/curation/worker/runtime.py` gains a real `build_runtime`
   (extracted, testable Triton/segmenter/OCR/VLM construction),
@@ -4515,6 +4500,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   re-promote) and `class_remap_source`.
 
 ### Fixed
+
 - Bake-off queue docs (`docs/CURATION.md`, `env.template`, `bakeoff.py`,
   `bakeoff_runner._pending_job_files`) described
   `$OP_STATE_DIR/bakeoff_jobs` / `OP_BAKEOFF_JOBS_DIR` as the router's
@@ -4580,6 +4566,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   sweep no longer exempts 14 routes from its isolation checks.
 
 ### Changed
+
 - **Merged the three projects-lifecycle branches (checkpoint 1: merges +
   adapt only).** `cutover/projects-foundation` (P1, default-is-an-
   ordinary-project + no unscoped alias) and `cutover/projects-workers`
@@ -4618,6 +4605,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   inside the background task.
 
 ### Removed
+
 - `opensearch_heap` from the GPU profiles (`config_templates/profiles/*.json`)
   and `PROFILE_HEAP` from `scripts/lib/gpu.sh`: the heap is a host-RAM
   fact, not a GPU fact.
@@ -4629,6 +4617,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   from the model's own labels, never another model's).
 
 ### Changed
+
 - **Project lifecycle finish pass (P3 binding inputs).**
   - `DELETE /curation/projects/{project}` documents typed responses:
     200 `DeleteDryRunResponse` (dry run) and 202
@@ -4664,6 +4653,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
     path is 404 `project_not_found`, not a 422 validation error.
 
 ### Fixed
+
 - **Installer review round-3 follow-ups (s1-s5).**
   - The install summary no longer claims "every port is bound to
     127.0.0.1" when Cropwright is on the LAN; it names Cropwright as the
@@ -4709,6 +4699,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `sam3` in stored candidate provenance.
 
 ### Added
+
 - **Projects foundation (P1).**
   `src/config/projects.py` (`ProjectRecord`/`ProjectResources`,
   `resources_for_new`/`new_project_record`, slug validation),
@@ -4764,6 +4755,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   archived project under its own binding.
 
 ### Changed
+
 - **BREAKING: `default` is an ordinary project.** It is created at first
   boot with the standard naming: indexes `op_prj_default__<role>`, class
   registry/exports/bake-off eval sets under
@@ -4807,10 +4799,12 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   bound project's indexes; `OP_ITEMS_INDEX_OVERRIDE` is gone.
 
 ### Removed
+
 - `src/services/curation/autolabel/cli.py` (nothing launched it) and the
   unstarted auto-label `state.json` watcher.
 
 ### Added
+
 - **Text-free region mode.** A region profile with `text_reader: "none"`
   stores region boxes and no region text: the region OCR reader never
   runs, a VLM reading is dropped, and `PATCH /crops/{id}/region_meta`
@@ -5053,6 +5047,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   experiment tracking of those runs.
 
 ### Changed
+
 - **`docker-compose.yml` is now pull-only and deploy-safe** (one-line
   installer plan, Wave 0). It no longer has any `build:` block or any
   bind mount of `./src`, `./scripts`, `./export`, `./tests`,
@@ -5118,6 +5113,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   restricted allowlist that excludes GPU 0 no longer rejects the default spec.
 
 ### Fixed
+
 - **Three Grafana/Prometheus monitoring panels/alerts queried metrics
   this Triton version never exports, so they were always empty and could
   never fire.** `monitoring/dashboards/triton-unified-dashboard.json`'s
@@ -5290,6 +5286,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   members, instead of leaving it outside every cluster until a recluster.
 
 ### Changed (BREAKING)
+
 - **Compose/install portability (fresh-start gaps batch B).** `docker-compose.yml`
   no longer hardcodes `name: openprocessor` or any `container_name:` — both are
   now interpolated from `COMPOSE_PROJECT_NAME` (default `openprocessor`, so an
@@ -5458,6 +5455,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   measurement.
 
 ### Removed
+
 - `DETECTION_YOLOV5_FORK`; the bake-off CoreML leg and `OP_COREML_HOST`
   (`quantize.coreml` returns 400).
 - **Regions never overwrite human data on a re-verify or a no-VLM accept** (#57). A
@@ -5490,6 +5488,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.3.0] - 2026-09-21
 
 ### Added
+
 - **Curation subsystem (EXPERIMENTAL)**: a generic active-learning
   curation and labeling stack — class registry, item
   browse/label/move/exclude, clustering (AHC refinement +
@@ -5543,6 +5542,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - `docs/CURATION.md` — the previously-missing curation user guide.
 
 ### Fixed
+
 - **Export/training artifact chain**: `class_registry.json` is now
   actually written by dataset export (it was declared but never
   produced), with a dense `export_id_map` so `include_classes`
@@ -5580,6 +5580,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   that axis's override.
 
 ### Removed
+
 - `docs/security/` and `docker/hardened/deepstream/` — an internal
   DeepStream CVE-hardening investigation unrelated to this product
   (the Triton half of that work is kept — see
@@ -5587,6 +5588,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   `docker/hardened/triton/`).
 
 ### Changed
+
 - **License: re-badged MIT → AGPL-3.0-or-later.** This project vendors
   an AGPL-3.0 Ultralytics fork (`src/ultralytics_patches/`); the whole
   repository is now correctly badged to match that copyleft obligation
@@ -5600,6 +5602,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.2.1] - 2026-07-04
 
 ### Fixed
+
 - Fresh-install path (`scripts/setup.sh`) on Triton 26.06: trtexec moved
   to `/usr/bin` and its `--fp16` flag was removed in TensorRT 11 — the
   PaddleOCR engine step now works out of the box.
@@ -5615,6 +5618,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 ## [0.2.0] - 2026-07-04
 
 ### Added
+
 - **YOLO26 support served alongside YOLO11** in the same Triton + API
   instance: native NMS-free export (`export/export_yolo26.py`), a
   detection-adapter registry that resolves each model's output contract
@@ -5637,6 +5641,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
 - `docs/MIGRATION_TRITON_26.md` upgrade guide.
 
 ### Changed
+
 - **BREAKING: Triton upgraded to 26.06 (CUDA 13.3, TensorRT 11.1)** —
   every existing TensorRT engine must be re-exported; see the migration
   guide. A build-time assertion keeps the server TRT and the
@@ -5661,6 +5666,7 @@ optional Cropwright 0.1.0 UI that ships staged in the deploy bundle.
   processes); structlog `foreign_pre_chain` formatter bug fixed.
 
 ### Fixed
+
 - `cluster_distance` sort no longer 400s on documents missing the field
   or on freshly created indices.
 - Container HEALTHCHECK targets `/live` so a degraded downstream

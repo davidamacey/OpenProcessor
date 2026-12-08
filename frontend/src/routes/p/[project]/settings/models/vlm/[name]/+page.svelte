@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models/vlm/[name]` — one VLM endpoint's editor
-   * (any_domain_plan.md §7.8.5; docs/design/w9-p4-w5-w10-ui-plan-2026-10-01.md
+   * (any_domain_plan.md §7.8.5; w9/w10 UI plan
    * §3.3). The form, its groups, types, ranges and help, every list, every
    * validation issue, the revisions and the probe results are served;
    * `VlmEndpointEditor` holds the draft and follows the server. There is no
@@ -21,11 +22,13 @@
   import VlmEndpointForm from '$components/vlm/VlmEndpointForm.svelte';
   import VlmProbePanel from '$components/vlm/VlmProbePanel.svelte';
   import { createVlmModels } from '$lib/vlm/vlmModelsController.svelte';
-  import { projectHref } from '$lib/projectPaths';
+  import { backTo, projectHref } from '$lib/projectPaths';
   import { VLM_ACTIVE_COPY } from '$lib/vlm/vlmCopy';
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { setCrumbName } from '$stores/crumbName.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import type { VlmEndpointDoc } from '$lib/types_vlm';
 
@@ -46,6 +49,10 @@
   });
 
   /** What the form shows: a revision being viewed, else the draft. */
+  $effect(() => {
+    if (ed.doc) setCrumbName(page.url.pathname, ed.doc.display_name);
+  });
+
   const shownDoc = $derived<VlmEndpointDoc | null>(ed.viewing ?? ed.doc);
   const shown = $derived(ed.viewing ? ed.viewing.body : ed.draftBody);
   const shownReport = $derived(ed.viewing ? ed.viewing.validation : ed.report);
@@ -54,6 +61,11 @@
       shownDoc?.sends_images_externally ??
       false,
   );
+  $effect(() => {
+    for (const slug of shownDoc?.active_in ?? []) void projectsStore.ensure(slug);
+  });
+  const projectName = (slug: string): string =>
+    projectsStore.list.find((p) => p.slug === slug)?.display_name ?? slug;
   const activeHere = $derived(ed.active.active?.active.name === endpointName);
   const lastProbe = $derived(ed.probeResult ?? ed.doc?.last_probe ?? null);
 
@@ -80,38 +92,44 @@
   }
 </script>
 
-<div class="mx-auto flex max-w-7xl flex-col gap-4 p-6">
-  <header class="flex flex-wrap items-baseline gap-3">
-    <h1 class="font-mono text-2xl font-semibold tracking-tight">{endpointName}</h1>
-    {#if ed.doc}
-      {@const d = ed.doc}
-      <span class="text-sm text-zinc-400" data-testid="config-meta">
-        {d.source}{d.revision != null ? ` · revision ${d.revision}` : ''}{d.read_only
-          ? ' · read-only'
-          : ''}
-      </span>
-      {#if activeHere}
-        <span
-          class="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 text-xs text-emerald-300"
-          data-testid="vlm-active-here">active in this project</span
-        >
+<div class="@container flex flex-col gap-4">
+  <PageHeader
+    title={ed.doc?.display_name ?? endpointName}
+    back={backTo('/settings/models')}
+  >
+    {#snippet meta()}
+      {#if ed.doc}
+        {@const d = ed.doc}
+        <span class="text-body text-fg-2" data-testid="config-meta">
+          {[
+            ed.list?.labels.source[d.source],
+            d.revision != null ? `revision ${d.revision}` : null,
+            d.read_only ? 'read-only' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        {#if activeHere}
+          <span
+            class="rounded border border-success/40 bg-success/10 px-1.5 text-meta text-success-text"
+            data-testid="vlm-active-here"
+          >
+            active in this project
+          </span>
+        {/if}
+        {#if d.active_in?.length}
+          <span class="text-meta text-fg-2" data-testid="vlm-active-in">
+            Active in projects: {d.active_in.map(projectName).join(', ')}
+          </span>
+        {/if}
+        {#if d.cloned_from}
+          <span class="text-meta text-fg-3">
+            cloned from <code>{d.cloned_from}</code>
+          </span>
+        {/if}
       {/if}
-      {#each d.active_in ?? [] as slug (slug)}
-        <span
-          class="rounded border border-zinc-700 px-1.5 font-mono text-xs text-zinc-300"
-          >{slug}</span
-        >
-      {/each}
-      {#if d.cloned_from}
-        <span class="font-mono text-xs text-zinc-500">cloned from {d.cloned_from}</span>
-      {/if}
-    {/if}
-    <span class="grow"></span>
-    <a
-      class="text-xs text-blue-300 hover:underline"
-      href={resolve(projectHref('/settings/models'))}>All models</a
-    >
-  </header>
+    {/snippet}
+  </PageHeader>
 
   <ConfigGate
     store={vlmAvailability}
@@ -120,9 +138,11 @@
     testid="vlm-unavailable"
   >
     {#if ed.loadError && !ed.doc}
-      <p class="text-sm text-red-300" data-testid="vlm-load-error">{ed.loadError}</p>
+      <p class="text-body text-danger-text" data-testid="vlm-load-error">
+        {ed.loadError}
+      </p>
     {:else if !ed.doc || !ed.schema}
-      <p class="text-sm text-zinc-500">Loading…</p>
+      <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const d = ed.doc}
       <ConfigActivePanel
@@ -133,7 +153,7 @@
         ondeactivate={() => ed.active.deactivate()}
       />
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section
           class="surface flex min-w-0 flex-col gap-4 p-4"
           aria-label="Endpoint fields"
@@ -145,7 +165,7 @@
           />
 
           {#if d.read_only}
-            <div class="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
+            <div class="flex flex-wrap items-center gap-2 text-body text-fg-2">
               <span>This endpoint is read-only. Clone it to make an editable copy.</span>
               <button
                 type="button"
@@ -154,24 +174,26 @@
                 onclick={() => {
                   cloner.clearClone();
                   cloning = true;
-                }}>Clone to edit</button
+                }}
               >
+                Clone to edit
+              </button>
             </div>
           {/if}
 
           {#if external}
             <div
-              class="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+              class="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger-text"
               data-testid="vlm-external-banner"
             >
               {shownDoc?.warning ?? 'This endpoint sends crops outside this deployment.'}
             </div>
           {/if}
 
-          <label class="flex flex-col gap-1 text-xs text-zinc-400">
+          <label class="flex flex-col gap-1 text-meta text-fg-2">
             Description
             <input
-              class="input input-sm text-sm"
+              class="input input-sm text-body"
               value={ed.viewing ? ed.viewing.description : ed.draftDescription}
               readonly={!ed.editable}
               oninput={(e) =>
@@ -180,7 +202,7 @@
           </label>
 
           {#if ed.extrasError}
-            <p class="text-xs text-red-300" data-testid="vlm-extras-error">
+            <p class="text-meta text-danger-text" data-testid="vlm-extras-error">
               Could not load the pickers' lists: {ed.extrasError}
             </p>
           {/if}
@@ -192,12 +214,13 @@
             list={ed.list}
             catalog={ed.catalog}
             readonly={!ed.editable}
+            apiKeyLabel={shownDoc?.api_key_label}
             onchange={(field, value) => ed.setField(field, value)}
           />
         </section>
 
         <aside
-          class="order-first flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:order-none lg:self-start"
+          class="order-first flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:order-none @4xl:self-start"
         >
           <ConfigSavePanel
             {ed}
@@ -208,7 +231,7 @@
           >
             {#snippet extra()}
               {#if !ed.viewing}
-                <div class="flex flex-col gap-2 border-t border-zinc-800 pt-2">
+                <div class="flex flex-col gap-2 border-t border-line pt-2">
                   <div class="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -216,28 +239,30 @@
                       disabled={ed.checks.testing}
                       data-testid="vlm-test-connection"
                       onclick={() => void ed.testConnection()}
-                      >{ed.checks.testing ? 'Testing…' : 'Test connection'}</button
                     >
+                      {ed.checks.testing ? 'Testing…' : 'Test connection'}
+                    </button>
                     <button
                       type="button"
                       class="btn btn-sm"
                       disabled={ed.probing}
                       data-testid="vlm-probe-saved"
                       onclick={() => void ed.probeSaved()}
-                      >{ed.probing ? 'Probing…' : 'Probe saved'}</button
                     >
+                      {ed.probing ? 'Testing…' : 'Test saved endpoint'}
+                    </button>
                   </div>
-                  <p class="text-xs text-zinc-500">
-                    Test connection probes the draft; Probe saved probes the saved
-                    endpoint.
+                  <p class="text-meta text-fg-3">
+                    Test connection tries the settings in the form; Test saved endpoint
+                    tries the endpoint as it is saved.
                   </p>
                   {#if ed.checks.testError}
-                    <p class="text-xs text-red-300" data-testid="vlm-test-error">
+                    <p class="text-meta text-danger-text" data-testid="vlm-test-error">
                       {ed.checks.testError}
                     </p>
                   {/if}
                   {#if ed.probeError}
-                    <p class="text-xs text-red-300" data-testid="vlm-probe-error">
+                    <p class="text-meta text-danger-text" data-testid="vlm-probe-error">
                       {ed.probeError}
                     </p>
                   {/if}

@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._fake_config_opensearch import FakeConfigOpenSearch
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
 
 
@@ -30,28 +27,20 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-    from src.services.triton_control import TritonControlService
+    from src.routers.curation import router as curation_router
+    from src.services.models.triton_control import TritonControlService
 
     async def _fake_repo_index() -> list[dict]:
         return [
             {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'ocr_pipeline', 'state': 'READY', 'version': '1'},
         ]
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr(
         TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    fake_os = FakeConfigOpenSearch()
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return TestClient(app)
 
 
@@ -75,7 +64,7 @@ def test_vocabulary_shape(app_client: TestClient) -> None:
 
 def test_vocabulary_ocr_lists_have_configured_first(app_client: TestClient) -> None:
     body = app_client.get('/curation/projects/default/config/vocabulary').json()
-    assert body['ocr']['pipeline_models'][0]['configured'] is True
+    assert 'pipeline_models' not in body['ocr']
     assert body['ocr']['det_models'][0]['configured'] is True
     assert body['ocr']['rec_models'][0]['configured'] is True
 
@@ -150,3 +139,29 @@ def test_vocabulary_serves_the_reprocess_block(app_client: TestClient) -> None:
     assert {e['id'] for e in body['scopes']} >= {'detect', 'region', 'embed'}
     assert {e['id'] for e in body['lock_reasons']} >= {'human_label', 'validated', 'imported'}
     assert all(e['label'] for e in body['job_statuses'])
+
+
+def test_a_model_without_classes_is_never_offered_as_a_detector(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The detector options of the model-choice table are the models that detect classes: an
+    encoder, a face model or an OCR model in the same Triton index is not a detector choice."""
+    from src.routers.curation import _models_class_mapping as mapping
+    from src.services.models.triton_control import TritonControlService
+    from src.services.training.model_classes import ModelClass
+
+    async def _repo_index() -> list[dict]:
+        return [
+            {'name': name, 'state': 'READY', 'version': '1'}
+            for name in ('my_detector', 'face_encoder', 'text_reader')
+        ]
+
+    async def _classes(name: str) -> list[ModelClass]:
+        return [ModelClass(model_id=0, name='person')] if name == 'my_detector' else []
+
+    monkeypatch.setattr(TritonControlService, 'get_repository_index', lambda _self: _repo_index())
+    monkeypatch.setattr(mapping, 'model_classes', _classes)
+    body = app_client.get('/curation/projects/default/config/vocabulary').json()
+    by_role = {row['role']: row for row in body['model_choices']}
+    for role in ('detect_model', 'region_detector'):
+        assert [c['id'] for c in by_role[role]['choices']] == ['my_detector'], role

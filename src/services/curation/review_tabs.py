@@ -1,76 +1,77 @@
-"""Review tabs: the tab registry, labels, served filters and the tab catalog.
+"""Review queues: the queue registry, labels, served filters and the catalog.
 
-Owns *which tabs exist and what each one advertises* (``GET {prefix}/review/tabs``);
-:mod:`~src.services.curation.review_queries` owns what a tab matches and
+Owns *which queues exist and what each one advertises* (``GET {prefix}/review/tabs``);
+:mod:`src.db.queries.item_filter.review` owns what a tab matches and
 :mod:`~src.services.curation.review_reasons` the per-item reason text.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from src.domain.review_tabs import DEFAULT_MAX_RANK
 from src.services.curation import review_filter_specs
-from src.services.curation.review_filter_specs import REGION_STATUS_DEFAULT
+from src.services.curation.review_filters import REGION_STATUS_DEFAULT
 
 
-KNOWN_TABS: tuple[str, ...] = (
-    'all',
-    'mismatches',
-    'vlm_low_conf',
-    'detector_disagreements',
-    'outliers',
-    'uncertainty',
-    'model_disagreements',
-    'regions',
-    'primary_low_conf',
-    'classifier_blind_spots',
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+
+# The queues, in the order the rail shows them. Every other id in
+# ``review_tabs.TABS`` is a ``review_tab`` filter value only, never a path.
+QUEUES: tuple[str, ...] = (
+    'to_label',
+    'check_machine',
+    'disagreements',
     'new_class_proposals',
-    'imported',
+    'audit',
+    'regions',
 )
 
-# A display label + description per tab, so the frontend stops
-# hardcoding them ("Classifier blind spots" for classifier_blind_spots in
-# particular -- the id itself was renamed at some point). Served by
-# ``GET {prefix}/review/tabs``.
-TAB_LABELS: dict[str, tuple[str, str]] = {
-    'all': ('All', 'Unified queue: every crop a human should look at, most-uncertain first'),
-    'mismatches': ('Mismatches', "The VLM's reply did not match any registry class"),
-    'vlm_low_conf': (
-        'VLM low confidence',
-        "The VLM's own confidence in its label is medium or low",
+# A display label + description per queue, served by ``GET {prefix}/review/tabs``.
+QUEUE_LABELS: dict[str, tuple[str, str]] = {
+    'to_label': ('To label', 'Items with no class yet, the most confident detections first'),
+    'check_machine': (
+        'Check machine labels',
+        'Classes a machine set and no person has confirmed, least confident first',
     ),
-    'detector_disagreements': (
-        'Detector disagreements',
-        "The VLM's class differs from the class the detector gave the crop",
-    ),
-    'outliers': ('Outliers', 'Far from cluster centroid'),
-    'uncertainty': ('Uncertainty', 'High active-learning probe entropy'),
-    'model_disagreements': (
-        'Model disagreements',
-        'Validated crops where the new model disagrees with the human label',
-    ),
-    'regions': ('Regions', 'Region detected — needs human confirmation'),
-    'primary_low_conf': (
-        'Primary low confidence',
-        'Largest subject — classifier unsure or missed',
-    ),
-    'classifier_blind_spots': (
-        'Classifier blind spots',
-        'Detector proposed an item the classifier missed entirely',
+    'disagreements': (
+        'Disagreements',
+        (
+            'The VLM reply matched no class, the VLM and the detector name different classes, '
+            'or the new model disagrees with a validated label'
+        ),
     ),
     'new_class_proposals': (
         'New class proposals',
         'Needs a class the registry does not have yet',
     ),
-    'imported': (
-        'Imported labels',
-        'Validated labels that came from a dataset import: spot-check them',
-    ),
+    'audit': ('Audit sample', 'Objects drawn for the accuracy audit that still need a human label'),
+    'regions': ('Regions', 'Region detected, needs human confirmation'),
 }
 
 
+# The review filters a cluster card and the cluster facets count that are not queues.
+PRESET_LABELS: dict[str, str] = {
+    'all': 'Needs review',
+    'detector_disagreements': 'Detector disagrees',
+    'outliers': 'Outliers',
+    'vlm_low_conf': 'VLM unsure',
+    'mismatches': 'VLM matched no class',
+}
+
+
+def review_tab_label(tab: str) -> str:
+    """The served name of a ``review_tab`` filter value: a queue's own label, else its preset's.
+    ``KeyError`` for a value with neither, so a new facet cannot ship without a name."""
+    if tab in QUEUE_LABELS:
+        return QUEUE_LABELS[tab][0]
+    return PRESET_LABELS[tab]
+
+
 # Query filters every tab honours (``GET /review/{tab}`` and its locate
-# twin). ``build_tab_query`` / ``build_review_request`` read this same
+# twin). ``build_tab_query`` reads this same
 # table, so the served catalog can never advertise a filter a tab ignores.
 COMMON_FILTERS: tuple[str, ...] = (
     'include_test',
@@ -90,20 +91,24 @@ COMMON_FILTERS: tuple[str, ...] = (
     'review_status',
     'combine_conflict',
     'on_negative_frame',
+    'taken_from',
+    'taken_to',
 )
 # Tab-only filters, on top of COMMON_FILTERS.
 TAB_EXTRA_FILTERS: dict[str, tuple[str, ...]] = {
-    'regions': ('text', 'region_status'),
-    'imported': ('import_id', 'dataset_split'),
+    'regions': ('text', 'region_text_match', 'region_status'),
 }
-# A filter value a tab applies when the client omits it (the two
-# "primary subject" tabs are rank-limited by definition).
-PRIMARY_SUBJECT_MAX_RANK = 2
+# A filter value a tab applies when the client omits it.
 TAB_FILTER_DEFAULTS: dict[str, dict[str, Any]] = {
-    'primary_low_conf': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
-    'classifier_blind_spots': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
+    **{tab: {'max_rank': rank} for tab, rank in DEFAULT_MAX_RANK.items()},
     'regions': {'region_status': REGION_STATUS_DEFAULT},
 }
+
+
+def default_tab(tabs: Iterable[Mapping[str, Any]]) -> str | None:
+    """The first queue in served order that holds work (``count`` above zero, or an unknown count),
+    else ``None``: the queue Review opens on when the address names none."""
+    return next((str(t['id']) for t in tabs if t['count'] > 0 or t.get('count_unknown')), None)
 
 
 def tab_filters(tab: str) -> tuple[str, ...]:
@@ -111,7 +116,7 @@ def tab_filters(tab: str) -> tuple[str, ...]:
     tab's ``text`` filter only exists on a text-reading region profile."""
     extra = TAB_EXTRA_FILTERS.get(tab, ())
     if 'text' in extra and not _region_text_enabled():
-        extra = tuple(name for name in extra if name != 'text')
+        extra = tuple(name for name in extra if name not in ('text', 'region_text_match'))
     return (*COMMON_FILTERS, *extra)
 
 
@@ -124,10 +129,10 @@ def _region_text_enabled() -> bool:
 
 def review_tab_catalog() -> list[dict[str, Any]]:
     """``[{id, label, description, filters, filter_defaults,
-    filter_specs}, ...]`` for every ``KNOWN_TABS`` entry, EXCEPT
+    filter_specs}, ...]`` for every ``QUEUES`` entry, EXCEPT
     ``regions`` when no region profile is active (no-profile gating
-    contract: a client must not offer a tab for data that can never
-    exist).
+    contract: a client must not offer a queue for data that can never
+    exist). The router also drops ``audit`` while no audit sample is pending.
 
     ``filters`` lists the query parameters the tab honours (anything else
     is accepted but ignored); ``filter_defaults`` the value a tab applies
@@ -135,13 +140,13 @@ def review_tab_catalog() -> list[dict[str, Any]]:
     self-describing entry (``review_filter_specs``) for every one of those
     filters, so the frontend renders it without per-filter code.
 
-    Fails loudly (``KeyError``) if a tab is added to ``KNOWN_TABS`` without
-    a matching ``TAB_LABELS`` entry -- the same "one source of truth"
+    Fails loudly (``KeyError``) if a queue is added to ``QUEUES`` without
+    a matching ``QUEUE_LABELS`` entry -- the same "one source of truth"
     contract ``test_class_sources.py`` enforces for ``class_source``.
 
     The ``regions`` tab's label/description come from the active region
     profile's ``display_name`` when one is configured (e.g. "Wheels"),
-    falling back to the generic ``TAB_LABELS`` entry ("Regions") when it
+    falling back to the generic ``QUEUE_LABELS`` entry ("Regions") when it
     set no ``display_name``.
     """
     from src.services.detection.profile_registry import get_active_region_profile
@@ -162,7 +167,7 @@ def review_tab_catalog() -> list[dict[str, Any]]:
                 for name in tab_filters(tab)
             ],
         }
-        for tab in KNOWN_TABS
+        for tab in QUEUES
         if tab != 'regions' or has_region_profile
     ]
 
@@ -174,8 +179,8 @@ def _tab_label(tab: str) -> str:
         profile = get_active_region_profile()
         if profile is not None and profile.display_name:
             return profile.display_name
-    return TAB_LABELS[tab][0]
+    return QUEUE_LABELS[tab][0]
 
 
 def _tab_description(tab: str) -> str:
-    return TAB_LABELS[tab][1]
+    return QUEUE_LABELS[tab][1]

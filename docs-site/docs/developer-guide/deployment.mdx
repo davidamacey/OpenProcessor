@@ -1,0 +1,121 @@
+---
+sidebar_position: 9
+title: Deployment, tiers and the CLI
+---
+
+# Deployment, tiers and the CLI
+
+How the stack is assembled from compose files, what the installer and the `./openprocessor` CLI do, and how an
+image gets released. The user pages are the [installer](../getting-started/installer.mdx),
+[Compose profiles](../getting-started/compose-profiles.mdx), [Local network](../deployment/local-network.mdx) and
+[Security](../deployment/security.mdx); this page explains the machinery behind them.
+
+<ArchitectureDiagram id="deployment-tiers" title="Deployment tiers and compose layers" height={1000} />
+
+## Compose files and layers
+
+`docker-compose.yml` is **deploy-safe on its own**: no `build:` blocks and no source mounts, so an installer can
+drop it into a directory with no checkout and `docker compose pull && up -d` without Docker shadowing an image's
+`/app/src` with an empty host folder. Every other file is an overlay, merged in order (later wins;
+[Docker: merge Compose files](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)). The one
+list of files is `compose_file_args` in `scripts/lib/compose_files.sh`; the CLI, the installer and
+`scripts/setup.sh` all call it, so they always act on the same files.
+
+| File | Added when | What it changes |
+|---|---|---|
+| `docker-compose.dev.yml` | `src/main.py` exists next to the compose file (a checkout) | Local builds and hot-reload mounts of `src/` and `scripts/` |
+| `docker-compose.home.yml` | `OP_FOOTPRINT` is `tiny` or `small` | About 10 containers on one small GPU: one `worker` and one `worker-fast` consume every always-on queue; the one-queue workers move to profile `split-workers`; memory limits per footprint |
+| `docker-compose.data-dir.yml` (+ `home-data-dir`) | `OP_DATA_DIR` is set | PostgreSQL and Valkey data under one host directory on SSD/NVMe instead of a Docker volume |
+| `docker-compose.backup-nas.yml` (+ `home-backup-nas`) | `OP_BACKUP_NAS_DIR` is set | A second backup place; refused unless the folder is a mounted share of its own |
+| `docker-compose.pgbouncer.yml` | `OP_DB_POOLER=pgbouncer` | PgBouncer in transaction mode for pooled connections; the beat lock, migrations and `db-migrate` keep a direct host |
+| `docker-compose.gpu-arbiter.yml` | opt in | `gpu-arbiter-worker`, the only service that mounts the Docker socket |
+| `docker-compose.gpu-clustering.yml` | opt in | A GPU for the auto-label worker so clustering can use cuML |
+| `docker-compose.quarantine.yml` | `./openprocessor quarantine on` | Makes one source folder writable by the front so the trash can move originals aside |
+| `docker-compose.docs.yml` | opt in | Serves this site locally |
+
+The **footprint** (`OP_FOOTPRINT`: `tiny`, `small`, `standard`) is one table of values (workers, PostgreSQL
+memory, Valkey memory, GPU residency) kept twice, `src/config/footprint.py` and `scripts/lib/footprint.sh`;
+`tests/test_footprint_tables.py` keeps them equal. `./openprocessor footprint set` re-runs the installer's
+checks against the host's floors.
+
+## Profiles and tiers
+
+A **profile** is a compose profile that starts services (`curation`, `training`, `evaluator`, `export`,
+`setup`, `segmenter`, `vlm`, `cropwright`, `render`, `video`, `monitoring`, `s3local`, `benchmark`); the table
+by service is [Compose profiles](../getting-started/compose-profiles.mdx). A **tier** is what the installer
+adds: `TIER_LIST` in `setup-openprocessor.sh` is `core curation segmenter vlm trainer cropwright render video`.
+The choice is recorded in `OP_TIERS` and read by `src/config/installed_tiers.py`, so the API can tell a person
+exactly which `--tiers` command would add a missing project tier (`workspace_tiers_missing`). Adding the project
+tiers (`curation`, `vlm`, `trainer`) to a library-only install needs no re-ingest. The video tier is refused
+until the DeepStream license is accepted: videos are then registered and played but not analyzed.
+
+GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`, `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`,
+`VLM_GPU_ID`, `MEDIA_GPU_ID`); compose files pin no GPU. `./openprocessor gpu plan` prints the placement.
+
+## Startup order and refusals
+
+`volumes-init` populates the shared volumes once, `postgres` and `valkey` become healthy, `db-migrate` runs
+`python -m scripts.db.migrate upgrade`, and every other Python service waits for it to complete. At start each
+process calls `wait_for_dependencies` and the schema check in `src/db/schema_check.py`: it refuses with
+`dependency_unavailable: <name>` or `schema_not_current` naming both revisions; there is no degraded mode.
+`reject_retired_env` refuses any retired variable before anything else initializes. Passwords are files under
+`./secrets` (mode 600, made by the installer before compose runs); a service mounts only the files it needs.
+
+## The installer
+
+`setup-openprocessor.sh` is the one-line installer (`curl ... | bash -s -- --tiers core,curation --unattended`).
+It checks the host (Docker, the NVIDIA Container Toolkit, disk, RAM, GPU memory against the footprint's floors),
+asks for consent before publishing beyond loopback (`OP_BIND_ADDRESS`), generates `.env` from `env.template`
+(`scripts/lib/env_generator.sh`), makes the secrets, pulls images by the digests in `images.lock`, exports and
+loads the model groups (`scripts/lib/model_setup.sh`, `model_groups.sh`, with the `model-export` image building
+TensorRT plans on the target card), loads the place names (`./openprocessor places install`), starts the stack,
+waits for readiness (`scripts/lib/api_ready.sh`, bounded by `OP_READY_TIMEOUT`) and prints the owner's setup
+link. It is also the upgrade path (`./openprocessor upgrade`): a pre-upgrade database dump, then `db-migrate`. The
+file list it installs is `release-manifest.txt`, read by `scripts/release/build_deploy_bundle.sh`.
+
+## The CLI
+
+`./openprocessor` (a bash script; `./scripts/openprocessor.sh` is the shim for a checkout) works in a checkout and
+in an installed directory, and is built from libraries in `scripts/lib/` (`cli_core.sh`, `cli_backup.sh`,
+`cli_footprint.sh`, `cli_gpu.sh`, `cli_network.sh`, `cli_quarantine.sh`, `cli_dev.sh`, `vlm_switch.sh`, ...).
+Subcommands: `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`, `health`,
+`models [status|install|repair]`, `export`, `download`, `profile`, `footprint`, `test`, `faces purge`,
+`ocr purge`, `places install`, `identity-text purge`, `user ...`, `backup ...`, `curation [up|down|logs|status|seed]`,
+`clean`, `update`, `upgrade`, `repair`, `uninstall`, `sample coco`, `config show`, `gpu plan`, `vlm ...`,
+`quarantine`, `train-mode`, `network`, `setup`. A checkout's `make` targets wrap the same libraries (`make up`,
+`make up-monitoring`, `make down`, `make logs-api`, `make restart-api`, `make status`, `make curation-up`). **From a
+git worktree always pass `-p <name>`**: the default project name is the live stack's.
+
+Docs are held to this list: `scripts/docs/check_docs_vs_code.py` fails a doc that names a command, flag or `make`
+target that does not exist.
+
+## Releasing images
+
+There is no CI image build. `scripts/release/build_and_publish.sh` (run by hand, or `make release`) builds every
+published image (`api`, `triton`, `trainer`, `segmenter`, `cropwright`, plus the Rust `server`, `frame-engine`,
+`postgres`, `export`, `ml` and `library-render` images) with the Docker build cache, gates on a **Trivy CRITICAL,HIGH
+scan**, and only with `--push` pushes digest-pinned tags and writes `images.lock` and its checksum for the
+installer to verify. `--dry-run` builds and scans and pushes nothing; `make release-verify` dry-runs the installer
+on the built bundle. Image file audits (`audit_image_files.py`, `image_budgets.tsv`) catch an untracked model or
+a size regression before a push. The registry is `davidamacey/<image>`; `OP_IMAGE_REPO` and `OP_IMAGE_TAG` select
+another. `docker/` holds the side-car images: `triton/`, `frame-engine/`, `op-server/`, `postgres/`, `trainer/`,
+`segmenter/`, `video-engine/`, `library-render/`, `bench/`, `test/`, and the shared `buildlib/`.
+
+## Cloud and Kubernetes
+
+`deploy/cloud/` has a cloud-init document (`user-data.yaml`, `first-boot.sh`) for a single GPU server, with
+per-provider folders: [A GPU server in the cloud](../deployment/cloud.mdx). `deploy/helm/openprocessor` is a Helm
+chart for many workers on many nodes, checked by rendering and by tests that compare it with the compose stack;
+it has not run on a cluster yet: [Kubernetes](../deployment/kubernetes.mdx).
+
+## Local development
+
+```bash
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
+make up            # core stack (Triton + API + PostgreSQL + the workers)
+make restart-api   # route changes need an API restart; src/ is mounted, most edits are live
+make dev-restart   # the code-mounting containers
+```
+
+Rebuild an image only when a Dockerfile or `requirements.txt` changes. See
+[Restart after pulling or updating](./restart-after-update.md).

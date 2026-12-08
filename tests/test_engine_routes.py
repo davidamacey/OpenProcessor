@@ -1,0 +1,370 @@
+"""The inference routes answer from the frame engine (fake engine, no picture library, no Triton).
+
+Each route sends the client's bytes to the engine once and maps the recorded tensors to today's
+response; the plan names the deployment's core encoder (``OP_CORE_ENCODER``).
+"""
+
+from __future__ import annotations
+
+import io
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from src.clients import frame_engine
+from src.config.settings import TritonModelConfig
+from src.domain import frame_engine_wire as wire
+from src.domain.content_ref import ContentRef, PhotoFile
+from src.services import engine_inference
+from tests._engine_fake import (
+    HEIGHT,
+    WIDTH,
+    FakeEngine,
+    detect_outputs,
+    face_outputs,
+    install,
+    ocr_outputs,
+    unit,
+)
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
+    return install(monkeypatch)
+
+
+@pytest.fixture
+def jpeg() -> bytes:
+    buf = io.BytesIO()
+    Image.new('RGB', (WIDTH, HEIGHT), 'white').save(buf, format='JPEG')
+    return buf.getvalue()
+
+
+@pytest.fixture
+def client() -> TestClient:
+    from src.main import app
+
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _image(jpeg: bytes) -> dict[str, Any]:
+    return {'image': ('a.jpg', jpeg, 'image/jpeg')}
+
+
+def _family(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+
+
+# --- /detect and the model test route ------------------------------------------------------------
+
+
+def test_detect_maps_the_engine_rows_to_normalized_boxes(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = detect_outputs(
+        [[0.1, 0.2, 0.5, 0.8], [0.0, 0.0, 0.1, 0.1]], [0.9, 0.1], [0, 1]
+    )
+    body = client.post('/detect', files=_image(jpeg)).json()
+    assert body['image'] == {'height': HEIGHT, 'width': WIDTH}
+    assert body['num_detections'] == 1  # the 0.1 score is below the default 0.25
+    det = body['detections'][0]
+    assert [round(det[k], 3) for k in ('x1', 'y1', 'x2', 'y2')] == [0.1, 0.2, 0.5, 0.8]
+    assert (det['class'], det['class_name'], round(det['confidence'], 2)) == (0, 'cat', 0.9)
+    photo, plan, _ = engine.calls[0]
+    assert photo == jpeg
+    assert plan.branches == ('detect',)
+    assert plan.detector is not None
+    assert plan.detector.model == TritonModelConfig.YOLO_MODEL
+
+
+def test_a_busy_engine_is_a_503_with_retry_after(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.error = frame_engine.EngineCallError('busy', overloaded=True)
+    for path in ('/detect', '/faces/detect', '/embed/image', '/ocr/predict', '/analyze'):
+        resp = client.post(path, files=_image(jpeg))
+        assert resp.status_code == 503, path
+        assert resp.headers['Retry-After'] == '5', path
+
+
+def test_an_inline_engine_call_gets_the_request_budget_and_a_spent_one_names_the_stage(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.error = frame_engine.EngineCallError(
+        'busy', overloaded=True, attempts=7, budget_spent=True, cause='slab', waited_s=30.1
+    )
+    resp = client.post('/detect', files=_image(jpeg))
+    assert resp.status_code == 503
+    assert resp.headers['Retry-After'] == '5'
+    assert 'stage=engine cause=slab attempts=7 waited_s=30.1' in resp.json()['detail']
+    assert engine.deadlines == [frame_engine.SYNC_DEADLINE_SECONDS]
+
+
+def test_the_model_test_route_answers_a_good_photo_and_refuses_an_unreadable_one(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def index(_self: Any) -> list[dict[str, str]]:
+        return [{'name': 'mine_trt_end2end', 'state': 'READY'}]
+
+    monkeypatch.setattr(
+        'src.services.models.triton_control.TritonControlService.get_repository_index', index
+    )
+    engine.outputs = detect_outputs([[0.1, 0.2, 0.5, 0.8]], [0.9], [0])
+    ok = client.post('/models/mine/test', files={'file': ('a.jpg', jpeg, 'image/jpeg')})
+    assert ok.status_code == 200
+    assert ok.json()['num_detections'] == 1
+    assert engine.calls[0][1].detector.model == 'mine_trt_end2end'  # type: ignore[union-attr]
+    engine.status = 'corrupt'
+    bad = client.post('/models/mine/test', files={'file': ('a.jpg', jpeg, 'image/jpeg')})
+    assert (bad.status_code, bad.json()['detail']) == (400, 'Invalid image file')
+
+
+# --- faces ---------------------------------------------------------------------------------------
+
+
+def test_faces_recognize_normalizes_boxes_landmarks_and_keeps_the_vectors(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = face_outputs(2)
+    body = client.post('/faces/recognize', files=_image(jpeg)).json()
+    assert body['num_faces'] == 2
+    assert len(body['embeddings']) == 2
+    face = body['faces'][0]
+    assert face['box'] == pytest.approx([0.1, 0.1, 0.3, 0.5])
+    assert face['landmarks'][:2] == pytest.approx([10 / WIDTH, 11 / HEIGHT])
+    assert 0 < face['quality'] <= 1
+    assert np.linalg.norm(body['embeddings'][0]) == pytest.approx(1.0, abs=1e-5)
+    assert engine.calls[0][1].branches == ('faces', 'face_embed')
+
+
+def test_faces_detect_runs_no_recogniser(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = face_outputs(1)
+    assert client.post('/faces/detect', files=_image(jpeg)).json()['num_faces'] == 1
+    assert engine.calls[0][1].branches == ('faces',)
+
+
+def test_an_undecodable_photo_is_the_400_of_the_face_routes(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.status = 'corrupt'
+    resp = client.post('/faces/detect', files=_image(jpeg))
+    assert (resp.status_code, resp.json()['detail']) == (400, 'Failed to decode image')
+
+
+# --- embed: the core encoder ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('key', 'model', 'size', 'recipe', 'width'),
+    [
+        ('pe', 'pe_image_encoder', 336, 'whole_frame', 1024),
+        ('mobileclip', 'mobileclip2_s2_image_encoder', 256, 'whole_frame_bilinear', 512),
+    ],
+)
+def test_embed_image_plan_and_answer_follow_the_core_encoder(
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    model: str,
+    size: int,
+    recipe: str,
+    width: int,
+) -> None:
+    _family(monkeypatch, key)
+    engine.outputs = {wire.WHOLE_EMBEDDING: unit(width)}
+    body = client.post('/embed/image', files=_image(jpeg), params={'use_cache': False}).json()
+    assert len(body['embedding']) == width
+    assert body['encoder'] == engine_inference.encoder_space('frame')
+    assert body['embedding_norm'] == pytest.approx(1.0, abs=1e-5)
+    embed = engine.calls[0][1].embed
+    assert (embed.model, embed.size, embed.frame_recipe) == (model, size, recipe)  # type: ignore[union-attr]
+
+
+def test_embed_boxes_use_the_crop_encoder_and_name_its_space(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _family(monkeypatch, 'mobileclip')
+    engine.outputs = {wire.CROP_EMBEDDINGS: unit(512, 2), wire.CROP_EMBEDDED: np.ones(2, np.bool_)}
+    resp = client.post(
+        '/embed/boxes', files=_image(jpeg), data={'boxes': '[[0.1,0.1,0.5,0.5],[0.2,0.2,0.9,0.9]]'}
+    )
+    body = resp.json()
+    assert body['num_boxes'] == 2
+    assert body['encoder'] == engine_inference.encoder_space('crop')
+    _, plan, boxes = engine.calls[0]
+    assert plan.crop_embed.crop_recipe == 'center_crop_bilinear'  # type: ignore[union-attr]
+    assert boxes is not None
+    assert boxes.shape == (2, 4)
+
+
+def test_vectors_of_another_width_are_the_502_and_nothing_is_returned(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _family(monkeypatch, 'mobileclip')
+    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    resp = client.post('/embed/image', files=_image(jpeg), params={'use_cache': False})
+    assert resp.status_code == 502
+    assert resp.json()['detail']['code'] == 'encoder_width_mismatch'
+
+
+@pytest.mark.parametrize('key', ['pe', 'mobileclip'])
+def test_text_uses_the_text_path_of_the_family(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    _family(monkeypatch, key)
+    width = 1024 if key == 'pe' else 512
+    seen: list[str] = []
+
+    class PE:
+        def encode_text(self, queries: list[str]) -> np.ndarray:
+            seen.append('pe')
+            return unit(1024, len(queries))
+
+    class Clip:
+        def encode_text(self, queries: list[str]) -> np.ndarray:
+            seen.append('mobileclip')
+            return unit(512, len(queries))
+
+    monkeypatch.setattr('src.services.inference._pe_text_encoder', lambda: PE())
+    monkeypatch.setattr('src.services.inference.clip_text_encoder', lambda: Clip())
+    body = client.post(
+        '/embed/text', json={'text': f'a cat {key}'}, params={'use_cache': False}
+    ).json()
+    assert seen == [key]
+    assert len(body['embedding']) == width
+    assert body['encoder'] == engine_inference.encoder_space('frame')
+
+
+# --- ocr -----------------------------------------------------------------------------------------
+
+
+def test_ocr_predict_filters_lines_and_keeps_the_response_shape(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = ocr_outputs(['HELLO', 'WORLD'])
+    body = client.post('/ocr/predict', files=_image(jpeg)).json()
+    assert body['full_text'] == 'HELLO WORLD'
+    assert body['num_texts'] == 2
+    region = body['regions'][0]
+    assert region['box'][:2] == [10.0, 10.0]
+    assert region['box_normalized'] == pytest.approx(
+        [10 / WIDTH, 10 / HEIGHT, 50 / WIDTH, 20 / HEIGHT]
+    )
+    assert region['rec_error'] is None
+    engine.outputs = ocr_outputs(['LOW'], rec=0.5)
+    assert client.post('/ocr/predict', files=_image(jpeg)).json()['num_texts'] == 0
+
+
+def test_ocr_of_an_undecodable_photo_is_the_422(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.status = 'corrupt'
+    assert client.post('/ocr/predict', files=_image(jpeg)).status_code == 422
+
+
+def test_a_failed_text_branch_is_the_502_not_no_text(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.branch_states = {'ocr': ('error', 'model_error')}
+    assert client.post('/ocr/predict', files=_image(jpeg)).status_code == 502
+
+
+# --- analyze -------------------------------------------------------------------------------------
+
+
+def _analyze_outputs(width: int) -> dict[str, Any]:
+    out = detect_outputs([[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.4]], [0.9, 0.8], [0, 1])
+    out |= face_outputs(1) | ocr_outputs(['HI'])
+    out[wire.WHOLE_EMBEDDING] = unit(width)
+    out[wire.CROP_EMBEDDINGS] = unit(width, 2, seed=5)
+    out[wire.CROP_EMBEDDED] = np.ones(2, np.bool_)
+    return out
+
+
+@pytest.mark.parametrize(('key', 'width'), [('pe', 1024), ('mobileclip', 512)])
+def test_analyze_is_one_engine_call_with_the_encoder_named(
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    width: int,
+) -> None:
+    _family(monkeypatch, key)
+    engine.outputs = _analyze_outputs(width)
+    body = client.post(
+        '/analyze',
+        files=_image(jpeg),
+        params={'include_embedding': True, 'include_face_embeddings': True},
+    ).json()
+    assert len(engine.calls) == 1
+    assert engine.calls[0][1].branches == (
+        'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr',
+    )  # fmt: skip
+    assert body['num_detections'] == 2
+    assert body['num_faces'] == 1
+    assert len(body['global_embedding']) == width
+    assert [len(d['embedding']) for d in body['detections']] == [width, width]
+    assert body['encoder'] == engine_inference.encoder_space('frame')
+    assert body['crop_encoder'] == engine_inference.encoder_space('crop')
+    assert body['ocr']['full_text'] == 'HI'
+    assert body['timing']['engine_ms'] >= 0
+    assert len(body['faces'][0]['embedding']) == 512
+
+
+def test_analyze_default_runs_no_encoder_and_names_none(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    body = client.post('/analyze', files=_image(jpeg)).json()
+    assert engine.calls[0][1].branches == ('detect', 'faces', 'ocr')
+    assert body['global_embedding'] is None
+    assert body['encoder'] is None
+
+
+def test_a_failed_face_branch_is_reported_and_keeps_the_other_stages(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = {'faces': ('error', 'model_error')}
+    body = client.post('/analyze', files=_image(jpeg)).json()
+    assert body['faces_error'] == 'faces_failed'
+    assert body['num_detections'] == 2
+
+
+def test_analyze_batch_counts_and_full_results(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    files = [('images', (f'i{i}.jpg', jpeg, 'image/jpeg')) for i in range(2)]
+    body = client.post(
+        '/analyze/batch', files=files, params={'enable_ocr': True, 'include_full_results': True}
+    ).json()
+    assert (body['processed_images'], body['total_detections'], body['total_faces']) == (2, 4, 2)
+    assert body['images_with_text'] == 2
+    assert len(engine.calls) == 2
+    assert body['results'][0]['encoder'] is None  # no embeddings were asked for
+
+
+# --- the file input ------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_photo_file_goes_to_the_engine_as_a_file_not_bytes(engine: FakeEngine) -> None:
+    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    photo = PhotoFile('source/a.jpg', ContentRef(10, 'a' * 32, 'b' * 64))
+    await engine_inference.encode_image(photo, use_cache=False)
+    assert engine.calls[0][0] is photo  # frame_engine.process builds the `source` input from it
+
+
+def test_the_source_input_of_a_photo_file_is_not_the_image_input() -> None:
+    photo = PhotoFile('source/a.jpg', ContentRef(10, 'a' * 32, 'b' * 64))
+    assert frame_engine._photo_input(photo).name() == wire.SOURCE
+    assert frame_engine._photo_input(b'x').name() == wire.IMAGE

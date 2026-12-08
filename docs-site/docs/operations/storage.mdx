@@ -5,73 +5,132 @@ title: Storage and sizing
 
 # Storage and sizing
 
-**Put the OpenSearch data directory on local NVMe.** Do not put it on a network share (NFS, SMB, a NAS
-volume), and keep it off the disk that holds your source images when that disk is shared. OpenSearch
-syncs its transaction log on every bulk request, flushes segments and merges them in the background;
-those are many small synced writes, which a local SSD absorbs and a network share does not under load.
+**Put the PostgreSQL data directory on local NVMe.** Do not put it on a network share (NFS, SMB, a NAS
+volume), and keep it off the disk that holds your source images when that disk is shared. PostgreSQL
+syncs its write-ahead log on every commit; that is many small synced writes, which a local SSD
+absorbs and a network share does not under load.
 
-## What was measured
+## Where your labels live
 
-One OpenSearch 3.6.0 node (2 GB heap, the project's index bodies and Lucene HNSW fields, random
-1024-dimension vectors in documents shaped like real crop and image documents, 60,000 crop documents
-plus 9,375 image documents per run, 4 bulk writers of 1,000 documents), data on local NVMe against
-data on the NAS array (md RAID6, ext4), same host and same moment. Raw files:
-`docs/benchmarks/write_path_*.json`; method and every number: `docs/research/ingest_write_path_investigation.md`.
+A project's photos, items, boxes, labels, clusters and vectors are rows in PostgreSQL (the
+record). A label is a claim in an append-only log; the item's current class, boxes and flags are
+folded from the machine results and the live claims, so a machine write never overwrites what a
+person decided. The core library (photos, vectors, recognized text) is in the same database. Back up the
+database with `./openprocessor backup now`; the commands are on
+[Upgrade, repair and back up](./upgrade-and-backup.mdx#back-up-your-data). The developer page
+[The storage record](../developer-guide/storage-record.mdx) lists the tables.
 
-| Case | NVMe | NAS |
-|---|---:|---:|
-| Documents per second, nothing else running (4 writers) | 3,199 | 2,631 |
-| Documents per second, 8 writers | 5,334 | 3,542 |
-| Flush time per run (node counter) | 3.4 s | 14.8 s |
-| Same run while two readers stream source photos from the same NAS (167 MB/s) | 2,511 docs/s, bulk p95 2.6 s | 1,106 docs/s, bulk p95 14.7 s, flush 26 s |
+## What a rebuild is
 
-Alone, the NAS costs about 18 percent of write speed. Sharing the array with the image reads
-costs 2.3 times, and the slowest bulk request grows from 2.6 to 14.7 seconds. A 100,000-image
-run at 36 images per second needs about 200 documents per second, so OpenSearch on a NAS keeps up
-with ingest; the damage is the tail (stalls during merges and while other jobs use the array), and
-every other consumer of that array pays for the merge traffic.
+The current state (`item_state`, `box_state`) and the summaries (the counts the cluster cards and
+review tabs show) are derived from the claims and results. A rebuild recomputes them from the
+record and writes only the rows that differ; it never changes a claim. The job kind
+`fold_rebuild` refolds a project in chunks and resumes after a pause, and the periodic worker
+recounts the summaries and corrects any drift. Nothing is emptied while readers run.
 
-## Sizing
+## Where the product keeps its own files
 
-| Quantity | Measured |
-|---|---:|
-| Index size per 100,000 small images (about 0.7 MP, 4.9 crops each) | 8.9 GiB (about 91 KB per image) |
-| Index size per 100,000 camera photos (20 MP, 2.4 crops each) | 4.4 GiB (about 47 KB per image) |
-| Index bytes per crop | about 19.5 KB |
-| Segments after a 100,000-image run (before any merge) | 128 to 159 |
+The product's own files are the photos you upload (the kept originals), and what it makes from them:
+thumbnails, previews, crops, exports, training files and snapshots, and the prepared video files. You choose
+where they live **once, at install**:
 
-Plan for about 20 KB per crop plus the same again for merge headroom: a million small images is
-about 90 GiB of index and needs about 180 GiB free. Merges rewrite data many times over (one
-real index merged 68 GB in total to hold a few GB), so free space is a hard requirement, not a
-comfort.
+| Way | Install option | What it is |
+|---|---|---|
+| Local folders (default) | none, or `--storage local` | `OP_STORAGE_URL=file:///data/store`, the `openprocessor-store` volume |
+| A cloud bucket | `--storage bucket --storage-url s3://<bucket>` | any S3-compatible service; add `--storage-endpoint <url>` when it is not AWS |
+| The local S3 server | `--storage local-s3` | the compose profile `s3local` (service `s3-local`, port `S3_LOCAL_PORT`, default 4614): a bucket named `openprocessor` on this host, with random keys made for you |
 
-## Moving the data directory to NVMe
+The installer writes the one setting `OP_STORAGE_URL` (and its companions) to `.env`. A bucket's access
+key and secret go in as files, never on the command line and never in `.env`:
+`--storage-access-key-id-file PATH --storage-secret-key-file PATH` (mode 600, both or neither; neither
+means the machine's own role). They are stored under `secrets/storage_s3/`. A plain `http://` endpoint
+sends your photos unencrypted, so the installer asks you to type `http` (unattended installs set
+`OP_ALLOW_HTTP_STORAGE=1`). `./openprocessor config show` prints one `storage:` line that says which way
+this install uses and never a key.
 
-`OP_OPENSEARCH_DATA` in `.env` is either a Docker volume name (the default, `opensearch_data`) or
-an absolute host path. To move an existing deployment:
+**The storage of an installed product cannot be switched.** To move, export your datasets, install fresh
+with the other option and import them.
 
-```bash
-./openprocessor stop                              # or: make down
-sudo mkdir -p /srv/opensearch-data
-sudo docker run --rm -v <project>_opensearch_data:/from -v /srv/opensearch-data:/to \
-  alpine sh -c 'cp -a /from/. /to/'               # <project> is COMPOSE_PROJECT_NAME
-sudo chown -R 1000:1000 /srv/opensearch-data # OpenSearch runs as uid 1000
-echo 'OP_OPENSEARCH_DATA=/srv/opensearch-data' >> .env
-./openprocessor start
-curl -s localhost:4607/_cluster/health            # green, then check the document counts
+### What you see in a bucket
+
+```text
+projects/<project key>/originals/<xx>/<sha256>
+projects/<project key>/derived/thumbs/<image id>/grid_360.jpg      (also mid_720, preview_1600)
+projects/<project key>/derived/crops/<image id>/<box id>_<variant>.jpg
+projects/<project key>/derived/exports/   training/   snapshots/   sidecars/   raw_previews/   video/
+incoming/<slug>/<upload id>/<index>          direct uploads waiting to be ingested
 ```
 
-Keep the old volume until the counts match, then remove it.
+### What never moves
 
-## Ingest settings that depend on where the files are
+Your source folders and source buckets (read in place), the database, the model files, the local
+derived-file cache and scratch folder (`OP_STORAGE_SCRATCH_ROOT`, needed with a bucket), the landing folder,
+the trainer's own run folder, the slideshow render and music folders, and logs and monitoring data.
 
-- `OP_INGEST_READ_THREADS` (default 8): threads per API worker that read a batch's source files in
-  parallel. One read after another from a share ran at 155 MB/s; 16 in parallel at 700 MB/s.
-- `OP_INGEST_INFLIGHT_MB` (default 1024): decoded megabytes one worker holds. Photos the GPU
-  decode takes are counted by their encoded size, so a 16-photo request of 20 MP no longer fills
-  the whole budget.
+### Set the bucket up
 
-Index-level levers that were tried and are not recommended for bulk runs on this index type
-(`refresh_interval` -1 or 30 s were 28 percent slower, because the HNSW graph is then built in
-one large flush; `translog.durability: async` gained 3 to 12 percent and gives up the crash
-guarantee) are in the investigation file.
+- **Private.** No public access, no public read policy. The API reads the product's files itself and
+  serves them to you; it never hands out presigned read URLs for them.
+- **Never versioned.** A versioned bucket would keep an erased photo as an old version, so the API
+  refuses to start when versioning is enabled or suspended.
+- **Lifecycle rules.** Expire `incoming/` after one day, and abort incomplete multipart uploads
+  ([S3 lifecycle: abort incomplete multipart uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)).
+  The `s3local` profile sets the first rule for you.
+- **CORS, only for direct upload.** With `OP_UPLOAD_DIRECT=true` (install option `--upload-direct`, with
+  `--s3-public-endpoint <url>` when the browser reaches the bucket at another address; `--storage local-s3`
+  sets that address and the CORS rule itself) the browser sends photos straight to the
+  bucket ([S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors.html)). Allow the origin of
+  your frontend, the methods `POST` and `PUT`, and `ExposeHeaders: ETag`: the browser must read each
+  part's `ETag`, and the upload stops without it.
+
+## Put the databases on SSD or NVMe (`OP_DATA_DIR`)
+
+PostgreSQL, Valkey and the file store keep their data in Docker named volumes, which live in Docker's
+data root. When that root is a spinning array, every PostgreSQL commit waits on the write-ahead
+log: on one measured host the commit took 40 to 60 ms and the database phase was 78 to 87 percent
+of an ingest request. Solid-state storage is a requirement for all three data directories (`postgres`, `valkey`, `store`).
+
+Set one line in `.env` to an absolute directory on SSD or NVMe:
+
+```bash
+OP_DATA_DIR=/srv/openprocessor
+```
+
+The CLI, `make` and `scripts/setup.sh` then add `docker-compose.data-dir.yml` by themselves (with
+plain Compose add `-f docker-compose.data-dir.yml`). The data goes to `$OP_DATA_DIR/postgres`,
+`$OP_DATA_DIR/valkey` and `$OP_DATA_DIR/store`, plus an empty `$OP_DATA_DIR/postgres-free-space` the backup worker reads
+the disk's free space from; `./openprocessor start` creates them. Without the setting nothing changes.
+The installer and `./openprocessor status` warn when the data location is on a rotating disk
+(read from the kernel's `queue/rotational` flag, through md, LVM and device-mapper), or say they
+could not determine it.
+
+### Moving existing databases
+
+`start` refuses when `OP_DATA_DIR` is set, a named volume of this project holds data and the
+matching directory is empty: it never starts with empty databases. Move the data once:
+
+```bash
+./openprocessor stop
+P=<COMPOSE_PROJECT_NAME>; D=/srv/openprocessor      # the value of OP_DATA_DIR
+sudo mkdir -p $D/postgres $D/valkey $D/store
+for pair in openprocessor-pg:postgres openprocessor-queue:valkey openprocessor-store:store; do
+  sudo docker run --rm -v ${P}_${pair%%:*}:/from:ro -v $D/${pair##*:}:/to \
+    alpine sh -c 'cp -a /from/. /to/'
+done
+sudo du -s $D/*                                      # compare with the volumes' sizes
+echo "OP_DATA_DIR=$D" >> .env
+./openprocessor start
+```
+
+Check `./openprocessor status` and the project item counts before you rely on
+it. The old volumes are kept; remove them (`docker volume rm`) only after you are satisfied.
+
+## Moving the whole install directory
+
+Move the install directory (with the `OP_DATA_DIR` folder when it is inside), then run
+`./setup-openprocessor.sh --dir NEW --adopt-moved-install` (add `--dry-run` first). It checks that the old place
+holds no install, that no container of the project runs, and that every path in `.env` and the generated
+overlays can be rewritten without doubt; then it saves the originals, rewrites the old path, re-creates the bind
+store volume that pointed at the old data folder (the data stays in the folder) and updates `state.json` last.
+It refuses, changing nothing, on a copy, a running stack, an ambiguous path or a data folder that did not move.
+Details: [Moving an install directory](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#moving-an-install-directory).

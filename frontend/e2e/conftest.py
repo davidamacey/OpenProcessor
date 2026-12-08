@@ -1,6 +1,6 @@
 """Shared fixtures for the stubbed-backend Playwright/pytest e2e suite.
 
-See docs/design/test-audit-2026-09-24.md recommendation 5 (P1-1) and
+See the test audit, recommendation 5 (P1-1), and
 CLAUDE.md's "Development" section.
 
 The harness lives in ``harness/`` and is loaded as plugins below:
@@ -44,8 +44,42 @@ intercept in the browser, so a static build is enough — no dev server,
 no SSR.
 """
 
+from pathlib import Path
+
+import pytest
+
+
 pytest_plugins = [
-    "harness.server",
-    "harness.stub",
-    "harness.page_log",
+    'harness.server',
+    'harness.stub',
+    'harness.page_log',
 ]
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        '--screenshots-dir',
+        default=None,
+        help='write the video-on-map pictures (start, middle, end) to this folder, named by video '
+        'id; for private clips, a folder nobody opens (`fixtures/video_pictures.py`)',
+    )
+
+
+@pytest.fixture(scope='session')
+def browser_context_args(browser_context_args):
+    """Dates follow the browser's locale and zone, so the suite fixes both: assertions on a date read the same on any host.
+
+    `bypass_csp` is a test-only browser option (https://playwright.dev/python/docs/api/class-browser#browser-new-context-option-bypass-csp):
+    the app's own policy (`kit.csp`, hashes only, no `unsafe-eval`) refuses what Playwright itself runs
+    in the page, namely `add_script_tag` for axe-core and the string predicates of `wait_for_function`.
+    The built app still ships the strict policy; `nginxEdge.test.ts` and the container smoke test
+    check what is served.
+    """
+    return {**browser_context_args, 'locale': 'en-US', 'timezone_id': 'UTC', 'bypass_csp': True}
+
+
+@pytest.fixture(scope='session')
+def screenshots_dir(request):
+    """The folder of `--screenshots-dir`, or None when pictures were not asked for."""
+    chosen = request.config.getoption('--screenshots-dir')
+    return None if chosen is None else Path(chosen)

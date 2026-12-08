@@ -28,6 +28,24 @@ from src.config.env import (
 )
 
 
+#: The ``text_recognizer`` values: ``ocr`` is the text detector plus recogniser of the engine's
+#: ``ocr`` branch (today's reader); ``line_reader`` reads the whole region cut as one line with the
+#: model ``text_line_reader_model``; ``pair`` reads the cut with both, PP-OCR and the line reader, and
+#: folds the two readings into one text with an agreement (``resolve_reader_pair``). Unlike
+#: ``line_reader``, a ``pair`` profile still works when the line reader is not installed: it reads
+#: with PP-OCR alone.
+TEXT_RECOGNIZERS: tuple[str, ...] = ('ocr', 'line_reader', 'pair')
+
+#: The ``text_vote_method`` values: ``off`` writes no vote; ``best_frame`` gives every frame of a group
+#: the reading with the highest weakest-character confidence; ``aligned_vote`` is the
+#: confidence-weighted vote over readings aligned to their medoid (``src/domain/region_text.py``).
+TEXT_VOTE_METHODS: tuple[str, ...] = ('off', 'best_frame', 'aligned_vote')
+#: The ``text_vote_basis`` values: which photos count as frames of one object. ``near_dup`` is the
+#: current item-level near-duplicate group; ``capture_window`` is that group cut where two photos
+#: were taken more than ``text_vote_window_s`` apart.
+TEXT_VOTE_BASES: tuple[str, ...] = ('near_dup', 'capture_window')
+
+
 @dataclass(frozen=True)
 class DetectionProfile:
     """Aspect/area heuristics and Triton model identity for one region type.
@@ -65,9 +83,9 @@ class DetectionProfile:
     text_hint_len_max: int = 10
     # OCR text-hint re-pass after a segmenter miss: locate text on the item
     # crop and re-prompt the segmenter on a sub-crop around it. Runs only
-    # when this is on, ``ocr_pipeline_model`` is set and the segmenter leg
-    # is enabled (see ``text_hint_active``). Independent of ``text_reader``:
-    # the hint can locate a text-bearing region without storing its text.
+    # when this is on and the segmenter leg is enabled (see ``text_hint_active``).
+    # Independent of ``text_reader``: the hint can locate a text-bearing region
+    # without storing its text.
     text_hint_enabled: bool = True
     # Require both a letter and a digit in a text-hint candidate's text.
     # Off by default; a profile whose region text always mixes the two
@@ -84,9 +102,14 @@ class DetectionProfile:
     human_detector_version: str = '1'
 
     # OCR wiring.
-    ocr_rec_model: str = 'paddleocr_rec_trt'
+    ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
-    ocr_pipeline_model: str = 'ocr_pipeline'
+    # Which recogniser reads a region cut (``TEXT_RECOGNIZERS``). ``line_reader`` and ``pair`` need a
+    # model and a version below; both stay empty otherwise. ``pair`` ignores ``text_confident_char_min``
+    # (the tier comes from the two readers' agreement).
+    text_recognizer: str = 'ocr'
+    text_line_reader_model: str = ''
+    text_line_reader_version: str = ''
     # Region-text reader (src/services/detection/region_text.py). Which
     # reader fills ``region_text``: 'vlm' (the verify call's reading),
     # 'ocr' (the OCR pipeline on the region crop), 'vlm_then_ocr' (OCR
@@ -133,6 +156,24 @@ class DetectionProfile:
     text_format: str = ''
     text_placeholders: frozenset[str] = field(default_factory=frozenset)
     text_reject_sequences: bool = False
+    # Fold map for matching only (``src/domain/region_text.py``): characters a
+    # reader confuses (O and 0), upper-case, one character each. Never rewrites
+    # the shown text.
+    text_confusables: dict[str, str] = field(default_factory=dict)
+    # Text on an object: the profile's regions carry identity text, so the library's mode
+    # (``OP_IDENTITY_TEXT_MAX_MODE`` and the project's policy) decides whether a reading is read,
+    # stored and shown. ``text_confident_char_min`` is the per-character minimum probability from
+    # which a reading is ``confident``; 0.0 means the profile has no confident tier.
+    identity_text: bool = False
+    text_confident_char_min: float = 0.0
+    # The vote over the frames of one object (``TEXT_VOTE_METHODS``, ``TEXT_VOTE_BASES``). ``off``
+    # keeps every frame's own reading (run R7 did not measure a gain). ``text_vote_window_s`` only
+    # applies to the ``capture_window`` basis; a group needs ``text_vote_min_frames`` photos with a
+    # reading to vote.
+    text_vote_method: str = 'off'
+    text_vote_basis: str = 'capture_window'
+    text_vote_window_s: float = 5.0
+    text_vote_min_frames: int = 2
     segmenter_text_prompt: str = ''
     secondary_shape_groups: frozenset[str] = field(default_factory=frozenset)
     # Region profiles only: the item class names (matched against an item's
@@ -156,6 +197,10 @@ class DetectionProfile:
     # class. True = confident detections take their class id from the
     # registry directly.
     assigns_class: bool = False
+    # Ingest detectors: what the model serves. 'fused' = boxes ready to use (the
+    # [300, 6] ``output0``); 'raw' = boxes that need suppression. The deployment's
+    # secondary profile is always 'raw'.
+    detector_output: str = 'fused'
     # Ingest primary only: labels.txt-style file naming the model's own
     # classes (line index = class id), recorded as the proposal name.
     labels_path: str = ''
@@ -174,6 +219,11 @@ class DetectionProfile:
     # '' (default) means the caller falls back to "Region".
     display_name_singular: str = ''
 
+    def __post_init__(self) -> None:
+        if self.detector_output not in ('fused', 'raw'):
+            msg = f"detector_output must be 'fused' or 'raw', not {self.detector_output!r}"
+            raise ValueError(msg)
+
     @property
     def reads_text(self) -> bool:
         """``False`` for a text-free profile (``text_reader='none'``)."""
@@ -181,7 +231,7 @@ class DetectionProfile:
 
     def text_hint_active(self, segmenter_enabled: bool) -> bool:
         """Whether the OCR text-hint re-pass runs for this profile."""
-        return self.text_hint_enabled and bool(self.ocr_pipeline_model) and segmenter_enabled
+        return self.text_hint_enabled and segmenter_enabled
 
     @classmethod
     def from_env(
@@ -192,7 +242,7 @@ class DetectionProfile:
         base: DetectionProfile | None = None,
     ) -> DetectionProfile:
         """Build a :class:`DetectionProfile` from ``{prefix}*`` env vars,
-        mirroring :meth:`CurationConfig.from_env` / :meth:`RegionFields.from_env`.
+        mirroring :meth:`CurationConfig.from_env`.
 
         Prefixes in use: ``OP_INGEST_PRIMARY_`` / ``OP_INGEST_SECONDARY_``
         (ingest item detectors, ``routers/curation/ingest.py``) and
@@ -232,6 +282,8 @@ class DetectionProfile:
             elif isinstance(current, tuple):
                 item_type = type(current[0]) if current else str
                 overrides[f.name] = tuple(_list_items(var, raw, item_type, keep_empty=True))
+            elif isinstance(current, dict):
+                overrides[f.name] = _json_str_map(var, raw)
             elif isinstance(current, frozenset):
                 # Element type from the annotation (an empty default carries
                 # none): ``frozenset[int]`` fields parse ints.
@@ -245,6 +297,21 @@ class DetectionProfile:
     def env_overrides_present(cls, prefix: str) -> bool:
         """``True`` if any ``{prefix}<FIELD>`` env var is set."""
         return any(env_is_set(f'{prefix}{f.name.upper()}') for f in fields(cls))
+
+
+def _json_str_map(var: str, raw: str) -> dict[str, str]:
+    """``raw`` as a JSON object of string pairs; anything else raises :class:`EnvError`."""
+    import json
+
+    try:
+        value = json.loads(raw)
+    except ValueError as exc:
+        raise EnvError(var, raw, 'must be a JSON object of strings') from exc
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise EnvError(var, raw, 'must be a JSON object of strings')
+    return value
 
 
 def _list_items(var: str, raw: str, item_type: type, *, keep_empty: bool) -> list[Any]:

@@ -6,10 +6,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from src.config.box_limit import MAX_BOXES_PER_ITEM
+from src.config.detection_profile import TEXT_RECOGNIZERS, TEXT_VOTE_BASES, TEXT_VOTE_METHODS
 from src.config.env import env_str
+from src.domain.region_text import confusables_issue
+from src.domain.text_consensus import TEXT_READER_MODES
 from src.services.config_store.pack_validation import NAME_RE, RESERVED_NAMES
 from src.services.config_store.profile_issues import region_issue as _issue
-from src.services.detection.region_text import TEXT_READER_MODES
 from src.services.labeling.vlm_endpoints import vlm_configured
 
 
@@ -30,12 +33,16 @@ PROFILE_FIELD_RANGES: dict[str, tuple[float, float]] = {
     'text_crop_margin': (0.0, 1.0),
     'batch_limit': (1, 256),
     'input_size': (32, 2048),
-    'max_regions_per_item': (1, 64),
+    # Never above what one item may hold (src/config/box_limit.py).
+    'max_regions_per_item': (1, min(64, MAX_BOXES_PER_ITEM)),
     # (0, 1] -- exclusive 0, checked separately below.
     'region_nms_iou': (0.0, 1.0),
     'gate_hit_window': (1, 1000),
     'gate_hit_miss_threshold': (1, 1000),
     'gate_hit_sample_floor': (0.0, 1.0),
+    'text_confident_char_min': (0.0, 1.0),
+    'text_vote_window_s': (0.0, 3600.0),
+    'text_vote_min_frames': (2, 64),
 }
 _MULTIPLE_OF_32_FIELDS = ('input_size',)
 
@@ -56,6 +63,12 @@ _DEFAULT_TEXT_FIELDS = (
     'text_format',
     'text_placeholders',
     'text_reject_sequences',
+    'text_confusables',
+    'text_confident_char_min',
+    'text_vote_method',
+    'text_vote_basis',
+    'text_vote_window_s',
+    'text_vote_min_frames',
 )
 
 
@@ -170,6 +183,96 @@ def _check_ranges(profile: DetectionProfile) -> list[ValidationIssue]:
     return issues
 
 
+def _check_recogniser(profile: DetectionProfile) -> list[ValidationIssue]:
+    """``text_recognizer`` is a known value and the line reader's model and version go with it."""
+    if profile.text_recognizer not in TEXT_RECOGNIZERS:
+        return [
+            _issue(
+                'profile_field_range',
+                'error',
+                f'{profile.text_recognizer!r} is not one of {sorted(TEXT_RECOGNIZERS)}',
+                field='text_recognizer',
+                detail={'allowed': sorted(TEXT_RECOGNIZERS), 'value': profile.text_recognizer},
+            )
+        ]
+    named = [
+        f for f in ('text_line_reader_model', 'text_line_reader_version') if getattr(profile, f)
+    ]
+    if profile.text_recognizer in ('line_reader', 'pair'):
+        issues = [
+            _issue(
+                'profile_field_range',
+                'error',
+                f'text_recognizer is {profile.text_recognizer}, so {f} is required',
+                field=f,
+                detail={'value': ''},
+            )
+            for f in ('text_line_reader_model', 'text_line_reader_version')
+            if f not in named
+        ]
+        if profile.text_recognizer == 'pair':
+            issues += _check_pair(profile)
+        return issues
+    if named:
+        return [
+            _issue(
+                'text_fields_ignored',
+                'warning',
+                'text_recognizer is ocr; the line reader fields have no effect',
+                detail={'fields': named},
+            )
+        ]
+    return []
+
+
+def _check_pair(profile: DetectionProfile) -> list[ValidationIssue]:
+    """A ``pair`` profile reads with the two readers only (a VLM reading has no place in the pair's
+    agreement, so ``text_reader`` is ``ocr``), and its tier comes from their agreement."""
+    issues = []
+    if profile.text_reader != 'ocr':
+        issues.append(
+            _issue(
+                'profile_field_range',
+                'error',
+                f'text_recognizer is pair, so text_reader must be ocr, not {profile.text_reader}',
+                field='text_reader',
+                detail={'allowed': ['ocr'], 'value': profile.text_reader},
+            )
+        )
+    if profile.text_confident_char_min:
+        issues.append(
+            _issue(
+                'text_fields_ignored',
+                'warning',
+                'text_recognizer is pair; text_confident_char_min has no effect '
+                '(the tier comes from the two readers agreeing)',
+                detail={'fields': ['text_confident_char_min']},
+            )
+        )
+    return issues
+
+
+def _check_vote(profile: DetectionProfile) -> list[ValidationIssue]:
+    """``text_vote_method`` and ``text_vote_basis`` are known values."""
+    issues: list[ValidationIssue] = []
+    for field, allowed in (
+        ('text_vote_method', TEXT_VOTE_METHODS),
+        ('text_vote_basis', TEXT_VOTE_BASES),
+    ):
+        value = getattr(profile, field)
+        if value not in allowed:
+            issues.append(
+                _issue(
+                    'profile_field_range',
+                    'error',
+                    f'{value!r} is not one of {sorted(allowed)}',
+                    field=field,
+                    detail={'allowed': sorted(allowed), 'value': value},
+                )
+            )
+    return issues
+
+
 def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if profile.text_reader not in TEXT_READER_MODES:
@@ -182,6 +285,8 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
             )
         )
         return issues
+    issues += _check_recogniser(profile)
+    issues += _check_vote(profile)
     for field in ('text_charset', 'text_format', 'text_pattern'):
         value = getattr(profile, field)
         if not value:
@@ -190,6 +295,11 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
             re.compile(value)
         except re.error as exc:
             issues.append(_issue('text_regex_invalid', 'error', f'{field}: {exc}', field=field))
+    bad_map = confusables_issue(profile.text_confusables, profile.text_charset)
+    if bad_map is not None:
+        issues.append(
+            _issue('text_confusables_invalid', 'error', bad_map, field='text_confusables')
+        )
     if profile.text_reader == 'none':
         non_default = [
             f
@@ -209,15 +319,6 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
     if profile.text_reader in _TEXT_READING_MODES and not vlm_configured():
         issues.append(
             _issue('vlm_not_configured', 'warning', 'no VLM is configured; falls back to OCR')
-        )
-    if profile.text_hint_enabled and not profile.ocr_pipeline_model:
-        issues.append(
-            _issue(
-                'text_hint_inactive_no_ocr',
-                'warning',
-                'text_hint_enabled but ocr_pipeline_model is empty',
-                field='ocr_pipeline_model',
-            )
         )
     return issues
 

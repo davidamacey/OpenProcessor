@@ -1,0 +1,53 @@
+{
+  "language": "en",
+  "dateparser_language": "en",
+  "english_name": "English",
+  "little_words": [
+    "in", "at", "on", "of", "with", "from", "during", "the", "a", "an", "my", "our", "me", "i", "we",
+    "some", "all", "photos", "photo", "pictures", "picture", "images", "image", "pics", "pic", "taken",
+    "shot", "show", "find", "and", "to", "for", "near", "around", "that", "which", "where", "when",
+    "were", "was", "is", "are", "by", "there", "any", "every"
+  ],
+  "any_words": ["or"],
+  "none_words": ["not", "without"],
+  "months": {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7,
+    "august": 8, "september": 9, "sept": 9, "october": 10, "november": 11, "december": 12
+  },
+  "month_needs_cue": ["may"],
+  "month_cue_words": ["in"],
+  "seasons": {
+    "winter": "winter", "spring": "spring", "summer": "summer", "autumn": "autumn", "fall": "autumn"
+  },
+  "dates": {
+    "yesterday": ["yesterday"],
+    "last": ["last"],
+    "this": ["this"],
+    "ago": ["ago"],
+    "last_after": false,
+    "units": {
+      "day": "day", "days": "day", "week": "week", "weeks": "week", "weekend": "weekend",
+      "month": "month", "months": "month", "year": "year", "years": "year"
+    },
+    "numbers": {
+      "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+      "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "a": 1, "an": 1
+    },
+    "relative_cues": ["ago", "yesterday", "today", "tomorrow", "last", "next"],
+    "time_of_day": ["noon", "midnight", "morning", "afternoon", "evening", "night"],
+    "time_suffixes": ["am", "pm"]
+  },
+  "camera_make_forms": {
+    "fuji": "fujifilm"
+  },
+  "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
+  "camera_cue_before": [
+    ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"],
+    ["on", "a"], ["with", "a"], ["on", "an"], ["with", "an"], ["using", "a"], ["using", "an"], ["using"]
+  ],
+  "camera_make_cue_after": [
+    ["photos"], ["photo"], ["pictures"], ["picture"], ["pics"], ["pic"], ["shots"], ["images"]
+  ],
+  "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
+  "plural_suffixes": ["es", "s"]
+}

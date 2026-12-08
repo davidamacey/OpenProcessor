@@ -15,7 +15,7 @@ and be writable before workers start).
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
-    Counter,
+    Gauge,
     Histogram,
     generate_latest,
 )
@@ -34,23 +34,23 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
 )
 
 
-# ---------------------------------------------------------------------------
-# Ingest OCC upsert. A blind bulk upsert can silently clobber
-# human-applied labels whenever a deterministic ``crop_id`` already
-# exists. The OCC-aware upsert helper preserves human-set guard fields
-# and surfaces these two counters so Grafana can show the fix firing in
-# production.
-# ---------------------------------------------------------------------------
-
-OP_INGEST_OCC_FINAL_CONFLICT = Counter(
-    'op_ingest_occ_final_conflict',
-    'Ingest upsert OCC writes that exhausted retries (skipped without clobber).',
+# Free fraction (0-1) of each volume the API watches; the alert on a filling disk reads it.
+# Every process measures the same filesystem, so any one's latest value is the value.
+DISK_FREE_RATIO = Gauge(
+    'op_disk_free_ratio',
+    'Free fraction of a volume (data).',
+    labelnames=('volume',),
+    multiprocess_mode='livemostrecent',
 )
 
-OP_INGEST_PRESERVED_HUMAN_LABEL = Counter(
-    'op_ingest_preserved_human_label',
-    'Ingest upserts that preserved a pre-existing human-applied label field.',
-    labelnames=('field',),
+
+# The finish time of each backup target's newest restore point (Unix seconds); the monitoring profile alerts on a
+# value that stops moving. Set by the beat tick (``services/backup/schedule.py``) in whichever child runs it.
+BACKUP_LAST_SUCCESS = Gauge(
+    'op_backup_last_success_timestamp',
+    'Unix time the newest restore point of a backup target finished.',
+    labelnames=('target',),
+    multiprocess_mode='livemostrecent',
 )
 
 

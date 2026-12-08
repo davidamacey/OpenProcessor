@@ -9,7 +9,6 @@ import PromoteModal from './PromoteModal.svelte';
 import { ApiError } from '$lib/api_errors';
 import { getPromoteJob, promoteTrainJob } from '$lib/api_train';
 import type { PromoteJobStatus } from '$lib/types_train';
-import { defaultTritonName } from '$lib/promote';
 import { toastStore } from '$stores/toast.svelte';
 
 vi.mock('$lib/api_train', async () => {
@@ -176,17 +175,6 @@ describe('PromoteModal gate failure — full-class remap missing (OpenProcessor 
   });
 });
 
-describe('defaultTritonName', () => {
-  it('is the Triton-safe job id with no version suffix', () => {
-    expect(defaultTritonName('2026-09-25T17-01-25_yolo26s')).toBe(
-      '2026-09-25T17-01-25_yolo26s',
-    );
-    expect(defaultTritonName('a:b.c')).toBe('a_b_c');
-    expect(defaultTritonName('x'.repeat(80))).toHaveLength(64);
-    expect(defaultTritonName('2026-09-25T17-01-25_yolo26s')).not.toMatch(/_v\d+$/);
-  });
-});
-
 describe('PromoteModal success toast', () => {
   const RES = {
     job_id: 'run-1',
@@ -322,7 +310,18 @@ describe('PromoteModal background job (#87)', () => {
     mountOpen({ attachJob: pj('building') });
     expect(target.querySelector('[data-testid="promote-progress"]')).not.toBeNull();
     expect(current()).toBe('promote-phase-building');
-    expect(phaseOf('exporting')!.textContent).toContain('✓');
+    expect(phaseOf('exporting')!.querySelector('svg[aria-label="done"]')).not.toBeNull();
     expect(target.querySelector('button[type="submit"]')).toBeNull();
+  });
+
+  it("the Triton name pattern is valid under the browser's v flag and enforces the charset", () => {
+    mountOpen();
+    const input = target.querySelector<HTMLInputElement>('input[pattern]')!;
+    // Browsers compile `pattern` as ^(?:pattern)$ with the v flag, where an unescaped hyphen in
+    // a class is a syntax error and the pattern is silently not enforced.
+    const re = new RegExp(`^(?:${input.pattern})$`, 'v');
+    expect(re.test('my-model_1')).toBe(true);
+    expect(re.test('bad name')).toBe(false);
+    expect(re.test('bad/name')).toBe(false);
   });
 });

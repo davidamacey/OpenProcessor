@@ -1,7 +1,7 @@
 /**
  * Pure-module tests for the shared curation-defaults record: parsing,
  * the axis policy table, and the derived helpers. No fetch, no store —
- * see docs/design/curation-settings-ui-plan-2026-09-21.md §6.2.
+ * see the curation settings UI plan §6.2.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -36,13 +36,15 @@ describe('parseCurationSettings', () => {
   it('parses the real documented body, resource_links in served order', () => {
     const docs = { ...LINK, id: 'swagger', url: '/docs', kind: 'docs', reachable: null };
     const raw = {
-      defaults: { cluster: 'ivf' },
+      defaults: { vlm: 'a' },
+      revision: 4,
       updated_at: '2026-09-20T23:04:39+00:00',
       updated_by: null,
       resource_links: [docs, LINK],
     };
     expect(parseCurationSettings(raw)).toEqual({
-      defaults: { cluster: 'ivf' },
+      defaults: { vlm: 'a' },
+      revision: 4,
       updated_at: '2026-09-20T23:04:39+00:00',
       updated_by: null,
       resource_links: [docs, LINK],
@@ -60,7 +62,13 @@ describe('parseCurationSettings', () => {
   });
 
   it('treats the first-run body as normal, not an error', () => {
-    const raw = { defaults: {}, updated_at: null, updated_by: null, resource_links: [] };
+    const raw = {
+      defaults: {},
+      revision: 0,
+      updated_at: null,
+      updated_by: null,
+      resource_links: [],
+    };
     expect(parseCurationSettings(raw)).toEqual(EMPTY_CURATION_SETTINGS);
   });
 
@@ -72,8 +80,8 @@ describe('parseCurationSettings', () => {
   });
 
   it('drops non-string values per-entry, siblings survive', () => {
-    const raw = { defaults: { cluster: 'ivf', sort: 7 } };
-    expect(parseCurationSettings(raw).defaults).toEqual({ cluster: 'ivf' });
+    const raw = { defaults: { vlm: 'a', sort: 7 } };
+    expect(parseCurationSettings(raw).defaults).toEqual({ vlm: 'a' });
   });
 
   it('preserves an axis id this build has never heard of (open-map round trip)', () => {
@@ -87,7 +95,7 @@ describe('SETTINGS_AXES', () => {
     const ids = SETTINGS_AXES.map((a) => a.axis);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.sort()).toEqual(
-      ['cluster', 'detection_profile', 'prompt_pack', 'sort', 'vlm'].sort(),
+      ['detection_profile', 'prompt_pack', 'sort', 'vlm'].sort(),
     );
   });
 
@@ -100,7 +108,7 @@ describe('SETTINGS_AXES', () => {
 });
 
 // Settable-ness is the server's per-entry `settable` flag, never this
-// build's opinion — mirrors OpenProcessor main after (B): cluster, sort
+// build's opinion — mirrors OpenProcessor main after (B): sort
 // and prompt_pack settable; detection_profile display-only.
 describe('settableAxes / advisoryAxes', () => {
   const entry = (id: string, settable?: boolean) => ({
@@ -110,7 +118,6 @@ describe('settableAxes / advisoryAxes', () => {
     ...(settable === undefined ? {} : { settable }),
   });
   const methods = {
-    cluster_methods: [entry('ivf', true)],
     review_sorts: [entry('recent', true)],
     detection_profiles: [entry('widget_tag', false)],
     prompt_packs: [entry('generic_item_v1', true)],
@@ -120,7 +127,6 @@ describe('settableAxes / advisoryAxes', () => {
 
   it('follows the server flag', () => {
     expect(settableAxes(methods).map((a) => a.axis)).toEqual([
-      'cluster',
       'sort',
       'prompt_pack',
       'vlm',
@@ -149,7 +155,6 @@ describe('settableAxes / advisoryAxes', () => {
 describe('axisOptions', () => {
   it('drops shadow/disabled entries and appends no synthetic sentinel', () => {
     const methods: MethodsResponse = {
-      cluster_methods: [],
       review_sorts: [
         { id: 'recent', label: 'Recent first', status: 'stable' },
         { id: 'uncertainty_entropy', label: 'Uncertainty', status: 'experimental' },
@@ -174,7 +179,6 @@ describe('axisOptions', () => {
 describe('effectiveDefaultId / isPinned', () => {
   const spec = axisSpec('sort')!;
   const methods: MethodsResponse = {
-    cluster_methods: [],
     review_sorts: [
       { id: 'recent', label: 'Recent first', status: 'stable', default: true },
       { id: 'uncertainty_entropy', label: 'Uncertainty', status: 'experimental' },
@@ -214,9 +218,9 @@ describe('sort axis blurb (m10, 2026-09-24 interactive pass)', () => {
     expect(sortSpec.blurb).not.toMatch(/REPLACES/i);
   });
 
-  it('states the actual precedence: only tabs with no tuned default of their own use it', () => {
+  it('states the actual precedence: only a queue with no tuned default of its own uses it', () => {
     const sortSpec = axisSpec('sort')!;
-    expect(sortSpec.blurb).toMatch(/no tuned default of their own/i);
+    expect(sortSpec.blurb).toMatch(/no tuned default of its own/i);
   });
 });
 
@@ -255,7 +259,6 @@ describe('vlm axis (W9)', () => {
     { id: 'gone', label: 'Gone', status: 'disabled' as const, settable: true },
   ];
   const methods = {
-    cluster_methods: [],
     review_sorts: [],
     overlays: [],
     scores: [],

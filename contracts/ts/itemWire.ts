@@ -14,6 +14,15 @@ export interface AssistBoxWire {
   attributes: AssistAttributeWire[];
 }
 
+export interface ClusterRef {
+  uid: string | null;
+  partition_id: string;
+  state: string | null;
+  score: number | null;
+  margin: number | null;
+  display_no: number | null;
+}
+
 export interface ItemAssistWire {
   run_id: string;
   run_created_at: string;
@@ -25,6 +34,23 @@ export interface ItemAssistWire {
   class_confidence: string | null;
   attributes: AssistAttributeWire[];
   boxes: AssistBoxWire[];
+}
+
+export interface ItemCapture {
+  taken_local: string | null;
+  taken_utc: string | null;
+  offset_minutes: number | null;
+  time_source: string | null;
+  offset_source: string | null;
+  time_precision: string | null;
+  camera_make: string | null;
+  camera_model: string | null;
+  lens_model: string | null;
+  focal_length_mm: number | null;
+  focal_length_35mm: number | null;
+  orientation: number | null;
+  has_location: boolean | null;
+  exif_status: string | null;
 }
 
 export interface ItemTextLine {
@@ -42,14 +68,12 @@ export interface ItemWire {
   id: string;
   crop_id: string;
   image_id: string;
-  image_path: string;
-  source_image_path: string;
   bbox_norm: number[];
   class_id: number | null;
   class_name: string | null;
   class_source: string | null;
   confidence: number;
-  embedding_state: string | null;
+  embedding_states: Record<string, string>;
   class_confidence: number | null;
   class_confidence_source: string | null;
   label_source: string | null;
@@ -70,15 +94,11 @@ export interface ItemWire {
   vlm_proposed_class_name: string | null;
   proposed_class_id: number | null;
   proposed_class_name: string;
+  display_name: string;
+  display_name_kind: string;
   needs_new_class: boolean;
   needs_new_class_note: string | null;
-  cluster_id: number | null;
-  cluster_kind: string | null;
-  cluster_distance: number | null;
-  cluster_similarity: number | null;
-  cluster_is_core: boolean | null;
-  cluster_nearest_id: number | null;
-  cluster_subid: string | null;
+  cluster: ClusterRef | null;
   class_excluded: boolean;
   excluded_reason: string | null;
   excluded_at: string | null;
@@ -95,6 +115,8 @@ export interface ItemWire {
   crop_rank_in_image: number | null;
   crop_area_norm: number | null;
   blur_lap_ratio: number | null;
+  clarity_label: string | null;
+  rank_label: string | null;
   proposal_name: string | null;
   detector_class_name: string | null;
   detector_class_id: number | null;
@@ -115,11 +137,16 @@ export interface ItemWire {
   mistakenness_version: string | null;
   mistakenness_scored_at: string | null;
   uniqueness_score: number | null;
-  dup_group_id: unknown;
-  dup_group_size: number | null;
-  dup_is_representative: boolean | null;
+  near_dup_group_id: unknown;
+  near_dup_group_size: number | null;
+  near_dup_is_representative: boolean | null;
   updated_at: string;
   thumbnail_url: string;
+  preview_url: string;
+  geometry_revision: number;
+  geometry_source: string;
+  geometry_locked: boolean;
+  lock_label: string | null;
   region_status: string | null;
   region_reason: string | null;
   region_rejection_reason: string | null;
@@ -162,6 +189,7 @@ export interface ItemWire {
   combine_merged_origins: string[];
   item_text_lines: ItemTextLine[];
   assist: ItemAssistWire | null;
+  capture: ItemCapture | null;
 }
 
 export type ItemWireKey = keyof ItemWire;
@@ -170,14 +198,12 @@ export const ITEM_WIRE_KEYS = [
   'id',
   'crop_id',
   'image_id',
-  'image_path',
-  'source_image_path',
   'bbox_norm',
   'class_id',
   'class_name',
   'class_source',
   'confidence',
-  'embedding_state',
+  'embedding_states',
   'class_confidence',
   'class_confidence_source',
   'label_source',
@@ -198,15 +224,11 @@ export const ITEM_WIRE_KEYS = [
   'vlm_proposed_class_name',
   'proposed_class_id',
   'proposed_class_name',
+  'display_name',
+  'display_name_kind',
   'needs_new_class',
   'needs_new_class_note',
-  'cluster_id',
-  'cluster_kind',
-  'cluster_distance',
-  'cluster_similarity',
-  'cluster_is_core',
-  'cluster_nearest_id',
-  'cluster_subid',
+  'cluster',
   'class_excluded',
   'excluded_reason',
   'excluded_at',
@@ -223,6 +245,8 @@ export const ITEM_WIRE_KEYS = [
   'crop_rank_in_image',
   'crop_area_norm',
   'blur_lap_ratio',
+  'clarity_label',
+  'rank_label',
   'proposal_name',
   'detector_class_name',
   'detector_class_id',
@@ -243,11 +267,16 @@ export const ITEM_WIRE_KEYS = [
   'mistakenness_version',
   'mistakenness_scored_at',
   'uniqueness_score',
-  'dup_group_id',
-  'dup_group_size',
-  'dup_is_representative',
+  'near_dup_group_id',
+  'near_dup_group_size',
+  'near_dup_is_representative',
   'updated_at',
   'thumbnail_url',
+  'preview_url',
+  'geometry_revision',
+  'geometry_source',
+  'geometry_locked',
+  'lock_label',
   'region_status',
   'region_reason',
   'region_rejection_reason',
@@ -290,6 +319,7 @@ export const ITEM_WIRE_KEYS = [
   'combine_merged_origins',
   'item_text_lines',
   'assist',
+  'capture',
 ] as const satisfies readonly ItemWireKey[];
 
 /** Region-of-interest attributes (fixed wire names, whatever the storage names). */
@@ -322,6 +352,7 @@ export const REVIEW_EXTRA_KEYS = [
   'reason',
 ] as const;
 export const SEARCH_EXTRA_KEYS = [
+  'score_space',
   'semantic_score',
 ] as const;
 export const TRAINING_CANDIDATE_EXTRA_KEYS = [

@@ -4,13 +4,12 @@
 are the generic curation ingest front door: they create ``images`` +
 ``items`` documents, backed by
 :class:`~src.services.curation.ingest.CurationIngestService`. Importing
-an already-labeled dataset will be ``POST /datasets/imports`` (planned,
-route not yet built — ``dataset_import.import_dataset()`` exists as
-a pure Python API with no HTTP route fronting it yet) — the per-image
+an already-labeled dataset is ``POST /datasets/imports`` (see
+``datasets.py``) — the per-image
 ``/import_labels*`` routes this module used to carry are deleted
 outright (no 410). Everything else in this
 module (status/backlog introspection, the path-existence lookup) is
-unchanged pure-OpenSearch read queries.
+read queries over the record.
 
 The ingest endpoints require a detector to be configured — a
 ``DetectionProfile`` naming a Triton model that already serves item
@@ -20,29 +19,37 @@ module ships no domain-specific class taxonomy or detector weights.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import asyncio
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.config import DetectionProfile, RegionStatus, get_region_fields
+from src.clients import photo_path, photo_path_errors, photo_path_keys
+from src.config.direct_upload import direct_upload_enabled
+from src.config.project_context import current_project, current_project_id
+from src.config.projects import CORE_SLUG
+from src.config.storage import allowed_source_roots
+from src.core.db_session import DbSessionDep
+from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import EngineUnavailableError
+from src.domain.content_ref import PhotoFile
+from src.domain.display_names import model_display_name
+from src.domain.ingest_words import status_note
 from src.routers._errors import server_error
-from src.routers.curation._common import (
-    OpenSearchDep,
-    RegistryDep,
-    images_index,
-    items_index,
-    router,
-)
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
-    BatchIngestResponse as _BatchIngestResponse,
-    BatchIngestSummaryResponse as _BatchIngestSummaryResponse,
+    CurationBatchIngestResponse as _BatchIngestResponse,
+    IngestImageRequest,
+    IngestImageResponse,
+    batch_response,
+    image_response,
+)
+from src.routers.curation._ingest_config_models import (
     IngestBatchConfig,
     IngestConfigResponse,
     IngestDetectorInfo,
     IngestDetectorLabel,
-    IngestImageRequest,
-    IngestImageResponse,
     IngestRegionDrainConfig,
     IngestRegionDrainResponse,
     IngestStatusResponse,
@@ -51,18 +58,38 @@ from src.routers.curation._common_models import (
     _PathLookupRequest,
     _PathLookupResponse,
 )
+from src.services.core_ingest_adapter import core_totals
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.image_serving import UNSERVABLE_PATH_ERROR, is_servable_image_path
-from src.services.curation.index_bootstrap import ensure_indexes
 from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
 from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, ERROR_KIND_UNSERVABLE_PATH
 from src.services.curation.ingest_policy_store import get_ingest_policy
+from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
-from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
-from src.utils.file_read import read_files
+from src.services.library.erased_originals import erased_positions
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.config import DetectionProfile
+
+
+async def _fingerprints(paths: Sequence[str]) -> list[PhotoFile | photo_path_errors.PhotoPathError]:
+    """The file of each servable path, described by the front (one ``fingerprint`` call); an item
+    the front cannot read is its :class:`~src.clients.photo_path_errors.PhotoPathError`."""
+    keys = await asyncio.to_thread(lambda: [photo_path_keys.file_key(p) for p in paths])
+    try:
+        answers = await photo_path.get_photo_path_client().fingerprint(keys)
+    except photo_path_errors.PhotoPathUnavailableError as exc:
+        raise EngineUnavailableError(str(exc)) from exc
+    return [
+        a if isinstance(a, photo_path_errors.PhotoPathError) else PhotoFile(k, a)
+        for a, k in zip(answers, keys, strict=True)
+    ]
 
 
 class IngestBatchItem(IngestImageRequest):
@@ -83,49 +110,26 @@ class IngestBatchRequest(BaseModel):
     ingest_run_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
-@router.post('/ingest/image', response_model=IngestImageResponse)
+@router.post('/ingest/image', dependencies=[DISK_GUARD], response_model=IngestImageResponse)
 async def curation_ingest_image(
     body: IngestImageRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> IngestImageResponse:
     """Ingest a single image from a path already reachable inside the container."""
     if not is_servable_image_path(body.path):
         raise HTTPException(status_code=422, detail=f'{body.path}: {UNSERVABLE_PATH_ERROR}')
-    await ensure_indexes(opensearch)
-    [image_bytes] = await read_files([body.path])
-    if isinstance(image_bytes, OSError):
-        raise HTTPException(
-            status_code=404, detail=f'cannot read {body.path}: {image_bytes}'
-        ) from None
+    [file] = await _fingerprints([body.path])
+    if isinstance(file, photo_path_errors.PhotoPathError):
+        raise HTTPException(status_code=404, detail=f'cannot read {body.path}: {file.detail}')
 
-    service = await get_ingest_service(opensearch, registry)
-    result = await service.ingest_one(image_bytes, body.path, source=body.source)
-    await service.refresh_indexes()
-    if result.status == 'success' and result.image_id:
-        await schedule_open_vocab_after_ingest(opensearch, service, [result.image_id])
-    return IngestImageResponse(
-        status=result.status,
-        image_id=result.image_id,
-        image_path=result.image_path,
-        imohash=result.imohash,
-        n_crops=result.n_crops,
-        n_regions=result.n_region_queued,
-        n_embedded=result.n_embedded,
-        n_not_embedded=result.n_not_embedded,
-        n_embed_failed=result.n_embed_failed,
-        n_filtered=result.n_filtered,
-        error=result.error,
-        error_kind=result.error_kind,
-        source_identifier=result.source_identifier,
-        secondary_detector_error=result.secondary_detector_error,
-    )
+    service = await get_ingest_service(registry)
+    result = await service.ingest_one(file, body.path, source=body.source)
+    return image_response(result)
 
 
-@router.post('/ingest/batch', response_model=_BatchIngestResponse)
+@router.post('/ingest/batch', dependencies=[DISK_GUARD], response_model=_BatchIngestResponse)
 async def curation_ingest_batch(
     body: IngestBatchRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> _BatchIngestResponse:
     """Ingest a batch of images from paths already reachable inside the container.
@@ -133,7 +137,7 @@ async def curation_ingest_batch(
     Every item shares its ``source`` tag independently; a per-item read
     failure is reported as a ``failed`` result rather than aborting the
     whole batch. To ingest an already-labeled dataset, use
-    ``POST /datasets/imports`` (planned, route not yet built).
+    ``POST /datasets/imports``.
 
     The whole-image detector inference is issued in batched Triton calls
     (one per ``DetectionProfile.batch_limit`` chunk), so a larger batch
@@ -147,10 +151,9 @@ async def curation_ingest_batch(
             status_code=413,
             detail=f'{len(body.items)} items exceeds the per-request limit of {max_items}',
         )
-    await ensure_indexes(opensearch)
-    service = await get_ingest_service(opensearch, registry)
+    service = await get_ingest_service(registry)
 
-    images: list[bytes] = []
+    files: list[PhotoFile] = []
     paths: list[str] = []
     failed_early: list[IngestImageResponse] = []
     servable = []
@@ -166,91 +169,58 @@ async def curation_ingest_batch(
                     error_kind=ERROR_KIND_UNSERVABLE_PATH,
                 )
             )
-    for item, data in zip(servable, await read_files([i.path for i in servable]), strict=True):
-        if isinstance(data, OSError):
+    answers = await _fingerprints([i.path for i in servable]) if servable else []
+    erased_early: list[IngestImageResponse] = []
+    for item, file in zip(servable, answers, strict=True):
+        if isinstance(file, photo_path_errors.PhotoPathError):
             failed_early.append(
                 IngestImageResponse(
                     status='failed',
                     image_path=item.path,
-                    error=str(data),
+                    error=f'cannot read {item.path}: {file.detail}',
                     error_kind=ERROR_KIND_DECODE_FAILED,
                 )
             )
         else:
-            images.append(data)
+            files.append(file)
             paths.append(item.path)
+
+    # A file whose content was erased from its source folder stays erased (owner ruling M13).
+    erased = await erased_positions(current_project_id(), files)
+    if erased:
+        erased_early = [
+            IngestImageResponse(
+                status='duplicate',
+                image_path=paths[i],
+                error='the content was erased from this library; add it again by upload',
+            )
+            for i in sorted(erased)
+        ]
+        files = [f for i, f in enumerate(files) if i not in erased]
+        paths = [p for i, p in enumerate(paths) if i not in erased]
 
     # The service stamps one source per call; honour the per-item tag when
     # the batch agrees on one (the common case — a driver tags a whole run).
     sources = {item.source for item in body.items}
     batch_result = (
         await service.ingest_batch(
-            images,
+            files,
             paths,
             source=sources.pop() if len(sources) == 1 else 'batch',
             ingest_run_id=body.ingest_run_id,
         )
-        if images
+        if files
         else None
     )
-    if batch_result is not None:
-        await schedule_open_vocab_after_ingest(
-            opensearch,
-            service,
-            [r.image_id for r in batch_result.results if r.status == 'success' and r.image_id],
-        )
-    return _batch_response(batch_result, failed_early)
-
-
-def _batch_response(
-    batch_result: Any,
-    failed_early: list[IngestImageResponse],
-) -> _BatchIngestResponse:
-    """Merge per-item pre-flight failures with a service ``BatchIngestResult``."""
-    results = list(failed_early)
-    summary = _BatchIngestSummaryResponse(failed=len(failed_early))
-    if batch_result is not None:
-        results.extend(
-            IngestImageResponse(
-                status=r.status,
-                image_id=r.image_id,
-                image_path=r.image_path,
-                imohash=r.imohash,
-                n_crops=r.n_crops,
-                n_regions=r.n_region_queued,
-                n_embedded=r.n_embedded,
-                n_not_embedded=r.n_not_embedded,
-                n_embed_failed=r.n_embed_failed,
-                n_filtered=r.n_filtered,
-                error=r.error,
-                error_kind=r.error_kind,
-                source_identifier=r.source_identifier,
-                secondary_detector_error=r.secondary_detector_error,
-            )
-            for r in batch_result.results
-        )
-        summary.successful += batch_result.summary.successful
-        summary.duplicates += batch_result.summary.duplicates
-        summary.failed += batch_result.summary.failed
-        summary.crops_indexed += batch_result.summary.crops_indexed
-        summary.secondary_detector_failures += batch_result.summary.secondary_detector_failures
-        summary.n_embedded += batch_result.summary.n_embedded
-        summary.n_not_embedded += batch_result.summary.n_not_embedded
-        summary.n_embed_failed += batch_result.summary.n_embed_failed
-        summary.n_filtered += batch_result.summary.n_filtered
-
-    if summary.failed == 0:
-        status: Any = 'success'
-    elif summary.successful == 0:
-        status = 'error'
-    else:
-        status = 'partial'
-    return _BatchIngestResponse(status=status, summary=summary, results=results)
+    if batch_result is not None and current_project().record.slug == CORE_SLUG:
+        # a run of the core library: the counts a directory ingest reports
+        batch_result.summary = await core_totals(batch_result)
+    return batch_response(batch_result, failed_early, erased_early)
 
 
 @router.get('/ingest/status', response_model=IngestStatusResponse)
 async def ingest_status(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     run_id: Annotated[
         str | None,
         Query(description='Scope counts to one POST /ingest/upload run_id.'),
@@ -262,47 +232,11 @@ async def ingest_status(
     that ``ingest_run_id`` -- an upload run's own images doc field,
     set by ``POST /ingest/upload``'s optional ``run_id`` form field.
     """
-    await ensure_indexes(opensearch)
-    query: dict[str, Any] = (
-        {'term': {'ingest_run_id': run_id}} if run_id is not None else {'match_all': {}}
-    )
-    body = {
-        'size': 0,
-        'track_total_hits': True,
-        'query': query,
-        'aggs': {
-            'by_source': {
-                'terms': {'field': 'source', 'size': 64},
-            },
-            # Filter to the last 14 days in the query rather than
-            # date-histogramming the whole index and slicing to [:14] in
-            # Python -- the histogram used to run over every doc ever
-            # indexed just to keep the first 14 desc-sorted buckets.
-            'by_day': {
-                'filter': {'range': {'indexed_at': {'gte': 'now-14d/d'}}},
-                'aggs': {
-                    'days': {
-                        'date_histogram': {
-                            'field': 'indexed_at',
-                            'calendar_interval': 'day',
-                            'order': {'_key': 'desc'},
-                        },
-                    },
-                },
-            },
-        },
-    }
     try:
-        resp = await opensearch.search(index=images_index(), body=body)
+        summary = await ingest_summary(session, run_id)
     except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    total = (resp.get('hits') or {}).get('total', {}).get('value', 0)
-    aggs = resp.get('aggregations') or {}
-    return IngestStatusResponse(
-        total=total,
-        by_source=(aggs.get('by_source') or {}).get('buckets', []),
-        by_day=((aggs.get('by_day') or {}).get('days') or {}).get('buckets', []),
-    )
+        raise server_error(503, 'database unavailable', exc) from exc
+    return IngestStatusResponse(**summary, note=status_note(summary['total']))
 
 
 def _detector_info(profile: DetectionProfile) -> IngestDetectorInfo | None:
@@ -312,6 +246,7 @@ def _detector_info(profile: DetectionProfile) -> IngestDetectorInfo | None:
     labels = detector_labels(profile)
     return IngestDetectorInfo(
         model=profile.detector_model,
+        display_name=model_display_name(profile.detector_model),
         version=profile.detector_version,
         input_size=profile.input_size,
         assigns_class=profile.assigns_class,
@@ -322,7 +257,7 @@ def _detector_info(profile: DetectionProfile) -> IngestDetectorInfo | None:
 
 
 @router.get('/ingest/config', response_model=IngestConfigResponse)
-async def ingest_config(opensearch: OpenSearchDep) -> IngestConfigResponse:
+async def ingest_config() -> IngestConfigResponse:
     """Typed ingest capability + limits.
 
     ``upload``/``batch``/``region_drain`` are all real config, not
@@ -334,16 +269,15 @@ async def ingest_config(opensearch: OpenSearchDep) -> IngestConfigResponse:
     stability verdict uses.
     """
     from src.config import get_curation_config
-    from src.services.curation.image_serving import _configured_roots
     from src.services.curation.region_drain import (
         region_drain_poll_interval_s,
         region_drain_stable_polls,
     )
 
     cfg = get_curation_config()
-    policy = await get_ingest_policy(opensearch)
+    policy = await get_ingest_policy()
     try:
-        detector = _detector_info((await refreshed_ingest_profiles(opensearch)).primary)
+        detector = _detector_info((await refreshed_ingest_profiles()).detectors[0])
     except (ValueError, IngestProfileUnresolvedError) as exc:
         raise server_error(503, 'ingest misconfigured', exc) from exc
     return IngestConfigResponse(
@@ -352,10 +286,11 @@ async def ingest_config(opensearch: OpenSearchDep) -> IngestConfigResponse:
             max_bytes_per_request=cfg.upload_max_bytes_per_request,
             accepted_extensions=list(cfg.upload_accepted_extensions),
             persists_bytes=True,
+            direct=direct_upload_enabled(),
         ),
         batch=IngestBatchConfig(
             max_items=cfg.batch_max_items_per_request,
-            source_roots=[str(r) for r in _configured_roots(cfg)],
+            source_roots=[str(r) for r in allowed_source_roots(cfg)],
         ),
         region_drain=IngestRegionDrainConfig(
             poll_interval_s=region_drain_poll_interval_s(),
@@ -367,7 +302,9 @@ async def ingest_config(opensearch: OpenSearchDep) -> IngestConfigResponse:
 
 
 @router.get('/ingest/region_drain', response_model=IngestRegionDrainResponse)
-async def ingest_region_drain(opensearch: OpenSearchDep) -> IngestRegionDrainResponse:
+async def ingest_region_drain(
+    session: DbSessionDep,
+) -> IngestRegionDrainResponse:
     """Region-detection worklog: how many items are still waiting for the
     detection worker.
 
@@ -405,37 +342,22 @@ async def ingest_region_drain(opensearch: OpenSearchDep) -> IngestRegionDrainRes
         check_region_dependencies,
         stall_reason as _stall_reason,
     )
-    from src.services.curation.region_drain import observe_drain
+    from src.services.curation.region_drain import observe_drain, pending_region_counts
     from src.services.detection.profile_registry import region_profile_or_neutral
-    from src.services.triton_control import TritonControlService
+    from src.services.models.triton_control import TritonControlService
 
-    await ensure_indexes(opensearch)
-    fields = get_region_fields()
-    body = {
-        'size': 0,
-        'aggs': {
-            'by_status': {
-                'terms': {'field': fields.status, 'size': 16},
-            },
-        },
-    }
     try:
-        resp = await opensearch.search(index=items_index(), body=body)
+        pending_detection, pending_verification = await pending_region_counts(session)
     except Exception as exc:
         # Never answer zeros on an outage: total_unfinished == 0 is the
         # "worker caught up" signal a walker proceeds on.
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    raw: dict[str, int] = {}
-    for bucket in (resp.get('aggregations') or {}).get('by_status', {}).get('buckets', []):
-        raw[bucket.get('key', '')] = int(bucket.get('doc_count', 0))
-    pending_detection = raw.get(RegionStatus.PENDING_DETECTION, 0)
-    pending_verification = raw.get(RegionStatus.PENDING_VERIFICATION, 0)
+        raise server_error(503, 'database unavailable', exc) from exc
     total_unfinished = pending_detection + pending_verification
-    verdict = observe_drain(total_unfinished)
+    verdict = await observe_drain(session, total_unfinished)
 
     control = TritonControlService()
     dependencies = await check_region_dependencies(
-        control.get_repository_index, region_profile_or_neutral()
+        session, control.get_repository_index, region_profile_or_neutral()
     )
     dependency_responses = [
         RegionDependencyStatusResponse(
@@ -467,7 +389,7 @@ async def ingest_region_drain(opensearch: OpenSearchDep) -> IngestRegionDrainRes
 )
 async def curation_ingest_path_lookup(
     body: _PathLookupRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> _PathLookupResponse:
     """Filter a list of paths down to those already ingested.
 
@@ -482,40 +404,4 @@ async def curation_ingest_path_lookup(
     if not body.image_paths:
         return _PathLookupResponse(known_paths={})
 
-    # OpenSearch terms-query has a default 65,536 limit per call; we
-    # accept up to 10k client-side and chunk internally as a margin.
-    result: dict[str, str] = {}
-    chunk_size = 10_000
-    for i in range(0, len(body.image_paths), chunk_size):
-        chunk = body.image_paths[i : i + chunk_size]
-        resp = await opensearch.search(
-            index=images_index(),
-            body={
-                'size': len(chunk),
-                '_source': ['image_id', 'image_path', 'source_identifier'],
-                'query': {
-                    'bool': {
-                        'should': [
-                            {'terms': {'image_path': chunk}},
-                            {'terms': {'source_identifier': chunk}},
-                        ],
-                        'minimum_should_match': 1,
-                    }
-                },
-            },
-        )
-        chunk_set = set(chunk)
-        for hit in resp.get('hits', {}).get('hits', []):
-            src = hit.get('_source') or {}
-            iid = src.get('image_id')
-            if not iid:
-                continue
-            # Key the result by whichever of the two fields is one of the
-            # requested paths -- a doc found via source_identifier keys
-            # under that identifier, not the (unrelated to the caller)
-            # persisted image_path.
-            for field in ('image_path', 'source_identifier'):
-                p = src.get(field)
-                if p and p in chunk_set:
-                    result[p] = iid
-    return _PathLookupResponse(known_paths=result)
+    return _PathLookupResponse(known_paths=await known_image_paths(session, body.image_paths))

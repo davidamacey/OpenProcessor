@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._fake_config_opensearch import FakeConfigOpenSearch
 from curation.test_proposal_denylist import _labeler
 from src.services.labeling.detector_hint import detector_hint_for
 from src.services.labeling.vlm_models import ItemCrop
@@ -97,15 +95,10 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake_os = FakeConfigOpenSearch()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return TestClient(app)
 
 
@@ -151,54 +144,14 @@ def test_missing_value_defaults_off(app_client: TestClient) -> None:
 
 
 def _wire_label_batch(
-    tmp_path: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    pack: PromptPack,
-    seen: list[Any],
-    doc_extra: dict[str, Any] | None = None,
-) -> tuple[Any, Any]:
-    import io
-    from types import SimpleNamespace
+    monkeypatch: pytest.MonkeyPatch, state_extra: dict[str, Any] | None = None
+) -> Any:
+    from curation.vlm_record_world import VlmWorld, item
 
-    from _registry_doc_fake import InMemoryRegistry
-    from PIL import Image
-
-    import src.routers.curation.vlm as vlm_mod
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.config.curation_accessors import base_curation_config
-
-    items = base_curation_config().items_index
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    (tmp_path / 'default').mkdir(exist_ok=True)
-    (tmp_path / 'default' / 'c1.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    async def _no_pack(_os: Any) -> None:
-        return None
-
-    monkeypatch.setattr(vlm_mod, '_default_pack_name', _no_pack)
-    fake = QueryFakeOpenSearch(
-        {
-            items: {
-                'c1': {
-                    'crop_id': 'c1',
-                    'image_path': '/data/c1.jpg',
-                    'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-                    'class_source': 'item_proposal',
-                    'class_validated': False,
-                    **(doc_extra or {}),
-                }
-            }
-        }
-    )
-
-    return vlm_mod, fake
+    world = VlmWorld({'c1': item(**(state_extra or {}))})
+    world.registry.add('widget')
+    world.install(monkeypatch)
+    return world
 
 
 class _RecordingLabeler:
@@ -220,22 +173,14 @@ class _RecordingLabeler:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('pct', 'hinted'), [(0, False), (50, True), (95, False)])
 async def test_label_batch_attaches_the_stored_detector_name_only_when_enabled(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, pct: int, hinted: bool
+    monkeypatch: pytest.MonkeyPatch, pct: int, hinted: bool
 ) -> None:
-    from src.routers.curation.vlm import VlmLabelBatchRequest
+    from src.services.curation.vlm_batch import run_label_batch
 
     pack = dataclasses.replace(GENERIC_ITEM_PACK, detector_hint_min_confidence_pct=pct)
-    vlm_mod, fake = _wire_label_batch(
-        tmp_path,
-        monkeypatch,
-        pack,
-        [],
-        doc_extra={'detector_class_name': 'car', 'detector_confidence': 0.9},
-    )
+    _wire_label_batch(monkeypatch, {'detector_class_name': 'car', 'detector_confidence': 0.9})
     crops: list[Any] = []
-    monkeypatch.setattr(
-        vlm_mod, 'get_vlm_labeler', lambda *_a, **_k: _RecordingLabeler(pack, crops)
-    )
-    await vlm_mod.vlm_label_batch(VlmLabelBatchRequest(crop_ids=['c1']), fake)
+    labeler = _RecordingLabeler(pack, crops)
+    await run_label_batch(labeler, ['c1'])
     assert len(crops) == 1
     assert crops[0].detector_class == ('car' if hinted else '')

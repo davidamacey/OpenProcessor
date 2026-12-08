@@ -37,7 +37,7 @@ hosted-model call on a car crop from set P: set P was not touched in this note.
   was used only for the encoders. Distractors use their stored product box. Each image is decoded
   once in a loader worker; every (model, variant) square is cut from that frame.
 - **Encoders** (public weights, research venv, fp16 autocast, L2-normalised):
-  PE-Core-L14-336 (production model, `timm` weights, repo preprocessing `src/utils/pe_preprocess.py`
+  PE-Core-L14-336 (production model, `timm` weights, repo preprocessing `scripts/bench/pe_preprocess.py`
   reproduced exactly: a test pins the centre variant to it; cosine to the stored production
   vectors on 40 Z2 crops: mean 0.985, min 0.920); MobileCLIP2-S2 (the repo's reparameterised
   export weights); DINOv2-L/14 (224 px, CLS; matches the Hugging Face reference at cosine 0.998 on

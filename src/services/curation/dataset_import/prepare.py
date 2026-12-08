@@ -11,13 +11,14 @@ resumes the job in another process never re-resolves them.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.core.logging import get_logger
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG, DatasetIssue
 from src.services.curation.dataset_import.mapping import (
     ClassMappingEntry,
@@ -28,6 +29,7 @@ from src.services.curation.dataset_import.mapping import (
     resolve_mapping,
     suggest_mapping,
 )
+from src.services.curation.dataset_import.paths import local_source
 from src.services.curation.dataset_import.regions import (
     ParentCandidate,
     attach_region_boxes,
@@ -39,14 +41,10 @@ from src.services.curation.dataset_import.scan import scan_dataset, source_sha
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.clients.curation_opensearch import ClassRegistryFile
-    from src.clients.curation_opensearch.registry import ClassRegistry
+    from src.services.classes.registry import ClassRegistry, RegistryDoc
     from src.services.curation.dataset_import.options import DatasetPreviewRequest
     from src.services.curation.dataset_import.paths import PathGuard
     from src.services.curation.dataset_import.scan import DatasetScan
-
-
-logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -84,7 +82,7 @@ class ProjectView:
     export_root: Path | None
 
 
-def registry_class_views(reg: ClassRegistryFile) -> list[RegistryClassView]:
+def registry_class_views(reg: RegistryDoc) -> list[RegistryClassView]:
     return [
         RegistryClassView(
             class_id=c.class_id,
@@ -103,14 +101,11 @@ def _active_profile_pin() -> PinnedProfile | None:
     if profile is None:
         return None
     revision: int | None = None
-    try:
-        from src.services.config_store import get_config_store
+    from src.services.config_store import get_config_store
 
-        ref = get_config_store().current.active_profile
-        if isinstance(ref, tuple):
-            revision = ref[1]
-    except Exception as exc:
-        logger.warning('import_profile_revision_unavailable', error=str(exc))
+    ref = get_config_store().current.active_profile
+    if isinstance(ref, tuple):
+        revision = ref[1]
     return PinnedProfile(
         name=profile.name,
         revision=revision,
@@ -122,15 +117,11 @@ def _active_profile_pin() -> PinnedProfile | None:
 def _pack_synonyms() -> dict[str, str]:
     from src.services.labeling.vlm_prompt_resolution import active_prompt_pack
 
-    try:
-        pack = active_prompt_pack()
-    except Exception as exc:
-        logger.warning('import_pack_synonyms_unavailable', error=str(exc))
-        return {}
+    pack = active_prompt_pack()
     return {norm_class_name(k): v for k, v in pack.synonyms.items()}
 
 
-def pin_project_view(registry: ClassRegistryFile) -> ProjectView:
+def pin_project_view(registry: RegistryDoc) -> ProjectView:
     """Read the bound project's classes, synonyms, region profile and export
     root once."""
     from src.config.curation_accessors import get_curation_config
@@ -264,6 +255,16 @@ def _mapping_issues(resolved: ResolvedMapping, view: ProjectView) -> list[Datase
     return issues
 
 
+def split_issues(scan: DatasetScan) -> list[DatasetIssue]:
+    """Info: the dataset files frames under splits (an export keeps them) but none is ``train``,
+    so an export of it has train 0 and training is refused later. A dataset that declares no
+    split at all is split by the export, so it gets no issue."""
+    declared = [e.split for e in scan.entries if e.split]
+    if declared and 'train' not in declared:
+        return [_issue('no_train_split', count=len(declared))]
+    return []
+
+
 def _index_mismatch_issue(
     scan: DatasetScan, view: ProjectView, dataset_ids: dict[str, int]
 ) -> DatasetIssue | None:
@@ -298,7 +299,7 @@ def _standalone_boxes(scan: DatasetScan, resolved: ResolvedMapping, view: Projec
     return total
 
 
-def prepare_import(
+async def prepare_import(
     request: DatasetPreviewRequest, view: ProjectView, *, path_guard: PathGuard
 ) -> PreparedImport:
     """Scan, map and identify one import. Writes nothing.
@@ -306,10 +307,16 @@ def prepare_import(
     Raises :class:`DatasetPathNotAllowedError` / :class:`FormatUndetectedError`
     from the scan; every other dataset problem is an issue on the result.
     """
-    scan = scan_dataset(
-        request.source, path_guard=path_guard, missing_label=request.options.missing_label
-    )
-    sha = source_sha(scan)
+    # The scan and its hash read the files (image sizes): an export of a bucket is downloaded for
+    # exactly this long.
+    async with local_source(request.source, owner=f'import-preview-{uuid.uuid4().hex}') as local:
+        scan = await scan_dataset(
+            request.source,
+            path_guard=path_guard,
+            missing_label=request.options.missing_label,
+            local=local,
+        )
+        sha = await asyncio.to_thread(source_sha, scan)
     suggestions = _suggestions(scan, view)
     dataset_classes = [name for name, n in scan.class_box_counts.items() if n > 0]
     resolved = resolve_mapping(
@@ -321,6 +328,7 @@ def prepare_import(
     )
     issues = list(scan.issues.issues())
     issues.extend(_mapping_issues(resolved, view))
+    issues.extend(split_issues(scan))
     mismatch = _index_mismatch_issue(scan, view, scan.class_ids)
     if mismatch is not None:
         issues.append(mismatch)
@@ -393,7 +401,6 @@ def _reuse_key(
 async def materialize_created_classes(
     resolved: ResolvedMapping,
     registry: ClassRegistry,
-    client: Any,
     *,
     new_groups: dict[str, str | None] | None = None,
 ) -> None:
@@ -411,7 +418,7 @@ async def materialize_created_classes(
             continue
         name = target.class_name or dataset_class
         new_id, _created = await registry.ensure_class(
-            client, name, group=groups.get(dataset_class) or 'unknown'
+            name, group=groups.get(dataset_class) or 'unknown'
         )
         resolved.targets[dataset_class] = dataclasses.replace(target, class_id=new_id)
         resolved.created_classes[dataset_class] = new_id
@@ -454,4 +461,5 @@ __all__ = [
     'pin_project_view',
     'prepare_import',
     'registry_class_views',
+    'split_issues',
 ]

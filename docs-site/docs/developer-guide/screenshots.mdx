@@ -7,7 +7,7 @@ title: Screenshots and image credits
 
 OpenProcessor is a backend and has no UI of its own. Two kinds of
 screenshots appear in these docs: the tools the stack ships (Swagger UI,
-Prometheus, Grafana, MLflow, OpenSearch Dashboards; see
+Prometheus, Grafana, MLflow; see
 [Backend screenshots](#backend-screenshots)), and the curation screens,
 which were **captured from Cropwright, a frontend for this backend**,
 and are used here because they show backend-driven features directly:
@@ -117,7 +117,7 @@ screenshot depends on a host's projects, paths or banners (the list is
 `SEEDED_STATES` in `frontend/scripts/docs_screenshots/registry.py`).
 
 The stack is the live harness (`docker/test/compose.yml`) plus the
-`compose.docs-shots.yml` overlay: OpenSearch, the API, Cropwright, and stand-ins
+`compose.docs-shots.yml` overlay: the API, Cropwright, and stand-ins
 for the VLM, the segmenter and the trainer. It needs no GPU and no Triton. Use
 your own compose project name and ports so it cannot touch another stack:
 
@@ -127,14 +127,14 @@ make sample-coco-import sample-coco-readme
 (cd frontend && npm run test:e2e)
 
 export VERIFY_COMPOSE_PROJECT=shots VERIFY_CONTAINER_PREFIX=shots \
-  VERIFY_API_PORT=14711 VERIFY_OPENSEARCH_PORT=14712 \
+  VERIFY_API_PORT=14711 \
   VERIFY_FAKE_VLM_PORT=14714 VERIFY_CROPWRIGHT_PORT=14715
 COMPOSE="docker compose -p shots -f docker/test/compose.yml -f docker/test/compose.docs-shots.yml"
 rm -rf docker/test/verify-data          # an empty stack starts from empty directories too
 $COMPOSE up -d --build --wait
 
 cd frontend && e2e/.venv/bin/python scripts/capture_docs_screenshots.py \
-  --base-url http://localhost:14715 --seeded --container shots-api \
+  --base-url http://localhost:14715 --seeded --container shots-api --ml-container <ml-container> \
   --out ../artifacts_local/screens_seeded   # omit --out to write the committed directory
 
 $COMPOSE down -v --remove-orphans
@@ -143,7 +143,7 @@ $COMPOSE down -v --remove-orphans
 `--seeded` refuses a stack that holds any project beyond `default` (a stack it
 already seeded is reused, so a re-run only captures again), seeds five public
 projects (`coco-sample`, `coco-vehicles`, `coco-import`, `coco-editors`,
-`coco-vlm-off`) through the curation API, and writes the same 17 files on every
+`coco-vlm-off`) through the curation API, and writes the same 16 files on every
 run. It exits non-zero if any state fails. `--only <state>...` narrows a re-run.
 
 What is real and what is a stand-in, so nobody reads a number off these images:
@@ -182,6 +182,27 @@ What is real and what is a stand-in, so nobody reads a number off these images:
 The older state slots are listed in
 [Cropwright screenshots, UI states](../cropwright/developer-guide/screenshots.md).
 
+## Signed-in app screenshots (the user pages)
+
+The user pages of the photo library, sharing, accounts, the workspace and settings use WebP captures of the
+signed-in app, written to `docs-site/static/img/screenshots/app/` by
+`frontend/scripts/capture_user_screenshots.py`. It signs in as a demo account (never the install owner: the
+script refuses an owner session) on an install you prepared for the purpose, with one library of public
+photos and one workspace with COCO photos. Each shot is a name, a path template and optional steps; a shot with
+`phone: true` is also taken at 430 px wide. The script writes 1440 px WebP files.
+
+```bash
+# The capture venv is the one `cd frontend && npm run test:e2e` creates (frontend/e2e/.venv).
+frontend/e2e/.venv/bin/python frontend/scripts/capture_user_screenshots.py \
+  --base-url https://<host>:<cropwright-port> --email <demo-email> --password-file <path> \
+  --library <library-slug> --workspace <workspace-slug> \
+  --out docs-site/static/img/screenshots/app [--only photos search ...] [--insecure]
+```
+
+Open every file before you commit it: look for names in the switchers, lists and the administrator user
+list that are not demo data. The older route and state captures of the sections above are separate from
+these.
+
 ## Backend screenshots
 
 The "See the backend in action" gallery on the landing page, and the
@@ -201,13 +222,13 @@ sample data only:
 .venv/bin/python scripts/docs/capture_backend_screens.py capture \
   --api http://localhost:<api-port> --prometheus http://localhost:<prometheus-port> \
   --grafana http://localhost:<grafana-port> --mlflow http://localhost:<mlflow-port> \
-  --osd http://localhost:<dashboards-port> --out <dir>
+  --out <dir>
 ```
 
 It writes the model status (`GET /models/`, rendered as a terminal
 frame), Swagger UI's endpoint groups, Prometheus target health, each
 Grafana dashboard, MLflow's experiment, run, metric-chart and run
-comparison pages, and OpenSearch Dashboards' index list. Grafana needs a
+comparison pages. Grafana needs a
 viewer login: the script reads `DOCS_GRAFANA_TOKEN` (a service-account
 token) or `DOCS_GRAFANA_USER` and `DOCS_GRAFANA_PASSWORD` from the
 environment, sends them only to Grafana, never prints them, and skips
@@ -220,11 +241,9 @@ The screenshots show the user interfaces of
 [Swagger UI](https://github.com/swagger-api/swagger-ui) (Apache-2.0),
 [Prometheus](https://github.com/prometheus/prometheus) (Apache-2.0),
 [Grafana](https://github.com/grafana/grafana) (AGPL-3.0),
-[MLflow](https://github.com/mlflow/mlflow) (Apache-2.0) and
-[OpenSearch Dashboards](https://github.com/opensearch-project/OpenSearch-Dashboards)
-(Apache-2.0); product names belong to their respective owners. The data
+and [MLflow](https://github.com/mlflow/mlflow) (Apache-2.0); product names belong to their respective owners. The data
 in them (model
-names, metrics, runs, index counts) comes from the public-sample-data
+names, metrics, runs) comes from the public-sample-data
 stack.
 
 ## The landing-page walkthrough GIF
@@ -240,7 +259,6 @@ OP_DOCS_API=http://localhost:<api-port> \
 OP_DOCS_PROMETHEUS=http://localhost:<prometheus-port> \
 OP_DOCS_GRAFANA=http://localhost:<grafana-port> \
 OP_DOCS_MLFLOW=http://localhost:<mlflow-port> \
-OP_DOCS_OSD=http://localhost:<dashboards-port> \
 PYTHON=.venv/bin/python scripts/docs/create-workflow-gif.sh
 ```
 
@@ -248,7 +266,7 @@ The frames run in this order, each with a caption bar: a terminal session
 (`/detect` on a public COCO image, `/embed/text`, the curation ingest
 limits and status), Swagger UI, Triton model status, the Grafana
 dashboards, Prometheus targets, MLflow runs and a run comparison,
-OpenSearch Dashboards, and two closing frames from the Cropwright
+and two closing frames from the Cropwright
 screenshots above. Each tool's frames are skipped when its URL is unset
 (Grafana's also without a login). Every request the capture makes is
 read-only. Per-frame display times are the `DELAY` table at the top of

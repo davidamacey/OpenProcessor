@@ -6,16 +6,20 @@ endpoint (see ``src.config.project_context``'s module docstring).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated
+import uuid
+from typing import TYPE_CHECKING, Annotated, cast
 
-from fastapi import Path, Request
+from fastapi import HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 
 from src.config.project_context import set_bound_project, try_current_project
-from src.config.projects import ProjectRecord  # noqa: TC001 - resolved at runtime by FastAPI
+from src.config.projects import ProjectRecord
 from src.core.logging import get_logger
+from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._api_error import api_error
 from src.schemas.curation.config_common import ConfigErrorDetail
+from src.services.accounts import source_roots
+from src.services.projects import membership
 from src.services.projects.registry import get_project_registry
 
 
@@ -26,18 +30,29 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # M2: a read-only bind (archived, or a stale registry) refuses every
-# non-safe method BEFORE the handler runs -- the guard's ProjectReadOnly
-# stays as defence in depth for the OpenSearch calls, but file-backed
-# writes (e.g. POST /classes rewriting class_registry.json) never went
-# through the guard at all, so they need this earlier gate.
+# non-safe method BEFORE the handler runs.
 _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 
-async def _resolve_and_bind(slug: str) -> ProjectRecord:
+def _not_found(slug: str) -> HTTPException:
+    """The one answer for a project that does not exist and for one the person may not reach: nothing
+    tells them apart, so a refusal never says a project exists."""
+    return api_error(404, 'project_not_found', f"no project named '{slug}'", project=slug)
+
+
+def _key_project(request: Request) -> uuid.UUID | None:
+    """The one library the request's key is limited to (``Principal.project_id``), else ``None``."""
+    principal = getattr(getattr(request, 'state', None), 'principal', None)
+    return None if principal is None else principal.project_id
+
+
+async def _resolve_and_bind(slug: str, *, key_project: uuid.UUID | None = None) -> ProjectRecord:
     registry = get_project_registry()
     record = await registry.lookup(slug)
-    if record is None or record.status == 'deleted':
-        raise api_error(404, 'project_not_found', f"no project named '{slug}'", project=slug)
+    # Membership comes before the status: a project being built or deleted answers 409 to its owner
+    # only, and 404 to everyone else.
+    if record is None or not await membership.may_reach(record, key_project=key_project):
+        raise _not_found(slug)
     if record.status == 'building':
         raise api_error(
             409, 'project_building', f"project '{slug}' is still being created", project=slug
@@ -63,11 +78,11 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
     any unknown slug, never a bare 422.
 
     M2: a read-only bind refuses every non-safe method here, before the
-    route handler runs -- a file-backed write (``class_registry.json``,
-    a settings snapshot, ...) never reaches the OpenSearch guard at all,
-    so relying on :class:`ProjectReadOnly` alone let those through on an
-    archived or stale-registry project."""
-    record = await _resolve_and_bind(project)
+    route handler runs."""
+    record = await _resolve_and_bind(project, key_project=_key_project(request))
+    principal = getattr(getattr(request, 'state', None), 'principal', None)
+    if principal is not None:
+        await source_roots.limit_for(principal.user_key, admin=principal.role == 'admin')
     if request.method not in _SAFE_METHODS:
         bound = try_current_project()
         if bound is not None and bound.read_only:
@@ -77,21 +92,53 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
                 f"project '{project}' is bound read-only; refusing a {request.method}",
                 project=project,
             )
+    # Every project route reads the active profiles, packs and VLM from this API worker's
+    # snapshot: an activation made through another worker must reach this one within a second,
+    # not only when a config route happens to land here.
+    from src.services.config_store import get_config_store
+
+    await get_config_store().ensure_fresh()
     return record
+
+
+async def _reachable(request: Request, slug: str, *, owner_only: bool) -> ProjectRecord:
+    record = await get_project_registry().lookup(slug)
+    check = membership.owns if owner_only else membership.may_reach
+    if record is None or not await check(record, key_project=_key_project(request)):
+        raise _not_found(slug)
+    return record
+
+
+async def require_project_member(
+    request: Request, project: Annotated[str, Path()]
+) -> ProjectRecord:
+    """For a global route that reads one project (``GET /projects/{project}``) without binding it: 404
+    ``project_not_found`` unless the acting person is a member."""
+    return await _reachable(request, project, owner_only=False)
+
+
+async def require_project_owner(request: Request, project: Annotated[str, Path()]) -> ProjectRecord:
+    """For a global route that changes or deletes a project: 404 ``project_not_found`` unless the acting
+    person owns it."""
+    return await _reachable(request, project, owner_only=True)
+
+
+async def require_owned_slug(request: Request, slug: str) -> ProjectRecord:
+    """A project a route names in its body (a settings source to clone): the same ownership rule, the
+    same 404, so a person never reads another person's project through a cross-project act."""
+    return await _reachable(request, slug, owner_only=True)
 
 
 def install_project_exception_handlers(app: FastAPI) -> None:
     """Map the isolation exceptions to structured responses (§2.4): a
-    cross-project access or an unbound project-scoped read is a server
-    bug -> 500 ``internal_isolation_error`` (never partial data); a write
-    to a read-only binding -> 409 ``project_read_only``; an ingest profile the
+    an unbound project-scoped read is a server
+    bug -> 500 ``internal_isolation_error`` (never partial data); an ingest profile the
     config store cannot confirm -> 503 ``config_store_unavailable``; a service's refusal
     (:class:`RequestRejectedError`) -> the status and body it carries."""
     from src.config.project_context import ProjectNotBound
     from src.core.error_handlers import request_rejected_response
     from src.core.exceptions import RequestRejectedError
     from src.services.curation.ingest_detector import IngestProfileUnresolvedError
-    from src.services.projects.guard_errors import CrossProjectAccess, ProjectReadOnly
 
     async def _isolation_error(_request: Request, exc: Exception) -> JSONResponse:
         logger.error('internal_isolation_error', error_type=type(exc).__name__, error=str(exc))
@@ -101,21 +148,22 @@ def install_project_exception_handlers(app: FastAPI) -> None:
         )
         return JSONResponse(status_code=500, content={'detail': detail.model_dump()})
 
-    async def _read_only(_request: Request, exc: Exception) -> JSONResponse:
-        bound = try_current_project()
-        detail = ConfigErrorDetail(
-            error='project_read_only',
-            message=str(exc),
-            project=bound.record.slug if bound is not None else None,
-        )
-        return JSONResponse(status_code=409, content={'detail': detail.model_dump()})
-
     async def _ingest_profile_unresolved(_request: Request, exc: Exception) -> JSONResponse:
         detail = ConfigErrorDetail(error='config_store_unavailable', message=str(exc))
         return JSONResponse(status_code=503, content={'detail': detail.model_dump()})
 
+    async def _embedding_space_refusal(_request: Request, exc: Exception) -> JSONResponse:
+        # One rule for every route: a refused space or vector write answers its own status and
+        # stable code (the encoder guard's 409 ``embedding_model_unavailable`` included).
+        refusal = cast('EmbeddingSpaceError', exc)
+        logger.info(
+            'embedding_space_refused', code=refusal.code, status=refusal.status, error=str(exc)
+        )
+        body = {'error': refusal.code, 'message': refusal.detail}
+        headers = None if refusal.retry_after is None else {'Retry-After': str(refusal.retry_after)}
+        return JSONResponse(status_code=refusal.status, content={'detail': body}, headers=headers)
+
+    app.add_exception_handler(EmbeddingSpaceError, _embedding_space_refusal)
     app.add_exception_handler(IngestProfileUnresolvedError, _ingest_profile_unresolved)
-    app.add_exception_handler(CrossProjectAccess, _isolation_error)
     app.add_exception_handler(ProjectNotBound, _isolation_error)
-    app.add_exception_handler(ProjectReadOnly, _read_only)
     app.exception_handler(RequestRejectedError)(request_rejected_response)

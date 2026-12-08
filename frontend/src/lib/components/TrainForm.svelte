@@ -33,7 +33,8 @@
     type HyperparamOverrides,
     type TrainFormValues,
   } from '$lib/train/trainSpec';
-  import type { TestHoldoutStats } from '$lib/types_export';
+  import { refKey } from '$lib/train/exportRef';
+  import type { ExportRef, TestHoldoutStats } from '$lib/types_export';
   import type {
     AugmentationSpec,
     ClassSubsetPreset,
@@ -42,11 +43,12 @@
     Profile,
     ProfileName,
     TrainCampaignSpec,
-    TrainJobSpec,
+    TrainStartRequest,
   } from '$lib/types_train';
 
   interface Props {
-    datasetExportDir: string;
+    /** The export the run trains on, by name; `null` while none exists. */
+    datasetExport: ExportRef | null;
     profiles: Profile[];
     presets: ClassSubsetPreset[];
     /** `GET {API_PREFIX}/test_holdout/stats`, or `null` while unloaded/
@@ -57,8 +59,8 @@
     preflighting: boolean;
     starting: boolean;
     /** Callback the page wires to update preflight as the user changes inputs. */
-    onPreflight: (spec: TrainJobSpec) => void;
-    onStart: (spec: TrainJobSpec, force: boolean) => void | Promise<void>;
+    onPreflight: (spec: TrainStartRequest) => void;
+    onStart: (spec: TrainStartRequest, force: boolean) => void | Promise<void>;
     onStartCampaign: (
       campaign: TrainCampaignSpec,
       force: boolean,
@@ -71,7 +73,7 @@
   }
 
   let {
-    datasetExportDir,
+    datasetExport,
     profiles,
     presets,
     holdout = null,
@@ -170,7 +172,7 @@
 
   function formValues(): TrainFormValues {
     return {
-      datasetExportDir,
+      datasetExport,
       modelSize,
       profileName,
       cudaDevices,
@@ -200,7 +202,7 @@
   $effect(() => {
     // Track the field set explicitly so Svelte knows what to invalidate
     // on. (Reading buildSpec()'s output here would be opaque.)
-    void datasetExportDir;
+    void refKey(datasetExport);
     void modelSize;
     void profileName;
     void cudaDevices;
@@ -218,7 +220,7 @@
     void hp.copy_paste;
     void hp.patience;
     void augmentation;
-    if (!datasetExportDir) return;
+    if (!datasetExport) return;
     schedulePreflight();
   });
 
@@ -231,48 +233,55 @@
   }
 
   async function submitSingle(): Promise<void> {
-    await onStart(buildSpec(formValues()), false);
+    await onStart(buildSpec(formValues()), force);
   }
 
   async function submitCampaign(): Promise<void> {
-    await onStartCampaign(buildCampaign(formValues()), false);
+    await onStartCampaign(buildCampaign(formValues()), force);
   }
 
   const isBlocked = $derived(!!preflight?.blocked);
   // submit disabled = backend says blocked OR a run is active OR we're
   // mid-flight. Allow the user to still click during preflighting so
   // we don't lose a click between debounce + fetch.
-  const submitDisabled = $derived(disabled || starting || isBlocked);
+  // `force` bypasses the overridable blocking checks only; the server still refuses the rest.
+  let force = $state(false);
+  $effect(() => {
+    if (!isBlocked) force = false;
+  });
+  const submitDisabled = $derived(disabled || starting || (isBlocked && !force));
 </script>
 
 <section class="space-y-3">
   <!-- Model size + profile -->
-  <div class="rounded-md border border-zinc-800 bg-zinc-900 p-3">
+  <div class="rounded-md border border-line bg-surface-1 p-3">
     <div class="mb-3 flex flex-wrap items-center gap-3">
-      <span class="text-[11px] uppercase tracking-wide text-zinc-500">Model size</span>
+      <span class="text-meta text-fg-2 font-semibold">Model size</span>
       {#each SIZES as s (s)}
         <button
           type="button"
-          class="rounded-md border px-2 py-1 text-sm transition {modelSize === s
-            ? 'border-blue-500 bg-blue-500/15 text-white'
-            : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500'}"
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition touch:min-h-11 touch:min-w-11 {modelSize ===
+          s
+            ? 'border-accent bg-accent/15 text-white'
+            : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => (modelSize = s)}
         >
           {s}
         </button>
       {/each}
-      <span class="text-xs text-zinc-500">YOLO26 (n=fastest, x=most accurate)</span>
+      <span class="text-meta text-fg-3">YOLO26 (n=fastest, x=most accurate)</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-3">
-      <span class="text-[11px] uppercase tracking-wide text-zinc-500">Profile</span>
+      <span class="text-meta text-fg-2 font-semibold">Profile</span>
       {#each PROFILE_NAMES as p (p)}
         {@const desc = profiles.find((x) => x.name === p)?.description ?? ''}
         <button
           type="button"
-          class="rounded-md border px-2 py-1 text-sm transition {profileName === p
-            ? 'border-blue-500 bg-blue-500/15 text-white'
-            : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500'}"
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition touch:min-h-11 touch:min-w-11 {profileName ===
+          p
+            ? 'border-accent bg-accent/15 text-white'
+            : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => applyProfile(p)}
           title={desc}
         >
@@ -283,22 +292,22 @@
   </div>
 
   <!-- GPU -->
-  <div class="rounded-md border border-zinc-800 bg-zinc-900 p-3">
-    <span class="mb-2 block text-[11px] uppercase tracking-wide text-zinc-500">GPUs</span>
+  <div class="rounded-md border border-line bg-surface-1 p-3">
+    <span class="mb-2 block text-meta text-fg-2 font-semibold">GPUs</span>
     {#if gpuError}
-      <p class="text-[11px] text-red-300">GPU options unavailable: {gpuError}</p>
+      <p class="text-caption text-danger-text">GPU options unavailable: {gpuError}</p>
     {:else if !gpuOptions}
-      <p class="text-[11px] text-zinc-500">Loading GPU options…</p>
+      <p class="text-caption text-fg-3">Loading GPU options…</p>
     {:else if gpuOptions.unrestricted}
       <input
         type="text"
-        class="input-sm w-40 font-mono"
+        class="input-sm w-40"
         placeholder="e.g. 0 or 0,2"
         aria-label="CUDA visible devices"
         bind:value={cudaDevices}
       />
     {:else}
-      <div class="flex flex-wrap gap-3 text-sm">
+      <div class="flex flex-wrap gap-3 text-body" role="radiogroup" aria-label="GPUs">
         {#each gpuOptions.options as opt (opt.value)}
           <label class="flex cursor-pointer items-center gap-2">
             <input
@@ -307,15 +316,15 @@
               value={opt.value}
               checked={cudaDevices === opt.value}
               onchange={() => (cudaDevices = opt.value)}
-              class="accent-blue-500"
+              class="accent-accent"
             />
-            <span class="text-zinc-200">{opt.label}</span>
+            <span class="text-fg-1">{opt.label}</span>
           </label>
         {/each}
       </div>
     {/if}
     {#if gpuAdvisory}
-      <p class="mt-2 text-[11px] text-yellow-300">{gpuAdvisory}</p>
+      <p class="mt-2 text-caption text-warn-text">{gpuAdvisory}</p>
     {/if}
   </div>
 
@@ -326,9 +335,7 @@
        while training a single-class dataset. Replaced with a
        plain note instead of an interactive picker that has no effect. -->
   {#if singleClassExport}
-    <p
-      class="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400"
-    >
+    <p class="rounded-md border border-line bg-surface-1 px-3 py-2 text-meta text-fg-2">
       Single-class dataset — trains the one class the export was built for, not a
       selection from the class registry.
     </p>
@@ -352,51 +359,53 @@
 
   <!-- Submit row -->
   <div
-    class="flex flex-wrap items-center gap-3 rounded-md border border-zinc-800 bg-zinc-900 p-3"
+    class="flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface-1 p-3"
   >
-    <label class="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+    <label class="flex cursor-pointer items-center gap-2 text-meta text-fg-2">
       <input
         type="checkbox"
         bind:checked={campaignMode}
-        class="h-4 w-4 cursor-pointer accent-blue-500"
+        class="h-4 w-4 cursor-pointer accent-accent"
       />
       Multi-size campaign
     </label>
 
     <label
-      class="flex cursor-pointer items-center gap-2 text-xs text-zinc-300"
+      class="flex cursor-pointer items-center gap-2 text-meta text-fg-2"
       title="On successful finish, auto-export FP16/INT8 ONNX (+ CoreML on the Mac) and benchmark size, accuracy, and speed."
     >
       <input
         type="checkbox"
         bind:checked={autoQuantizeBakeoff}
-        class="h-4 w-4 cursor-pointer accent-emerald-500"
+        class="h-4 w-4 cursor-pointer accent-success"
       />
       Auto-export &amp; benchmark on finish
     </label>
 
     {#if campaignMode}
-      <span class="text-[11px] text-zinc-500">sizes</span>
+      <span class="text-caption text-fg-3">sizes</span>
       {#each SIZES as s (s)}
         <button
           type="button"
-          class="rounded-md border px-2 py-0.5 text-xs {campaignSizes.includes(s)
-            ? 'border-blue-500 bg-blue-500/15 text-white'
-            : 'border-zinc-700 bg-zinc-950 text-zinc-400 hover:border-zinc-500'}"
+          class="rounded-md border px-2 py-0.5 text-meta touch:min-h-11 touch:min-w-11 {campaignSizes.includes(
+            s,
+          )
+            ? 'border-accent bg-accent/15 text-white'
+            : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => toggleCampaignSize(s)}
         >
           {s}
         </button>
       {/each}
-      <label class="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+      <label class="flex cursor-pointer items-center gap-2 text-meta text-fg-2">
         <input
           type="checkbox"
           bind:checked={autoPromoteBest}
-          class="h-4 w-4 cursor-pointer accent-blue-500"
+          class="h-4 w-4 cursor-pointer accent-accent"
         />
         auto-promote best
       </label>
-      <label class="flex items-center gap-2 text-xs text-zinc-300">
+      <label class="flex items-center gap-2 text-meta text-fg-2">
         stop_when mAP50 ≥
         <input
           type="number"
@@ -404,12 +413,19 @@
           min="0"
           max="1"
           bind:value={stopWhenMap50}
-          class="w-20 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-xs text-zinc-100 focus:border-blue-500 focus:outline-none"
+          class="w-20 rounded border border-line-strong bg-surface-0 px-1.5 py-0.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
         />
       </label>
     {/if}
 
     <span class="grow"></span>
+
+    {#if isBlocked}
+      <label class="flex items-center gap-1.5 text-meta text-warn-text">
+        <input type="checkbox" bind:checked={force} data-testid="train-force" />
+        Start anyway (bypass blocking checks)
+      </label>
+    {/if}
 
     {#if campaignMode}
       <button

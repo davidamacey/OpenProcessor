@@ -23,7 +23,6 @@ SITES: tuple[Path, ...] = (
     Path('src/routers/detect.py'),
     Path('src/services/inference.py'),
     Path('src/schemas/models.py'),
-    Path('src/clients/triton_client.py'),
 )
 
 

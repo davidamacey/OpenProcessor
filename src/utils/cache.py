@@ -21,15 +21,23 @@ Usage:
         cache.set(image_hash, embedding)
 """
 
-import hashlib
+from __future__ import annotations
+
+import functools
+import html
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+import ftfy
 import numpy as np
 from transformers import CLIPTokenizer
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class EmbeddingCache:
@@ -58,18 +66,6 @@ class EmbeddingCache:
 
         self.hits = 0
         self.misses = 0
-
-    def _compute_hash(self, data: bytes) -> str:
-        """
-        Compute SHA256 hash of data.
-
-        Args:
-            data: Input bytes
-
-        Returns:
-            Hex digest string
-        """
-        return hashlib.sha256(data).hexdigest()
 
     def get(self, key: str) -> np.ndarray | None:
         """
@@ -120,34 +116,6 @@ class EmbeddingCache:
                 'timestamp': time.time(),
             }
 
-    def get_or_compute(
-        self, data: bytes, compute_fn: Callable[[bytes], np.ndarray], use_hash: bool = True
-    ) -> tuple[np.ndarray, bool]:
-        """
-        Get embedding from cache or compute if missing.
-
-        Args:
-            data: Input data bytes
-            compute_fn: Function to compute embedding if not cached
-            use_hash: Whether to hash the data (default: True)
-
-        Returns:
-            Tuple of (embedding, was_cached)
-        """
-        # Compute key
-        key = self._compute_hash(data) if use_hash else data.decode()
-
-        # Try cache
-        embedding = self.get(key)
-        if embedding is not None:
-            return embedding, True
-
-        # Compute and cache
-        embedding = compute_fn(data)
-        self.set(key, embedding)
-
-        return embedding, False
-
     def clear(self) -> None:
         """Clear all cached embeddings."""
         with self.lock:
@@ -181,92 +149,59 @@ class EmbeddingCache:
             return len(self.cache)
 
 
-# Global cache instances (singletons)
-# Justification: Shared caches reduce redundant embedding computations across requests
-# - Image embeddings are expensive (~10-20ms per image on GPU)
-# - Text embeddings are expensive (~5-10ms per query)
-# - Thread-safe LRU cache with TTL prevents unbounded memory growth
-# - Alternative (per-request caches) would waste computation on duplicate queries
-_image_embedding_cache: EmbeddingCache | None = None
-_text_embedding_cache: EmbeddingCache | None = None
-
-
+@functools.cache
 def get_image_cache(max_size: int = 1000, ttl_seconds: int = 3600) -> EmbeddingCache:
-    """
-    Get or create global image embedding cache.
-
-    Thread-safe singleton with LRU eviction and TTL expiry.
-
-    Args:
-        max_size: Maximum cache size
-        ttl_seconds: TTL for cached embeddings
-
-    Returns:
-        Singleton EmbeddingCache instance
-    """
-    global _image_embedding_cache  # noqa: PLW0603 - Singleton pattern documented above
-
-    if _image_embedding_cache is None:
-        _image_embedding_cache = EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
-
-    return _image_embedding_cache
+    """The image embedding cache: one per process and argument set (``functools.cache``)."""
+    return EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
 
 
+@functools.cache
 def get_text_cache(max_size: int = 1000, ttl_seconds: int = 3600) -> EmbeddingCache:
-    """
-    Get or create global text embedding cache.
-
-    Thread-safe singleton with LRU eviction and TTL expiry.
-
-    Args:
-        max_size: Maximum cache size
-        ttl_seconds: TTL for cached embeddings
-
-    Returns:
-        Singleton EmbeddingCache instance
-    """
-    global _text_embedding_cache  # noqa: PLW0603 - Singleton pattern documented above
-
-    if _text_embedding_cache is None:
-        _text_embedding_cache = EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
-
-    return _text_embedding_cache
+    """The text embedding cache: one per process and argument set (``functools.cache``)."""
+    return EmbeddingCache(max_size=max_size, ttl_seconds=ttl_seconds)
 
 
-# CLIPTokenizer singleton (loading is expensive - ~500ms)
-# Justification: Tokenizer loading from HuggingFace is expensive (~500ms)
-# - Shared instance across all text embedding requests prevents repeated loading
-# - Thread-safe lock prevents concurrent initialization attempts
-_clip_tokenizer: CLIPTokenizer | None = None
-_tokenizer_lock = threading.Lock()
+# The tokenizer files (vocab.json, merges.txt, ...) are fetched once at image build time (Dockerfile
+# builder stage), so the API never reaches huggingface.co at run time.
+CLIP_TOKENIZER_DIR = Path('/opt/clip-tokenizer')
 
 
+@functools.cache
 def get_clip_tokenizer() -> CLIPTokenizer:
+    """The CLIPTokenizer, loaded once per process (``functools.cache``; about 500 ms to load).
+
+    Loads from local files only (no network). A load that raises is not cached.
     """
-    Get cached CLIPTokenizer (singleton, thread-safe).
-
-    Loading CLIPTokenizer.from_pretrained() takes ~500ms.
-    This singleton ensures it's only loaded once per process.
-
-    Returns:
-        CLIPTokenizer instance
-    """
-    global _clip_tokenizer  # noqa: PLW0603 - Singleton pattern for CLIP tokenizer
-
-    if _clip_tokenizer is None:
-        with _tokenizer_lock:
-            # Double-check locking pattern
-            if _clip_tokenizer is None:
-                _clip_tokenizer = CLIPTokenizer.from_pretrained('openai/clip-vit-base-patch32')
-
-    return _clip_tokenizer
+    if not (CLIP_TOKENIZER_DIR / 'vocab.json').is_file():
+        raise RuntimeError(
+            f'CLIP tokenizer files not found in {CLIP_TOKENIZER_DIR}; the image build '
+            'downloads them (rebuild the api image)'
+        )
+    tokenizer: CLIPTokenizer = CLIPTokenizer.from_pretrained(
+        CLIP_TOKENIZER_DIR, local_files_only=True
+    )
+    return tokenizer
 
 
 CLIP_CONTEXT_LENGTH = 77
 
 
-def clip_text_tokens(text: str) -> np.ndarray:
-    """``[1, 77]`` int64 token ids for the MobileCLIP text encoder.
+def clean_text(text: str) -> str:
+    """PE's text cleaning before tokenizing: ``ftfy.fix_text``, then two ``html.unescape`` passes.
+
+    The tokenizer of ``perception_models`` does this (its ``basic_clean``) and imports torch, so the
+    cleaning is repeated here with the two maintained libraries; the case and whitespace steps are the
+    ``CLIPTokenizer``'s own normalizers. ``tests/fixtures/pe_text_ids.json`` pins the equality.
+    """
+    return html.unescape(html.unescape(ftfy.fix_text(text))).strip()
+
+
+def clip_text_tokens(
+    texts: str | Sequence[str], context_length: int = CLIP_CONTEXT_LENGTH, *, clean: bool = False
+) -> np.ndarray:
+    """``[n, context_length]`` int64 token ids of one text or a list of texts.
+
+    MobileCLIP uses the default 77; the PE text tower passes its own length (32) and ``clean=True``.
 
     The model was trained on open_clip's tokenizer, which pads with id ``0``
     after the end-of-text token. The HuggingFace tokenizer pads with the
@@ -276,7 +211,12 @@ def clip_text_tokens(text: str) -> np.ndarray:
     explicitly with zeros; longer text is truncated with the end-of-text
     token kept as the last id.
     """
-    ids = get_clip_tokenizer()(text, truncation=True, max_length=CLIP_CONTEXT_LENGTH)['input_ids']
-    tokens = np.zeros((1, CLIP_CONTEXT_LENGTH), dtype=np.int64)
-    tokens[0, : len(ids)] = ids
+    items = [texts] if isinstance(texts, str) else list(texts)
+    tokenizer = get_clip_tokenizer()
+    tokens = np.zeros((len(items), context_length), dtype=np.int64)
+    for row, item in enumerate(items):
+        ids = tokenizer(
+            clean_text(item) if clean else item, truncation=True, max_length=context_length
+        )['input_ids']
+        tokens[row, : len(ids)] = ids
     return tokens

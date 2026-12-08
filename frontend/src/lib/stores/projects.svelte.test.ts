@@ -29,6 +29,86 @@ afterEach(() => {
   projectsStore.select(DEFAULT);
 });
 
+describe('load', () => {
+  it('reads one page and fetches the default project when it falls past that page', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (/\/projects\/default$/.test(String(url)))
+          return json({ ...DEFAULT, resources: {} });
+        return json(
+          testProjectsResponse([testProject({ slug: 'aa' })], {
+            total: 500,
+            next_cursor: 'c1',
+          }),
+        );
+      }),
+    );
+    projectsStore.loaded = false;
+    projectsStore.list = [];
+    await projectsStore.load();
+    expect(urls[0]).toMatch(/\/projects$/);
+    expect(urls.some((u) => /\/projects\/default$/.test(u))).toBe(true);
+    expect(projectsStore.list.map((p) => p.slug).sort()).toEqual(['aa', 'default']);
+    expect(projectsStore.defaultProject?.slug).toBe('default');
+  });
+});
+
+describe('a person whose project list lacks the served default slug', () => {
+  function stubMemberList(urls: string[]): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (/\/projects\/default$/.test(String(url)))
+          return json({ detail: { code: 'project_not_found' } }, 404);
+        return json(testProjectsResponse([testProject({ slug: 'mine' })]));
+      }),
+    );
+  }
+
+  it('never asks for the default project on load or refresh when the list is the whole page', async () => {
+    const urls: string[] = [];
+    stubMemberList(urls);
+    projectsStore.loaded = false;
+    projectsStore.list = [];
+    await projectsStore.load();
+    await projectsStore.refresh();
+    expect(urls.filter((u) => /\/projects\/default$/.test(u))).toEqual([]);
+    expect(projectsStore.list.map((p) => p.slug)).toEqual(['mine']);
+    expect(projectsStore.defaultProject?.slug).toBe('mine');
+  });
+});
+
+describe('ensure', () => {
+  it('reads a project past the served first page by its slug and lists it once', async () => {
+    projectsStore.list = Array.from({ length: 50 }, (_, i) =>
+      testProject({ slug: `p-${String(i + 1).padStart(2, '0')}` }),
+    );
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(String(url)).toMatch(/\/projects\/p-52$/);
+      return json({ ...testProject({ slug: 'p-52' }), resources: {} });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await projectsStore.ensure('p-52'))?.slug).toBe('p-52');
+    expect(projectsStore.list.find((p) => p.slug === 'p-52')?.display_name).toBe(
+      'Project p-52',
+    );
+    await projectsStore.ensure('p-52');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers null for a slug the server does not know', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ detail: { code: 'project_not_found' } }, 404)),
+    );
+    expect(await projectsStore.ensure('nope')).toBeNull();
+  });
+});
+
 describe('resolve', () => {
   it('finds a listed, selectable project without a request', async () => {
     const fetchMock = vi.fn();
@@ -185,5 +265,15 @@ describe('load', () => {
       vi.useRealTimers();
       projectsStore.error = null;
     }
+  });
+});
+
+describe('kind', () => {
+  it('is library only when the served summary says so', () => {
+    const library = testProject({ slug: 'photos', kind: 'library' });
+    projectsStore.select(library);
+    expect(projectsStore.kind).toBe('library');
+    projectsStore.select(testProject({ slug: 'alpha' }));
+    expect(projectsStore.kind).toBe('workspace');
   });
 });

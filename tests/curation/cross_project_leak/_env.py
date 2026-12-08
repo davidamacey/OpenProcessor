@@ -1,57 +1,65 @@
-"""The three-project environment (app, records, fake transport) the isolation tests share."""
+"""The three-project environment (app, records, fake VLM and engine) the isolation tests share."""
 
 from __future__ import annotations
 
 import subprocess  # nosec B404 - only patched to refuse, never called
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import numpy as np
 import pytest
-from _registry_doc_fake import registry_doc_source
+from _class_registry_fake import registry_of
+from _content_fake import PhotoFront
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
-from opensearchpy import AsyncOpenSearch
 
-from curation.cross_project_leak._constants import CLASS_NAMES
-from curation.cross_project_leak._seeded_files import _docs, _seed_files, _vec
+from curation import _ingest_profile_world as ingest_profile_world
+from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM
+from curation.cross_project_leak._env_types import _FAKE_VLM_HOST, LeakEnv, _fake_vlm_reply
+from curation.cross_project_leak._pg_rows import seed_pg_rows
+from curation.cross_project_leak._pg_world import seed_world_files
+from curation.cross_project_leak._seeded_files import _seed_files, _vec
 from curation.cross_project_leak._seeders import _seed_vlm
-from curation.cross_project_leak._transport import (
-    _FAKE_VLM_HOST,
-    LeakEnv,
-    _fake_vlm_reply,
-    _FakeTransport,
-    _RecordingTransport,
-)
+from curation.derived_fakes import FakeDerivedEngine
+from curation.engine_fakes import Engine
+from src.clients import photo_path
+from src.config.settings import TritonModelConfig
+from src.services.curation import derived_files, semantic_search_image
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _record(slug: str, resources: Any) -> Any:
-    from src.config.projects import ProjectRecord
+async def _create_active(slug: str) -> None:
+    """One project row, ``active`` the way a finished create leaves it (no indexes to build), with
+    the default spaces a real create writes and their vector tables, so ingest does not refuse the
+    project as ``project_predates_record``."""
+    from src.services.projects.lifecycle import create_vector_tables
+    from src.services.projects.records import new_project_for, record_from_row
+    from src.services.projects.store import create_with_default_spaces, run_repo
 
-    now = datetime.now(UTC).isoformat()
-    return ProjectRecord(
-        slug=slug,
-        display_name=slug.title(),
-        description='',
-        status='active',
-        revision=1,
-        created_at=now,
-        updated_at=now,
-        origin=None,
-        resources=resources,
+    row = await run_repo(
+        'seed the leak environment',
+        create_with_default_spaces,
+        new_project_for(slug, display_name=slug.title(), status='active'),
     )
+    await create_vector_tables(record_from_row(row))
 
 
 class _LeakPEEncoder(FakePEEncoder):
     """The ingest fake, at the seed data's embedding width (so the
     clustering and scoring routes see one consistent pool)."""
 
-    async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:  # noqa: ARG002
+    async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:
         return np.array([_vec(100 + i) for i in range(len(crops))], dtype=np.float32)
+
+    text_model = TritonModelConfig.PE_TEXT_MODEL
+
+    def ensure_text_ready(self) -> bool:
+        return True
+
+    def encode_text(self, queries: list[str]) -> np.ndarray:
+        return np.array([_vec(300 + i) for i in range(len(queries))], dtype=np.float32)
 
     async def embed_whole_frame_image(self, img: Any) -> np.ndarray:
         self.whole_frame_sizes.append(img.size)
@@ -60,26 +68,27 @@ class _LeakPEEncoder(FakePEEncoder):
 
 @pytest.fixture
 def leak_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reference_region_profile: None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reference_region_profile: None,
+    pg_registry: Any,
+    pg: Any,
+    captured_events: list[dict[str, Any]],
 ) -> Any:
-    """The real app, three seeded projects, a recording layer above the
-    real guard, and no way out of the process (no network, no subprocess)."""
+    """The real app, three seeded projects on PostgreSQL, and no way out of the process (no
+    network, no subprocess)."""
     from cachetools import TTLCache
+    from fixtures.job_fixtures import FakeProducer
 
     import src.config.curation_accessors as curation_config_mod
-    from src.clients.curation_opensearch import registry as curation_registry, settings_doc
-    from src.config.curation_accessors import base_curation_config
-    from src.config.curation_roles import IndexRole
-    from src.config.projects import new_project_record, resources_for_new
-    from src.core.dependencies import app_state, get_async_triton
-    from src.services.curation import event_hub, index_bootstrap
-    from src.services.projects import guard, registry as registry_mod
+    from src.clients import task_queue
+    from src.core.dependencies import get_async_triton
+    from src.services.curation import settings_store
+    from src.services.projects import registry as registry_mod
     from src.services.projects.registry import ProjectRegistry
 
     for name, sub in {
         'STATE_DIR': 'state',
-        'CROP_CACHE_DIR': 'crop_cache',
-        'TRAIN_JOBS_DIR': 'jobs/train',
         'AUTO_LABEL_STATE_DIR': 'jobs/auto_label',
         'BAKEOFF_JOBS_DIR': 'state/bakeoff_jobs',
         'PROJECTS_DATA_ROOT': 'projects',
@@ -95,7 +104,20 @@ def leak_env(
     }.items():
         monkeypatch.setenv(f'OP_{name}', str(tmp_path / sub))
     monkeypatch.setenv('OP_S3_ALLOWED', 'sweep-allowed-bucket')
-    monkeypatch.setenv('OP_EVENT_BUS', 'process')
+    # Before the project records are built: a record with a key keeps its exports in the store
+    # (``projects/<key>/derived/exports``), and the registry rebuilds each record from the setting.
+    store_root = tmp_path / 'store'
+    store_root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_root}')
+    # A route that queues a job (class merge, upload, dataset import) sends its message to a
+    # recorder and wakes nobody: there is no broker or Valkey in the sweep.
+    fake_producer = FakeProducer()
+    monkeypatch.setattr(task_queue, 'producer_app', lambda: fake_producer)
+    monkeypatch.setattr(task_queue, 'mark_queued', lambda *_a, **_k: None)
+    monkeypatch.setattr(task_queue, 'clear_queued', lambda *_a, **_k: None)
+    monkeypatch.setattr('src.services.jobs.service.wake', lambda *_a, **_k: None)
+    # The preflight asks the broker which workers consume gpu_train; the sweep has none.
+    monkeypatch.setattr('src.services.training.trainer_reachability._inspect_active_queues', dict)
     # `ensure_fresh` skips the config read while the snapshot is under a
     # second old, so how many `configs` operations a route issues would
     # depend on how fast the previous route ran, and the sweep compares
@@ -105,8 +127,8 @@ def leak_env(
 
     real_ensure_fresh = ConfigStore.ensure_fresh
 
-    async def ensure_fresh_always(self: Any, client: Any, max_age_s: float = 1.0) -> Any:
-        return await real_ensure_fresh(self, client, max_age_s=0.0)
+    async def ensure_fresh_always(self: Any, max_age_s: float = 1.0) -> Any:
+        return await real_ensure_fresh(self, max_age_s=0.0)
 
     monkeypatch.setattr(ConfigStore, 'ensure_fresh', ensure_fresh_always)
     for flag in ('SCORES_ENABLED', 'SELECT_DIVERSE_ENABLED', 'VIZ_PROJECTION_ENABLED'):
@@ -114,7 +136,6 @@ def leak_env(
     # Diverse selection over the job path (the one that writes); the
     # inline path answers from memory.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')
-    monkeypatch.setenv('OP_REGION_FIELD_EMBEDDING', 'pe_embedding')
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'fake_item_detector')
     # The seed-from-detector route reads the detector's label list.
     # It must live inside the model repository (OP_TRITON_MODEL_REPO above).
@@ -129,15 +150,11 @@ def leak_env(
     # exactly the segmenter_unreachable warning/activation-error path
     # those routes' bodies exercise (force=true on activate bypasses it).
     monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter-disabled-in-leak-test:8000')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
-    monkeypatch.setattr(curation_registry, '_registries', {})
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', set())
+    curation_config_mod.base_curation_config.cache_clear()
     # Keyed by index (audited), but its 5 s TTL would let wall-clock time
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.
-    monkeypatch.setattr(
-        settings_doc, '_settings_cache', TTLCache(maxsize=64, ttl=5.0, timer=lambda: 0.0)
-    )
+    monkeypatch.setattr(settings_store, '_cache', TTLCache(maxsize=64, ttl=5.0, timer=lambda: 0.0))
     # A UMAP fit the fixture's small pool supports (the defaults need
     # more points than the fixture seeds).
     from src.services.curation.clustering import pool_size
@@ -161,105 +178,49 @@ def leak_env(
     # kept inside tmp_path.
     monkeypatch.setenv('OP_AUTO_LABEL_STATE_DIR', str(tmp_path / 'jobs' / 'auto_label'))
 
-    base = base_curation_config()
-    records = {'default': new_project_record('default', base)}
-    for slug in ('alpha', 'beta'):
-        records[slug] = _record(slug, resources_for_new(slug, base))
+    import asyncio
 
-    store: dict[str, dict[str, dict[str, Any]]] = {}
+    from src.services.projects.bootstrap import bootstrap_default_project
+
+    registry = ProjectRegistry()
+
+    async def _seed_projects() -> None:
+        await bootstrap_default_project()
+        for slug in ('alpha', 'beta'):
+            await _create_active(slug)
+        await registry.refresh_strict()
+
+    records = {}
+    asyncio.run(_seed_projects())
+    records = dict(registry.snapshot())
+
     for slug, record in records.items():
-        for role_value, docs in _docs(slug).items():
-            store[record.resources.indexes[IndexRole(role_value)]] = docs
-    for slug, record in records.items():
-        store.setdefault(record.resources.indexes[IndexRole.SETTINGS], {})['class_registry'] = (
-            registry_doc_source([CLASS_NAMES[slug], f'{slug}_second'], ids=[1, 2])
+        registry_of(record).seed_rows(
+            [
+                {'class_id': 1, 'class_name': CLASS_NAMES[slug]},
+                {'class_id': 2, 'class_name': f'{slug}_second'},
+            ]
         )
     own_dirs = {slug: _seed_files(record, tmp_path) for slug, record in records.items()}
 
-    # M6: seed the shared op_projects registry doc for every project, so
-    # the lifecycle mutations below (PATCH/archive/unarchive/clone_settings)
-    # really reach a write instead of 404ing project_not_found before ever
-    # touching the guard -- which is why B1 (every lifecycle write refused
-    # 500 by the real guard) slipped through a sweep that runs behind the
-    # real guard. ``get_record_with_seq``'s doc id is 'project:<slug>'
-    # (registry.py's ``_project_doc_id``); revision starts at 1, matching
-    # ``registry._revision`` below.
-    from src.services.projects.registry import projects_index, record_to_doc
-
-    store[projects_index()] = {
-        f'project:{slug}': record_to_doc(record) for slug, record in records.items()
-    }
-
-    registry = ProjectRegistry(lambda: None)
-    registry._by_slug = dict(records)
-    registry._revision = 1
-
-    async def _fresh(self: Any) -> None:
-        """A real (if simplified) refresh instead of a hard no-op: syncs
-        ``_by_slug`` from the seeded ``op_projects`` store so a project
-        created mid-sweep (e.g. B2's create-then-write-own-indexes path)
-        is visible to the guard on its very next check, the way a real
-        ``ensure_fresh`` would pick it up after B2's ``refresh='wait_for'``.
-        Frozen otherwise: no revision-counter churn, so the sweep's own
-        three seeded projects never move under it."""
-        from src.services.projects.registry import doc_to_record
-
-        docs = fake.store.get(registry_mod.projects_index(), {})
-        for doc_id, doc in docs.items():
-            if doc_id.startswith('project:'):
-                self._by_slug[doc['slug']] = doc_to_record(doc)
-
-    monkeypatch.setattr(ProjectRegistry, 'ensure_fresh', _fresh)
-    # P3F item 3 (B2(a) residual): create_project now also calls
-    # refresh_strict() (raises instead of swallowing). This registry's
-    # client_factory is `lambda: None` -- fine for the patched
-    # ensure_fresh above (never touches it), but the real
-    # refresh_strict would call client.get(...) on that None and blow up
-    # with an AttributeError. Give it the same sync-from-store behavior.
-    monkeypatch.setattr(ProjectRegistry, 'refresh_strict', _fresh)
     registry_mod.set_project_registry(registry)
-
-    # The sweep drives the real registry store through the fake transport (not the in-memory
-    # stand-in every other test gets), so the document's reads and writes are recorded and
-    # checked against the bound project like any other index access.
-    from src.services.curation import registry_access
-    from src.services.projects.guard import make_curation_opensearch
-
-    monkeypatch.setattr(curation_registry, '_registries', {})
-    monkeypatch.setattr(registry_access, 'make_curation_opensearch', make_curation_opensearch)
-
-    accesses: list[tuple[str | None, str, str, str]] = []
-    fake = _FakeTransport(store)
-    raw = AsyncOpenSearch(hosts=['http://127.0.0.1:9'])
-    raw.transport = fake  # type: ignore[assignment]
-    guard.install_project_guard(raw, registry)
-    raw.transport = _RecordingTransport(raw.transport, accesses)  # type: ignore[assignment]
-
-    from src.clients.opensearch.client import OpenSearchClient
-
-    wrapper = OpenSearchClient(hosts=['http://127.0.0.1:9'])
-    wrapper.client = raw
-    monkeypatch.setattr(app_state, '_opensearch_client', wrapper)
 
     env = LeakEnv(
         app=None,
         records=records,
-        accesses=accesses,
-        transport=fake,
         own_dirs=own_dirs,
         root=tmp_path,
     )
     for slug in records:
         _seed_vlm(env, slug)
-    monkeypatch.setattr(event_hub, '_HUB', None)
-    hub = event_hub.get_event_hub()
-    real_dispatch = hub._dispatch
-
-    def _recording_dispatch(event: dict[str, Any]) -> None:
-        env.events.append(dict(event))
-        real_dispatch(event)
-
-    monkeypatch.setattr(hub, '_dispatch', _recording_dispatch)
+    env.events = captured_events
+    env.pg_ids = seed_pg_rows(pg, records, tmp_path)
+    env.pg_conninfo = pg.conninfo('super')
+    env.pg_app_conninfo = pg.conninfo('app')
+    for slug, record in records.items():
+        seed_world_files(
+            record, env.pg_ids[slug]['train_job_id'], tmp_path, env.pg_ids[slug]['loop_id']
+        )
 
     def _no_network(*_a: Any, **_k: Any) -> Any:
         raise httpx.ConnectError('network disabled in the leak test')
@@ -312,17 +273,56 @@ def leak_env(
     from src.main import app
 
     env.app = app
-    app.dependency_overrides[get_async_triton] = lambda: _DeadTriton()  # noqa: PLW0108  # FastAPI parses a class here as a dependency with parameters
+    app.dependency_overrides[get_async_triton] = lambda: (
+        _DeadTriton()
+    )  # FastAPI parses a class here as a dependency with parameters
 
     # Ingest runs end to end: a fake detector pool and PE encoder at the
     # service boundary (the same fakes the ingest integration tests use).
     class _LeakTritonPool(FakeTritonPool):
-        # An ingest-profile activation asks Triton whether its models are ready;
-        # the sweep has no server, which the route's `force` bypasses.
+        # The engine stage asks Triton whether the detector and PE encoder are loaded; an
+        # ingest-profile activation asks the same, and the sweep's `force` skips it.
         async def is_model_ready(self, _name: str) -> bool:
-            raise ConnectionError('triton disabled in the leak test')
+            return True
+
+        async def probe_model_ready(self, _name: str, **_kw: Any) -> bool:
+            return True
+
+        async def get_model_output_names(self, _name: str) -> list[str]:
+            return ingest_profile_world.FUSED
+
+        async def get_model_output_shape(self, _name: str, _output: str) -> tuple[int, ...]:
+            return (-1, 300, 6)
 
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', _LeakTritonPool)
+    # Every photo goes through the frame engine (a request it cannot take is 503 engine_unavailable,
+    # so the ingest routes would never run): the fake engine answers each real file, and the detector
+    # and PE encoder read as loaded.
+    engine = Engine('ok', {})
+    engine.read_sizes = True
+    engine.embed_dim = (
+        EMBED_DIM  # the seeded vectors' width, or the umap rebuild reads a mixed page
+    )
+    monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
+    # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
+    # answers from the seeded files under the source root.
+    front = PhotoFront(tmp_path / 'images')
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    # search-by-picture imported the getter by name, so it needs the fake too
+    monkeypatch.setattr(semantic_search_image, 'get_photo_path_client', lambda: front)
+    # A picture route that misses asks the engine to write the file once: the fake engine writes
+    # it into a local store, where the reader looks (the store the front would serve).
+    monkeypatch.setattr(derived_files, 'call_engine', FakeDerivedEngine(store_root))
+
+    # The repository index is the server's own list of models; with no server the control
+    # service fails closed (503 triton_unavailable), so the sweep serves an empty repository.
+    async def _empty_repository(_self: Any) -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(
+        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        _empty_repository,
+    )
     had_encoder = hasattr(app.state, 'pe_encoder')
     previous_encoder = getattr(app.state, 'pe_encoder', None)
     app.state.pe_encoder = _LeakPEEncoder()

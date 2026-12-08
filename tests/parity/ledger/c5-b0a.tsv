@@ -1,0 +1,12 @@
+tests/db/test_region_text_repo.py::test_a_failed_replace_keeps_the_old_group	gone: the group tables of 0007 are dropped by 0020_library_advanced; a vote is box_texts rows (reader vote), so there is no group to replace
+tests/db/test_region_text_repo.py::test_a_recompute_replaces_the_old_group_in_one_transaction	gone: the group tables of 0007 are dropped by 0020_library_advanced; a vote is box_texts rows (reader vote), so there is no group to replace
+tests/db/test_region_text_repo.py::test_another_project_never_sees_or_replaces_a_group	gone: the group tables of 0007 are dropped by 0020_library_advanced; the row-level security of every new table is tests/db/test_library_advanced_schema.py
+tests/db/test_region_text_repo.py::test_groups_are_read_back_after_they_are_written	gone: the group tables of 0007 are dropped by 0020_library_advanced; a vote is box_texts rows (reader vote), read by box key
+tests/db/test_region_text_schema.py::test_a_box_in_two_current_groups_is_a_unique_violation	gone: the group tables of 0007 are dropped by 0020_library_advanced; a box has one box_texts row per reader (primary key box_key, reader)
+tests/db/test_region_text_schema.py::test_a_group_and_a_member_must_belong_to_their_parents_project	gone: the group tables of 0007 are dropped by 0020_library_advanced; nothing composite is left to check
+tests/db/test_region_text_schema.py::test_a_uuid_parent_that_does_not_exist_is_refused	gone: the group tables of 0007 are dropped by 0020_library_advanced
+tests/db/test_region_text_schema.py::test_deleting_a_run_deletes_its_groups_and_members	gone: the group tables of 0007 are dropped by 0020_library_advanced
+tests/db/test_region_text_schema.py::test_group_counts_and_jurisdiction_confidence_are_bounded	gone: the group tables of 0007 are dropped by 0020_library_advanced; the tier of a vote is checked on box_texts (ck_box_texts_tier, tests/storage/test_library_advanced_schema_offline.py)
+tests/db/test_region_text_schema.py::test_the_consensus_marker_is_an_allowed_project_state_key	python: tests/db/test_region_text_schema.py::test_the_vote_marker_is_an_allowed_project_state_key
+tests/db/test_region_text_schema.py::test_the_jurisdiction_and_its_confidence_are_nullable	gone: the group tables of 0007 are dropped by 0020_library_advanced; box_texts keeps jurisdiction and jurisdiction_conf as nullable columns
+tests/db/test_region_text_schema.py::test_the_same_box_ids_in_another_project_are_a_different_box	gone: the group tables of 0007 are dropped by 0020_library_advanced

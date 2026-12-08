@@ -8,7 +8,14 @@ class IndexStats(BaseModel):
 
     name: str = Field(..., description='Index name')
     doc_count: int = Field(default=0, description='Number of documents')
-    size_bytes: int = Field(default=0, description='Index size in bytes')
+    size_bytes: int = Field(
+        default=0,
+        description=(
+            "Logical data size in bytes of the project's rows behind this index, exact and kept "
+            'as the rows change; index bytes are added only for tables the project owns alone '
+            '(its vector tables)'
+        ),
+    )
     size_human: str = Field(default='0 B', description='Human-readable size')
     exists: bool = Field(default=False, description='Whether index exists')
 
@@ -19,12 +26,12 @@ class AllIndexStatsResponse(BaseModel):
     status: str = Field(..., description="'success' or 'error'")
     indexes: list[IndexStats] = Field(default_factory=list, description='Stats per index')
     total_documents: int = Field(default=0, description='Total documents across all indexes')
-    total_size_bytes: int = Field(default=0, description='Total size in bytes')
+    total_size_bytes: int = Field(default=0, description='Sum of the size_bytes of the indexes')
     total_size_human: str = Field(default='0 B', description='Human-readable total size')
     error: str | None = Field(default=None, description='Error message if failed')
 
 
-class ImageMetadata(BaseModel):
+class StoredImageMetadata(BaseModel):
     """Stored image metadata."""
 
     image_id: str = Field(..., description='Image identifier')
@@ -42,10 +49,6 @@ class ImageMetadata(BaseModel):
     )
     duplicate_score: float | None = Field(default=None, description='Similarity to primary')
 
-    # Cluster info
-    cluster_id: int | None = Field(default=None, description='Assigned cluster ID')
-    cluster_distance: float | None = Field(default=None, description='Distance to cluster centroid')
-
 
 class ImageQueryResponse(BaseModel):
     """Response for single image query."""
@@ -54,7 +57,7 @@ class ImageQueryResponse(BaseModel):
     image_id: str = Field(..., description='Queried image ID')
 
     # Metadata
-    metadata: ImageMetadata | None = Field(default=None, description='Image metadata')
+    metadata: StoredImageMetadata | None = Field(default=None, description='Image metadata')
 
     # What indexes contain this image
     indexed_in: list[str] = Field(default_factory=list, description='Indexes containing this image')

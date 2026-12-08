@@ -19,6 +19,11 @@ This test converts that whole class of bug into two hard failures:
    anywhere under ``src/`` must resolve to a package declared in at
    least one of the two manifests, or be explicitly allowlisted below
    with a documented reason.
+
+The ``ml`` extra (requirements-ml.txt, the CUDA machine-learning set of the ml and export
+images) and the ``export`` extra count as declared for rule 2: the lazy imports of torch,
+ultralytics and onnxruntime under ``src/`` run only on those images
+(tests/test_runtime_import_closure.py lists them).
 """
 
 from __future__ import annotations
@@ -39,34 +44,29 @@ _STDLIB_AND_LOCAL = frozenset(sys.stdlib_module_names) | {'src'}
 
 # Import name -> pip distribution name, for the cases where they differ.
 _IMPORT_TO_DIST = {
-    'cv2': 'opencv-python',
+    'cv2': 'opencv-python-headless',
     'PIL': 'Pillow',
-    'opensearchpy': 'opensearch-py',
     'yaml': 'pyyaml',
     'sklearn': 'scikit-learn',
-    'google': 'protobuf',
-    'faiss': 'faiss-gpu-cu12',
-    'cupy': 'cupy-cuda12x',
+    'google': 'google-auth',
+    'faiss': 'faiss-cpu',
     'onnxruntime': 'onnxruntime-gpu',
+    'pynvml': 'nvidia-ml-py',
+    # the ml set installs the headless distribution of the same release (requirements-ml.txt)
+    'ultralytics': 'ultralytics-opencv-headless',
     'umap': 'umap-learn',
-    # facebookresearch/perception_models installs a top-level `core`
-    # package under the `perception_models` pip distribution name --
-    # see the verification note in src/clients/pe_encoder.py.
-    'core': 'perception_models',
+    'lingua': 'lingua-language-detector',
+    'exiftool': 'pyexiftool',
+    'google_auth_oauthlib': 'google-auth-oauthlib',
+    'argon2': 'argon2-cffi',
+    'webvtt': 'webvtt-py',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*
 # required to appear in either manifest, with the reason each is safe.
 _ALLOWLIST = {
-    'starlette': 'transitive dependency of fastapi (ASGI types in src/core/request_origin.py)',
-    # Pillow is a transitive dependency of ultralytics; requirements.txt
-    # documents this in a comment rather than pinning it directly.
-    'PIL': 'transitive dependency of ultralytics (see requirements.txt comment)',
-    # pydantic is a transitive dependency of fastapi/pydantic-settings --
-    # both of which pin a compatible pydantic themselves.
-    'pydantic': 'transitive dependency of fastapi/pydantic-settings',
-    # grpc (the grpcio package) is pulled in by tritonclient[all].
-    'grpc': "provided by tritonclient's [all] extra",
+    # grpc (the grpcio package) is pulled in by tritonclient[grpc].
+    'grpc': "provided by tritonclient's [grpc] extra",
     # cachetools is an optional, soft dependency: src/services/curation/
     # image_serving.py imports it inside a try/except ImportError with a
     # small in-repo LRU stand-in as the fallback, by design.
@@ -75,28 +75,26 @@ _ALLOWLIST = {
     # / `make cluster-gpu`): src/services/curation/clustering/backend.py's
     # _try_import_cuml() wraps it in a try/except and returns (None, None)
     # on failure, with every caller falling back to sklearn/umap on CPU.
-    # Not part of the base image by design. (cupy itself is declared.)
+    # Not part of any image by design.
     'cuml': 'optional GPU-clustering overlay dependency with a CPU (sklearn/umap) fallback',
-    # src/services/training/gpu_arbiter.py's _docker_client() wraps the
-    # import (and the socket connection) in a try/except Exception and
-    # returns None on any failure, falling back to the sentinel-only path.
-    # The GPU arbiter is a documented no-op on main.
-    'docker': 'optional docker-SDK path with a graceful None fallback (GPU arbiter, currently a no-op)',
-    # perception_models (top-level `core`): its own requirements exact-pin
-    # timm==1.0.15, which conflicts with open-clip-torch>=3.2, so it is
-    # declared as pyproject's `pe` extra and installed --no-deps at a pinned
-    # commit by the Dockerfile (tests/test_requirements_contract.py).
-    'core': 'perception_models, installed --no-deps by the Dockerfile (pyproject `pe` extra)',
+    # backend.py imports cupy on the line after cuml, inside the same guard: it is reached only
+    # when cuml is installed, and cupy-cuda13x is in no manifest (the export image gets it from
+    # nvidia-modelopt[onnx]).
+    'cupy': 'imported only after cuml, in the same try/except; part of the cuml overlay',
+    # src/services/library/render/beats.py imports it inside beat_this_tracker(), which only the
+    # library-render worker calls (the beat model file is in that image too); its pin is
+    # docker/library-render/requirements.txt (tests/docker/test_render_image_licence.py), and torch
+    # stays out of the api image.
+    'beat_this': 'beat-this in the library-render side-car image only; imported inside the function',
     # First-party, not a pip package: src/routers/curation/bakeoff.py lazily
     # imports the stdlib-only scripts.curation.bakeoff.profile inside its
     # handlers. The API image ships scripts/ (Dockerfile COPY) and the router
     # already reads scripts/curation/bakeoff/baselines.json from it.
     'scripts': 'first-party repo package shipped in the API image (bake-off profiles)',
-    # src/services/projects/lifecycle.py's _soft_delete_mlflow() wraps the
-    # import (and every MLflow call) in a try/except Exception, logging
-    # and continuing -- a guarded delete never fails just because MLflow
-    # is unreachable or not installed in a given deployment.
-    'mlflow': 'optional MLflow soft-delete on project delete, with a logged skip on failure',
+    # src/db/repos/item_records.py imports DataclassInstance under TYPE_CHECKING to type "any
+    # dataclass"; `_typeshed` is the type checkers' stub-only module (typeshed README) and does not
+    # exist at run time, so no package provides it.
+    '_typeshed': 'type-checker-only stub module, imported under TYPE_CHECKING',
 }
 
 # Files whose dependency lists are legitimately out of scope for the
@@ -134,6 +132,26 @@ def _pyproject_export_extra() -> set[str]:
 def _requirements_export_dependencies() -> set[str]:
     lines = (REPO_ROOT / 'requirements-export.txt').read_text().splitlines()
     return {n for line in lines if (n := _normalize(line))}
+
+
+def _pyproject_ml_extra() -> set[str]:
+    with (REPO_ROOT / 'pyproject.toml').open('rb') as f:
+        data = tomllib.load(f)
+    return {_normalize(d) for d in data['project']['optional-dependencies']['ml']}
+
+
+def _requirements_ml_dependencies() -> set[str]:
+    lines = (REPO_ROOT / 'requirements-ml.txt').read_text().splitlines()
+    return {n for line in lines if (n := _normalize(line))}
+
+
+def test_requirements_ml_txt_equals_the_ml_extra() -> None:
+    assert _requirements_ml_dependencies() == _pyproject_ml_extra()
+
+
+def test_ml_extra_is_disjoint_from_the_runtime_and_export_sets() -> None:
+    assert not (_pyproject_ml_extra() & _pyproject_dependencies())
+    assert not (_pyproject_ml_extra() & _pyproject_export_extra())
 
 
 def test_requirements_export_txt_equals_the_export_extra() -> None:
@@ -203,10 +221,13 @@ def _collect_third_party_import_roots() -> dict[str, list[Path]]:
 
 
 def test_every_third_party_import_under_src_is_declared_or_allowlisted() -> None:
-    # src/ultralytics_patches is loaded only by export/ inside the export image, so the export
-    # extra counts as declared.
+    # The export and ml extras count as declared: src/ modules the export and ml images import
+    # (the export worker's engine facts, the probe model runner) need their packages.
     declared = (
-        _pyproject_dependencies() | _requirements_txt_dependencies() | _pyproject_export_extra()
+        _pyproject_dependencies()
+        | _requirements_txt_dependencies()
+        | _pyproject_export_extra()
+        | _pyproject_ml_extra()
     )
     import_roots = _collect_third_party_import_roots()
 
