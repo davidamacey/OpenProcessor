@@ -19,6 +19,8 @@ models/*/1/*.engine
 *.pt
 *.onnx
 *.safetensors
+# The synthetic fixtures of the vit_rs tests (random weights, written by tests/fixtures/make_fixtures.py).
+!engine/crates/vit_rs/tests/fixtures/**/*.safetensors
 *.weights
 *.pth
 

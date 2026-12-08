@@ -1,0 +1,90 @@
+//! Execution: a lowered, weighted model run on a batch.
+//!
+//! [`HostSession`] runs the program on the CPU through `gpu_nn`'s host runner, with the arena laid
+//! out by the memory plan: the same steps, views and offsets the device runs. It is the reference
+//! path for tests and machines without a card. The device executor is a later card (the wave's
+//! device legs); until then the engine refuses to serve this family
+//! (`frame_engine::models::pe`).
+
+use gpu_nn::net::Program;
+use gpu_nn::net::host::{self, HostError};
+
+use crate::SpecError;
+use crate::arch::{PeSpec, Stop, lower};
+use crate::plan;
+use crate::weights::{self, Checkpoint, LoadError};
+
+/// A model at one bucket, ready to run on the host.
+#[derive(Debug)]
+pub struct HostSession {
+    program: Program,
+    weights: Vec<Vec<f32>>,
+}
+
+/// Why a session could not be built or a run failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RunError {
+    /// The architecture could not be lowered.
+    #[error(transparent)]
+    Spec(#[from] SpecError),
+    /// The weights could not be built.
+    #[error(transparent)]
+    Load(#[from] LoadError),
+    /// The memory plan overflowed.
+    #[error(transparent)]
+    Plan(#[from] gpu_runtime::PlanError),
+    /// The host runner refused the program or its operands.
+    #[error(transparent)]
+    Host(#[from] HostError),
+    /// The batch is empty.
+    #[error("a batch has at least one image")]
+    EmptyBatch,
+}
+
+impl HostSession {
+    /// A session for `spec` at the bucket of side `size`, ending at `stop`.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::Spec`] for a size that is not a bucket; [`RunError::Load`] for weights the
+    /// program cannot be given.
+    pub fn new(
+        spec: &PeSpec,
+        ckpt: &Checkpoint,
+        size: usize,
+        stop: Stop,
+    ) -> Result<Self, RunError> {
+        let lowered = lower(spec, size, stop)?;
+        let weights = weights::build(&lowered.weights, ckpt, spec, lowered.bucket)?;
+        Ok(Self {
+            program: lowered.program,
+            weights,
+        })
+    }
+
+    /// The program.
+    #[must_use]
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// Runs `batch` images of planar `uint8` input and returns the stop's buffer, `[batch][rows][c]`.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError`] for an empty batch or an input of the wrong size.
+    pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<f32>, RunError> {
+        if batch == 0 {
+            return Err(RunError::EmptyBatch);
+        }
+        let arena = plan::arena(&self.program, batch)?;
+        Ok(host::run(
+            &self.program,
+            &self.weights,
+            &arena,
+            batch,
+            input,
+        )?)
+    }
+}

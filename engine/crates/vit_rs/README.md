@@ -1,0 +1,79 @@
+# vit_rs
+
+The vision-transformer family of the native engine (plan section 4.1, card P3.1): the PE-Core image
+encoder at two shape buckets, 336 (the frame encoder) and 224 (the crop encoder), from one weight
+file. The architecture of a converted model, its weights, the memory plan of a forward pass, execution
+on `gpu_nn` and an FP32 host reference of every block. The plate reader of card P3.2 joins this crate
+later.
+
+| Module | What it does |
+|---|---|
+| `manifest` | the part of `model.json` this crate reads (architecture `pe`, the family's `spec`, the tensor table, verification) |
+| `arch::spec` | `PeSpec` from the manifest's `spec` (every attribute of the live `VisionTransformer`); `Bucket` (size, grid, tokens); anything the crate does not build (no class token, another pooling head, layer scale) is a `SpecError` |
+| `arch::tensors` | the checkpoint tensors the architecture needs (names, shapes), checked against the manifest |
+| `arch::graph` | `lower(spec, size, stop)`: the flat `gpu_nn::net::Program` of a pass at a bucket, and the plan of its weights |
+| `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256) into a `Checkpoint`; `build` makes a bucket's weights from it (`layout`, `tables`) |
+| `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
+| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets |
+| `reference` | the FP32 forward of every block and of the model as PyTorch states it (interleaved rotary pairs, the checkpoint's layouts), the oracle of the tests |
+
+The crate names no driver and no kernel. `gpu_nn` owns the kernels (areas `attn`, `norm`, `gelu`),
+their launchers and the host runner; this crate owns what is specific to the family.
+
+## One weight copy, two buckets
+
+`PE-Core-L14-336.pt` is the only checkpoint: the crop encoder is "the same weights built at a 224
+input" (`export/pe_image_constants.py`). The file keeps PyTorch's tensors and layouts. What a bucket
+changes is made at load, by PyTorch's own rules (`core/vision_encoder/pe.py`
+`_sample_abs_posemb`, `rope.py` `Rope2D.update_grid`): the position embedding of the patches resampled
+bilinearly to the bucket's grid (`F.interpolate`, `align_corners=False`), and the rotary tables of
+the grid (positions `1..=grid`, the class token's angles zero). Three weights of the program differ in
+size between the buckets (the position table and the two rotary tables); the lowering is otherwise the
+same steps over fewer tokens.
+
+## The shipped channel permutation
+
+The stock graph rotates interleaved channel pairs; the shipped build permutes the query and key
+channels of every head so the pairs become two contiguous halves (even channels, then odd:
+`export/pe_rope_layout.py`, issue #227 in the card's words), which changes no query-key dot product,
+and rotates as `x * cos + concat(-x[half:], x[:half]) * sin`. Here the permutation is applied at load
+to the query and key rows of `in_proj_weight` and `in_proj_bias` and to the tables
+(`weights::layout::permute_qk`, `tables::rope_tables_half_split`); the rotary step is the `attn_rope`
+kernel. The reference keeps PyTorch's interleaved form, so a test of the lowering against the
+reference is a test of the permutation.
+
+## The program
+
+Per bucket, `lower` emits: the patch embedding (`First`: the 14x14 stride-14 convolution of the `uint8`
+planes, with `(x / 255 - 0.5) / 0.5` folded into the weights, doubled, and the bias `-sum(w)`; exact
+because the convolution has no padding), `SetRows` (class token plus the first position row) and
+`AddRows` (the bucket's position table), `LayerNorm` (`ln_pre`); per block `LayerNorm`, `Linear` (the
+fused `qkv`), `Rope` in place on the query and key channels, `Sdpa`, `Linear` with the residual stream
+as its residual, `LayerNorm`, `Linear`, `Gelu` (exact erf), `Linear` with the residual; the head
+`LayerNorm`, the attention-pooling head (the learned query is the constant `probe * Wq^T + bq`, made
+at load; one `Sdpa` of one query over the tokens; out projection, residual MLP), `Linear` (`proj`, no
+bias) and `L2Norm`. GELU is a step of its own because cuBLASLt's GELU epilogue is the tanh
+approximation (cudakit 0.3.0 `Epilogue::Gelu`), not PE's exact erf.
+
+## Tests
+
+```bash
+cd engine && cargo test -p vit_rs --locked
+```
+
+`tests/fixtures/` holds synthetic fixtures (random weights, never a real checkpoint) written by
+`tests/fixtures/make_fixtures.py` from `perception_models`' own `VisionTransformer` (the commit the
+export image pins) through the converter `export/weights/pe.py`: a tiny tower (width 128, two blocks
+of two heads of 64, patch 4, trained at 32 px, buckets 32 and 24) with PyTorch's output at every
+stage for two images per bucket, the tables of each bucket and single-op cases. `torch_goldens.rs`
+judges the reference and the tables against PyTorch (and the shipped permutation), `lowering.rs` the
+lowered program on the host runner against the reference at every stage of both buckets, batch
+invariance (an image alone or in a batch gives the same bits) and the memory plan, `refusals.rs`
+every typed refusal.
+
+## Not built yet
+
+The device executor (the GPU gate of the card: rung 3 cosine 0.99999, batch invariance on the card,
+retrieval recall, the speed row), the FP16 path, the tensor-core attention kernel, the comparison of
+the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
+`docs/design/v080_rust/01_lane_cards.md`, phase 3.
