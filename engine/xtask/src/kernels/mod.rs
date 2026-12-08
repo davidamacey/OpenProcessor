@@ -1,4 +1,4 @@
-//! `cargo xtask kernels build|build-cubins|embeds|check`: the engine's kernel toolchain.
+//! `cargo xtask kernels build|build-cubins|frame-cubins|embeds|check`: the engine's kernel toolchain.
 //!
 //! The machinery is cudakit-build's (<https://docs.rs/cudakit-build/0.3.0>): it builds each
 //! area of a cuda-oxide kernel crate to PTX with the pinned cuda-oxide rev and nightly, pins
@@ -15,13 +15,19 @@
 //!   default build, and every entry point the manifest lists must be a `#[kernel]` in
 //!   the source and an `.entry` in every built PTX variant.
 //!
-//! `build` and `build-cubins` need the builder image; `embeds` and `check` run anywhere.
+//! The frame engine's CUDA C kernels are a second project (`frame/`): `frame-cubins` compiles them
+//! offline with the pinned NVRTC into the committed cubins of `crates/frame_engine_cubins`, and
+//! `embeds` and `check` cover it with the cuda-oxide projects.
+//!
+//! `build`, `build-cubins` and `frame-cubins` need the builder image; `embeds` and `check` run
+//! anywhere (`check --rebuild` needs the image).
 //!
 //! Source: `engine/xtask/src/kernels/mod.rs` of the sibling transcription project (`release/v0.8.0`,
 //! commit `748d2d78e`); one project, and the tolerance check.
 
 mod check;
 pub(crate) mod embeds;
+mod frame;
 pub(crate) mod gate;
 pub(crate) mod manifest;
 pub(crate) mod projects;
@@ -30,7 +36,7 @@ mod tolerances;
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use check::check;
+pub(crate) use check::{FrameCheck, check};
 
 use projects::KernelProject;
 
@@ -87,6 +93,8 @@ pub(crate) enum Action {
     Build(Vec<String>),
     /// Cubins from committed PTX for these areas (all when empty).
     BuildCubins(Vec<String>),
+    /// The frame engine's CUDA C kernels, compiled by NVRTC into cubins.
+    FrameCubins,
     /// Rewrite the embed modules from the manifest.
     Embeds,
     /// Verify everything; `rebuild` also rebuilds cubins byte for byte.
@@ -105,9 +113,14 @@ pub(crate) fn parse(args: &[&str]) -> Result<Command, String> {
     let (action, rest) = match args.split_first() {
         Some((&"build", rest)) => ("build", rest),
         Some((&"build-cubins", rest)) => ("build-cubins", rest),
+        Some((&"frame-cubins", rest)) => ("frame-cubins", rest),
         Some((&"embeds", rest)) => ("embeds", rest),
         Some((&"check", rest)) => ("check", rest),
-        _ => return Err("kernels needs build, build-cubins, embeds or check".to_owned()),
+        _ => {
+            return Err(
+                "kernels needs build, build-cubins, frame-cubins, embeds or check".to_owned(),
+            );
+        }
     };
     let mut project = None;
     let mut root = None;
@@ -129,6 +142,7 @@ pub(crate) fn parse(args: &[&str]) -> Result<Command, String> {
     let action = match action {
         "build" => Action::Build(areas),
         "build-cubins" => Action::BuildCubins(areas),
+        "frame-cubins" => Action::FrameCubins,
         "embeds" => Action::Embeds,
         _ => Action::Check { rebuild },
     };
@@ -146,26 +160,51 @@ pub(crate) fn parse(args: &[&str]) -> Result<Command, String> {
 /// Any [`KernelsError`] of the action.
 pub(crate) fn run(command: &Command, default_root: &Path) -> Result<(), KernelsError> {
     let root = command.root.as_deref().unwrap_or(default_root);
+    let frame_named = command.project.as_deref() == Some(frame::PROJECT);
     let selected: Vec<&KernelProject> =
         match &command.project {
+            Some(_) if frame_named => Vec::new(),
             Some(name) => vec![projects::find(name).ok_or_else(|| {
                 KernelsError::Manifest(format!("no kernel project named `{name}`"))
             })?],
             None => projects::PROJECTS.iter().collect(),
         };
+    let with_frame = frame_named || command.project.is_none();
+    if command.action == Action::FrameCubins {
+        if !with_frame {
+            return Err(KernelsError::Manifest(format!(
+                "frame-cubins builds the `{}` project only",
+                frame::PROJECT
+            )));
+        }
+        frame::build(root, &frame::Nvrtc)?;
+        return check(&[], root, false, FrameCheck::Check);
+    }
     for project in &selected {
         match &command.action {
             Action::Build(areas) => build(project, root, areas, false)?,
             Action::BuildCubins(areas) => build(project, root, areas, true)?,
             Action::Embeds => write_embeds(project, root)?,
-            Action::Check { .. } => {}
+            Action::Check { .. } | Action::FrameCubins => {}
         }
     }
+    if with_frame && command.action == Action::Embeds {
+        frame::embeds(root)?;
+    }
     match command.action {
-        Action::Embeds => Ok(()),
-        Action::Check { rebuild } => check(&selected, root, rebuild),
+        Action::Embeds | Action::FrameCubins => Ok(()),
+        Action::Check { rebuild } => {
+            let frame_check = match (with_frame, rebuild) {
+                (false, _) => FrameCheck::Skip,
+                (true, false) => FrameCheck::Check,
+                (true, true) => FrameCheck::Rebuild(&frame::Nvrtc),
+            };
+            check(&selected, root, rebuild, frame_check)
+        }
         // A build ends with the full check, so a bad artifact never looks finished.
-        Action::Build(_) | Action::BuildCubins(_) => check(&selected, root, false),
+        Action::Build(_) | Action::BuildCubins(_) => {
+            check(&selected, root, false, FrameCheck::Skip)
+        }
     }
 }
 

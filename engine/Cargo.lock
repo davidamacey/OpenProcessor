@@ -1462,6 +1462,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "frame_engine_cubins"
+version = "0.7.0"
+
+[[package]]
 name = "frame_engine_loadgen"
 version = "0.7.0"
 dependencies = [
@@ -6473,7 +6477,9 @@ name = "xtask"
 version = "0.7.0"
 dependencies = [
  "cargo_metadata",
+ "cudakit",
  "cudakit-build",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "toml_edit",

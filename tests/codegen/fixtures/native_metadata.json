@@ -13,11 +13,20 @@
      "path": "/w/engine/crates/gpu_frame"
     },
     {
+     "name": "frame_engine_cubins",
+     "kind": null,
+     "path": "/w/engine/crates/frame_engine_cubins"
+    },
+    {
      "name": "op_local_file",
      "kind": null,
      "path": "/w/engine/crates/op_local_file"
     }
    ]
+  },
+  {
+   "name": "frame_engine_cubins",
+   "dependencies": []
   },
   {
    "name": "op_local_file",

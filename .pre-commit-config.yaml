@@ -411,15 +411,17 @@ repos:
         exclude: ^engine/video_engine/
       # The kernel toolchain's GPU-free check (engine/xtask/src/kernels/): committed PTX and cubins match their
       # source and manifests by hash, the generated embed module is current, every entry point is in the source,
-      # the PTX and tolerances.toml, and kernel features stay off while an area is source-only. Reads files only:
+      # the PTX and tolerances.toml, and kernel features stay off while an area is source-only; the frame engine's
+      # CUDA C kernels likewise (sources, cubins, kernels/frame_cubins.toml and crates/frame_engine_cubins agree by
+      # hash). Reads files only:
       # no GPU, CUDA toolkit, nightly or Docker. The byte-for-byte cubin rebuild (`--rebuild`) needs the pinned
-      # ptxas and runs in the builder image (docker/kernel-builder/run.sh).
+      # ptxas and NVRTC and runs in the builder image (docker/kernel-builder/run.sh).
       - id: engine-kernels
         name: cargo xtask kernels check (engine/, no GPU)
         entry: scripts/dev/native_cargo.sh cargo xtask kernels check
         language: system
         pass_filenames: false
-        files: ^engine/(kernels/|xtask/|crates/(gpu_nn|gpu_kernels_ptx_[a-z0-9]+)/|Cargo\.(toml|lock)$)
+        files: ^engine/(kernels/|xtask/|crates/(gpu_nn|gpu_kernels_ptx_[a-z0-9]+|frame_engine_cubins|frame_engine/kernels)/|Cargo\.(toml|lock)$)
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
         name: cargo deny advisories (engine/, needs network)

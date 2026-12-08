@@ -9,10 +9,22 @@ use std::path::Path;
 
 use cudakit_build::Area;
 
+use super::frame::{self, Compiler};
 use super::gate::{self, Dep, Package};
 use super::manifest::{AreaEntry, Manifest, State};
 use super::projects::KernelProject;
 use super::{KernelsError, embeds, scope, tolerances};
+
+/// What `check` does about the frame engine's cubins.
+#[derive(Clone, Copy)]
+pub(crate) enum FrameCheck<'a> {
+    /// Leave them out (a `--project` named another project).
+    Skip,
+    /// Verify the manifest, the hashes and the embed crate.
+    Check,
+    /// Also recompile every cubin with the compiler and compare bytes.
+    Rebuild(&'a dyn Compiler),
+}
 
 /// Checks `projects` under `root`; `rebuild` also rebuilds cubins byte for byte (pinned
 /// ptxas required).
@@ -24,6 +36,7 @@ pub(crate) fn check(
     projects: &[&KernelProject],
     root: &Path,
     rebuild: bool,
+    frame_check: FrameCheck<'_>,
 ) -> Result<(), KernelsError> {
     let manifest = Manifest::read(root)?;
     let mut problems = unknown_projects(&manifest);
@@ -52,8 +65,22 @@ pub(crate) fn check(
             problems.extend(feature_problems(project, &packages));
         }
     }
+    let frame_count = match frame_check {
+        FrameCheck::Skip => 0,
+        FrameCheck::Check => {
+            problems.extend(frame::check(root, None)?);
+            1
+        }
+        FrameCheck::Rebuild(compiler) => {
+            problems.extend(frame::check(root, Some(compiler))?);
+            1
+        }
+    };
     if problems.is_empty() {
-        println!("kernel checks passed for {} project(s)", projects.len());
+        println!(
+            "kernel checks passed for {} project(s)",
+            projects.len() + frame_count
+        );
         Ok(())
     } else {
         Err(KernelsError::Check(problems))

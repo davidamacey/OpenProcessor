@@ -358,7 +358,7 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
             'yolors': [],
             'frame_engine': ['tonic', 'axum', 'prost'],
             'op_segment': ['cudarc'],
-            'xtask': ['cudakit-build'],
+            'xtask': ['cudakit-build', 'cudakit'],
         },
     )
     assert guard.external_violations(metadata) == []
@@ -378,10 +378,10 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
         ('faces_rs', 'prost'),
         ('ppocr_rs', 'libloading'),
         ('gpu_sched', 'tonic-prost'),
-        # The offline kernel toolchain is the xtask's alone; the xtask loads no CUDA library.
+        # The offline kernel toolchain is the xtask's alone.
         ('gpu_nn', 'cudakit-build'),
         ('frame_engine', 'cudakit-build'),
-        ('xtask', 'cudakit'),
+        # The xtask reaches libnvrtc through cudakit, never through upstream cudarc.
         ('xtask', 'cudarc'),
     ],
 )

@@ -197,3 +197,61 @@ fn an_entry_point_with_no_tolerance_row_fails() {
         "has no [kernels.ncopy_u32] row; a kernel nobody measured has no tolerance",
     );
 }
+
+const FRAME_PROGRAMS: [&str; 7] = [
+    "prep",
+    "orient",
+    "colour",
+    "signals",
+    "planes_to_rgb",
+    "ocr_warp",
+    "faces_warp",
+];
+
+/// The frame engine's kernel files and its source-only state, as the repository commits them.
+fn frame_files(fixture: &Fixture) {
+    for program in FRAME_PROGRAMS {
+        fixture.write(
+            &format!("crates/frame_engine/kernels/{program}.cu"),
+            "// kernel\n",
+        );
+    }
+    fixture.write(
+        "kernels/frame_cubins.toml",
+        include_str!("../../kernels/frame_cubins.toml"),
+    );
+}
+
+#[test]
+fn the_frame_cubins_embed_crate_is_generated_and_then_checked() {
+    let fixture = engine(&[]);
+    frame_files(&fixture);
+    let check = |extra: &[&str]| {
+        let mut args = vec!["kernels", "check", "--project", "frame-engine"];
+        args.extend_from_slice(extra);
+        fixture.xtask(&args)
+    };
+    fails_with(
+        &check(&[]),
+        "frame_engine_cubins/src/lib.rs is missing or stale",
+    );
+    let out = fixture.xtask(&["kernels", "embeds", "--project", "frame-engine"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let lib = fixture.read("crates/frame_engine_cubins/src/lib.rs");
+    assert!(
+        lib.contains("pub static PLANES_TO_RGB: &[(u32, &[u8])] = &[];"),
+        "{lib}"
+    );
+    let out = check(&[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    // A kernel file the xtask does not declare is a plain failure of the check.
+    fixture.write("crates/frame_engine/kernels/extra.cu", "// extra\n");
+    fails_with(&check(&[]), "extra.cu is not declared in PROGRAMS");
+}
+
+#[test]
+fn frame_cubins_refuses_another_project_name() {
+    let fixture = engine(&[]);
+    let out = fixture.xtask(&["kernels", "frame-cubins", "--project", "op-nn"]);
+    fails_with(&out, "frame-cubins builds the `frame-engine` project only");
+}

@@ -14,6 +14,8 @@ called by `engine/xtask`.
 | `tolerances.toml` | One tolerance row per entry point, in the `gpu_parity` file format |
 | `../crates/gpu_kernels_ptx_sm75`, `_sm80`, `_sm120` | The generated tier crates holding the PTX and cubins |
 | `../crates/gpu_nn/src/kernels/embedded.rs` | The generated module that embeds them (features `kernels-sm75`, `kernels-sm80`, `kernels-sm120`) |
+| `frame_cubins.toml` | State and SHA-256 hashes of the frame engine's CUDA C kernels and their cubins (see "The frame engine's CUDA C kernels") |
+| `../crates/frame_engine_cubins` | The generated crate embedding those cubins, one table per kernel file |
 
 ## Checking (any machine, no GPU)
 
@@ -61,3 +63,24 @@ first build in the image. Until then `crates/gpu_nn/tests/fixtures/ncopy.sm75.pt
 checked with `ptxas -arch=sm_75`, stands in for the built artifact in the CPU-only loader-path test
 (`tests/loader_path.rs`); `tests/kernels_gpu.rs` runs the built one on a device (`--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).
+
+## The frame engine's CUDA C kernels
+
+The seven files of `crates/frame_engine/kernels/*.cu` are not cuda-oxide kernels: NVRTC compiles them
+offline, once, with the options CuPy 14.2.0 passes (`-ftz=true`, `-arch=sm_<arch>`,
+`--device-as-default-execution-space`; `engine/xtask/src/kernels/frame/mod.rs`), into one exact cubin
+per file and architecture (75, 80, 86, 89, 90, 120). The engine no longer loads NVRTC: `gpu_frame`'s
+`Kernels::load` picks the device's cubin from the tables of `frame_engine_cubins` and refuses a card the
+build has no cubin for with `KernelError::Architecture` (no PTX, no JIT).
+
+```bash
+docker/kernel-builder/run.sh frame-cubins      # compile every file for every architecture, then check
+docker/kernel-builder/run.sh check --rebuild   # also recompile and compare every cubin byte for byte
+scripts/dev/native_cargo.sh cargo xtask kernels check --project frame-engine   # any machine, no GPU
+```
+
+The builder image carries the NVRTC build the engine image used to carry (the `nvidia-cuda-nvrtc` wheel
+pinned in `docker/kernel-builder/Dockerfile`, first on `LD_LIBRARY_PATH`); the xtask refuses any other
+major.minor, and a unit test keeps the wheel pin and `NVRTC_VERSION` equal. `kernels/frame_cubins.toml` is
+`source-only` until the first build; `check` then fails when a `.cu` file changed after its cubins were built,
+a cubin was edited by hand, a file is not declared in `PROGRAMS`, or the embed crate is stale.
