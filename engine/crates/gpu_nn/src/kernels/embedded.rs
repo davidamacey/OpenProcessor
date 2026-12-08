@@ -35,3 +35,8 @@ pub(crate) const fn conv() -> AreaPtx {
 pub(crate) const fn yolo() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `attn` area (source-only: embeds nothing).
+pub(crate) const fn attn() -> AreaPtx {
+    AreaPtx::EMPTY
+}

@@ -132,6 +132,17 @@ class = "fp32_reduction"
 max_abs = 9.6e-7
 
 # Probabilities rounded once to FP16; 1 of 12,000 differs by 1 ulp emulated (the class's figure).
+# L2 normalisation (card P3.1): one division per element after a sum of squares. FP16 rounds once:
+# 0 of 7,680 to 28,000 values differ on the host emulation, the class's limit stands.
+[kernels.norm_l2_f16]
+class = "one_rounding"
+
+# FP32: relative L2 4.8e-8, max_abs 3.0e-8 emulated over rows of 64, 300 and 1,001; twice that.
+[kernels.norm_l2_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1e-7
+max_abs = 6e-8
+
 [kernels.norm_softmax_f16]
 class = "one_rounding"
 
@@ -195,4 +206,47 @@ class = "fp32_reduction"
 class = "exact"
 
 [kernels.yolo_decode_rows_f32]
+class = "exact"
+
+# The `attn` area (card P3.1), figures from `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test
+# numerics_attn` on the host emulation; every limit is twice the largest figure and PROVISIONAL
+# until the wave's device legs (`tests/gpu/attn.rs`) add the device's.
+
+# Two products and a difference rounded once to FP16: 6 of 18,944 values differ (3.2e-4), by 1 ulp.
+[kernels.attn_rope_f16]
+class = "one_rounding"
+max_differing_fraction = 7e-4
+reason = "x * cos - y * sin cancels, so the FP32 error moves 3.2e-4 of the FP16 results across a rounding boundary, against 1e-4 for a single product; emulated figure x 2, device figure pending"
+
+# FP32: relative L2 4.4e-8, max_abs 4.8e-7 emulated; twice that.
+[kernels.attn_rope_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1e-7
+max_abs = 1e-6
+
+# Online softmax over 41 to 257 keys, FP16 out: 19 of 15,744 values differ (1.2e-3), by 1 ulp.
+[kernels.attn_sdpa_f16]
+class = "one_rounding"
+max_differing_fraction = 2.5e-3
+reason = "a dot product, a running exp and a weighted sum before one FP16 rounding: 1.2e-3 of the results differ by 1 ulp on the emulation, against 1e-4 for one operation; emulated figure x 2, device figure pending"
+
+# FP32 over 41, 53 and 257 keys: relative L2 up to 3.2e-7 (small outputs of the pooling head), max_abs
+# 2.7e-7 emulated; twice that.
+[kernels.attn_sdpa_f32]
+class = "fp32_reduction"
+max_rel_l2 = 6.5e-7
+max_abs = 5.4e-7
+reason = "an FP32 dot product, exp and weighted sum per output: the pooling head's small outputs (one query over 257 keys) reach relative L2 3.2e-7 emulated, twice that here; the device figure is pending"
+
+# One addition rounded once is the correctly rounded sum; the set is a copy.
+[kernels.attn_addrows_f16]
+class = "exact"
+
+[kernels.attn_addrows_f32]
+class = "exact"
+
+[kernels.attn_setrows_f16]
+class = "exact"
+
+[kernels.attn_setrows_f32]
 class = "exact"

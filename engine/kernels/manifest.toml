@@ -57,6 +57,8 @@ state = "source-only"
 entry_points = [
     "norm_layernorm_f16",
     "norm_layernorm_f32",
+    "norm_l2_f16",
+    "norm_l2_f32",
     "norm_softmax_f16",
     "norm_softmax_f32",
     "norm_argmax_f16",
@@ -86,4 +88,19 @@ entry_points = [
     "yolo_dfl_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "attn"
+state = "source-only"
+entry_points = [
+    "attn_rope_f16",
+    "attn_rope_f32",
+    "attn_sdpa_f16",
+    "attn_sdpa_f32",
+    "attn_addrows_f16",
+    "attn_addrows_f32",
+    "attn_setrows_f16",
+    "attn_setrows_f32",
 ]

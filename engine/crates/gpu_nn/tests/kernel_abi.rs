@@ -3,7 +3,7 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{conv, elementwise, gelu, norm, yolo};
+use gpu_nn::kernels::{attn, conv, elementwise, gelu, norm, yolo};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -13,6 +13,7 @@ const LAYOUT: &str = include_str!("../../../kernels/op-nn-kernels/src/elementwis
 const IM2COL: &str = include_str!("../../../kernels/op-nn-kernels/src/elementwise/im2col.rs");
 const GELU: &str = include_str!("../../../kernels/op-nn-kernels/src/gelu.rs");
 const LAYERNORM: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/layernorm.rs");
+const L2: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/l2.rs");
 const SOFTMAX: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/softmax.rs");
 const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/select.rs");
 const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
@@ -24,9 +25,14 @@ const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs")
 const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decode.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
 
-const SOURCES: [&str; 14] = [
-    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, SOFTMAX, SELECT, CONV, POOL, ATTN, DFL,
-    DECODE, YOLO_MOD,
+const ROPE: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rope.rs");
+const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs");
+const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
+const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
+
+const SOURCES: [&str; 18] = [
+    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, L2, SOFTMAX, SELECT, CONV, POOL, ATTN,
+    DFL, DECODE, YOLO_MOD, ROPE, SDPA, ROWS,
 ];
 
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
@@ -118,6 +124,19 @@ fn plain(table: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn the_conv_launchers_follow_the_device_signatures() {
     check(conv::ENTRIES, &[plain(conv::ABI)]);
+}
+
+#[test]
+fn the_attn_launchers_follow_the_device_signatures() {
+    check(attn::ENTRIES, &[expand(attn::ABI)]);
+}
+
+#[test]
+fn the_attention_launch_shape_shares_the_vit_device_constants() {
+    assert_eq!(constant(ATTN_MOD, "SDPA_WARPS"), attn::SDPA_WARPS as usize);
+    assert_eq!(constant(ATTN_MOD, "MAX_HEAD_DIM"), attn::MAX_HEAD_DIM);
+    // The lane layout of the kernel and of its host emulation is one warp of 32 lanes per row.
+    assert_eq!(attn::MAX_HEAD_DIM % 32, 0);
 }
 
 #[test]
