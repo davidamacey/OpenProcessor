@@ -85,8 +85,8 @@ export const siteConfig = {
   // Page copy for the generic /architecture and /roadmap pages.
   architecturePage: {
     description:
-      'OpenProcessor architecture diagrams: services, backend modules, data model, inference, ' +
-      'curation, region cascade and training/promote flows.',
+      'OpenProcessor architecture diagrams: system overview, backend modules, data model, deployment tiers, ' +
+      'inference and ingest, the curation workflow, backup and restore, and jobs and leases.',
     intro:
       'How OpenProcessor fits together, drawn from the current code. Each diagram is ' +
       'interactive: switch views with the tabs above the canvas, and zoom or open it full screen.',

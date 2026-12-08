@@ -1,0 +1,494 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Deployment tiers and compose layers",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "deployment-tiers.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    {
+      "id": "installer",
+      "type": "external",
+      "label": "Installer and CLI",
+      "sublabel": "setup script, ./openprocessor",
+      "pos": [
+        20,
+        100
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "sources": [
+        {
+          "path": "setup-openprocessor.sh",
+          "line": 123
+        },
+        {
+          "path": "scripts/lib/compose_files.sh",
+          "line": 7
+        }
+      ],
+      "tag": "OP_TIERS"
+    },
+    {
+      "id": "compose",
+      "type": "cloud",
+      "label": "Compose layers",
+      "sublabel": "compose + overlays",
+      "pos": [
+        20,
+        300
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "sources": [
+        {
+          "path": "scripts/lib/compose_files.sh",
+          "line": 7
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 7
+        }
+      ],
+      "tag": "deploy-safe"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "api",
+      "sublabel": "Rust front",
+      "pos": [
+        380,
+        60
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 370,
+          "label": "api"
+        }
+      ]
+    },
+    {
+      "id": "apipy",
+      "type": "backend",
+      "label": "api-py",
+      "sublabel": "FastAPI",
+      "pos": [
+        530,
+        60
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 468,
+          "label": "api-py"
+        }
+      ]
+    },
+    {
+      "id": "triton",
+      "type": "backend",
+      "label": "triton-server",
+      "sublabel": "TensorRT",
+      "pos": [
+        680,
+        60
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 118,
+          "label": "triton-server"
+        }
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "postgres",
+      "sublabel": "PostgreSQL 18",
+      "pos": [
+        380,
+        200
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 782,
+          "label": "postgres"
+        }
+      ]
+    },
+    {
+      "id": "valkey",
+      "type": "messagebus",
+      "label": "valkey",
+      "sublabel": "broker",
+      "pos": [
+        530,
+        200
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 879,
+          "label": "valkey"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "frame-engine",
+      "sublabel": "Rust",
+      "pos": [
+        680,
+        200
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 203,
+          "label": "frame-engine"
+        }
+      ]
+    },
+    {
+      "id": "workers",
+      "type": "backend",
+      "label": "workers",
+      "sublabel": "jobs, library, media",
+      "pos": [
+        530,
+        340
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 1004,
+          "label": "jobs-worker"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 1958,
+          "label": "jobs-beat"
+        }
+      ]
+    },
+    {
+      "id": "curation",
+      "type": "backend",
+      "label": "curation workers",
+      "sublabel": "cascade, assist, probe",
+      "pos": [
+        380,
+        560
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2285,
+          "label": "curation-detection-worker"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 1499,
+          "label": "cluster-worker"
+        }
+      ],
+      "tag": "profile curation"
+    },
+    {
+      "id": "segmenter",
+      "type": "cloud",
+      "label": "segmenter",
+      "sublabel": "SAM proposals",
+      "pos": [
+        530,
+        560
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2777,
+          "label": "segmenter"
+        }
+      ],
+      "tag": "profile segmenter"
+    },
+    {
+      "id": "vlm",
+      "type": "cloud",
+      "label": "vlm",
+      "sublabel": "local vLLM",
+      "pos": [
+        680,
+        560
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2999,
+          "label": "vlm"
+        }
+      ],
+      "tag": "profile vlm"
+    },
+    {
+      "id": "trainer",
+      "type": "backend",
+      "label": "trainer, evaluator",
+      "sublabel": "gpu_train, gpu_eval",
+      "pos": [
+        830,
+        560
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2844,
+          "label": "curation-trainer"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2699,
+          "label": "curation-evaluator"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2113,
+          "label": "model-export-worker"
+        }
+      ],
+      "tag": "profile training"
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "cropwright",
+      "sublabel": "web app, gateway",
+      "pos": [
+        380,
+        720
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2187,
+          "label": "cropwright"
+        }
+      ],
+      "tag": "profile cropwright"
+    },
+    {
+      "id": "render",
+      "type": "backend",
+      "label": "library-render",
+      "sublabel": "slideshows, beats",
+      "pos": [
+        530,
+        720
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 1922,
+          "label": "library-render"
+        }
+      ],
+      "tag": "profile render"
+    },
+    {
+      "id": "video",
+      "type": "backend",
+      "label": "video-engine",
+      "sublabel": "DeepStream, NVDEC",
+      "pos": [
+        680,
+        720
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 291,
+          "label": "video-engine-0"
+        }
+      ],
+      "tag": "profile video"
+    },
+    {
+      "id": "monitor",
+      "type": "cloud",
+      "label": "monitoring",
+      "sublabel": "Prometheus, Grafana",
+      "pos": [
+        830,
+        720
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 3169,
+          "label": "prometheus"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 3209,
+          "label": "grafana"
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 2021,
+          "label": "flower"
+        }
+      ],
+      "tag": "profile monitoring"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "core tier (always on)",
+      "wraps": [
+        "api",
+        "apipy",
+        "triton",
+        "postgres",
+        "valkey",
+        "engine",
+        "workers"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "project tiers (opt in)",
+      "wraps": [
+        "curation",
+        "segmenter",
+        "vlm",
+        "trainer"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "i-c",
+      "from": "installer",
+      "to": "compose",
+      "label": "file list",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-core",
+      "from": "compose",
+      "to": "postgres",
+      "label": "core, always",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-cur",
+      "from": "compose",
+      "to": "curation",
+      "label": "tiers",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Layers",
+      "items": [
+        "Overlays: dev, home (tiny, small), data-dir, backup-nas, pgbouncer, gpu-arbiter, gpu-clustering, quarantine, docs",
+        "compose_file_args is the one list the CLI and installer share"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Tiers",
+      "items": [
+        "TIER_LIST: core, curation, segmenter, vlm, trainer, cropwright, render, video",
+        "Project tiers can be added later with no re-ingest"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Footprints",
+      "items": [
+        "OP_FOOTPRINT tiny, small, standard sets workers, memory and GPU residency",
+        "tiny and small merge the always-on workers into worker and worker-fast"
+      ]
+    }
+  ]
+}
