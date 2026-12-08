@@ -18,10 +18,7 @@ use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
 use gpu_nn::net::host::Arena;
-use gpu_runtime::{
-    CudaDevice, Dtype, ModelId, ResidentTensor, Sha256Digest, WeightError, WeightStore,
-};
-use safetensors::tensor::TensorView;
+use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
 
 use crate::arch::{Spec, lower};
 use crate::manifest::Manifest;
@@ -108,13 +105,9 @@ impl DeviceSession {
         let host = weights::load(model.folder, model.manifest, &lowered.weights)?;
         let mut resident = Vec::with_capacity(host.len());
         for (plan, values) in lowered.weights.iter().zip(&host) {
-            let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let view = TensorView::new(Dtype::F32, vec![values.len()], &bytes).map_err(|e| {
-                DeviceError::Batch(format!("tensor `{}` is not a tensor: {e}", plan.name))
-            })?;
-            // The bytes were checked against the manifest's digest of the checkpoint tensor; the
+            // The values were checked against the manifest's digest of the checkpoint tensor; the
             // store keys what it holds, the kernel layout.
-            resident.push(store.load(owner, &plan.name, &view, Sha256Digest::of(&bytes))?);
+            resident.push(store.load_f32(owner, &plan.name, values)?);
         }
         let plans: Vec<Arena> = (1..=max_batch)
             .map(|b| plan::arena(&lowered.program, b))

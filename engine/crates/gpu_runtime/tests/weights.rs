@@ -197,3 +197,31 @@ fn digests_parse_from_hex_and_print_back() {
         assert!(bad.parse::<Sha256Digest>().is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
+    // The weights of a family are computed at load (re-laid, tables), not read from a file: the
+    // store hashes what it was given and keys it like a file's tensor.
+    let s = stack(10 * MIB, 1);
+    let values: Vec<f32> = (0..250).map(|i| i as f32 / 8.0).collect();
+    let a = s
+        .store
+        .load_f32(&ModelId::new("a"), "table@336", &values)
+        .unwrap();
+    let b = s
+        .store
+        .load_f32(&ModelId::new("b"), "table@224", &values)
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(&a, &b),
+        "the same bytes are one copy under two names"
+    );
+    assert_eq!(s.dev.live_bytes(), 1000);
+    let other = s
+        .store
+        .load_f32(&ModelId::new("a"), "other", &values[..100])
+        .unwrap();
+    assert_eq!(s.store.resident_tensors(), 2);
+    drop((a, b, other));
+    assert_eq!(s.dev.live_bytes(), 0);
+}
