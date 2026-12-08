@@ -149,3 +149,7 @@ _.verify_model  # export/weights/common.py: the converter framework's verifier, 
 _.fold_batch_norm  # export/weights/common.py: the shared batch-norm fold of the per-model converters; tests/export/test_weights_converter.py runs it
 _.compare_modules  # export/weights/reference.py: the per-module numeric check of the per-model converters; tests/export/test_weights_converter.py runs it
 _.compare_final_outputs  # export/weights/reference.py: the final-output check of the per-model converters; tests/export/test_weights_converter.py runs it
+_.execution_mode  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (the frozen golden's session policy)
+_.graph_optimization_level  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (ORT_DISABLE_ALL)
+_.inter_op_num_threads  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime
+_.allow_tf32  # scripts/native_parity/oracle_torch.py: torch backend switches read by torch (TF32 off for the FP32 oracle)
