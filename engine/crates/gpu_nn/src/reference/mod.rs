@@ -12,6 +12,7 @@ pub mod attn;
 pub mod conv;
 pub mod elementwise;
 pub mod emulate;
+pub mod linear;
 pub mod norm;
 pub mod real;
 pub mod select;

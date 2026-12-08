@@ -186,6 +186,22 @@ pub enum Step {
     Attn(Attn),
     /// The end-to-end decode.
     Decode(Decode),
+    /// A linear layer (`cuBLASLt` with a bias epilogue).
+    Linear(super::vit::Linear),
+    /// Layer norm of every token.
+    LayerNorm(super::vit::LayerNorm),
+    /// The exact-erf GELU in place.
+    Gelu(super::vit::InPlace),
+    /// The half-split rotary embedding in place.
+    Rope(super::vit::Rope),
+    /// Attention with an online softmax.
+    Sdpa(super::vit::Sdpa),
+    /// A row table added to the first tokens of every image in place.
+    AddRows(super::vit::Rows),
+    /// A row table written into the first tokens of every image.
+    SetRows(super::vit::Rows),
+    /// L2 normalisation of every token.
+    L2Norm(super::vit::L2Norm),
 }
 
 /// Why a program is not runnable.
@@ -262,7 +278,7 @@ impl Program {
         Ok(())
     }
 
-    fn buffer(&self, step: usize, id: BufferId) -> Result<&BufferDesc, ProgramError> {
+    pub(super) fn buffer(&self, step: usize, id: BufferId) -> Result<&BufferDesc, ProgramError> {
         self.buffers
             .get(id.0 as usize)
             .ok_or(ProgramError::Unknown {
@@ -273,7 +289,12 @@ impl Program {
     }
 
     /// Fails unless `view` holds `pixels` rows of `view.c` channels inside its buffer.
-    fn check_view(&self, step: usize, view: View, pixels: usize) -> Result<(), ProgramError> {
+    pub(super) fn check_view(
+        &self,
+        step: usize,
+        view: View,
+        pixels: usize,
+    ) -> Result<(), ProgramError> {
         let b = self.buffer(step, view.buf)?;
         let outside = |what| ProgramError::ViewOutside {
             step,
@@ -289,7 +310,12 @@ impl Program {
         Ok(())
     }
 
-    fn check_weight(&self, step: usize, id: WeightId, want: usize) -> Result<(), ProgramError> {
+    pub(super) fn check_weight(
+        &self,
+        step: usize,
+        id: WeightId,
+        want: usize,
+    ) -> Result<(), ProgramError> {
         let have = self
             .weights
             .get(id.0 as usize)
@@ -320,6 +346,7 @@ impl Program {
             }
             Step::Attn(a) => self.check_attn(step, a),
             Step::Decode(d) => self.check_decode(step, d),
+            _ => self.check_vit(step, s),
         }
     }
 
@@ -472,6 +499,23 @@ impl Program {
             .map_or(0, |b| (batch * b.rows * b.c * 4) as u64)
     }
 
+    /// For each buffer its size in bytes for `batch` images and the first and last step that
+    /// touch it ([`Self::lifetimes`]): what a memory plan packs. A buffer no step touches is
+    /// `(0, 0, 0)`.
+    #[must_use]
+    pub fn buffer_lives(&self, batch: usize) -> Vec<(u64, u32, u32)> {
+        self.lifetimes()
+            .iter()
+            .enumerate()
+            .map(|(i, span)| match span {
+                Some((first, last)) => {
+                    (self.buffer_bytes(BufferId(i as u32), batch), *first, *last)
+                }
+                None => (0, 0, 0),
+            })
+            .collect()
+    }
+
     /// For each buffer the first and last step that touch it (`None` for a buffer no step
     /// touches), the lifetimes a memory plan packs by. The output buffer lives to the end.
     #[must_use]
@@ -512,6 +556,16 @@ impl Step {
                     d.cls, d.boxes, b.best, b.sel1, b.cand, b.sel2, b.rows, b.scratch,
                 ]
             }
+            Self::Linear(l) => [Some(l.src.buf), Some(l.dst.buf), l.residual.map(|r| r.buf)]
+                .into_iter()
+                .flatten()
+                .collect(),
+            Self::LayerNorm(n) => vec![n.src.buf, n.dst.buf],
+            Self::L2Norm(n) => vec![n.src.buf, n.dst.buf],
+            Self::Gelu(g) => vec![g.x.buf],
+            Self::Rope(r) => vec![r.x.buf],
+            Self::Sdpa(a) => vec![a.q.buf, a.k.buf, a.v.buf, a.out.buf],
+            Self::AddRows(r) | Self::SetRows(r) => vec![r.x.buf],
         }
     }
 }
