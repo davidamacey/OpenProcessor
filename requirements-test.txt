@@ -4,7 +4,7 @@
 #
 # NOT included here: the engine-build toolchain (requirements-export.txt, image-only),
 # pandas, matplotlib, seaborn,
-# open-clip-torch, ftfy, timm, huggingface_hub (lazy-imported, and no
+# open-clip-torch, timm, huggingface_hub (lazy-imported, and no
 # not-live test calls them -- see requirements.txt for their call sites).
 # faiss-cpu, umap-learn, hdbscan, imohash, onnxruntime, pycocotools and docker
 # are lazy-imported by src/ but exercised by not-live tests, so they ARE here.
@@ -44,6 +44,8 @@ ultralytics==8.4.220
 
 # transformers import site: src/utils/cache.py (CLIP tokenizer)
 transformers==5.24.1
+# ftfy import site: src/utils/cache.py (PE text cleaning before the tokenizer); `import src.main` needs it
+ftfy==6.3.1
 
 # cv2 import sites (scripts and tests only): scripts/bench/gpu_decode_bench.py,
 # scripts/curation/bakeoff/, scripts/validation/, tests/_image_helpers.py
