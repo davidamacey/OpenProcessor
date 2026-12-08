@@ -139,6 +139,9 @@ pub struct Attn {
 pub struct DecodeBuffers {
     /// Per-anchor best class probability, `[anchors][1]`.
     pub best: BufferId,
+    /// Per-anchor index of that class, `[anchors][1]` `u32` words (the device's argmax writes it;
+    /// the host runner needs no storage for it).
+    pub best_index: BufferId,
     /// First selection, `(id, bits)` words, `[2k][1]` per image.
     pub sel1: BufferId,
     /// Candidate probabilities `[k * nc][1]`.
@@ -423,6 +426,7 @@ impl Program {
         let b = &d.buffers;
         for (id, rows, c) in [
             (b.best, d.anchors, 1),
+            (b.best_index, d.anchors, 1),
             (b.sel1, 2 * d.k, 1),
             (b.cand, d.k * d.nc, 1),
             (b.sel2, 2 * d.k, 1),
@@ -509,7 +513,15 @@ impl Step {
             Self::Decode(d) => {
                 let b = &d.buffers;
                 vec![
-                    d.cls, d.boxes, b.best, b.sel1, b.cand, b.sel2, b.rows, b.scratch,
+                    d.cls,
+                    d.boxes,
+                    b.best,
+                    b.best_index,
+                    b.sel1,
+                    b.cand,
+                    b.sel2,
+                    b.rows,
+                    b.scratch,
                 ]
             }
         }

@@ -19,6 +19,8 @@ models/*/1/*.engine
 *.pt
 *.onnx
 *.safetensors
+# Synthetic random-weight test fixtures of the yolors crate (make_fixtures.py writes them)
+!engine/crates/yolors/tests/fixtures/**/*.safetensors
 *.weights
 *.pth
 

@@ -1,0 +1,511 @@
+//! The live graph of a manifest: `model.json`'s `spec`, as the P2.1 converter writes it
+//! (`export/weights/yolo_spec.py`, `describe_model`), read into a [`Spec`].
+//!
+//! The converter reads every module from the live Ultralytics object (class, the attributes the
+//! forward pass uses, the children), because the pickled modules and not the yaml define the graph
+//! (montgomery's bring-up rule). This module turns that description into the architecture the
+//! lowering builds from: the layer list, each layer's channels, the inner-block form of a `C3k2`,
+//! the `SPPF` and attention attributes, the head's `reg_max`, `end2end` and strides. Anything that
+//! is not a module this crate builds, and any attribute that disagrees with what the lowering
+//! derives (channel counts, attention heads), is a typed refusal. The family's built-in template
+//! is then only a check ([`super::Spec::from_manifest_with`]).
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::spec::{Layer, Module, Spec, Task, resolve_from};
+use crate::SpecError;
+use crate::heads::detect_e2e::MAX_DET;
+use crate::manifest::Manifest;
+
+/// `spec` of `model.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LiveSpec {
+    /// The family, `yolo26`.
+    pub family: String,
+    /// The scale, `n` to `x`.
+    pub scale: String,
+    /// The network input.
+    pub input: LiveInput,
+    /// How the served rows are produced from the head.
+    pub postprocess: LivePost,
+    /// The layers, backbone then head.
+    pub layers: Vec<LiveLayer>,
+}
+
+/// The network input of a [`LiveSpec`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LiveInput {
+    /// Height and width.
+    pub size: [usize; 2],
+    /// Input channels.
+    pub channels: usize,
+}
+
+/// The post-processing of a [`LiveSpec`]: `topk` for the one-to-one head, `nms` otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LivePost {
+    /// `topk` or `nms`.
+    pub kind: String,
+    /// Rows kept.
+    pub max_det: usize,
+    /// Whether the selection ignores classes.
+    pub agnostic: bool,
+}
+
+/// `from` of a layer as Ultralytics stores it: an index or a list of them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum LiveFrom {
+    /// One input layer, `-1` the previous.
+    One(i64),
+    /// Several, as a concatenation or the head has.
+    Many(Vec<i64>),
+}
+
+/// A module as the converter describes it: its class, its attributes and its children.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LiveModule {
+    /// The Ultralytics class name.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The attributes the forward pass uses.
+    #[serde(default)]
+    pub attrs: BTreeMap<String, Value>,
+    /// The child modules by attribute name or list index.
+    #[serde(default)]
+    pub children: BTreeMap<String, Self>,
+}
+
+/// One layer of the model: where it reads from and what it is.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LiveLayer {
+    /// The layer number, equal to its position.
+    pub index: usize,
+    /// The input layers.
+    pub from: LiveFrom,
+    /// The module.
+    #[serde(flatten)]
+    pub module: LiveModule,
+}
+
+/// Where an error is: the layer and the module class.
+struct At<'a> {
+    layer: usize,
+    module: &'a str,
+}
+
+impl At<'_> {
+    fn bad(&self, reason: impl Into<String>) -> SpecError {
+        SpecError::BadArguments {
+            layer: self.layer,
+            module: self.module.to_owned(),
+            reason: reason.into(),
+        }
+    }
+
+    fn count(&self, m: &LiveModule, key: &str) -> Result<usize, SpecError> {
+        m.attrs
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|v| usize::try_from(v).ok())
+            .ok_or_else(|| self.bad(format!("attribute `{key}` is not a count")))
+    }
+
+    fn flag(&self, m: &LiveModule, key: &str) -> Result<bool, SpecError> {
+        m.attrs
+            .get(key)
+            .and_then(Value::as_bool)
+            .ok_or_else(|| self.bad(format!("attribute `{key}` is not a flag")))
+    }
+
+    fn real(&self, m: &LiveModule, key: &str) -> Result<f64, SpecError> {
+        m.attrs
+            .get(key)
+            .and_then(Value::as_f64)
+            .ok_or_else(|| self.bad(format!("attribute `{key}` is not a number")))
+    }
+
+    /// A `[a, a]` attribute (kernel, stride or padding of a square convolution).
+    fn square(&self, m: &LiveModule, key: &str) -> Result<usize, SpecError> {
+        match m
+            .attrs
+            .get(key)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        {
+            Some([a, b]) if a == b => a
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| self.bad(format!("attribute `{key}` is not a count"))),
+            _ => Err(self.bad(format!("attribute `{key}` is not a square pair"))),
+        }
+    }
+
+    fn child<'m>(&self, m: &'m LiveModule, name: &str) -> Result<&'m LiveModule, SpecError> {
+        m.children
+            .get(name)
+            .ok_or_else(|| self.bad(format!("child `{name}` is missing")))
+    }
+
+    fn expect(&self, m: &LiveModule, kind: &str, what: &str) -> Result<(), SpecError> {
+        if m.kind == kind {
+            Ok(())
+        } else {
+            Err(self.bad(format!("{what} is a `{}`, not a `{kind}`", m.kind)))
+        }
+    }
+
+    fn same(&self, what: &str, have: usize, want: usize) -> Result<(), SpecError> {
+        if have == want {
+            Ok(())
+        } else {
+            Err(self.bad(format!("{what} is {have}, expected {want}")))
+        }
+    }
+}
+
+/// The geometry of a `Conv` child.
+struct ConvAttrs {
+    c1: usize,
+    c2: usize,
+    k: usize,
+    s: usize,
+}
+
+/// A `Conv` (batch norm folded, no groups, "same" padding) read from `m`; `act` is its activation.
+fn conv(at: &At<'_>, m: &LiveModule, what: &str, act: &str) -> Result<ConvAttrs, SpecError> {
+    at.expect(m, "Conv", what)?;
+    let c = ConvAttrs {
+        c1: at.count(m, "c1")?,
+        c2: at.count(m, "c2")?,
+        k: at.square(m, "k")?,
+        s: at.square(m, "s")?,
+    };
+    if at.count(m, "g")? != 1 || at.square(m, "p")? != c.k / 2 {
+        return Err(at.bad(format!("{what} is grouped or not zero-padded to `k / 2`")));
+    }
+    let have = m.attrs.get("act").and_then(Value::as_str);
+    if have != Some(act) {
+        return Err(at.bad(format!("{what} has activation {have:?}, expected `{act}`")));
+    }
+    Ok(c)
+}
+
+/// A 1x1 `Conv` from `c1` to `c2` channels with `act`.
+fn conv1x1(
+    at: &At<'_>,
+    m: &LiveModule,
+    what: &str,
+    (c1, c2, act): (usize, usize, &str),
+) -> Result<(), SpecError> {
+    let c = conv(at, m, what, act)?;
+    at.same(&format!("{what} kernel"), c.k, 1)?;
+    at.same(&format!("{what} stride"), c.s, 1)?;
+    at.same(&format!("{what} input channels"), c.c1, c1)?;
+    at.same(&format!("{what} output channels"), c.c2, c2)
+}
+
+/// A `Bottleneck` with its shortcut set.
+fn bottleneck(at: &At<'_>, m: &LiveModule, what: &str) -> Result<(), SpecError> {
+    at.expect(m, "Bottleneck", what)?;
+    if !at.flag(m, "add")? {
+        return Err(at.bad(format!("{what} has no shortcut")));
+    }
+    Ok(())
+}
+
+/// A `PSABlock` over `dim` channels: attention heads `max(dim / 64, 1)`, query and key width half
+/// the head width, scale `key_dim ** -0.5`, the shortcuts set. Those are what the lowering derives
+/// from `dim`, so a live module that differs is refused rather than lowered wrongly.
+fn psa_block(at: &At<'_>, m: &LiveModule, what: &str, dim: usize) -> Result<(), SpecError> {
+    at.expect(m, "PSABlock", what)?;
+    if !at.flag(m, "add")? {
+        return Err(at.bad(format!("{what} has no shortcut")));
+    }
+    let attn = at.child(m, "attn")?;
+    at.expect(attn, "Attention", &format!("{what} attention"))?;
+    let heads = at.count(attn, "num_heads")?;
+    let head_dim = at.count(attn, "head_dim")?;
+    let key_dim = at.count(attn, "key_dim")?;
+    at.same(&format!("{what} heads"), heads, (dim / 64).max(1))?;
+    at.same(&format!("{what} head width"), head_dim, dim / heads)?;
+    at.same(&format!("{what} query width"), key_dim, head_dim / 2)?;
+    let scale = at.real(attn, "scale")?;
+    if (scale - (key_dim as f64).powf(-0.5)).abs() > 1e-6 {
+        return Err(at.bad(format!(
+            "{what} attention scale {scale} is not key_dim ** -0.5"
+        )));
+    }
+    Ok(())
+}
+
+/// The numbered children `0..n` of a container, in order.
+fn numbered<'m>(
+    at: &At<'_>,
+    m: &'m LiveModule,
+    n: usize,
+    what: &str,
+) -> Result<Vec<&'m LiveModule>, SpecError> {
+    at.same(&format!("{what} length"), m.children.len(), n)?;
+    (0..n)
+        .map(|i| at.child(m, &i.to_string()))
+        .collect::<Result<_, _>>()
+}
+
+/// The inner blocks of a `C3k2` with hidden width `c`: `(c3k, attn)`.
+fn c3k2_inner(
+    at: &At<'_>,
+    m: &LiveModule,
+    (n, c): (usize, usize),
+) -> Result<(bool, bool), SpecError> {
+    at.expect(m, "ModuleList", "the inner blocks")?;
+    let blocks = numbered(at, m, n, "the inner blocks")?;
+    let kinds: Vec<&str> = blocks.iter().map(|b| b.kind.as_str()).collect();
+    let Some(&kind) = kinds.first() else {
+        return Err(at.bad("a C3k2 with no inner block"));
+    };
+    if kinds.iter().any(|k| *k != kind) {
+        return Err(at.bad("the inner blocks are not all of one class"));
+    }
+    match kind {
+        "Bottleneck" => {
+            for b in &blocks {
+                bottleneck(at, b, "an inner Bottleneck")?;
+            }
+            Ok((false, false))
+        }
+        "C3k" => {
+            for b in &blocks {
+                let inner = numbered(at, at.child(b, "m")?, 2, "a C3k's bottlenecks")?;
+                for bn in inner {
+                    bottleneck(at, bn, "a C3k bottleneck")?;
+                }
+            }
+            Ok((true, false))
+        }
+        "Sequential" => {
+            for b in &blocks {
+                let parts = numbered(at, b, 2, "the attention inner block")?;
+                bottleneck(at, parts[0], "the attention inner block's bottleneck")?;
+                psa_block(at, parts[1], "the inner PSABlock", c)?;
+            }
+            Ok((false, true))
+        }
+        other => Err(at.bad(format!("inner block class `{other}`"))),
+    }
+}
+
+/// The architecture a manifest's spec describes.
+///
+/// # Errors
+///
+/// [`SpecError::Live`] for a spec that disagrees with the manifest's own fields;
+/// [`SpecError::UnknownModule`] and [`SpecError::BadArguments`] for a layer this crate has no
+/// block for or whose attributes do not fit it; [`SpecError::UnknownTask`] for a missing task.
+pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
+    let task = Task::parse(manifest.task.as_deref().unwrap_or(""))?;
+    let live = &manifest.spec;
+    let live_error = |reason: String| Err(SpecError::Live(reason));
+    if (&live.family, &live.scale) != (&manifest.architecture, &manifest.scale) {
+        return live_error(format!(
+            "family/scale {}/{} but the manifest says {}/{}",
+            live.family, live.scale, manifest.architecture, manifest.scale
+        ));
+    }
+    if manifest.input_hw()? != live.input.size.into() {
+        return live_error(format!(
+            "input {:?} but the manifest's input_shape is {:?}",
+            live.input.size, manifest.input_shape
+        ));
+    }
+    let mut layers: Vec<Layer> = Vec::with_capacity(live.layers.len());
+    let mut head = None;
+    for (i, l) in live.layers.iter().enumerate() {
+        if l.index != i {
+            return Err(SpecError::BadArguments {
+                layer: i,
+                module: l.module.kind.clone(),
+                reason: format!("the layer is numbered {}", l.index),
+            });
+        }
+        let raw = match &l.from {
+            LiveFrom::One(f) => vec![*f],
+            LiveFrom::Many(v) => v.clone(),
+        };
+        let from = resolve_from(i, &raw)?;
+        let c_in = from.first().map_or(live.input.channels, |f| {
+            if *f == usize::MAX {
+                live.input.channels
+            } else {
+                layers[*f].c_out
+            }
+        });
+        let at = At {
+            layer: i,
+            module: &l.module.kind,
+        };
+        let (module, c_out) = module_of(&at, &l.module, (c_in, &from, &layers, manifest))?;
+        if matches!(module, Module::Detect) {
+            head = Some(detect_attrs(&at, &l.module, from.len(), manifest)?);
+        }
+        layers.push(Layer {
+            from,
+            module,
+            c_out,
+        });
+    }
+    let Some(head) = head else {
+        return live_error("no Detect head".to_owned());
+    };
+    if live.postprocess.kind != if head.end2end { "topk" } else { "nms" }
+        || live.postprocess.max_det != MAX_DET
+        || (head.end2end && live.postprocess.agnostic)
+    {
+        return live_error(format!(
+            "postprocess {:?} does not fit the head (end2end {}), {MAX_DET} rows",
+            live.postprocess, head.end2end
+        ));
+    }
+    Ok(Spec {
+        family: manifest.architecture.clone(),
+        task,
+        scale: manifest.scale.clone(),
+        class_names: manifest.class_names.clone(),
+        reg_max: head.reg_max,
+        end2end: head.end2end,
+        strides: head.strides,
+        layers,
+    })
+}
+
+/// The head's attributes.
+struct Head {
+    reg_max: usize,
+    end2end: bool,
+    strides: Vec<usize>,
+}
+
+fn detect_attrs(
+    at: &At<'_>,
+    m: &LiveModule,
+    inputs: usize,
+    manifest: &Manifest,
+) -> Result<Head, SpecError> {
+    at.same("the class count", at.count(m, "nc")?, manifest.num_classes)?;
+    at.same("the level count", at.count(m, "nl")?, inputs)?;
+    let end2end = at.flag(m, "end2end")?;
+    let (box_branch, cls_branch) = if end2end {
+        ("one2one_cv2", "one2one_cv3")
+    } else {
+        ("cv2", "cv3")
+    };
+    for (key, want) in [("box_branch", box_branch), ("cls_branch", cls_branch)] {
+        if m.attrs.get(key).and_then(Value::as_str) != Some(want) {
+            return Err(at.bad(format!("`{key}` is not `{want}`")));
+        }
+    }
+    let strides: Vec<usize> = m
+        .attrs
+        .get("strides")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
+        .collect();
+    at.same("the stride count", strides.len(), inputs)?;
+    Ok(Head {
+        reg_max: at.count(m, "reg_max")?,
+        end2end,
+        strides,
+    })
+}
+
+/// One layer's module and output channels.
+fn module_of(
+    at: &At<'_>,
+    m: &LiveModule,
+    (c_in, from, done, manifest): (usize, &[usize], &[Layer], &Manifest),
+) -> Result<(Module, usize), SpecError> {
+    match m.kind.as_str() {
+        "Conv" => {
+            let c = conv(at, m, "the convolution", "silu")?;
+            at.same("input channels", c.c1, c_in)?;
+            Ok((
+                Module::Conv {
+                    c_out: c.c2,
+                    k: c.k,
+                    s: c.s,
+                },
+                c.c2,
+            ))
+        }
+        "C3k2" => {
+            let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
+            let cv2 = at.child(m, "cv2")?;
+            let c_out = at.count(cv2, "c2")?;
+            conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, 2 * c, "silu"))?;
+            conv1x1(at, cv2, "cv2", ((2 + n) * c, c_out, "silu"))?;
+            let (c3k, attn) = c3k2_inner(at, at.child(m, "m")?, (n, c))?;
+            Ok((
+                Module::C3k2 {
+                    c_out,
+                    n,
+                    c3k,
+                    hidden: c,
+                    attn,
+                },
+                c_out,
+            ))
+        }
+        "SPPF" => {
+            let (k, n, add) = (at.count(m, "k")?, at.count(m, "n")?, at.flag(m, "add")?);
+            let cv2 = at.child(m, "cv2")?;
+            let c_out = at.count(cv2, "c2")?;
+            let hidden = at.count(at.child(m, "cv1")?, "c2")?;
+            conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, hidden, "identity"))?;
+            conv1x1(at, cv2, "cv2", (hidden * (n + 1), c_out, "silu"))?;
+            if add && c_in != c_out {
+                return Err(at.bad("a shortcut over different channel counts"));
+            }
+            Ok((Module::Sppf { c_out, k, n, add }, c_out))
+        }
+        "C2PSA" => {
+            let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
+            let cv2 = at.child(m, "cv2")?;
+            let c_out = at.count(cv2, "c2")?;
+            conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, 2 * c, "silu"))?;
+            conv1x1(at, cv2, "cv2", (2 * c, c_out, "silu"))?;
+            at.same("the output channels", c_out, c_in)?;
+            let blocks = numbered(at, at.child(m, "m")?, n, "the PSABlocks")?;
+            if blocks.is_empty() {
+                return Err(at.bad("a C2PSA with no block"));
+            }
+            for b in blocks {
+                psa_block(at, b, "a PSABlock", c)?;
+            }
+            Ok((Module::C2psa { c_out, n }, c_out))
+        }
+        "Upsample" => {
+            let factor = at.count(m, "scale_factor")?;
+            if m.attrs.get("mode").and_then(Value::as_str) != Some("nearest") {
+                return Err(at.bad("only nearest upsampling is built"));
+            }
+            Ok((Module::Upsample { factor }, c_in))
+        }
+        "Concat" => {
+            at.same("the concatenation dimension", at.count(m, "d")?, 1)?;
+            let widths: Option<Vec<usize>> =
+                from.iter().map(|f| done.get(*f).map(|l| l.c_out)).collect();
+            let widths = widths.ok_or_else(|| at.bad("a concatenation reads the network input"))?;
+            Ok((Module::Concat, widths.iter().sum()))
+        }
+        "Detect" => Ok((Module::Detect, manifest.num_classes)),
+        other => Err(SpecError::UnknownModule {
+            layer: at.layer,
+            module: other.to_owned(),
+        }),
+    }
+}

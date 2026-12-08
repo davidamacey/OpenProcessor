@@ -64,6 +64,18 @@ pub enum SpecError {
     /// The manifest's tensors are not exactly the tensors the architecture needs.
     #[error("tensors do not match the architecture: {0}")]
     Tensors(String),
+    /// The manifest's `spec` (the live graph the converter read) is not a model this crate builds.
+    #[error("the manifest's spec: {0}")]
+    Live(String),
+    /// The manifest's `spec` and the family's built-in template describe different graphs, so one
+    /// of them is wrong and neither is served.
+    #[error("the manifest's spec and the built-in template disagree{}: {what}", layer.map_or(String::new(), |l| format!(" at layer {l}")))]
+    Disagrees {
+        /// The first layer that differs, when the difference is in a layer.
+        layer: Option<usize>,
+        /// What differs.
+        what: String,
+    },
     /// The manifest says its verification did not pass.
     #[error("the manifest's verification did not pass")]
     Unverified,

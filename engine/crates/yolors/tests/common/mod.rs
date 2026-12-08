@@ -21,13 +21,14 @@ pub fn tiny_dir() -> PathBuf {
     fixtures().join("tiny_detect")
 }
 
-/// The tiny YOLO26 model: its manifest and its architecture (scale `t` is the fixture's own).
+/// The tiny YOLO26 model: its manifest and its architecture, built from the manifest's spec and
+/// checked against the template (scale `t` is the fixture's own, so the template gets it).
 pub fn tiny() -> (Manifest, Spec) {
     let manifest = Manifest::read(&tiny_dir()).expect("the fixture's model.json");
     let template = Template::builtin("yolo26")
         .expect("the yolo26 template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
-    let spec = Spec::from_template(&template, &manifest).expect("the fixture's spec");
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
     (manifest, spec)
 }
 

@@ -7,8 +7,10 @@ and decode goldens, all from Ultralytics' own modules with random weights (never
 Outputs, next to this script by default:
 
 - ``tiny_detect/model.safetensors`` and ``model.json``: a YOLO26 detect model of scale ``t`` (width
-  0.03125), 3 classes, batch norm folded, the one-to-one head kept (``Detect.fuse`` after
-  ``end2end = True``), tensor names the fused state dict's (``model.2.cv1.conv.weight``).
+  0.03125), 3 classes, written and verified by the P2.1 converter itself (``export/weights/yolo.py``
+  ``convert`` then ``verify`` on two synthetic images): batch norm folded, the one-to-one head kept,
+  tensor names the fused state dict's (``model.2.cv1.conv.weight``), and the manifest's ``spec``
+  (the live graph attributes) as the converter writes it.
 - ``tiny_detect/golden.safetensors``: the uint8 input ``small`` (2 x 3 x 64 x 64), the output of every
   layer for it (``small/layer.N``, NCHW float32), the head's raw boxes and class logits and the final
   ``[2, 84, 6]`` rows; ``big`` (1 x 3 x 160 x 160) with its heads and its ``[1, 300, 6]`` rows.
@@ -25,9 +27,10 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
+import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -40,6 +43,10 @@ from ultralytics.nn.modules.block import Attention, C3k, PSABlock
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils.tal import dist2bbox, make_anchors
 from ultralytics.utils.torch_utils import fuse_conv_and_bn
+
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 
 SEED = 20261208
@@ -80,21 +87,28 @@ def tensors_of(module: nn.Module, prefix: str = '') -> dict[str, torch.Tensor]:
 
 
 def tiny_model(gen: torch.Generator) -> DetectionModel:
+    """The unfused model (random weights, one-to-one head on), as a loaded checkpoint is."""
     path = Path(ultralytics.__file__).parent / 'cfg/models/26/yolo26.yaml'
     with path.open() as handle:
         cfg = yaml.safe_load(handle)
     cfg['scales']['t'] = SCALE
     cfg['scale'] = 't'
     cfg['nc'] = NC
+    cfg['yaml_file'] = (
+        'yolo26t.yaml'  # what `parse_model`'s loader records; the converter names the family from it
+    )
     model = DetectionModel(copy.deepcopy(cfg), ch=3, nc=NC, verbose=False)
+    model.names = {i: f'class_{i}' for i in range(NC)}
     randomise(model, gen)
-    head = model.model[-1]
-    head.end2end = True
-    model.train(False)
-    unfused = {k: rows_of(model, img) for k, img in golden_inputs().items()}
-    model.fuse()
-    model.unfused_rows = unfused
-    return model
+    model.model[-1].end2end = True
+    return model.train(False)
+
+
+def fused_copy(model: DetectionModel) -> DetectionModel:
+    """What the golden outputs come from: the model after ``Model.fuse``."""
+    fused = copy.deepcopy(model)
+    fused.fuse()
+    return fused
 
 
 def golden_inputs() -> dict[str, torch.Tensor]:
@@ -131,19 +145,19 @@ def run_model(model: DetectionModel, image: torch.Tensor) -> dict[str, torch.Ten
     return cuts
 
 
-def write_model(out: Path, model: DetectionModel) -> None:
+def write_model(out: Path, model: DetectionModel, fused: DetectionModel) -> None:
+    """``model.json`` and ``model.safetensors`` from the P2.1 converter, goldens from the fused model."""
     out.mkdir(parents=True, exist_ok=True)
-    tensors = tensors_of(model.model.train(False), 'model.')
-    save_file(tensors, str(out / 'model.safetensors'))
     images = golden_inputs()
     golden: dict[str, torch.Tensor] = {f'{n}/input': img.float() for n, img in images.items()}
     for name, image in images.items():
-        for key, value in run_model(model, image).items():
+        for key, value in run_model(fused, image).items():
             if name == 'big' and key.startswith('layer.'):
                 continue
             golden[f'{name}/{key}'] = value.float().contiguous()
     save_file(golden, str(out / 'golden.safetensors'))
-    head = model.model[-1]
+    head = fused.model[-1]
+    tensors = tensors_of(fused.model.train(False), 'model.')
     meta = {
         'architecture': 'yolo26',
         'scale': 't',
@@ -153,68 +167,47 @@ def write_model(out: Path, model: DetectionModel) -> None:
         'strides': [float(s) for s in head.stride],
         'nc': NC,
         'tensors': {k: list(v.shape) for k, v in tensors.items()},
-        'layers': [type(m).__name__ for m in model.model],
+        'layers': [type(m).__name__ for m in fused.model],
     }
     (out / 'meta.json').write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
-    write_manifest(out, model, tensors, golden)
+    convert_and_verify(out, model, images['small'].shape[-1])
 
 
-def sha256_of(t: torch.Tensor) -> str:
-    return hashlib.sha256(t.detach().contiguous().numpy().astype('<f4').tobytes()).hexdigest()
+def converter() -> tuple[ModuleType, ModuleType, ModuleType]:
+    """The P2.1 converter modules (``export/weights``), which import ``src.domain`` from the repo root."""
+    root = Path(__file__).resolve().parents[5]
+    for path in (root, root / 'export'):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    from weights import common, yolo, yolo_spec
+
+    return common, yolo, yolo_spec
 
 
-def write_manifest(
-    out: Path, model: DetectionModel, tensors: dict[str, torch.Tensor], golden
-) -> None:
-    """A ``model.json`` in the shape of ``contracts/json/model_manifest_v1.json`` plus the ``task`` key.
-
-    ``verification`` records what was measured here: the largest relative difference between the
-    unfused model and the fused one on the two golden inputs (the batch-norm fold), not a
-    conversion check against a real checkpoint.
-    """
-    errors = {}
-    for name, before in model.unfused_rows.items():
-        after = golden[f'{name}/rows']
-        errors[name] = float((before - after).abs().max() / max(1.0, float(before.abs().max())))
-    path = out / 'model.safetensors'
-    manifest = {
-        'schema_version': 1,
-        'name': 'tiny_detect',
-        'version': 1,
-        'architecture': 'yolo26',
-        'scale': 't',
-        'task': 'detect',
-        'input_shape': [1, 3, 64, 64],
-        'class_names': [f'class_{i}' for i in range(NC)],
-        'num_classes': NC,
-        'file': {
-            'name': 'model.safetensors',
-            'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-            'bytes': path.stat().st_size,
-        },
-        'tensors': {
-            n: {'shape': list(t.shape), 'precision': 'fp32', 'sha256': sha256_of(t)}
-            for n, t in sorted(tensors.items())
-        },
-        'source': {
-            'name': 'synthetic fixture, random weights',
-            'url': 'https://example.invalid/none',
-            'sha256': '0' * 64,
-        },
-        'converter': {
-            'name': 'make_fixtures.py',
-            'version': '1',
-            'tools': {'torch': torch.__version__, 'ultralytics': ultralytics.__version__},
-        },
-        'verification': {
-            'passed': True,
-            'structure': True,
-            'rtol': 1e-4,
-            'modules': {'model.23': max(errors.values())},
-            'outputs': errors,
-        },
-    }
-    (out / 'model.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+def convert_and_verify(out: Path, model: DetectionModel, imgsz: int) -> None:
+    """Runs the converter's own ``convert`` and ``verify`` (structure, then its NumPy forward against
+    this PyTorch model on two synthetic images) so ``model.json`` is the converter's manifest."""
+    common, yolo, yolo_spec = converter()
+    spec, tensors = yolo_spec.describe_model(model, imgsz)
+    src = yolo.Loaded(
+        spec=spec,
+        tensors=tensors,
+        class_names=yolo_spec.class_names(model),
+        source=common.SourceEntry(
+            name='synthetic fixture, random weights',
+            url='https://example.invalid/none',
+            sha256='0' * 64,
+        ),
+        imgsz=imgsz,
+        scale=spec['scale'],
+        family=spec['family'],
+        task=yolo_spec.read_task(model).task,
+        model=model,
+    )
+    yolo.convert(src, out, 'tiny_detect')
+    inputs = golden_inputs()['small'].float().numpy() / 255.0
+    images = {f'synthetic{i}': inputs[i : i + 1] for i in range(2)}
+    yolo.verify(out, src, 'tiny_detect', 1, images)
 
 
 def case(name, module, inputs, params, store, meta):
@@ -443,7 +436,7 @@ def main() -> None:
     torch.manual_seed(SEED)
     gen = torch.Generator().manual_seed(SEED)
     model = tiny_model(gen)
-    write_model(args.out / 'tiny_detect', model)
+    write_model(args.out / 'tiny_detect', model, fused_copy(model))
     store, meta = blocks(gen)
     save_file(store, str(args.out / 'blocks.safetensors'))
     (args.out / 'blocks.json').write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
