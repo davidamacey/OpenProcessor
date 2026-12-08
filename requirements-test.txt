@@ -53,6 +53,10 @@ opencv-python==5.1.0.95
 # PIL import sites: src/services/labeling/contact_sheet.py, region_overlay.py,
 # vlm_endpoint_probe.py and src/services/curation/probe_models.py, probe_predictions.py
 pillow==13.0.0
+# ultralytics' patched PIL.Image.open (utils/patches.py) imports pi_heif when a file does not decode as an image; with
+# no pi-heif installed it tries a pip install (off in CI) and raises ModuleNotFoundError instead of the decode error
+# the tests expect. The runtime images never reach that path, so no other manifest lists it.
+pi-heif==1.4.0
 
 numpy==2.5.5
 scipy==1.18.1
