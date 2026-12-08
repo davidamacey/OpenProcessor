@@ -37,69 +37,18 @@ installed directory `update` is the same as `upgrade`.
    The upgrade backs up release files and `.env`; it does not copy the
    database volume or `data/`.
 
-## Release-specific steps
+## Moving from 0.6.x
 
-These two steps apply when you move from 0.6.0 or earlier to a build that contains
-the changes below (`main`; the next release after 0.6.0 will carry them as 0.7.0).
-On 0.6.0 itself there is nothing to do.
-
-### Re-embed crop and region vectors when upgrading to 0.7.0
-
-Before 0.7.0 two kinds of stored vectors were made from slightly wrong pixels:
-
-- **Crop vectors** of items that touch the right or bottom image edge came from a
-  zero-padded crop (#259).
-- **Region vectors** (per-box) came from a crop after a JPEG round trip, so on large
-  photos the vectors of small boxes differ from the vectors of the box pixels and
-  from the GPU route (#360).
-
-From 0.7.0 every route embeds the decoded pixels of the stored box. Vectors written
-by an older release stay as they were until you re-embed them, so neighbor search
-and region clustering mix two spaces. Re-embed both parts for every project, before
-a large ingest:
-
-```bash
-curl -s -X POST "http://127.0.0.1:4603/curation/projects/<project>/reprocess" \
-  -H 'content-type: application/json' \
-  -d '{"targets":{"filter":{"all_images":true}},"scopes":["embed"],"embed":{"parts":["crop","region"]},"dry_run":false}'
-```
-
-Poll `GET /curation/projects/<project>/reprocess/jobs/<job_id>` until it
-finishes. `parts: ["region"]` alone leaves the edge-crop vectors unfixed. Whole-frame
-vectors are not touched. Class fields and locks are never written by this scope.
-
-### The GPU decode moves to the frame engine (0.7.0)
-
-0.7.0 replaces the `gpu_image_prep` Triton model with the `frame-engine` service (its own image,
-`openprocessor-frame-engine`). The upgrade pulls and digest-verifies the image like the others,
-and Triton starts with `--allow-client-shm=true` (the engine hands it model inputs through CUDA
-shared memory). Nothing to do by hand; check the decode with:
+0.6.x cannot be upgraded in place to 0.7.0: the installer refuses an install recorded as 0.6.x or older
+before it changes anything. Export your labelled datasets from 0.6.0 and import them into a new 0.7.0
+install, or stay on 0.6.0. Photos in the old OpenSearch indexes are not carried over: send them again.
+Installs made with `--control-plane-only` cannot be moved either: that option was removed.
+From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. Check the decode afterwards:
 
 ```bash
 ./openprocessor status       # frame-engine: healthy
 ./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the Triton card
 ```
-
-The installer writes the engine's sizes for the profile into `.env`
-(`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`); a
-checkout applies them with `./openprocessor profile`. The upgrade's model seed step removes the
-retired `models/gpu_image_prep/` directory from an installed model repository; in a checkout
-`git pull` removes it.
-
-### Upgrading from a release with the single API image (0.6.x and earlier)
-
-The model export toolchain moved out of the `openprocessor` image into the `openprocessor-export` image.
-The upgrade pulls and digest-verifies it and `OP_EXPORT_IMAGE` appears in `.env`.
-`docker compose exec api-py python /app/export/...` no longer works: use `./openprocessor models install|repair`,
-`./openprocessor export <model>` or `docker compose run --rm model-export python /app/export/...`.
-Engines built before stay valid (same TensorRT, same Triton image). The upgrade does not remove the old
-images; `docker image rm` the previous `openprocessor*` tags to reclaim the disk.
-
-### Control-plane-only installs
-
-`--control-plane-only` was removed in 0.7.0 (every service needs its dependencies and the API
-refuses to start without Triton). An upgrade of an install made with it stops before changing
-anything and says so; reinstall on a host with an NVIDIA GPU, or stay on 0.6.0.
 
 ## Upgrade an installed directory
 
