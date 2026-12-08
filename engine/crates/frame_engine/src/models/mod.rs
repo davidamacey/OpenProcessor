@@ -10,6 +10,7 @@ pub mod config;
 pub mod in_process;
 pub mod job;
 pub mod metrics;
+pub mod pe;
 pub mod routed;
 pub mod stub;
 

@@ -1434,6 +1434,7 @@ dependencies = [
  "crc32fast",
  "frame_engine_cubins",
  "gpu_frame",
+ "gpu_nn",
  "gpu_runtime",
  "gpu_sched",
  "http",
@@ -1476,6 +1477,7 @@ dependencies = [
  "tracing-subscriber",
  "turbojpeg",
  "turbojpeg-sys",
+ "vit_rs",
 ]
 
 [[package]]
