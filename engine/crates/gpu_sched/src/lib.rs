@@ -9,11 +9,16 @@
 //! sections 4.1 and 6.2 to 6.3.
 #![forbid(unsafe_code)]
 
+pub mod batcher;
 pub mod class;
 pub mod clock;
 pub mod queue;
 mod sync;
 
+pub use batcher::{
+    Batch, BatchItem, BatcherConfig, BatcherConfigError, BatcherCore, Busy, Poll, Polled,
+    Submission,
+};
 pub use class::{Class, FairnessKey, WorkUnits};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use queue::{ClassQueue, QueueFull, Queued};
