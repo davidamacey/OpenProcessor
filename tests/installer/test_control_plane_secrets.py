@@ -42,8 +42,11 @@ def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
-def _shims(tmp_path: Path) -> tuple[Path, Path]:
-    """Wrappers that log every argv, so a test can prove a secret never reached one."""
+def _shims(tmp_path: Path, ids: tuple[int, int] | None = None) -> tuple[Path, Path]:
+    """Wrappers that log every argv, so a test can prove a secret never reached one.
+
+    The installing user is uid 1000 whoever runs the tests (a CI runner is uid 1001); `ids` makes the
+    `id` double answer another (uid, gid), so a test can assert on values no real user has."""
     bin_dir, log = tmp_path / 'shim-bin', tmp_path / 'argv.log'
     bin_dir.mkdir(exist_ok=True)
     for name in WRAPPED:
@@ -55,15 +58,22 @@ def _shims(tmp_path: Path) -> tuple[Path, Path]:
         shim = bin_dir / name
         shim.write_text(f'#!/bin/bash\nprintf "%s\\n" "{name} $*" >> "{log}"\nexec {real} "$@"\n')
         shim.chmod(0o755)
-    # The installing user is uid 1000 whoever runs the tests (a CI runner is uid 1001).
     shutil.copy2(ID_SHIM, bin_dir / 'id')
+    if ids is not None:
+        uid, gid = ids
+        (bin_dir / 'id').write_text(
+            f'#!/bin/bash\ncase "$*" in -u) echo {uid} ;; -g) echo {gid} ;; *) exec /usr/bin/id "$@" ;; esac\n'
+        )
     return bin_dir, log
 
 
 def _run(
-    root: Path, tmp_path: Path, call: str = 'ensure_control_plane_secrets'
+    root: Path,
+    tmp_path: Path,
+    call: str = 'ensure_control_plane_secrets',
+    ids: tuple[int, int] | None = None,
 ) -> tuple[subprocess.CompletedProcess, Path]:
-    bin_dir, log = _shims(tmp_path)
+    bin_dir, log = _shims(tmp_path, ids)
     done = subprocess.run(
         ['bash', '-c', f'source "{LIB}"; {call} "{root}"'],
         check=False,
@@ -282,12 +292,22 @@ def test_config_show_redacts_the_password_file_settings(tmp_path: Path, key: str
 
 
 def test_the_installing_users_ids_are_recorded_in_an_existing_env_and_kept(tmp_path: Path) -> None:
-    (tmp_path / '.env').write_text('API_PORT=4603\nOP_UID=4242\n')
-    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    (tmp_path / '.env').write_text('API_PORT=4603\nOP_UID=5151\n')
+    assert _run(tmp_path, tmp_path, ids=(4242, 4343))[0].returncode == 0
     text = (tmp_path / '.env').read_text()
-    assert 'OP_UID=4242\n' in text, 'a value already there is never overwritten'
-    assert f'OP_GID={os.getgid()}\n' in text
+    assert 'OP_UID=5151\n' in text, 'a value already there is never overwritten'
+    assert 'OP_GID=4343\n' in text, 'the id the installer sees is recorded'
     assert 'API_PORT=4603\n' in text
+
+
+def test_both_ids_of_the_installing_user_are_recorded_when_the_env_has_neither(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / '.env').write_text('API_PORT=4603\n')
+    assert _run(tmp_path, tmp_path, ids=(4242, 4343))[0].returncode == 0
+    text = (tmp_path / '.env').read_text()
+    assert 'OP_UID=4242\n' in text
+    assert 'OP_GID=4343\n' in text
 
 
 def test_no_env_file_is_created_just_for_the_ids(tmp_path: Path) -> None:
@@ -353,18 +373,7 @@ def test_a_fresh_install_prints_nothing_on_stderr(tmp_path: Path) -> None:
 
 def test_an_installing_user_other_than_uid_1000_is_told_so(tmp_path: Path) -> None:
     """The application image runs as uid 1000: any other installing user gets the note, once."""
-    bin_dir, _ = _shims(tmp_path)
-    (bin_dir / 'id').write_text(
-        '#!/bin/bash\ncase "$*" in -u|-g) echo 1001 ;; *) exec /usr/bin/id "$@" ;; esac\n'
-    )
-    done = subprocess.run(
-        ['bash', '-c', f'source "{LIB}"; ensure_control_plane_secrets "{tmp_path}"'],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={'PATH': f'{bin_dir}:/usr/bin:/bin', 'HOME': str(tmp_path)},
-    )
+    done, _ = _run(tmp_path, tmp_path, ids=(1001, 1001))
     assert done.returncode == 0, done.stderr
     assert done.stderr.splitlines() == [
         'note: the application image runs as uid 1000; secrets owned by uid 1001 need a matching host user'
