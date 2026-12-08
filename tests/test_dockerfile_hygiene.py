@@ -140,6 +140,26 @@ def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
                 )
 
 
+def test_postgres_holds_the_pgdg_packages_before_the_os_upgrade() -> None:
+    # The base is digest-pinned to one PostgreSQL build that vchord is built and tested against. An
+    # unqualified `apt-get upgrade` also pulls the server (and libpq) from the pgdg repository the base
+    # configures, replacing the pinned build and re-adding ~100 MB in a new layer. Held packages are not
+    # upgraded (https://manpages.debian.org/trixie/apt/apt-mark.8.en.html), so only Debian security fixes land.
+    runs = [rest for kind, rest in _stages('docker/postgres/Dockerfile')[-1] if kind == 'RUN']
+    upgrade = next(i for i, rest in enumerate(runs) if _UPGRADE_RE.search(rest))
+    hold = [i for i, rest in enumerate(runs) if 'apt-mark hold' in rest]
+    assert hold, 'docker/postgres/Dockerfile: no `apt-mark hold` for the pgdg packages'
+    assert hold[0] <= upgrade, 'the pgdg hold must come before the upgrade'
+    run = runs[hold[0]]
+    if hold[0] == upgrade:
+        assert run.index('apt-mark hold') < _UPGRADE_RE.search(run).start()  # type: ignore[union-attr]
+    assert 'pgdg' in run, 'the hold must select the packages installed from the pgdg repository'
+    assert re.search(r'apt-mark hold\s+locales\s+libc-l10n', run), (
+        'the data-only locale packages stay held'
+    )
+    assert 'showhold' in run, 'the build must assert that postgresql-18 is held'
+
+
 # --- the root Dockerfile: one build graph, published targets -------------------------------
 # Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python or rust image).
 _STAGE_PARENTS = {

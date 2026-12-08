@@ -13,6 +13,11 @@
 # 8 Dec 2026, from the v0.7.0 release dry run (7c09b5da8): frame_engine 258697216 -> 258735104 (+37888: crate
 # versions 0.1.0 -> 0.7.0) and cropwright 83211264 -> 83224064 (+12800: the release-day UI fixes, account menu on
 # /projects, member section select). Features again, not a slimming regression.
+# 8 Dec 2026, postgres 499979264 -> 535684608 (+35705344, measured with image_footprint.py on a local build of
+# docker/postgres): the OS security refresh layer (libc, openssl, krb5, zstd, zlib, base-files, passwd) rewrites
+# those packages' files into a new layer above the digest-pinned base, whose lower layers keep the old copies. The
+# pgdg packages (server, libpq) and the locale data packages are held, which keeps the layer to 36 MB instead of
+# 60 MB (locales unheld: 560979456 total; the unheld upgrade that also pulled the server from pgdg: 637248000). Not a slimming regression.
 # key	parent	max_bytes
 api	-	3109992960
 ml	api	6500000000
@@ -24,4 +29,4 @@ triton	-	8000000000
 frame_engine	-	258735104
 server	-	187584512
 cropwright	-	83224064
-postgres	-	499979264
+postgres	-	535684608

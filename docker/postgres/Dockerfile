@@ -13,7 +13,7 @@
 # * The package depends on the distribution's postgresql-18-pgvector, which this base does not register
 #   (the pgvector image builds pgvector from source), so its files are unpacked with `dpkg-deb -x` rather
 #   than installed with apt: no second pgvector build lands in the image. The final stage runs only
-#   `apt-get upgrade` (below), for the Debian security fixes the pinned base predates.
+#   `apt-get upgrade` (below) with the pgdg packages held, for the Debian security fixes the pinned base predates.
 # * The download is checked against the SHA-256 the release publishes
 #   (postgresql-18-vchord_1.5.0-1_amd64.deb.sha256) with `sha256sum -c`, which works with BuildKit and with
 #   the classic builder the test fixture's Docker SDK build uses (`ADD --checksum` needs BuildKit).
@@ -72,9 +72,20 @@ ARG VCHORD_VERSION=1.5.0
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
 ARG OS_PACKAGES_REFRESH=initial
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# The base configures the pgdg apt repository, which carries newer builds of the server and of libpq (even
+# libpq 19) than the pinned digest. A plain `apt-get upgrade` would replace the PostgreSQL build vchord was
+# built against and add the new files in a second layer (+137 MB). Every package installed from pgdg is put
+# on hold first (https://manpages.debian.org/trixie/apt/apt-mark.8.en.html: held packages are not
+# upgraded), so the upgrade applies only the Debian security fixes (libc, openssl, krb5, zstd, zlib).
+# locales and libc-l10n are data-only packages (locale sources, charmaps, message catalogs; no code, no
+# CVE fix in the refresh): upgrading them rewrites ~25 MB into the new layer, so they stay as the base has them.
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
-    && apt-get update && apt-get upgrade -y \
-    && rm -rf /var/lib/apt/lists/* \
+    && dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /pgdg/ {print $1}' | xargs -r apt-mark hold \
+    && apt-mark hold locales libc-l10n \
+    && apt-mark showhold | grep -qx postgresql-18 \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/log/apt /var/log/dpkg.log /var/log/alternatives.log \
     && apt-get clean
 COPY --from=gosu /out/gosu /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
