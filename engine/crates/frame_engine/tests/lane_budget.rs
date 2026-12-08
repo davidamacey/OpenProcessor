@@ -104,3 +104,11 @@ fn the_default_never_passes_the_measured_knee_on_any_card_or_core_count() {
     assert_eq!(default_lanes(128, roomy), MEASURED_KNEE_LANES);
     assert_eq!(MEASURED_KNEE_LANES, 24, "the A6000 sweep's peak");
 }
+
+#[test]
+fn the_lanes_keep_buffers_for_exactly_the_photo_size_the_budget_assumes() {
+    let sized_pixels = SIZED_FOR_MEGAPIXELS * 1e6;
+    assert_eq!(gpu_frame::nvjpeg::RETAIN_PIXELS as f64, sized_pixels);
+    assert!(!gpu_frame::nvjpeg::exceeds_retention(5_000, 5_200));
+    assert!(gpu_frame::nvjpeg::exceeds_retention(5_001, 5_200));
+}

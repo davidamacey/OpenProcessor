@@ -4,32 +4,38 @@
 use std::ffi::c_int;
 use std::fmt;
 
-/// The nvJPEG implementations a lane tries, in this order (`nvjpeg_lanes.py`): Huffman decoding
-/// on the GPU first (baseline JPEGs), then on the calling thread.
+/// The nvJPEG implementations a lane uses. The decoupled calls try [`Backend::ORDER`] (`nvjpeg_lanes.py`):
+/// Huffman decoding on the GPU first (baseline JPEGs), then on the calling thread. The hardware
+/// engine is not in that order: it decodes only through the batched API (see
+/// [`super::hardware`]), when the card has the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backend {
     /// Huffman decoding on the GPU (`NVJPEG_BACKEND_GPU_HYBRID`); baseline JPEGs only.
     GpuHybrid,
     /// Huffman decoding on the calling thread (`NVJPEG_BACKEND_HYBRID`), the rest on the GPU.
     Hybrid,
+    /// The card's hardware JPEG decode engine (`NVJPEG_BACKEND_HARDWARE`), batched decode only.
+    Hardware,
 }
 
 impl Backend {
-    /// The order of attempt.
+    /// The order of attempt of the decoupled calls; [`Backend::Hardware`] is never in it.
     pub const ORDER: [Self; 2] = [Self::GpuHybrid, Self::Hybrid];
 
     pub(crate) fn raw(self) -> c_int {
         match self {
             Self::Hybrid => 1,
             Self::GpuHybrid => 2,
+            Self::Hardware => 3,
         }
     }
 
-    /// The name the Python engine reports (`gpu_hybrid`, `hybrid`).
+    /// The name the Python engine reports (`gpu_hybrid`, `hybrid`); `hardware` is new here.
     pub fn name(self) -> &'static str {
         match self {
             Self::GpuHybrid => "gpu_hybrid",
             Self::Hybrid => "hybrid",
+            Self::Hardware => "hardware",
         }
     }
 }
@@ -132,5 +138,12 @@ mod tests {
             "NVJPEG_BACKEND_GPU_HYBRID, then HYBRID"
         );
         assert_eq!(Backend::ORDER.map(Backend::name), ["gpu_hybrid", "hybrid"]);
+    }
+
+    #[test]
+    fn the_hardware_backend_is_nvjpeg_backend_hardware_and_never_in_the_decoupled_order() {
+        assert_eq!(Backend::Hardware.raw(), 3, "NVJPEG_BACKEND_HARDWARE");
+        assert_eq!(Backend::Hardware.name(), "hardware");
+        assert!(!Backend::ORDER.contains(&Backend::Hardware));
     }
 }
