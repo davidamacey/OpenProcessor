@@ -78,3 +78,15 @@ pub fn lanes_that_fit(free_bytes: u64, pool_bytes: u64, largest_megapixels: f64)
 pub fn default_lanes(cores: u32, fit: LaneFit) -> u32 {
     cores.min(fit.lanes).min(MEASURED_KNEE_LANES)
 }
+
+/// The default lane count when the card's free memory could not be read: the cores, still capped
+/// at [`MEASURED_KNEE_LANES`] (nothing is known about what fits, so nothing is lowered further).
+pub fn default_lanes_unfitted(cores: u32) -> u32 {
+    default_lanes(
+        cores,
+        LaneFit {
+            lanes: MAX_LANES,
+            fits: true,
+        },
+    )
+}

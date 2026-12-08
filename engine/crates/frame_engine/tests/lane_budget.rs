@@ -3,7 +3,7 @@
 
 use frame_engine::lane_budget::{
     HEADROOM_PERCENT, LaneFit, MEASURED_KNEE_LANES, NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE,
-    SIZED_FOR_MEGAPIXELS, default_lanes, lanes_that_fit, sized_megapixels,
+    SIZED_FOR_MEGAPIXELS, default_lanes, default_lanes_unfitted, lanes_that_fit, sized_megapixels,
 };
 use serde_json::Value;
 
@@ -111,4 +111,12 @@ fn the_lanes_keep_buffers_for_exactly_the_photo_size_the_budget_assumes() {
     assert_eq!(gpu_frame::nvjpeg::RETAIN_PIXELS as f64, sized_pixels);
     assert!(!gpu_frame::nvjpeg::exceeds_retention(5_000, 5_200));
     assert!(gpu_frame::nvjpeg::exceeds_retention(5_001, 5_200));
+}
+
+#[test]
+fn without_a_card_reading_the_cores_are_still_capped_at_the_knee() {
+    assert_eq!(default_lanes_unfitted(128), MEASURED_KNEE_LANES);
+    assert_eq!(default_lanes_unfitted(25), MEASURED_KNEE_LANES);
+    assert_eq!(default_lanes_unfitted(24), 24);
+    assert_eq!(default_lanes_unfitted(6), 6);
 }

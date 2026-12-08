@@ -77,8 +77,12 @@ fn lane_count(s: &Settings, ctx: &Context) -> usize {
     let free = match ctx.memory_info() {
         Ok((free, _total)) => free as u64,
         Err(e) => {
-            tracing::warn!("free card memory unreadable ({e}): decode lanes follow the cores");
-            return s.lanes as usize;
+            let lanes = lane_budget::default_lanes_unfitted(s.lanes);
+            tracing::warn!(
+                "free card memory unreadable ({e}): decode lanes follow the cores, at most {}: {lanes}",
+                lane_budget::MEASURED_KNEE_LANES
+            );
+            return lanes as usize;
         }
     };
     let pool = u64::from(s.pool_mib) * MIB;
