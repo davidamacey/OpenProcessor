@@ -1,0 +1,189 @@
+file,kind,truth,source,licence
+img_000.jpg,coco,couch; dog,COCO val2017 image 181969,Attribution-NonCommercial-NoDerivs License
+img_001.jpg,coco,bottle; refrigerator,COCO val2017 image 554838,Attribution-NonCommercial-NoDerivs License
+img_002.jpg,coco,car; dog; person,COCO val2017 image 407083,Attribution-NonCommercial-NoDerivs License
+img_003.jpg,coco,cake,COCO val2017 image 245651,Attribution-ShareAlike License
+img_004.jpg,coco,bicycle; parking meter; person,COCO val2017 image 370208,Attribution-NonCommercial-ShareAlike License
+img_005.jpg,coco,bed; cat; person,COCO val2017 image 223747,Attribution-NonCommercial-ShareAlike License
+img_006.jpg,coco,bus; parking meter,COCO val2017 image 372317,Attribution-NoDerivs License
+img_007.jpg,coco,dog; handbag; person; teddy bear,COCO val2017 image 554579,Attribution-NonCommercial-NoDerivs License
+img_008.jpg,face,person A,"Wikimedia Commons, 72740777.jpg",CC BY 4.0
+img_009.jpg,coco,broccoli; carrot,COCO val2017 image 465585,Attribution-NonCommercial-NoDerivs License
+img_010.jpg,face,person B,"Wikimedia Commons, 141661786.jpg",CC BY 2.0
+img_011.jpg,coco,boat; train,COCO val2017 image 275791,Attribution-NonCommercial-NoDerivs License
+img_012.jpg,coco,person; surfboard,COCO val2017 image 548524,Attribution-NonCommercial-ShareAlike License
+img_013.jpg,coco,apple; car; handbag; person; umbrella,COCO val2017 image 537506,Attribution-NonCommercial-NoDerivs License
+img_014.jpg,coco,airplane; person,COCO val2017 image 478862,Attribution-NonCommercial-NoDerivs License
+img_015.jpg,text,words: away bicycle parking zone,COCO-Text image 000000112207,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_016.jpg,coco,fork; pizza,COCO val2017 image 8629,Attribution-NonCommercial License
+img_017.jpg,coco,car; cat; truck,COCO val2017 image 565391,Attribution-NonCommercial-NoDerivs License
+img_018.jpg,coco,bowl; sandwich,COCO val2017 image 1425,Attribution-NonCommercial-NoDerivs License
+img_019.jpg,gps,"52.5219,13.4133","Wikimedia Commons, 108323387.jpg",CC BY-SA 4.0
+img_020.jpg,coco,person; surfboard,COCO val2017 image 74200,Attribution License
+img_021.jpg,coco,person; refrigerator,COCO val2017 image 459954,Attribution-NonCommercial-ShareAlike License
+img_022.jpg,coco,giraffe,COCO val2017 image 112634,Attribution-NonCommercial-ShareAlike License
+img_023.jpg,coco,bird,COCO val2017 image 324818,Attribution-NonCommercial-ShareAlike License
+img_024.jpg,coco,cat; keyboard,COCO val2017 image 311789,Attribution-NonCommercial License
+img_025.jpg,coco,airplane; person; truck,COCO val2017 image 99054,Attribution-ShareAlike License
+img_026.jpg,coco,car; motorcycle; person,COCO val2017 image 433204,Attribution-NonCommercial-NoDerivs License
+img_027.jpg,face,person A,"Wikimedia Commons, 70636912.jpg",CC BY 4.0
+img_028.jpg,coco,chair; person; tennis racket,COCO val2017 image 266892,Attribution License
+img_029.jpg,face,person A,"Wikimedia Commons, 64598679.jpg",CC BY 4.0
+img_030.jpg,coco,person; truck,COCO val2017 image 401862,Attribution License
+img_031.jpg,face,person C,"Wikimedia Commons, 3435162.jpg",Public domain
+img_032.jpg,coco,person; train,COCO val2017 image 505638,Attribution-NonCommercial-NoDerivs License
+img_033.jpg,coco,horse; person,COCO val2017 image 303499,Attribution-NonCommercial-NoDerivs License
+img_034.jpg,coco,bird,COCO val2017 image 337987,Attribution-NonCommercial-NoDerivs License
+img_035.jpg,coco,donut,COCO val2017 image 533855,Attribution-NonCommercial-NoDerivs License
+img_036.jpg,coco,car; dog; potted plant,COCO val2017 image 78823,Attribution License
+img_037.jpg,gps,"48.8674,2.3636","Wikimedia Commons, 162919291.jpg",CC BY 4.0
+img_038.jpg,face,person C,"Wikimedia Commons, 68367297.jpg",Public domain
+img_039.jpg,coco,motorcycle; person,COCO val2017 image 102356,Attribution-NonCommercial-ShareAlike License
+img_040.jpg,coco,person; train,COCO val2017 image 249643,Attribution License
+img_041.jpg,coco,fire hydrant,COCO val2017 image 338191,Attribution License
+img_042.jpg,coco,stop sign,COCO val2017 image 347163,Attribution-NonCommercial-NoDerivs License
+img_043.jpg,coco,bench; dog,COCO val2017 image 364636,Attribution-NoDerivs License
+img_044.jpg,coco,backpack; bicycle; person; umbrella,COCO val2017 image 50145,Attribution-NonCommercial-NoDerivs License
+img_045.jpg,coco,airplane; person,COCO val2017 image 110721,Attribution License
+img_046.jpg,face,person D,"Wikimedia Commons, 57646993.jpg",CC BY 2.0
+img_047.jpg,coco,cake; knife; person,COCO val2017 image 398438,Attribution-NonCommercial License
+img_048.jpg,coco,motorcycle; person,COCO val2017 image 297147,Attribution-ShareAlike License
+img_049.jpg,coco,broccoli,COCO val2017 image 61658,Attribution-NonCommercial License
+img_050.jpg,coco,dog,COCO val2017 image 81766,Attribution-NonCommercial-NoDerivs License
+img_051.jpg,coco,bus; truck,COCO val2017 image 347544,Attribution-NonCommercial-ShareAlike License
+img_052.jpg,coco,bus; person; traffic light,COCO val2017 image 289222,Attribution-ShareAlike License
+img_053.jpg,coco,backpack; car; motorcycle; person,COCO val2017 image 507667,Attribution-NonCommercial-NoDerivs License
+img_054.jpg,coco,bus,COCO val2017 image 311909,Attribution-NonCommercial-ShareAlike License
+img_055.jpg,coco,book; cat; laptop,COCO val2017 image 112798,Attribution-NonCommercial-NoDerivs License
+img_056.jpg,coco,person; surfboard,COCO val2017 image 177539,Attribution-NonCommercial-NoDerivs License
+img_057.jpg,coco,book; dog,COCO val2017 image 262938,Attribution-ShareAlike License
+img_058.jpg,text,words: CREEK FROG GMORE GROWN NOIR ORGANICALLY,COCO-Text image 000000485465,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_059.jpg,coco,pizza,COCO val2017 image 436315,Attribution-NonCommercial-NoDerivs License
+img_060.jpg,coco,cat; person,COCO val2017 image 565962,Attribution-NonCommercial-ShareAlike License
+img_061.jpg,coco,dog,COCO val2017 image 318908,Attribution-NoDerivs License
+img_062.jpg,coco,horse,COCO val2017 image 552371,Attribution-NonCommercial-ShareAlike License
+img_063.jpg,coco,kite; person,COCO val2017 image 305317,Attribution-NonCommercial-NoDerivs License
+img_064.jpg,coco,person; pizza; spoon,COCO val2017 image 289415,Attribution-NonCommercial-ShareAlike License
+img_065.jpg,coco,kite,COCO val2017 image 450439,Attribution-NonCommercial-ShareAlike License
+img_066.jpg,coco,bird,COCO val2017 image 436551,Attribution-NonCommercial-ShareAlike License
+img_067.jpg,face,person B,"Wikimedia Commons, 18137417.jpg",CC BY-SA 2.0
+img_068.jpg,coco,chair; person; remote,COCO val2017 image 75612,Attribution License
+img_069.jpg,coco,motorcycle,COCO val2017 image 572956,Attribution-NonCommercial License
+img_070.jpg,coco,airplane; car; truck,COCO val2017 image 52412,Attribution-NonCommercial License
+img_071.jpg,gps,"52.3730,4.8923","Wikimedia Commons, 57655193.jpg",CC BY-SA 4.0
+img_072.jpg,coco,bus; cell phone; person,COCO val2017 image 333402,Attribution-NoDerivs License
+img_073.jpg,coco,motorcycle; person,COCO val2017 image 534605,Attribution-NonCommercial-NoDerivs License
+img_074.jpg,coco,oven; pizza,COCO val2017 image 172396,Attribution-NonCommercial-ShareAlike License
+img_075.jpg,coco,airplane,COCO val2017 image 5477,Attribution-NonCommercial License
+img_076.jpg,coco,car; dog,COCO val2017 image 65485,Attribution-NonCommercial-NoDerivs License
+img_077.jpg,coco,elephant; person,COCO val2017 image 440171,Attribution-NonCommercial-NoDerivs License
+img_078.jpg,coco,person; train,COCO val2017 image 217400,Attribution License
+img_079.jpg,coco,toilet,COCO val2017 image 243495,Attribution-NonCommercial-NoDerivs License
+img_080.jpg,coco,airplane; car; person,COCO val2017 image 493286,Attribution-NonCommercial-ShareAlike License
+img_081.jpg,coco,kite; umbrella,COCO val2017 image 521719,Attribution-NonCommercial-NoDerivs License
+img_082.jpg,coco,bed; cat; teddy bear,COCO val2017 image 434996,Attribution-NonCommercial-NoDerivs License
+img_083.jpg,coco,stop sign,COCO val2017 image 153568,Attribution-NonCommercial-ShareAlike License
+img_084.jpg,face,person E,"Wikimedia Commons, 50129049.jpg",CC BY 3.0
+img_085.jpg,coco,banana,COCO val2017 image 407574,Attribution-NonCommercial-ShareAlike License
+img_086.jpg,coco,person; pizza,COCO val2017 image 353027,Attribution License
+img_087.jpg,coco,toilet,COCO val2017 image 263474,Attribution-NonCommercial-ShareAlike License
+img_088.jpg,coco,elephant,COCO val2017 image 405972,Attribution-NonCommercial-ShareAlike License
+img_089.jpg,text,words: blanc choco chocolate dutched fine ridge,COCO-Text image 000000477580,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_090.jpg,coco,sports ball; tennis racket,COCO val2017 image 179285,Attribution-NonCommercial-NoDerivs License
+img_091.jpg,coco,bowl; cat; tv,COCO val2017 image 98839,Attribution-NonCommercial-ShareAlike License
+img_092.jpg,coco,giraffe,COCO val2017 image 448448,Attribution-NonCommercial-ShareAlike License
+img_093.jpg,gps,"52.5211,13.4128","Wikimedia Commons, 76083946.jpg",CC BY-SA 3.0
+img_094.jpg,face,person E,"Wikimedia Commons, 67684933.jpg",CC BY 2.0
+img_095.jpg,coco,cake; cell phone,COCO val2017 image 493334,Attribution-NonCommercial-ShareAlike License
+img_096.jpg,coco,zebra,COCO val2017 image 60770,Attribution-NonCommercial-NoDerivs License
+img_097.jpg,coco,cake; dining table; knife,COCO val2017 image 297396,Attribution-NonCommercial-ShareAlike License
+img_098.jpg,coco,pizza,COCO val2017 image 75456,Attribution-NonCommercial-ShareAlike License
+img_099.jpg,coco,zebra,COCO val2017 image 493019,Attribution-NonCommercial License
+img_100.jpg,face,person C,"Wikimedia Commons, 96621202.jpg",Public domain
+img_101.jpg,coco,car,COCO val2017 image 338718,Attribution-NonCommercial-NoDerivs License
+img_102.jpg,coco,dog; fire hydrant,COCO val2017 image 377575,Attribution License
+img_103.jpg,coco,car; dog; person,COCO val2017 image 151962,Attribution-NoDerivs License
+img_104.jpg,text,words: Associated GREAT JOURNAL JSONLINE Journal Sentinal,COCO-Text image 000000080293,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_105.jpg,gps,"50.0813,14.4276","Wikimedia Commons, 148583536.jpg",CC BY-SA 4.0
+img_106.jpg,coco,surfboard; umbrella,COCO val2017 image 127517,Attribution-NonCommercial-NoDerivs License
+img_107.jpg,coco,banana; donut,COCO val2017 image 2587,Attribution-NonCommercial-NoDerivs License
+img_108.jpg,coco,banana; person,COCO val2017 image 8844,Attribution-ShareAlike License
+img_109.jpg,gps,"50.0813,14.4276","Wikimedia Commons, 148583537.jpg",CC BY-SA 4.0
+img_110.jpg,coco,cat,COCO val2017 image 155291,Attribution-NonCommercial-NoDerivs License
+img_111.jpg,text,words: BIKE IVAN PARKING bike,COCO-Text image 000000254176,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_112.jpg,coco,bicycle; person,COCO val2017 image 55022,Attribution-NonCommercial-ShareAlike License
+img_113.jpg,coco,train,COCO val2017 image 419096,Attribution License
+img_114.jpg,coco,boat; person,COCO val2017 image 395633,Attribution-ShareAlike License
+img_115.jpg,face,person D,"Wikimedia Commons, 6006045.jpg",CC BY 2.5
+img_116.jpg,face,person F,"Wikimedia Commons, 73299217.jpg",CC BY-SA 4.0
+img_117.jpg,face,person D,"Wikimedia Commons, 197160946.jpg",CC BY-SA 4.0
+img_118.jpg,coco,broccoli; pizza,COCO val2017 image 579900,Attribution-NonCommercial-ShareAlike License
+img_119.jpg,coco,bowl; cat; oven,COCO val2017 image 407960,Attribution-NonCommercial-ShareAlike License
+img_120.jpg,text,words: Canonizado Copyright Gabby Issue Photography,COCO-Text image 000000541264,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_121.jpg,coco,traffic light; truck,COCO val2017 image 69138,Attribution-NonCommercial-NoDerivs License
+img_122.jpg,gps,"52.3730,4.8929","Wikimedia Commons, 108669672.jpg",CC BY-SA 4.0
+img_123.jpg,coco,person; skis,COCO val2017 image 576031,Attribution-NonCommercial License
+img_124.jpg,coco,person; surfboard,COCO val2017 image 489339,Attribution License
+img_125.jpg,coco,kite; person; scissors,COCO val2017 image 99024,Attribution-NonCommercial-ShareAlike License
+img_126.jpg,face,person D,"Wikimedia Commons, 2074468.jpg",CC BY-SA 2.0
+img_127.jpg,face,person C,"Wikimedia Commons, 96925498.jpg",Public domain
+img_128.jpg,coco,chair; train,COCO val2017 image 482978,Attribution-NonCommercial-NoDerivs License
+img_129.jpg,face,person F,"Wikimedia Commons, 65926652.jpg",CC BY 2.0
+img_130.jpg,coco,bed; person; tennis racket,COCO val2017 image 200421,Attribution-ShareAlike License
+img_131.jpg,coco,car; cat; person,COCO val2017 image 167122,Attribution-NonCommercial-ShareAlike License
+img_132.jpg,coco,keyboard; sandwich; tv,COCO val2017 image 56288,Attribution License
+img_133.jpg,face,person B,"Wikimedia Commons, 195355337.jpg",CC BY 4.0
+img_134.jpg,coco,person; train; tv,COCO val2017 image 464476,Attribution-NonCommercial-NoDerivs License
+img_135.jpg,gps,"47.3698,8.5388","Wikimedia Commons, 105455641.jpg",CC BY-SA 4.0
+img_136.jpg,coco,dining table; donut,COCO val2017 image 322211,Attribution License
+img_137.jpg,coco,dog,COCO val2017 image 511398,Attribution-NonCommercial-ShareAlike License
+img_138.jpg,face,person F,"Wikimedia Commons, 41383185.jpg",CC BY-SA 4.0
+img_139.jpg,coco,stop sign,COCO val2017 image 79408,Attribution License
+img_140.jpg,coco,truck,COCO val2017 image 123131,Attribution-NonCommercial-ShareAlike License
+img_141.jpg,coco,cup; person; sports ball; tennis racket,COCO val2017 image 440184,Attribution-NonCommercial-NoDerivs License
+img_142.jpg,coco,stop sign,COCO val2017 image 191471,Attribution-NonCommercial-NoDerivs License
+img_143.jpg,face,person B,"Wikimedia Commons, 141661828.jpg",CC BY 2.0
+img_144.jpg,coco,car; truck,COCO val2017 image 198805,Attribution-NonCommercial-NoDerivs License
+img_145.jpg,face,person D,"Wikimedia Commons, 88922326.jpg",CC BY-SA 4.0
+img_146.jpg,face,person A,"Wikimedia Commons, 40996580.jpg",CC BY 4.0
+img_147.jpg,coco,bed; suitcase,COCO val2017 image 329080,Attribution License
+img_148.jpg,face,person E,"Wikimedia Commons, 67684910.jpg",CC BY 2.0
+img_149.jpg,coco,broccoli; carrot; sandwich,COCO val2017 image 434297,Attribution License
+img_150.jpg,face,person F,"Wikimedia Commons, 197603205.jpg",CC BY 4.0
+img_151.jpg,face,person E,"Wikimedia Commons, 52814460.jpg",CC BY 2.0
+img_152.jpg,coco,airplane,COCO val2017 image 502599,Attribution-NonCommercial License
+img_153.jpg,coco,boat; car; person,COCO val2017 image 111086,Attribution-NonCommercial-NoDerivs License
+img_154.jpg,coco,pizza,COCO val2017 image 430973,Attribution-NonCommercial-ShareAlike License
+img_155.jpg,coco,dog; frisbee,COCO val2017 image 221693,Attribution-NonCommercial License
+img_156.jpg,text,words: copyright horn sony,COCO-Text image 000000578775,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_157.jpg,coco,boat,COCO val2017 image 543300,Attribution-ShareAlike License
+img_158.jpg,coco,fire hydrant,COCO val2017 image 255718,Attribution-NonCommercial License
+img_159.jpg,coco,pizza,COCO val2017 image 142092,Attribution-NonCommercial-ShareAlike License
+img_160.jpg,text,words: Baked Choco Doughnut Green jour,COCO-Text image 000000334431,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_161.jpg,gps,"48.2087,16.3724","Wikimedia Commons, 117841541.jpg",CC BY-SA 4.0
+img_162.jpg,coco,horse,COCO val2017 image 227686,Attribution-ShareAlike License
+img_163.jpg,coco,bird,COCO val2017 image 56545,Attribution License
+img_164.jpg,gps,"40.7578,-73.9856","Wikimedia Commons, 109713421.jpg",CC BY-SA 4.0
+img_165.jpg,coco,cat; tie,COCO val2017 image 131938,Attribution-NonCommercial License
+img_166.jpg,coco,bed; bicycle; chair,COCO val2017 image 274687,Attribution-ShareAlike License
+img_167.jpg,face,person A,"Wikimedia Commons, 132696247.jpg",CC BY-SA 4.0
+img_168.jpg,coco,elephant,COCO val2017 image 57027,Attribution-NonCommercial-ShareAlike License
+img_169.jpg,face,person E,"Wikimedia Commons, 52814464.jpg",CC BY 2.0
+img_170.jpg,face,person C,"Wikimedia Commons, 1920745.jpg",Public domain
+img_171.jpg,face,person B,"Wikimedia Commons, 195330433.jpg",CC BY 4.0
+img_172.jpg,text,words: AIRWAYS BRITISH EUUX HSBC airways british,COCO-Text image 000000466301,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_173.jpg,coco,car; horse; person,COCO val2017 image 507975,Attribution-NonCommercial-NoDerivs License
+img_174.jpg,coco,dog,COCO val2017 image 355905,Attribution-NonCommercial-ShareAlike License
+img_175.jpg,coco,car; parking meter,COCO val2017 image 53994,Attribution License
+img_176.jpg,coco,bottle; dog,COCO val2017 image 145781,Attribution-NonCommercial-ShareAlike License
+img_177.jpg,coco,car; traffic light,COCO val2017 image 526392,Attribution-NonCommercial License
+img_178.jpg,text,words: mark photograp shaiken,COCO-Text image 000000097104,"COCO images, see COCO terms; annotations CC BY 4.0"
+img_179.jpg,coco,backpack; dog; handbag; person; umbrella,COCO val2017 image 143961,Attribution-NoDerivs License
+img_180.jpg,face,person F,"Wikimedia Commons, 59552953.jpg",Public domain
+img_181.jpg,coco,car; cat; person,COCO val2017 image 260925,Attribution-NonCommercial-ShareAlike License
+img_182.jpg,coco,bed; chair,COCO val2017 image 213422,Attribution-NonCommercial-NoDerivs License
+img_183.jpg,variant,resize50 of img_000.jpg,made from img_000.jpg,same as the original
+img_184.jpg,variant,jpeg_q30 of img_002.jpg,made from img_002.jpg,same as the original
+img_185.jpg,variant,resize50 of img_014.jpg,made from img_014.jpg,same as the original
+img_186.jpg,variant,jpeg_q30 of img_016.jpg,made from img_016.jpg,same as the original
+img_187.jpg,variant,resize70 of img_020.jpg,made from img_020.jpg,same as the original
