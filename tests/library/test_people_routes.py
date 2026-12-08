@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -278,26 +279,46 @@ def test_the_grouping_routes_are_declared_before_the_person_id_route() -> None:
     assert paths.index(f'{base}/grouping/runs') < person
 
 
+@pytest.fixture
+def grouping_world(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``grouping.start_run`` with the job queue and the people read stubbed: returns the job start
+    mock, whose ``people`` attribute answers whether the library has a person (none by default)."""
+    started = MagicMock()
+    started.job.id = uuid.uuid4()
+    start = AsyncMock(return_value=started)
+    start.people = AsyncMock(return_value=False)
+
+    @asynccontextmanager
+    async def tx(*_args: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(grouping, 'start_job', start)
+    monkeypatch.setattr(grouping, 'project_tx', tx)
+    monkeypatch.setattr(grouping.person_faces, 'has_persons', start.people)
+    return start
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('mode', 'kind'),
     [('full', 'library_people_group'), ('incremental', 'library_people_assign')],
 )
-async def test_a_run_starts_the_job_of_its_mode(
-    monkeypatch: pytest.MonkeyPatch, mode: str, kind: str
+async def test_a_run_starts_the_job_of_its_mode(grouping_world: Any, mode: str, kind: str) -> None:
+    grouping_world.people.return_value = True  # people exist: incremental keeps its own job
+    ref = await grouping.start_run(MagicMock(), PROJECT, GroupingRunRequest(mode=mode))
+    assert grouping_world.await_args.args[1] == kind
+    assert ref.kind == kind
+
+
+@pytest.mark.asyncio
+async def test_an_incremental_run_of_a_library_with_no_people_runs_the_full_grouping(
+    grouping_world: Any,
 ) -> None:
-    started = MagicMock()
-    started.job.id = uuid.uuid4()
-    start = AsyncMock(return_value=started)
-    monkeypatch.setattr(grouping, 'start_job', start)
-    ref = await grouping.start_run(
-        MagicMock(),
-        PROJECT,
-        GroupingRunRequest(mode=mode),
-    )
-    assert start.await_args is not None
-    assert start.await_args.args[1] == kind
-    assert (ref.kind, ref.id) == (kind, str(started.job.id))
+    """Placing new faces needs people to place them next to; with none, the full run is what makes them."""
+    ref = await grouping.start_run(MagicMock(), PROJECT, GroupingRunRequest(mode='incremental'))
+    assert grouping_world.await_args.args[1] == 'library_people_group'
+    assert ref.kind == 'library_people_group'
+    assert ref.kind_label == 'Group all faces into people'
 
 
 def _photo_states(w: PeopleWorld) -> None:

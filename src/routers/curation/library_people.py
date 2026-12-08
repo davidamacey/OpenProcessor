@@ -116,8 +116,9 @@ async def start_grouping_run(
     body: GroupingRunRequest, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> JobRefWire:
     """Queue a grouping run: `full` regroups every face into people, `incremental` places the faces
-    ingest left pending. Named people and the answers a person gave are kept. 409 `job_busy` while
-    one runs."""
+    ingest left pending, and on a library with no person yet an `incremental` request runs the full
+    grouping (the answer's `kind` says which ran). Named people and the answers a person gave are kept.
+    409 `job_busy` while one runs."""
     return await grouping.start_run(session, current_project_id(), body)
 
 

@@ -125632,7 +125632,7 @@
     },
     "/curation/projects/{project}/library/people/grouping/runs": {
       "post": {
-        "description": "Queue a grouping run: `full` regroups every face into people, `incremental` places the faces\ningest left pending. Named people and the answers a person gave are kept. 409 `job_busy` while\none runs.",
+        "description": "Queue a grouping run: `full` regroups every face into people, `incremental` places the faces\ningest left pending, and on a library with no person yet an `incremental` request runs the full\ngrouping (the answer's `kind` says which ran). Named people and the answers a person gave are kept.\n409 `job_busy` while one runs.",
         "operationId": "start_grouping_run_curation_projects__project__library_people_grouping_runs_post",
         "parameters": [
           {

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from src.db.repos import library_people_reads as reads
+from src.db.repos import library_people_reads as reads, person_faces
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.person_identity import AUTO_COSINE, REVIEW_COSINE
@@ -40,11 +40,19 @@ async def start_run(
 ) -> JobRefWire:
     """Queue a grouping run; ``session`` has no transaction open.
 
+    An incremental run places faces next to people that exist, so on a library with no person yet it
+    would do nothing: the full run starts instead (the answer's ``kind`` says which one ran).
+
     Raises:
         RequestRejectedError: 409 ``job_busy`` while a grouping or assignment job of the library is
             queued or running.
     """
-    kind, label = KIND_OF[body.mode]
+    mode = body.mode
+    if mode == 'incremental':
+        async with project_tx(session, project):
+            if not await person_faces.has_persons(session, project):
+                mode = 'full'
+    kind, label = KIND_OF[mode]
     started = await start_job(session, kind, project, requested_by='api')
     return JobRefWire(kind=kind, kind_label=label, id=str(started.job.id), label=label)
 
