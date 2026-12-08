@@ -32,11 +32,11 @@ _NOT_IN_THE_LOCK = {
     (
         'docker-compose.yml',
         'video-engine-0',
-    ): 'built on the user machine after the NVIDIA licence; never published',
+    ): 'built on the user machine after the NVIDIA license; never published',
     (
         'docker-compose.yml',
         'video-engine-1',
-    ): 'built on the user machine after the NVIDIA licence; never published',
+    ): 'built on the user machine after the NVIDIA license; never published',
     (
         'docker-compose.yml',
         'triton-sdk',
