@@ -341,10 +341,14 @@ jobs:
       # packages, and without libde265 every HEIC decodes to the "decoder" fault ("No decoding plugin
       # installed for this compression format"). The same two plugins the frame-engine image installs
       # (docker/frame-engine/Dockerfile), so the golden HEIC and AVIF tests exercise what ships.
-      - name: Install nasm and libheif-dev with its decoder plugins
+      # libimage-exiftool-perl: the op_api front and op_media tests start the real exiftool (the
+      # package the api image installs from Debian, see the Dockerfile base stage; the pytest job
+      # installs it the same way). setpriv, which each ExifTool child is started through, is in
+      # util-linux, already on the runner.
+      - name: Install nasm, libheif-dev with its decoder plugins, and exiftool
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d
+          nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libimage-exiftool-perl
 
       - uses: actions/setup-python@v7
         with:
