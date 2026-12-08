@@ -99,7 +99,7 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     assert 'pg_isready' in probe
     assert '-h 127.0.0.1' in probe, 'the socket-only first-init server must not count as ready'
     assert pg['image'] == (
-        '${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.6.0}}'
+        '${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.7.0}}'
     ), 'the image built from docker/postgres (pgvector plus VectorChord)'
     assert 'ports' not in pg
 
