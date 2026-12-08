@@ -4,6 +4,7 @@ Stubbed screenshots at 1600 and 430 px."""
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.contract import fill
@@ -102,25 +103,33 @@ def serve_export(stub) -> list[str]:
     return sorts
 
 
-def first_class(page) -> str:
-    return page.locator('tbody tr td:first-child').first.inner_text()
+def first_class(page):
+    return page.locator('tbody tr td:first-child').first
+
+
+def sort_requested(page, sort):
+    def is_sort(response):
+        url = urlparse(response.url)
+        return url.path.endswith('/stats/classes') and parse_qs(url.query).get('sort') == [sort]
+
+    return page.expect_response(is_sort)
 
 
 def test_export_header_click_asks_the_server_to_sort(stub, page, app_url):
     sorts = serve_export(stub)
     page.goto(f'{app_url}/p/default/export')
     expect(page.locator('tbody tr').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(first_class(page)).to_have_text(re.compile('^Fiat'))
     assert sorts[0] == 'trainable_gap'
-    assert first_class(page).startswith('Fiat')
-    page.get_by_role('button', name='Class', exact=True).click()
+    with sort_requested(page, 'class_name'):
+        page.get_by_role('button', name='Class', exact=True).click()
     expect(page.locator('th[aria-sort="ascending"]')).to_contain_text('Class')
-    assert sorts[-1] == 'class_name'
-    assert first_class(page).startswith('Audi')
-    page.get_by_role('button', name='Class', exact=True).click()
-    assert sorts[-1] == 'class_name:desc'
-    page.get_by_role('button', name='Test photos').click()
-    assert sorts[-1] == 'test_count'
-    assert first_class(page).startswith('Bmw')
+    expect(first_class(page)).to_have_text(re.compile('^Audi'))
+    with sort_requested(page, 'class_name:desc'):
+        page.get_by_role('button', name='Class', exact=True).click()
+    with sort_requested(page, 'test_count'):
+        page.get_by_role('button', name='Test photos').click()
+    expect(first_class(page)).to_have_text(re.compile('^Bmw'))
 
 
 def test_export_screens(stub, page, app_url):
