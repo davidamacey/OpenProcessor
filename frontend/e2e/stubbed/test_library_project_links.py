@@ -17,6 +17,7 @@ import pytest
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
+from harness.waits import wait_for_write
 from library.stub_data import LIBRARY_SLUG, serve_library
 from playwright.sync_api import expect
 from test_a11y_axe import AXE_JS
@@ -59,7 +60,7 @@ def test_the_create_dialog_posts_the_kind_chosen(stub, page, app_url):
     with page.expect_request(lambda r: r.method == 'POST' and r.url.endswith('/projects')):
         page.get_by_test_id('create-project-submit').click()
     page.get_by_test_id('project-row-holiday').wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert reg.writes[-1][2]['kind'] == 'library'
+    wait_for_write(page, reg.writes, lambda w: w[2]['kind'] == 'library')
 
 
 def test_the_switcher_lists_libraries_first_with_an_icon(stub, page, app_url):

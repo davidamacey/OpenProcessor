@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections_stub import FAVOURITES_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -52,7 +53,7 @@ def test_the_selection_is_added_to_the_chosen_album_with_undo(stub, page, app_ur
     )
     expect(page.get_by_role('button', name='Undo')).to_be_visible()
     expect(dialog).to_have_count(0)
-    (method, album_id, body) = c.writes[-1]
+    (method, album_id, body) = wait_for_write(page, c.writes, lambda w: w[0] == 'ADD')
     assert (method, album_id) == ('ADD', 'a-family')
     assert body['selection']['buckets'] and body['dry_run'] is False
     assert FAVOURITES_ID not in {w[1] for w in c.writes}
@@ -70,7 +71,7 @@ def test_a_new_album_is_made_by_name_and_the_photos_go_into_it(stub, page, app_u
     )
     assert [w[0] for w in c.writes[-2:]] == ['POST', 'ADD']
     assert c.writes[-2][2]['title'] == 'Winter 2026'
-    assert c.writes[-1][1].startswith('a-new-')
+    wait_for_write(page, c.writes, lambda w: w[1].startswith('a-new-'))
     stub.assert_fail_closed()
 
 

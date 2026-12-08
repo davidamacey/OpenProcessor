@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from memories_stub import MEMORY_URL, serve_memories
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
@@ -92,7 +93,7 @@ def test_an_offered_title_is_used_and_undo_writes_the_old_title_back(stub, page,
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('Undone')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert ('USE', 'mem-1', None) in data.writes
-    assert data.writes[-1][2]['title'] == 'Lisbon, June 2026'
+    wait_for_write(page, data.writes, lambda w: w[2]['title'] == 'Lisbon, June 2026')
     stub.assert_fail_closed()
 
 

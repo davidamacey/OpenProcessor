@@ -11,7 +11,7 @@ from backup_stub import COPIES_UNAVAILABLE, STATES, URL, serve_backup
 from fixtures.wire import session_info, user_self
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
-from harness.waits import wait_for_paint
+from harness.waits import wait_for_paint, wait_for_write
 from playwright.sync_api import expect
 from running_stub import hold_reads
 
@@ -211,7 +211,11 @@ def test_the_editors_send_only_what_changed_and_show_the_answer(stub, page, app_
     page.get_by_test_id('settings-keep-daily').fill('30')
     page.get_by_test_id('settings-save').click()
     expect(page.get_by_text('Settings of This server saved')).to_be_visible()
-    assert data.writes[-1] == ('patch', (data.targets[0]['target_id'], {'keep_daily': 30}))
+    wait_for_write(
+        page,
+        data.writes,
+        lambda w: w == ('patch', (data.targets[0]['target_id'], {'keep_daily': 30})),
+    )
     expect(page.get_by_test_id('target-state')).to_contain_text('Saved.')
     stub.assert_fail_closed()
 

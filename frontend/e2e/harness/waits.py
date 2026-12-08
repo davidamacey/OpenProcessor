@@ -35,6 +35,36 @@ def expect_handled(page, predicate, timeout=None):
     return _Handled(page.expect_response(lambda resp: predicate(resp.request), timeout=timeout))
 
 
+def wait_for_write(page, writes, matches, timeout=None):
+    """Wait until the newest entry of a stub's write log satisfies `matches`, and return it.
+
+    A screen shows its result (a ticked box, a heading, a toast) before the request that carries
+    it has reached the stub, so `writes[-1]` read right after an action can still be the write
+    before. The wait pumps Playwright's event loop (`wait_for_timeout`), which is what lets the
+    route handlers that fill the log run; Python Playwright has no `expect.poll`. A write that
+    never arrives fails with every write seen, so the failure names what the app sent instead."""
+    from harness.constants import ACTION_TIMEOUT_MS
+
+    def newest_matches() -> bool:
+        # The write before may lack the keys the check reads: that is "not yet", not an error.
+        try:
+            return bool(writes) and bool(matches(writes[-1]))
+        except (LookupError, TypeError):
+            return False
+
+    waited = 0
+    limit = timeout or ACTION_TIMEOUT_MS
+    while True:
+        if newest_matches():
+            return writes[-1]
+        if waited >= limit:
+            raise AssertionError(
+                f'no write matching the check arrived within {limit} ms; writes seen: {list(writes)!r}'
+            )
+        page.wait_for_timeout(50)
+        waited += 50
+
+
 def wait_for_url_state(page, has=(), lacks=(), timeout=None) -> None:
     """Wait until the URL (colons decoded: the app writes `%3A`, a test reads `:`) holds every
     part of `has` and none of `lacks`. The URL is written by an effect after the click, so a bare
