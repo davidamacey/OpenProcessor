@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Row reductions: layer norm, softmax, arg-max and top-k.
+//!
+//! One thread block per row of a row-major `[rows, d]` matrix ([`layernorm`], [`softmax`],
+//! `select::norm_argmax_*`), blocks of [`ROW_THREADS`] threads. A reduction keeps a row in one
+//! block with a fixed order (strided partial sums per thread, then an xor butterfly inside each
+//! warp and across the warps), so a row's result does not depend on how many rows share the
+//! launch: batch invariance by construction.
+
+pub mod layernorm;
+pub mod select;
+pub mod softmax;
+
+/// Threads per block of every kernel in this area; the launcher uses exactly this many, and the
+/// host emulation (`gpu_nn::reference::emulate`) assumes it.
+pub const ROW_THREADS: usize = 256;

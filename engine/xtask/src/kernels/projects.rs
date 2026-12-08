@@ -64,7 +64,12 @@ pub(crate) const NN: KernelProject = KernelProject {
 like the rest of the engine workspace.",
             example_area: "ncopy",
         },
-        areas: &[Area::new("ncopy", &[Tier::Sm75])],
+        areas: &[
+            Area::new("ncopy", &[Tier::Sm75]),
+            Area::new("elementwise", &[Tier::Sm75]),
+            Area::new("gelu", &[Tier::Sm75]),
+            Area::new("norm", &[Tier::Sm75]),
+        ],
         pins: PINS,
         cubin_arches: CUBIN_ARCHES,
     },

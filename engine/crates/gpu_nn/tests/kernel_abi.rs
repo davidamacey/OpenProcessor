@@ -1,0 +1,130 @@
+//! The launchers against the device source: every kernel's parameter list in the launcher's `ABI`
+//! table equals the one in `engine/kernels/op-nn-kernels` (a mismatch would push the wrong
+//! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
+//! constants the launch shapes share with the device crate agree.
+
+use gpu_nn::kernels::{elementwise, gelu, norm};
+use gpu_nn::reference::emulate;
+
+const ACTIVATION: &str =
+    include_str!("../../../kernels/op-nn-kernels/src/elementwise/activation.rs");
+const EPILOGUE: &str = include_str!("../../../kernels/op-nn-kernels/src/elementwise/epilogue.rs");
+const LAYOUT: &str = include_str!("../../../kernels/op-nn-kernels/src/elementwise/layout.rs");
+const IM2COL: &str = include_str!("../../../kernels/op-nn-kernels/src/elementwise/im2col.rs");
+const GELU: &str = include_str!("../../../kernels/op-nn-kernels/src/gelu.rs");
+const LAYERNORM: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/layernorm.rs");
+const SOFTMAX: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/softmax.rs");
+const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/select.rs");
+const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
+
+const SOURCES: [&str; 8] = [
+    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, SOFTMAX, SELECT,
+];
+
+/// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
+/// comma.
+fn source_signature(name: &str) -> String {
+    let needle = format!("pub fn {name}(");
+    let (source, start) = SOURCES
+        .iter()
+        .find_map(|source| source.find(&needle).map(|at| (*source, at + needle.len())))
+        .unwrap_or_else(|| panic!("no kernel `{name}` in the device sources"));
+    let end = source[start..].find(')').map_or(start, |at| start + at);
+    normalise(&source[start..end])
+}
+
+fn normalise(parameters: &str) -> String {
+    parameters
+        .split(',')
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|part| part.strip_prefix("mut ").unwrap_or(&part).to_owned())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Every `(entry, parameters)` a table promises, `{T}` expanded to `u16` for `_f16` and `f32`.
+fn expand(table: &[(&str, &str)]) -> Vec<(String, String)> {
+    table
+        .iter()
+        .flat_map(|(base, parameters)| {
+            [("f16", "u16"), ("f32", "f32")].map(|(suffix, element)| {
+                (
+                    format!("{base}_{suffix}"),
+                    normalise(&parameters.replace("{T}", element)),
+                )
+            })
+        })
+        .collect()
+}
+
+fn check(entries: &[&str], tables: &[Vec<(String, String)>]) {
+    let mut promised: Vec<&str> = tables
+        .iter()
+        .flatten()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    promised.sort_unstable();
+    let mut listed = entries.to_vec();
+    listed.sort_unstable();
+    assert_eq!(
+        promised, listed,
+        "the ABI table and the entry list name different kernels"
+    );
+    for (name, parameters) in tables.iter().flatten() {
+        assert_eq!(
+            &source_signature(name),
+            parameters,
+            "{name}: launcher and device source disagree"
+        );
+    }
+}
+
+#[test]
+fn the_elementwise_launchers_follow_the_device_signatures() {
+    check(elementwise::ENTRIES, &[expand(elementwise::ABI)]);
+}
+
+#[test]
+fn the_gelu_launcher_follows_the_device_signature() {
+    check(gelu::ENTRIES, &[expand(gelu::ABI)]);
+}
+
+#[test]
+fn the_norm_launchers_follow_the_device_signatures() {
+    let f32_only: Vec<(String, String)> = norm::ABI_F32_ONLY
+        .iter()
+        .map(|(name, parameters)| ((*name).to_owned(), normalise(parameters)))
+        .collect();
+    check(norm::ENTRIES, &[expand(norm::ABI), f32_only]);
+}
+
+fn constant(source: &str, name: &str) -> usize {
+    let needle = format!("pub const {name}: usize = ");
+    let at = source
+        .find(&needle)
+        .unwrap_or_else(|| panic!("no `{name}` in the device source"))
+        + needle.len();
+    let text: String = source[at..]
+        .chars()
+        .take_while(|c| *c != ';')
+        .filter(|c| *c != '_')
+        .collect();
+    text.trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("`{name}` is `{text}`, not a literal"))
+}
+
+#[test]
+fn the_launch_shapes_share_the_device_constants() {
+    assert_eq!(
+        constant(NORM_MOD, "ROW_THREADS"),
+        norm::ROW_THREADS as usize
+    );
+    assert_eq!(norm::ROW_THREADS as usize, emulate::ROW_THREADS);
+    assert_eq!(constant(SELECT, "CHUNK"), norm::TOPK_CHUNK);
+    assert_eq!(constant(SELECT, "MAX_K"), norm::MAX_K);
+    // The kernels take their thread count from `ROW_THREADS`; a block must be whole warps.
+    assert!(SELECT.contains("pub const THREADS: usize = super::ROW_THREADS;"));
+    assert_eq!(norm::ROW_THREADS % 32, 0);
+}

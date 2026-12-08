@@ -56,6 +56,25 @@ The image carries cuda-oxide at `918bbde123671153b29a89542f1781f1c7494c14`, the 
 project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
 (a unit test keeps them equal), followed by a rebuild of every area.
 
+## The areas
+
+| Area | Source | Entry points | Host side |
+|---|---|---|---|
+| `ncopy` | `src/ncopy.rs` | `ncopy_u32` | `gpu_nn::kernels` (smoke test) |
+| `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
+| `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
+| `norm` | `src/norm/` | `norm_{layernorm,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
+
+`_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. All four
+areas are `source-only` until the first build in the builder image. Each kernel has a host reference
+(f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
+launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
+the device source on the host (no GPU, no ptxas) with
+`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm`.
+`cargo test -p gpu_nn --test numerics` judges the emulations and planted defects against the rows
+(`OP_NUMERICS_MEASURE=1` prints the figures to re-measure a limit); `crates/gpu_nn/tests/gpu/` is the
+device leg (`--features kernels`, `CUDAKIT_REQUIRE_GPU=1`).
+
 ## The `ncopy` area
 
 `ncopy_u32` is the toolchain's smoke kernel (tolerance class `exact`). It is `source-only` until the

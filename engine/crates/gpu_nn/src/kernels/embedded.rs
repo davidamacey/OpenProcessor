@@ -10,3 +10,18 @@ use cudakit::AreaPtx;
 pub(crate) const fn ncopy() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `elementwise` area (source-only: embeds nothing).
+pub(crate) const fn elementwise() -> AreaPtx {
+    AreaPtx::EMPTY
+}
+
+/// The embedded variants of the `gelu` area (source-only: embeds nothing).
+pub(crate) const fn gelu() -> AreaPtx {
+    AreaPtx::EMPTY
+}
+
+/// The embedded variants of the `norm` area (source-only: embeds nothing).
+pub(crate) const fn norm() -> AreaPtx {
+    AreaPtx::EMPTY
+}

@@ -17,3 +17,50 @@ project = "op-nn"
 name = "ncopy"
 state = "source-only"
 entry_points = ["ncopy_u32"]
+
+[[area]]
+project = "op-nn"
+name = "elementwise"
+state = "source-only"
+entry_points = [
+    "elementwise_relu_f16",
+    "elementwise_relu_f32",
+    "elementwise_silu_f16",
+    "elementwise_silu_f32",
+    "elementwise_prelu_f16",
+    "elementwise_prelu_f32",
+    "elementwise_bias_f16",
+    "elementwise_bias_f32",
+    "elementwise_residual_f16",
+    "elementwise_residual_f32",
+    "elementwise_nchw_to_nhwc_f16",
+    "elementwise_nchw_to_nhwc_f32",
+    "elementwise_nhwc_to_nchw_f16",
+    "elementwise_nhwc_to_nchw_f32",
+    "elementwise_im2col_f16",
+    "elementwise_im2col_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "gelu"
+state = "source-only"
+entry_points = [
+    "gelu_erf_f16",
+    "gelu_erf_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "norm"
+state = "source-only"
+entry_points = [
+    "norm_layernorm_f16",
+    "norm_layernorm_f32",
+    "norm_softmax_f16",
+    "norm_softmax_f32",
+    "norm_argmax_f16",
+    "norm_argmax_f32",
+    "norm_topk_chunks",
+    "norm_topk_merge",
+]

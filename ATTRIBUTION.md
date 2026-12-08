@@ -648,6 +648,11 @@ beside them).
   and `ptxas` are NVIDIA's, under the CUDA EULA, used in the build container only and not redistributed.
 - `engine/xtask/src/kernels/`, `docker/kernel-builder/` and `crates/gpu_nn/src/kernels.rs` start from the owner's sibling
   transcription project (AGPL-3.0-or-later, same owner); each file's header names its source path and commit.
+- `engine/kernels/op-nn-kernels/src/{common,gelu}.rs`, `norm/{layernorm,select}.rs` and `crates/gpu_nn/src/kernels/launch.rs`
+  start from the sibling's `ot-nn-kernels/src/common.rs`, `ot-whisper-kernels/src/{wgelu,wenc}.rs`,
+  `ot-engine-kernels/src/topk.rs` and `ot-whisper/src/kernels/launch.rs` (Apache-2.0, commit `748d2d78e`); each file's
+  header names its source and keeps its SPDX line. The host references and tolerance measurements are this repository's.
+- **libm 0.2.16** (https://github.com/rust-lang/libm, MIT), the `erf` and `erff` of `gpu_nn::reference`.
 
 ## Datasets used for public sample fetching
 

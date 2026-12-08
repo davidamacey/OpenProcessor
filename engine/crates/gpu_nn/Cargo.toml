@@ -16,6 +16,10 @@ workspace = true
 # the area enum and its build policy. Loaded at run time, so the crate builds and its CPU tests run
 # without a toolkit or a GPU. Docs: https://docs.rs/cudakit/0.3.0.
 cudakit.workspace = true
+# Host references and emulations of the kernels (`reference`): FP16 values and `erf`.
+half.workspace = true
+libm.workspace = true
+thiserror.workspace = true
 gpu_kernels_ptx_sm75 = { path = "../gpu_kernels_ptx_sm75", optional = true }
 gpu_kernels_ptx_sm80 = { path = "../gpu_kernels_ptx_sm80", optional = true }
 gpu_kernels_ptx_sm120 = { path = "../gpu_kernels_ptx_sm120", optional = true }
@@ -41,7 +45,14 @@ ignored = ["gpu_kernels_ptx_sm75", "gpu_kernels_ptx_sm80", "gpu_kernels_ptx_sm12
 name = "kernels_gpu"
 required-features = ["kernels"]
 
+# The device legs of the elementwise, gelu and norm areas (tests/gpu/main.rs): the same switches.
+[[test]]
+name = "gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
+# The tolerance file and the agreement metrics the numerics tests judge the emulations with.
+gpu_parity = { path = "../gpu_parity" }
 # `AreaPtx::fixture`: PTX text without cubins, for the loader-path test on a fake device.
 cudakit = { workspace = true, features = ["test-support"] }
 # The manifest and tolerance tests read engine/kernels/*.toml.
