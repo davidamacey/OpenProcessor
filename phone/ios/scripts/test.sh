@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # The iOS app's checks, run on the Mac build host through tools/mac_build.sh:
 #
-#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--ui-class <Name>]... [--device-udid <udid> --team <id>]
+#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--device-udid <udid> --team <id>]
 #
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
 # app for unused code; then the unit tests and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
 # mac_build.sh (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR, TMPDIR).
 # Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group.
+# Every test is bounded: xcodebuild runs with test timeouts on, so a test that stalls fails by name after
+# $OP_TEST_ALLOWANCE_S seconds (default 300; a class may ask for more with `executionTimeAllowance`, up to
+# $OP_TEST_MAX_ALLOWANCE_S, default 1800). The log of each group is streamed one line per test while it runs and kept
+# in full in $OP_RESULTS_DIR/<group>.log.
 #   --probe       print the tools and runtimes of the host and stop
 #   --lint-only   lint, no build
 #   --dead-code-only  lint, core and project build, the Periphery scan, and stop (no tests)
 #   --unit-only   no UI tests
+#   --skip-screens  the unit tests and the UI tests except the screen-generating classes (every `*ScreenshotTests`)
+#   --screens-only  only the screen-generating UI test classes: no lint, Periphery scan or unit tests (the CI job that
+#                 runs them beside the one that runs --skip-screens; together they run every test once)
 #   --ui-class    only these UI test classes (for example SpaceUITests, or Class/testMethod), and no unit tests; repeatable
 #   --device-udid run the UI tests on the phone with this UDID (cabled, unlocked, Developer Mode on; `xcrun devicectl
 #                 list devices`) instead of a simulator; needs --team, the Apple development team that signs the build.
@@ -22,7 +29,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM=""
+PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 SKIP_SCREENS=0 SCREENS_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM=""
 while [[ $# -gt 0 ]]; do
     arg=$1
     shift
@@ -31,6 +38,8 @@ while [[ $# -gt 0 ]]; do
         --lint-only) LINT_ONLY=1 ;;
         --dead-code-only) DEAD_CODE_ONLY=1 ;;
         --unit-only) UNIT_ONLY=1 ;;
+        --skip-screens) SKIP_SCREENS=1 ;;
+        --screens-only) SCREENS_ONLY=1 ;;
         --ui-class) UI_CLASSES+=("CropwrightUITests/${1:?--ui-class needs a test class}") && shift ;;
         --device-udid) DEVICE_UDID=${1:?--device-udid needs a UDID} && shift ;;
         --team) TEAM=${1:?--team needs a team id} && shift ;;
@@ -44,6 +53,9 @@ done
 require_mac
 [[ -z $DEVICE_UDID || -n $TEAM ]] || die "--device-udid needs --team" 2
 [[ -z $DEVICE_UDID || $UNIT_ONLY == 0 ]] || die "--device-udid runs UI tests only" 2
+[[ $SKIP_SCREENS == 0 || $SCREENS_ONLY == 0 ]] || die "--skip-screens and --screens-only exclude each other" 2
+[[ $SKIP_SCREENS == 0 && $SCREENS_ONLY == 0 || (${#UI_CLASSES[@]} -eq 0 && $UNIT_ONLY == 0 && -z $DEVICE_UDID) ]] \
+    || die "--skip-screens and --screens-only stand alone (no --ui-class, --unit-only or --device-udid)" 2
 : > "$OP_RESULTS_DIR/summary.txt"
 probe_tools | tee "$OP_RESULTS_DIR/tools.txt"
 [[ $PROBE == 1 ]] && exit 0
@@ -62,7 +74,7 @@ lint() {
     echo "swift-format: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
 }
 
-lint
+[[ $SCREENS_ONLY == 1 ]] || lint
 [[ $LINT_ONLY == 1 ]] && exit 0
 
 build_core
@@ -87,7 +99,7 @@ dead_code() {
         --disable-update-check) 2>&1 | tee "$OP_RESULTS_DIR/periphery.log"
     echo "periphery: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
 }
-dead_code
+[[ $SCREENS_ONLY == 1 ]] || dead_code
 [[ $DEAD_CODE_ONLY == 1 ]] && exit 0
 trap sims_remove EXIT
 if [[ -n $DEVICE_UDID ]]; then
@@ -97,6 +109,15 @@ else
     UDID=$(sim_create unit "iPhone 17")
 fi
 
+# Test timeouts: https://developer.apple.com/documentation/xctest/xctestcase/executiontimeallowance (see `man
+# xcodebuild`, -test-timeouts-enabled). The allowance is rounded up to whole minutes.
+TIMEOUTS=(-test-timeouts-enabled YES
+    -default-test-execution-time-allowance "${OP_TEST_ALLOWANCE_S:-300}"
+    -maximum-test-execution-time-allowance "${OP_TEST_MAX_ALLOWANCE_S:-1800}")
+
+# One line per test as it starts and ends, so a log shows which test is running; the full output goes to the file.
+progress() { grep --line-buffered -E "^Test Case .*(started|passed|failed)|error:|\*\* TEST|^Testing started" || true; }
+
 run_group() { # <label> <scheme> [-only-testing:<target/class>...]
     local label=$1 scheme=$2
     shift 2
@@ -105,17 +126,20 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
     local status=0
     if [[ -n $DEVICE_UDID ]]; then
         in_login_session "$OP_RESULTS_DIR/$label.log" xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
-            -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
+            -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" "${TIMEOUTS[@]}" \
             -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "${SIGNING[@]}" "$@" || status=$?
     else
         xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
-            -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
-            -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" > "$OP_RESULTS_DIR/$label.log" 2>&1 || status=$?
+            -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" "${TIMEOUTS[@]}" \
+            -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" 2>&1 | tee "$OP_RESULTS_DIR/$label.log" | progress || status=$?
     fi
     tail -15 "$OP_RESULTS_DIR/$label.log"
     summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" || status=1
     return "$status"
 }
+
+# The screen-generating classes (`final class <Name>ScreenshotTests`), read from the sources so a new one is covered.
+screen_classes() { grep -rhoE "class [A-Za-z]*ScreenshotTests" "$IOS_DIR/CropwrightUITests" | awk '{print $2}' | sort; }
 
 STATUS=0
 if [[ -n $DEVICE_UDID && ${#UI_CLASSES[@]} -eq 0 ]]; then
@@ -128,8 +152,19 @@ if [[ ${#UI_CLASSES[@]} -gt 0 ]]; then
     run_group ui CropwrightUITests "${only[@]}" || STATUS=1
     exit "$STATUS"
 fi
+if [[ $SCREENS_ONLY == 1 ]]; then
+    only=()
+    for class in $(screen_classes); do only+=("-only-testing:CropwrightUITests/$class"); done
+    run_group ui CropwrightUITests "${only[@]}" || STATUS=1
+    exit "$STATUS"
+fi
 run_group unit Cropwright || STATUS=1
 if [[ $UNIT_ONLY == 0 ]]; then
-    run_group ui CropwrightUITests || STATUS=1
+    skip=()
+    if [[ $SKIP_SCREENS == 1 ]]; then
+        for class in $(screen_classes); do skip+=("-skip-testing:CropwrightUITests/$class"); done
+    fi
+    # An empty array is unbound under bash 3.2 (the Mac's) with set -u, hence the ${skip[@]+...} form.
+    run_group ui CropwrightUITests ${skip[@]+"${skip[@]}"} || STATUS=1
 fi
 exit "$STATUS"
