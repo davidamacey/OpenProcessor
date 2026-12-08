@@ -1,23 +1,25 @@
-"""Every Celery worker that consumes a queue whose jobs call the photo-path client has the front's address.
+"""Every Celery worker of the Python app has the front's address, except one that never reaches it.
 
 ``get_photo_path_client()`` raises ``EnvError`` naming ``OP_PHOTO_PATH_URL`` when it is empty, so a
-worker without it fails every such job at run time (the install of 24 November: the ``library`` queue's
-source scan failed each hour). Read from the YAML alone, for the deploy compose and the live harness.
+worker without it fails every task that reaches the client at run time. This list kept growing one
+queue at a time (the ``library`` queue on 24 November, ``backup`` after it, then ``periodic`` at the
+v0.7.0 acceptance run: ``op.periodic.share_sweep`` deletes expired share zips through the front).
 
-The queues are those with a job that reads or writes a photo through the front:
+The rule is now the other way round: every service that runs ``celery -A src.tasks.app worker`` gets
+the variable, unless all of its queues are in ``NO_FRONT_QUEUES``. A queue is added there only while
+the import closure of its task bodies provably does not reach ``src.clients.photo_path``; a second
+test pins that, so the exemption cannot go stale. The closure is a sound over-approximation of what a
+task can call (lazy imports count), which is the point: a task that might reach the client needs it.
 
-* ``jobs``: ingest, backfill, combine, erasure of derived files;
-* ``interactive``, ``open_vocab``, ``autolabel``, ``assist_loop``: routes' follow-ups and the model workers;
-* ``gpu_probe``: the probe job cuts the crops of each photo through the front;
-* ``library``: the metadata scan, the source scan, sidecar export, send to project, erasure;
-* ``backup``: the bucket presence check of a run reads the store's keys through the front.
-
-``periodic`` ticks only start jobs, and ``cluster`` and the two ``media_*`` queues never call the front.
+Read from the YAML alone, for the deploy compose, the home overlay, the arbiter overlay and the harness.
+The Helm chart sets it in the ``op.commonEnv`` block that every worker pod includes.
 """
 
 from __future__ import annotations
 
+import ast
 import re
+from functools import cache
 from typing import Any
 
 import pytest
@@ -25,19 +27,18 @@ import pytest
 from tests.compose._helpers import REPO_ROOT, _load_yaml
 
 
-PHOTO_PATH_QUEUES = frozenset(
-    {
-        'jobs',
-        'interactive',
-        'open_vocab',
-        'autolabel',
-        'assist_loop',
-        'library',
-        'gpu_probe',
-        'backup',
-    }
+PHOTO_PATH_MODULE = 'src.clients.photo_path'
+NO_FRONT_QUEUES = frozenset({'arbiter'})
+"""Queues whose tasks never reach the client. ``arbiter`` runs ``op.periodic.gpu_arbiter`` only."""
+NO_FRONT_ROOTS = {
+    'arbiter': ('src.services.periodic.gpu_arbiter', 'src.services.periodic.gpu_arbiter_docker')
+}
+FILES = (
+    'docker-compose.yml',
+    'docker-compose.home.yml',
+    'docker-compose.gpu-arbiter.yml',
+    'docker/test/compose.yml',
 )
-FILES = ('docker-compose.yml', 'docker/test/compose.yml')
 
 
 def _queues(service: dict[str, Any]) -> set[str]:
@@ -55,10 +56,70 @@ def _env(service: dict[str, Any]) -> dict[str, str]:
     return dict(e.split('=', 1) for e in env if '=' in e)
 
 
+def _module_file(module: str):
+    base = REPO_ROOT.joinpath(*module.split('.'))
+    for candidate in (base.with_suffix('.py'), base / '__init__.py'):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+@cache
+def _imports(module: str) -> frozenset[str]:
+    """The ``src`` modules one module imports, at the top or inside a function."""
+    path = _module_file(module)
+    if path is None:
+        return frozenset()
+    package = module if path.name == '__init__.py' else module.rpartition('.')[0]
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                parts = package.split('.')[: len(package.split('.')) - (node.level - 1)]
+                base = '.'.join([*parts, *([node.module] if node.module else [])])
+            found.add(base)
+            found.update(f'{base}.{alias.name}' for alias in node.names)
+    return frozenset(m for m in found if m.startswith('src.'))
+
+
+def _closure(roots: tuple[str, ...]) -> set[str]:
+    seen: set[str] = set()
+    todo = list(roots)
+    while todo:
+        module = todo.pop()
+        if module not in seen:
+            seen.add(module)
+            todo.extend(_imports(module))
+    return seen
+
+
 @pytest.mark.parametrize('path', FILES)
 def test_every_worker_of_a_photo_path_queue_has_the_front_address(path: str) -> None:
     services = _load_yaml(REPO_ROOT / path)['services']
-    consumers = {n: s for n, s in services.items() if _queues(s) & PHOTO_PATH_QUEUES}
-    assert 'library-worker' in consumers
-    missing = sorted(n for n, s in consumers.items() if not _env(s).get('OP_PHOTO_PATH_URL'))
+    workers = {n: _queues(s) for n, s in services.items() if _queues(s)}
+    assert workers, f'{path}: no Celery worker of the Python app found'
+    missing = sorted(
+        n
+        for n, queues in workers.items()
+        if not queues <= NO_FRONT_QUEUES and not _env(services[n]).get('OP_PHOTO_PATH_URL')
+    )
     assert not missing, f'{path}: no OP_PHOTO_PATH_URL on {missing}'
+
+
+def test_deploy_compose_has_the_workers_that_matter() -> None:
+    services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
+    assert 'periodic' in _queues(services['periodic-worker'])
+    assert 'library' in _queues(services['library-worker'])
+
+
+@pytest.mark.parametrize('queue', sorted(NO_FRONT_QUEUES))
+def test_a_queue_without_the_front_address_never_reaches_the_client(queue: str) -> None:
+    assert PHOTO_PATH_MODULE not in _closure(NO_FRONT_ROOTS[queue])
+
+
+def test_the_periodic_queue_reaches_the_client() -> None:
+    """The share-zip sweep is the case that broke the v0.7.0 acceptance run."""
+    assert PHOTO_PATH_MODULE in _closure(('src.services.periodic.share_sweep',))
