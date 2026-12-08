@@ -1,0 +1,243 @@
+{
+  "$defs": {
+    "ConverterEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "tools": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "object"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "ConverterEntry",
+      "type": "object"
+    },
+    "FileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 1,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "name": {
+          "const": "model.safetensors",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "bytes"
+      ],
+      "title": "FileEntry",
+      "type": "object"
+    },
+    "SourceEntry": {
+      "additionalProperties": false,
+      "description": "The upstream checkpoint: never a mirror, pinned by SHA-256.",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "sha256"
+      ],
+      "title": "SourceEntry",
+      "type": "object"
+    },
+    "TensorEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "precision": {
+          "enum": [
+            "fp32",
+            "fp16"
+          ],
+          "title": "Precision",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "shape": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Shape",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shape",
+        "precision",
+        "sha256"
+      ],
+      "title": "TensorEntry",
+      "type": "object"
+    },
+    "Verification": {
+      "additionalProperties": false,
+      "description": "What was checked. ``passed`` is true only when structure and every numeric check passed.",
+      "properties": {
+        "modules": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Modules",
+          "type": "object"
+        },
+        "outputs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Outputs",
+          "type": "object"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "rtol": {
+          "exclusiveMinimum": 0,
+          "title": "Rtol",
+          "type": "number"
+        },
+        "structure": {
+          "title": "Structure",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "passed",
+        "structure",
+        "rtol"
+      ],
+      "title": "Verification",
+      "type": "object"
+    }
+  },
+  "$id": "model_manifest_v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "architecture": {
+      "minLength": 1,
+      "title": "Architecture",
+      "type": "string"
+    },
+    "class_names": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Class Names",
+      "type": "array"
+    },
+    "converter": {
+      "$ref": "#/$defs/ConverterEntry"
+    },
+    "file": {
+      "$ref": "#/$defs/FileEntry"
+    },
+    "input_shape": {
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1,
+      "title": "Input Shape",
+      "type": "array"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "num_classes": {
+      "minimum": 0,
+      "title": "Num Classes",
+      "type": "integer"
+    },
+    "scale": {
+      "minLength": 1,
+      "title": "Scale",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "source": {
+      "$ref": "#/$defs/SourceEntry"
+    },
+    "tensors": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TensorEntry"
+      },
+      "minProperties": 1,
+      "title": "Tensors",
+      "type": "object"
+    },
+    "verification": {
+      "$ref": "#/$defs/Verification"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "architecture",
+    "scale",
+    "input_shape",
+    "class_names",
+    "num_classes",
+    "file",
+    "tensors",
+    "source",
+    "converter",
+    "verification"
+  ],
+  "title": "ModelManifest",
+  "type": "object"
+}

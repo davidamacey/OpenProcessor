@@ -571,6 +571,13 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
 
+      - id: model-manifest-drift
+        name: The model.json schema is in sync with export/weights/common.py
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/model_manifest_contract.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/model_manifest_v1\.json|scripts/codegen/model_manifest_contract\.py|export/weights/common\.py)$
+
   # The Android app (chapter 17): ktlint through the Gradle plugin, the version pinned in
   # phone/android/gradle/libs.versions.toml. detekt waits for a stable release built for Kotlin 2.4 (RN17 note,
   # part B section 10). Checked 6 December 2026 (github.com/detekt/detekt/releases): the latest stable is 1.23.8,
