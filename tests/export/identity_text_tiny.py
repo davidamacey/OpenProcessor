@@ -22,6 +22,8 @@ from onnx import TensorProto, helper, numpy_helper
 PREFIX = 'CCT_OCR_1/'
 ALPHABET = '0123ABC_'
 PAD = '_'
+HEAD_GAIN = 14.0
+STEM_GAIN = 5.0
 
 
 @dataclass(frozen=True)
@@ -79,8 +81,10 @@ class _Builder:
         g = self.node('Mul', f'{prefix}/dy_t_{tag}/mul_1', [t, gamma])
         return self.node('Add', f'{prefix}/dy_t_{tag}/add', [g, beta])
 
-    def dense(self, prefix: str, x: str, inp: int, out: int, *, silu: bool = False) -> str:
-        w = self.rand(f'{prefix}/Cast/ReadVariableOp:0', inp, out, scale=inp**-0.5)
+    def dense(
+        self, prefix: str, x: str, inp: int, out: int, *, silu: bool = False, gain: float = 1.0
+    ) -> str:
+        w = self.rand(f'{prefix}/Cast/ReadVariableOp:0', inp, out, scale=gain * inp**-0.5)
         b = self.rand(f'{prefix}/BiasAdd/ReadVariableOp:0', out, scale=0.1)
         y = self.node(
             'Add', f'{prefix}/BiasAdd', [self.node('MatMul', f'{prefix}/MatMul', [x, w]), b]
@@ -198,7 +202,7 @@ def build(cfg: TinyConfig = TinyConfig()) -> onnx.ModelProto:
     shape = b.const('patch_extractor_1/shape', np.array([-1, cfg.tokens, 4 * c], dtype=np.int64))
     x = b.node('Reshape', 'patch_extractor_1/Reshape_1', [x, shape])
     x = b.dense('mlp_1/dense_1', x, 4 * c, cfg.dim, silu=True)
-    pos = b.rand('pos_emb_1/Slice:0', cfg.tokens, cfg.dim, scale=0.5)
+    pos = b.rand('pos_emb_1/Slice:0', cfg.tokens, cfg.dim, scale=0.1)
     x = b.node('Add', 'Add', [x, pos])
     for i in range(cfg.layers):
         x = b.block(
@@ -208,7 +212,7 @@ def build(cfg: TinyConfig = TinyConfig()) -> onnx.ModelProto:
             cfg.tokens,
             2 * i + 1,
         )
-    query = b.rand('token_reducer_1/Tile/ReadVariableOp:0', 1, cfg.slots, cfg.dim, scale=0.5)
+    query = b.rand('token_reducer_1/Tile/ReadVariableOp:0', 1, cfg.slots, cfg.dim, scale=0.6)
     a = b.attention(
         'token_reducer_1', 'mha', query, x, cfg.dim, cfg.reducer_heads, (cfg.slots, cfg.tokens)
     )
@@ -216,7 +220,8 @@ def build(cfg: TinyConfig = TinyConfig()) -> onnx.ModelProto:
     x = b.dyt('token_reducer_1', '10_1', r, cfg.dim)
     for i in range(cfg.post_layers):
         x = b.block(f'post_reduce_transformer_block_{i + 1}_1', 'mha', x, cfg.slots, 2 * i + 11)
-    y = b.dense('plate_1/dense_20_1', x, cfg.dim, len(ALPHABET))
+    # A sharp head: reads that differ by slot and crop, so a wrong class shows.
+    y = b.dense('plate_1/dense_20_1', x, cfg.dim, len(ALPHABET), gain=HEAD_GAIN)
     out = PREFIX + 'plate_1/dense_20_1/Softmax:0'
     b.nodes.append(
         helper.make_node(

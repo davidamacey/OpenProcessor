@@ -73,6 +73,11 @@ impl PeSpec {
     /// [`SpecError::Spec`] for a malformed or inconsistent attribute; [`SpecError::NotBuilt`] for
     /// a form of the family this crate does not build.
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, SpecError> {
+        if manifest.architecture != "pe" {
+            return Err(SpecError::UnknownArchitecture(
+                manifest.architecture.clone(),
+            ));
+        }
         let spec: Self = serde_json::from_value(manifest.spec.clone())
             .map_err(|e| SpecError::Spec(e.to_string()))?;
         spec.check()?;

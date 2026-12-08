@@ -16,7 +16,7 @@ pub struct TensorPlan {
     pub shape: Vec<usize>,
 }
 
-fn t(name: impl Into<String>, shape: &[usize]) -> TensorPlan {
+pub(crate) fn t(name: impl Into<String>, shape: &[usize]) -> TensorPlan {
     TensorPlan {
         name: name.into(),
         shape: shape.to_vec(),

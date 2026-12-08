@@ -9,6 +9,7 @@
 mod device;
 
 pub use device::{DeviceError, DeviceSession, ModelFiles};
+pub(crate) use device::{Item, ProgramSet, check_batch};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};
@@ -44,6 +45,12 @@ pub enum RunError {
     /// The batch is empty.
     #[error("a batch has at least one image")]
     EmptyBatch,
+    /// The answer could not be decoded.
+    #[error(transparent)]
+    Decode(#[from] crate::cct::DecodeError),
+    /// A read was asked of a session that does not end at the logits.
+    #[error("a read needs a session that ends at the logits")]
+    NotLogits,
 }
 
 impl HostSession {
@@ -79,16 +86,24 @@ impl HostSession {
     ///
     /// [`RunError`] for an empty batch or an input of the wrong size.
     pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<f32>, RunError> {
-        if batch == 0 {
-            return Err(RunError::EmptyBatch);
-        }
-        let arena = plan::arena(&self.program, batch)?;
-        Ok(host::run(
-            &self.program,
-            &self.weights,
-            &arena,
-            batch,
-            input,
-        )?)
+        run_program(&self.program, &self.weights, batch, input)
     }
+}
+
+/// `program` on the host runner with the arena of its memory plan for `batch` images.
+///
+/// # Errors
+///
+/// [`RunError`] for an empty batch, a plan that overflows or operands the program refuses.
+pub(crate) fn run_program(
+    program: &Program,
+    weights: &[Vec<f32>],
+    batch: usize,
+    input: &[u8],
+) -> Result<Vec<f32>, RunError> {
+    if batch == 0 {
+        return Err(RunError::EmptyBatch);
+    }
+    let arena = plan::arena(program, batch)?;
+    Ok(host::run(program, weights, &arena, batch, input)?)
 }

@@ -23,9 +23,10 @@
 //! padding.
 
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
-use gpu_nn::net::{BufferDesc, BufferId, FirstConv, Program, Step, View, WeightDesc, WeightId};
+use gpu_nn::net::{FirstConv, Program, Step, View, WeightId};
 use gpu_nn::shape::Activation;
 
+use super::builder::{self, WeightPlan, channels};
 use super::spec::{Bucket, PeSpec};
 use crate::SpecError;
 
@@ -63,15 +64,6 @@ pub enum WeightSource {
     Zeros,
 }
 
-/// One weight of the program: its source and its element count.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeightPlan {
-    /// Where it comes from.
-    pub source: WeightSource,
-    /// Elements, which the program declares for validation.
-    pub len: usize,
-}
-
 /// Where a lowering stops, for the tests that compare an intermediate stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -93,35 +85,14 @@ pub struct Lowered {
     /// The launches.
     pub program: Program,
     /// The weights the program reads, in [`WeightId`] order.
-    pub weights: Vec<WeightPlan>,
+    pub weights: Vec<WeightPlan<WeightSource>>,
     /// The bucket lowered.
     pub bucket: Bucket,
 }
 
-struct Builder {
-    buffers: Vec<BufferDesc>,
-    descs: Vec<WeightDesc>,
-    weights: Vec<WeightPlan>,
-    steps: Vec<Step>,
-}
+type Builder = builder::Builder<WeightSource>;
 
 impl Builder {
-    fn buffer(&mut self, rows: usize, c: usize) -> View {
-        self.buffers.push(BufferDesc { rows, c });
-        View {
-            buf: BufferId(u32::try_from(self.buffers.len() - 1).unwrap_or(u32::MAX)),
-            c_off: 0,
-            c,
-            row_off: 0,
-        }
-    }
-
-    fn weight(&mut self, source: WeightSource, len: usize) -> WeightId {
-        self.weights.push(WeightPlan { source, len });
-        self.descs.push(WeightDesc { len });
-        WeightId(u32::try_from(self.weights.len() - 1).unwrap_or(u32::MAX))
-    }
-
     fn plain(&mut self, name: &str, len: usize) -> WeightId {
         self.weight(WeightSource::Plain(name.to_owned()), len)
     }
@@ -132,18 +103,6 @@ impl Builder {
             self.plain(&format!("{prefix}.weight"), width),
             self.plain(&format!("{prefix}.bias"), width),
         )
-    }
-
-    fn push(&mut self, step: Step) {
-        self.steps.push(step);
-    }
-}
-
-fn channels(view: View, c_off: usize, c: usize) -> View {
-    View {
-        c_off: view.c_off + c_off,
-        c,
-        ..view
     }
 }
 
@@ -161,12 +120,7 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
             spec.layers
         )));
     }
-    let mut b = Builder {
-        buffers: Vec::new(),
-        descs: Vec::new(),
-        weights: Vec::new(),
-        steps: Vec::new(),
-    };
+    let mut b = Builder::new();
     let x = embed(&mut b, spec, bucket);
     let output = match stop {
         Stop::Embedded => x,
@@ -189,15 +143,10 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
             }
         }
     };
+    let (program, weights) = b.finish((size, size), output.buf);
     Ok(Lowered {
-        program: Program {
-            buffers: b.buffers,
-            weights: b.descs,
-            steps: b.steps,
-            input_hw: (size, size),
-            output: output.buf,
-        },
-        weights: b.weights,
+        program,
+        weights,
         bucket,
     })
 }

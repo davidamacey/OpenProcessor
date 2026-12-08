@@ -73,7 +73,7 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 read and write strided views of NHWC buffers. `norm_topk_*` takes `k` up to 512 for the detector's 300
 rows. `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
-warp per query row, heads of 32 to 128; the tensor-core form is the owed speed arm) and row tables for the class
+warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. All seven
 areas are `source-only` until the first build in the builder image. Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a

@@ -8,7 +8,7 @@ pub enum SpecError {
     /// `model.json` is missing, unreadable or not the manifest this crate reads.
     #[error("model.json: {0}")]
     Manifest(String),
-    /// The manifest's `architecture` is not `pe`.
+    /// The manifest's `architecture` is not the family asked for (`pe` or `cct`).
     #[error("unknown architecture `{0}`")]
     UnknownArchitecture(String),
     /// The manifest's `spec` is malformed or has a value the family does not take (named).

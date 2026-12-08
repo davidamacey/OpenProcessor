@@ -5,7 +5,7 @@
     reason = "each integration test uses a different subset of the helpers"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use safetensors::SafeTensors;
 use vit_rs::arch::{PeSpec, expected_tensors};
@@ -35,7 +35,26 @@ pub struct Golden(Vec<u8>);
 impl Golden {
     /// Reads `golden.safetensors`.
     pub fn read() -> Self {
-        Self(std::fs::read(tiny_dir().join("golden.safetensors")).expect("golden.safetensors"))
+        Self::from_dir(&tiny_dir())
+    }
+
+    /// Reads `golden.safetensors` of the folder `dir`.
+    pub fn from_dir(dir: &Path) -> Self {
+        Self(std::fs::read(dir.join("golden.safetensors")).expect("golden.safetensors"))
+    }
+
+    /// The `i32` values of `name`.
+    pub fn i32s(&self, name: &str) -> Vec<i32> {
+        let store = SafeTensors::deserialize(&self.0).expect("a safetensors file");
+        store
+            .tensor(name)
+            .unwrap_or_else(|_| panic!("{name}"))
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| i32::from_le_bytes(*b))
+            .collect()
     }
 
     /// The FP32 values of `name`.

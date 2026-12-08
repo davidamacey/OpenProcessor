@@ -3,8 +3,8 @@
 The vision-transformer family of the native engine (plan section 4.1, card P3.1): the PE-Core image
 encoder at two shape buckets, 336 (the frame encoder) and 224 (the crop encoder), from one weight
 file. The architecture of a converted model, its weights, the memory plan of a forward pass, execution
-on `gpu_nn` and an FP32 host reference of every block. The plate reader of card P3.2 joins this crate
-later.
+on `gpu_nn` and an FP32 host reference of every block. Card P3.2 adds the plate reader
+(`cct-s-v2-global-model` of `fast-plate-ocr`), under `cct` (below).
 
 | Module | What it does |
 |---|---|
@@ -16,6 +16,8 @@ later.
 | `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
 | `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets |
 | `reference` | the FP32 forward of every block and of the model as PyTorch states it (interleaved rotary pairs, the checkpoint's layouts), the oracle of the tests |
+| `cct` | the plate reader: `spec`, `tensors`, `graph` (lowering), `weights`, `reference`, `decode` (arg-max and text), `exec` (`HostSession`, `DeviceSession`) |
+| `arch::builder` | the accumulator of a lowering (buffers, weights, steps), shared by both families |
 
 The crate names no driver and no kernel. `gpu_nn` owns the kernels (areas `attn`, `norm`, `gelu`),
 their launchers and the host runner; this crate owns what is specific to the family.
@@ -55,6 +57,26 @@ at load; one `Sdpa` of one query over the tokens; out projection, residual MLP),
 bias) and `L2Norm`. GELU is a step of its own because cuBLASLt's GELU epilogue is the tanh
 approximation (cudakit 0.3.0 `Epilogue::Gelu`), not PE's exact erf.
 
+## The plate reader
+
+A compact convolutional transformer over one 64 x 128 RGB crop, ten character slots, 37 classes
+(`export/weights/identity_text.py` converts the released ONNX graph; the manifest's class names are the
+alphabet, a class is its character). One image's pass lowers to the existing steps plus one: a stem of `First`
+and three `Conv` 3x3 with SiLU and the new `MaxBlur` (a 2x2 max pool and a 3x3 stride-2 blur, both padded at the end:
+`conv_maxblur_f32`); the patch embedding as one `Conv` 2x2 stride 2 (the converter folds the source's one-hot unfolding
+and dense layer) and `AddRows`; five pre-norm blocks; a token reducer (ten learned queries attend over the 512 tokens:
+`SetRows`, `Linear`, `Sdpa` with 10 queries over 512 keys); three blocks over the ten tokens; a 1x1 `Conv` head to the logits.
+A block is `DyT`, a fused qkv `Linear`, `Sdpa` (heads of 56, or 28 in the reducer), `Linear` with the stream as its residual, `DyT`,
+two 1x1 `Conv` with SiLU, the second with the stream as its residual (the convolution epilogue is `act(sum + bias) + residual`,
+and cuBLASLt has no SiLU epilogue).
+
+Dynamic tanh, `gamma * tanh(alpha * x) + beta`, is two depthwise 1x1 `Conv` steps through the same epilogue
+(`tanh(z) = 2 sigmoid(2z) - 1`: `sigmoid(2 alpha x)` then `2 gamma s + (beta - gamma)`), the weights made at load
+(`cct::graph::CctWeight`); the reference computes the true `tanh`, so a lowering test against it proves the identity.
+`decode::read` takes the first maximum of each slot's logits (as `numpy.argmax`) and its probability, and
+`Read::text` spells the classes read with the pad character dropped wherever it stands, as the frame engine
+does (`branches/ocr/slots.rs`).
+
 ## Tests
 
 ```bash
@@ -71,7 +93,19 @@ lowered program on the host runner against the reference at every stage of both 
 invariance (an image alone or in a batch gives the same bits) and the memory plan, `refusals.rs`
 every typed refusal.
 
+The plate reader's fixtures (`tests/fixtures/tiny_cct`, written by `make_cct_fixtures.py` through the converter from a
+tiny synthetic graph with the Keras export's node names: 16 x 32 input, tokens of 24 channels in heads of 12, a reducer of
+4 heads of 6, random weights) hold ONNX Runtime's output at every stage on six synthetic crops and single-layer cases.
+`cct_goldens.rs` judges the reference against them (and the max-blur pool, dynamic tanh and a SiLU convolution
+at even and odd sizes), `cct_lowering.rs` the lowered program on the host runner (every stage, the decoded
+classes and text identical to the source graph's, batch invariance, the steps and the memory plan), `cct_refusals.rs`
+every typed refusal.
+
 ## Not built yet
+
+The plate reader's `cct::exec::DeviceSession` (shared `exec::ProgramSet` with the PE session) is written but has not run on a
+card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at heads of 56 and 28) are pending wave run;
+the engine wiring is `frame_engine::models::identity_text` (refuses until the registry wiring, card P2.4).
 
 `exec::DeviceSession` is written (both buckets in one arena, weights through the `WeightStore`, the
 products on cuBLASLt one per image) but has not run on a card: its device tests are `tests/device_gpu.rs`
