@@ -51,10 +51,12 @@ SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/synthetic.pt'
 
 
-def _synthetic(cfg: str, nc: int = 2, seed: int = 0) -> Any:
-    """A tiny detection model with random weights, batch-norm statistics and class biases."""
+def _synthetic(
+    cfg: str, nc: int = 2, seed: int = 0, kind: type = DetectionModel, task: str = 'detect'
+) -> Any:
+    """A tiny model with random weights, batch-norm statistics and class biases."""
     torch.manual_seed(seed)
-    model: Any = DetectionModel(cfg, ch=3, nc=nc, verbose=False)
+    model: Any = kind(cfg, ch=3, nc=nc, verbose=False)
     gen = torch.Generator().manual_seed(seed)
     for name, p in model.named_parameters():
         if 'dfl' in name:  # the integral weights are the fixed ramp 0..reg_max-1
@@ -69,7 +71,7 @@ def _synthetic(cfg: str, nc: int = 2, seed: int = 0) -> Any:
             b.data = torch.randn(b.shape, generator=gen) * 0.1
         elif name.endswith('running_var'):
             b.data = torch.rand(b.shape, generator=gen) + 0.5
-    model.task = 'detect'
+    model.task = task
     return model.train(False)
 
 
@@ -229,12 +231,12 @@ def test_task_is_read_from_the_head_class(task: str) -> None:
         assert info.attrs[key] == value, key
 
 
-@pytest.mark.parametrize('task', ['segment', 'pose', 'obb', 'classify'])
+@pytest.mark.parametrize('task', ['segment', 'pose'])
 def test_a_task_other_than_detect_is_read_then_refused_by_the_converter(
     task: str, tmp_path: Path
 ) -> None:
     model, _ = _task_models()[task]
-    with pytest.raises(common.ConversionError, match=f'task {task} .* only detect'):
+    with pytest.raises(common.ConversionError, match=f'task {task} .* only detect, obb, classify'):
         yolo.load_pt(_save(model.train(False), tmp_path / f'{task}.pt'), URL)
 
 
@@ -520,3 +522,251 @@ def test_numpy_max_pool_and_top_k_rows() -> None:
     # anchors by best class: 0 (0.9), 1 (0.8), 5 (0.7), 3 (0.6); then pairs among them by score
     assert rows[:, 4].tolist() == pytest.approx([0.9, 0.8, 0.7, 0.7], rel=1e-6)
     assert rows[:, 5].tolist() == [1, 0, 0, 1]
+
+
+# ------------------------------------------------------------------- oriented boxes and classification
+
+_TASK_CASES = [
+    ('yolo26n-obb.yaml', OBBModel, 'obb', 'OBB26', 'raw', True),
+    ('yolo11n-obb.yaml', OBBModel, 'obb', 'OBB', 'sigmoid_shifted', False),
+    ('yolo26n-cls.yaml', ClassificationModel, 'classify', 'Classify', None, None),
+    ('yolo11n-cls.yaml', ClassificationModel, 'classify', 'Classify', None, None),
+]
+_TASK_IDS = [c[0].removesuffix('.yaml') for c in _TASK_CASES]
+
+
+@pytest.fixture(scope='module', params=_TASK_CASES, ids=_TASK_IDS)
+def task_pt(request: pytest.FixtureRequest, work: Path) -> tuple[Path, tuple[Any, ...]]:
+    cfg, kind, task, *_ = request.param
+    nc = 5 if task == 'classify' else 2
+    model = _synthetic(cfg, nc=nc, kind=kind, task=task)
+    return _save(model, work / f'{cfg}.pt'), request.param
+
+
+def test_obb_and_classify_convert_and_verify(
+    task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    pt, (cfg, _, task, head_type, angle, end2end) = task_pt
+    src = yolo.load_pt(pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert done.task == task
+    assert done.architecture == cfg[:6]
+    head = done.spec['layers'][-1]
+    assert head['type'] == head_type
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+    assert common.require_loadable(tmp_path) == done
+    if task == 'obb':
+        assert head['attrs']['angle'] == angle
+        assert head['attrs']['end2end'] is end2end
+        assert head['attrs']['angle_branch'] == ('one2one_cv4' if end2end else 'cv4')
+        assert done.spec['postprocess']['kind'] == ('topk' if end2end else 'nms')
+        assert done.spec['postprocess']['agnostic'] is False
+        assert done.num_classes == 2
+        assert {f'{i}.angle' for i in ('img1', 'img2')} <= set(done.verification.outputs)
+    else:
+        assert head['attrs'] == {'nc': 5, 'c_hidden': 1280}
+        assert done.spec['postprocess']['kind'] == 'softmax'
+        assert done.num_classes == 5
+        assert 'head.logits' in done.verification.modules
+        assert {'img1.probs', 'img2.probs'} <= set(done.verification.outputs)
+
+
+def test_manifest_of_every_task_matches_the_schema(
+    task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    _convert_and_verify(yolo.load_pt(task_pt[0], URL), tmp_path)
+    text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
+    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
+        json.loads(text)
+    )
+
+
+def test_the_served_rows_of_an_oriented_model_are_not_an_empty_comparison(
+    task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    pt, (_, _, task, *_) = task_pt
+    if task != 'obb':
+        pytest.skip('classification has no rows')
+    src = yolo.load_pt(pt, URL)
+    yolo.convert(src, tmp_path, 'tiny', 1)
+    out = yolo_numpy.YoloNumpy(src.spec, yolo._file_tensors(tmp_path)).run(_images()['img1'])
+    rows = out['output']
+    # 64 px gives 84 anchors: the one-to-one head keeps min(300, anchors) rows, the NMS recipe pads to 300
+    assert rows.shape == (1, 84 if src.spec['postprocess']['kind'] == 'topk' else 300, 7)
+    assert (rows[0, :, 4] > 0).sum() >= 3
+    assert np.isfinite(rows).all()
+
+
+def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
+    return next(n for n in src.tensors if n.endswith(suffix))
+
+
+@pytest.mark.parametrize('suffix', ['linear.weight', 'conv.conv.weight', 'cv4.0.2.weight'])
+def test_planted_wrong_head_tensor_fails_the_numeric_check(
+    task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path, suffix: str
+) -> None:
+    src = yolo.load_pt(task_pt[0], URL)
+    names = [n for n in src.tensors if n.endswith(suffix) and n.startswith('model.')]
+    names = [n for n in names if n.split('.')[1] == str(len(src.spec['layers']) - 1)]
+    if not names:
+        pytest.skip(f'{suffix} is not in this head')
+    bad = {**src.tensors, names[0]: src.tensors[names[0]] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_planted_wrong_linear_shape_fails_the_structure_check(tmp_path: Path, work: Path) -> None:
+    pt = _save(
+        _synthetic('yolo26n-cls.yaml', nc=5, kind=ClassificationModel, task='classify'),
+        work / 'cls_shape.pt',
+    )
+    src = yolo.load_pt(pt, URL)
+    name = _head_tensor(src, 'linear.weight')
+    bad = {**src.tensors, name: src.tensors[name][:4].copy()}
+    with pytest.raises(common.VerificationError, match=f'tensor {name}: shape'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_a_wrong_angle_form_in_the_spec_fails_the_numeric_check(work: Path, tmp_path: Path) -> None:
+    """The two families differ only in what the angle branch's output means: sigmoid shifted or raw."""
+    src = yolo.load_pt(
+        _save(_synthetic('yolo11n-obb.yaml', kind=OBBModel, task='obb'), work / 'a.pt'), URL
+    )
+    spec = json.loads(json.dumps(src.spec))
+    spec['layers'][-1]['attrs']['angle'] = 'raw'
+    yolo.convert(src, tmp_path, 'tiny', 1)
+    with pytest.raises(common.VerificationError):
+        yolo.verify(tmp_path, dataclasses.replace(src, spec=spec), 'tiny', 1, _images())
+
+
+def test_a_classifier_with_dropout_or_two_extra_angles_is_refused(work: Path) -> None:
+    cls = _synthetic('yolo26n-cls.yaml', nc=5, kind=ClassificationModel, task='classify')
+    cls.model[-1].drop.p = 0.3
+    with pytest.raises(common.ConversionError, match=r'dropout 0\.3 is not the identity'):
+        yolo.load_pt(_save(cls, work / 'drop.pt'), URL)
+    obb = _synthetic('yolo11n-obb.yaml', kind=OBBModel, task='obb')
+    obb.model[-1].ne = 2
+    with pytest.raises(common.ConversionError, match='2 extra values'):
+        yolo.load_pt(_save(obb, work / 'ne.pt'), URL)
+
+
+def test_classification_top_k_order_equals_torch(work: Path, tmp_path: Path) -> None:
+    """Indices and order of the best classes, ties to the lower index (the engine's rule)."""
+    model = _synthetic('yolo26n-cls.yaml', nc=12, kind=ClassificationModel, task='classify')
+    src = yolo.load_pt(_save(model, work / 'topk.pt'), URL)
+    yolo.convert(src, tmp_path, 'tiny', 1)
+    net = yolo_numpy.YoloNumpy(src.spec, yolo._file_tensors(tmp_path))
+    for x in _images().values():
+        mine = net.run(x)['output'][0]
+        with torch.no_grad():
+            theirs = model(torch.from_numpy(x))[0][0]
+        assert (
+            np.argsort(-mine, kind='stable')[:5].tolist() == torch.topk(theirs, 5).indices.tolist()
+        )
+        assert abs(float(mine.sum()) - 1.0) < 1e-5
+
+
+# ------------------------------------------------- rotated NMS and the box maths against Ultralytics
+
+
+def _random_rboxes(n: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    xy = rng.uniform(0, 40, (n, 2))
+    wh = rng.uniform(4, 20, (n, 2))
+    theta = rng.uniform(-0.8, 2.4, (n, 1))
+    return np.concatenate([xy, wh, theta], axis=1).astype(np.float32)
+
+
+def test_batch_probiou_and_dist2rbox_equal_ultralytics() -> None:
+    from ultralytics.utils.metrics import batch_probiou
+    from ultralytics.utils.tal import dist2rbox
+
+    a, b = _random_rboxes(40, 1), _random_rboxes(30, 2)
+    want = batch_probiou(torch.from_numpy(a), torch.from_numpy(b)).numpy()
+    assert np.abs(yolo_numpy.batch_probiou(a, b) - want).max() < 1e-5
+    rng = np.random.default_rng(3)
+    dist = rng.uniform(0.2, 6, (2, 4, 50)).astype(np.float32)
+    angle = rng.uniform(-0.8, 2.4, (2, 1, 50)).astype(np.float32)
+    points = rng.uniform(0, 20, (1, 2, 50)).astype(np.float32)
+    got = yolo_numpy.dist2rbox(dist, angle, points)
+    ref = dist2rbox(
+        torch.from_numpy(dist), torch.from_numpy(angle), torch.from_numpy(points), dim=1
+    )
+    assert np.abs(got - ref.numpy()).max() < 1e-5
+
+
+@pytest.mark.parametrize('agnostic', [True, False])
+@pytest.mark.parametrize('seed', range(4))
+def test_rotated_nms_keep_sets_equal_ultralytics(seed: int, agnostic: bool) -> None:
+    """``non_max_suppression(rotated=True)``: same rows, same order, class offset or not."""
+    from ultralytics.utils.nms import non_max_suppression
+
+    rng = np.random.default_rng(seed)
+    a, nc = 120, 3
+    boxes = _random_rboxes(a, seed + 10)
+    boxes[:, :2] = rng.uniform(0, 14, (a, 2))  # crowd them so suppression happens
+    scores = rng.uniform(0, 0.9, (a, nc)).astype(np.float32)
+    theta = boxes[:, 4:5].copy()
+    pred = np.concatenate([boxes[:, :4], scores, theta], axis=1).T[None]
+    want = non_max_suppression(
+        torch.from_numpy(pred.copy()),
+        0.25,
+        0.7,
+        agnostic=agnostic,
+        max_det=300,
+        nc=nc,
+        rotated=True,
+    )[0].numpy()
+    post = {'max_det': 300, 'conf': 0.25, 'iou': 0.7, 'agnostic': agnostic}
+    got = yolo_numpy.obb_nms_rows(boxes[None, :, :4], scores[None], theta[None], post)[0]
+    kept = int((got[:, 4] > 0).sum())
+    assert kept == len(want) > 2
+    assert np.abs(got[:kept] - want).max() < 1e-5
+    assert not got[kept:].any()
+
+
+def test_fast_nms_drops_a_box_that_only_a_dropped_box_overlaps() -> None:
+    """Fast-NMS is not greedy NMS: C overlaps B only, B is dropped by A, and C is dropped too."""
+    boxes = np.array([[10, 10, 10, 4, 0], [14, 10, 10, 4, 0], [18, 10, 10, 4, 0]], dtype=np.float32)
+    scores = np.array([0.9, 0.8, 0.7], dtype=np.float32)
+    from ultralytics.utils.metrics import batch_probiou
+    from ultralytics.utils.nms import TorchNMS
+
+    want = TorchNMS.fast_nms(
+        torch.from_numpy(boxes), torch.from_numpy(scores), 0.4, iou_func=batch_probiou
+    ).tolist()
+    got = yolo_numpy.fast_nms_rotated(boxes, scores, 0.4).tolist()
+    assert got == want == [0]
+
+
+def test_tie_order_is_the_lower_index_and_torchs_sort_is_unspecified() -> None:
+    """The engine breaks equal scores toward the lower index; Ultralytics' ``argsort`` is unspecified for ties.
+
+    Pinned: the source line (no ``stable=True``) and the engine's rule. On torch 2.x CPU equal scores come back
+    in index order for a handful of boxes and in another order for a few hundred, so exact ties are excluded
+    from the equality tests above (random float scores have none).
+    """
+    import inspect
+
+    from ultralytics.utils.nms import TorchNMS
+
+    assert 'torch.argsort(scores, descending=True)' in inspect.getsource(TorchNMS.fast_nms)
+    boxes = np.array([[10, 10, 4, 4, 0], [10, 10, 4, 4, 0], [40, 40, 4, 4, 0]], dtype=np.float32)
+    kept = yolo_numpy.fast_nms_rotated(boxes, np.array([0.5, 0.5, 0.5], dtype=np.float32), 0.7)
+    assert kept.tolist() == [0, 2]
+
+
+def test_regularize_rboxes_has_no_caller_in_ultralytics_8_4_220() -> None:
+    """The card names ``regularize_rboxes``; 8.4.220 defines it and never calls it, so no engine step applies it."""
+    import ultralytics
+
+    root = Path(ultralytics.__file__).parent
+    callers = [
+        str(path.relative_to(root))
+        for path in root.rglob('*.py')
+        if 'regularize_rboxes(' in path.read_text(encoding='utf-8') and path.name != 'ops.py'
+    ]
+    assert callers == []
+    ops_text = (root / 'utils' / 'ops.py').read_text(encoding='utf-8')
+    assert ops_text.count('regularize_rboxes(') == 1  # the definition only
