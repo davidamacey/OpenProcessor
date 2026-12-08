@@ -45,6 +45,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('work list', 'ix_analysis_ledger_open', ('analysis_ledger',), _psycopg(repo._PENDING)),
     ('open rows of photos', 'ix_analysis_ledger_open', ('analysis_ledger',), _psycopg(repo._OPEN_OF_PHOTOS)),
     ('persons', 'ix_entity_state_list', ('entity_state',), _psycopg(repo._PERSONS)),
+    ('any person', 'ix_entity_state_list', ('entity_state',), _psycopg(repo._ANY_PERSON)),
     ('persons under a forget', 'ix_erasure_jobs_project_id', ('erasure_jobs',), _psycopg(repo._UNDER_FORGET)),
     ('person counts', 'ix_face_state_person_entity_key', ('face_state', 'faces'), _psycopg(repo._PERSON_FACES)),
 )  # fmt: skip

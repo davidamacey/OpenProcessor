@@ -19,6 +19,7 @@ from src.config.storage import storage_root_paths
 from src.core.cache_headers import UNKEYED_PRIVATE
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
+from src.services.curation.image_facts import stored_file_name
 
 
 if TYPE_CHECKING:
@@ -79,5 +80,10 @@ async def find_video_file(
             path = store.local_path_for(key)
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(status_code=404, detail='video file not reachable') from exc
-    name = posixpath.basename(key)
-    return VideoFile(path, key, name, media_type_of(name), present)
+    return VideoFile(
+        path,
+        key,
+        stored_file_name(video['source_identifier'], key),
+        media_type_of(posixpath.basename(key)),
+        present,
+    )

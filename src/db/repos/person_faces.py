@@ -117,6 +117,11 @@ _PERSONS = text(
     'SELECT entity_key, name IS NOT NULL AS named, merged_into FROM entity_state '
     "WHERE project_id = :p AND kind = 'person'"
 )
+# Whether the project has a person that is not merged away (ix_entity_state_list on project and kind).
+_ANY_PERSON = text(
+    'SELECT EXISTS (SELECT 1 FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person' AND merged_into IS NULL)"
+)
 # The persons whose "forget this person" is running (ix_erasure_jobs_project_id).
 _UNDER_FORGET = text(
     'SELECT DISTINCT entity_key FROM erasure_jobs '
@@ -303,6 +308,11 @@ async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
     """Every person entity of the project: whether a person named it, and its merge target."""
     rows = await session.execute(_PERSONS, {'p': project})
     return [PersonRow(r.entity_key, bool(r.named), r.merged_into) for r in rows]
+
+
+async def has_persons(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether the project has at least one person (one that is not merged into another)."""
+    return bool((await session.execute(_ANY_PERSON, {'p': project})).scalar_one())
 
 
 async def persons_under_forget(session: AsyncSession, project: uuid.UUID) -> set[int]:

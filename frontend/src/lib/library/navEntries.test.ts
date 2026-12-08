@@ -5,6 +5,7 @@ import {
   LIBRARY_NAV_GROUPS,
   NAV_ENTRIES,
   currentEntryId,
+  entriesFor,
   entryOf,
 } from '$lib/library/navEntries';
 
@@ -114,6 +115,12 @@ describe('the library sidebar entries', () => {
     expect(where('outbound')?.label).toBe('What leaves this host');
     expect(where('backup')).toMatchObject({ label: 'Backup', path: '/library/backup' });
     expect(entryOf('/library/folders/2019/summer')?.id).toBe('folders');
+  });
+
+  it("leaves the Backup screen out of a member's entries and keeps it for an administrator", () => {
+    expect(entriesFor(false).map((e) => e.id)).not.toContain('backup');
+    expect(entriesFor(true).map((e) => e.id)).toContain('backup');
+    expect(entriesFor(false)).toHaveLength(NAV_ENTRIES.length - 1);
   });
 
   it('has the curate group between create and utilities', () => {

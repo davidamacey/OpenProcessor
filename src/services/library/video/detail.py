@@ -26,7 +26,7 @@ from src.domain.video_track_time import iso_utc
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
 from src.schemas.curation.library_video_analysis import VideoAnalysis
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import stored_file_name, thumbnail_url
 from src.services.library.photo_detail import stored_folder
 from src.services.library.query import library_scope
 from src.services.library.video import captions, highlights, storyboard_files
@@ -124,7 +124,7 @@ async def read_video_detail(
     transcript = await read_transcript(session, project_id, video['photo_key'])
     detail = VideoDetail(
         image_id=to_wire(image_id),
-        file_name=video['path'].rsplit('/', 1)[-1],
+        file_name=stored_file_name(video['source_identifier'], video['path']),
         folder=stored_folder(video['source_identifier'], video['path']),
         taken_local=video['taken_local'],
         start_utc=None if video['start_utc'] is None else iso_utc(video['start_utc']),

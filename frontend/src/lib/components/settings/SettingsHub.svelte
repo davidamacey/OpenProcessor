@@ -23,9 +23,9 @@
   import Kbd from '$components/ui/Kbd.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import SidebarNav from '$components/ui/SidebarNav.svelte';
-  import type { SessionInfo } from '$lib/api_account';
   import { kindOf } from '$lib/projects/projectKind';
   import { hubCurrent, hubGroups } from '$lib/settings/hubNav';
+  import { isAdminSession } from '$lib/settings/sessionRole';
   import { closeTarget, hubOrigin, originLabel } from '$lib/settings/hubOrigin';
   import { hubHomeHref, hubProject } from '$lib/settings/hubProject';
   import {
@@ -44,10 +44,7 @@
 
   const project = $derived(hubProject());
   const kind = $derived(kindOf(project));
-  const admin = $derived(
-    (page.data as { session?: SessionInfo | null } | undefined)?.session?.user.role ===
-      'admin',
-  );
+  const admin = $derived(isAdminSession(page.data));
 
   // The availability probes read the project's own routes, so they run once a project is active.
   $effect(() => {

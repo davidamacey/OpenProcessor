@@ -2,7 +2,6 @@
 
 import time
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import cast
 
 import orjson
@@ -68,15 +67,6 @@ from src.utils.upstream_errors import UpstreamError
 logger = get_logger(__name__)
 
 
-def _read_version() -> str:
-    """Read version from VERSION file, falling back to settings default."""
-    version_file = Path(__file__).resolve().parents[2] / 'VERSION'
-    try:
-        return version_file.read_text().strip()
-    except FileNotFoundError:
-        return '0.0.0'
-
-
 def _signed_in(request: Request) -> bool:
     """Whether a person or a key (not a link visitor, not a stranger) made the request."""
     principal = getattr(request.state, 'principal', None)
@@ -96,7 +86,7 @@ def create_app() -> FastAPI:
             'face recognition, image embeddings, visual search, and OCR. '
             'All inference runs through NVIDIA Triton Inference Server.'
         ),
-        version=_read_version(),
+        version=settings.api_version,
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

@@ -1,6 +1,7 @@
 """``op.periodic.library_person_assign``: start the assignment of new faces where photos wait, and
 the full grouping run a library needs (:mod:`src.services.library.people.chain`), and the first face
-thumbnail job of a library that has faces and never finished one (:mod:`src.services.library.people.face_thumbs`).
+thumbnail job of a library that has faces and never finished one (:mod:`src.services.library.people.face_thumbs`), and the
+first statistics snapshot and health check of a library that holds photos and has neither (:mod:`src.services.library.first_reports`).
 
 G0b writes a ``pending`` ``face_grouping`` ledger row for every photo a library ingests; this tick
 finds each library project with such a row (one ``LIMIT 1`` probe on ``ix_analysis_ledger_open``)
@@ -20,7 +21,7 @@ from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import person_faces
 from src.db.session import async_session_factory, project_tx
-from src.services.library import settings
+from src.services.library import first_reports, settings
 from src.services.library.people import chain, face_switch, face_thumbs
 from src.services.periodic.runner import (
     PeriodicTickError,
@@ -69,7 +70,11 @@ async def tick(*, now: float | None = None) -> TickReport:
                     count_growth=slot % chain.GROWTH_CHECK_SLOTS == 0,
                 )
                 thumbs = await face_thumbs.start_on_tick(project.id, project.slug, moment)
-                if started or grouped or thumbs:
+                firsts = (
+                    slot % first_reports.FIRST_CHECK_SLOTS == 0
+                    and await first_reports.start_on_tick(project.id, project.slug, moment)
+                )
+                if started or grouped or thumbs or firsts:
                     report.done.append(project.slug)
                 elif busy:
                     report.skipped_busy.append(project.slug)

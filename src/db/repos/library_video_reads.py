@@ -222,7 +222,7 @@ async def videos_along(
     where = ' AND '.join([_along_where(keyset.sql), *view])
     rows = await session.execute(
         text(
-            f'SELECT vp.image_id, v.path, v.start_utc, v.duration_s, {ALONG_SORT.select_list()} '  # nosec B608  fixed column list and the sort's own text
+            f'SELECT vp.image_id, vp.source_identifier, v.path, v.start_utc, v.duration_s, {ALONG_SORT.select_list()} '  # nosec B608  fixed column list and the sort's own text
             'FROM library_videos v JOIN photos vp ON vp.photo_key = v.photo_key '
             'JOIN photo_state vs ON vs.photo_key = v.photo_key '
             f'WHERE {where} '

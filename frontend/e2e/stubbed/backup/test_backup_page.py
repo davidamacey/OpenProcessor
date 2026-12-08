@@ -8,6 +8,7 @@ import re
 
 import pytest
 from backup_stub import COPIES_UNAVAILABLE, STATES, URL, serve_backup
+from fixtures.wire import session_info, user_self
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from harness.waits import wait_for_paint
@@ -266,3 +267,37 @@ def test_a_failed_read_shows_the_served_sentence_and_retries(stub, page, app_url
     expect(page.get_by_test_id('error-state')).to_contain_text('The backup page did not load')
     shot(page, 'backup-failed', widths=(viewport['width'],))
     stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_a_member_is_told_only_an_administrator_manages_backups(stub, page, app_url, viewport):
+    """The backup routes answer an administrator only: a member who opens the address sees a sentence, not
+    the failed-read panel, and the sidebar does not list the screen."""
+    serve_backup(stub)
+    hold_reads(stub, r'/backup$', fail=True, detail='Only an administrator can do this.')
+    stub.on(
+        'GET',
+        r'/auth/session$',
+        session_info(user=user_self(role='user', role_label='Member', is_owner=False)),
+    )
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{URL}')
+    expect(page.get_by_test_id('backup-admin-only')).to_contain_text(
+        'Only an administrator can manage backups', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('error-state')).to_have_count(0)
+    if viewport is DESKTOP:
+        expect(page.get_by_test_id('sidebar-nav').get_by_role('link', name='Backup')).to_have_count(
+            0
+        )
+        expect(
+            page.get_by_test_id('sidebar-nav').get_by_role('link', name='Health')
+        ).to_be_visible()
+    _no_sideways_scroll(page)
+    stub.assert_fail_closed()
+
+
+def test_an_administrator_sees_the_backup_entry_in_the_sidebar(stub, page, app_url):
+    serve_backup(stub)
+    _open(page, app_url)
+    expect(page.get_by_test_id('sidebar-nav').get_by_role('link', name='Backup')).to_be_visible()

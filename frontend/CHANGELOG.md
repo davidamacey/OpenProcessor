@@ -17,6 +17,26 @@ screen. The workspace (clusters, detections, Review, Train, embedding spaces, ne
 backend: every list is paged by the server's cursor and every screen reads the facts and words the server serves.
 
 ### Upgrade notes / behaviour changes
+- Add to album in the bulk bar. The More menu of every photo list has "Add to album": a dialog with a searchable, paged list of your albums (Favorites is not offered) or "New album" by its name, then adds the selection and says how many with Undo. `$components/library/albums/AddToAlbumDialog.svelte`, opened by `openAddToAlbum`; `addToAlbum` in `$lib/api_libraryCollections`.
+- The Backup screen is for administrators. A navigation entry can carry `admin: true` (`$lib/library/navEntries`), `entriesFor(admin)` filters the sidebar and the command palette, and `BackupAccess` shows a member the sentence "Only an administrator can manage backups" instead of the failed-read panel. `isAdminSession` in `$lib/settings/sessionRole` is the one reader of the served role (the settings hub uses it too).
+- The still of a video's moment shows on its tile, in the moments list and in a memory. Its box was both relative and absolute, the stylesheet took relative, and the box collapsed to nothing, so only the poster showed.
+- Escape closes the "What is this?" pane beside the photo from wherever the focus is in the viewer (after using the zoom control, for one), and closes the viewer on the next press. Before, the pane only closed on Escape while it held focus, and any other Escape closed the whole viewer.
+- The certificate steps in the Connect a phone dialog use heading level 4 under the dialog title (they skipped a level).
+- "Back to Home" on the account, Users and Audit log pages sometimes led to another project: it was a link to `/`, which redirects to the deployment's default project, and a click stepped through the browser's history (a tab change, a reload and a sign-in redirect each broke it). It now goes to the page you came from.
+- At 430 px the Queues and classes drawer closes when you pick a queue or a class, so the result is not left behind it; you no longer have to press Close first. Wide screens keep the rail in view.
+- Auto-label's confirm step shows the server's count of the objects the AI model would label (or why none), before Start. The VLM scope settings say they set the background worker only; an Auto-label run you start labels the whole project unless you scope it.
+- Loading states: the Review header says "Loading…" instead of a bare dash while its queue opens; a slim progress bar crosses the top while a page is on its way, and the page shows "Loading…" before the app has started, so a slow Models page is no longer a blank screen.
+- "Use the built-in VLM" says that switching it on labels nothing by itself, and the VLM scope settings name `off` as the default; assist and auto-label start only when you start them.
+- Review opens its first queue with work from the Review tab, and a queue in the rail opens at once. The root and project layouts re-read the session, the region profile and the keymap on every address write, the query included, so each workspace step waited on three API calls (a busy API left Review on "Opening the first queue with work…"). They now read the route and the project, not the query, and the Review tab writes the served default queue in the same step. A test pins that a tab or queue change makes no layout read.
+- Video page: Back goes to the Videos list for a video with no track; the people section waits for the analysis (the server's sentence) instead of saying no one was found.
+- "Why this memory": an "About" heading over the subject chips, link chips end in an arrow, reasons on one line with their value, "Keep this memory" for a suggestion. Back to the app start reads "Home".
+- Person faces: while faces are chosen the header link is secondary; at 430 px the bar's Confirm and Not acts carry a short word.
+- Duplicates: the list and the group dialog both say "similar photos"; at 430 px the groups start at two columns; the chip row of each card keeps one height so the similarity meters line up; the dialog title counts the cards it shows.
+- A person's "Often with" and groups: each group is in its own box, the days are no longer dim, and an unnamed person's chip says that opening it is how to name them. On the People list the first unnamed person says "Open to name them".
+- The track page shows the photos along the track as pictures with their time, not a text list.
+- Shared with me says what the page is once, and a partner library names its owner only when its title does not. A shared album says "Shared by Sam" and counts its photos once; the shared album and an open link have a tile-size slider (a guest's choice lasts for the visit and is not saved).
+- Music: a track with no mood shows no mood word ("None" in the Mood column and the upload form); at 430 px each track is one compact card.
+- The memory page has a test that the player stays in view while the page beside it scrolls.
 
 - Cropwright 0.7.0 needs the 0.7.0 backend. The app asks who is signed in before anything else and sends a person without a
   session to `/login`; the first owner is made from the one-time link printed by `./openprocessor user setup-link`.

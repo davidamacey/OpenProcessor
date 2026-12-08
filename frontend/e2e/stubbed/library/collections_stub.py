@@ -325,6 +325,23 @@ def serve_collections(
         ),
     )
 
+    def add_photos(request: Any, m: Any) -> Any:
+        body = request.post_data_json
+        row = _find(c.albums, 'album_id', _id(m))
+        picked = body['selection']
+        n = len(picked.get('image_ids') or []) or lib.months[0].count
+        row['member_count'] += n
+        write('ADD', _id(m), body)
+        return {
+            'dry_run': False,
+            'n_photos': n,
+            'changes': {},
+            'op_id': f'op-add-{next(ids)}',
+            'job_id': None,
+        }
+
+    stub.on('POST', r'/library/albums/([^/]+)/photos$', add_photos)
+
     # Smart albums and their rules
     stub.on(
         'GET',

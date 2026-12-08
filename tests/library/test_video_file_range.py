@@ -267,6 +267,7 @@ class _Store:
 def row(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {
         'path': 'source/phone/IMG_0001.MOV',
+        'source_identifier': 'Phone/IMG_0001.MOV',
         'source_state': 'present',
     }
 
@@ -293,6 +294,17 @@ async def test_the_path_comes_from_the_rooted_store(row: dict[str, Any]) -> None
     gone = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
     assert gone is not None
     assert not gone.present
+
+
+@pytest.mark.asyncio
+async def test_an_uploaded_video_is_sent_under_the_name_its_owner_gave_it(
+    row: dict[str, Any],
+) -> None:
+    row['path'] = 'source/ab/cd/ab12cd34ef56.mp4'
+    row['source_identifier'] = 'Holiday/Beach day.MP4'
+    found = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+    assert found is not None
+    assert (found.file_name, found.media_type) == ('Beach day.MP4', 'video/mp4')
 
 
 @pytest.mark.asyncio

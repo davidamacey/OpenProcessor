@@ -74,6 +74,18 @@ export function deleteAlbum(albumId: string): Promise<void> {
   });
 }
 
+/** `POST {L}/albums/{album_id}/photos`: add a selection to the end of the album (one operation the
+ *  library's undo takes back; a photo already in it is left alone). */
+export function addToAlbum(
+  albumId: string,
+  body: TrashRequest,
+): Promise<LibraryOpResponse> {
+  return apiFetch<LibraryOpResponse>(`${scoped()}/library/albums/${id(albumId)}/photos`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 /** `POST {L}/albums/{album_id}/photos/remove`: take a selection out of the album. */
 export function removeFromAlbum(
   albumId: string,

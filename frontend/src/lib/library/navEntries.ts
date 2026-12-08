@@ -33,6 +33,8 @@ export interface LibraryNavEntry {
   count?: SummaryCount & keyof LibrarySummary;
   /** Other paths this entry owns besides its own (a track page belongs to Places). */
   owns?: readonly LibraryPath[];
+  /** The server answers only an administrator on this screen: a member's sidebar and palette leave it out. */
+  admin?: true;
 }
 
 export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
@@ -272,6 +274,7 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     path: '/library/backup',
     icon: 'rotate-ccw',
     group: 'server',
+    admin: true,
   },
   {
     id: 'jobs',
@@ -335,4 +338,9 @@ export function currentEntryId(path: string, routeId: string | null): string {
     !path.startsWith('/library/photo/') &&
     (routeId?.endsWith(CATCH_ALL) ?? false);
   return unknown ? '' : found.id;
+}
+
+/** The entries the person may open: all of them for an administrator, the rest for a member. */
+export function entriesFor(admin: boolean): readonly LibraryNavEntry[] {
+  return admin ? NAV_ENTRIES : NAV_ENTRIES.filter((e) => !e.admin);
 }

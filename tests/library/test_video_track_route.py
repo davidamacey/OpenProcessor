@@ -324,7 +324,8 @@ def _along(
 def _video_at(i: int) -> dict[str, Any]:
     return {
         'image_id': uuid.UUID(int=100 + i),
-        'path': f'source/phone/clip{i}.mp4',
+        'path': f'source/ab/{i:02d}/ab12cd34ef56.mp4',
+        'source_identifier': f'Phone\\clip{i}.mp4',
         'start_utc': START + dt.timedelta(seconds=600 * i),
         'duration_s': 30.0,
         'k0': START + dt.timedelta(seconds=600 * i),
