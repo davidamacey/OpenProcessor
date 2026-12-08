@@ -1,0 +1,28 @@
+[package]
+name = "yolors"
+description = "The YOLO model family of the native engine: architecture from a model manifest, weights, memory plan, execution on gpu_nn and an FP32 host reference of every block (YOLO26 detect first)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "yolors"
+path = "src/bin/yolors.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+gpu_nn = { path = "../gpu_nn" }
+gpu_runtime = { path = "../gpu_runtime" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+safetensors.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

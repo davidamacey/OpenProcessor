@@ -27,6 +27,7 @@ members = [
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",
+    "crates/yolors",
     "xtask",
 ]
 # The kernel crates build on cuda-oxide's pinned nightly in their own workspaces (engine/kernels/README.md).

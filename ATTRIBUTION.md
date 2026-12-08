@@ -11,6 +11,9 @@ Detection models are loaded and exported with the official **ultralytics** packa
 `requirements.txt`). Its documented `nms` export argument puts non-maximum suppression into the
 ONNX graph (the standard `NonMaxSuppression` operator, which TensorRT builds natively), so no
 Ultralytics code is vendored or modified here.
+The `yolors` crate (`engine/crates/yolors`) re-implements the YOLO26 modules in Rust from Ultralytics' public
+source, read and not copied; its committed test fixtures are numbers those modules produce with random weights,
+written by `tests/fixtures/make_fixtures.py`.
 
 ---
 

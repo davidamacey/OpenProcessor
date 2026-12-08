@@ -1,0 +1,420 @@
+//! The flat op list of a model: the lowering of a [`Spec`] to a `gpu_nn` [`Program`].
+//!
+//! Lowering emits one launch per convolution, pool, upsample or attention and nothing else:
+//!
+//! - a **residual** add is fused into the convolution that produces the sum (the epilogue
+//!   `act(sum + bias) + residual` of `conv_nhwc_f32`);
+//! - a **concatenation** is not an op: every producer of a concatenation writes into its own
+//!   channel range of one buffer, and the consumer reads that buffer whole;
+//! - a **channel split** is a [`View`] with a channel offset.
+//!
+//! Weights are named by the Ultralytics state-dict key of the fused model (batch norm folded
+//! into the convolution: `model.2.cv1.conv.weight` and `.conv.bias`; a plain `nn.Conv2d` keeps
+//! `.weight` and `.bias`), so the tensor table of a manifest is checked name by name against
+//! [`Lowered::weights`].
+
+use gpu_nn::net::{
+    Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, Step, View, WeightDesc,
+    WeightId,
+};
+use gpu_nn::shape::Activation;
+
+use crate::SpecError;
+use crate::arch::blocks;
+use crate::arch::spec::{Module, Spec};
+use crate::heads;
+
+/// How a weight tensor of the checkpoint is laid out for the kernels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeightLayout {
+    /// `[oc][ic][k][k]` to `[oc][ky][kx][wc]`, `wc` the input channels rounded up to 8, zero padded.
+    Dense {
+        /// The input-channel stride.
+        wc: usize,
+    },
+    /// `[c][1][k][k]` to `[ky * k + kx][wc]`.
+    Depthwise {
+        /// The channel stride.
+        wc: usize,
+    },
+    /// `[oc]` unchanged.
+    Bias,
+}
+
+/// One tensor the architecture needs: its checkpoint name, its shape there and its layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeightPlan {
+    /// The state-dict key.
+    pub name: String,
+    /// The shape in the checkpoint.
+    pub shape: Vec<usize>,
+    /// The kernel layout.
+    pub layout: WeightLayout,
+}
+
+/// A feature map: a view and its height and width in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Map {
+    /// The view (`c` channels at `c_off` of its buffer).
+    pub view: View,
+    /// Height and width.
+    pub hw: (usize, usize),
+}
+
+impl Map {
+    /// The channel range `[from, from + c)` of this map.
+    #[must_use]
+    pub fn slice(self, from: usize, c: usize) -> Self {
+        Self {
+            view: View {
+                c_off: self.view.c_off + from,
+                c,
+                ..self.view
+            },
+            hw: self.hw,
+        }
+    }
+}
+
+/// How the checkpoint names a convolution's tensors.
+#[derive(Debug, Clone, Copy)]
+pub enum Params<'a> {
+    /// A `Conv` module with its batch norm folded: `<name>.conv.weight`, `<name>.conv.bias`.
+    Folded(&'a str),
+    /// A plain `nn.Conv2d`: `<name>.weight`, `<name>.bias`.
+    Plain(&'a str),
+}
+
+/// One convolution to emit.
+#[derive(Debug, Clone, Copy)]
+pub struct ConvSpec<'a> {
+    /// The tensor names.
+    pub params: Params<'a>,
+    /// Dense or depthwise.
+    pub kind: ConvKind,
+    /// The input.
+    pub src: Map,
+    /// The output (its channels are the output channels).
+    pub dst: Map,
+    /// A map added after the activation.
+    pub residual: Option<Map>,
+    /// Kernel side.
+    pub k: usize,
+    /// Stride.
+    pub stride: usize,
+    /// The activation.
+    pub act: Activation,
+}
+
+/// The state of a lowering: buffers, weights and steps so far.
+pub struct Lowering {
+    input_hw: (usize, usize),
+    buffers: Vec<BufferDesc>,
+    descs: Vec<WeightDesc>,
+    weights: Vec<WeightPlan>,
+    steps: Vec<Step>,
+}
+
+/// The result of a lowering.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lowered {
+    /// The launches.
+    pub program: Program,
+    /// The tensors the program reads, in [`WeightId`] order.
+    pub weights: Vec<WeightPlan>,
+}
+
+impl Lowering {
+    /// A lowering for a network input of `input_hw`.
+    #[must_use]
+    pub fn new(input_hw: (usize, usize)) -> Self {
+        Self {
+            input_hw,
+            buffers: Vec::new(),
+            descs: Vec::new(),
+            weights: Vec::new(),
+            steps: Vec::new(),
+        }
+    }
+
+    /// The network input's height and width.
+    #[must_use]
+    pub fn input_size(&self) -> (usize, usize) {
+        self.input_hw
+    }
+
+    /// A new buffer of `rows` pixel rows and `c` channels.
+    pub fn buffer(&mut self, rows: usize, c: usize) -> BufferId {
+        self.buffers.push(BufferDesc { rows, c });
+        BufferId(u32::try_from(self.buffers.len() - 1).unwrap_or(u32::MAX))
+    }
+
+    /// A new buffer holding one feature map of `hw` pixels and `c` channels.
+    pub fn new_map(&mut self, hw: (usize, usize), c: usize) -> Map {
+        let buf = self.buffer(hw.0 * hw.1, c);
+        Map {
+            view: View {
+                buf,
+                c_off: 0,
+                c,
+                row_off: 0,
+            },
+            hw,
+        }
+    }
+
+    fn weight(
+        &mut self,
+        name: String,
+        shape: Vec<usize>,
+        layout: WeightLayout,
+        len: usize,
+    ) -> WeightId {
+        self.descs.push(WeightDesc { len });
+        self.weights.push(WeightPlan {
+            name,
+            shape,
+            layout,
+        });
+        WeightId(u32::try_from(self.weights.len() - 1).unwrap_or(u32::MAX))
+    }
+
+    /// Emits the first convolution, reading the `uint8` input planes.
+    pub fn first(
+        &mut self,
+        params: Params<'_>,
+        dst: Map,
+        (k, stride): (usize, usize),
+        act: Activation,
+    ) {
+        let wc = 3usize.next_multiple_of(8);
+        let c = dst.view.c;
+        let (weight, bias) =
+            self.conv_weights(params, c, 3, k, WeightLayout::Dense { wc }, c * k * k * wc);
+        self.steps.push(Step::First(FirstConv {
+            dst: dst.view,
+            weight,
+            bias,
+            wc,
+            k,
+            stride,
+            pad: k / 2,
+            act,
+            in_hw: self.input_hw,
+        }));
+    }
+
+    /// Emits a dense or depthwise convolution.
+    pub fn conv(&mut self, c: &ConvSpec<'_>) {
+        let (c_in, c_out) = (c.src.view.c, c.dst.view.c);
+        let wc = c_in.next_multiple_of(8);
+        let (layout, len, in_ch) = match c.kind {
+            ConvKind::Dense => (WeightLayout::Dense { wc }, c_out * c.k * c.k * wc, c_in),
+            ConvKind::Depthwise => (WeightLayout::Depthwise { wc }, c.k * c.k * wc, 1),
+        };
+        let (weight, bias) = self.conv_weights(c.params, c_out, in_ch, c.k, layout, len);
+        self.steps.push(Step::Conv(Conv {
+            kind: c.kind,
+            src: c.src.view,
+            dst: c.dst.view,
+            residual: c.residual.map(|r| r.view),
+            weight,
+            bias,
+            wc,
+            k: c.k,
+            stride: c.stride,
+            pad: c.k / 2,
+            act: c.act,
+            in_hw: c.src.hw,
+        }));
+    }
+
+    fn conv_weights(
+        &mut self,
+        params: Params<'_>,
+        c_out: usize,
+        in_ch: usize,
+        k: usize,
+        layout: WeightLayout,
+        len: usize,
+    ) -> (WeightId, WeightId) {
+        let (w, b) = match params {
+            Params::Folded(n) => (format!("{n}.conv.weight"), format!("{n}.conv.bias")),
+            Params::Plain(n) => (format!("{n}.weight"), format!("{n}.bias")),
+        };
+        let weight = self.weight(w, vec![c_out, in_ch, k, k], layout, len);
+        let bias = self.weight(b, vec![c_out], WeightLayout::Bias, c_out);
+        (weight, bias)
+    }
+
+    /// Emits a 5x5 max pool.
+    pub fn maxpool5(&mut self, src: Map, dst: Map) {
+        self.steps.push(Step::MaxPool5(Pool {
+            src: src.view,
+            dst: dst.view,
+            in_hw: src.hw,
+        }));
+    }
+
+    /// Emits an upsample by 2.
+    pub fn upsample2(&mut self, src: Map, dst: Map) {
+        self.steps.push(Step::Upsample2(Pool {
+            src: src.view,
+            dst: dst.view,
+            in_hw: src.hw,
+        }));
+    }
+
+    /// Emits attention over `qkv`.
+    pub fn attn(&mut self, attn: Attn) {
+        self.steps.push(Step::Attn(attn));
+    }
+
+    /// Emits any other step (the head's decode).
+    pub fn step(&mut self, step: Step) {
+        self.steps.push(step);
+    }
+
+    /// Finishes the program: `output` is the buffer the caller reads.
+    #[must_use]
+    pub fn finish(self, output: BufferId) -> Lowered {
+        Lowered {
+            program: Program {
+                buffers: self.buffers,
+                weights: self.descs,
+                steps: self.steps,
+                input_hw: self.input_hw,
+                output,
+            },
+            weights: self.weights,
+        }
+    }
+}
+
+/// Where a layer's output goes: its own buffer, or a channel range of a concatenation's.
+#[derive(Debug, Clone, Copy)]
+struct Slot {
+    cat: usize,
+    c_off: usize,
+}
+
+/// The stride exponent and channels of each layer, and the concatenation slots.
+struct Plan {
+    scale: Vec<usize>,
+    slots: Vec<Option<Slot>>,
+}
+
+fn plan(spec: &Spec) -> Result<Plan, SpecError> {
+    let mut scale: Vec<usize> = Vec::with_capacity(spec.layers.len());
+    let mut slots: Vec<Option<Slot>> = vec![None; spec.layers.len()];
+    for (j, layer) in spec.layers.iter().enumerate() {
+        let from = layer.from.first().copied().unwrap_or(usize::MAX);
+        let before = if from == usize::MAX { 0 } else { scale[from] };
+        scale.push(match &layer.module {
+            Module::Conv { s, .. } => before + s.trailing_zeros() as usize,
+            Module::Upsample { factor } => before.saturating_sub(factor.trailing_zeros() as usize),
+            _ => before,
+        });
+        if matches!(layer.module, Module::Concat) {
+            let mut c_off = 0;
+            for &i in &layer.from {
+                if slots[i].replace(Slot { cat: j, c_off }).is_some() {
+                    return Err(SpecError::NotBuilt(format!(
+                        "layer {i} feeds two concatenations"
+                    )));
+                }
+                c_off += spec.layers[i].c_out;
+            }
+        }
+    }
+    Ok(Plan { scale, slots })
+}
+
+/// Lowers `spec` for a network input of `input_hw` pixels.
+///
+/// # Errors
+///
+/// [`SpecError::InputSize`] when the input is not a multiple of the largest stride;
+/// [`SpecError::NotBuilt`] and [`SpecError::TaskNotBuilt`] for a graph or head this crate does not
+/// build.
+pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError> {
+    heads::check_task(spec)?;
+    let plan = plan(spec)?;
+    let largest = 1usize << plan.scale.iter().copied().max().unwrap_or(0);
+    if input_hw.0 == 0
+        || input_hw.1 == 0
+        || !input_hw.0.is_multiple_of(largest)
+        || !input_hw.1.is_multiple_of(largest)
+    {
+        return Err(SpecError::InputSize {
+            height: input_hw.0,
+            width: input_hw.1,
+            multiple: largest,
+        });
+    }
+    let mut lw = Lowering::new(input_hw);
+    let hw_of = |scale: usize| (input_hw.0 >> scale, input_hw.1 >> scale);
+    let mut values: Vec<Map> = Vec::with_capacity(spec.layers.len());
+    for (cat, layer) in spec.layers.iter().enumerate() {
+        if matches!(layer.module, Module::Concat) {
+            values.push(lw.new_map(hw_of(plan.scale[cat]), layer.c_out));
+        } else {
+            values.push(Map {
+                view: View {
+                    buf: BufferId(u32::MAX),
+                    c_off: 0,
+                    c: 0,
+                    row_off: 0,
+                },
+                hw: (0, 0),
+            });
+        }
+    }
+    for (i, layer) in spec.layers.iter().enumerate() {
+        let hw = hw_of(plan.scale[i]);
+        let out = match plan.slots[i] {
+            Some(slot) => {
+                let cat = values[slot.cat];
+                Map {
+                    view: View {
+                        c_off: slot.c_off,
+                        c: layer.c_out,
+                        ..cat.view
+                    },
+                    hw,
+                }
+            }
+            None if matches!(layer.module, Module::Concat | Module::Detect) => values[i],
+            None => lw.new_map(hw, layer.c_out),
+        };
+        let input = |at: usize| {
+            layer
+                .from
+                .get(at)
+                .copied()
+                .filter(|f| *f != usize::MAX)
+                .map(|f| values[f])
+        };
+        match &layer.module {
+            Module::Concat => {}
+            Module::Detect => return heads::lower(lw, spec, &values, (i, layer)),
+            module => {
+                let name = format!("model.{i}");
+                blocks::lower(&mut lw, module, &name, input(0), out)?;
+            }
+        }
+        values[i] = out;
+    }
+    Err(SpecError::NotBuilt("the model has no head".to_owned()))
+}
+
+/// The tensors `spec` needs, by lowering it at the smallest valid input.
+///
+/// # Errors
+///
+/// As [`lower`].
+pub fn expected_tensors(spec: &Spec) -> Result<Vec<WeightPlan>, SpecError> {
+    heads::check_task(spec)?;
+    let largest = 1usize << plan(spec)?.scale.iter().copied().max().unwrap_or(0);
+    Ok(lower(spec, (largest, largest))?.weights)
+}
