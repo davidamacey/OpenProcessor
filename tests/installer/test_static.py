@@ -128,7 +128,11 @@ def test_installer_main_disables_xtrace_before_anything_else() -> None:
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
     body = text[text.index('\n    main() {') :]
     first = [_squeezed(ln) for ln in body.splitlines()[2:8] if not ln.strip().startswith('#')]
-    assert first[:3] == ['{ set +x; } 2>/dev/null', 'set -euo pipefail', 'shopt -s inherit_errexit']
+    assert first[:3] == [
+        '{ set +x; } 2>/dev/null',
+        'set -Eeuo pipefail',
+        'shopt -s inherit_errexit',
+    ]
 
 
 READ_RE = re.compile(r'\bread\s+((?:-[A-Za-z]+\s+|-p\s+"[^"]*"\s+)*)([A-Za-z_][A-Za-z0-9_]*)(.*)')
@@ -213,7 +217,9 @@ def test_installer_sources_only_verified_install_files() -> None:
     assert body.index('fetch_release_artifacts "$INSTALL_REF"') < body.index(
         'load_compose_files_lib "${OP_DIR}/.install/staging"'
     )
-    assert 'BASH_SOURCE' not in text.split('__op_define && {', 1)[0].replace('BASH_SOURCE[0]:-', '')
+    # The ERR trap names the failing file in its report; nothing is decided from where the script lives.
+    defined = text.split('__op_define && {', 1)[0].replace('BASH_SOURCE[0]:-', '')
+    assert 'BASH_SOURCE' not in defined.replace('"${BASH_SOURCE[0]}" "$BASH_COMMAND"', '')
 
 
 def test_script_is_one_function_plus_a_single_call_line() -> None:
