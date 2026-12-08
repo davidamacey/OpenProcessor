@@ -48,7 +48,7 @@ def _seconds(duration: str) -> int:
 
 
 def test_the_image_is_tusd_2_10_4_pinned_by_digest(svc: dict[str, Any]) -> None:
-    assert svc['image'] == f'tusproject/tusd:v2.10.4@{TUSD_DIGEST}'
+    assert svc['image'] == f'${{TUSD_IMAGE:-tusproject/tusd:v2.10.4@{TUSD_DIGEST}}}'
 
 
 def test_it_runs_as_a_non_root_user_with_no_capability(svc: dict[str, Any]) -> None:
