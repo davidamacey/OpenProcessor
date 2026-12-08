@@ -128,7 +128,10 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 
 ## Steps
 
-1. Pre-flight. Confirm `VERSION` is `0.7.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
+1. Pre-flight: run `scripts/release/preflight.sh --version 0.7.0` (also `make release-preflight`). It refuses a
+   dirty tree, checks `VERSION` and the two `[0.7.0]` changelog sections, then runs pre-commit (CI skip list),
+   the pre-push stage, the contract check, the naming scan, the version test, the docs check and the Trivy
+   fs gate, one log per step, non-zero if any failed. The list below is what those gates cover. Confirm `VERSION` is `0.7.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
    `docs-site/package.json` and its lock, `frontend/package.json` and its lock, every `OP_IMAGE_TAG`
    default in the compose files, `SCRIPT_VERSION` in `setup-openprocessor.sh`, the CLI default, the
    frontend image default, the native workspace and lock, the Helm chart, the cloud-init files and the
@@ -203,6 +206,11 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     scratch under `.claude/tmp/` is deleted.
 
 ## Post-release verification
+
+`scripts/release/post_release_verify.sh --version v0.7.0` runs the checks below that need no install: the release
+and its four assets, the installer checksum and dry run, the `api` and `cropwright` digests against `images.lock`,
+and every published image at `0.7.0` and `latest` (the image list comes from `scripts/lib/image_keys.sh`). It
+prints PASS or FAIL per check and touches no running stack. The real install and the 0.6.0 refusal stay manual.
 
 - `gh release view v0.7.0` lists the four assets and is not a draft.
 - On a scratch directory: `curl -fsSLO` the release `setup-openprocessor.sh` and `SHA256SUMS`,

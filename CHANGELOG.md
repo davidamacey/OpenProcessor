@@ -56,6 +56,9 @@ Read these before moving from 0.6.x.
 
 ### Added
 
+- **Release tooling.** `scripts/release/preflight.sh` (also `make release-preflight`) runs release checklist step 1 in one go, and
+  `scripts/release/post_release_verify.sh --version vX.Y.Z` checks a published release: assets, installer, digests against
+  `images.lock`, and every image at the version and `latest`.
 - **Photo library in Cropwright.** A timeline with a zoom, albums and smart albums (rules, holidays, calendar entries), events and
   trips, stacks of near-copies, marks, picks, archive and trash, a map with places and landmarks, people and pets, search by meaning
   in English, Spanish, French, German, Portuguese and Chinese, "What is this?" on a photo, an image editor, a table view, a command
