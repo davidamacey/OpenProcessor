@@ -548,7 +548,7 @@ Sizes: empty in phase 2; at 3 M photos `photo_state` ≈ 3 M x 130 / 8,168 = 0.5
 Filled 2026-11-15 from the gate A measurement, revised the same day by the review of 15b and 15c
 (appendix A, "Reads and slices review") (`artifacts_local/speed_1113/v2_read_shapes/`,
 `notes.md` section 3 for the spike's index set) and the read map
-[15b_storage_reads.md](15b_storage_reads.md), which gives the query each index serves (its section
+`15b_storage_reads.md`, which gives the query each index serves (its section
 3, shape numbers of the storage inventory). Rules applied: one composite index per read in the
 read's order (equality columns, the sort column in its direction, the tiebreak last); keyset pages
 use one row comparison with the tiebreak in the sort's direction (15b section 4, M7, [row-wise

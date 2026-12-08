@@ -83,7 +83,7 @@ they are; ingest at the card's rate; Rust as the API, the database writer, the i
 housekeeping and admin work, the job queue (on PostgreSQL, replacing Celery) and the clustering where
 a measurement allows. Plans: [18](18_backend_rust_port_plan.md) (decisions, order, storage and
 upload path, cloud benchmark), [18a](18a_backend_rust_port_slices.md) (workspace, tests and parity,
-the slices that start now), [18b](18b_backend_rust_port_later_slices.md) (later slices, the mapping
+the slices that start now), `18b` (later slices, the mapping
 of the storage slices, traceability).
 
 **Done (2026-11-16, `int/native` at `631abb042`).** Plan 18 revision 1 with its 13 decisions and five
@@ -181,8 +181,8 @@ revision 1 rests on it).
 **Next, in order.**
 
 1. Plan 16 (the cluster, label and train loop), revision 2, for the Rust backend:
-   [16](16_label_train_loop_plan.md), [16a](16a_label_train_loop_slices.md),
-   [16b](16b_label_train_loop_schema.md); evidence in
+   [16](16_label_train_loop_plan.md), `16a`,
+   `16b`; evidence in
    [labelling_decisions_m16_0.md](../../research/labelling_decisions_m16_0.md) (gaps G1, G6).
    Part A moves today's loop to the record and Rust with the same behaviour for the person (18b R8
    split into R8-1 and R8-2, the label-act precondition added to R5); its numeric library (L16-1)

@@ -5,10 +5,10 @@ Depends on: [decision_register.md](decision_register.md) (decision register, bat
 B0 [b0_close_out_done.md](b0_close_out_done.md); B1 tracks 1A B1 1A (merged; see [ARCHITECTURE](../../../ARCHITECTURE.md)),
 1B B1 1B (merged; see [ARCHITECTURE](../../../ARCHITECTURE.md)), 1C B1 1C (merged; see [CHANGELOG](../../../../CHANGELOG.md)),
 1D B1 1D (merged; see [CHANGELOG](../../../../CHANGELOG.md)), 1E B1 1E (merged; see [CHANGELOG](../../../../CHANGELOG.md));
-B2 [03_b2_overview.md](../03_b2_overview.md) with W1 [03a_stage1_foundation.md](../03a_stage1_foundation.md),
-W2 [03d_stage4_job_families.md](../03d_stage4_job_families.md), W3 [03f_stage6_scheduler_scaleout.md](../03f_stage6_scheduler_scaleout.md);
-B3 [04_b3_ultralytics_one_version.md](../04_b3_ultralytics_one_version.md); B4
-[05_b4_stateless_api.md](../05_b4_stateless_api.md); R-final [07_release_acceptance.md](../07_release_acceptance.md);
+B2 `03_b2_overview.md` with W1 `03a_stage1_foundation.md`,
+W2 `03d_stage4_job_families.md`, W3 `03f_stage6_scheduler_scaleout.md`;
+B3 `04_b3_ultralytics_one_version.md`; B4
+`05_b4_stateless_api.md`; R-final `07_release_acceptance.md`;
 B5 [06_b5_overview.md](../06_b5_overview.md); [github_actions.md](github_actions.md),
 [risks_cleanup_host.md](risks_cleanup_host.md). Each finding's batch below names the track
 (for example "B1-1D" is the 02d file).
@@ -23,7 +23,7 @@ Verified against `fix/411-r2-round` at `af62c947` on 2026-11-03. The branch head
 `d1c6bab0` (the B0 Ultralytics pin) while this file was written; rows that the pin commit
 changed say so.
 Consolidated 2026-11-03. Updated 2026-11-04 for the PostgreSQL control plane (owner decisions of
-2026-11-04, [02_control_plane_database.md](../02_control_plane_database.md)): the B2 rows of sections
+2026-11-04, `02_control_plane_database.md`): the B2 rows of sections
 2.2, 4, 4.1, 5 and 7.3 are rewritten; package versions live only in
 `01_package_pins.md` (written on its own branch).
 
@@ -95,7 +95,7 @@ of those guards:
 ### 2.2 The core flows a fresh setup must reach
 
 The acceptance phases in `scripts/release/acceptance_phases.sh` are the executable form of "works
-end to end". R-final ([07_release_acceptance.md](../07_release_acceptance.md)) owns them. This file only
+end to end". R-final (`07_release_acceptance.md`) owns them. This file only
 adds the configuration each flow needs, so a fresh agent can tell a config gap from a code bug:
 
 | Flow | Services (profile) | Config that must be present |
@@ -174,7 +174,7 @@ entry (`removed: <what to do>`) in the same commit.
 | B1-1D | `cachetools` added to `requirements.txt`, `requirements-test.txt`, `pyproject.toml` (BA-3); ENV-1, ENV-3, ENV-5, ENV-7, ENV-9, ENV-11; `OCC_BULK_PAGE_SIZE` -> `OP_OCC_BULK_PAGE_SIZE` (retired entry) | deps, env | ATTRIBUTION (cachetools, MIT), template | checkout setup (ENV-3) | ADVANCED |
 | B1 deps lane | ENV-12 (`.github/dependabot.yml` ignore entries) and the re-applied dependabot bumps of section 7.2; no `OP_*` change | deps | none | none | none |
 | B1-1E | CI job `families` (network, `actions/cache` on the pin and fixture list); fixture cache `~/.cache/op-test-weights`; ENV-6 export worker | CI | [github_actions.md](github_actions.md), CONTRIBUTING (how to run it locally) | n/a | n/a |
-| B2 stage 1 | services `postgres` (the image and digest of [01](../01_package_pins.md) section 4, MQ-2, volume `openprocessor-pg` at `/var/lib/postgresql`, `max_connections`), `valkey` (the image and digest of 13 section 4, volume `openprocessor-queue`, AOF everysec, `noeviction`, no `ports:`), `db-migrate` (one-shot), `jobs-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat`, `flower` (`monitoring`); env `OP_DB_HOST`, `OP_DB_PORT`, `OP_DB_NAME`, `OP_DB_APP_USER`, `OP_DB_APP_PASSWORD_FILE`, `OP_DB_OWNER_USER`, `OP_DB_OWNER_PASSWORD_FILE`, `OP_DB_DIRECT_HOST`, `OP_DB_SSLMODE`, `OP_DB_POOLER`, `OP_DB_API_CONNECTIONS_TOTAL`, `OP_PG_MAX_CONNECTIONS` and `OP_PG_SHARED_BUFFERS` (compose-only), `OP_QUEUE_URL` (default `redis://valkey:6379/0`, no password in it), `OP_QUEUE_PASSWORD_FILE`, `OP_JOBS_CONCURRENCY` (default 4, D-23), `OP_STOP_GRACE_JOBS` (compose-only, default 60), `OP_DB_BACKUP_KEEP` (7), `OP_DB_BACKUP_DIR` (default `<install>/backups/postgres`; may name another mount, D-72 sibling: recovery point is the last dump, no point-in-time recovery in 0.7.0), `OP_DB_API_CONNECTIONS_TOTAL` (128, D-74) and `OP_PG_MAX_CONNECTIONS` (400), `OP_DB_BACKUP_INTERVAL_H` (unset); added after the review [00c](review_1_control_plane.md): `OP_DB_SUPER_PASSWORD_FILE` (R-13), `OP_API_REPLICAS` (default 1, R-6), `OP_VALKEY_MAXMEMORY` (1gb), `OP_JOBS_MAX_MEMORY_PER_CHILD_KB`, and the compose-only memory limits `OP_PG_MEM_LIMIT`, `OP_JOBS_MEM_LIMIT`, `OP_PERIODIC_MEM_LIMIT`, `OP_BEAT_MEM_LIMIT` (R-19); every Python service, `api` included, waits on `db-migrate` and on healthy `postgres`, `valkey` and `opensearch` (D-69, which replaced D-64); secrets (ENV-14); CLI `openprocessor db backup/restore`; the shared env generator first (ENV-4); deps named in [03](../03_b2_overview.md), pinned in file 13 | services, env, secrets, deps | ARCHITECTURE, CLAUDE.md, INSTALLATION, SECURITY (neutral), CONTRIBUTING (test tiers), docs-site, ATTRIBUTION (section 7.3) | installer `do_install` (fresh, re-run, upgrade, repair) and the shared env generator | BASIC: none (installer-managed); ADVANCED: the rest |
+| B2 stage 1 | services `postgres` (the image and digest of [01](../01_package_pins.md) section 4, MQ-2, volume `openprocessor-pg` at `/var/lib/postgresql`, `max_connections`), `valkey` (the image and digest of 13 section 4, volume `openprocessor-queue`, AOF everysec, `noeviction`, no `ports:`), `db-migrate` (one-shot), `jobs-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat`, `flower` (`monitoring`); env `OP_DB_HOST`, `OP_DB_PORT`, `OP_DB_NAME`, `OP_DB_APP_USER`, `OP_DB_APP_PASSWORD_FILE`, `OP_DB_OWNER_USER`, `OP_DB_OWNER_PASSWORD_FILE`, `OP_DB_DIRECT_HOST`, `OP_DB_SSLMODE`, `OP_DB_POOLER`, `OP_DB_API_CONNECTIONS_TOTAL`, `OP_PG_MAX_CONNECTIONS` and `OP_PG_SHARED_BUFFERS` (compose-only), `OP_QUEUE_URL` (default `redis://valkey:6379/0`, no password in it), `OP_QUEUE_PASSWORD_FILE`, `OP_JOBS_CONCURRENCY` (default 4, D-23), `OP_STOP_GRACE_JOBS` (compose-only, default 60), `OP_DB_BACKUP_KEEP` (7), `OP_DB_BACKUP_DIR` (default `<install>/backups/postgres`; may name another mount, D-72 sibling: recovery point is the last dump, no point-in-time recovery in 0.7.0), `OP_DB_API_CONNECTIONS_TOTAL` (128, D-74) and `OP_PG_MAX_CONNECTIONS` (400), `OP_DB_BACKUP_INTERVAL_H` (unset); added after the review [00c](review_1_control_plane.md): `OP_DB_SUPER_PASSWORD_FILE` (R-13), `OP_API_REPLICAS` (default 1, R-6), `OP_VALKEY_MAXMEMORY` (1gb), `OP_JOBS_MAX_MEMORY_PER_CHILD_KB`, and the compose-only memory limits `OP_PG_MEM_LIMIT`, `OP_JOBS_MEM_LIMIT`, `OP_PERIODIC_MEM_LIMIT`, `OP_BEAT_MEM_LIMIT` (R-19); every Python service, `api` included, waits on `db-migrate` and on healthy `postgres`, `valkey` and `opensearch` (D-69, which replaced D-64); secrets (ENV-14); CLI `openprocessor db backup/restore`; the shared env generator first (ENV-4); deps named in `03`, pinned in file 13 | services, env, secrets, deps | ARCHITECTURE, CLAUDE.md, INSTALLATION, SECURITY (neutral), CONTRIBUTING (test tiers), docs-site, ATTRIBUTION (section 7.3) | installer `do_install` (fresh, re-run, upgrade, repair) and the shared env generator | BASIC: none (installer-managed); ADVANCED: the rest |
 | B2 stage 2 | `op_projects`, `op_global_configs` and four per-project index roles deleted; retired `OP_PROJECTS_INDEX`, `OP_GLOBAL_CONFIGS_INDEX`; the 0.6.0 control-data upgrade step; `openprocessor db verify`; `curation migrate-registry` removed from the CLI; `OP_CONFIG_POLL_S` kept (reads the epoch) | env, CLI, installer step | INSTALLATION (upgrade, downgrade), CLAUDE.md command list | `setup-openprocessor.sh` upgrade (section 5 steps 9-12) | ADVANCED |
 | B2 stage 3 | `OP_EVENT_BUS`, `OP_EVENT_LOG_MAX_BYTES` retired with the JSONL log (ENV-16 settled: events in Postgres, D-48) | env | ARCHITECTURE (events) | none | - |
 | B2 stages 4-5 | `OP_TRAIN_JOBS_DIR`, `OP_COMBINE_JOBS_DIR`, `OP_AUTO_LABEL_STATE_DIR`, `OP_BAKEOFF_JOBS_DIR`, `OP_GPU_ARBITER_TRAINER_CONTAINER`, the `/jobs/model_export` setting and every other env var read only by deleted job-file code retired (`removed:` entries); ENV-2(a) `OP_TRITON_URL` retired (4D) | env | template, CHANGELOG | none | - |
@@ -195,7 +195,7 @@ entry (`removed: <what to do>`) in the same commit.
 | ENV-16 | Event-log settings: B2 stage 3 deletes the JSONL log (events move to Postgres, D-48; this was B4-4C), which `OP_EVENT_BUS` (`file` or `process`) and `OP_EVENT_LOG_MAX_BYTES` configure. No plan lists their retirement, and `OP_EVENT_BUS=process` is a compatibility mode ("restores the pre-S-3 in-process-only" behaviour, `event_hub.py` docstring) | Retire both with `removed:` entries; the event retention (24 h) is a module constant (no speculative knobs) | B2 stage 3 |
 | ENV-17 | Pool sizing: task plan Phase 7 says "size the shared executor and the Triton pool from the totals divided by `API_WORKERS` (new config in `src/config/`)" with no names | Name them at B4 kick-off (proposal: `OP_CPU_POOL_THREADS_TOTAL`, `OP_TRITON_CHANNELS_TOTAL`), read through `env.py`, ADVANCED tier; if the current per-process values are already env-driven, rename with retired entries instead of adding a second name (`rg -n "env_int\('OP_.*(POOL|THREAD|CHANNEL)" src`) | B4-4B |
 | ENV-18 | Flower port and exposure. "Flower under `monitoring`, internal only" has no port; 4600-4612 are taken | Decided (owner, Q-3, 2026-11-04): both, port 4613 published on `${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}` like the other monitoring UIs and the gateway subpath (`OP_GATEWAY_SUBPATHS`), and only when the `monitoring` profile runs; the SECURITY.md line is neutral and Flower stays loopback by default | B2 stage 1 |
-| ENV-19 | Release-train text. The former master plan (rev 4) sections 4, 5.1, 7.1-7.4 and its CHANGELOG known-issue lines ("until the fix in 0.8.0") assume v0.8.0/v0.9.0 and upgrades from 0.7.0/0.8.0 | Owner decision 2 replaces them: one v0.7.0; the B0 known-issue lines are dropped (01 says so); `installer_upgrade` runs from 0.6.0 only (section 5) | [decision_register.md](decision_register.md), [07_release_acceptance.md](../07_release_acceptance.md) |
+| ENV-19 | Release-train text. The former master plan (rev 4) sections 4, 5.1, 7.1-7.4 and its CHANGELOG known-issue lines ("until the fix in 0.8.0") assume v0.8.0/v0.9.0 and upgrades from 0.7.0/0.8.0 | Owner decision 2 replaces them: one v0.7.0; the B0 known-issue lines are dropped (01 says so); `installer_upgrade` runs from 0.6.0 only (section 5) | [decision_register.md](decision_register.md), `07_release_acceptance.md` |
 | ENV-20 | Worker liveness after B2 (lane 4D for the two curation consumers, 5A-5C for the GPU consumers): Phase 5 says "keep the `worker_liveness` heartbeats or use `celery inspect ping`; pick one"; Phase 2 ports a pool healthcheck because "a ping cannot see a wedged prefork pool" | Celery services use the ported pool healthcheck only; `worker_liveness.py` stays for the detection and VLM workers (not migrated). Delete the liveness entries of the converted workers in the same commit | B2 stages 4-6 |
 
 ## 5. Upgrade path 0.6.0 -> 0.7.0 (config side; input for R-final)
@@ -213,7 +213,7 @@ entry (`removed: <what to do>`) in the same commit.
 | 6 | Pull and verify images by digest (`images.lock`), including the Postgres and Valkey digests pinned in compose | exists for own images | B2 stage 1 | stop |
 | 7 | Stop the 0.6.0 API and workers with their grace periods | compose stop | n/a | n/a |
 | 8 | **new** `up -d postgres valkey opensearch`, then `run --rm db-migrate` (schema to head, the app role) | no | B2 stage 1 | stop; `--rollback` available |
-| 9 | **new** From 0.6.0 only: the control-data step (bundle, load, verify, delete sources; [02c](../02c_migration_ops_tests.md) section 2); in-flight 0.6.0 jobs recorded `interrupted` (D-51) | no | B2 stage 2 | stop with the report path before anything is deleted; `--rollback` recreates from the bundle |
+| 9 | **new** From 0.6.0 only: the control-data step (bundle, load, verify, delete sources; `02c` section 2); in-flight 0.6.0 jobs recorded `interrupted` (D-51) | no | B2 stage 2 | stop with the report path before anything is deleted; `--rollback` recreates from the bundle |
 | 10 | Engine stamp check rebuilds the default detector engine once (U-R3) | stamp logic exists (`scripts/lib/model_stamps.sh`) | B3 | stop with "Triton unreachable" vs "engine invalid" distinguished (R3 check carried into R-final) |
 | 11 | `up -d --remove-orphans` (removes `curation-cluster-refresh` and the `/jobs` mounts, adds the B2 services); the B1 `migrate-registry` hook is gone (B1 never shipped; the class registry moves in step 9) | exists | B2 stages 2 and 6 | stop; `--rollback` available |
 | 12 | **new** Print the control-data report, the interrupted jobs, the bundle path and the new services (and that Flower is opt-in) | no | B2 stage 2 | n/a |
@@ -222,7 +222,7 @@ entry (`removed: <what to do>`) in the same commit.
 the deleted control indexes and files from the upgrade bundle and renames
 `class_registry.json.migrated-0.7.0` back; the Postgres and Valkey volumes are left unused. Work done
 after the upgrade exists only in Postgres and is not carried back (export first). INSTALLATION's
-downgrade note and the CHANGELOG "Breaking" section say so ([02c](../02c_migration_ops_tests.md)
+downgrade note and the CHANGELOG "Breaking" section say so (`02c`
 section 2.3).
 
 **Proof (R-final):** `acceptance_run.sh --only installer_upgrade` from a 0.6.0 install whose
@@ -230,7 +230,7 @@ projects have classes, configs and an in-flight job: ids, names and revisions eq
 upgrade; the OpenSearch control indexes gone; the bundle present; the secrets present with mode 600;
 `.env` holds `API_WORKERS` and no retired name; `curation-cluster-refresh` gone; `postgres`,
 `valkey`, the workers and beat healthy; then rollback and re-upgrade. Offline: the `tests/upgrade/`
-set of [02c](../02c_migration_ops_tests.md) section 2.4 and `tests/installer/test_control_plane_secrets.py`.
+set of `02c` section 2.4 and `tests/installer/test_control_plane_secrets.py`.
 
 ## 6. CI parity: every job and its local command
 

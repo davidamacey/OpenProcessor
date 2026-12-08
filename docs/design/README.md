@@ -10,17 +10,14 @@ after the lasting knowledge moves to the reference docs ([`v070_rebuild/referenc
 "Plan lifecycle"). Only `curation_api_contract.md`, `curation_design_rationale.md` and
 `engineering_standards.md` stay as living reference.
 
-## v0.7.0 rebuild plans (current): `v070_rebuild/`
+## v0.7.0 rebuild plans (shipped): `v070_rebuild/`
 
-Every plan for the v0.7.0 backend rebuild is in one folder, [`v070_rebuild/`](v070_rebuild/00_master_plan.md).
-Start at [`v070_rebuild/00_master_plan.md`](v070_rebuild/00_master_plan.md): its "Start here" table lists
-every file in the order it is used (01 pins, 02 database, 03 job-queue stages, 04 Ultralytics, 05
-stateless API, 06 speed and plate text, 07 release, 08 prototype track, 09a-09h research designs, 10
-v0.8.0, 11 the #42 side track) and `reference/` (decisions, owner questions, traceability, reviews,
-standards, environment, risks). Plans are deleted only after their wave merges and their lasting
-knowledge has moved to the reference docs.
-
-
+The plans for the v0.7.0 backend rebuild, in [`v070_rebuild/`](v070_rebuild/00_master_plan.md). v0.7.0 is
+released, so the plan files of finished work were deleted at the release (read one with
+`git show ea32187cf:docs/design/<file>`); what stays is listed at the top of
+[`v070_rebuild/00_master_plan.md`](v070_rebuild/00_master_plan.md): the schema and job designs, the research
+designs, the speed, storage, label-and-train, native engine and Rust port plans, and `reference/` (decisions,
+owner questions, traceability, reviews, standards, environment, risks).
 
 ## v0.8.0 native Rust media backend: `v080_rust/`
 
@@ -39,14 +36,6 @@ replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`
 | [curation_design_rationale.md](curation_design_rationale.md) | implemented (reference) | n/a | Why the curation subsystem is built the way it is, and the known tracked gaps |
 | [engineering_standards.md](engineering_standards.md) | implemented (reference) | n/a | Portable standards and lessons from the repo cleanup and the cluster research: config that worked, every guard with its baseline and proof recipe, the ordered port checklist for a sister repo, pitfalls hit, before/after numbers |
 
-## Source plans for the program (task detail by ID)
-
-| Doc | Status | What it is |
-|---|---|---|
-| [task_queue_plan.md](task_queue_plan.md) | plan (task detail by ID for `v070_rebuild/`; its job-state store and lease design are superseded by `v070_rebuild/02_control_plane_database.md`) | Background and concurrent work across processes (Q- IDs) |
-| [codebase_audit_plan.md](codebase_audit_plan.md) | plan (task detail by ID for `v070_rebuild/`) | Codebase audit fix plan (BA-, OS-, GPU-, FE-, T-, OPS-, CC-, SEC- IDs) |
-| [model_family_versions_plan.md](model_family_versions_plan.md) | plan (task detail by ID for `v070_rebuild/`) | Model families and Ultralytics versions: one toolchain, tested (U- IDs) |
-
 ## Implemented plans kept as reference (as-built design)
 
 | Doc | Status | Issue | What it is |
@@ -55,7 +44,6 @@ replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`
 | [auto_label_loop_plan.md](auto_label_loop_plan.md) | implemented (reference; S0 not run, pause control, events and token budgets in N16, v0.8.0) | #286 | Cluster-sampled VLM auto-labeling loop over assist runs: pinned partition, exact sampled-agreement gate, propagate or split and recurse, budgets, resume, audit, rollback |
 | [cq3_label_operations.md](cq3_label_operations.md) | implemented (reference) | #404, #419 | Server-side label operations: op record, undo by operation, per-item restore that keeps later edits and never touches the holdout |
 | [selectable_assist_plan.md](selectable_assist_plan.md) | implemented (reference) | n/a | Selectable VLM and segmenter assist per run, cluster, selection, box and crop; the "Deviations" section is the as-built record |
-| [sam3_full_image_detection_plan.md](sam3_full_image_detection_plan.md) | implemented (reference; waves 1 to 8, as-built deviations in section 16) | #30 | Open-vocabulary full-image detection with SAM 3 |
 
 ## Open plans that program batches read as their design input
 
@@ -66,16 +54,11 @@ Each is removed in the PR of the batch named (removal waves R-2 and R-3 of `v070
 | [triton_pipeline_optimization_plan.md](triton_pipeline_optimization_plan.md) | partially done (Waves 0, 1, 5, 7 shipped; the rest in `v070_rebuild/06_b5_overview.md`-`07d`, v0.7.0 B5; Waves 8 and 10 are v0.8.0); remove after B5d | #40 | Decode once, stay on GPU, Triton pipeline optimization with before/after numbers; design detail and accuracy gates |
 | [gpu_decode_plan.md](gpu_decode_plan.md) | implemented (follow-ups in `v070_rebuild/06b_b5_decode_once.md`, v0.7.0 B5b); remove after B5b | #217 | GPU decode once and a GPU-resident ingest: dataflow map, decode and resize costs, decoder coverage, parity, size gate, build record in section 13 |
 | [sp_gpu_prep_concurrency.md](sp_gpu_prep_concurrency.md) | partially done (C1 shipped in #392; C2-C5 in `v070_rebuild/06b_b5_decode_once.md`, v0.7.0 B5b); remove after B5b | #392, #40, #337, #219, #42 | Why `gpu_image_prep` slows under concurrency: diagnosis, byte-budget admission, fewer syncs, concurrency shape |
-| [faces_ocr_resident_crops_plan.md](faces_ocr_resident_crops_plan.md) | open (step 1 done, step 2 rejected; steps 3-4 in `v070_rebuild/06c_b5_crops_ocr_faces.md` and `07d`, v0.7.0 B5c and B5d); remove after B5c | #220 | uint8 OCR input, width-bucketed recognition, face alignment on resident frames |
 | [processing_plans_plan.md](processing_plans_plan.md) | open (P1 done; P0, P2-P6 in `v070_rebuild/06d_b5_processing_plans.md`, v0.7.0 B5d); remove after B5d | #67 | Request-driven processing plans: closed branch vocabulary, per-route defaults, fail-closed validation, one resolved plan driving the CPU route and the `gpu_image_prep` BLS, per-branch metrics, skip-proof tests |
 | [release_acceptance_plan.md](release_acceptance_plan.md) | open (method for R-final, `v070_rebuild/07_release_acceptance.md`; the run is mostly scripted in `acceptance_run.sh`); remove at R-final RP-9 | #54 | The scripted clean-install-to-uninstall run that gates each release |
 | [cluster_search_makemodel_plan.md](cluster_search_makemodel_plan.md) | open (parked research; W2, the W3 privacy part and W4 shipped; v0.8.0 and later) | #341 to #346, #347, #353, #354, #356, #372, #379 | Clustering and semantic search for faces, objects, whole images and items; fine-grained make/model workflow; attribute signals and plate identity text; measurement standard |
 | [deployment_profiles_plan.md](deployment_profiles_plan.md) | open (planned 5 Dec 2026; owner decisions of 5 Dec at its top, ten open questions in its section 14); remove when its lane 15 merges | n/a | Homelab footprints (`tiny`, `small`: about 10 containers, one GPU, merged Celery workers, idle model unload), the AWS cloud box and one-click listings, the Helm chart with KEDA scaling per queue; measured footprint of today's install, acceptance bars, lanes in order |
 | [storage_layout_plan.md](storage_layout_plan.md) | open (planned 5 Dec 2026; owner decisions in its section 6); remove at its step 10 | n/a | Dev-machine storage: one home per artifact type (install, model cache, datasets, envs, Rust output), content-verified duplicate list and hard-link dedupe, Rust target hygiene with a gate script, old local image tags, the quiet-window move of the shared install |
-
-## Deletions of 2026-11-05
-
-None. The superseded-plan check found no top-level plan whose still-needed content is fully carried in `v070_rebuild/`: `task_queue_plan.md`, `codebase_audit_plan.md` and `model_family_versions_plan.md` are the source of the `Q-`, `BA-`/`OS-`/`GPU-`/`FE-`/`T-`/`OPS-`/`CC-`/`SEC-` and `U-` IDs the lane files cite; the open plans are removed by the batch that finishes them; `release_acceptance_plan.md` is the method the R-final run follows (removed at RP-9). `task_queue_plan.md` carries a banner marking its Redis, lease and file-lock design as superseded.
 
 ## Issues without a plan doc
 

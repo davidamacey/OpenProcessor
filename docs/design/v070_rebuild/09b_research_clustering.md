@@ -5,12 +5,12 @@
 
 | Field | Value |
 |---|---|
-| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in [03d_stage4_job_families.md](03d_stage4_job_families.md) (W2.3a and W2.3b), [03b_stage2_control_data.md](03b_stage2_control_data.md), [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md), [05_b4_stateless_api.md](05_b4_stateless_api.md) and [06e_w5e_plate_text.md](06e_w5e_plate_text.md); one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
+| Superseded parts | the landing lanes, waves and file ownership of this plan's section 8, its GPU lock and its GPU-hour estimates are superseded by the program (review RR-16, owner answers of 2026-11-04): lanes in `03d_stage4_job_families.md` (W2.3a and W2.3b), `03b_stage2_control_data.md`, `03f_stage6_scheduler_scaleout.md`, `05_b4_stateless_api.md` and `06e_w5e_plate_text.md`; one lock `gpu<N>.lock` per card shared by every topic ([traceability.md](reference/traceability.md) X-14); short tiered runs under a cap of about 10 GPU hours before the tag ([v070_rebuild/08_research_prototype_track.md.md](08_research_prototype_track.md) section 2.1). A fresh agent loads those files first |
 | Status | plan, research. Nothing here is implemented or measured anew. Written 2026-11-04 against `origin/main` at `497315954` |
 | Scope | grouping of curation items and region boxes (class level), faces (identity level) and whole images (scene level); detector-class roots as a partition source; graph, linkage, density and community methods; incremental against batch; versioned partitions with stable ids; GPU clustering; the visual judge, its calibration and the blind human re-judge |
 | Companion file | [09c_research_clustering_protocol.md](09c_research_clustering_protocol.md): the prototype protocol (section 6 of this plan), the experiments, the judge procedure in full, GPU etiquette and stop rules. This file holds what is decided or to be built; file b holds how it is measured |
 | Absorbs | the umbrella plan of #346 and the judge plan of #406 (both former `docs/design/issue_plans/` files, deleted in this commit; git history keeps them). Their corrections C1-C15, failure register and judge design are folded into sections 2, 4, 9 and file b |
-| Depends on | the PostgreSQL + Celery + Valkey foundation ([02](02_control_plane_database.md), [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md)): long jobs are Celery tasks with `jobs` rows; OpenSearch keeps search and vector data. Research experiments run after the v0.7.0 tag (MQ-9); the seams in section 5 are proposed for the rebuild itself |
+| Depends on | the PostgreSQL + Celery + Valkey foundation (`02`, [02a](02a_postgres_schema.md), [02b](02b_jobs_locking_events.md)): long jobs are Celery tasks with `jobs` rows; OpenSearch keeps search and vector data. Research experiments run after the v0.7.0 tag (MQ-9); the seams in section 5 are proposed for the rebuild itself |
 | Issues | tracker #346; #406 (judge); #398 (detector-class roots, design owned by the auto-label research plan); interfaces to #416 (near-duplicates), #347 and #365 (encoders), #400 (attribute signals), #401 (plate text), #435 and #436 (frame vectors and group-by-image) |
 | Reader | a fresh agent with no memory of this session. Every proposed table, field, kind and route has a name, a type and an owning plan file and lane |
 
@@ -311,7 +311,7 @@ on fresh real data). "Owner" names the plan that runs the experiment.
 
 ## 5. Seams the v0.7.0 rebuild must include
 
-Principle: one owner per value ([02](02_control_plane_database.md) section 2). PostgreSQL
+Principle: one owner per value (`02` section 2). PostgreSQL
 owns the partition record, cluster identities, membership snapshots, human review state,
 calibrations and validations. OpenSearch owns the **served** assignment on items and boxes as search
 data (02 section 3.4), written by one projection path, exactly like the class-name projection
@@ -648,12 +648,12 @@ contracts` in the same commit.
 | Seam | Plan file to change | Lane |
 |---|---|---|
 | Tables 5.1 S-core, retention rows | [02a](02a_postgres_schema.md) (new section "Clustering"), section 9 | B2 stage 1, lane 1A (`0001_control_plane`, `src/db/models/clustering.py`) |
-| `project_state` keys `last_clustering`, `region_cluster_partition_marker`, `region_cluster_refine_marker`, `cluster_refresh` removed | [02a](02a_postgres_schema.md) section 4, [02](02_control_plane_database.md) section 3.2 | 1A |
-| Queue `cluster`, service `cluster-worker` | [02b](02b_jobs_locking_events.md) 7.3, [03a](03a_stage1_foundation.md) 1B-2 | 1B, 1C |
-| Kinds `cluster_run`, `cluster_projection_sync`; `region_cluster` removed; IVF retrain out of `autolabel` | [02b](02b_jobs_locking_events.md) 2.1, [03d](03d_stage4_job_families.md) lane 4B (owns `region_cluster_jobs.py`) and 4D (owns `autolabel`) | 4B (new "clustering" family), 4D removes the retrain |
-| Persons as `cluster_run(target=face)` | [03d](03d_stage4_job_families.md) 4C-7 | 4C |
-| Beat `cluster_refresh` starts `cluster_run` | [03f](03f_stage6_scheduler_scaleout.md) | stage 6 |
-| OpenSearch fields 5.3, the projection writer, the ratchet test | [02](02_control_plane_database.md) 3.4 | 4B (mapping migration through `src/clients/curation_opensearch/` migrations) |
+| `project_state` keys `last_clustering`, `region_cluster_partition_marker`, `region_cluster_refine_marker`, `cluster_refresh` removed | [02a](02a_postgres_schema.md) section 4, `02` section 3.2 | 1A |
+| Queue `cluster`, service `cluster-worker` | [02b](02b_jobs_locking_events.md) 7.3, `03a` 1B-2 | 1B, 1C |
+| Kinds `cluster_run`, `cluster_projection_sync`; `region_cluster` removed; IVF retrain out of `autolabel` | [02b](02b_jobs_locking_events.md) 2.1, `03d` lane 4B (owns `region_cluster_jobs.py`) and 4D (owns `autolabel`) | 4B (new "clustering" family), 4D removes the retrain |
+| Persons as `cluster_run(target=face)` | `03d` 4C-7 | 4C |
+| Beat `cluster_refresh` starts `cluster_run` | `03f` | stage 6 |
+| OpenSearch fields 5.3, the projection writer, the ratchet test | `02` 3.4 | 4B (mapping migration through `src/clients/curation_opensearch/` migrations) |
 | `cluster_profile` kind and axes | [02a](02a_postgres_schema.md) section 4 | B2 stage 2 (config store) |
 | Routes and wire 5.5 S-core | [curation_api_contract.md](../curation_api_contract.md) | 4B with `make contracts` |
 | S-later tables and routes | this plan, section 8 lanes L3-L5 | after a research PASS |
@@ -812,12 +812,12 @@ stability >= 0.95 does not ship regardless of its quality.
 
 | File | Change |
 |---|---|
-| [02_control_plane_database.md](02_control_plane_database.md) | 3.2: rows "cluster-refresh growth state" and "region-cluster markers, `last_clustering.json`" go to `cluster_partitions`/`cluster_activations`, not `project_state`; 3.4: the cluster ids on items are the projection of 5.3; 4.2/4.4: `region_cluster` and the IVF retrain become `cluster_run` |
+| `02_control_plane_database.md` | 3.2: rows "cluster-refresh growth state" and "region-cluster markers, `last_clustering.json`" go to `cluster_partitions`/`cluster_activations`, not `project_state`; 3.4: the cluster ids on items are the projection of 5.3; 4.2/4.4: `region_cluster` and the IVF retrain become `cluster_run` |
 | [02a_postgres_schema.md](02a_postgres_schema.md) | add the S-core tables (a "Clustering" section after section 5); `project_state.key` CHECK drops `cluster_refresh`, `region_cluster_refine_marker`, `region_cluster_partition_marker`, `last_clustering`; `config_documents.kind` adds `cluster_profile`; `config_activations.axis` adds `clustering_item`, `clustering_region_box`; section 9 retention rows for partitions and memberships |
 | [02b_jobs_locking_events.md](02b_jobs_locking_events.md) | 2.1: add `cluster_run`, `cluster_projection_sync`; remove `region_cluster`; `persons_cluster` per 5.2 note; 4.1: `IVF_RETRAIN` advisory lock removed (folded into `cluster_run`); 7.3: queue `cluster`, service `cluster-worker` |
-| [03a_stage1_foundation.md](03a_stage1_foundation.md) | 1A-2 adds `src/db/models/clustering.py`; 1B-2 `TaskQueues` adds `cluster`; 1C-2 adds the `cluster-worker` service |
-| [03d_stage4_job_families.md](03d_stage4_job_families.md) | 4B becomes the clustering family (L1, L1b, L1c of section 8) and owns the OpenSearch field migration; 4C-7 per the persons note; 4D removes the IVF retrain from `autolabel` and reads the serving partition |
-| [03f_stage6_scheduler_scaleout.md](03f_stage6_scheduler_scaleout.md) | `op.periodic.cluster_refresh` starts `cluster_run`; the reaper prunes partitions per 5.1 |
+| `03a_stage1_foundation.md` | 1A-2 adds `src/db/models/clustering.py`; 1B-2 `TaskQueues` adds `cluster`; 1C-2 adds the `cluster-worker` service |
+| `03d_stage4_job_families.md` | 4B becomes the clustering family (L1, L1b, L1c of section 8) and owns the OpenSearch field migration; 4C-7 per the persons note; 4D removes the IVF retrain from `autolabel` and reads the serving partition |
+| `03f_stage6_scheduler_scaleout.md` | `op.periodic.cluster_refresh` starts `cluster_run`; the reaper prunes partitions per 5.1 |
 | [decision_register.md](reference/decision_register.md), [traceability.md](reference/traceability.md) | new decision rows for J1-J4 and J17 if approved; #346 and #406 rows point to this plan and file b; the former `issue-346-plan.md` and `issue-406-plan.md` are deleted |
 | [prior_plans_reconciliation.md](reference/prior_plans_reconciliation.md) | record the two deleted issue plans as absorbed here |
 | [09g_research_gpu_pipeline.md](09g_research_gpu_pipeline.md) | prefix its experiments and windows `GP-` (this plan uses `CL-` and `CRW-`) |

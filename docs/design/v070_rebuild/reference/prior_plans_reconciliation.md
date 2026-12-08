@@ -37,7 +37,7 @@ and 6.
 
 **Old B2 and B4 task IDs.** This file was written before B2 was re-planned on PostgreSQL. Its
 references to `03b` 2A-2C, `03c` 2D-2F and 2E-n, the `2G` lane and B4 `4C` are the former IDs; their
-current lanes are in the table of [03_b2_overview.md](../03_b2_overview.md) section 14 and, task by
+current lanes are in the table of `03_b2_overview.md` section 14 and, task by
 task, in [traceability.md](traceability.md) section 1.
 
 **Dispositions** (one per unfinished item):
@@ -138,7 +138,7 @@ rollback 138/138, lock rule held). `scripts/bench/vlm_rate.py` does not exist.
 | W6 taxonomy as data and a classification-crop export | defer v0.9.0; must use the B1 registry document by name (B1 1B) |
 | W8 visual judge | #406: `clu:CL-1` in research wave RW-3 ([09c_research_clustering_protocol.md](../09c_research_clustering_protocol.md) section 5) |
 | W-UI review screens | defer v0.9.0, with each feature |
-| W12 identity text (plates) | #401: superseded by [09h_research_plate_text.md](../09h_research_plate_text.md); lands as wave W5e ([06e](../06e_w5e_plate_text.md), RD-3 answered as recommended) |
+| W12 identity text (plates) | #401: superseded by [09h_research_plate_text.md](../09h_research_plate_text.md); lands as wave W5e (`06e`, RD-3 answered as recommended) |
 | 6.7 attribute signals | #400: superseded by [09f_research_spatial_attributes.md](../09f_research_spatial_attributes.md); research wave RW-5 |
 | `target=frame`, `group_by=image` | #435, #436 (v0.9.0) |
 | 10: eleven issues "to create" | do not file now (owner rule: no growing issue list); file each when its wave starts |
@@ -524,7 +524,7 @@ name the leases `label_op` and `label_undo` instead of `write.lock`, `undo.lock`
 
 ### 3.2 R-final (`07_release_acceptance.md`)
 
-*Folded into [07_release_acceptance.md](../07_release_acceptance.md) (RF-70 to RF-76, RP-7 to RP-9).*
+*Folded into `07_release_acceptance.md` (RF-70 to RF-76, RP-7 to RP-9).*
 Add a section "4.5 Checks carried from `release_acceptance_plan.md`":
 
 | ID | Check | How | Pass |
@@ -547,8 +547,8 @@ Add to section 3 (release prep):
 
 ### 3.3 B2 (`03_b2_overview.md` stages)
 
-*Folded into [03d](../03d_stage4_job_families.md) (2A and 2C doc syncs), [03f](../03f_stage6_scheduler_scaleout.md)
-2E-2 and [03_b2_overview.md](../03_b2_overview.md) section 17.*
+*Folded into `03d` (2A and 2C doc syncs), `03f`
+2E-2 and `03_b2_overview.md` section 17.*
 
 - **`03d_stage4_job_families.md` track 2A, the `assist_run` family commit: add** "update the
   `selectable_assist_plan.md` Deviations line that says a restart ends a run `interrupted` through
@@ -568,8 +568,8 @@ No ADD. The old plans' fan-out and event-log items are already in 4A-2 (region u
 
 ### 3.5 B5 (v0.7.0, D-37)
 
-*Folded into [06a](../06a_b5_baseline.md) (5a-S8, 5a-A5), [06b](../06b_b5_decode_once.md) (5b-D2),
-[06c](../06c_b5_crops_ocr_faces.md) (5c-K4) and [06_b5_overview.md](../06_b5_overview.md) section 10 (the three
+*Folded into `06a` (5a-S8, 5a-A5), `06b` (5b-D2),
+`06c` (5c-K4) and [06_b5_overview.md](../06_b5_overview.md) section 10 (the three
 deferred rows; Waves 8 and 10 are v0.8.0).*
 
 **`06a_b5_baseline.md` track `sweeps`: 5a-S8 Triton warmup and memory pools.**

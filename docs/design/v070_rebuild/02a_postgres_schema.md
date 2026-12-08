@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | plan, not started |
-| Part of | [02_control_plane_database.md](02_control_plane_database.md) (read its sections 2 and 3 first) |
-| Built by | B2 stage 1 (all tables, one initial Alembic revision), used by stages 2-6 ([03_b2_overview.md](03_b2_overview.md)) |
+| Part of | `02_control_plane_database.md` (read its sections 2 and 3 first) |
+| Built by | B2 stage 1 (all tables, one initial Alembic revision), used by stages 2-6 (`03_b2_overview.md`) |
 | Research seams | the tables the seven research plans need are in [02d_research_seam_schema.md](02d_research_seam_schema.md) (revisions `0002`-`0004`); the changes they make to tables of this file are edited in place below and listed in 02d section 1 (approved by the owner 2026-11-04, RD-1 of [00d](reference/owner_questions.md)) |
 | Server | PostgreSQL 18 (latest stable major on 2026-11-04; 19 is a release candidate). The schema needs at least 15 (`NULLS NOT DISTINCT`) and 18 (`uuidv7()`); the exact image tag is in `01_package_pins.md` (written on its own branch) |
 
@@ -51,7 +51,7 @@ Tables of this file (the research tables are indexed in [02d](02d_research_seam_
   `MetaData` (`ix_`, `uq_`, `ck_`, `fk_`, `pk_` as in
   [the Alembic naming guide](https://alembic.sqlalchemy.org/en/latest/naming.html#the-importance-of-naming-constraints)),
   set before the first revision because it cannot be added later without renaming every constraint
-  (the OpenTranscribe lesson in [02](02_control_plane_database.md) section 8).
+  (the OpenTranscribe lesson in `02` section 8).
 - Entity primary keys `uuid DEFAULT uuidv7()` (time-ordered, so B-tree inserts stay local;
   [UUID functions](https://www.postgresql.org/docs/18/functions-uuid.html)). A job's id is also its
   Celery `task_id`.
@@ -69,7 +69,7 @@ Tables of this file (the research tables are indexed in [02d](02d_research_seam_
 - `jsonb` only for document-shaped bodies that are validated by a pydantic model on write and on
   read (D-59). Identity, ownership, revision, status and every value a constraint needs are columns.
 - No absolute file paths: blob references are `storage_key text` relative to a storage root
-  ([02c](02c_migration_ops_tests.md) section 5).
+  (`02c` section 5).
 - Creation order inside `0001_control_plane`: `projects` and its satellites, then `jobs`, then
   every table that references `jobs` (`search_projection_tasks`, `projection_states`, the dataset,
   training and model tables).
@@ -465,7 +465,7 @@ Rules:
 - **Counts** (`sample_count`, `validated_count`) are not stored: the list route runs one terms
   aggregation on `items.class_id` (plus a filter aggregation for validated) and joins it.
 - **Rename and merge** write the class rows and a `search_projection_tasks` row in one transaction;
-  the `class_projection_sync` job applies it to items ([02](02_control_plane_database.md) section
+  the `class_projection_sync` job applies it to items (`02` section
   3.3). Merge also deprecates the source and sets `merged_into`.
 - The per-process registry cache is keyed by `class_registries.revision` (one indexed read).
 

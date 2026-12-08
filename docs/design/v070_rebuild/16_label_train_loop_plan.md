@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Status | plan, revision 2 (2026-11-16): revision 1 with its independent review resolved (1 blocker, 18 major, 12 minor; section 9). Nothing here is built |
-| Companions | [16a](16a_label_train_loop_slices.md): the slices in plan 18a's template, the exact changes 18b and 18 need; [16b](16b_label_train_loop_schema.md): the DDL, the concurrency rules, erasure |
+| Companions | `16a`: the slices in plan 18a's template, the exact changes 18b and 18 need; `16b`: the DDL, the concurrency rules, erasure |
 | Evidence | [labelling_decisions_m16_0.md](../../research/labelling_decisions_m16_0.md) (written "M16-0" below, with its section): the labelling measurement on public sets under two cost models, re-tabulated from the raw rows for this revision |
-| Reads with | [14](14_roadmap.md) stage 4; [18](18_backend_rust_port_plan.md) sections 0, 2.3, 2.5, 3.5, 8; [18a](18a_backend_rust_port_slices.md) sections 1.1, 2.2; [18b](18b_backend_rust_port_later_slices.md) R3a, R5, R5e, R8 to R11; [15a](15a_storage_schema.md); [02d](02d_research_seam_schema.md) section 2.2; [09c](09c_research_clustering_protocol.md); [VISION_AND_GOALS.md](../../VISION_AND_GOALS.md) |
+| Reads with | [14](14_roadmap.md) stage 4; [18](18_backend_rust_port_plan.md) sections 0, 2.3, 2.5, 3.5, 8; [18a](18a_backend_rust_port_slices.md) sections 1.1, 2.2; `18b` R3a, R5, R5e, R8 to R11; [15a](15a_storage_schema.md); [02d](02d_research_seam_schema.md) section 2.2; [09c](09c_research_clustering_protocol.md); [VISION_AND_GOALS.md](../../VISION_AND_GOALS.md) |
 | Not in scope | face grouping, scenes and events, video; the region stage (18b R7); the gallery's views |
 
 ## 0. The person's job, and what "better" means
@@ -211,8 +211,8 @@ Rust `cluster_run` and backstops `cluster_place`; with B5 it backstops `head_fit
 ## 6. Slices, schema
 
 The slices, in order, with 18a's template, and the exact changes 18b and 18 need:
-[16a](16a_label_train_loop_slices.md). The DDL, the concurrency rules, the class and erasure
-matrices: [16b](16b_label_train_loop_schema.md).
+`16a`. The DDL, the concurrency rules, the class and erasure
+matrices: `16b`.
 
 ## 7. Deliberately not built now
 
