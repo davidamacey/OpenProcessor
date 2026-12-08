@@ -29,8 +29,7 @@ own Rust kernels, no Triton, TensorRT or DeepStream in the target). Start at
 [`v080_rust/00_plan.md`](v080_rust/00_plan.md) (goal and bars, crate map, per-model decisions, media paths,
 phases and gates, GPU windows, owner questions); [`01_lane_cards.md`](v080_rust/01_lane_cards.md) holds one
 card per lane and [`02_sources.md`](v080_rust/02_sources.md) the evidence and the results record. It
-supersedes `native_image_runtime_plan.md`, `sam3rs_plan.md`, `rust_gpu_crates_plan.md` and
-`rust_image_backend_research.md`, which carry a pointer to it until they are deleted.
+replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
@@ -72,8 +71,6 @@ Each is removed in the PR of the batch named (removal waves R-2 and R-3 of `v070
 | [release_acceptance_plan.md](release_acceptance_plan.md) | open (method for R-final, `v070_rebuild/07_release_acceptance.md`; the run is mostly scripted in `acceptance_run.sh`); remove at R-final RP-9 | #54 | The scripted clean-install-to-uninstall run that gates each release |
 | [cluster_search_makemodel_plan.md](cluster_search_makemodel_plan.md) | open (parked research; W2, the W3 privacy part and W4 shipped; v0.8.0 and later) | #341 to #346, #347, #353, #354, #356, #372, #379 | Clustering and semantic search for faces, objects, whole images and items; fine-grained make/model workflow; attribute signals and plate identity text; measurement standard |
 | [deployment_profiles_plan.md](deployment_profiles_plan.md) | open (planned 5 Dec 2026; owner decisions of 5 Dec at its top, ten open questions in its section 14); remove when its lane 15 merges | n/a | Homelab footprints (`tiny`, `small`: about 10 containers, one GPU, merged Celery workers, idle model unload), the AWS cloud box and one-click listings, the Helm chart with KEDA scaling per queue; measured footprint of today's install, acceptance bars, lanes in order |
-| [sam3rs_plan.md](sam3rs_plan.md) | superseded by [`v080_rust/`](v080_rust/00_plan.md) (8 Dec 2026); kept as evidence until deleted | n/a | Replace the PyTorch SAM 3 segmenter with a small Rust service on the `sam3rs` crate: spike and two adoption gates (library, then the shipped service), multi-prompt route, the 0.5 score floor as a product change, weights hashes and licence handling, image, installer and release changes |
-| [native_image_runtime_plan.md](native_image_runtime_plan.md) | superseded by [`v080_rust/`](v080_rust/00_plan.md) (8 Dec 2026); kept as evidence until deleted | n/a | A native Rust GPU runtime for every image model: the same TensorRT plans run inside the frame engine (no Triton hop), SAM 3 through sam3rs, video off DeepStream later; evidence from OpenTranscribe and avencera, options, gates per family, lanes and the deletion schedule |
 | [storage_layout_plan.md](storage_layout_plan.md) | open (planned 5 Dec 2026; owner decisions in its section 6); remove at its step 10 | n/a | Dev-machine storage: one home per artifact type (install, model cache, datasets, envs, Rust output), content-verified duplicate list and hard-link dedupe, Rust target hygiene with a gate script, old local image tags, the quiet-window move of the shared install |
 
 ## Deletions of 2026-11-05

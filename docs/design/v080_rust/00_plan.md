@@ -580,8 +580,8 @@ product route (owner, 6 Dec); Triton and DeepStream deleted only after their gat
 
 ## 13. What this replaces
 
-Superseded by this folder. Each carries a pointer here until it is deleted (owner direction: no
-clutter); after deletion, read it at `efdbd4835` with `git show efdbd4835:docs/design/<file>`:
+Superseded by this folder and deleted on 8 Dec 2026 (owner direction: no clutter). Read any of them at
+`efdbd4835` with `git show efdbd4835:docs/design/<file>`:
 
 | Superseded file | Replaced by | Kept in |
 |---|---|---|
