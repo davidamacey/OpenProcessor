@@ -8,6 +8,7 @@ mod blocks;
 mod decode;
 mod model;
 mod ops;
+pub mod oriented;
 mod tensor;
 
 pub use blocks::{Block, BlockKind, C3k2Mode};

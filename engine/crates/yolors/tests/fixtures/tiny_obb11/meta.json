@@ -1,0 +1,7 @@
+{
+  "classes": 3,
+  "family": "yolo11",
+  "min_rows_with_detections": 5,
+  "scale": "t",
+  "task": "obb"
+}

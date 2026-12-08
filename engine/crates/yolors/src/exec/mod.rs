@@ -12,15 +12,17 @@ pub use device::{DeviceError, DeviceSession, ModelFiles};
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};
 
-use crate::arch::{Lowered, Spec, lower};
+use crate::arch::{Lowered, Spec, Task, lower};
 use crate::plan;
-use crate::{Detections, SpecError};
+use crate::{Answer, SpecError};
 
 /// A model ready to run on the host.
 #[derive(Debug)]
 pub struct HostSession {
     program: Program,
     weights: Vec<Vec<f32>>,
+    task: Task,
+    classes: usize,
 }
 
 /// Why a session could not be built or a run failed.
@@ -56,6 +58,8 @@ impl HostSession {
         let session = Self {
             program: lowered.program.clone(),
             weights,
+            task: spec.task,
+            classes: spec.class_names.len(),
         };
         Ok((session, lowered))
     }
@@ -66,17 +70,18 @@ impl HostSession {
         &self.program
     }
 
-    /// Runs `batch` images of planar `uint8` input and returns each image's detections.
+    /// Runs `batch` images of planar `uint8` input and returns each image's answer: detections,
+    /// oriented detections or class probabilities, by the model's task.
     ///
     /// # Errors
     ///
     /// [`RunError`] for an empty batch or an input of the wrong size.
-    pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<Detections>, RunError> {
+    pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<Answer>, RunError> {
         if batch == 0 {
             return Err(RunError::EmptyBatch);
         }
         let arena = plan::arena(&self.program, batch)?;
         let rows = host::run(&self.program, &self.weights, &arena, batch, input)?;
-        Ok(Detections::split(&rows, batch))
+        Ok(Answer::split(self.task, self.classes, &rows, batch))
     }
 }

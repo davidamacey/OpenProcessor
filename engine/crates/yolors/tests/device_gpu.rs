@@ -11,13 +11,13 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{assert_same_rows, bytes, golden, tiny, tiny_dir};
+use common::{assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
 };
-use yolors::Detections;
+use yolors::Answer;
 use yolors::arch::lower;
 use yolors::exec::{DeviceSession, HostSession, ModelFiles};
 use yolors::weights;
@@ -69,11 +69,13 @@ fn session(card: &Card, max_batch: usize) -> DeviceSession {
 }
 
 /// Each image's rows as `[x1, y1, x2, y2, score, class]` floats.
-fn rows(detections: &[Detections]) -> Vec<Vec<f32>> {
-    detections
+fn rows(answers: &[Answer]) -> Vec<Vec<f32>> {
+    answers
         .iter()
-        .map(|d| {
-            d.rows
+        .map(|a| {
+            a.detections()
+                .expect("a detector's answer")
+                .rows
                 .iter()
                 .flat_map(|r| {
                     [
@@ -125,4 +127,69 @@ fn a_session_refuses_a_batch_it_was_not_built_for() {
     assert!(device.run(0, &[]).is_err());
     assert!(device.run(2, &vec![0; 2 * 3 * 64 * 64]).is_err());
     assert!(device.run(1, &[0; 5]).is_err());
+}
+
+/// The oriented-box and classification models on the card: the answers are the host session's (a
+/// classifier's probabilities within the product's summation order, its ranking the same; an
+/// oriented model's keep set and rows the same), and an image alone is an image in a batch.
+#[test]
+fn the_device_answers_are_the_host_answers_for_the_oriented_and_classification_models() {
+    let Some(card) = card() else { return };
+    for name in ["tiny_obb26", "tiny_obb11", "tiny_cls26", "tiny_cls11"] {
+        let (manifest, spec) = task_model(name);
+        let image = bytes(common::task_golden(name).get("small/input"));
+        let lowered = lower(&spec, (64, 64)).expect("lowers");
+        let plan = weights::load(&task_dir(name), &manifest, &lowered.weights).expect("weights");
+        let (host, _) = HostSession::new(&spec, (64, 64), plan).expect("a host session");
+        let want = host.run(2, &image).expect("host run");
+        let mut device = DeviceSession::new(
+            &card.runtime,
+            (&card.store, &ModelId::new(name)),
+            ModelFiles {
+                folder: &task_dir(name),
+                manifest: &manifest,
+                spec: &spec,
+            },
+            ((64, 64), 2),
+        )
+        .expect("a device session");
+        let got = device.run(2, &image).expect("device run");
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            match (g, w) {
+                (Answer::Classes(g), Answer::Classes(w)) => {
+                    common::assert_close(&format!("{name} image {i}"), &g.probs, &w.probs, 1e-4);
+                    let order = |c: &yolors::Classification| {
+                        c.top_k(c.probs.len())
+                            .iter()
+                            .map(|(i, _)| *i)
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(order(g), order(w), "{name} image {i}: ranking");
+                }
+                (Answer::Oriented(g), Answer::Oriented(w)) => {
+                    assert_eq!(
+                        g.rows.len(),
+                        w.rows.len(),
+                        "{name} image {i}: keep set size"
+                    );
+                    for (a, b) in g.rows.iter().zip(&w.rows) {
+                        assert_eq!(a.class, b.class, "{name} image {i}");
+                        common::assert_close(
+                            &format!("{name} image {i} box"),
+                            &[a.rbox[0], a.rbox[1], a.rbox[2], a.rbox[3], a.angle, a.score],
+                            &[b.rbox[0], b.rbox[1], b.rbox[2], b.rbox[3], b.angle, b.score],
+                            1e-3,
+                        );
+                    }
+                }
+                _ => panic!("{name}: the device and the host answer different tasks"),
+            }
+        }
+        let one = image.len() / 2;
+        let alone = device.run(1, &image[..one]).expect("one image");
+        assert_eq!(
+            alone[0], got[0],
+            "{name}: alone or in a batch, the same bits"
+        );
+    }
 }

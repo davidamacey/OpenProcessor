@@ -15,15 +15,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
-use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
 use gpu_nn::net::host::Arena;
+use gpu_nn::net::{Program, RowForm, Step};
 use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
 
-use crate::arch::{Spec, lower};
+use crate::arch::{Spec, Task, lower};
 use crate::manifest::Manifest;
 use crate::weights::{self, LoadError};
-use crate::{Detections, SpecError, plan};
+use crate::{Answer, SpecError, plan};
 
 /// Why a device session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +59,8 @@ pub struct DeviceSession {
     bound: Vec<Bound>,
     arena: DeviceArena,
     input_hw: (usize, usize),
+    task: Task,
+    classes: usize,
 }
 
 impl std::fmt::Debug for DeviceSession {
@@ -100,8 +102,8 @@ impl DeviceSession {
                 "a session serves at least one image".into(),
             ));
         }
-        let runner = Runner::load(runtime)?;
         let lowered = lower(model.spec, input_hw)?;
+        let runner = runner_for(runtime, &lowered.program)?;
         let host = weights::load(model.folder, model.manifest, &lowered.weights)?;
         let mut resident = Vec::with_capacity(host.len());
         for (plan, values) in lowered.weights.iter().zip(&host) {
@@ -128,6 +130,8 @@ impl DeviceSession {
             bound,
             arena,
             input_hw,
+            task: model.spec.task,
+            classes: model.spec.class_names.len(),
         })
     }
 
@@ -144,13 +148,13 @@ impl DeviceSession {
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][h][w]`) and returns each image's
-    /// detections.
+    /// answer by the model's task.
     ///
     /// # Errors
     ///
     /// [`DeviceError::Batch`] for an empty or too large batch or an input of the wrong size;
     /// [`DeviceError::Cuda`] when a launch or the copy fails.
-    pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<Detections>, DeviceError> {
+    pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<Answer>, DeviceError> {
         let (h, w) = self.input_hw;
         if batch == 0 || batch > self.bound.len() {
             return Err(DeviceError::Batch(format!(
@@ -169,6 +173,25 @@ impl DeviceSession {
         let bound = &mut self.bound[batch - 1];
         bound.run(&self.runner, &self.input, &weights)?;
         let rows = bound.read_output(&self.runner)?;
-        Ok(Detections::split(&rows, batch))
+        Ok(Answer::split(self.task, self.classes, &rows, batch))
     }
+}
+
+/// A runner with the launchers the program's steps need: cuBLASLt for the classifier's linear
+/// layer, the `obb` area for the oriented-box steps; the others stay unloaded, so a detector needs
+/// neither built.
+fn runner_for(runtime: &Arc<NnRuntime>, program: &Program) -> Result<Runner, CudaRunError> {
+    let linear = program.steps.iter().any(|s| matches!(s, Step::Linear(_)));
+    let oriented = program.steps.iter().any(|s| {
+        matches!(s, Step::ObbDecode(_) | Step::ObbNms(_))
+            || matches!(s, Step::Decode(d) if d.form == RowForm::Oriented)
+    });
+    let mut runner = Runner::load(runtime)?;
+    if linear {
+        runner = runner.with_linear()?;
+    }
+    if oriented {
+        runner = runner.with_obb()?;
+    }
+    Ok(runner)
 }

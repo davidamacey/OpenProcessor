@@ -308,3 +308,43 @@ fn the_row_writers_copy_the_selected_boxes_exactly() {
         }
     }
 }
+
+/// Boxes `[x, y, w, h, angle]` of one image as the suppression takes them, scores `best`, class 0.
+fn survivors(boxes: &[[f32; 5]], best: &[f32], rule: &Suppress) -> Vec<f32> {
+    let flat: Vec<f32> = boxes.iter().flatten().copied().collect();
+    suppress((&flat, best, &vec![0; best.len()]), (1, best.len()), rule)
+}
+
+#[test]
+fn equal_scores_go_to_the_lower_anchor_and_an_earlier_box_drops_a_later_one_even_if_it_was_dropped()
+{
+    let rule = Suppress {
+        agnostic: true,
+        ..RULE
+    };
+    // Two identical boxes with one score: the first survives, the second is its duplicate.
+    let twin = [10.0, 10.0, 12.0, 4.0, 0.3];
+    let kept = survivors(&[twin, twin], &[0.6, 0.6], &rule);
+    assert_eq!(
+        kept,
+        [0.6, 0.0],
+        "ties keep the lower anchor (torch.argsort is unspecified)"
+    );
+    let kept = survivors(&[twin, twin], &[0.5, 0.6], &rule);
+    assert_eq!(
+        kept,
+        [0.0, 0.6],
+        "the higher score ranks first whatever its anchor"
+    );
+    // Fast-NMS, not greedy NMS: A overlaps B and B overlaps C, A does not overlap C. Greedy NMS
+    // keeps C (its only overlapper, B, was dropped); Fast-NMS drops it as well.
+    let a = [10.0, 10.0, 10.0, 4.0, 0.0];
+    let b = [14.0, 10.0, 10.0, 4.0, 0.0];
+    let c = [18.0, 10.0, 10.0, 4.0, 0.0];
+    let kept = survivors(&[a, b, c], &[0.9, 0.8, 0.7], &Suppress { iou: 0.4, ..rule });
+    assert_eq!(kept, [0.9, 0.0, 0.0]);
+    // A box with the class offset is a different box: class-aware keeps the twin of another class.
+    let flat: Vec<f32> = [twin, twin].iter().flatten().copied().collect();
+    let aware = suppress((&flat, &[0.6, 0.5], &[0, 1]), (1, 2), &RULE);
+    assert_eq!(aware, [0.6, 0.5]);
+}

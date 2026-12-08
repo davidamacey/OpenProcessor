@@ -52,6 +52,8 @@ pub enum BlockKind {
     Sppf {
         /// The input is added to the output.
         add: bool,
+        /// `cv1` has the `SiLU` activation (YOLO11's SPPF; YOLO26's has none).
+        silu: bool,
     },
     /// `Attention` with `heads`.
     Attention {
@@ -163,8 +165,8 @@ fn c2f(w: &Weights, name: &str, x: &Tensor, (n, mode): (usize, Option<C3k2Mode>)
     conv(w, &format!("{name}.cv2"), &concat(&refs), (1, true))
 }
 
-fn sppf(w: &Weights, name: &str, x: &Tensor, add_shortcut: bool) -> Tensor {
-    let mut ys = vec![conv(w, &format!("{name}.cv1"), x, (1, false))];
+fn sppf(w: &Weights, name: &str, x: &Tensor, (add_shortcut, silu): (bool, bool)) -> Tensor {
+    let mut ys = vec![conv(w, &format!("{name}.cv1"), x, (1, silu))];
     for _ in 0..3 {
         let next = maxpool5(&ys[ys.len() - 1]);
         ys.push(next);
@@ -195,7 +197,7 @@ impl Block {
             BlockKind::C2f { n } => c2f(w, name, x, (n, None)),
             BlockKind::C3k { n } => c3k(w, name, x, n),
             BlockKind::C3k2 { n, mode } => c2f(w, name, x, (n, Some(mode))),
-            BlockKind::Sppf { add } => sppf(w, name, x, add),
+            BlockKind::Sppf { add, silu } => sppf(w, name, x, (add, silu)),
             BlockKind::Attention { heads } => attention(w, name, x, heads),
             BlockKind::PsaBlock { heads } => psa_block(w, name, x, heads),
             BlockKind::C2psa { n } => c2psa(w, name, x, n),

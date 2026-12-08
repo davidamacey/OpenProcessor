@@ -57,7 +57,11 @@ pub(crate) fn lower(
                 attn: *attn,
             },
         )?,
-        Module::Sppf { k, n, add, .. } => sppf::lower(lw, name, x, out, (*k, *n, *add))?,
+        Module::Sppf {
+            k, n, add, silu, ..
+        } => {
+            sppf::lower(lw, name, x, out, (*k, *n, *add, *silu))?;
+        }
         Module::C2psa { n, .. } => c2psa::lower(lw, name, x, out, *n)?,
         Module::Upsample { factor } => {
             if *factor != 2 {
@@ -65,7 +69,7 @@ pub(crate) fn lower(
             }
             lw.upsample2(x, out);
         }
-        Module::Concat | Module::Detect => {}
+        Module::Concat | Module::Detect | Module::Obb { .. } | Module::Classify => {}
     }
     Ok(())
 }
