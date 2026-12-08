@@ -15,8 +15,10 @@
 //! with other lanes, nothing may still write it) and the wait's answer tells a lost context from
 //! the photo's own failure, as the Python engine's `_check_context` does.
 
+mod alloc;
 pub mod encoder;
 mod ffi;
+pub mod hardware;
 pub mod status;
 
 use std::fmt;
@@ -31,7 +33,24 @@ use crate::frame_pool::{AllocError, DeviceBuf, FramePool};
 use crate::pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
 pub use encoder::{Chroma, EncodeError, Encoder, Encoders};
 use ffi::{LaneObjects, Shared, StreamInfo};
+pub use hardware::{HardwareProbe, HardwareUnavailable, MAX_HARDWARE_BATCH};
 pub use status::{Backend, NvjpegFailure, NvjpegStatus};
+
+/// The photo size, in pixels, whose nvJPEG buffers a lane keeps. nvJPEG's device and pinned
+/// buffers of a lane only grow, to the largest photo it decoded, and sit outside the frame cap
+/// (F3, plan section 7); the engine sizes its lanes for photos of this size
+/// (`frame_engine::lane_budget::SIZED_FOR_MEGAPIXELS`, tied to this constant by a test). A lane
+/// that decoded a larger photo gives its buffers back once the decode is waited for.
+pub const RETAIN_PIXELS: u64 = 26_000_000;
+
+/// Whether a photo of this size grows a lane's buffers past what the engine budgets for.
+pub fn exceeds_retention(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) > RETAIN_PIXELS
+}
+
+/// What one hardware batch answers: one entry per input, `None` for a photo the engine did not
+/// take.
+pub type HardwareBatch = Vec<Option<Decoded>>;
 
 /// Why a lane gave no frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,6 +168,8 @@ pub struct Lane {
     frames: FramePool,
     /// Encoded inputs nvJPEG may still read, released at the next stream wait.
     held: Vec<Bytes>,
+    /// A photo larger than [`RETAIN_PIXELS`] grew the buffers since the last release.
+    oversized: bool,
 }
 
 impl fmt::Debug for Lane {
@@ -184,6 +205,7 @@ impl Lane {
             .objects
             .parse(&data)
             .map_err(|e| self.after_failure(e))?;
+        self.oversized |= exceeds_retention(info.width, info.height);
         for backend in Backend::ORDER {
             if !self
                 .objects
@@ -211,15 +233,81 @@ impl Lane {
         Err(DecodeError::Unsupported)
     }
 
-    /// Wait for the lane's stream, then release the encoded inputs nvJPEG read.
+    /// Whether this lane can decode on the card's hardware JPEG engine.
+    pub fn hardware_ready(&self) -> bool {
+        self.objects.hardware_ready()
+    }
+
+    /// Queue the hardware engine's batched decode of `inputs` on the lane's stream (no wait;
+    /// the inputs are held until [`Lane::synchronize`]). The answer has one entry per input:
+    /// `Some` for a photo the engine decodes (baseline, single scan, one or three components),
+    /// `None` for one it does not, or all `None` when the lane has no engine. The caller decodes
+    /// the `None` ones with [`Lane::decode`], which also reports a bad file: a header the engine
+    /// could not read is treated as not taken, never as a verdict.
     ///
     /// # Errors
     ///
-    /// [`DecodeError::Cuda`] when the stream wait fails; the encoded inputs are then kept.
+    /// [`DecodeError::Nvjpeg`] when more than [`MAX_HARDWARE_BATCH`] inputs are given or the
+    /// batch call fails, [`DecodeError::Alloc`] when a frame cannot be had.
+    pub fn decode_hardware_batch(
+        &mut self,
+        inputs: Vec<Bytes>,
+    ) -> Result<HardwareBatch, DecodeError> {
+        if inputs.len() > MAX_HARDWARE_BATCH {
+            return Err(DecodeError::Nvjpeg(NvjpegFailure {
+                call: "decode_hardware_batch (more inputs than MAX_HARDWARE_BATCH)",
+                status: NvjpegStatus(2),
+            }));
+        }
+        let mut out: HardwareBatch = inputs.iter().map(|_| None).collect();
+        if !self.objects.hardware_ready() {
+            return Ok(out);
+        }
+        self.held.extend(inputs.iter().cloned());
+        let mut taken: Vec<(usize, StreamInfo, DeviceFrame)> = Vec::new();
+        for (i, data) in inputs.iter().enumerate() {
+            if let Ok(Some(info)) = self.objects.hardware_supported(data) {
+                let frame = self.alloc_frame(info)?;
+                taken.push((i, info, frame));
+            }
+        }
+        if taken.is_empty() {
+            return Ok(out);
+        }
+        let datas: Vec<&[u8]> = taken.iter().map(|(i, ..)| &inputs[*i][..]).collect();
+        let dsts: Vec<(u64, usize, StreamInfo)> = taken
+            .iter()
+            .map(|(_, info, frame)| (frame.device_addr(), frame.byte_len(), *info))
+            .collect();
+        self.objects
+            .hardware_decode_batch(&datas, &dsts, self.stream.raw())
+            .map_err(|e| self.after_failure(e))?;
+        for (i, info, frame) in taken {
+            out[i] = Some(Decoded {
+                frame,
+                components: info.components,
+                backend: Backend::Hardware,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Wait for the lane's stream, then release the encoded inputs nvJPEG read. A lane whose
+    /// buffers a photo over [`RETAIN_PIXELS`] grew gives them back here.
+    ///
+    /// # Errors
+    ///
+    /// [`DecodeError::Cuda`] when the stream wait fails (the encoded inputs are then kept);
+    /// [`DecodeError::Nvjpeg`] when the buffers could not be made again after their release.
     pub fn synchronize(&mut self) -> Result<(), DecodeError> {
         let waited = self.stream.synchronize();
         if waited.is_ok() {
             self.held.clear();
+            if std::mem::take(&mut self.oversized) {
+                self.objects
+                    .release_buffers()
+                    .map_err(DecodeError::Nvjpeg)?;
+            }
         }
         waited.map_err(DecodeError::Cuda)
     }
@@ -261,6 +349,7 @@ impl Drop for Lane {
 pub struct Lanes {
     pool: WorkerPool<Lane>,
     version: (i32, i32, i32),
+    hardware: HardwareProbe,
     encoders: Encoders,
 }
 
@@ -269,6 +358,7 @@ impl fmt::Debug for Lanes {
         f.debug_struct("Lanes")
             .field("lanes", &self.pool.threads())
             .field("nvjpeg", &self.version)
+            .field("hardware", &self.hardware)
             .finish_non_exhaustive()
     }
 }
@@ -297,6 +387,7 @@ impl Lanes {
                 .map_err(DecodeError::Library)?,
         );
         let version = shared.version();
+        let hardware = shared.hardware().clone();
         let encoders = Encoders::new(Arc::clone(&shared));
         let frames = frames.clone();
         let pool = WorkerPool::new("gpu-frame-lane", count, move |index| {
@@ -309,6 +400,7 @@ impl Lanes {
                 stream,
                 frames: frames.clone(),
                 held: Vec::new(),
+                oversized: false,
             })
         })
         .map_err(|e| match e {
@@ -323,6 +415,7 @@ impl Lanes {
         Ok(Self {
             pool,
             version,
+            hardware,
             encoders,
         })
     }
@@ -343,6 +436,30 @@ impl Lanes {
             lane.synchronize()?;
             Ok(decoded)
         })
+    }
+
+    /// Decode `data` as one batch on the hardware engine of the next free lane and wait for its
+    /// stream; see [`Lane::decode_hardware_batch`] for the answer's shape.
+    ///
+    /// # Errors
+    ///
+    /// [`JobError::Cancelled`] when `cancel` is already set and [`JobError::Closed`] when the lanes
+    /// are shut down; decode failures arrive through the handle.
+    pub fn decode_hardware_batch(
+        &self,
+        data: Vec<Bytes>,
+        cancel: &CancelToken,
+    ) -> Result<JobHandle<Result<HardwareBatch, DecodeError>>, JobError> {
+        self.run(cancel, move |lane| {
+            let decoded = lane.decode_hardware_batch(data)?;
+            lane.synchronize()?;
+            Ok(decoded)
+        })
+    }
+
+    /// Whether the card's hardware JPEG engine is in use, and the recorded reason when it is not.
+    pub fn hardware(&self) -> &HardwareProbe {
+        &self.hardware
     }
 
     /// Run `job` on the next free lane (decode, then the caller's own work on the lane's
@@ -403,5 +520,18 @@ mod tests {
             code: crate::cuda::CUresult::CUDA_ERROR_ILLEGAL_ADDRESS,
         });
         assert!(lost.is_context_lost() && !lost.is_out_of_memory());
+    }
+
+    #[test]
+    fn a_photo_over_the_retained_size_is_the_one_whose_buffers_are_given_back() {
+        assert!(!exceeds_retention(5_000, 5_200), "26.0 MP is kept");
+        assert!(exceeds_retention(5_000, 5_201), "26.005 MP is released");
+        assert!(!exceeds_retention(6_000, 4_000), "24 MP");
+        assert!(exceeds_retention(12_000, 9_000), "108 MP");
+        assert!(
+            exceeds_retention(u32::MAX, u32::MAX),
+            "the product does not wrap"
+        );
+        assert!(!exceeds_retention(0, 0));
     }
 }

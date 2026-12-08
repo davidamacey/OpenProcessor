@@ -2,8 +2,8 @@
 //! `scripts/codegen/frame_engine_lane_budget.py` answered, and the constants it was run with.
 
 use frame_engine::lane_budget::{
-    HEADROOM_PERCENT, LaneFit, NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE, SIZED_FOR_MEGAPIXELS,
-    default_lanes, lanes_that_fit, sized_megapixels,
+    HEADROOM_PERCENT, LaneFit, MEASURED_KNEE_LANES, NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE,
+    SIZED_FOR_MEGAPIXELS, default_lanes, default_lanes_unfitted, lanes_that_fit, sized_megapixels,
 };
 use serde_json::Value;
 
@@ -71,4 +71,52 @@ fn the_default_is_the_cores_or_what_fits() {
     assert_eq!(default_lanes(4, tight), 4);
     assert_eq!(sized_megapixels(100.0), 26.0);
     assert_eq!(sized_megapixels(12.0), 12.0);
+}
+
+/// Cards by total memory in GiB: what the engine sees free once the context and the region are
+/// taken is the total less 1.5 GiB, and the pool cap is 2 GiB.
+const CARD_GIB: [u64; 8] = [4, 8, 12, 16, 24, 48, 80, 141];
+
+#[test]
+fn the_default_never_passes_the_measured_knee_on_any_card_or_core_count() {
+    let gib = 1u64 << 30;
+    for total in CARD_GIB {
+        let free = total * gib - gib * 3 / 2;
+        let fit = lanes_that_fit(free, 2 * gib, SIZED_FOR_MEGAPIXELS);
+        for cores in [1, 2, 4, 8, 16, 24, 25, 32, 48, 64, 128, 256] {
+            let got = default_lanes(cores, fit);
+            assert!(
+                got <= MEASURED_KNEE_LANES,
+                "{total} GiB, {cores} cores: {got} lanes"
+            );
+            assert!(
+                got <= cores && got <= fit.lanes.max(1),
+                "{total} GiB, {cores} cores"
+            );
+            assert!(got >= 1);
+        }
+    }
+    let roomy = lanes_that_fit(80 * gib, 2 * gib, SIZED_FOR_MEGAPIXELS);
+    assert!(
+        roomy.lanes > MEASURED_KNEE_LANES,
+        "the memory alone would allow more"
+    );
+    assert_eq!(default_lanes(128, roomy), MEASURED_KNEE_LANES);
+    assert_eq!(MEASURED_KNEE_LANES, 24, "the A6000 sweep's peak");
+}
+
+#[test]
+fn the_lanes_keep_buffers_for_exactly_the_photo_size_the_budget_assumes() {
+    let sized_pixels = SIZED_FOR_MEGAPIXELS * 1e6;
+    assert_eq!(gpu_frame::nvjpeg::RETAIN_PIXELS as f64, sized_pixels);
+    assert!(!gpu_frame::nvjpeg::exceeds_retention(5_000, 5_200));
+    assert!(gpu_frame::nvjpeg::exceeds_retention(5_001, 5_200));
+}
+
+#[test]
+fn without_a_card_reading_the_cores_are_still_capped_at_the_knee() {
+    assert_eq!(default_lanes_unfitted(128), MEASURED_KNEE_LANES);
+    assert_eq!(default_lanes_unfitted(25), MEASURED_KNEE_LANES);
+    assert_eq!(default_lanes_unfitted(24), 24);
+    assert_eq!(default_lanes_unfitted(6), 6);
 }

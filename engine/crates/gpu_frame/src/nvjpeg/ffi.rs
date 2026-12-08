@@ -41,10 +41,14 @@ use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::{result, sys};
+use cudakit::cudarc::driver::sys;
 
 use crate::budget::ByteCount;
 use crate::cuda::{Context, MemPool};
+use crate::nvjpeg::alloc::{
+    Counters, DevAllocatorV2, PinnedAllocatorV2, dev_free, dev_malloc, pinned_free, pinned_malloc,
+};
+use crate::nvjpeg::hardware::{HardwareProbe, HardwareUnavailable};
 use crate::nvjpeg::status::{Backend, NvjpegFailure, NvjpegStatus, check};
 
 pub(super) type Status = c_int;
@@ -66,34 +70,8 @@ pub(super) struct NvjpegImage {
     pub(super) pitch: [usize; 4],
 }
 
-type DevMalloc = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, usize, CudaStream) -> c_int;
-type DevFree = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, CudaStream) -> c_int;
-
-/// `nvjpegDevAllocatorV2_t`.
-#[repr(C)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "mirrors the C struct nvjpegDevAllocatorV2_t, whose fields are named so"
-)]
-struct DevAllocatorV2 {
-    dev_malloc: DevMalloc,
-    dev_free: DevFree,
-    dev_ctx: *mut c_void,
-}
-
-/// `nvjpegPinnedAllocatorV2_t` (the same callback shapes).
-#[repr(C)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "mirrors the C struct nvjpegPinnedAllocatorV2_t, whose fields are named so"
-)]
-struct PinnedAllocatorV2 {
-    pinned_malloc: DevMalloc,
-    pinned_free: DevFree,
-    pinned_ctx: *mut c_void,
-}
-
 const NVJPEG_BACKEND_DEFAULT: c_int = 0;
+const NVJPEG_FLAGS_DEFAULT: c_uint = 0;
 const NVJPEG_OUTPUT_RGBI: c_int = 5;
 const NVJPEG_FLAGS_UPSAMPLING_WITH_INTERPOLATION: c_uint = 1 << 5;
 
@@ -149,6 +127,11 @@ fn_table!(Fns {
     nvjpegDecodeJpegHost: fn(Handle, Decoder, State, DecodeParams, JpegStream) -> Status;
     nvjpegDecodeJpegTransferToDevice: fn(Handle, Decoder, State, JpegStream, CudaStream) -> Status;
     nvjpegDecodeJpegDevice: fn(Handle, Decoder, State, *mut NvjpegImage, CudaStream) -> Status;
+    nvjpegGetHardwareDecoderInfo: fn(Handle, *mut c_uint, *mut c_uint) -> Status;
+    nvjpegJpegStateCreate: fn(Handle, *mut State) -> Status;
+    nvjpegDecodeBatchedInitialize: fn(Handle, State, c_int, c_int, c_int) -> Status;
+    nvjpegDecodeBatchedSupported: fn(Handle, JpegStream, *mut c_int) -> Status;
+    nvjpegDecodeBatched: fn(Handle, State, *const *const u8, *const usize, *mut NvjpegImage, CudaStream) -> Status;
 });
 
 // The encoder's entry points (nvJPEG documentation 2.3.5, "JPEG Encoding"), a table of their own
@@ -202,139 +185,6 @@ fn version_of(lib: &libloading::Library) -> Result<(i32, i32, i32), String> {
     Ok((v[0], v[1], v[2]))
 }
 
-/// What the allocator callbacks reach through their context pointer.
-struct Counters {
-    ctx: Arc<Context>,
-    pool: Arc<MemPool>,
-    device: DeviceAccount,
-    host: Arc<ByteCount>,
-}
-
-/// Where nvJPEG's device bytes are accounted: counted exactly, never charged to the frame cap
-/// (the module documentation of `budget.rs` says why).
-struct DeviceAccount {
-    count: Arc<ByteCount>,
-}
-
-impl DeviceAccount {
-    /// Account `size` bytes nvJPEG asks for; the allocation itself may still fail on the card.
-    fn take(&self, size: usize) -> bool {
-        self.count.add(size);
-        true
-    }
-
-    /// Give back what [`DeviceAccount::take`] accounted.
-    fn give(&self, size: usize) {
-        self.count.sub(size);
-    }
-}
-
-/// Device bytes for nvJPEG: counted in the device count, taken from the engine's pool on nvJPEG's stream,
-/// usable on any stream once this returns (the allocating stream is waited for). Answers
-/// non-zero on failure, which nvJPEG reports as `NVJPEG_STATUS_ALLOCATOR_FAILURE`.
-unsafe extern "C" fn dev_malloc(
-    ctx: *mut c_void,
-    out: *mut *mut c_void,
-    size: usize,
-    stream: CudaStream,
-) -> c_int {
-    // SAFETY: `ctx` points at the `Counters` held by the `Shared` that created the handle, which
-    // outlives every object of the handle (they hold the `Shared`); access is shared, read only.
-    let c = unsafe { &*ctx.cast::<Counters>() };
-    if c.ctx.bind().is_err() || !c.device.take(size) {
-        return 1;
-    }
-    let raw_stream = stream.cast::<sys::CUstream_st>();
-    // SAFETY: the pool is live; nvJPEG passes its stream or the legacy default stream; the
-    // allocation is handed to nvJPEG, which frees it once through `dev_free`.
-    let Ok(ptr) = (unsafe { c.pool.alloc_raw(size.max(1), raw_stream) }) else {
-        c.device.give(size);
-        return 1;
-    };
-    // SAFETY: the stream is the one the allocation was ordered on; waiting makes the memory
-    // usable from the lane's own stream too.
-    let waited = unsafe { result::stream::synchronize(raw_stream) };
-    if c.ctx.check("cuStreamSynchronize", waited).is_err() {
-        // Freed in order on the same stream; nvJPEG never saw the pointer.
-        // SAFETY: `ptr` came from this pool just above and is freed once.
-        let _ = unsafe { c.pool.free_raw(ptr, raw_stream) };
-        c.device.give(size);
-        return 1;
-    }
-    // SAFETY: `out` is nvJPEG's valid out-parameter.
-    unsafe { *out = ptr as *mut c_void };
-    0
-}
-
-/// Gives back what `dev_malloc` allocated. The whole context is waited for first, so no stream
-/// still reads the buffer whatever stream nvJPEG passes, as the default `cudaFree` would ensure.
-unsafe extern "C" fn dev_free(
-    ctx: *mut c_void,
-    ptr: *mut c_void,
-    size: usize,
-    stream: CudaStream,
-) -> c_int {
-    // SAFETY: as in `dev_malloc`.
-    let c = unsafe { &*ctx.cast::<Counters>() };
-    if c.ctx.synchronize().is_err() {
-        return 1;
-    }
-    // SAFETY: `ptr` came from `dev_malloc` on this pool and is freed once; nothing uses it (the
-    // context was synchronised above).
-    let freed = unsafe {
-        c.pool
-            .free_raw(ptr as u64, stream.cast::<sys::CUstream_st>())
-    };
-    c.device.give(size);
-    i32::from(freed.is_err())
-}
-
-/// Pinned host bytes for nvJPEG, counted in the [`ByteCount`].
-unsafe extern "C" fn pinned_malloc(
-    ctx: *mut c_void,
-    out: *mut *mut c_void,
-    size: usize,
-    _stream: CudaStream,
-) -> c_int {
-    // SAFETY: as in `dev_malloc`.
-    let c = unsafe { &*ctx.cast::<Counters>() };
-    if c.ctx.bind().is_err() {
-        return 1;
-    }
-    // SAFETY: a plain page-locked allocation handed to nvJPEG, freed once by `pinned_free`.
-    match c.ctx.check("cuMemHostAlloc", unsafe {
-        result::malloc_host(size.max(1), 0)
-    }) {
-        Ok(p) => {
-            c.host.add(size);
-            // SAFETY: `out` is nvJPEG's valid out-parameter.
-            unsafe { *out = p };
-            0
-        }
-        Err(_) => 1,
-    }
-}
-
-/// Gives back what `pinned_malloc` allocated, after the context finished any copy from it.
-unsafe extern "C" fn pinned_free(
-    ctx: *mut c_void,
-    ptr: *mut c_void,
-    size: usize,
-    _stream: CudaStream,
-) -> c_int {
-    // SAFETY: as in `dev_malloc`.
-    let c = unsafe { &*ctx.cast::<Counters>() };
-    if c.ctx.synchronize().is_err() {
-        return 1;
-    }
-    // SAFETY: `ptr` came from `pinned_malloc` and is freed once, with no copy in flight.
-    let freed = c
-        .ctx
-        .check("cuMemFreeHost", unsafe { result::free_host(ptr) });
-    c.host.sub(size);
-    i32::from(freed.is_err())
-}
-
 /// The library, one handle created with the counting allocators, and one decoder per backend.
 /// The handle and the decoders are shared by every lane: the handle is documented thread safe;
 /// sharing the decoders is what the Python lanes and the throwaway pipeline do (practice, not a
@@ -344,6 +194,10 @@ pub(crate) struct Shared {
     enc: EncFns,
     handle: Handle,
     decoders: [(Backend, Decoder); 2],
+    /// A second handle created for `NVJPEG_BACKEND_HARDWARE` (the engine decodes only through
+    /// the batched API of a handle made for it); null when the probe found no engine.
+    hw_handle: Handle,
+    hardware: HardwareProbe,
     version: (i32, i32, i32),
     // The callbacks' context and allocator descriptions, at fixed addresses for the handle's life.
     dev_alloc: Box<DevAllocatorV2>,
@@ -383,14 +237,12 @@ impl Shared {
         let fns = unsafe { Fns::load(lib) }.map_err(lacks)?;
         // SAFETY: as above.
         let enc = unsafe { EncFns::load(lib) }.map_err(lacks)?;
-        let counters = Arc::new(Counters {
-            ctx: ctx.clone(),
-            pool: pool.clone(),
-            device: DeviceAccount {
-                count: device.clone(),
-            },
-            host: host.clone(),
-        });
+        let counters = Arc::new(Counters::new(
+            ctx.clone(),
+            pool.clone(),
+            device.clone(),
+            host.clone(),
+        ));
         // The callbacks only read through this pointer (atomics and shared handles).
         let cptr: *mut c_void = Arc::as_ptr(&counters).cast_mut().cast();
         let mut dev_alloc = Box::new(DevAllocatorV2 {
@@ -425,6 +277,8 @@ impl Shared {
                 (Backend::GpuHybrid, ptr::null_mut()),
                 (Backend::Hybrid, ptr::null_mut()),
             ],
+            hw_handle: ptr::null_mut(),
+            hardware: HardwareProbe::Unavailable(HardwareUnavailable::NoEngine),
             version,
             dev_alloc,
             pinned_alloc,
@@ -441,7 +295,46 @@ impl Shared {
             .map_err(|e| e.to_string())?;
             shared.decoders[i].1 = d;
         }
+        shared.probe_hardware();
         Ok(shared)
+    }
+
+    /// Ask the library for the hardware backend: create a handle for it and count its engines.
+    /// A card without the engine answers a status or zero engines; either is recorded as the
+    /// reason and the handle is destroyed, so the lanes decode on the other backends.
+    fn probe_hardware(&mut self) {
+        let mut h: Handle = ptr::null_mut();
+        // SAFETY: the allocator descriptions live in boxes owned by `self`, which destroys the
+        // handle before dropping them; `h` is a valid out-parameter.
+        let created = check("nvjpegCreateExV2", unsafe {
+            (self.fns.nvjpegCreateExV2)(
+                Backend::Hardware.raw(),
+                &raw mut *self.dev_alloc,
+                &raw mut *self.pinned_alloc,
+                NVJPEG_FLAGS_DEFAULT,
+                &raw mut h,
+            )
+        });
+        let answer = created.and_then(|()| {
+            let (mut engines, mut cores) = (0 as c_uint, 0 as c_uint);
+            // SAFETY: `h` is the live handle just created; both counts are valid out-parameters.
+            check("nvjpegGetHardwareDecoderInfo", unsafe {
+                (self.fns.nvjpegGetHardwareDecoderInfo)(h, &raw mut engines, &raw mut cores)
+            })
+            .map(|()| (engines, cores))
+        });
+        self.hardware = HardwareProbe::from_answer(answer);
+        if self.hardware.is_available() {
+            self.hw_handle = h;
+        } else if !h.is_null() {
+            // SAFETY: `h` was created above and is destroyed once; nothing was made from it.
+            unsafe { (self.fns.nvjpegDestroy)(h) };
+        }
+    }
+
+    /// What the probe found.
+    pub(crate) fn hardware(&self) -> &HardwareProbe {
+        &self.hardware
     }
 
     pub(crate) fn version(&self) -> (i32, i32, i32) {
@@ -452,12 +345,17 @@ impl Shared {
     pub(super) fn encoder(&self) -> (&EncFns, Handle) {
         (&self.enc, self.handle)
     }
+}
 
-    fn decoder(&self, backend: Backend) -> Decoder {
-        match backend {
-            Backend::GpuHybrid => self.decoders[0].1,
-            Backend::Hybrid => self.decoders[1].1,
-        }
+/// The slot of a backend of the decoupled API; the hardware backend has none.
+fn slot(backend: Backend) -> Result<usize, NvjpegFailure> {
+    match backend {
+        Backend::GpuHybrid => Ok(0),
+        Backend::Hybrid => Ok(1),
+        Backend::Hardware => Err(NvjpegFailure {
+            call: "decoupled call on the hardware backend (batched API only)",
+            status: NvjpegStatus(2),
+        }),
     }
 }
 
@@ -472,6 +370,9 @@ impl Drop for Shared {
                 if !d.is_null() {
                     (self.fns.nvjpegDecoderDestroy)(*d);
                 }
+            }
+            if !self.hw_handle.is_null() {
+                (self.fns.nvjpegDestroy)(self.hw_handle);
             }
             if !self.handle.is_null() {
                 (self.fns.nvjpegDestroy)(self.handle);
@@ -488,9 +389,71 @@ pub(crate) struct StreamInfo {
     pub components: u32,
 }
 
+/// One lane's objects for the hardware engine: a state and a parsed-stream object made on the
+/// hardware handle, and the batch size the state was last initialised for (0 = not yet, or
+/// after a failed batch, which nvJPEG wants re-initialised).
+struct HwLane {
+    state: State,
+    stream: JpegStream,
+    batch: usize,
+}
+
+// SAFETY: the state and stream object move between threads as long as one thread uses them at a
+// time (nvJPEG documentation 1.3), which `&mut self` on every `LaneObjects` method enforces.
+unsafe impl Send for HwLane {}
+
+impl HwLane {
+    /// Create the objects on `shared`'s hardware handle; what was made is destroyed on failure.
+    fn create(shared: &Shared) -> Result<Self, NvjpegFailure> {
+        let f = &shared.fns;
+        let mut lane = Self {
+            state: ptr::null_mut(),
+            stream: ptr::null_mut(),
+            batch: 0,
+        };
+        // SAFETY: the hardware handle is live for as long as `shared`; the out-parameters are
+        // valid; a failure destroys what was made (null ones are skipped).
+        let made = unsafe {
+            check(
+                "nvjpegJpegStateCreate",
+                (f.nvjpegJpegStateCreate)(shared.hw_handle, &raw mut lane.state),
+            )
+            .and_then(|()| {
+                check(
+                    "nvjpegJpegStreamCreate",
+                    (f.nvjpegJpegStreamCreate)(shared.hw_handle, &raw mut lane.stream),
+                )
+            })
+        };
+        match made {
+            Ok(()) => Ok(lane),
+            Err(e) => {
+                lane.destroy(f);
+                Err(e)
+            }
+        }
+    }
+
+    fn destroy(&mut self, f: &Fns) {
+        // SAFETY: each object was created by `create` (null ones are skipped) and the lane's
+        // CUDA stream was synchronised by its owner; the state goes before the stream.
+        unsafe {
+            if !self.state.is_null() {
+                (f.nvjpegJpegStateDestroy)(self.state);
+            }
+            if !self.stream.is_null() {
+                (f.nvjpegJpegStreamDestroy)(self.stream);
+            }
+        }
+        self.state = ptr::null_mut();
+        self.stream = ptr::null_mut();
+    }
+}
+
 /// One lane's nvJPEG objects: a state per backend, each with its own pinned and device buffer
-/// (`nvjpeg_lanes.py`), one parsed-stream object and the decode parameters (RGBI output). Used by
-/// one thread at a time: `Send`, not `Sync`.
+/// (`nvjpeg_lanes.py`), one parsed-stream object and the decode parameters (RGBI output), and
+/// the hardware engine's objects when the card has the engine. Used by one thread at a time:
+/// `Send`, not `Sync`.
 pub(crate) struct LaneObjects {
     shared: Arc<Shared>,
     states: [State; 2],
@@ -498,11 +461,45 @@ pub(crate) struct LaneObjects {
     device: [BufferDevice; 2],
     stream: JpegStream,
     params: DecodeParams,
+    hw: Option<HwLane>,
 }
 
 // SAFETY: nvJPEG states, streams and buffers may move between threads as long as one thread uses
 // them at a time (documentation 1.3), which `&mut self` on every method enforces.
 unsafe impl Send for LaneObjects {}
+
+/// Parse `data`'s headers into `stream`. With `save_stream = 0` the object keeps pointers into
+/// `data`: the caller keeps `data` alive and unchanged until the lane's CUDA stream was
+/// synchronised after the decode.
+fn parse_into(
+    f: &Fns,
+    handle: Handle,
+    stream: JpegStream,
+    data: &[u8],
+) -> Result<StreamInfo, NvjpegFailure> {
+    let (mut w, mut h, mut n) = (0 as c_uint, 0 as c_uint, 0 as c_uint);
+    // SAFETY: `data` is live for the call and, by the contract above, until the decode's stream
+    // wait; `stream` and `handle` are the caller's live objects of the same handle.
+    unsafe {
+        check(
+            "nvjpegJpegStreamParse",
+            (f.nvjpegJpegStreamParse)(handle, data.as_ptr(), data.len(), 0, 0, stream),
+        )?;
+        check(
+            "nvjpegJpegStreamGetFrameDimensions",
+            (f.nvjpegJpegStreamGetFrameDimensions)(stream, &raw mut w, &raw mut h),
+        )?;
+        check(
+            "nvjpegJpegStreamGetComponentsNum",
+            (f.nvjpegJpegStreamGetComponentsNum)(stream, &raw mut n),
+        )?;
+    }
+    Ok(StreamInfo {
+        width: w,
+        height: h,
+        components: n,
+    })
+}
 
 impl LaneObjects {
     /// Create a lane's objects; the calling thread must have the context bound.
@@ -514,45 +511,14 @@ impl LaneObjects {
             device: [ptr::null_mut(); 2],
             stream: ptr::null_mut(),
             params: ptr::null_mut(),
+            hw: None,
         };
         let sh = lane.shared.clone();
         let f = &sh.fns;
-        // SAFETY: every call gets the live handle and a valid out-parameter; the allocator
-        // descriptions live in `sh`; on failure `lane` is dropped and destroys exactly the
-        // objects created so far (null ones are skipped).
+        lane.create_decoding()?;
+        // SAFETY: every call gets the live handle and a valid out-parameter; on failure `lane` is
+        // dropped and destroys exactly the objects created so far (null ones are skipped).
         unsafe {
-            for (i, backend) in Backend::ORDER.iter().enumerate() {
-                check(
-                    "nvjpegDecoderStateCreate",
-                    (f.nvjpegDecoderStateCreate)(
-                        sh.handle,
-                        sh.decoder(*backend),
-                        &raw mut lane.states[i],
-                    ),
-                )?;
-                let pinned_alloc = (&raw const *sh.pinned_alloc).cast_mut();
-                check(
-                    "nvjpegBufferPinnedCreateV2",
-                    (f.nvjpegBufferPinnedCreateV2)(
-                        sh.handle,
-                        pinned_alloc,
-                        &raw mut lane.pinned[i],
-                    ),
-                )?;
-                let dev_alloc = (&raw const *sh.dev_alloc).cast_mut();
-                check(
-                    "nvjpegBufferDeviceCreateV2",
-                    (f.nvjpegBufferDeviceCreateV2)(sh.handle, dev_alloc, &raw mut lane.device[i]),
-                )?;
-                check(
-                    "nvjpegStateAttachPinnedBuffer",
-                    (f.nvjpegStateAttachPinnedBuffer)(lane.states[i], lane.pinned[i]),
-                )?;
-                check(
-                    "nvjpegStateAttachDeviceBuffer",
-                    (f.nvjpegStateAttachDeviceBuffer)(lane.states[i], lane.device[i]),
-                )?;
-            }
             check(
                 "nvjpegJpegStreamCreate",
                 (f.nvjpegJpegStreamCreate)(sh.handle, &raw mut lane.stream),
@@ -566,52 +532,105 @@ impl LaneObjects {
                 (f.nvjpegDecodeParamsSetOutputFormat)(lane.params, NVJPEG_OUTPUT_RGBI),
             )?;
         }
+        // A card that passed the probe but cannot make the lane's engine objects decodes on the
+        // other backends: the lane has no hardware path, the rest of it is unaffected.
+        if sh.hardware().is_available() {
+            lane.hw = HwLane::create(&sh).ok();
+        }
         Ok(lane)
     }
 
-    /// Parse `data`'s headers into the lane's stream object. With `save_stream = 0` the object
-    /// keeps pointers into `data`: the caller keeps `data` alive and unchanged until the lane's
-    /// CUDA stream was synchronised after the decode (`nvjpeg.rs` holds it).
-    pub(crate) fn parse(&mut self, data: &[u8]) -> Result<StreamInfo, NvjpegFailure> {
-        let f = &self.shared.fns;
-        let (mut w, mut h, mut n) = (0 as c_uint, 0 as c_uint, 0 as c_uint);
-        // SAFETY: `data` is live for the call and, by this method's contract, until the decode's
-        // stream wait; the stream object and handle are this lane's live objects.
+    /// The states, pinned buffers and device buffers of both backends, each state with its
+    /// buffers attached. These are what grows to the largest photo decoded.
+    fn create_decoding(&mut self) -> Result<(), NvjpegFailure> {
+        let sh = self.shared.clone();
+        let f = &sh.fns;
+        // SAFETY: every call gets the live handle and a valid out-parameter; the allocator
+        // descriptions live in `sh`; on failure the caller's drop (or `destroy_decoding`)
+        // destroys exactly the objects created so far (null ones are skipped).
         unsafe {
-            check(
-                "nvjpegJpegStreamParse",
-                (f.nvjpegJpegStreamParse)(
-                    self.shared.handle,
-                    data.as_ptr(),
-                    data.len(),
-                    0,
-                    0,
-                    self.stream,
-                ),
-            )?;
-            check(
-                "nvjpegJpegStreamGetFrameDimensions",
-                (f.nvjpegJpegStreamGetFrameDimensions)(self.stream, &raw mut w, &raw mut h),
-            )?;
-            check(
-                "nvjpegJpegStreamGetComponentsNum",
-                (f.nvjpegJpegStreamGetComponentsNum)(self.stream, &raw mut n),
-            )?;
+            for (i, (_, decoder)) in sh.decoders.iter().enumerate() {
+                check(
+                    "nvjpegDecoderStateCreate",
+                    (f.nvjpegDecoderStateCreate)(sh.handle, *decoder, &raw mut self.states[i]),
+                )?;
+                let pinned_alloc = (&raw const *sh.pinned_alloc).cast_mut();
+                check(
+                    "nvjpegBufferPinnedCreateV2",
+                    (f.nvjpegBufferPinnedCreateV2)(
+                        sh.handle,
+                        pinned_alloc,
+                        &raw mut self.pinned[i],
+                    ),
+                )?;
+                let dev_alloc = (&raw const *sh.dev_alloc).cast_mut();
+                check(
+                    "nvjpegBufferDeviceCreateV2",
+                    (f.nvjpegBufferDeviceCreateV2)(sh.handle, dev_alloc, &raw mut self.device[i]),
+                )?;
+                check(
+                    "nvjpegStateAttachPinnedBuffer",
+                    (f.nvjpegStateAttachPinnedBuffer)(self.states[i], self.pinned[i]),
+                )?;
+                check(
+                    "nvjpegStateAttachDeviceBuffer",
+                    (f.nvjpegStateAttachDeviceBuffer)(self.states[i], self.device[i]),
+                )?;
+            }
         }
-        Ok(StreamInfo {
-            width: w,
-            height: h,
-            components: n,
-        })
+        Ok(())
+    }
+
+    /// Destroy what [`LaneObjects::create_decoding`] made, states before the buffers attached to
+    /// them. The lane's CUDA stream must have been synchronised by the caller.
+    fn destroy_decoding(&mut self) {
+        let f = &self.shared.fns;
+        // SAFETY: each object was created by this lane (null ones are skipped) and is destroyed
+        // once, then nulled.
+        unsafe {
+            for s in &mut self.states {
+                if !s.is_null() {
+                    (f.nvjpegJpegStateDestroy)(*s);
+                }
+                *s = ptr::null_mut();
+            }
+            for b in &mut self.pinned {
+                if !b.is_null() {
+                    (f.nvjpegBufferPinnedDestroy)(*b);
+                }
+                *b = ptr::null_mut();
+            }
+            for b in &mut self.device {
+                if !b.is_null() {
+                    (f.nvjpegBufferDeviceDestroy)(*b);
+                }
+                *b = ptr::null_mut();
+            }
+        }
+    }
+
+    /// Give back the buffers a large photo grew (nvJPEG's buffers only ever grow): destroy the
+    /// states and buffers and make them again, empty. The lane's CUDA stream must have been
+    /// synchronised, and no decode may be pending.
+    pub(crate) fn release_buffers(&mut self) -> Result<(), NvjpegFailure> {
+        self.destroy_decoding();
+        self.create_decoding()
+    }
+
+    /// Parse `data`'s headers into the lane's stream object (see [`parse_into`] for the
+    /// lifetime the caller owes `data`).
+    pub(crate) fn parse(&self, data: &[u8]) -> Result<StreamInfo, NvjpegFailure> {
+        parse_into(&self.shared.fns, self.shared.handle, self.stream, data)
     }
 
     /// Whether `backend` decodes the stream last parsed (nvJPEG answers 0 for supported).
     pub(crate) fn supported(&mut self, backend: Backend) -> Result<bool, NvjpegFailure> {
+        let decoder = self.shared.decoders[slot(backend)?].1;
         let mut answer: c_int = 1;
         // SAFETY: the decoder, stream object and params are live; `answer` is a valid out-param.
         check("nvjpegDecoderJpegSupported", unsafe {
             (self.shared.fns.nvjpegDecoderJpegSupported)(
-                self.shared.decoder(backend),
+                decoder,
                 self.stream,
                 self.params,
                 &raw mut answer,
@@ -637,14 +656,11 @@ impl LaneObjects {
                 status: NvjpegStatus(2),
             });
         }
-        let index = match backend {
-            Backend::GpuHybrid => 0,
-            Backend::Hybrid => 1,
-        };
+        let index = slot(backend)?;
         let (f, handle, decoder, state) = (
             &self.shared.fns,
             self.shared.handle,
-            self.shared.decoder(backend),
+            self.shared.decoders[index].1,
             self.states[index],
         );
         let mut image = NvjpegImage {
@@ -677,30 +693,124 @@ impl LaneObjects {
         }
         Ok(())
     }
+
+    /// Whether this lane can decode on the hardware engine.
+    pub(crate) fn hardware_ready(&self) -> bool {
+        self.hw.is_some()
+    }
+
+    /// Parse `data` on the hardware handle and ask whether the engine decodes it; the stream's
+    /// dimensions when it does, `None` when it does not (progressive, 4:1:0, 4:1:1, a component
+    /// count the engine lacks) or when the lane has no hardware path. `data` is kept alive by
+    /// the caller as for [`LaneObjects::parse`].
+    pub(crate) fn hardware_supported(
+        &self,
+        data: &[u8],
+    ) -> Result<Option<StreamInfo>, NvjpegFailure> {
+        let Some(hw) = &self.hw else {
+            return Ok(None);
+        };
+        let (f, handle) = (&self.shared.fns, self.shared.hw_handle);
+        let info = parse_into(f, handle, hw.stream, data)?;
+        let mut answer: c_int = 1;
+        // SAFETY: the hardware handle and this lane's parsed-stream object are live; `answer` is
+        // a valid out-parameter.
+        check("nvjpegDecodeBatchedSupported", unsafe {
+            (f.nvjpegDecodeBatchedSupported)(handle, hw.stream, &raw mut answer)
+        })?;
+        Ok((answer == 0).then_some(info))
+    }
+
+    /// Decode `inputs` as one batch on the hardware engine into the RGBI destinations `dsts`
+    /// (device address, byte length and parsed dimensions of each), on `cuda_stream`; device
+    /// work completes in stream order. `inputs` stay alive until the stream is synchronised. A
+    /// failed batch needs the state initialised again, which the next call does.
+    pub(crate) fn hardware_decode_batch(
+        &mut self,
+        inputs: &[&[u8]],
+        dsts: &[(u64, usize, StreamInfo)],
+        cuda_stream: sys::CUstream,
+    ) -> Result<(), NvjpegFailure> {
+        let bad = |call| NvjpegFailure {
+            call,
+            status: NvjpegStatus(2),
+        };
+        let n = inputs.len();
+        if n == 0 || n != dsts.len() || n > c_int::MAX as usize {
+            return Err(bad(
+                "hardware batch (inputs and destinations differ or are empty)",
+            ));
+        }
+        if dsts
+            .iter()
+            .any(|(_, len, info)| *len < info.width as usize * 3 * info.height as usize)
+        {
+            return Err(bad("hardware batch (an output is smaller than its frame)"));
+        }
+        let Some(hw) = self.hw.as_mut() else {
+            return Err(bad("hardware batch (no hardware engine on this lane)"));
+        };
+        let (f, handle) = (&self.shared.fns, self.shared.hw_handle);
+        let stream: CudaStream = cuda_stream.cast();
+        if hw.batch != n {
+            // SAFETY: the hardware handle and this lane's state are live; one CPU thread for the
+            // host part (the lane's own thread does the rest).
+            check("nvjpegDecodeBatchedInitialize", unsafe {
+                (f.nvjpegDecodeBatchedInitialize)(
+                    handle,
+                    hw.state,
+                    n as c_int,
+                    1,
+                    NVJPEG_OUTPUT_RGBI,
+                )
+            })?;
+            hw.batch = n;
+        }
+        let pointers: Vec<*const u8> = inputs.iter().map(|d| d.as_ptr()).collect();
+        let lengths: Vec<usize> = inputs.iter().map(|d| d.len()).collect();
+        let mut images: Vec<NvjpegImage> = dsts
+            .iter()
+            .map(|(addr, _, info)| NvjpegImage {
+                channel: [
+                    *addr as *mut u8,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                ],
+                pitch: [info.width as usize * 3, 0, 0, 0],
+            })
+            .collect();
+        // SAFETY: the arrays have `n` entries, the `n` the state was initialised for; every
+        // destination is a device buffer of at least `pitch x height` bytes (checked above); the
+        // inputs stay alive and unchanged until the lane's stream was
+        // synchronised (the caller holds them).
+        let done = check("nvjpegDecodeBatched", unsafe {
+            (f.nvjpegDecodeBatched)(
+                handle,
+                hw.state,
+                pointers.as_ptr(),
+                lengths.as_ptr(),
+                images.as_mut_ptr(),
+                stream,
+            )
+        });
+        if done.is_err() {
+            hw.batch = 0;
+        }
+        done
+    }
 }
 
 impl Drop for LaneObjects {
     fn drop(&mut self) {
+        self.destroy_decoding();
         let f = &self.shared.fns;
+        if let Some(hw) = &mut self.hw {
+            hw.destroy(f);
+        }
         // SAFETY: each object was created by this lane (null ones are skipped) and the lane's
-        // CUDA stream was synchronised by its owner before the drop; states go before the
-        // buffers attached to them.
+        // CUDA stream was synchronised by its owner before the drop.
         unsafe {
-            for s in self.states {
-                if !s.is_null() {
-                    (f.nvjpegJpegStateDestroy)(s);
-                }
-            }
-            for b in self.pinned {
-                if !b.is_null() {
-                    (f.nvjpegBufferPinnedDestroy)(b);
-                }
-            }
-            for b in self.device {
-                if !b.is_null() {
-                    (f.nvjpegBufferDeviceDestroy)(b);
-                }
-            }
             if !self.stream.is_null() {
                 (f.nvjpegJpegStreamDestroy)(self.stream);
             }
@@ -719,40 +829,5 @@ mod tests {
     fn a_missing_library_is_an_error_value() {
         let dir = std::env::temp_dir().join("gpu_frame-no-such-dir");
         assert!(open("libgpu_frame_no_such_library.so.0", Some(&dir)).is_err());
-    }
-
-    const MIB: usize = 1 << 20;
-
-    #[test]
-    fn grown_lane_buffers_never_refuse_a_later_frame_that_fits_the_cap() {
-        // the hold's sequence: 24 lanes each grew to a 24 MP photo's buffers (about 350 MB),
-        // then a 24 MP photo with no detections needs its 72 MB frame from a 4096 MiB cap
-        let cap = crate::budget::DeviceCap::new(4096 * MIB);
-        let count = Arc::new(ByteCount::default());
-        let device = DeviceAccount {
-            count: count.clone(),
-        };
-        for lane in 0..24 {
-            assert!(
-                device.take(350 * MIB),
-                "lane {lane} could not grow its buffers"
-            );
-        }
-        let frame = 6000 * 4000 * 3;
-        let held = cap.charge(frame).expect("the frame fits the cap");
-        drop(held);
-        // a frame larger than the whole cap is still refused, as gpu_memory
-        assert!(cap.charge(4097 * MIB).is_err());
-        assert_eq!(cap.in_use(), 0, "nvJPEG's buffers are not in the frame cap");
-        assert_eq!(
-            (count.in_use(), count.peak()),
-            (24 * 350 * MIB, 24 * 350 * MIB)
-        );
-        device.give(350 * MIB);
-        assert_eq!(
-            count.in_use(),
-            23 * 350 * MIB,
-            "a freed buffer is counted out"
-        );
     }
 }
