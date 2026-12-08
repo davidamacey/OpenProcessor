@@ -16,7 +16,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.reindex_reads import TableIndexState, page_sql
 from src.domain import vector_index as tick_vector_index
-from src.domain.embedding_spaces import Role, Status, Target, VectorIndexSpec
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.periodic import embedding_backfill as tick
 
@@ -290,6 +290,33 @@ async def test_a_refusal_other_than_busy_is_raised(
     monkeypatch.setattr(tick.start, 'build_again', refuse)
     with pytest.raises(RequestRejectedError):
         await tick.backfill_project(PROJECT, slot=1, now=NOW)
+
+
+@pytest.mark.asyncio
+async def test_a_typed_refusal_of_one_space_is_one_warning_and_the_others_still_start(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world['spaces'] = [space('refused'), space('free')]
+    world['missing'] = {'refused', 'free'}
+    warned: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        tick.logger, 'warning', lambda event, **kw: warned.append((event, kw)), raising=False
+    )
+    ask = tick.start.build_again
+
+    async def refuse_one(_s: Any, project: uuid.UUID, capacity: Any, **kw: Any) -> None:
+        if kw['key'] == 'refused':
+            raise EmbeddingSpaceError(
+                'embedding_space_state', 'refused is retiring; it cannot be built'
+            )
+        await ask(_s, project, capacity, **kw)
+
+    monkeypatch.setattr(tick.start, 'build_again', refuse_one)
+
+    assert await tick.backfill_project(PROJECT, slot=1, now=NOW) == ['free']
+    assert [(event, kw['space'], kw['code']) for event, kw in warned] == [
+        ('embedding_backfill_refused', 'refused', 'embedding_space_state')
+    ]
 
 
 class _Pages:

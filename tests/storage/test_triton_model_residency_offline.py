@@ -40,7 +40,8 @@ def test_the_revision_follows_the_identity_text_count_and_the_video_start_offset
 
 
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:
-    assert tuple(DEPLOYMENT_SETTING_KEYS) == apply.KEYS_0060
+    # revision 0070 added a key after these; its own test pins the full list
+    assert tuple(DEPLOYMENT_SETTING_KEYS)[: len(apply.KEYS_0060)] == apply.KEYS_0060
 
 
 def test_the_upgrade_swaps_the_check_for_the_wider_list_and_validates_it() -> None:
