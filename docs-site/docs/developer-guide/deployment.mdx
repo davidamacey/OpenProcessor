@@ -47,7 +47,7 @@ adds: `TIER_LIST` in `setup-openprocessor.sh` is `core curation segmenter vlm tr
 The choice is recorded in `OP_TIERS` and read by `src/config/installed_tiers.py`, so the API can tell a person
 exactly which `--tiers` command would add a missing project tier (`workspace_tiers_missing`). Adding the project
 tiers (`curation`, `vlm`, `trainer`) to a library-only install needs no re-ingest. The video tier is refused
-until the DeepStream licence is accepted: videos are then registered and played but not analysed.
+until the DeepStream license is accepted: videos are then registered and played but not analyzed.
 
 GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`, `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`,
 `VLM_GPU_ID`, `MEDIA_GPU_ID`); compose files pin no GPU. `./openprocessor gpu plan` prints the placement.
@@ -58,7 +58,7 @@ GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`, `SEGMENTER_GPU_I
 `python -m scripts.db.migrate upgrade`, and every other Python service waits for it to complete. At start each
 process calls `wait_for_dependencies` and the schema check in `src/db/schema_check.py`: it refuses with
 `dependency_unavailable: <name>` or `schema_not_current` naming both revisions; there is no degraded mode.
-`reject_retired_env` refuses any retired variable before anything else initialises. Passwords are files under
+`reject_retired_env` refuses any retired variable before anything else initializes. Passwords are files under
 `./secrets` (mode 600, made by the installer before compose runs); a service mounts only the files it needs.
 
 ## The installer

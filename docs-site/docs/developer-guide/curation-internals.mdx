@@ -35,7 +35,7 @@ Entry points: the upload receiver in Rust (`POST /curation/projects/{project}/in
 `imohash` and SHA-256, checks that the engine is ready, and hands photos to `ingest_finish.py`, which
 runs them as a pipeline of stage workers (the engine call: `ingest_stage.py`, `ingest_gpu_decode.py`)
 feeding one committer that stores at most three **commit groups**. `ingest_index.commit_group` writes a
-group in one transaction of the bound project or none of it: analysers, photo rows, then
+group in one transaction of the bound project or none of it: analyzers, photo rows, then
 `record/attach.py` (items, detections, derivatives, capture, the fold), vectors in the primary embedding
 spaces, the analysis ledger and one `crop.created` event per new item. The failure table is on
 [Frame engine and the ingest flow](../architecture/frame-engine-and-ingest.mdx).

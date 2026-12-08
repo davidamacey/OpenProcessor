@@ -80,7 +80,7 @@ and `worker-fast` (`docker-compose.home.yml`).
 1. Refuse a project archived or deleted while the job waited. Refuse everything but the backup queue's work
    while the install is in maintenance.
 2. **Claim** in one statement (`repos/jobs.py::claim`): `queued` to `running`, fencing token and attempt up by
-   one, a lease of `OP_JOB_LEASE_TTL_S` (120 s). A duplicate, cancelled, paused or finished row, or a spent
+   one, a lease of `OP_JOB_LEASE_TTL_S` (120 s). A duplicate, canceled, paused or finished row, or a spent
    retry budget, matches nothing and the message is acknowledged. A job of a held queue stays `queued`.
 3. Start the **heartbeat thread** (`runtime/heartbeat.py`): every `OP_JOB_HEARTBEAT_TICK_S` (15 s), on its own
    connection and never the task's event loop, it renews the lease **fenced by the token**. Zero rows means the

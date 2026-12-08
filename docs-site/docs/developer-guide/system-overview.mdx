@@ -59,7 +59,7 @@ browser / phone / curl
 |---|---|---|
 | Model serving | `triton-server` (4600 HTTP, 4601 gRPC, 4602 metrics) | TensorRT plans of every model in `models/`; explicit model control; promote loads here |
 | Image engine | `frame-engine` (Rust, `native/frame_engine`) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, calls Triton as a client |
-| Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `native/video_engine`; built locally, never pushed (NVIDIA licence) |
+| Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `native/video_engine`; built locally, never pushed (NVIDIA license) |
 | Control plane | `postgres`, `valkey`, `db-migrate`, `volumes-init` | PostgreSQL 18 with VectorChord; Valkey as the Celery broker and event wake-ups; Alembic once at start; the shared volumes populated once |
 | Workers | `jobs-worker`, `interactive-worker`, `periodic-worker`, `backup-worker`, `open-vocab-worker`, `library-worker`, `library-scan-worker`, `media-remux-worker`, `media-transcode-worker`, `media-analyse-worker`, `jobs-beat` | One Celery consumer per queue family, same API image; `jobs-beat` is the single scheduler. [Jobs and leases](./jobs-and-leases.mdx) |
 | Curation tier (profile `curation`) | `cluster-worker`, `curation-detection-worker`, `curation-vlm-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `curation-probe-worker` | The region cascade, VLM labeling, auto-label and assist loops, probes, clustering |
