@@ -1,0 +1,23 @@
+[package]
+name = "gpu_runtime"
+description = "The GPU runtime of the native engine: card selection, the VRAM governor, pinned staging, the content-addressed weight store, the scratch arena and its planner, the model registry with one runner thread per model, the cuBLASLt plan cache and CUDA graphs per shape, with a fake backend for GPU-free tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The CUDA driver through cudakit (guide: https://github.com/avencera/cudakit/blob/master/docs/guide.md),
+# loaded at run time, so the crate builds and its CPU tests run without a toolkit or a GPU.
+cudakit.workspace = true
+nvml-wrapper.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -8,6 +8,7 @@ members = [
     "crates/gpu_kernels_ptx_sm120",
     "crates/gpu_nn",
     "crates/gpu_parity",
+    "crates/gpu_runtime",
     "crates/gpu_sched",
     "crates/frame_engine",
     "crates/frame_engine_loadgen",

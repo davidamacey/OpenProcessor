@@ -1747,6 +1747,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu_runtime"
+version = "0.7.0"
+dependencies = [
+ "cudakit",
+ "nvml-wrapper",
+ "proptest",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "gpu_sched"
 version = "0.7.0"
 dependencies = [
