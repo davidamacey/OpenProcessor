@@ -27,6 +27,10 @@ function bodies). Contracts:
 9. ``--crates``: the Rust workspace ``engine/`` (read from ``cargo metadata --no-deps``) may only
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a
    section 2.2); a workspace crate without a row fails, so the slice that adds a crate adds its row.
+   ``--crate-externals`` (v0.8.0 plan section 4.2, read from full ``cargo metadata``): only the
+   CUDA crates name ``cudakit``, nobody names upstream ``cudarc``, the CUDA-free crates reach no
+   ``tonic``/``axum``/``prost``/CUDA crate even transitively, and the model-family crates hold no
+   ``extern "C"`` and no ``libloading``.
 
 10. ``src/services/sharing/`` must not import a graph repository (``src.db.repos.graph_*``, also as
    ``from src.db.repos import graph_x``): a share never reads the knowledge graph, whose relations name people
@@ -43,6 +47,7 @@ import argparse
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -108,7 +113,30 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # `op_storage` for the store directory of the engine's reads (`local_store_dir`,
     # `original_path`, `prepare_landing`): a kept original is read in place under its key.
     # `op_config` for the environment snapshot the durable store is built from (`OP_STORAGE_URL`).
-    'frame_engine': frozenset({'gpu_frame', 'op_config', 'op_local_file', 'op_storage'}),
+    # The v0.8.0 GPU crates are the engine's to use (plan section 4.2); the SAM 3 crates are not,
+    # until phase 8.
+    'frame_engine': frozenset(
+        {
+            'gpu_frame',
+            'op_config',
+            'op_local_file',
+            'op_storage',
+            'gpu_parity',
+            'gpu_sched',
+            'gpu_kernels_ptx_sm75',
+            'gpu_kernels_ptx_sm80',
+            'gpu_kernels_ptx_sm120',
+            'gpu_nn',
+            'gpu_runtime',
+            'yolors',
+            'faces_rs',
+            'vit_rs',
+            'ppocr_rs',
+            'gpu_trt',
+            'gpu_video',
+            'gpu_track',
+        }
+    ),
     'frame_engine_loadgen': frozenset({'gpu_frame', 'op_engine_client', 'op_local_file'}),
     'op_config': frozenset(),
     # The key rule, the canonical-prefix resolve and the content claim the server and the engine
@@ -168,10 +196,50 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_upload_loadgen': frozenset({'frame_engine_loadgen'}),
     'op_domain': frozenset(),
     'op_store': frozenset({'op_db', 'op_domain'}),
+    # v0.8.0 plan section 4.2: the native GPU crates replacing Triton. Each lane that creates one
+    # of them adds it to the workspace; until then the row is a planned one.
+    'gpu_parity': frozenset(),
+    'gpu_sched': frozenset(),
+    'gpu_kernels_ptx_sm75': frozenset(),
+    'gpu_kernels_ptx_sm80': frozenset(),
+    'gpu_kernels_ptx_sm120': frozenset(),
+    'gpu_nn': frozenset({'gpu_kernels_ptx_sm75', 'gpu_kernels_ptx_sm80', 'gpu_kernels_ptx_sm120'}),
+    'gpu_runtime': frozenset({'gpu_sched'}),
+    # The model families never name each other and never the driver.
+    'yolors': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'faces_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'vit_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'gpu_trt': frozenset({'gpu_runtime'}),
+    'gpu_video': frozenset(),
+    'gpu_track': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'op_segment': frozenset(),
+    'op_segmenter': frozenset({'op_segment', 'op_config'}),
 }
 # Crates the table already has a row for that a later slice creates (plan 18a section 2.2); a
 # row for any other crate that is not in the workspace is stale.
-PLANNED_CRATES = frozenset({'op_domain', 'op_store'})
+PLANNED_CRATES = frozenset(
+    {
+        'op_domain',
+        'op_store',
+        'gpu_parity',
+        'gpu_sched',
+        'gpu_kernels_ptx_sm75',
+        'gpu_kernels_ptx_sm80',
+        'gpu_kernels_ptx_sm120',
+        'gpu_nn',
+        'gpu_runtime',
+        'yolors',
+        'faces_rs',
+        'vit_rs',
+        'ppocr_rs',
+        'gpu_trt',
+        'gpu_video',
+        'gpu_track',
+        'op_segment',
+        'op_segmenter',
+    }
+)
 NATIVE_MANIFEST = 'engine/Cargo.toml'
 
 
@@ -244,6 +312,159 @@ def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
             'ERROR: crate layering failed (plan 18a section 2.2; edit CRATE_DEPENDENCIES only '
             'for a crate the plan lists).\n'
         )
+        for problem in problems:
+            sys.stderr.write(f'  {problem}\n')
+        return 1
+    return 0
+
+
+# --- --crate-externals: the rules about registry crates (v0.8.0 plan section 4.2) ---------------
+
+# Crates that may name ``cudakit`` (one CUDA copy per process, cudakit README).
+_CUDAKIT_CRATES = frozenset({'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video'})
+# The only crate that may still name upstream ``cudarc``: sam3rs brings it until sam3rs moves to
+# cudakit (one binary never links both).
+_CUDARC_CRATES = frozenset({'op_segment'})
+_CUDA_NAMES = ('cudakit', 'cudarc')
+_SERVER_NAMES = ('tonic', 'axum', 'prost')
+# CUDA-free crates: neither they nor anything they pull in names a server or CUDA crate.
+_CUDA_FREE_CRATES = frozenset({'gpu_parity', 'gpu_sched'})
+# The product crates that serve or call over the wire; every other workspace crate that is a
+# ``gpu_*`` crate, a family crate or ``op_segment`` stays free of tonic, axum and prost.
+_SERVER_CRATES = frozenset({'frame_engine', 'op_segmenter'})
+_FAMILY_CRATES = frozenset({'yolors', 'faces_rs', 'vit_rs', 'ppocr_rs'})
+_EXTERN_C = re.compile(r'\bextern\s+"C"')
+
+# ``(crate, dependency)`` -> reason, for a dependency the plan removes in a named lane. An entry
+# whose dependency is gone fails as stale, so the lane that removes it deletes the entry.
+EXTERNAL_EXCEPTIONS: dict[tuple[str, str], str] = {
+    ('gpu_frame', 'cudarc'): 'moves to cudakit::cudarc in P0.1',
+    ('gpu_frame', 'prost'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
+    ('gpu_frame', 'tonic'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
+    (
+        'gpu_frame',
+        'tonic-prost',
+    ): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
+    (
+        'gpu_frame',
+        'tonic-prost-build',
+    ): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
+}
+
+
+def _named(name: str, prefixes: tuple[str, ...]) -> bool:
+    return any(name == p or name.startswith((f'{p}-', f'{p}_')) for p in prefixes)
+
+
+def _shipped_dependencies(package: dict[str, Any]) -> set[str]:
+    """Normal and build dependencies: a dev-dependency does not reach a shipped binary."""
+    return {dep['name'] for dep in package['dependencies'] if dep.get('kind') != 'dev'}
+
+
+def _transitive_names(metadata: dict[str, Any], package_id: str) -> set[str]:
+    """Package names reachable from ``package_id`` over normal and build edges of the resolve graph."""
+    names = {p['id']: p['name'] for p in metadata['packages']}
+    nodes = {n['id']: n for n in metadata['resolve']['nodes']}
+    seen: set[str] = set()
+    stack = [package_id]
+    while stack:
+        for dep in nodes[stack.pop()]['deps']:
+            kinds = {k.get('kind') for k in dep['dep_kinds']}
+            if kinds == {'dev'} or dep['pkg'] in seen:
+                continue
+            seen.add(dep['pkg'])
+            stack.append(dep['pkg'])
+    return {names[i] for i in seen}
+
+
+def _banned_for(name: str, shipped: set[str]) -> list[str]:
+    """The registry dependencies of workspace crate ``name`` that the section 4.2 rules forbid."""
+    banned: set[str] = set()
+    for dep in shipped:
+        if _named(dep, ('cudakit',)) and name not in _CUDAKIT_CRATES:
+            banned.add(dep)
+        if _named(dep, ('cudarc',)) and name not in _CUDARC_CRATES:
+            banned.add(dep)
+        if (
+            _named(dep, _SERVER_NAMES)
+            and name not in _SERVER_CRATES
+            and (name.startswith('gpu_') or name in _FAMILY_CRATES or name == 'op_segment')
+        ):
+            banned.add(dep)
+        if name in _FAMILY_CRATES and dep == 'libloading':
+            banned.add(dep)
+    return sorted(banned)
+
+
+def external_violations(metadata: dict[str, Any]) -> list[str]:
+    """Problems in full ``cargo metadata`` output against the registry-crate rules of plan section 4.2."""
+    problems: list[str] = []
+    used: set[tuple[str, str]] = set()
+    for package in metadata['packages']:
+        if package.get('source') is not None:
+            continue
+        name = package['name']
+        shipped = _shipped_dependencies(package)
+        for dep in _banned_for(name, shipped):
+            if (name, dep) in EXTERNAL_EXCEPTIONS:
+                used.add((name, dep))
+            else:
+                problems.append(f'{name} -> {dep}: not allowed for this crate (plan section 4.2)')
+        if name in _CUDA_FREE_CRATES:
+            problems.extend(
+                f'{name} -> {dep}: a CUDA-free crate pulls in a server or CUDA crate'
+                for dep in sorted(_transitive_names(metadata, package['id']))
+                if _named(dep, (*_SERVER_NAMES, *_CUDA_NAMES)) and dep not in shipped
+            )
+        if name in _FAMILY_CRATES:
+            src = Path(package['manifest_path']).parent
+            problems.extend(
+                f'{name}: {path.relative_to(src)} declares extern "C" (a model family never touches the driver)'
+                for path in sorted(src.rglob('*.rs'))
+                if _EXTERN_C.search(path.read_text(encoding='utf-8'))
+            )
+    problems.extend(
+        f'{crate} -> {dep}: stale exception, the dependency is gone (delete it from EXTERNAL_EXCEPTIONS)'
+        for crate, dep in sorted(set(EXTERNAL_EXCEPTIONS) - used)
+    )
+    return problems
+
+
+def cargo_metadata_full(repo_root: Path) -> dict[str, Any]:
+    env = {
+        **os.environ,
+        'PATH': f'{Path.home() / ".cargo" / "bin"}{os.pathsep}{os.environ["PATH"]}',
+    }
+    out = subprocess.run(  # nosec B603 B607  fixed argv, cargo from PATH
+        [
+            'cargo',
+            'metadata',
+            '--locked',
+            '--offline',
+            '--format-version',
+            '1',
+            '--manifest-path',
+            NATIVE_MANIFEST,
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+    metadata: dict[str, Any] = json.loads(out)
+    return metadata
+
+
+def run_externals_rule(repo_root: Path, metadata_file: Path | None) -> int:
+    metadata = (
+        json.loads(metadata_file.read_text(encoding='utf-8'))
+        if metadata_file
+        else cargo_metadata_full(repo_root)
+    )
+    problems = external_violations(metadata)
+    if problems:
+        sys.stderr.write('ERROR: crate externals failed (v0.8.0 plan section 4.2).\n')
         for problem in problems:
             sys.stderr.write(f'  {problem}\n')
         return 1
@@ -327,11 +548,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--root', type=Path, default=REPO_ROOT)
     parser.add_argument('--crates', action='store_true', help='check the Rust crate rule instead')
     parser.add_argument(
+        '--crate-externals',
+        action='store_true',
+        help='check the Rust registry-crate rule (full cargo metadata) instead',
+    )
+    parser.add_argument(
         '--metadata', type=Path, help='cargo metadata JSON file (default: run cargo)'
     )
     args = parser.parse_args(argv)
     if args.crates:
         return run_crate_rule(args.root, args.metadata)
+    if args.crate_externals:
+        return run_externals_rule(args.root, args.metadata)
 
     found, broken = scan(args.root)
     errors = [f'{rel}: cannot be parsed, so its imports are unchecked' for rel in broken]
