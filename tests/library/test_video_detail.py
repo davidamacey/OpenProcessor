@@ -53,6 +53,24 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.file_path.startswith('/curation/projects/')
 
 
+async def test_an_uploaded_video_keeps_the_name_its_owner_gave_it(world: World) -> None:
+    """The store key of an upload is its content hash; the name shown is the one the person uploaded,
+    as for a photo."""
+    world.video = video_row(
+        source_identifier='Holiday\\clip 3.mov', path='kept/ab/cd/ab12cd34ef56.mov'
+    )
+    got = await _detail()
+    assert got.file_name == 'clip 3.mov'
+    assert got.folder == 'Holiday'
+
+
+async def test_a_video_with_no_source_name_shows_the_last_part_of_its_store_key(
+    world: World,
+) -> None:
+    world.video = video_row(source_identifier=None, path='kept/ab/cd/ab12cd34ef56.mov')
+    assert (await _detail()).file_name == 'ab12cd34ef56.mov'
+
+
 async def test_a_video_with_a_poster_serves_it_as_its_thumbnail_with_the_content_key(
     world: World,
 ) -> None:

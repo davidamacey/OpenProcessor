@@ -43,6 +43,7 @@ from src.domain.video_codec import VideoFacts, facts_of_row
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_video_analysis import ClipSource, VideoClipRequest, VideoClipState
+from src.services.curation.image_facts import stored_file_name
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import query
@@ -434,6 +435,6 @@ async def copy_file(project: uuid.UUID, image_id: uuid.UUID) -> StoredFile | Non
     video, copy = found
     from src.core.store_response import content_disposition
 
-    stem = str(video['path']).rsplit('/', 1)[-1].rsplit('.', 1)[0] or 'video'
+    stem = stored_file_name(video['source_identifier'], video['path']).rsplit('.', 1)[0] or 'video'
     name = f'{stem} ({video_words.CLIP_FILE_WORDS[copy.source or "trim"]}).mp4'
     return StoredFile(found[1].key, MEDIA_TYPE, {'content-disposition': content_disposition(name)})

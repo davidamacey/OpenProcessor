@@ -10,7 +10,6 @@ served here: the screen places them and writes none.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import library_video_reads as reads
@@ -42,6 +41,7 @@ from src.schemas.curation.library_video import (
     VideoTrackSegment,
     VideoTrackState,
 )
+from src.services.curation.image_facts import stored_file_name
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library.exclusion_filters import view_filter
 from src.services.library.metadata.tracks import WIRE_SOURCE_KIND
@@ -307,7 +307,7 @@ async def read_track_videos(
         videos=[
             VideoAlong(
                 image_id=to_wire(r['image_id']),
-                file_name=PurePosixPath(r['path']).name,
+                file_name=stored_file_name(r['source_identifier'], r['path']),
                 start_utc=iso_utc(r['start_utc']),
                 duration_s=r['duration_s'],
                 offset_s=(r['start_utc'] - start).total_seconds(),
