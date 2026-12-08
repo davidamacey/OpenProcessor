@@ -159,13 +159,16 @@ fn the_native_only_settings_are_listed_with_a_reason() {
     }
 }
 
-/// The `OP_FRAME_ENGINE_*` names in `settings.rs` outside its test module.
+/// The `OP_FRAME_ENGINE_*` names in `settings.rs` and `models/config.rs` outside their test modules.
 fn names_read_by_the_native_engine() -> Vec<String> {
-    let source = include_str!("../src/settings.rs");
-    let product = source.split("#[cfg(test)]").next().expect("a first part");
-    let mut names: Vec<String> = product
-        .split("\"OP_FRAME_ENGINE_")
-        .skip(1)
+    let sources = [
+        include_str!("../src/settings.rs"),
+        include_str!("../src/models/config.rs"),
+    ];
+    let mut names: Vec<String> = sources
+        .iter()
+        .filter_map(|source| source.split("#[cfg(test)]").next())
+        .flat_map(|product| product.split("\"OP_FRAME_ENGINE_").skip(1))
         .filter_map(|rest| {
             let end = rest.find('"')?;
             let tail = &rest[..end];
@@ -205,7 +208,7 @@ fn every_setting_the_native_engine_reads_is_pythons_or_a_listed_native_one() {
     let read = names_read_by_the_native_engine();
     assert!(
         read.len() >= 24,
-        "only {} names found in settings.rs",
+        "only {} names found in the settings sources",
         read.len()
     );
     let unlisted: Vec<&String> = read

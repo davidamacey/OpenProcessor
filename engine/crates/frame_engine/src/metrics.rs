@@ -24,6 +24,8 @@ use prometheus_client::metrics::gauge::{ConstGauge, Gauge};
 use prometheus_client::registry::Registry;
 use tokio::net::TcpListener;
 
+use crate::models::ModelMetrics;
+
 /// The content type of [`Metrics::render`] (OpenMetrics 1.0).
 pub const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; charset=utf-8";
 
@@ -128,6 +130,8 @@ pub struct Metrics {
     pub nvjpeg_in_use: Gauge,
     /// The most device bytes nvJPEG's lane buffers held since start.
     pub nvjpeg_peak: Gauge,
+    /// The in-process models' series (v0.8.0 plan 6.5); empty while no model runs in process.
+    pub models: ModelMetrics,
 }
 
 /// Registers a family; the encoder ends each help text with a full stop, so the text given
@@ -302,10 +306,12 @@ impl Metrics {
             colour_table_bytes: Gauge::default(),
             nvjpeg_in_use: Gauge::default(),
             nvjpeg_peak: Gauge::default(),
+            models: ModelMetrics::default(),
             registry: Registry::default(),
         };
         register_work_series(&mut registry, &m);
         register_request_series(&mut registry, &m);
+        m.models.register(&mut registry);
         registry.register_collector(Box::new(ProcessSeries));
         Arc::new(Self { registry, ..m })
     }

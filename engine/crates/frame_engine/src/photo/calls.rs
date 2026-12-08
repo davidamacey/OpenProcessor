@@ -360,6 +360,9 @@ impl<D: Device> PhotoCalls<D> {
                     CallError::Deadline => ("StatusCode.DEADLINE_EXCEEDED".into(), "deadline"),
                     CallError::Unavailable(_) => ("StatusCode.UNAVAILABLE".into(), "unavailable"),
                     CallError::RegionUnknown(_) => ("StatusCode.NOT_FOUND".into(), "unavailable"),
+                    CallError::Overload { .. } => {
+                        ("StatusCode.RESOURCE_EXHAUSTED".into(), "overload")
+                    }
                 };
                 self.metrics
                     .triton_errors
@@ -370,13 +373,22 @@ impl<D: Device> PhotoCalls<D> {
                     })
                     .inc();
                 self.device.call_failed(&e);
-                if let CallError::Model { .. } = e {
-                    self.slots[k] = Slot::Done(Answer::Rejected(format!("{model}: {e}")));
-                    Ok(())
-                } else {
-                    Err(Stop::Fail(PipelineError::ModelServerUnavailable(format!(
+                match e {
+                    CallError::Model { .. } => {
+                        self.slots[k] = Slot::Done(Answer::Rejected(format!("{model}: {e}")));
+                        Ok(())
+                    }
+                    // a busy model is retryable and the server is alive: `RESOURCE_EXHAUSTED`,
+                    // as every other overload of the engine
+                    CallError::Overload { .. } => {
+                        Err(Stop::Fail(PipelineError::Overload(Overload {
+                            cause: "model".into(),
+                            detail: format!("{model}: {e}"),
+                        })))
+                    }
+                    _ => Err(Stop::Fail(PipelineError::ModelServerUnavailable(format!(
                         "{model}: {e}"
-                    ))))
+                    )))),
                 }
             }
         }

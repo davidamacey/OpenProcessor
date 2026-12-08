@@ -1,0 +1,59 @@
+//! The filling while the families are gated (plan section 6.1): the models named in
+//! `OP_FRAME_ENGINE_NATIVE_MODELS` go to the in-process runtime, every other call to the model
+//! server as today. Both answer the same [`InferCall`] with the same [`OutputTensor`]s, so the
+//! branches cannot tell them apart and a speed or parity row can run the same photos through
+//! either by changing the list. `Routed` and the server's filling are deleted at the switch.
+
+use std::collections::BTreeSet;
+use std::future::Future;
+
+use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
+
+/// Calls to `native` for the models in the set, to `server` for the rest.
+pub struct Routed<N, S> {
+    native: N,
+    server: S,
+    names: BTreeSet<String>,
+}
+
+impl<N, S> Routed<N, S> {
+    /// The models `names` go to `native`; every other model to `server`.
+    pub fn new(native: N, server: S, names: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            native,
+            server,
+            names: names.into_iter().collect(),
+        }
+    }
+
+    /// Whether `model` is served in process.
+    pub fn is_native(&self, model: &str) -> bool {
+        self.names.contains(model)
+    }
+
+    /// The in-process filling.
+    pub fn native(&self) -> &N {
+        &self.native
+    }
+
+    /// The model server's filling.
+    pub fn server(&self) -> &S {
+        &self.server
+    }
+}
+
+impl<N: ModelCalls, S: ModelCalls> ModelCalls for Routed<N, S> {
+    fn infer<'a>(
+        &'a self,
+        call: InferCall<'a>,
+    ) -> impl Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a {
+        let native = self.is_native(call.model);
+        async move {
+            if native {
+                self.native.infer(call).await
+            } else {
+                self.server.infer(call).await
+            }
+        }
+    }
+}

@@ -129,3 +129,35 @@ pub(super) fn failure_status(failure: PipelineError, metrics: &Metrics) -> Statu
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tonic::Code;
+
+    use super::*;
+    use crate::admission::Overload;
+
+    #[test]
+    fn a_busy_model_is_resource_exhausted_and_counted_by_its_cause() {
+        let metrics = Metrics::new();
+        let status = failure_status(
+            PipelineError::Overload(Overload {
+                cause: "model".into(),
+                detail: "det: model overloaded: queue full (retry after 50 ms)".into(),
+            }),
+            &metrics,
+        );
+        assert_eq!(status.code(), Code::ResourceExhausted);
+        assert!(
+            status.message().contains("queue full"),
+            "{}",
+            status.message()
+        );
+        assert!(
+            metrics
+                .render()
+                .contains("op_frame_engine_overloads_total{cause=\"model\"} 1"),
+            "the cause is the label"
+        );
+    }
+}

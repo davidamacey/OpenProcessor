@@ -17,6 +17,7 @@ use op_config::formats;
 use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
 
 use crate::cores;
+use crate::models::NativeSettings;
 use crate::pyfmt::{format_g, repr_str};
 
 /// The directory a `landing/...` key is read under (reading a photo by key, plan 17 N2).
@@ -45,7 +46,7 @@ const HOST_DECODE_MIB_RANGE: (i64, i64) = (256, 1_048_576);
 /// The most the default host decode budget grows to, MiB, however much memory the host has.
 pub const HOST_DECODE_DEFAULT_CEILING_MIB: u64 = 8192;
 
-fn refuse<T>(text: String) -> Result<T, SettingsError> {
+pub(crate) fn refuse<T>(text: String) -> Result<T, SettingsError> {
     Err(SettingsError(text))
 }
 
@@ -163,6 +164,8 @@ pub struct Settings {
     /// `projects/<project>/originals/...` key is read under it (unset or an `s3://` URL: the engine
     /// refuses those keys).
     pub store_root: Option<PathBuf>,
+    /// The in-process models: which, from where, and their card memory (v0.8.0 plan 6.3).
+    pub native: NativeSettings,
 }
 
 /// What an unset variable means, apart from `lanes` (derived from the cores).
@@ -209,6 +212,7 @@ impl Settings {
             landing_root: None,
             source_root: None,
             store_root: None,
+            native: NativeSettings::default(),
         }
     }
 
@@ -237,6 +241,7 @@ impl Settings {
         let env = Env(lookup);
         let d = Self::with_lanes(default_lanes);
         let (instance, expect_bus_id) = Self::read_identity(&env, d.instance.clone())?;
+        let (triton_timeout_seconds, request_deadline_seconds) = Self::read_deadlines(&env, &d)?;
         let lanes_set = env.raw("OP_FRAME_ENGINE_LANES").is_some();
         let s = Self {
             lanes_set,
@@ -258,18 +263,8 @@ impl Settings {
                 1,
                 64,
             )?,
-            triton_timeout_seconds: env.float(
-                "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS",
-                d.triton_timeout_seconds,
-                1.0,
-                600.0,
-            )?,
-            request_deadline_seconds: env.float(
-                "OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS",
-                d.request_deadline_seconds,
-                1.0,
-                600.0,
-            )?,
+            triton_timeout_seconds,
+            request_deadline_seconds,
             workers: env.int("OP_FRAME_ENGINE_WORKERS", d.workers, 1, 256)?,
             lanes: env.int("OP_FRAME_ENGINE_LANES", d.lanes, 1, 256)?,
             encode_threads: env.int("OP_FRAME_ENGINE_ENCODE_THREADS", d.encode_threads, 1, 256)?,
@@ -331,9 +326,29 @@ impl Settings {
             landing_root: env.raw(LANDING_ROOT).map(PathBuf::from),
             source_root: env.raw(SOURCE_ROOT).map(PathBuf::from),
             store_root: read_store_root(&env)?,
+            native: NativeSettings::read(&env)?,
         };
         s.check_relations()?;
         Ok(s)
+    }
+
+    /// The model-call timeout and the request deadline, `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`
+    /// and `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`.
+    fn read_deadlines(env: &Env<'_>, d: &Self) -> Result<(f64, f64), SettingsError> {
+        Ok((
+            env.float(
+                "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS",
+                d.triton_timeout_seconds,
+                1.0,
+                600.0,
+            )?,
+            env.float(
+                "OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS",
+                d.request_deadline_seconds,
+                1.0,
+                600.0,
+            )?,
+        ))
     }
 
     /// The settings that name something rather than size it, and the ones this engine refuses
@@ -452,17 +467,17 @@ pub fn parse_bus_id(text: &str) -> Option<(u32, u8, u8, u8)> {
     ))
 }
 
-struct Env<'a>(&'a dyn Fn(&str) -> Option<String>);
+pub(crate) struct Env<'a>(pub(crate) &'a dyn Fn(&str) -> Option<String>);
 
 impl Env<'_> {
     /// The variable's text without surrounding whitespace; unset and empty are the same.
-    fn raw(&self, name: &str) -> Option<String> {
+    pub(crate) fn raw(&self, name: &str) -> Option<String> {
         let value = (self.0)(name)?;
         let value = value.trim();
         (!value.is_empty()).then(|| value.to_owned())
     }
 
-    fn int<T: TryFrom<i64>>(
+    pub(crate) fn int<T: TryFrom<i64>>(
         &self,
         name: &str,
         default: T,
@@ -926,5 +941,29 @@ mod tests {
                 .starts_with("OP_STORAGE_URL=")
         );
         assert!(refusal(&[("OP_STORAGE_URL", "ftp://x")]).starts_with("OP_STORAGE_URL="));
+    }
+
+    #[test]
+    fn the_in_process_model_settings_are_read_with_the_rest_and_refuse_the_start() {
+        let s = read(&[
+            ("OP_FRAME_ENGINE_NATIVE_MODELS", "det, pe"),
+            ("OP_FRAME_ENGINE_MODEL_DIR", "/models"),
+            ("OP_FRAME_ENGINE_SCRATCH_SLOTS", "4"),
+        ])
+        .expect("reads");
+        assert_eq!(s.native.models, ["det", "pe"]);
+        assert_eq!(s.native.scratch_slots, 4);
+        assert_eq!(
+            read(&[]).expect("defaults").native,
+            NativeSettings::default()
+        );
+        assert!(
+            refusal(&[("OP_FRAME_ENGINE_SCRATCH_SLOTS", "0")])
+                .contains("OP_FRAME_ENGINE_SCRATCH_SLOTS")
+        );
+        assert!(
+            refusal(&[("OP_FRAME_ENGINE_NATIVE_MODELS", "det")])
+                .contains("OP_FRAME_ENGINE_MODEL_DIR")
+        );
     }
 }
