@@ -62,6 +62,20 @@ def test_without_a_web_app_or_public_address_no_link_is_made_and_the_reason_is_p
     assert owner_world.flows == []
 
 
+def test_the_api_redeem_lines_follow_the_configured_api_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import src.config.curation_accessors as accessors
+
+    monkeypatch.setenv('OP_API_PREFIX', '/v9/')
+    accessors.base_curation_config.cache_clear()
+    try:
+        lines = script._api_redeem_steps('http://127.0.0.1:5803', 'TOKEN')
+    finally:
+        accessors.base_curation_config.cache_clear()
+    assert "  curl -sS 'http://127.0.0.1:5803/v9/auth/setup/TOKEN'" in lines
+
+
 def test_without_a_web_app_or_public_address_the_link_is_redeemed_at_the_installs_own_api(
     owner_world: World,
     client: TestClient,

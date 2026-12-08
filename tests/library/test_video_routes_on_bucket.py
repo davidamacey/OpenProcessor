@@ -59,6 +59,7 @@ def world(
         'view': SimpleNamespace(state='ready', playable_key=PLAYABLE_KEY),
         'path': ORIGINAL_KEY,
         'source_state': 'present',
+        'source_identifier': None,
     }
     folder = video_keys.playable_folder(PROJECT_KEY, IMAGE_ID, 'remux', PLAYABLE_KEY).removeprefix(
         'store/'
@@ -75,7 +76,11 @@ def world(
         return state['view']
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any]:
-        return {'path': state['path'], 'source_state': state['source_state']}
+        return {
+            'path': state['path'],
+            'source_state': state['source_state'],
+            'source_identifier': state['source_identifier'],
+        }
 
     @asynccontextmanager
     async def session() -> AsyncIterator[None]:
@@ -200,6 +205,16 @@ def test_the_original_in_the_bucket_is_named_by_key_with_the_name_it_is_saved_as
     assert got.headers['x-op-store-key'] == 'projects/7/originals/ab/abcdef0123'
     assert got.headers['content-disposition'].startswith('inline; filename="abcdef0123"')
     assert got.headers['content-type'] == 'application/octet-stream'
+
+
+def test_the_original_is_saved_under_the_name_it_was_uploaded_with(
+    client: TestClient, world: Any
+) -> None:
+    _, state = world
+    state['source_identifier'] = 'C:\\clips\\BeachDay.mov'
+    got = client.get(url('file'), headers=RANGE)
+    assert got.status_code == 200
+    assert got.headers['content-disposition'].startswith('inline; filename="BeachDay.mov"')
 
 
 def test_an_original_the_bucket_no_longer_holds_is_the_typed_source_missing_404(

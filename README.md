@@ -95,7 +95,7 @@ curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setu
 ```
 
 **Upgrading:** 0.6.x cannot be upgraded in place to 0.7.0; the installer refuses it. Export your
-labelled datasets and import them into a new install ([INSTALLATION.md](INSTALLATION.md#one-line-installer)).
+labeled datasets and import them into a new install ([INSTALLATION.md](INSTALLATION.md#one-line-installer)).
 
 This installs the latest published release into `./openprocessor/`: no git
 clone, no local image build, no host Python. The script you pipe in resolves

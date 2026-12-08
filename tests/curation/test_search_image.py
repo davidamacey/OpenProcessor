@@ -123,10 +123,25 @@ def test_no_core_encoder_setting_changes_the_plan(
 ):
     from src.config.settings import TritonModelConfig
 
+    class _ReadyPool:
+        """Triton with every model loaded; records which models the call made sure of."""
+
+        def __init__(self) -> None:
+            self.asked: list[str] = []
+
+        async def is_model_ready(self, name: str, **_: object) -> bool:
+            self.asked.append(name)
+            return True
+
+    pool = _ReadyPool()
+    monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
     assert plan.crop_embed == crop_embed_spec(None)
+    # The plan is the same; only where its model sits differs: the PE model of an install serving
+    # MobileCLIP loads on demand (the inactive family), on a PE install it is preloaded.
+    assert pool.asked == ([] if encoder == 'pe' else [plan.crop_embed.model])
 
 
 def test_item_target_does_not_report_a_matched_box(client):

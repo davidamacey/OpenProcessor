@@ -109,7 +109,7 @@ busy.
 
 **What is stored when.** Per group: (1) the registry classes of its items are resolved in memory (a label
 new to the project is one class transaction); (2) `ingest_index.commit_group` writes the group in **one
-transaction of the bound project, or none of it**: the analysers the rows name, the `imohash` locks of the new
+transaction of the bound project, or none of it**: the analyzers the rows name, the `imohash` locks of the new
 photos and of the folder keys they write (sorted, so two requests cannot deadlock), the duplicate and taken-id
 checks, the original-hash locks and the `photos` rows, then `record/attach.py` (the `items` and `detections`
 rows, `photo_derivatives`, `photo_capture`, and the fold into `item_state`), then the vectors of the new items

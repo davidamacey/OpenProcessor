@@ -72,7 +72,7 @@ must be live; the system binds any scope). Application code reaches rows only th
 
 - A **project** owns everything: every project-scoped row has a `project_id` foreign key to `projects`.
 - A **photo** (`photos`) has one row per stored file; its current metadata state is `photo_state`
-  (taken time, place, favourite, hidden, trash, title).
+  (taken time, place, favorite, hidden, trash, title).
 - An **item** is one object of a photo (`items`: `item_key`, `crop_id`); `region_boxes` hold its boxes;
   `faces` hold faces of the photo.
 - **Claims** point at a photo and, by `subject_*` columns, at a crop, a box, a face, a pair or an entity.

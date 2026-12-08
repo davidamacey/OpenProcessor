@@ -93,6 +93,7 @@ async def test_a_video_along_a_track_can_be_named_in_a_selection(
         return [
             {
                 'image_id': VIDEO,
+                'source_identifier': None,
                 'path': 'v/a.mp4',
                 'start_utc': START,
                 'duration_s': 3.0,

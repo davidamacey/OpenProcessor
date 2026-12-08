@@ -40,7 +40,7 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 ## A backup run (`runs.py`, job kind in the exclusive group `backup`)
 
-1. `restic cat config`: a missing repository is `target_missing` (never initialised by a run), a wrong password
+1. `restic cat config`: a missing repository is `target_missing` (never initialized by a run), a wrong password
    `wrong_password`, a local target with too little room `target_full`.
 2. **File pass A**: the included folders and files, tagged `op`, `run:<id>`, `files`.
 3. One `REPEATABLE READ` transaction exports its snapshot (`pg_export_snapshot()`) and reads the **manifest**
