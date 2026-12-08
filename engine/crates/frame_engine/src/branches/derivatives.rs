@@ -41,8 +41,6 @@ pub const DERIVATIVE_JPEGS: &str = "derivative_jpegs";
 pub const THUMBHASH: &str = "thumbhash";
 /// The longest side of the picture a placeholder is made from (ThumbHash's own limit).
 pub const PLACEHOLDER_SIDE: u32 = 100;
-/// The interleave kernel's CUDA source (this engine's own; the Python engine uses CuPy's copy).
-pub const INTERLEAVE_SOURCE: &str = include_str!("../../kernels/planes_to_rgb.cu");
 /// Threads per block of the interleave.
 const THREADS: u32 = 128;
 
@@ -278,14 +276,14 @@ pub struct InterleaveKernel {
 }
 
 impl InterleaveKernel {
-    /// Compile the kernel for the current device.
+    /// Load the kernel's cubin for the current device.
     ///
     /// # Errors
-    /// NVRTC or the module load fails.
+    /// The build has no cubin for the device or the module load fails.
     pub fn load(kernels: &Kernels) -> Result<Self, GpuFault> {
         Ok(Self {
             kernel: kernels
-                .load("planes_to_rgb.cu", INTERLEAVE_SOURCE)?
+                .load("planes_to_rgb.cu", frame_engine_cubins::PLANES_TO_RGB)?
                 .function("planes_to_rgb")?,
         })
     }

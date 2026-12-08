@@ -1,77 +1,94 @@
-//! The kernel loader: CUDA C source text compiled by NVRTC with exactly the options CuPy 14.2.0's
-//! `RawModule` passes, loaded as a module of the current device, cached by name and source
-//! (plan 17 section 3, "Kernel build"; review row M1).
+//! The kernel loader: modules of embedded cubins, loaded into the current device's context by
+//! exact architecture and cached by name (plan v0.8.0 section 8: "a missing tier is a typed load
+//! error, never a silent JIT").
 //!
-//! CuPy's rule, read from `cupy/cuda/compiler.py` at v14.2.0
-//! (<https://github.com/cupy/cupy/blob/v14.2.0/cupy/cuda/compiler.py>):
-//! * `_compile_with_cache_cuda` adds `-ftz=true`;
-//! * `_compile` then adds the arch option from `_get_arch_for_options_for_nvrtc` and
-//!   `--device-as-default-execution-space` (jitify and `--pch` are off by default);
-//! * the arch is the device's compute capability, capped by what NVRTC can target
-//!   (`_get_max_compute_capability`: NVRTC 12.0 to 12.7 -> 90, 12.8 -> 120, 12.9 and 13+ -> 121;
-//!   Tegra archs 32, 53, 62, 72, 87 are kept as they are);
-//! * the output is a cubin with `-arch=sm_<arch>` when the arch is within that cap, else PTX
-//!   (`_get_arch_for_options_for_nvrtc`, `CUPY_COMPILE_WITH_PTX` unset). The capped arch is
-//!   always within the cap, so CuPy's rule always yields a cubin; the PTX branch is not ported.
+//! Nothing is compiled here. The CUDA C kernels of the frame engine are compiled offline by NVRTC
+//! (`cargo xtask kernels frame-cubins`, one exact cubin per architecture) and embedded by the
+//! `frame_engine_cubins` crate; the caller passes one program's table of
+//! `(architecture, cubin)` pairs and the loader picks the device's. The architecture is
+//! `10 * major + minor` of the device's compute capability, so a card the table has no entry for
+//! gets [`KernelError::Architecture`] naming the architectures the build has, instead of a
+//! module the driver would refuse or JIT-compile.
 //!
-//! The same NVRTC build and the same options give the same binary as the Python engine's. The
-//! kernel files themselves belong to the engine crate; this module compiles what it is given.
-//! NVRTC: <https://docs.nvidia.com/cuda/nvrtc/index.html> (`nvrtcGetCUBIN`, supported options).
+//! Driver module management: <https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__MODULE.html>
+//! (`cuModuleLoadData` takes a cubin image).
 
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::cuda::{
-    Context, CudaError, LoadedFunction, LoadedModule, Stream, nvrtc_compile, nvrtc_version,
-};
+use crate::cuda::{Context, CudaError, LoadedFunction, LoadedModule, Stream};
 
-const TEGRA_ARCHS: [u32; 5] = [32, 53, 62, 72, 87];
+/// The cubins of one program: `(architecture, cubin bytes)` pairs, the architecture being
+/// `10 * major + minor` of a compute capability.
+pub type ArchImages<'a> = &'a [(u32, &'a [u8])];
 
-/// The highest arch NVRTC `version` targets, as CuPy 14.2.0 decides it.
-pub fn nvrtc_max_arch(version: (i32, i32)) -> u32 {
-    match version {
-        (12, minor) if minor < 8 => 90,
-        (12, 8) => 120,
-        _ => 121,
-    }
+/// The architecture number of compute capability `cc`.
+pub fn arch_of(cc: (i32, i32)) -> u32 {
+    (cc.0.max(0) as u32) * 10 + cc.1.max(0) as u32
 }
 
-/// The NVRTC options for a device of compute capability `cc` under NVRTC `version`, in CuPy's
-/// order; the output is a cubin for that arch.
-pub fn cupy_options(cc: (i32, i32), version: (i32, i32)) -> Vec<String> {
-    let device = (cc.0.max(0) as u32) * 10 + cc.1.max(0) as u32;
-    let arch = if TEGRA_ARCHS.contains(&device) {
-        device
-    } else {
-        device.min(nvrtc_max_arch(version))
-    };
-    vec![
-        "-ftz=true".to_string(),
-        format!("-arch=sm_{arch}"),
-        "--device-as-default-execution-space".to_string(),
-    ]
+/// The cubin of `images` built for exactly `device`. A cubin of another architecture is never
+/// taken, even a lower one the driver might run: the build ships every card it supports.
+///
+/// # Errors
+///
+/// [`KernelError::Architecture`] when `images` has no entry for `device`.
+fn select<'a>(name: &str, device: u32, images: ArchImages<'a>) -> Result<&'a [u8], KernelError> {
+    images
+        .iter()
+        .find(|(arch, _)| *arch == device)
+        .map(|(_, cubin)| *cubin)
+        .ok_or_else(|| KernelError::Architecture {
+            name: name.to_string(),
+            device,
+            available: images.iter().map(|(arch, _)| *arch).collect(),
+        })
 }
 
 /// Why a kernel did not load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KernelError {
-    /// NVRTC refused the source; the log says why.
-    Compile {
+    /// The program has no cubin for the device's architecture (an empty list means the kernels
+    /// were never built).
+    Architecture {
         /// The program name given to [`Kernels::load`].
         name: String,
-        /// NVRTC's compile log.
-        log: String,
+        /// The device's architecture, `10 * major + minor`.
+        device: u32,
+        /// The architectures the program has cubins for.
+        available: Vec<u32>,
     },
-    /// A driver or library call failed (no NVRTC, module load, missing kernel name).
+    /// A driver call failed (module load, missing kernel name).
     Cuda(CudaError),
 }
 
 impl fmt::Display for KernelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Compile { name, log } => write!(f, "{name} did not compile:\n{log}"),
+            Self::Architecture {
+                name,
+                device,
+                available,
+            } if available.is_empty() => write!(
+                f,
+                "{name} has no cubin for sm_{device}: no cubins are embedded (the frame kernels \
+                 are source-only until `cargo xtask kernels frame-cubins` has run)"
+            ),
+            Self::Architecture {
+                name,
+                device,
+                available,
+            } => write!(
+                f,
+                "{name} has no cubin for sm_{device}; this build has sm_{}",
+                available
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", sm_")
+            ),
             Self::Cuda(e) => e.fmt(f),
         }
     }
@@ -81,84 +98,63 @@ impl std::error::Error for KernelError {}
 
 impl From<CudaError> for KernelError {
     fn from(e: CudaError) -> Self {
-        match e {
-            CudaError::Nvrtc {
-                call: "nvrtcCompileProgram",
-                log,
-                ..
-            } => Self::Compile {
-                name: String::new(),
-                log,
-            },
-            other => Self::Cuda(other),
-        }
+        Self::Cuda(e)
     }
 }
 
-/// Compiles and caches the modules of one device.
+/// Loads and caches the modules of one device.
 pub struct Kernels {
     ctx: Arc<Context>,
-    options: Vec<String>,
-    cache: Mutex<HashMap<(String, String), Module>>,
+    arch: u32,
+    cache: Mutex<HashMap<String, Module>>,
 }
 
 impl fmt::Debug for Kernels {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Kernels")
-            .field("options", &self.options)
+            .field("arch", &self.arch)
             .finish_non_exhaustive()
     }
 }
 
 impl Kernels {
-    /// A loader for the context's device; reads the compute capability and NVRTC's version.
+    /// A loader for the context's device; reads its compute capability.
     ///
     /// # Errors
     ///
-    /// [`KernelError::Cuda`] when the compute capability or NVRTC's version cannot be read (no
-    /// driver, no NVRTC).
+    /// [`KernelError::Cuda`] when the compute capability cannot be read (no driver).
     pub fn new(ctx: &Arc<Context>) -> Result<Self, KernelError> {
-        let cc = ctx.compute_capability()?;
-        let version = nvrtc_version()?;
-        let options = cupy_options(cc, version);
         Ok(Self {
             ctx: ctx.clone(),
-            options,
+            arch: arch_of(ctx.compute_capability()?),
             cache: Mutex::new(HashMap::new()),
         })
     }
 
-    /// The options every program is compiled with.
-    pub fn options(&self) -> &[String] {
-        &self.options
+    /// The device's architecture, `10 * major + minor`.
+    pub fn arch(&self) -> u32 {
+        self.arch
     }
 
-    /// The module compiled from `source` under the program name `name` (compiled once per
-    /// name and source; later calls return the cached module).
+    /// The module of the program `name`, loaded from its cubin for this device (loaded once per
+    /// name; later calls return the cached module). `name` identifies the program: two tables
+    /// under one name would share a module.
     ///
     /// # Errors
     ///
-    /// [`KernelError::Compile`] when NVRTC refuses `source`; [`KernelError::Cuda`] when the module
-    /// cannot be loaded.
-    pub fn load(&self, name: &str, source: &str) -> Result<Module, KernelError> {
-        let key = (name.to_string(), source.to_string());
+    /// [`KernelError::Architecture`] when `images` has no cubin for the device;
+    /// [`KernelError::Cuda`] when the driver refuses the cubin.
+    pub fn load(&self, name: &str, images: ArchImages<'_>) -> Result<Module, KernelError> {
         // Loads happen at start; the lock is never taken on a photo's path.
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(m) = cache.get(&key) {
+        if let Some(m) = cache.get(name) {
             return Ok(m.clone());
         }
-        let cubin =
-            nvrtc_compile(source, name, &self.options).map_err(|e| match KernelError::from(e) {
-                KernelError::Compile { log, .. } => KernelError::Compile {
-                    name: name.to_string(),
-                    log,
-                },
-                other @ KernelError::Cuda(_) => other,
-            })?;
+        let cubin = select(name, self.arch, images)?;
         let module = Module {
-            inner: Arc::new(LoadedModule::load(&self.ctx, &cubin)?),
+            inner: Arc::new(LoadedModule::load(&self.ctx, cubin)?),
         };
-        cache.insert(key, module.clone());
+        cache.insert(name.to_string(), module.clone());
         Ok(module)
     }
 }
@@ -285,51 +281,67 @@ impl KernelArg {
 mod tests {
     use super::*;
 
+    const A: &[u8] = b"cubin 75";
+    const B: &[u8] = b"cubin 86";
+
     #[test]
-    fn the_option_list_is_cupys_in_cupys_order() {
-        assert_eq!(
-            cupy_options((8, 6), (13, 2)),
-            [
-                "-ftz=true",
-                "-arch=sm_86",
-                "--device-as-default-execution-space"
-            ]
-        );
+    fn the_architecture_is_ten_times_major_plus_minor() {
+        assert_eq!(arch_of((8, 6)), 86);
+        assert_eq!(arch_of((7, 5)), 75);
+        assert_eq!(arch_of((12, 0)), 120);
     }
 
     #[test]
-    fn the_arch_is_capped_by_what_nvrtc_targets() {
-        let arch = |cc, v| cupy_options(cc, v)[1].clone();
-        assert_eq!(arch((12, 0), (12, 4)), "-arch=sm_90");
-        assert_eq!(arch((12, 0), (12, 8)), "-arch=sm_120");
-        assert_eq!(arch((12, 1), (12, 8)), "-arch=sm_120");
-        assert_eq!(arch((12, 1), (13, 0)), "-arch=sm_121");
-        assert_eq!(arch((7, 5), (13, 2)), "-arch=sm_75");
-        assert_eq!(arch((8, 7), (12, 4)), "-arch=sm_87", "a Tegra arch is kept");
-        assert_eq!(
-            nvrtc_max_arch((11, 8)),
-            121,
-            "versions CuPy does not name fall to its else branch"
-        );
+    fn the_exact_architecture_is_chosen() {
+        let images: ArchImages<'_> = &[(75, A), (86, B)];
+        assert_eq!(select("prep.cu", 86, images).unwrap(), B);
+        assert_eq!(select("prep.cu", 75, images).unwrap(), A);
     }
 
     #[test]
-    fn a_compile_failure_keeps_its_log() {
-        let e = CudaError::Nvrtc {
-            call: "nvrtcCompileProgram",
-            code: 6,
-            log: "error: x".into(),
-        };
+    fn a_missing_architecture_is_a_typed_error_never_the_nearest_cubin() {
+        let images: ArchImages<'_> = &[(75, A), (86, B)];
+        // sm_80 and sm_89 are not sm_75 or sm_86, and no lower or higher cubin stands in.
+        for device in [80, 89, 120] {
+            assert_eq!(
+                select("prep.cu", device, images).unwrap_err(),
+                KernelError::Architecture {
+                    name: "prep.cu".into(),
+                    device,
+                    available: vec![75, 86],
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn an_unbuilt_table_names_the_build_step() {
+        let e = select("prep.cu", 86, &[]).unwrap_err();
         assert_eq!(
-            KernelError::from(e),
-            KernelError::Compile {
-                name: String::new(),
-                log: "error: x".into()
+            e,
+            KernelError::Architecture {
+                name: "prep.cu".into(),
+                device: 86,
+                available: vec![],
             }
         );
-        let e = CudaError::LibraryMissing {
-            library: "NVRTC (libnvrtc)",
-        };
+        let text = e.to_string();
+        assert!(text.contains("prep.cu") && text.contains("sm_86"), "{text}");
+        assert!(text.contains("frame-cubins"), "{text}");
+    }
+
+    #[test]
+    fn the_message_lists_the_architectures_the_build_has() {
+        let e = select("orient.cu", 89, &[(75, A), (86, B)]).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "orient.cu has no cubin for sm_89; this build has sm_75, sm_86"
+        );
+    }
+
+    #[test]
+    fn a_driver_failure_stays_a_cuda_error() {
+        let e = CudaError::LibraryMissing { library: "CUDA" };
         assert!(matches!(KernelError::from(e), KernelError::Cuda(_)));
     }
 }

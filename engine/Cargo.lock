@@ -1419,6 +1419,7 @@ dependencies = [
  "bytes",
  "clap",
  "crc32fast",
+ "frame_engine_cubins",
  "gpu_frame",
  "http",
  "http-body-util",

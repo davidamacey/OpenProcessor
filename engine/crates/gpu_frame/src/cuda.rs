@@ -1,4 +1,4 @@
-//! The CUDA driver and NVRTC through cudarc's raw layers: the context, streams, the
+//! The CUDA driver through cudarc's raw layers: the context, streams, the
 //! stream-ordered memory pool, pinned host memory, copies, modules and kernel launches.
 //!
 //! Every CUDA call of the crate except the region's allocation and export (`region.rs`) and
@@ -13,7 +13,7 @@
 //!
 //! Driver API reference: <https://docs.nvidia.com/cuda/cuda-driver-api/index.html> (context
 //! management, stream management, memory management, stream-ordered memory allocator, module
-//! management, execution control); NVRTC: <https://docs.nvidia.com/cuda/nvrtc/index.html>;
+//! management, execution control);
 //! cudarc 0.19.10, reached as `cudakit::cudarc` (cudakit 0.3.0 README, "cudarc"):
 //! <https://docs.rs/cudakit-cudarc/0.19.10/cudarc/driver/result/index.html>.
 
@@ -24,7 +24,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cudakit::cudarc::driver::{CudaContext, result, sys};
-use cudakit::cudarc::nvrtc::{result as nvrtc_result, sys as nvrtc_sys};
 
 use crate::kernels::{KernelArg, LaunchConfig};
 
@@ -709,88 +708,6 @@ impl Drop for MemPool {
     }
 }
 
-/// NVRTC's version (major, minor), or `LibraryMissing`.
-pub(crate) fn nvrtc_version() -> Result<(i32, i32), CudaError> {
-    // SAFETY: probing the loader has no precondition.
-    if !unsafe { nvrtc_sys::is_culib_present() } {
-        return Err(CudaError::LibraryMissing {
-            library: "NVRTC (libnvrtc)",
-        });
-    }
-    let (mut major, mut minor) = (0 as c_int, 0 as c_int);
-    // SAFETY: both out-parameters are valid for a write of their type.
-    let rc = unsafe { nvrtc_sys::nvrtcVersion(&raw mut major, &raw mut minor) };
-    nvrtc_status("nvrtcVersion", rc, String::new())?;
-    Ok((major, minor))
-}
-
-fn nvrtc_status(
-    call: &'static str,
-    rc: nvrtc_sys::nvrtcResult,
-    log: String,
-) -> Result<(), CudaError> {
-    match rc {
-        nvrtc_sys::nvrtcResult::NVRTC_SUCCESS => Ok(()),
-        other => Err(CudaError::Nvrtc {
-            call,
-            code: other as i32,
-            log,
-        }),
-    }
-}
-
-/// Compile CUDA C `source` (program `name`) with `options` into a cubin
-/// (`nvrtcCreateProgram`, `nvrtcCompileProgram`, `nvrtcGetCUBINSize`, `nvrtcGetCUBIN`).
-pub(crate) fn nvrtc_compile(
-    source: &str,
-    name: &str,
-    options: &[String],
-) -> Result<Vec<u8>, CudaError> {
-    nvrtc_version()?;
-    let src = CString::new(source).map_err(|_| CudaError::invalid("NUL byte in kernel source"))?;
-    let cname = CString::new(name).map_err(|_| CudaError::invalid("NUL byte in program name"))?;
-    let prog = nvrtc_result::create_program(&src, Some(&cname)).map_err(|e| CudaError::Nvrtc {
-        call: "nvrtcCreateProgram",
-        code: e.0 as i32,
-        log: String::new(),
-    })?;
-    let out = compile_program(prog, options);
-    // SAFETY: `prog` was created above and is destroyed once, after its last use.
-    let _ = unsafe { nvrtc_result::destroy_program(prog) };
-    out
-}
-
-fn compile_program(
-    prog: nvrtc_sys::nvrtcProgram,
-    options: &[String],
-) -> Result<Vec<u8>, CudaError> {
-    // SAFETY: `prog` is a live program; the options are owned strings converted to C strings by
-    // cudarc for the duration of the call.
-    if let Err(e) = unsafe { nvrtc_result::compile_program(prog, options) } {
-        // SAFETY: the program is live; the log exists after a failed compile.
-        let log = unsafe { nvrtc_result::get_program_log(prog) }.unwrap_or_default();
-        let log: Vec<u8> = log
-            .iter()
-            .take_while(|c| **c != 0)
-            .map(|c| *c as u8)
-            .collect();
-        return Err(CudaError::Nvrtc {
-            call: "nvrtcCompileProgram",
-            code: e.0 as i32,
-            log: String::from_utf8_lossy(&log).into_owned(),
-        });
-    }
-    let mut size = 0usize;
-    // SAFETY: the program compiled; `size` is a valid out-parameter.
-    let rc = unsafe { nvrtc_sys::nvrtcGetCUBINSize(prog, &raw mut size) };
-    nvrtc_status("nvrtcGetCUBINSize", rc, String::new())?;
-    let mut cubin = vec![0u8; size];
-    // SAFETY: `cubin` holds exactly the size NVRTC reported for this program's cubin.
-    let rc = unsafe { nvrtc_sys::nvrtcGetCUBIN(prog, cubin.as_mut_ptr().cast::<c_char>()) };
-    nvrtc_status("nvrtcGetCUBIN", rc, String::new())?;
-    Ok(cubin)
-}
-
 /// A module loaded into the context (`cuModuleLoadData`), unloaded on drop.
 pub(crate) struct LoadedModule {
     ctx: Arc<Context>,
@@ -809,7 +726,7 @@ impl LoadedModule {
             return Err(CudaError::invalid("an empty cubin"));
         }
         ctx.bind()?;
-        // SAFETY: `cubin` is a complete image from nvrtcGetCUBIN, alive for the call; the driver
+        // SAFETY: `cubin` is a complete cubin image, alive for the call; the driver
         // copies what it keeps.
         let raw = ctx.check("cuModuleLoadData", unsafe {
             result::module::load_data(cubin.as_ptr().cast::<c_void>())

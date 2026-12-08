@@ -5,7 +5,7 @@
 //! Start, in order, each step logged with its time: the card's name and PCI bus id, read without
 //! a context (refused when `OP_FRAME_ENGINE_EXPECT_BUS_ID` names another card), the context, the
 //! frame pool under `OP_FRAME_ENGINE_POOL_MIB`, the region, the model-server channels (opened
-//! lazily: the server may start later), the lanes, the kernels (NVRTC) and the pools. The region
+//! lazily: the server may start later), the lanes, the kernels (embedded cubins loaded) and the pools. The region
 //! is registered by the first health check, after the purge of this card's prefix.
 //!
 //! Readiness (`transport.ready() and not engine.lost`): the model server answers ready, the region
@@ -210,7 +210,7 @@ fn step<T, E: std::fmt::Display>(
 
 impl GpuPipeline {
     /// Everything up to the first health check. Call inside the tokio runtime (the model-server
-    /// channels are tonic's); it blocks while the kernels compile.
+    /// channels are tonic's); it blocks while the kernels load.
     ///
     /// # Errors
     ///

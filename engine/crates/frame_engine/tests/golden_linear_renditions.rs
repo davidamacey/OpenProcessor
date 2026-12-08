@@ -70,7 +70,8 @@ impl Card {
         let ctx = Context::new(0).expect("a CUDA device (CUDA_VISIBLE_DEVICES picks the card)");
         let pool = FramePool::new(&ctx, DeviceCap::new(CAP_BYTES)).expect("a frame pool");
         let stream = Stream::new(&ctx).expect("a stream");
-        let kernels = PrepKernels::load(&Kernels::new(&ctx).expect("NVRTC")).expect("kernels");
+        let kernels =
+            PrepKernels::load(&Kernels::new(&ctx).expect("kernel loader")).expect("kernels");
         Self {
             pool,
             stream,

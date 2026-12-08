@@ -15,7 +15,7 @@
 //! coalescing). Every `unsafe` block is in `cuda.rs`, `nvjpeg/ffi.rs` or
 //! `region.rs`.
 //!
-//! CUDA, NVRTC and nvJPEG are loaded at run time; nothing is linked at build time, so the crate
+//! CUDA and nvJPEG are loaded at run time; nothing is linked at build time, so the crate
 //! builds and its tests run on a machine without a GPU.
 
 pub mod budget;
@@ -34,7 +34,7 @@ pub use budget::{
 };
 pub use cuda::{Context, CudaError, DeviceRange, Fault, PinnedBuf, Stream, device_identity};
 pub use frame_pool::{AllocError, DeviceBuf, FramePool};
-pub use kernels::{Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module};
+pub use kernels::{ArchImages, Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module};
 pub use model_calls::{CallError, InferCall, InputTensor, ModelCalls, OutputTensor};
 pub use model_server::{InputMode, ModelServer, ModelServerConfig};
 pub use nvjpeg::{
