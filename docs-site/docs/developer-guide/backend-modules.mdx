@@ -1,0 +1,109 @@
+---
+sidebar_position: 2
+title: Backend modules
+---
+
+# Backend modules
+
+The Python backend is `src/`. This page is the map: what each package owns, which way imports may
+point, and the path a request or a job takes through the layers. The tree and layer rules are also in
+`src/README.md` and `CONTRIBUTING.md`; the rules below are the ones `scripts/codegen/check_layering.py`
+enforces, with no baseline.
+
+<ArchitectureDiagram id="backend-modules" title="Backend modules" height={950} />
+
+## The packages
+
+| Package | Owns | Imports |
+|---|---|---|
+| `src/main.py`, `src/app/` | `main.py` builds the `app` that uvicorn serves; `factory.py` (`create_app`, middleware, router mounting, error handlers), `lifespan.py` (startup preflight, pools), `resources.py`, `startup_gate.py` | everything above it |
+| `src/routers/` | Thin HTTP adapters, one module per capability: `detect`, `faces`, `embed`, `ocr`, `analyze`, `clusters`, `query`, `models*`, `jobs`, `health`, the `v1` twin, and `curation/` (about 230 modules: projects, classes, crops, ingest, review, train, library, sharing, backup, accounts, ...) | services, clients, schemas, config, core |
+| `src/services/` | Logic with no HTTP: `curation/`, `library/`, `record/`, `jobs/`, `projects/`, `config_store/`, `labeling/`, `detection/`, `training/`, `models/`, `accounts/`, `sharing/`, `backup/`, `phone/`, `periodic/`, `clustering/`, `embedding_spaces/`, `erasure/`, `face_identity/`, `near_duplicates/`, `vector_index/` | clients, db, domain, config, utils, schemas |
+| `src/clients/` | Everything that talks out of process: Triton (`triton_client*.py`, `triton_pool_core.py`, `triton_router.py`), the frame engine (`frame_engine.py`), the photo path to the Rust front (`photo_path*.py`), `storage/` (local and S3), `restic.py`, `exiftool_client.py`, `video_engine.py`, `print_engine.py`, `task_queue.py` | config, domain, utils |
+| `src/db/` | Engine and sessions (`engine.py`, `session.py`), models (`models/`), repositories (`repos/`, the only place SQL for application tables lives), migrations (`migrations/`), roles (`roles.py`), vector DDL | config, domain |
+| `src/tasks/` | The Celery app (`app.py`), one module per job family, `reaper.py`, `beat_schedule.py`, and `runtime/` (the job wrapper, heartbeat, GPU claim) | services, db, config, domain |
+| `src/domain/` | Pure rules and vocabularies: `fold*.py`, `claims*.py`, `claim_builders*.py`, `region_boxes.py`, `job_states.py`, `job_timing.py`, `access.py`, `memory_*`, `print_*`, the wire constants of the engine (`frame_engine_wire.py`) | `config`, `utils` only |
+| `src/config/` | Typed settings from `OP_*` (`env.py` is the one reader), `curation.py`, `project_context.py`, `queue.py`, `job_kinds/`, `task_routes/`, `retired_env.py`, `footprint.py` | `utils` |
+| `src/schemas/` | Pydantic wire models | nothing of `src` above it |
+| `src/core/` | Auth (`auth.py`, `csrf.py`), dependencies, error handlers, logging, metrics, upload limits, `db_session.py` | config, domain, db |
+| `src/utils/` | Image decode and preprocessing helpers, atomic writes, task-group helper, metrics helpers | nothing |
+
+### The layer rules
+
+1. Nothing below the routers imports `src.routers`.
+2. `src/clients` must not import `src.services`.
+3. `src/services`, `clients`, `config`, `domain`, `utils` and `schemas` must not import `fastapi` or
+   `starlette`: HTTP stays in the routers.
+4. `config`, `domain`, `utils` and `schemas` import no services, clients or database.
+5. `src/db` imports no services, clients, routers or HTTP library; **routers do not import
+   `src.db.repos`**: a handler goes through a service.
+6. `src/tasks` imports no router and no HTTP library. `src/tasks/runtime/` is a leaf layer: it imports only
+   `src.db`, `config`, `domain`, `utils` and itself, so the trainer, export and evaluator images carry
+   it without FastAPI or torch, and anything outside `src/tasks/` may import it and no other task module.
+7. Nothing imports `frame_engine`: the engine is the Rust build in `native/frame_engine/` and Python
+   reaches it over gRPC through `src/domain/frame_engine_wire.py`.
+8. `src/services/sharing/` never imports a knowledge-graph repository, so a share cannot read a
+   relation that names people.
+9. The Rust crates may depend on each other only as `CRATE_DEPENDENCIES` in the same script allows.
+
+## The path of a request
+
+1. **Front.** The Rust `api` forwards to `api-py` (`native/op_api/src/forward/`).
+2. **Dependencies.** `create_app` installs `authenticate` and `enforce_file_cap` on every router.
+   `authenticate` (`src/core/auth.py`) turns a session cookie or an `op_<prefix>_<secret>` bearer
+   key into a `Principal`; a route with no entry in `ROUTE_ACCESS` (`src/routers/_access.py`) is
+   closed. See [Accounts and sharing](./accounts-dev.mdx).
+3. **Project binding.** A curation route is `/curation/projects/{project}/...`. The dependency in
+   `src/routers/curation/_project_deps.py` binds the project through `src/config/project_context.py`;
+   code reads names and paths through the bound project, never a constant.
+4. **Handler.** Validates the wire model, calls one service function, returns a wire model. A handler
+   that starts long work calls `start_job` (`src/services/jobs/service.py`) and answers `202` with the
+   job id.
+5. **Service.** Opens a scoped transaction: `project_tx` for one project's rows, `deployment_tx` for
+   the few cross-project callers (`src/db/scope_allowlist.py`), `share_actor` for a share. The helpers
+   set `op.scope`, `op.project_id`, `op.actor_kind` and `op.user_key` transaction-locally, so a query
+   with no scope sees nothing: row-level security does the isolation, not a `WHERE` clause.
+6. **Repository.** `src/db/repos/*.py` run the SQL. Every repository call takes the session the
+   service opened.
+7. **Response.** `src/services/curation/wire.py` is the one serializer from storage to the fixed wire
+   names; errors leave through `src/core/error_handlers.py` (for example a Triton outage is 503, an
+   engine outage 503 `engine_unavailable` with `Retry-After`, a pool timeout 503 `database_busy`).
+
+## The path of a job
+
+A job handler is a function registered with a **job kind** (`src/config/job_kinds/<family>.py`: a
+`JobKind` record with queue, limits, exclusivity, auto-resume) and routed by
+`src/config/task_routes/<family>.py`; the Celery task body is in `src/tasks/<family>.py`, which calls
+into a service. [Jobs and leases](./jobs-and-leases.mdx) has the lifecycle.
+
+Adding a long operation therefore touches, in this order: the service function, a `JobKind` row, a
+task route, a task module listed in `TASK_MODULES` of `src/tasks/app.py`, the route that starts it,
+then `make contracts`. `contracts/json/job_kinds.json` is generated from the kind table, so the Rust
+job runner reads the same table.
+
+## Cross-cutting conventions
+
+- **Settings** are read once through `src/config/env.py`; a malformed value raises naming the variable.
+  A retired variable is refused at startup (`src/config/retired_env.py`, mirrored in
+  `contracts/json/retired_env.json` for the Rust roles).
+- **Class identity is the name**, never an index, across import, combine, export, train and promote.
+- **Regions are lists**: `region_boxes` writes go through `src/domain/region_boxes.py` and the record
+  services; `tests/test_no_legacy_region_scalars.py` guards single-box scalars.
+- **Lock rule.** Automated writers never overwrite a human- or import-validated class or box, or a frozen
+  holdout item. It is the shape of the data (claims layer above machine results), see
+  [The storage record](./storage-record.mdx).
+- **Multi-process safety.** Up to 32 uvicorn workers per API (`API_WORKERS_CAP`) and many worker containers share state, so shared
+  state uses database leases, optimistic checks and idempotency keys, never an in-process lock.
+- **No dead code, no shims.** A superseded route or field is deleted in the same change.
+
+## Where to look
+
+| To change | Start at |
+|---|---|
+| A core route | `src/routers/<capability>.py`, then its service in `src/services/` |
+| A curation route | `src/routers/curation/<name>.py` and `src/services/curation/` |
+| A library feature | `src/routers/curation/library_*.py`, `src/services/library/`, `src/tasks/library_*.py` |
+| A table or column | `src/db/models/`, a revision under `src/db/migrations/versions/`, then `native/op_db/schema/head.sql` (see [data model](./data-model.mdx)) |
+| A claim kind or fold rule | `src/domain/claim_kinds.py`, `claim_payloads.py`, `fold*.py` |
+| An engine plan field | `src/domain/frame_engine_wire.py`, `native/frame_engine/src/wire/`, `contracts/json/frame_engine_v1.json` |
+| A setting | `src/config/`, `env.template`, the [configuration pages](../configuration/basic.mdx) |

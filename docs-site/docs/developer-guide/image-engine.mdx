@@ -1,0 +1,108 @@
+---
+sidebar_position: 4
+title: The image engine and the Rust workspace
+---
+
+# The image engine and the Rust workspace
+
+`native/` is one Cargo workspace (edition 2024, exact dependency pins in `native/Cargo.toml`,
+`rust-toolchain.toml`, `deny.toml`). It holds the **image engine** (decode once on the GPU, run every
+model branch from that frame), the **API front** that sits in front of the Python API, the storage and
+database layers they share, and the **phone core**. How one photo moves through the engine and the
+ingest flow is [Frame engine and the ingest flow](../architecture/frame-engine-and-ingest.mdx); this page
+is the crate map and the rules.
+
+<ArchitectureDiagram id="inference-and-ingest" title="Inference and ingest pipeline" height={1000} />
+
+## The crates
+
+| Crate | Concern |
+|---|---|
+| `gpu_frame` | The **general** half of the engine. Knows nothing of plans, wire or products: CUDA through `cudarc` (driver, NVRTC, dynamic loading), the nvJPEG lanes (`nvjpeg/`: decode, encode), the frame pool and slab, byte-budget admission (`budget.rs`), regions of one CUDA shared-memory block (`region.rs`), kernel loading and launch (`kernels.rs`), the model-call interface (`model_calls.rs`) and the Triton-facing `model_server/` (shared-memory registration). No workspace dependencies |
+| `frame_engine` | The **product** half: the KServe v2 front of protocol version 1 (`front/`), the plan vocabulary and parser (`wire/`), settings (`settings.rs`, every `OP_FRAME_ENGINE_*`), per-photo orchestration (`engine/`, `photo/`, `pipeline.rs`), the branches (`branches/`: `detect`, `embed`, `crops`, `derivatives`, `faces/`, `ocr/`, `region`, `signals`, `colour_names`, `raw_suppress`), host decode for formats nvJPEG cannot do (`host/`: PNG, WebP, HEIC, JPEG 2000, JPEG XL, PSD, SVG, progressive and CMYK JPEG, EXIF orientation), colour management (`colour/`), the CUDA C kernels (`kernels/*.cu`, compiled at start with NVRTC), health, metrics, and a stub pipeline for tests (`stub*.rs`). Binary `op-frame-engine` |
+| `frame_engine_loadgen` | `op-fe-loadgen`: the closed-loop measuring client for engine capacity and the models-alone ceiling |
+| `op_engine_client` | The engine protocol v1 **client** the Rust server uses: BYTES tensor codec, plan types, typed answers, channel pool, deadlines, retries |
+| `op_api` | The API **front**: router assembly, middleware (load shed, concurrency limit), error shapes, probes, the `forward/` proxy to Python, the `upload/` receiver and `photo_path/` internal calls (fingerprint, capture, keep, land, quarantine, sidecar, tracks, derived files) |
+| `op_server` | The `op-server` binary and its roles: `api` runs the front, `health` is the container health check. The `worker`, `periodic` and `migrate` roles are not built yet |
+| `op_ingest` | The upload receiver: `POST /curation/projects/{project}/ingest/upload` streams every photo to the landing zone and hands it to a part sink. Admission, disk-space and size limits |
+| `op_storage` | Key layout (`store/projects/<n>/originals/<aa>/<sha256>`, derived files), landing zone, local read paths, streaming SHA-256, the durable object store (a directory or S3 through one `object_store` interface), derived-file cache, delete and erase primitives, reconcile listing, the person's own source buckets |
+| `op_local_file` | The key rule, the resolve that refuses any path leaving its root, and the content claim (size and `imohash`). Shared by the server and the engine, so the engine, which reads local files only, never links the object store |
+| `op_media` | Photo metadata: the `imohash` port, the ExifTool `-stay_open` pool, capture field mapping (checked against `contracts/json/capture_cases.json`), oriented size, motion photos, sidecars, tracks |
+| `op_db` | The database layer: a private pool, `project_tx` and `deployment_tx` (a repository call without a scope does not compile), the statement registry, the `LISTEN` connection, a session advisory lock, TLS, and a test harness that loads `schema/head.sql` |
+| `op_jobs` | The job runner in Rust: claim, lease, heartbeat, fencing, terminal states, exclusive groups, the periodic framework, on the existing `jobs` tables. It reads `contracts/json/job_kinds.json`. **Built and tested, not yet wired into a server role**: Celery runs every job today |
+| `op_config` | `OP_*` settings read through one `Env` snapshot, the retired-variable refusal (`contracts/json/retired_env.json`), the TLS provider |
+| `op_print` | The print PDF writer (krilla, with PDF/X-4 through lopdf): a `print_render/1` document and crop JPEGs become one PDF; binary `op-print` |
+| `op_phone_core`, `op_phone_ffi` | What the iPhone and Android apps share; see [Phone apps](./phone-dev.mdx) |
+| `op_upload_loadgen` | `op-upload-loadgen`: browser-shaped multipart uploads, to time the receiver |
+| `native/video_engine` | C++ on DeepStream, outside the Cargo workspace (CMake); [video analysis](./library-understand-dev.mdx) |
+
+The allowed dependencies between crates are a table, `CRATE_DEPENDENCIES` in
+`scripts/codegen/check_layering.py`; a crate without a row fails the hook. Python never imports the
+engine: it speaks the wire (`src/domain/frame_engine_wire.py`, `src/clients/frame_engine.py`).
+
+## The engine's contract
+
+- **Protocol version 1** over KServe v2 gRPC, model name `frame_engine`. One request is one photo and a
+  **plan**: which branches run, the detector and encoder to call, optional stored boxes. Exactly one of
+  `image` (bytes) or `source` (a key with size and `imohash`, read from a mounted landing or source root)
+  travels in a request.
+- The contract is data: `contracts/json/frame_engine_v1.json` (tensors, shapes, statuses, decode routes,
+  branch outputs), `frame_engine_plan_cases.json`, `frame_engine_source_cases.json` and
+  `frame_engine_plan_build_cases.json`. Python and Rust are both held to the same cases, so the
+  [Python builder and the Rust parser cannot drift](./contracts.mdx).
+- **Models stay in Triton.** The engine is a Triton *client*: inputs travel as slices of one CUDA
+  shared-memory region registered with the card's Triton (`OP_FRAME_ENGINE_TRANSPORT=cuda`) or in the
+  request body (`body`). A fault in decode or kernels never reaches the model server.
+- Branch results are all-or-nothing per branch: a photo is answered `ok` with per-branch states
+  (`model_error`, `dependency_failed`), and a lost CUDA context refuses work as retryable and exits for a
+  restart.
+
+## Settings and deployment
+
+Every setting is read once at start (`native/frame_engine/src/settings.rs`) and a malformed value refuses
+startup. The ones developers touch: `OP_FRAME_ENGINE_BUDGET_MIB` (device bytes admitted),
+`..._LANES`, `..._MAX_IN_FLIGHT`, `..._MAX_MEGAPIXELS` and `..._MIN_MEGAPIXELS` (route and cap),
+`..._HOST_DECODE_MIB`, `..._LANDING_ROOT` and `..._SOURCE_ROOT`, `..._TRITON_URL`,
+`..._TRITON_TIMEOUT_SECONDS`, `..._REQUEST_DEADLINE_SECONDS`. The image is built from
+`docker/frame-engine/Dockerfile` (CUDA pins in `cuda-pins.txt`); the service is `frame-engine` in
+`docker-compose.yml`, and the API front's image from `docker/op-server/Dockerfile`.
+
+## Build and test
+
+```bash
+cd native
+cargo test -p frame_engine        # geometry, budget, transport, settings, branches, goldens: no GPU, no Docker
+cargo test -p op_phone_core       # the phone core on Linux
+cargo clippy --workspace --all-targets   # pedantic, run by pre-commit and CI
+cargo deny check                  # licences and advisories
+```
+
+Golden tests under `native/frame_engine/tests/` compare the engine's pixels and numbers against files
+produced by the generators `scripts/codegen/frame_engine_*_goldens.py`. Database-tier Rust tests
+(`op_db`, `op_jobs`) start a PostgreSQL container and load `native/op_db/schema/head.sql`. GPU parity
+against a running Triton and engine is `tests/gpu` (`-m gpu`), see [Testing and gates](./testing.mdx).
+Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain inside it.
+
+## Rules a change must keep
+
+- **Decode once**; a new model input is a new branch, never a second decode.
+- **No host pixels in the API**: Python sends bytes or a key and a plan and reads boxes, vectors and JPEGs.
+- **Fail closed and retryable** when the engine is not ready; never answer a guess.
+- **Class identity is the name** across the engine boundary.
+- **Every call has a deadline**; a branch failure never fails the others.
+- Shared helpers go in the crate both sides already depend on (`op_local_file` for keys), not a copy.
+
+## Next: standalone Rust GPU crates
+
+The engine today is the two crates above plus TensorRT plans in Triton. The next direction is
+[`docs/design/rust_gpu_crates_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/rust_gpu_crates_plan.md):
+the image engine as **standalone Rust crates with our own GPU kernels**, one crate per model family
+(`yolors`, `faces_rs`, `vit_rs`, `ppocr_rs`) over a generic scheduler, a model runtime on cuBLASLt and a
+parity-test crate, with TensorRT kept only as the measuring stick until each family passes its speed and
+parity gates. The stated targets are a serving image of at most 750 MB (from about 7.3 GB), at most
+6 GiB of VRAM for the standard set (from about 21 GB), no per-card engine build at install and a warm
+start inside 10 s. **The plan is open and nothing of it is built**; the numbers above are its targets, not
+measurements. The runtime plan and research behind it are
+[`native_image_runtime_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/native_image_runtime_plan.md)
+and
+[`rust_image_backend_research.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/rust_image_backend_research.md).
