@@ -524,6 +524,16 @@ __op_define() {
         fi
     }
 
+    # _op_on_error RC LINE FUNC SOURCE COMMAND -- the ERR trap: a command that ends the run under `set -e` says which
+    # one (exit status, file:line, function, the command text, secrets masked). Only the main shell reports: a failure
+    # inside $(...) or a pipeline stage reaches here again as the failure of the statement that ran it.
+    _op_on_error() {
+        local rc="$1" line="$2" fn="$3" src="$4" failed="$5"
+        [[ "$BASHPID" == "${_OP_MAIN_PID:-}" ]] || return 0
+        failed="$(printf '%s' "$failed" | _op_redact)" || failed="(command text unavailable)"
+        log_error "unexpected failure (exit ${rc}) at ${src##*/}:${line} in ${fn:-main}: ${failed}"
+    }
+
     # _op_on_signal NAME NUMBER -- Ctrl-C or SIGTERM: say so and how to continue,
     # then exit with the shell convention 128+N (the EXIT trap still cleans up).
     # Nothing is rolled back: every step is re-run safe and a run resumes.
@@ -2852,7 +2862,9 @@ WORDS
         # published host IP must be the chosen one, and the image the pinned one.
         local json hosts
         json="$(dc config --format json)" || die "compose config failed for Cropwright"
-        hosts="$(printf '%s\n' "$json" | awk '/"cropwright": \{/ {on=1} on && /"host_ip":/ {gsub(/.*"host_ip": *"|".*/, ""); print; exit}')"
+        # awk reads all of it (no `exit` at the first match): the JSON of a full install is far past the pipe buffer,
+        # and an awk that quits early kills printf with SIGPIPE, which pipefail turns into exit 141.
+        hosts="$(printf '%s\n' "$json" | awk '/"cropwright": \{/ {on=1} on && !seen && /"host_ip":/ {gsub(/.*"host_ip": *"|".*/, ""); print; seen=1}')"
         # A port without a host IP is published on every interface.
         [[ -z "$hosts" ]] && hosts="0.0.0.0"
         if [[ "$hosts" != "$OP_CROPWRIGHT_BIND" ]]; then
@@ -2977,7 +2989,8 @@ sys.exit(1)
         fi
         if [[ "$OP_WITH_MONITORING" == 1 ]]; then
             local unreadable
-            unreadable="$(find "${OP_DIR}/monitoring" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) 2> /dev/null | head -n 3)"
+            # awk, not head: head quits after three lines and kills find with SIGPIPE under pipefail
+            unreadable="$(find "${OP_DIR}/monitoring" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) 2> /dev/null | awk 'NR <= 3')"
             [[ -z "$unreadable" ]] || fails+=("monitoring config not readable by the container users: ${unreadable//$'\n'/ }")
             p="$(read_env_var "$ENV_FILE" PROMETHEUS_PORT)"
             wait_http "http://${h}:${p}/api/v1/status/config" 120 'job_name:triton' \
@@ -4909,7 +4922,7 @@ EOF
     main() {
         # Nothing below may ever be traced: the HF token passes through here.
         { set +x; } 2> /dev/null
-        set -euo pipefail
+        set -Eeuo pipefail
         shopt -s inherit_errexit
         unset BASH_XTRACEFD
         # Secrets get explicit 600/700 modes; release files and data dirs stay
@@ -4921,6 +4934,8 @@ EOF
         _OP_SERVICES_STOPPED=0
         bootstrap_child_setup
         trap _op_cleanup EXIT
+        _OP_MAIN_PID=$BASHPID
+        trap '_op_on_error "$?" "$LINENO" "${FUNCNAME[0]:-}" "${BASH_SOURCE[0]}" "$BASH_COMMAND"' ERR
         trap '_op_on_signal INT 2' INT
         trap '_op_on_signal TERM 15' TERM
 
