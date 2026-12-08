@@ -129,6 +129,12 @@ def _release_tarball(tmp_path: Path, reported_version: str) -> Path:
     script = tree / 'exiftool'
     script.write_text(f'#!/bin/bash\necho {reported_version}\n', encoding='utf-8')
     script.chmod(0o755)
+    for junk in ('html', 't', 'fmt_files'):
+        (tree / junk).mkdir()
+        (tree / junk / 'x').write_text('x', encoding='utf-8')
+    (tree / 'lib' / 'Image' / 'ExifTool').mkdir(parents=True)
+    (tree / 'lib' / 'Image' / 'ExifTool.pm').write_text('1;', encoding='utf-8')
+    (tree / 'Changes').write_text('x', encoding='utf-8')
     out = tmp_path / 'release.tar.gz'
     with tarfile.open(out, 'w:gz') as tar:
         tar.add(tree, arcname='Image-ExifTool-x')
@@ -145,6 +151,8 @@ def test_the_installer_installs_a_release_whose_sha256_and_version_match(tmp_pat
     assert done.returncode == 0, done.stderr
     assert (tmp_path / 'bin' / 'exiftool').is_symlink()
     assert 'ExifTool 13.25 installed' in done.stdout
+    installed = {p.name for p in (tmp_path / 'prefix').iterdir()}
+    assert installed == {'exiftool', 'lib'}
 
 
 def test_the_installer_refuses_a_tarball_that_is_not_the_pinned_bytes(tmp_path: Path) -> None:
