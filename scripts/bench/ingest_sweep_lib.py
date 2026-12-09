@@ -1,5 +1,5 @@
-"""Pure logic for the Full-pipeline ingest sweep probes: Triton config rewrites, host CPU share,
-GPU busy share from Triton statistics, py-spy stack aggregation, sweep bookkeeping.
+"""Pure logic for the Full-pipeline ingest sweep probes: host CPU share,
+GPU busy share from the engine's model statistics, py-spy stack aggregation, sweep bookkeeping.
 
 No network, no subprocess, no filesystem: everything the sweep tables report goes through a
 function here that a unit test pins down. The probes that touch the machine are in
@@ -8,72 +8,8 @@ function here that a unit test pins down. The probes that touch the machine are 
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from typing import Any
-
-
-# ---------------------------------------------------------------- Triton model config rewrites
-
-_COUNT = re.compile(r'(\bcount\s*:\s*)\d+')
-_GPUS = re.compile(r'(\bgpus\s*:\s*)\[[^\]]*\]')
-_DELAY = re.compile(r'(\bmax_queue_delay_microseconds\s*:\s*)\d+')
-_PREFERRED = re.compile(r'^[ \t]*preferred_batch_size\s*:\s*\[[^\]]*\][ \t]*\n', re.MULTILINE)
-
-
-def _instance_group_span(text: str) -> tuple[int, int]:
-    """Start and end offsets of the ``instance_group [ ... ]`` block (brackets included)."""
-    head = re.search(r'\binstance_group\s*\[', text)
-    if head is None:
-        msg = 'config has no instance_group block'
-        raise ValueError(msg)
-    depth, i = 0, head.end() - 1
-    while i < len(text):
-        depth += (text[i] == '[') - (text[i] == ']')
-        if depth == 0:
-            return head.start(), i + 1
-        i += 1
-    msg = 'unbalanced instance_group block'
-    raise ValueError(msg)
-
-
-def rewrite_instance_group(
-    text: str, *, count: int | None = None, gpus: list[int] | None = None
-) -> str:
-    """Set ``count`` and/or ``gpus`` of the (single) instance group of a model config."""
-    start, end = _instance_group_span(text)
-    block = text[start:end]
-    if count is not None:
-        block = _COUNT.sub(lambda m: f'{m[1]}{count}', block, count=1)
-    if gpus is not None:
-        block = _GPUS.sub(lambda m: f'{m[1]}[ {", ".join(str(g) for g in gpus)} ]', block, count=1)
-    return text[:start] + block + text[end:]
-
-
-def rewrite_batching(
-    text: str, *, queue_delay_us: int | None = None, drop_preferred: bool = False
-) -> str:
-    """Set ``max_queue_delay_microseconds`` and/or remove ``preferred_batch_size``."""
-    if queue_delay_us is not None:
-        text = _DELAY.sub(lambda m: f'{m[1]}{queue_delay_us}', text, count=1)
-    if drop_preferred:
-        text = _PREFERRED.sub('', text, count=1)
-    return text
-
-
-def parse_arm(spec: str) -> dict[str, int]:
-    """``'pe=2,det=3'`` -> ``{'pe': 2, 'det': 3}``; an empty spec is the shipped configuration.
-
-    Keys are a model key, optionally with a ``_delay`` or ``_nopref`` knob (``pe_delay=2000``).
-    """
-    out: dict[str, int] = {}
-    for part in filter(None, (p.strip() for p in spec.split(','))):
-        key, _, value = part.partition('=')
-        if not value.isdigit():
-            msg = f'arm entry {part!r} must be name=count'
-            raise ValueError(msg)
-        out[key] = int(value)
-    return out
 
 
 def parse_points(spec: str) -> list[tuple[int, int]]:
@@ -105,10 +41,10 @@ def host_busy_pct(before: tuple[int, int], after: tuple[int, int]) -> float:
     return 100.0 * busy / total if total > 0 else 0.0
 
 
-def triton_gpu_busy(delta: dict[str, dict[str, Any]], wall_s: float) -> dict[str, float]:
+def engine_gpu_busy(delta: dict[str, dict[str, Any]], wall_s: float) -> dict[str, float]:
     """Seconds of model execution per model and in total, as a share of wall time.
 
-    ``delta`` is :func:`suite_lib.triton_stats_delta` output; the share can exceed 1.0 when
+    ``delta`` is :func:`suite_lib.engine_stats_delta` output; the share can exceed 1.0 when
     instances overlap on the GPU, so it is an upper bound of "busy" and a lower bound of load.
     """
     per_model = {
@@ -158,7 +94,7 @@ def parse_clock_line(line: str) -> dict[str, float] | None:
 BUCKETS = (
     ('image_decode_encode', ('cv2', 'PIL', 'imdecode', 'imencode', 'turbojpeg')),
     ('numpy_tensor_build', ('numpy', 'preprocess', 'letterbox', 'normalize')),
-    ('triton_client_grpc', ('tritonclient', 'grpc', 'triton_pool', 'triton_client')),
+    ('engine_client_grpc', ('grpc', 'frame_engine', 'model_client', 'model_pool')),
     ('json_serialization', ('json', 'serializer', 'orjson', 'pydantic')),
     ('event_loop_wait', ('selectors', 'asyncio', 'uvloop', 'anyio')),
 )

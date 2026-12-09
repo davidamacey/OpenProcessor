@@ -272,7 +272,7 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 
 
 def public_faces(size: int) -> dict[str, np.ndarray]:
-    """Two aligned-face-sized crops of a public COCO photo (val2017 000000011051: the two faces,
+    """Two aligned-face-sized crops of a public COCO photo (val2017 000000286553: the two faces,
     cut by hand-set boxes and resized to ``size``): ``uint8`` ``[1, 3, size, size]`` RGB. The network needs
     inputs with face statistics, not a benchmark."""
     import cv2
@@ -280,8 +280,8 @@ def public_faces(size: int) -> dict[str, np.ndarray]:
     bgr = public_images_module.load_bgr()['faces']
     out = {}
     for key, (x0, y0, x1, y1) in {
-        'left': (110, 10, 290, 225),
-        'right': (455, 80, 625, 260),
+        'left': (100, 15, 215, 150),
+        'right': (370, 55, 502, 195),
     }.items():
         crop = cv2.resize(bgr[y0:y1, x0:x1], (size, size), interpolation=cv2.INTER_AREA)
         out[key] = np.ascontiguousarray(crop[:, :, ::-1].transpose(2, 0, 1))[None]

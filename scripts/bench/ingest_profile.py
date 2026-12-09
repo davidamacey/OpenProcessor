@@ -3,14 +3,13 @@
 ``run`` wraps ``run_baseline.py`` with the protocol of the ship-track plan: three repetitions
 (fresh project each), the input page cache dropped before each, GPU sampled every 500 ms, the load
 average recorded at start and end, plus the CPU seconds (cgroup) of the Python API container
-(``api-py``) and of the Rust front (``api``) and the Triton container's CPU (``docker stats``)
+(``api-py``) and of the Rust front (``api``) and the frame engine container's CPU (``docker stats``)
 over the run. ``table`` renders the per-stage table of rows
 already run. Raw JSON goes to ``OUT_ROOT/ROW/``; the table holds aggregates only.
 
     ingest_profile.py run setB MANIFEST --api-url http://127.0.0.1:5703 \\
-        --triton-metrics-url http://127.0.0.1:5702/metrics \\
         --frame-engine-metrics-url http://127.0.0.1:5713/metrics --path-map HOST=CONTAINER \\
-        --api-container NAME --front-container NAME --triton-container NAME --out-root artifacts_local/bench/v070/sp0
+        --api-container NAME --front-container NAME --engine-container NAME --out-root artifacts_local/bench/v070/sp0
     ingest_profile.py table setA=artifacts_local/bench/v070/sp0/setA setB=...
 """
 
@@ -49,18 +48,18 @@ def docker(*argv: str) -> str:
 
 
 class ContainerObserver:
-    """CPU seconds (cgroup usage delta) of the Python API and of the front, and mean Triton CPU
+    """CPU seconds (cgroup usage delta) of the Python API and of the front, and mean engine CPU
     percent (100 = one core)."""
 
     def __init__(
         self,
         api: str,
         front: str,
-        triton: str,
+        engine: str,
         runner: Callable[..., str] = docker,
         every: float = STATS_EVERY_S,
     ) -> None:
-        self._api, self._front, self._triton = api, front, triton
+        self._api, self._front, self._engine = api, front, engine
         self._run, self._every = runner, every
         self._cpu0 = (0.0, 0.0)
         self._cpu_pct: list[float] = []
@@ -77,15 +76,15 @@ class ContainerObserver:
     def _usage(self) -> tuple[float, float]:
         return self._usage_s(self._api), self._usage_s(self._front)
 
-    def sample_triton(self) -> None:
-        out = self._run('stats', '--no-stream', '--format', '{{.CPUPerc}}', self._triton)
+    def sample_engine(self) -> None:
+        out = self._run('stats', '--no-stream', '--format', '{{.CPUPerc}}', self._engine)
         self._cpu_pct.append(float(out.strip().rstrip('%')))
 
     def _loop(self) -> None:
         while not self._stop.is_set():
             # a missed sample is absent from the mean, never invented
             with contextlib.suppress(subprocess.SubprocessError, OSError, ValueError):
-                self.sample_triton()
+                self.sample_engine()
             self._stop.wait(self._every)
 
     def start(self) -> None:
@@ -102,8 +101,8 @@ class ContainerObserver:
         api, front = self._usage()
         out = {'api_cpu_s': api - self._cpu0[0], 'front_cpu_s': front - self._cpu0[1]}
         if self._cpu_pct:
-            out['triton_cpu_pct_mean'] = sum(self._cpu_pct) / len(self._cpu_pct)
-            out['triton_cpu_samples'] = float(len(self._cpu_pct))
+            out['engine_cpu_pct_mean'] = sum(self._cpu_pct) / len(self._cpu_pct)
+            out['engine_cpu_samples'] = float(len(self._cpu_pct))
         return out
 
 
@@ -122,8 +121,6 @@ def build_run_args(ns: argparse.Namespace) -> argparse.Namespace:
         '--drop-cache',
         '--out', str(ns.out_root / ns.row / ns.row),
     ]  # fmt: skip
-    if ns.triton_metrics_url:
-        argv += ['--triton-metrics-url', ns.triton_metrics_url]
     if ns.frame_engine_metrics_url:
         argv += ['--frame-engine-metrics-url', ns.frame_engine_metrics_url]
     for spec in ns.path_map:
@@ -138,11 +135,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument('row', help='row name, e.g. setA, setB, setP3000')
     run.add_argument('manifest', type=Path)
     run.add_argument('--api-url', required=True)
-    run.add_argument('--triton-metrics-url')
     run.add_argument('--frame-engine-metrics-url')
     run.add_argument('--api-container', required=True, help='the Python API container (api-py)')
     run.add_argument('--front-container', required=True, help='the Rust front container (api)')
-    run.add_argument('--triton-container', required=True)
+    run.add_argument('--engine-container', required=True, help='the frame engine container')
     run.add_argument('--path-map', action='append', default=[], metavar='HOST=CONTAINER')
     run.add_argument('--out-root', type=Path, required=True)
     run.add_argument('--reps', type=int, default=int(PROTOCOL['reps']))
@@ -163,7 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             name, _, directory = spec.rpartition('=')
             print(render_row(name, load_reps(Path(directory)), ns.gpu))
         return 0
-    observer = ContainerObserver(ns.api_container, ns.front_container, ns.triton_container)
+    observer = ContainerObserver(ns.api_container, ns.front_container, ns.engine_container)
     rb.run_reps(build_run_args(ns), observer=observer)
     return 0
 

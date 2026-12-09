@@ -3,13 +3,13 @@
 Ingests a slice of the pinned set into a fresh project, then re-embeds every crop and frame
 vector (``POST .../reprocess``, scope ``embed``, rewrite) ``--reps`` times and reports, per
 repetition, the wall time, images/s, the PE engine batch histogram and request count from
-Triton's statistics, and the foreign GPU share. One repetition is only comparable when the
+the engine's model statistics, and the foreign GPU share. One repetition is only comparable when the
 foreign share is 0.
 
     embed_missing_bench.py --manifest scripts/datasets/manifests/coco_bench_2000.json \\
         --images data/samples/coco_bench_2000/images --out artifacts_local/bench/embed.json \\
         --project <compose project> --api-url http://127.0.0.1:<api> \\
-        --triton-url http://127.0.0.1:<triton> --source-map <host dir>=<dir in the Python API container> \\
+        --engine-metrics-url http://127.0.0.1:<engine metrics port>/metrics --source-map <host dir>=<dir in the Python API container> \\
         --gpu <index> --count 500 --reps 3
 """
 
@@ -33,7 +33,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.suite_ingest import post_batch
-from scripts.bench.suite_lib import triton_stats_delta
+from scripts.bench.suite_lib import engine_stats_delta
 from scripts.bench.suite_probes import (
     FRONT,
     PYTHON_API,
@@ -41,7 +41,7 @@ from scripts.bench.suite_probes import (
     api_cpu_fields,
     chunks,
     container_cpu_s,
-    triton_snapshot,
+    engine_snapshot,
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
@@ -52,7 +52,9 @@ from src.config.settings import TritonModelConfig
 POLL_S = 1.0
 
 
-def embed_run(client: httpx.Client, base: str, triton_url: str, gpu: str, project: str) -> dict:
+def embed_run(
+    client: httpx.Client, base: str, engine_metrics_url: str, gpu: str, project: str
+) -> dict:
     """One rewrite of every crop and frame vector; the wall time covers the whole job."""
     body = {
         'targets': {'filter': {'embedding_state': ['embedded']}},
@@ -60,7 +62,7 @@ def embed_run(client: httpx.Client, base: str, triton_url: str, gpu: str, projec
         'embed': {'only_missing': False, 'parts': ['crop', 'frame']},
         'dry_run': False,
     }
-    before = triton_snapshot(client, triton_url)
+    before = engine_snapshot(client, engine_metrics_url)
     cpu0 = container_cpu_s(project, (PYTHON_API, FRONT))
     with Gauges(project, gpu) as gauges:
         started = time.monotonic()
@@ -74,7 +76,7 @@ def embed_run(client: httpx.Client, base: str, triton_url: str, gpu: str, projec
             job = client.get(f'{base}/reprocess/jobs/{job["job_id"]}').raise_for_status().json()
         wall = time.monotonic() - started
     cpu = {c: v - cpu0[c] for c, v in container_cpu_s(project, (PYTHON_API, FRONT)).items()}
-    delta = triton_stats_delta(before, triton_snapshot(client, triton_url))
+    delta = engine_stats_delta(before, engine_snapshot(client, engine_metrics_url))
     done = (job or {}).get('images_done') or sum(s['queued'] for s in resp['scopes'])
     return {
         'wall_s': wall,
@@ -100,7 +102,7 @@ def main() -> None:
     p.add_argument('--project', required=True, help='compose project name')
     p.add_argument('--api-url', required=True)
     api_auth.add_api_key_argument(p)
-    p.add_argument('--triton-url', required=True)
+    p.add_argument('--engine-metrics-url', required=True)
     p.add_argument('--source-map', action='append', default=[])
     p.add_argument('--gpu', default='0')
     p.add_argument('--count', type=int, default=500)
@@ -130,7 +132,7 @@ def main() -> None:
                     )
                 )
             runs.extend(
-                embed_run(client, base, args.triton_url, args.gpu, args.project)
+                embed_run(client, base, args.engine_metrics_url, args.gpu, args.project)
                 for _ in range(args.reps)
             )
         finally:

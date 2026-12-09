@@ -46,7 +46,7 @@ def test_the_stack_is_quiet_when_the_python_api_is_quiet_whatever_the_front_does
 
 
 def test_both_api_containers_are_reported_per_image_under_their_own_names() -> None:
-    fields = sp.api_cpu_fields({'api-py': 30.0, 'api': 3.0, 'triton': 1.0}, images=10)
+    fields = sp.api_cpu_fields({'api-py': 30.0, 'api': 3.0, 'frame-engine': 1.0}, images=10)
     assert fields == {'api_cpu_s_per_image': 3.0, 'front_cpu_s_per_image': 0.3}
 
 

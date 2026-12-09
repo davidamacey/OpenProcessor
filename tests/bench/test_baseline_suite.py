@@ -27,7 +27,7 @@ def test_chunks() -> None:
 def test_skip_flags_default_off_and_parse() -> None:
     base = [
         '--manifest', 'm.json', '--images', 'i', '--out', 'o.json', '--project', 'p',
-        '--api-url', 'a', '--triton-url', 't',
+        '--api-url', 'a', '--engine-metrics-url', 't',
     ]  # fmt: skip
     parser = bs.build_parser()
     off = parser.parse_args(base)
@@ -65,7 +65,7 @@ def test_metrics_url_is_the_python_app_not_the_public_port() -> None:
     argv = ['--api-url', 'http://front:4603']
     suite = bs.build_parser().parse_args(
         ['--manifest', 'm', '--images', 'i', '--out', 'o', '--project', 'p',
-         '--triton-url', 't', *argv]
+         '--engine-metrics-url', 't', *argv]
     )  # fmt: skip
     assert suite.api_metrics_url == 'http://api-py:4613/metrics'
     base = run_baseline.build_parser().parse_args(

@@ -18,9 +18,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 API_STAGE = re.compile(r'op_pipeline_stage_seconds\{stage=(\w+)\}')
-TRITON_SERIES = re.compile(
-    r'(nv_inference_(?:queue_duration_us|compute_infer_duration_us|count))(?:_total)?\{[^}]*?model=([^,}]+)'
-)
 ENGINE_SERIES = re.compile(
     r'(op_frame_engine_model_(?:queue_seconds|compute_seconds|inference_count))_total\{[^}]*?model=([^,}]+)'
 )
@@ -64,33 +61,9 @@ def api_stage_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, floa
     return sorted(((s, med[s], med[s] / total) for s in stages), key=lambda row: -row[1])
 
 
-def triton_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, float]]:
-    """``(model, queue ms per request, compute ms per request)`` for every model that ran."""
-    per_rep: list[dict[str, dict[str, float]]] = []
-    for r in reports:
-        models: dict[str, dict[str, float]] = {}
-        for key, value in r['metrics'].get('triton', {}).get('counters', {}).items():
-            if m := TRITON_SERIES.match(key):
-                series = models.setdefault(m.group(2), {})
-                series[m.group(1)] = series.get(m.group(1), 0.0) + value
-        per_rep.append(models)
-    rows = []
-    for model in sorted({m for rep in per_rep for m in rep}):
-        queue, compute = [], []
-        for rep in per_rep:
-            s = rep.get(model, {})
-            n = s.get('nv_inference_count', 0.0)
-            if n:
-                queue.append(s.get('nv_inference_queue_duration_us', 0.0) / n / 1000)
-                compute.append(s.get('nv_inference_compute_infer_duration_us', 0.0) / n / 1000)
-        if queue:
-            rows.append((model, _median(queue), _median(compute)))
-    return rows
-
-
 def engine_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, float]]:
     """``(model, queue ms per request, compute ms per request)`` for every model the frame engine ran
-    itself: its series are in seconds, not Triton's microseconds."""
+    itself."""
     per_rep: list[dict[str, dict[str, float]]] = []
     for r in reports:
         models: dict[str, dict[str, float]] = {}
@@ -145,7 +118,7 @@ def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> list[str]:
 
 
 def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -> str:
-    """Markdown for one row: headline, API stages, Triton models, frame engine models and stages."""
+    """Markdown for one row: headline, API stages, frame engine models and stages."""
     rates = [r['ingest']['images_per_s'] for r in reports]
     images = reports[0]['ingest']['images']
     gpu = [r['gpu'][gpu_index] for r in reports]  # the stack's GPU; the sampler logs all of them
@@ -161,7 +134,7 @@ def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -
         for h, r in zip(host, reports, strict=True)
         if h.get('front_cpu_s')
     ]
-    cores = [h['triton_cpu_pct_mean'] / 100 for h in host if 'triton_cpu_pct_mean' in h]
+    cores = [h['engine_cpu_pct_mean'] / 100 for h in host if 'engine_cpu_pct_mean' in h]
     crops = _median(
         [r['ingest']['items'] / r['ingest']['images'] for r in reports if r['ingest']['images']]
     )
@@ -183,7 +156,7 @@ def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -
                     f'{_median([g["util_mean_pct"] for g in gpu]):.0f} / {_median([g.get("util_p50_pct", 0.0) for g in gpu]):.0f}',
                 ),
                 (
-                    'Triton cores (docker stats)',
+                    'Engine cores (docker stats)',
                     f'{_median(cores):.2f}' if cores else 'not recorded',
                 ),
                 ('Python API CPU-s per image', f'{_median(cpu):.4f}' if cpu else 'not recorded'),
@@ -204,17 +177,11 @@ def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -
             ('stage', 'ms / image', 'share'),
             [(s, f'{v * 1000:.2f}', f'{sh * 100:.1f}%') for s, v, sh in api_stage_rows(reports)],
         ),
-        '#### Triton models',
-        '',
-        *_table(
-            ('model', 'queue ms / request', 'compute ms / request'),
-            [(m, f'{q:.2f}', f'{c:.2f}') for m, q, c in triton_model_rows(reports)],
-        ),
     ]
     engine_models = engine_model_rows(reports)
     if engine_models:
         lines += [
-            '#### Frame engine models (the families it runs itself)',
+            '#### Frame engine models',
             '',
             *_table(
                 ('model', 'queue ms / request', 'compute ms / request'),
