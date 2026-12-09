@@ -376,6 +376,16 @@ retried without new evidence.
 - **Library:** KServe v2 inference protocol (binary tensor extension); `src/clients/pe_text_backends.py`,
   `src/services/clip_text_encoder.py` (callers).
 - **Gate (wave 3):** cosine bars, top-50 identical, P-clip.
+- **Result (lane v8-p44b-cliplower, CPU tiers):** the three towers are lowered to `gpu_nn::net::Program`s
+  (`vit_rs::mobileclip::graph`, `vit_rs::text::graph`) and run by `vit_rs::clip::{HostSession, DeviceSession}`; the lowered
+  programs equal the reference at every stage of the committed fixtures. New in `gpu_nn`: the `clip` kernel area
+  (`clip_scale_f32` the gate product, `clip_gather_f32` the embedding gather from `i32` ids, `clip_eot_f32` the end-of-text
+  pooling; source only), the channel multiplier of `conv_dw_f32`, ReLU in the conv epilogue, `causal` on `attn_sdpa_*`, the
+  steps `ChannelScale`, `Gather`, `PoolEot` (the pixel mean is the `GlobalPool` of P4.1a), `Program::input` (planar `uint8` or
+  token ids with a vocabulary), `run_tokens`, `Runner::with_clip` and `Bound::upload_ids`. `models/clip.rs` is a
+  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the tensor
+  `ModelInfer` front and its contract, the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
+  `tests/gpu/clip.rs` and `net_cuda.rs`, `vit_rs` `tests/clip_device_gpu.rs`), and the wave-3 gate.
 
 ## Phase 5: residency and the switch
 

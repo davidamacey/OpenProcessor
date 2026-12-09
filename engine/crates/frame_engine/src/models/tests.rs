@@ -16,6 +16,7 @@ use gpu_runtime::{
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
 
+use super::clip::ClipBuilder;
 use super::in_process::{Queueing, job_refusal};
 use super::job::{InferJob, InputSpan, Outputs, Ready, ShapeKey, rows};
 use super::pe::{PeBuilder, PeError};
@@ -744,4 +745,29 @@ fn loading_a_pe_model_is_refused_until_the_device_session_is_wired() {
         text.contains("device session is not wired") && text.contains("model server"),
         "{text}"
     );
+}
+
+#[test]
+fn loading_a_clip_tower_is_refused_until_the_device_session_is_wired() {
+    let c = card();
+    for (folder, model) in [
+        ("tiny_mci", "mobileclip2_s2_image_encoder"),
+        ("tiny_mc_text", "mobileclip2_s2_text_encoder"),
+        ("tiny_pe_text", "pe_text_encoder"),
+    ] {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../vit_rs/tests/fixtures")
+            .join(folder);
+        let manifest = vit_rs::manifest::Manifest::read(&dir).expect("the fixture's model.json");
+        let builder = ClipBuilder::new(&manifest).expect("a tower");
+        let error = c
+            .registry
+            .load(&ModelId::new(model), builder, batcher(8))
+            .expect_err("no wired device session");
+        let text = error.to_string();
+        assert!(
+            text.contains("device session is not wired") && text.contains("model server"),
+            "{folder}: {text}"
+        );
+    }
 }
