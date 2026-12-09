@@ -292,14 +292,11 @@ fn execute(
                 Step::MaxPool5(p) => fp16::pool(&mut mem, p, false),
                 Step::Upsample2(p) => fp16::pool(&mut mem, p, true),
                 Step::Attn(a) => fp16::attention(&mut mem, a),
+                Step::MaxBlur(m) => fp16::max_blur(&mut mem, weights, m),
+                Step::Prelu(p) => fp16::prelu(&mut mem, weights, p),
                 _ => {}
             }
             continue;
-        }
-        if mode == Mode::Fp16 && matches!(step, Step::MaxBlur(_)) {
-            return Err(HostError::Operands(
-                "the max-blur pool has no FP16 form".to_owned(),
-            ));
         }
         match step {
             Step::First(f) => first(&mut mem, weights, f, planes),

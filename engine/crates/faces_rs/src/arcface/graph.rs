@@ -36,17 +36,16 @@ pub fn lower(spec: &ArcfaceSpec, input_hw: (usize, usize)) -> Result<Lowered, Sp
     let mut b = Builder::default();
     let x = b.map(input_hw, spec.stem);
     let wc = 3_usize.next_multiple_of(8);
+    let rows = x.view.c;
     let weight = b.weight(
         Recipe::DenseTaps {
             name: "stem.weight".to_owned(),
-            oc: spec.stem,
-            ic: 3,
-            k: 3,
-            wc,
+            shape: (spec.stem, 3, 3, wc),
+            rows,
         },
-        spec.stem * 9 * wc,
+        rows * 9 * wc,
     );
-    let bias = b.plain("stem.bias", spec.stem);
+    let bias = b.padded_plain("stem.bias", spec.stem, rows);
     b.push(Step::First(FirstConv {
         dst: x.view,
         weight,
@@ -78,7 +77,7 @@ pub fn lower(spec: &ArcfaceSpec, input_hw: (usize, usize)) -> Result<Lowered, Sp
             Recipe::MapRows {
                 name: "fc.weight".to_owned(),
                 n: spec.embedding,
-                c: x.view.c,
+                c: (x.real, x.view.c),
                 hw: x.hw,
             },
             spec.embedding * x.hw.0 * x.hw.1 * x.view.c,
@@ -97,7 +96,7 @@ pub fn lower(spec: &ArcfaceSpec, input_hw: (usize, usize)) -> Result<Lowered, Sp
 
 /// One block: `x + conv2(prelu(conv1(bn(x))))`, or with a strided 1 x 1 shortcut when it downsamples.
 fn block(b: &mut Builder, name: &str, x: Map, planes: usize, down: bool) -> Map {
-    let normed = b.map(x.hw, x.view.c);
+    let normed = b.map(x.hw, x.real);
     b.affine(&format!("{name}.bn"), (x, normed));
     let a = b.map(x.hw, planes);
     b.conv(

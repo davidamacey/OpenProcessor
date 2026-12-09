@@ -11,7 +11,7 @@
 use cudakit::Error;
 use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, CudaViewMut, PushKernelArg};
 
-use super::conv::{check_holds, launch_first_u8, scalars_of, view_len};
+use super::conv::{check_holds, launch_first_u8, launch_max_blur, scalars_of, view_len};
 use super::convmma::Operand;
 use super::launch::{elements, unsupported};
 use super::{NnKernels, NnRuntime};
@@ -23,6 +23,8 @@ pub const LAYER_ENTRIES: &[&str] = &[
     "convmma_dw_f16",
     "convmma_maxpool5_f16",
     "convmma_upsample2_f16",
+    "convmma_maxblur_f16",
+    "convmma_prelu_f16",
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",
 ];
@@ -51,6 +53,15 @@ pub const ABI: &[(&str, &str)] = &[
         "convmma_upsample2_f16",
         "src: &[u16], dst: DisjointSlice<u16>, batch: u32, h: u32, width: u32, c: u32, \
          src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
+    ),
+    (
+        "convmma_maxblur_f16",
+        "src: &[u16], weight: &[f32], dst: DisjointSlice<u16>, batch: u32, h: u32, width: u32, \
+         c: u32, oh: u32, ow: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
+    ),
+    (
+        "convmma_prelu_f16",
+        "x: DisjointSlice<u16>, slope: &[f32], batch: u32, pixels: u32, c: u32, pix: u32, img: u32",
     ),
     (
         "convmma_cast_f16_f32",
@@ -90,6 +101,8 @@ pub struct Layers {
     depthwise: CudaFunction,
     maxpool: CudaFunction,
     upsample: CudaFunction,
+    max_blur: CudaFunction,
+    prelu: CudaFunction,
     to_f32: CudaFunction,
     to_f16: CudaFunction,
 }
@@ -162,6 +175,8 @@ impl Layers {
             depthwise: kernels.function("convmma_dw_f16")?,
             maxpool: kernels.function("convmma_maxpool5_f16")?,
             upsample: kernels.function("convmma_upsample2_f16")?,
+            max_blur: kernels.function("convmma_maxblur_f16")?,
+            prelu: kernels.function("convmma_prelu_f16")?,
             to_f32: kernels.function("convmma_cast_f16_f32")?,
             to_f16: kernels.function("convmma_cast_f32_f16")?,
         })
@@ -333,6 +348,69 @@ impl Layers {
             src,
             dst,
         )
+    }
+
+    /// The max-blur pool of an FP16 view: a 2 x 2 max pool and a depthwise 3 x 3 blur at stride 2 with
+    /// FP32 `weight` `[9][c]`, both padded at the end, written through `dst_layout`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map or one under two pixels a side;
+    /// [`Error::BufferLength`] when a view or the weights do not cover what the shape touches; a
+    /// launch error.
+    pub fn max_blur(
+        &self,
+        stream: &CudaStream,
+        shape: &MapShape,
+        src: Operand<'_>,
+        weight: &CudaView<'_, f32>,
+        dst: (&mut CudaViewMut<'_, u16>, Layout),
+    ) -> Result<(), Error> {
+        launch_max_blur(
+            (&self.max_blur, "convmma_maxblur"),
+            stream,
+            shape,
+            (src.data, src.layout),
+            weight,
+            dst,
+        )
+    }
+
+    /// The per-channel `PReLU` in place on an FP16 view with FP32 `slope` (one per channel).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map; [`Error::BufferLength`] when the view or the slopes
+    /// do not cover the shape; a launch error.
+    pub fn prelu(
+        &self,
+        stream: &CudaStream,
+        shape: &MapShape,
+        x: (&mut CudaViewMut<'_, u16>, Layout),
+        slope: &CudaView<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "convmma_prelu";
+        let MapShape { batch, h, w, c } = *shape;
+        let pixels = h * w;
+        if batch == 0 || pixels == 0 || c == 0 {
+            return Err(unsupported(context, "empty shape"));
+        }
+        let (x, layout) = x;
+        check_holds(context, view_len(layout, batch, pixels, c), x.len())?;
+        check_holds(context, c, slope.len())?;
+        let v = words(context, &[batch, pixels, c, layout.pix, layout.img])?;
+        let grid = elements(context, batch * pixels * c)?;
+        let lens = [x.len() as u64, slope.len() as u64];
+        let mut launch = stream.launch_builder(&self.prelu);
+        launch.arg(&mut *x).arg(&lens[0]).arg(slope).arg(&lens[1]);
+        for word in &v {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `convmma_prelu_f16` of `ABI`: two slices then five `u32`; the view
+        // and the slopes were checked against the shape; one thread per element, each touching only
+        // its own.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
     }
 
     /// FP16 view to FP32 view; `flag[0]` is set to 1 when an element is not finite. The caller

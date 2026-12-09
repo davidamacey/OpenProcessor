@@ -28,7 +28,9 @@
 
 use cuda_device::{DisjointSlice, device, kernel, thread};
 
-use crate::common::{dw_entry, epilogue, first_u8_entry, inside, split, tap};
+use crate::common::{
+    dw_entry, epilogue, first_u8_entry, inside, maxblur_entry, prelu_entry, split, tap,
+};
 
 /// No activation.
 pub const ACT_NONE: u32 = 0;
@@ -188,78 +190,7 @@ first_u8_entry!(conv_first_u8_f32, f32, f32);
 
 dw_entry!(conv_dw_f32, f32, f32);
 
-/// The max-blur pool of an anti-aliased stem (`MaxBlurPooling2D`): a 2 x 2 max pool at stride 1
-/// padded by one at the end (padding is minus infinity; a NaN is kept), then a depthwise 3 x 3
-/// convolution at stride 2 of the pooled map, padded by one at the end (zeros), no bias and no
-/// activation. The pooled value of a tap is computed where the tap reads it, so no intermediate
-/// map exists; the sum is in the order of [`conv_dw_f32`] (kernel row, kernel column).
-///
-/// `weight` is `[9][c]` (`[ky * 3 + kx][c]`). The output is `oh = (h - 2) / 2 + 1` by
-/// `ow = (width - 2) / 2 + 1`. Launch as [`conv_nhwc_f32`] with `c` threads per output pixel.
-#[kernel]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
-)]
-pub fn conv_maxblur_f32(
-    src: &[f32],
-    weight: &[f32],
-    mut dst: DisjointSlice<f32>,
-    batch: u32,
-    h: u32,
-    width: u32,
-    c: u32,
-    oh: u32,
-    ow: u32,
-    src_pix: u32,
-    src_img: u32,
-    dst_pix: u32,
-    dst_img: u32,
-) {
-    let Some((ch, x, y, n)) = thread_output(batch, (oh, ow, c)) else {
-        return;
-    };
-    let (h, width, c, ow) = (h as usize, width as usize, c as usize, ow as usize);
-    let mut acc = 0.0f32;
-    let mut ky = 0;
-    while ky < 3 {
-        let mut kx = 0;
-        while kx < 3 {
-            let (py, px) = (2 * y + ky, 2 * x + kx);
-            if py < h && px < width {
-                let mut best = f32::NEG_INFINITY;
-                let mut dy = 0;
-                while dy < 2 {
-                    let mut dx = 0;
-                    while dx < 2 {
-                        if py + dy < h && px + dx < width {
-                            let v = src[n * src_img as usize
-                                + ((py + dy) * width + px + dx) * src_pix as usize
-                                + ch];
-                            if v > best || v.is_nan() {
-                                best = v;
-                            }
-                        }
-                        dx += 1;
-                    }
-                    dy += 1;
-                }
-                acc += best * weight[(ky * 3 + kx) * c + ch];
-            }
-            kx += 1;
-        }
-        ky += 1;
-    }
-    // SAFETY: the thread index is below the output count the launcher sized `dst` for; this thread
-    // owns the element `(n, y, x, ch)` of the view.
-    unsafe {
-        store(
-            &mut dst,
-            n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch,
-            acc,
-        )
-    };
-}
+maxblur_entry!(conv_maxblur_f32, f32);
 
 /// The pooling of the OCR networks' stems and heads: a `kh x kw` window moved by `(sy, sx)`, its
 /// maximum (`mode` 0, the pad is minus infinity: a position past the end is skipped; a NaN is kept)
@@ -328,39 +259,4 @@ pub fn conv_window_f32(
     };
 }
 
-/// `PReLU` with one slope per channel, in place: `x` where it is not negative, `x * slope[c]`
-/// where it is (a NaN stays a NaN). `x` is a strided view of an NHWC buffer: element
-/// `(image, pixel, channel)` is at `image * img + pixel * pix + channel`. One thread per element
-/// over a 1-D grid covering `batch * pixels * c` threads.
-#[kernel]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
-)]
-pub fn conv_prelu_f32(
-    mut x: DisjointSlice<f32>,
-    slope: &[f32],
-    batch: u32,
-    pixels: u32,
-    c: u32,
-    pix: u32,
-    img: u32,
-) {
-    let i = thread::index_1d().get();
-    let (c, pixels) = (c as usize, pixels as usize);
-    if i >= batch as usize * pixels * c {
-        return;
-    }
-    let (channel, rest) = (i % c, i / c);
-    let (pixel, image) = (rest % pixels, rest / pixels);
-    // SAFETY: the launcher checks `x` covers `batch` images of `pixels` pixels of `c` channels at
-    // these strides; this thread owns the element it reads and writes.
-    unsafe {
-        let slot = x
-            .as_mut_ptr()
-            .add(image * img as usize + pixel * pix as usize + channel);
-        if *slot < 0.0 {
-            *slot *= slope[channel];
-        }
-    }
-}
+prelu_entry!(conv_prelu_f32, f32);

@@ -9,7 +9,9 @@
 //! four for the FP32 island, plus the casts' and the attention's scratch) through the same
 //! function.
 
-pub mod tune;
+pub use gpu_nn::net::fp16::Precision;
+/// The tile choice of the tensor-core convolution, shared with the face networks.
+pub use gpu_nn::net::tune;
 
 use gpu_nn::net::Program;
 use gpu_nn::net::fp16::{Fp16Error, Fp16Program};
@@ -17,27 +19,6 @@ use gpu_nn::net::host::Arena;
 use gpu_nn::net::session;
 pub use gpu_nn::net::session::arena_fp16;
 use gpu_runtime::PlanError;
-
-/// The precision of the activations a forward pass keeps in the arena.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Precision {
-    /// FP32 everywhere: the reference.
-    Fp32,
-    /// FP16 activations for the steps that have FP16 kernels (the tensor-core convolution, the
-    /// pools, the upsample and the attention); the heads stay FP32 behind casts.
-    Fp16,
-}
-
-impl Precision {
-    /// The name the command line and the plan use.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Fp32 => "fp32",
-            Self::Fp16 => "fp16",
-        }
-    }
-}
 
 /// Why an arena could not be planned.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

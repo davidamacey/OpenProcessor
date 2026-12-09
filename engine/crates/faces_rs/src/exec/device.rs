@@ -1,11 +1,14 @@
-//! [`DeviceSession`]: a network on a card, run by `gpu_nn`'s device runner.
+//! [`DeviceSession`]: a network on a card, run by `gpu_nn`'s device runner at FP32 or FP16.
 //!
 //! The weights are the checkpoint's tensors re-laid for the program ([`crate::recipe::build`]) and
 //! uploaded through the card's [`WeightStore`] (a tensor two models share is resident once; the store
 //! keys a tensor by the digest of the bytes it holds). The activations live in one arena allocation made
-//! when the session loads, sized for the largest planned batch; each batch size has its own plan and its
-//! own launches ([`Bound`]). The kernel areas are checked before anything is allocated, and a binary
-//! without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
+//! when the session loads, sized for the largest planned batch of either precision; each batch size has
+//! its own plan and its own launches, captured as a CUDA graph at load, and an FP16 session holds a
+//! second set of graphs lowered from the FP16 form of the program, with the FP32 set as the rerun of a
+//! batch whose casts flag a value FP16 cannot hold ([`gpu_nn::net::cuda::PrecisionSessions`], shared
+//! with `yolors`). The kernel areas are checked before anything is allocated, and a binary without
+//! them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
@@ -15,14 +18,14 @@ mod from_device;
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
-use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
-use gpu_nn::net::host::Arena;
-use gpu_nn::net::{Program, Step};
-use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
+use gpu_nn::net::Program;
+use gpu_nn::net::cuda::{Model, Outcome, PrecisionError, PrecisionSessions};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::{Tiles, TuneTable};
+use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use crate::Lowered;
-use crate::plan;
-use crate::recipe::build;
+use crate::recipe::{Recipe, build};
 use crate::weights::{Checkpoint, LoadError};
 
 /// Why a device session could not be built or a run failed.
@@ -32,98 +35,100 @@ pub enum DeviceError {
     /// The weights were refused (missing, wrong shape or size).
     #[error(transparent)]
     Load(#[from] LoadError),
-    /// The weight store refused a tensor (budget, hash, card).
+    /// The card's session refused or failed: a refused tensor, a plan that overflows, a program with
+    /// no FP16 form, a weight FP16 cannot hold, a kernel area that is not built, a batch or an input
+    /// of the wrong size.
     #[error(transparent)]
-    Store(#[from] WeightError),
-    /// The memory plan overflowed.
-    #[error(transparent)]
-    Plan(#[from] gpu_runtime::PlanError),
-    /// The device runner refused or failed.
-    #[error(transparent)]
-    Cuda(#[from] CudaRunError),
-    /// The batch is empty, larger than the session was built for, or the input is the wrong size.
-    #[error("{0}")]
-    Batch(String),
+    Session(#[from] PrecisionError),
 }
 
 /// A network resident on a card.
 pub struct DeviceSession {
-    runner: Runner,
+    sessions: PrecisionSessions,
     program: Program,
-    weights: Vec<Arc<ResidentTensor<CudaDevice>>>,
-    input: DeviceInput,
-    // One per batch size, `bound[b - 1]`; they alias `arena`, which they keep alive.
-    bound: Vec<Bound>,
-    arena: DeviceArena,
+    precision: Precision,
     per_image: usize,
 }
 
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
-            .field("max_batch", &self.bound.len())
-            .field("arena_bytes", &self.arena.bytes())
+            .field("sessions", &self.sessions)
+            .field("precision", &self.precision)
             .finish_non_exhaustive()
     }
 }
 
 impl DeviceSession {
     /// Loads `lowered` with weights made from `ckpt` on `runtime`'s card for batches of up to
-    /// `max_batch` images.
+    /// `max_batch` images, in FP32.
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Cuda`] naming an area that is not built (or cuBLASLt that cannot be prepared),
-    /// before anything is allocated; [`DeviceError::Load`] and [`DeviceError::Store`] for weights that
-    /// are refused; [`DeviceError::Batch`] for `max_batch == 0`.
+    /// [`DeviceError::Session`] naming an area that is not built (or cuBLASLt that cannot be prepared),
+    /// before anything is allocated; [`DeviceError::Load`] and [`DeviceError::Session`] for weights that
+    /// are refused; [`DeviceError::Session`] for `max_batch == 0`; [`DeviceError::Session`] for a failed
+    /// eager pass or capture of any batch size.
     pub fn new(
         runtime: &Arc<NnRuntime>,
-        (store, owner): (&WeightStore<CudaDevice>, &ModelId),
-        (lowered, ckpt): (Lowered, &Checkpoint),
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: (Lowered, &Checkpoint),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
+        Self::with_precision(
+            runtime,
+            weights,
+            model,
+            max_batch,
+            (Precision::Fp32, &TuneTable::new()),
+        )
+    }
+
+    /// [`Self::new`] at `precision`. FP16 also builds the FP16 graphs: the dense convolutions run on
+    /// the tensor cores with the tiles of `tiles` (the heuristic where it holds no measured one) and
+    /// the dense weights are uploaded as FP16; the FP32 graphs stay as the rerun of a batch that
+    /// overflows ([`Self::run_at`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`]; also [`DeviceError::Session`] for a program with no FP16 form,
+    /// [`DeviceError::Session`] naming a weight FP16 cannot hold, and [`DeviceError::Session`] when the
+    /// `convmma` area is not built or the card is below compute capability 8.0 (there is no fallback
+    /// to another path).
+    pub fn with_precision(
+        runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        (lowered, ckpt): (Lowered, &Checkpoint),
+        max_batch: usize,
+        (precision, tiles): (Precision, &TuneTable),
+    ) -> Result<Self, DeviceError> {
         if max_batch == 0 {
-            return Err(DeviceError::Batch(
-                "a session serves at least one image".into(),
-            ));
-        }
-        let mut runner = Runner::load(runtime)?;
-        if lowered
-            .program
-            .steps
-            .iter()
-            .any(|s| matches!(s, Step::MapLinear(_)))
-        {
-            runner = runner.with_linear()?;
+            return Err(PrecisionError::Batch("a session serves at least one image".into()).into());
         }
         let host = build(&lowered.weights, ckpt)?;
-        let mut resident = Vec::with_capacity(host.len());
-        for (plan, values) in lowered.weights.iter().zip(&host) {
-            let label = match &plan.recipe {
-                crate::recipe::Recipe::Plain(name) => name.clone(),
-                other => format!("{other:?}"),
-            };
-            resident.push(store.load_f32(owner, &label, values)?);
-        }
-        let plans: Vec<Arena> = (1..=max_batch)
-            .map(|b| plan::arena(&lowered.program, b))
-            .collect::<Result<_, _>>()?;
-        let arena_bytes = plans.iter().map(|p| p.total_bytes).max().unwrap_or(0);
-        let arena = runner.alloc_arena(arena_bytes)?;
-        let per_image = lowered.program.input.bytes(1);
-        let input = runner.alloc_input(max_batch * per_image)?;
-        let bound = plans
+        let labels: Vec<String> = lowered
+            .weights
             .iter()
-            .enumerate()
-            .map(|(i, p)| Bound::new(&runner, &lowered.program, p, i + 1, &arena))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|w| match &w.recipe {
+                Recipe::Plain(name) => name.clone(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        let sessions = PrecisionSessions::load(
+            runtime,
+            weights,
+            Model {
+                program: &lowered.program,
+                labels: labels.iter().map(String::as_str).collect(),
+                weights: host,
+            },
+            (max_batch, precision == Precision::Fp16, &Tiles(tiles)),
+        )?;
+        let per_image = lowered.program.input.bytes(1);
         Ok(Self {
-            runner,
+            sessions,
             program: lowered.program,
-            weights: resident,
-            input,
-            bound,
-            arena,
+            precision,
             per_image,
         })
     }
@@ -137,34 +142,48 @@ impl DeviceSession {
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        self.arena.bytes()
+        self.sessions.arena_bytes()
     }
 
-    /// Runs `batch` images of planar `uint8` input and returns the output buffer,
-    /// `[batch][rows][c]`.
+    /// The precision [`Self::run`] serves.
+    #[must_use]
+    pub fn precision(&self) -> Precision {
+        self.precision
+    }
+
+    /// Runs `batch` images of planar `uint8` input at the session's precision and returns the output
+    /// buffer, `[batch][rows][c]`.
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Batch`] for an empty or too large batch or an input of the wrong size;
-    /// [`DeviceError::Cuda`] when a launch or the copy fails.
+    /// As [`Self::run_at`].
     pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, DeviceError> {
-        if batch == 0 || batch > self.bound.len() {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {}",
-                self.bound.len()
-            )));
-        }
+        Ok(self.run_at(self.precision, batch, input)?.rows)
+    }
+
+    /// [`Self::run`] at `precision`. An FP16 pass whose casts flagged a value FP16 cannot hold is
+    /// rerun in the FP32 graphs and says so in [`Outcome::fell_back`]: a typed result, never an FP16
+    /// answer computed from infinities.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Session`] for an empty or too large batch, an input of the wrong size, or FP16
+    /// asked of a session not built for it; [`DeviceError::Session`] when a launch, the copy or the
+    /// replay fails.
+    pub fn run_at(
+        &mut self,
+        precision: Precision,
+        batch: usize,
+        input: &[u8],
+    ) -> Result<Outcome, DeviceError> {
         if input.len() != batch * self.per_image {
-            return Err(DeviceError::Batch(format!(
+            return Err(PrecisionError::Batch(format!(
                 "{} input bytes for {batch} images of {} bytes",
                 input.len(),
                 self.per_image
-            )));
+            ))
+            .into());
         }
-        self.runner.upload_input(input, &mut self.input)?;
-        let weights: Vec<_> = self.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut self.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        Ok(self.sessions.run_at(precision, batch, input)?)
     }
 }

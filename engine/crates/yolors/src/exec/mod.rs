@@ -10,6 +10,7 @@ mod device;
 pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
+use gpu_nn::net::cuda::{Attempt, at_precision};
 use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
@@ -130,80 +131,5 @@ impl HostSession {
             precision,
             fell_back,
         })
-    }
-}
-
-/// What an FP16 attempt came to.
-pub(crate) enum Attempt<R> {
-    /// It produced a result.
-    Done(R),
-    /// An activation overflowed FP16: nothing is returned from it.
-    Overflow,
-}
-
-/// The control flow of a run at a requested precision, shared by the host and the device sessions:
-/// an FP32 request runs FP32; an FP16 request tries FP16 and, when an activation overflowed, reruns
-/// the same batch in FP32 and says so (`true`), so no answer is ever computed from infinities.
-pub(crate) fn at_precision<R, E>(
-    requested: plan::Precision,
-    fp16: impl FnOnce() -> Result<Attempt<R>, E>,
-    fp32: impl FnOnce() -> Result<R, E>,
-) -> Result<(R, plan::Precision, bool), E> {
-    if requested == plan::Precision::Fp16 {
-        if let Attempt::Done(result) = fp16()? {
-            return Ok((result, plan::Precision::Fp16, false));
-        }
-        return Ok((fp32()?, plan::Precision::Fp32, true));
-    }
-    Ok((fp32()?, plan::Precision::Fp32, false))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-
-    #[derive(Debug, PartialEq)]
-    struct Boom;
-
-    #[test]
-    fn an_fp16_pass_that_overflowed_is_rerun_in_fp32_and_says_so() {
-        let reruns = Cell::new(0);
-        let got = at_precision(
-            plan::Precision::Fp16,
-            || Ok::<_, Boom>(Attempt::<u32>::Overflow),
-            || {
-                reruns.set(reruns.get() + 1);
-                Ok(7)
-            },
-        );
-        assert_eq!(got, Ok((7, plan::Precision::Fp32, true)));
-        assert_eq!(reruns.get(), 1);
-    }
-
-    #[test]
-    fn an_fp16_pass_that_finished_is_not_rerun() {
-        let got = at_precision(
-            plan::Precision::Fp16,
-            || Ok::<_, Boom>(Attempt::Done(3)),
-            || Err(Boom),
-        );
-        assert_eq!(got, Ok((3, plan::Precision::Fp16, false)));
-    }
-
-    #[test]
-    fn an_fp32_request_never_tries_fp16_and_an_error_is_not_a_fallback() {
-        let got = at_precision(
-            plan::Precision::Fp32,
-            || Err::<Attempt<u32>, _>(Boom),
-            || Ok(5),
-        );
-        assert_eq!(got, Ok((5, plan::Precision::Fp32, false)));
-        let failed = at_precision(
-            plan::Precision::Fp16,
-            || Err::<Attempt<u32>, _>(Boom),
-            || Ok(5),
-        );
-        assert_eq!(failed, Err(Boom));
     }
 }

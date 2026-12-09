@@ -1,4 +1,5 @@
-//! Tile choice of the FP16 convolution (K1), per layer shape.
+//! Tile choice of the FP16 convolution (K1), per layer shape, for every family that runs on the
+//! tensor cores (shared by `yolors` and `faces_rs`).
 //!
 //! A convolution layer runs as an implicit GEMM `C[M, N] = A[M, K] * B[N, K]^T` with `M` the
 //! output pixels, `N` the output channels and `K = k * k * channels`. The block tile (`BM x BN`)
@@ -18,11 +19,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpu_nn::kernels::convmma::Tile;
-use gpu_nn::net::cuda::TileChoice;
-use gpu_nn::net::{Conv, ConvKind, Program, Step};
-use gpu_nn::shape::AttnShape;
 use serde::{Deserialize, Serialize};
+
+use super::cuda::TileChoice;
+use super::{Conv, ConvKind, Program, Step};
+use crate::kernels::convmma::Tile;
+use crate::shape::AttnShape;
 
 /// The shape of one convolution layer for one image: what a tile is chosen by. It has no batch
 /// size on purpose (see the module docs).

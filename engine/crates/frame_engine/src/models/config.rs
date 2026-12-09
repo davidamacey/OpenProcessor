@@ -11,6 +11,7 @@ use crate::pyfmt::repr_str;
 use crate::settings::{Env, SettingsError, refuse};
 
 const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
+const FACES_PRECISION: &str = "OP_FRAME_ENGINE_FACES_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const PRELOAD: &str = "OP_FRAME_ENGINE_PRELOAD";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
@@ -18,12 +19,29 @@ const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
 
+/// The precision the face networks (the SCRFD detector and the ArcFace recogniser) run at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FacesPrecision {
+    /// FP16 on a card of compute capability 8.0 or newer (the tensor-core convolution needs it) and
+    /// FP32 on an older one: the default.
+    #[default]
+    Auto,
+    /// FP32 everywhere.
+    Fp32,
+    /// FP16; a card below compute capability 8.0 refuses the model.
+    Fp16,
+}
+
 /// What an unset variable means and what a set one may be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeSettings {
     /// `OP_FRAME_ENGINE_YOLO_PRECISION`: `fp32` (the default) or `fp16`; an FP16 batch that
     /// overflows is rerun in FP32 and counted.
     pub yolo_fp16: bool,
+    /// `OP_FRAME_ENGINE_FACES_PRECISION`: `auto` (the default: FP16 on compute capability 8.0 and
+    /// newer, FP32 below), `fp32` or `fp16`; an FP16 batch that overflows is rerun in FP32 and
+    /// counted.
+    pub faces_precision: FacesPrecision,
     /// `OP_FRAME_ENGINE_MODEL_DIR`: the repository the in-process models load
     /// `<name>/<version>/model.safetensors` and `model.json` from. Absolute.
     pub model_dir: Option<PathBuf>,
@@ -40,6 +58,7 @@ impl Default for NativeSettings {
     fn default() -> Self {
         Self {
             yolo_fp16: false,
+            faces_precision: FacesPrecision::Auto,
             model_dir: None,
             vram_reserve_mib: 1024,
             preload: Vec::new(),
@@ -67,6 +86,7 @@ impl NativeSettings {
         }
         Ok(Self {
             yolo_fp16: read_precision(env)?,
+            faces_precision: read_faces_precision(env)?,
             preload,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
@@ -116,6 +136,18 @@ fn read_precision(env: &Env<'_>) -> Result<bool, SettingsError> {
     }
 }
 
+fn read_faces_precision(env: &Env<'_>) -> Result<FacesPrecision, SettingsError> {
+    match env.raw(FACES_PRECISION).as_deref().map(str::trim) {
+        None | Some("auto") => Ok(FacesPrecision::Auto),
+        Some("fp32") => Ok(FacesPrecision::Fp32),
+        Some("fp16") => Ok(FacesPrecision::Fp16),
+        Some(other) => refuse(format!(
+            "{FACES_PRECISION}={}: `auto`, `fp32` or `fp16`",
+            repr_str(other)
+        )),
+    }
+}
+
 fn read_model_dir(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
     let Some(raw) = env.raw(MODEL_DIR) else {
         return Ok(None);
@@ -150,6 +182,27 @@ mod tests {
         let s = read(&[]).expect("defaults");
         assert_eq!(s, NativeSettings::default());
         assert_eq!((s.yolo_fp16, s.vram_reserve_mib), (false, 1024));
+    }
+
+    #[test]
+    fn the_faces_precision_is_auto_until_it_is_named_and_a_bad_one_is_refused() {
+        assert_eq!(
+            read(&[]).expect("reads").faces_precision,
+            FacesPrecision::Auto
+        );
+        for (text, want) in [
+            ("auto", FacesPrecision::Auto),
+            ("fp32", FacesPrecision::Fp32),
+            (" fp16 ", FacesPrecision::Fp16),
+        ] {
+            let s = read(&[(FACES_PRECISION, text)]).expect("reads");
+            assert_eq!(s.faces_precision, want, "{text}");
+        }
+        let why = read(&[(FACES_PRECISION, "int8")]).expect_err("refused");
+        assert!(why.contains(FACES_PRECISION), "{why}");
+        // The YOLO setting does not move it.
+        let s = read(&[(YOLO_PRECISION, "fp16")]).expect("reads");
+        assert_eq!(s.faces_precision, FacesPrecision::Auto);
     }
 
     #[test]

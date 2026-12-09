@@ -1,33 +1,38 @@
-//! [`DeviceSession::run`] on images that are already on the card (card P2.4): the region slices a
-//! kernel of the frame engine wrote, copied device to device into the session's input.
+//! [`DeviceSession::run_from_device_at`] on images that are already on the card (card P2.4): the
+//! region slices a kernel of the frame engine wrote, copied device to device into the session's input
+//! and replayed as a captured graph, at the requested precision with the FP32 rerun on an overflow.
 
-use gpu_nn::net::cuda::{DeviceSource, expect_total};
+use gpu_nn::net::cuda::{DeviceSource, Outcome};
+use gpu_nn::net::fp16::Precision;
 
 use super::{DeviceError, DeviceSession};
 
 impl DeviceSession {
-    /// [`Self::run`] with the `batch` images read from `parts` (planar `uint8`) instead of from
+    /// [`Self::run_at`] with the `batch` images read from `parts` (planar `uint8`) instead of from
     /// host memory.
     ///
     /// # Errors
     ///
-    /// As [`Self::run`]; parts of another total size are [`DeviceError::Cuda`].
+    /// As [`Self::run_at`]; parts of another total size are [`DeviceError::Session`].
+    pub fn run_from_device_at(
+        &mut self,
+        precision: Precision,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Outcome, DeviceError> {
+        Ok(self.sessions.run_from_device_at(precision, batch, parts)?)
+    }
+
+    /// [`Self::run_from_device_at`] at the session's precision, the output buffer only.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device_at`].
     pub fn run_from_device(
         &mut self,
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
-        if batch == 0 || batch > self.bound.len() {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {}",
-                self.bound.len()
-            )));
-        }
-        expect_total(parts, batch * self.per_image)?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
-        let weights: Vec<_> = self.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut self.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        Ok(self.run_from_device_at(self.precision, batch, parts)?.rows)
     }
 }

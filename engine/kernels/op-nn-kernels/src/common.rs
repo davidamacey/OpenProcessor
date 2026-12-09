@@ -447,6 +447,139 @@ macro_rules! dw_entry {
 #[cfg(any(feature = "conv", feature = "convmma"))]
 pub(crate) use dw_entry;
 
+/// Defines the max-blur pool kernel (`conv_maxblur_f32`, `convmma_maxblur_f16`) over activations of
+/// storage `$e` with FP32 weights: a 2 x 2 max pool at stride 1 padded by one at the end (padding is
+/// minus infinity; a NaN is kept), then a depthwise 3 x 3 convolution at stride 2 of the pooled map,
+/// padded by one at the end (zeros), no bias and no activation. The pooled value of a tap is computed
+/// where the tap reads it, so no intermediate map exists; the sum is in the order of the depthwise
+/// kernel (kernel row, kernel column), in FP32, and rounded once on the store.
+///
+/// `weight` is `[9][c]` (`[ky * 3 + kx][c]`). The output is `oh = (h - 2) / 2 + 1` by
+/// `ow = (width - 2) / 2 + 1`. Launch: one thread per output element over a 1-D grid covering
+/// `batch * oh * ow * c` threads.
+#[cfg(any(feature = "conv", feature = "convmma"))]
+macro_rules! maxblur_entry {
+    ($name:ident, $e:ty) => {
+        #[doc = "The max-blur pool (see the `maxblur_entry` macro of the `common` module)."]
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[$e],
+            weight: &[f32],
+            mut dst: DisjointSlice<$e>,
+            batch: u32,
+            h: u32,
+            width: u32,
+            c: u32,
+            oh: u32,
+            ow: u32,
+            src_pix: u32,
+            src_img: u32,
+            dst_pix: u32,
+            dst_img: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (c, ow, oh) = (c as usize, ow as usize, oh as usize);
+            if i >= batch as usize * oh * ow * c {
+                return;
+            }
+            let (ch, x, y, n) = $crate::common::split(i, c, ow, oh);
+            let (h, width) = (h as usize, width as usize);
+            let mut acc = 0.0f32;
+            let mut ky = 0;
+            while ky < 3 {
+                let mut kx = 0;
+                while kx < 3 {
+                    let (py, px) = (2 * y + ky, 2 * x + kx);
+                    if py < h && px < width {
+                        let mut best = f32::NEG_INFINITY;
+                        let mut dy = 0;
+                        while dy < 2 {
+                            let mut dx = 0;
+                            while dx < 2 {
+                                if py + dy < h && px + dx < width {
+                                    let v = <$e as $crate::common::Act>::load(
+                                        src[n * src_img as usize
+                                            + ((py + dy) * width + px + dx) * src_pix as usize
+                                            + ch],
+                                    );
+                                    if v > best || v.is_nan() {
+                                        best = v;
+                                    }
+                                }
+                                dx += 1;
+                            }
+                            dy += 1;
+                        }
+                        acc += best * weight[(ky * 3 + kx) * c + ch];
+                    }
+                    kx += 1;
+                }
+                ky += 1;
+            }
+            // SAFETY: the thread index is below the output count the launcher sized `dst` for;
+            // this thread owns the element `(n, y, x, ch)` of the view.
+            unsafe {
+                *dst.as_mut_ptr()
+                    .add(n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch) =
+                    <$e as $crate::common::Act>::store(acc);
+            }
+        }
+    };
+}
+#[cfg(any(feature = "conv", feature = "convmma"))]
+pub(crate) use maxblur_entry;
+
+/// Defines the per-channel `PReLU` kernel in place (`conv_prelu_f32`, `convmma_prelu_f16`) over
+/// elements of storage `$e` with FP32 slopes: `x` where it is not negative, `x * slope[c]` (FP32,
+/// rounded once on the store) where it is; a NaN stays a NaN. `x` is a strided view of an NHWC
+/// buffer: element `(image, pixel, channel)` is at `image * img + pixel * pix + channel`. One
+/// thread per element over a 1-D grid covering `batch * pixels * c` threads.
+#[cfg(any(feature = "conv", feature = "convmma"))]
+macro_rules! prelu_entry {
+    ($name:ident, $e:ty) => {
+        #[doc = "The per-channel `PReLU` in place (see the `prelu_entry` macro of the `common` module)."]
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            mut x: DisjointSlice<$e>,
+            slope: &[f32],
+            batch: u32,
+            pixels: u32,
+            c: u32,
+            pix: u32,
+            img: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (c, pixels) = (c as usize, pixels as usize);
+            if i >= batch as usize * pixels * c {
+                return;
+            }
+            let (channel, rest) = (i % c, i / c);
+            let (pixel, image) = (rest % pixels, rest / pixels);
+            // SAFETY: the launcher checks `x` covers `batch` images of `pixels` pixels of `c`
+            // channels at these strides; this thread owns the element it reads and writes.
+            unsafe {
+                let element = x
+                    .as_mut_ptr()
+                    .add(image * img as usize + pixel * pix as usize + channel);
+                let value = <$e as $crate::common::Act>::load(*element);
+                if value < 0.0 {
+                    *element = <$e as $crate::common::Act>::store(value * slope[channel]);
+                }
+            }
+        }
+    };
+}
+#[cfg(any(feature = "conv", feature = "convmma"))]
+pub(crate) use prelu_entry;
+
 /// Defines a 5x5 max-pool kernel (`yolo_maxpool5_f32`, `convmma_maxpool5_f16`) over elements of
 /// storage `$e`: `-inf` outside the image, a NaN propagated, the winning element copied.
 #[cfg(any(feature = "yolo", feature = "convmma"))]
