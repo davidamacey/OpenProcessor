@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from src.clients.model_server import forget_family, native_families
+from src.config.model_repo import model_repo_dir
 from src.core.logging import get_logger
 from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
 from src.domain.onnx_head import nms_free_head_problem
@@ -52,7 +53,7 @@ from src.services.training.promote_errors import (
     TritonUnloadError,
 )
 from src.services.training.triton_http import TritonHttpControl
-from src.services.training.triton_repo import resolve_triton_http_url, resolve_triton_models_dir
+from src.services.training.triton_repo import resolve_triton_http_url
 from src.services.training.yolo_triton_config import DEFAULT_INPUT_SIZE, render_labels_file
 
 
@@ -173,12 +174,12 @@ class TritonPromoter(TritonHttpControl):
         # is unchanged.
         http_timeout: float = 300.0,
     ) -> None:
-        # Resolved from OP_TRITON_MODEL_REPO / OP_TRITON_HTTP_URL at
+        # Resolved from OP_MODEL_REPO / OP_TRITON_HTTP_URL at
         # construction time (not import time), so a caller that doesn't
         # pass these explicitly still gets whatever this container's env
         # actually says, and tests can monkeypatch os.environ per-test.
         self.triton_models_dir = (
-            triton_models_dir if triton_models_dir is not None else resolve_triton_models_dir()
+            triton_models_dir if triton_models_dir is not None else model_repo_dir()
         )
         self.triton_http_url = (
             triton_http_url if triton_http_url is not None else resolve_triton_http_url()

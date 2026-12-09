@@ -31,7 +31,6 @@ API_SERVICE := api-py
 # One-shot export-image container: TensorRT, ModelOpt and the export scripts are not in the API image.
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
 AUTO_LABEL_SERVICE := curation-auto-label-worker
-TRITON_SERVICE := triton-server
 BENCHMARK_DIR := benchmarks
 SCRIPTS_DIR := scripts
 
@@ -43,22 +42,19 @@ SCRIPTS_DIR := scripts
 # regardless — see `man make` VARIABLES/OVERRIDING).
 -include .env
 
-# Faces off (OP_FACES_ENABLED=false): Triton does not preload the face models. Compose reads the
-# shell's OP_TRITON_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
+# Faces off (OP_FACES_ENABLED=false): the engine does not preload the face models. Compose reads the
+# shell's OP_MODEL_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
 # unless .env or the command line already sets one (the CLI and the installer do the same).
-ifndef OP_TRITON_PRELOAD
-OP_TRITON_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_triton_preload .' 2>/dev/null)
+ifndef OP_MODEL_PRELOAD
+OP_MODEL_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_model_preload .' 2>/dev/null)
 endif
-export OP_TRITON_PRELOAD
+export OP_MODEL_PRELOAD
 
 # Port configurations (G-01/G-03: override via .env or `make API_PORT=...`)
 API_PORT ?= 4603
 # Curation project the curation make targets act on (every curation route is
 # under /curation/projects/<project>/...).
 PROJECT ?= default
-TRITON_HTTP_PORT ?= 4600
-TRITON_GRPC_PORT ?= 4601
-TRITON_METRICS_PORT ?= 4602
 PROMETHEUS_PORT ?= 4604
 GRAFANA_PORT ?= 4605
 LOKI_PORT ?= 4606
@@ -68,9 +64,9 @@ SEGMENTER_PORT ?= 4611
 # Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
 # own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
 PE_CROP_SIZE ?=
-# The PE plans are built on the card Triton serves from: the build script reads TRITON_GPU_ID, which
+# The PE plans are built on the card the engine runs on: the build script reads FRAME_ENGINE_GPU_ID, which
 # lives in .env, so the targets pass it on.
-PE_BUILD_ENV = $(if $(TRITON_GPU_ID),TRITON_GPU_ID=$(TRITON_GPU_ID))
+PE_BUILD_ENV = $(if $(FRAME_ENGINE_GPU_ID),FRAME_ENGINE_GPU_ID=$(FRAME_ENGINE_GPU_ID))
 
 # Default target
 .DEFAULT_GOAL := help
@@ -115,7 +111,7 @@ ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invokin
 	done
 
 .PHONY: up
-up: ensure-host-bind-mount-dirs ## Start the core stack (Triton + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
+up: ensure-host-bind-mount-dirs ## Start the core stack (frame engine + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
 	@echo "Starting core services..."
 	$(COMPOSE) up -d --remove-orphans
 	@echo ""
@@ -173,18 +169,8 @@ restart: ## Restart all services
 	$(COMPOSE) restart
 	@echo "Services restarted. Check status with: make status"
 
-.PHONY: restart-triton
-restart-triton: ## Restart only Triton server (after model changes)
-	@echo "Restarting Triton server..."
-	$(COMPOSE) restart $(TRITON_SERVICE)
-	@sleep 5
-	@echo "Triton restarted. Checking model status..."
-	@$(MAKE) status
-	@echo "Reloading any promoted models Triton's explicit --load-model list dropped..."
-	@$(MAKE) reload-promoted
-
 .PHONY: reload-promoted
-reload-promoted: ## Re-load promoted Triton models that dropped to UNAVAILABLE after a Triton restart
+reload-promoted: ## Re-load promoted models that dropped to UNAVAILABLE after an engine restart
 	@curl -s -X POST "http://localhost:$(API_PORT)/curation/projects/$(PROJECT)/train/reload_promoted" | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT) (it also runs this once at its own startup and every ~15s on its reconcile tick)"
 
@@ -218,10 +204,6 @@ rebuild: ## Rebuild containers without cache
 .PHONY: logs
 logs: ## Follow logs from all services
 	$(COMPOSE) logs -f
-
-.PHONY: logs-triton
-logs-triton: ## Follow Triton server logs
-	$(COMPOSE) logs -f $(TRITON_SERVICE)
 
 .PHONY: logs-api
 logs-api: ## Follow the API logs (the Rust front and the Python API)
@@ -433,16 +415,12 @@ bench-python: ## Run Python benchmark script with httpx
 # ==================================================================================
 
 .PHONY: models-list
-models-list: ## List loaded Triton models
+models-list: ## List the models the engine serves
 	curl -s http://localhost:$(API_PORT)/models | jq
 
 .PHONY: models-status
 models-status: ## Check model health
 	curl -s http://localhost:$(API_PORT)/health | jq
-
-.PHONY: models-reload
-models-reload: ## Reload all models
-	docker compose exec triton-server tritonserver --model-control-mode=explicit --load-model=*
 
 # ==================================================================================
 # Development and Testing
@@ -451,10 +429,6 @@ models-reload: ## Reload all models
 .PHONY: shell-api
 shell-api: ## Open shell in API container
 	$(COMPOSE) exec $(API_SERVICE) /bin/bash
-
-.PHONY: shell-triton
-shell-triton: ## Open shell in Triton container
-	$(COMPOSE) exec $(TRITON_SERVICE) /bin/bash
 
 .PHONY: profile-api
 profile-api: ## Profile API with py-spy (DURATION=30, OUTPUT=profile.svg)
@@ -532,28 +506,28 @@ api-exports: ## List all export tasks
 	@curl -s http://localhost:$(API_PORT)/models/exports | jq '.'
 
 .PHONY: api-models
-api-models: ## List all models in Triton repository
-	@echo "Models in Triton repository:"
+api-models: ## List all models in the model repository
+	@echo "Models in the model repository:"
 	@curl -s http://localhost:$(API_PORT)/models/ | jq '.'
 
 .PHONY: api-load-model
-api-load-model: ## Load a model into Triton (usage: make api-load-model NAME=model_name)
+api-load-model: ## Load a model into the engine (usage: make api-load-model NAME=model_name)
 	@if [ -z "$(NAME)" ]; then \
 		echo "Error: NAME parameter required"; \
 		echo "Usage: make api-load-model NAME=model_name"; \
 		exit 1; \
 	fi
-	@echo "Loading model $(NAME) into Triton..."
+	@echo "Loading model $(NAME) into the engine..."
 	@curl -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/load | jq '.'
 
 .PHONY: api-unload-model
-api-unload-model: ## Unload a model from Triton (usage: make api-unload-model NAME=model_name)
+api-unload-model: ## Unload a model from the engine (usage: make api-unload-model NAME=model_name)
 	@if [ -z "$(NAME)" ]; then \
 		echo "Error: NAME parameter required"; \
 		echo "Usage: make api-unload-model NAME=model_name"; \
 		exit 1; \
 	fi
-	@echo "Unloading model $(NAME) from Triton..."
+	@echo "Unloading model $(NAME) from the engine..."
 	@curl -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/unload | jq '.'
 
 .PHONY: api-delete-model
@@ -611,18 +585,6 @@ download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s
 	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
 	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
 
-.PHONY: export-models
-export-models: ## Export the default YOLO11 detector (fused TensorRT engine, boxes in input pixels)
-	@echo "Exporting the default detector to a TensorRT engine..."
-	@echo "(run 'make download-models' first on a fresh clone if yolo11s.pt is missing)"
-	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats trt
-
-.PHONY: export-all
-export-all: ## Export all YOLO11 sizes (nano through xlarge) as TensorRT engines
-	@echo "Exporting all YOLO11 sizes..."
-	@echo "WARNING: This will take 60-120 minutes depending on GPU"
-	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models nano small medium large xlarge --formats all
-
 .PHONY: export-onnx
 export-onnx: ## Export the default detector's fused ONNX only (no engine)
 	@echo "Exporting the fused ONNX only..."
@@ -643,62 +605,10 @@ export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD
 		python /app/export/video_models.py --models yolo26_small,scrfd_10g --precision fp16,int8 \
 		--calibration-root /calibration --calibration-list "/calibration/$(VIDEO_CALIBRATION_LIST)"
 
-.PHONY: export-custom
-export-custom: ## Export custom model (usage: make export-custom MODEL=/path/to/model.pt [NAME=custom_name] [BATCH=32])
-	@if [ -z "$(MODEL)" ]; then \
-		echo "Error: MODEL parameter required"; \
-		echo "Usage: make export-custom MODEL=/path/to/model.pt [NAME=custom_name] [BATCH=32]"; \
-		echo ""; \
-		echo "Examples:"; \
-		echo "  make export-custom MODEL=/app/pytorch_models/my_model.pt"; \
-		echo "  make export-custom MODEL=/app/pytorch_models/my_model.pt NAME=my_detector BATCH=64"; \
-		exit 1; \
-	fi
-	@CUSTOM_ARG="$(MODEL)"; \
-	if [ -n "$(NAME)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:$(NAME)"; elif [ -n "$(BATCH)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:"; fi; \
-	if [ -n "$(BATCH)" ]; then CUSTOM_ARG="$$CUSTOM_ARG:$(BATCH)"; fi; \
-	echo "Exporting custom model: $$CUSTOM_ARG"; \
-	$(EXPORT_RUN) python /app/export/ultralytics_export.py \
-		--custom-model "$$CUSTOM_ARG" \
-		--formats trt
-
-.PHONY: export-config
-export-config: ## Export models from YAML config file (usage: make export-config CONFIG=/path/to/config.yaml)
-	@if [ -z "$(CONFIG)" ]; then \
-		echo "Error: CONFIG parameter required"; \
-		echo "Usage: make export-config CONFIG=/path/to/config.yaml"; \
-		echo ""; \
-		echo "Example YAML format:"; \
-		echo "  models:"; \
-		echo "    my_model:"; \
-		echo "      pt_file: /app/pytorch_models/my_model.pt"; \
-		echo "      triton_name: my_custom_detector  # optional"; \
-		echo "      max_batch: 32                    # optional"; \
-		exit 1; \
-	fi
-	@echo "Exporting models from config: $(CONFIG)"
-	$(EXPORT_RUN) python /app/export/ultralytics_export.py \
-		--config-file "$(CONFIG)" \
-		--formats trt
-
-.PHONY: export-list
-export-list: ## List available built-in models
-	@$(EXPORT_RUN) python /app/export/ultralytics_export.py --list-models
-
-.PHONY: export-mobileclip
-export-mobileclip: ## Download MobileCLIP's weights (research license, ATTRIBUTION.md) and export its models
-	@echo "Downloading MobileCLIP weights..."
-	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_model mobileclip_s2.pt'
-	@echo "Exporting MobileCLIP image encoder..."
-	$(EXPORT_RUN) python /app/export/export_mobileclip_image_encoder.py
-	@echo "Exporting MobileCLIP text encoder..."
-	$(EXPORT_RUN) python /app/export/export_mobileclip_text_encoder.py
-	@$(MAKE) restart-triton
-
 # PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md
 # "PE-Core Encoders". Steps run in the model-export container (torch +
 # perception_models + the mounted HF cache); the TRT build runs in the same
-# image (export/build_pe_engine.py), on the card Triton serves from.
+# image (export/build_pe_engine.py), on the card the engine runs on.
 .PHONY: pe-download
 pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into the HF cache
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
@@ -707,39 +617,19 @@ pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into th
 pe-export-image: ## PE-Core: image tower -> pytorch_models/pe_image_encoder.onnx (+ config.pbtxt)
 	$(EXPORT_RUN) python /app/export/export_pe_image_encoder.py
 
-.PHONY: pe-build-trt
-pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (built in the export image)
-	$(PE_BUILD_ENV) ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
-
 .PHONY: pe-export-crop
 pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (default) or 336) -> pytorch_models/pe_crop_encoder.onnx (+ config.pbtxt)
 	$(COMPOSE) run --rm --no-deps -T $(if $(PE_CROP_SIZE),-e PE_CROP_SIZE=$(PE_CROP_SIZE)) model-export python /app/export/export_pe_image_encoder.py --crop
 
-.PHONY: pe-build-crop-trt
-pe-build-crop-trt: ## PE-Core: crop ONNX -> TensorRT plan in models/pe_crop_encoder
-	$(PE_BUILD_ENV) PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
-
 .PHONY: pe-export-text
 pe-export-text: ## PE-Core: text tower -> pytorch_models/pe_text_encoder.onnx (parity-gated vs PyTorch)
 	$(EXPORT_RUN) python /app/export/export_pe_text_encoder.py
-
-.PHONY: pe-export-text-triton
-pe-export-text-triton: ## PE-Core: text export; builds the FP16 TensorRT plan, parity-gates it and installs Triton model pe_text_encoder
-	$(EXPORT_RUN) python /app/export/export_pe_text_encoder.py \
-		--install-triton --models-dir /app/models
 
 .PHONY: pe-text-status
 pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
 	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
 	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
-
-.PHONY: export-pe
-export-pe: pe-download pe-export-image pe-build-trt pe-export-crop pe-build-crop-trt pe-export-text-triton ## PE-Core: full chain (weights, frame and crop image ONNX + TRT, text TensorRT plan served via Triton)
-	@echo "pe_text_encoder is now installed under models/pe_text_encoder/1/model.plan --"
-	@echo "reload/restart Triton (or 'make reload-promoted') to pick it up if it wasn't already loaded."
-	@$(MAKE) restart-triton
-	@echo "Restart the API to pick up the text engine: $(COMPOSE) restart $(API_SERVICE)"
 
 .PHONY: export-status
 export-status: ## Show status of all exported models
@@ -750,7 +640,7 @@ export-status: ## Show status of all exported models
 	@echo "PyTorch Models (pytorch_models/):"
 	@ls -lh pytorch_models/*.pt 2>/dev/null || echo "  No PyTorch models found"
 	@echo ""
-	@echo "Triton Models (models/):"
+	@echo "Models (models/):"
 	@for dir in models/yolov11*; do \
 		if [ -d "$$dir" ]; then \
 			name=$$(basename $$dir); \
@@ -763,16 +653,6 @@ export-status: ## Show status of all exported models
 	done
 	@echo ""
 
-.PHONY: validate-exports
-validate-exports: ## Validate that Triton can load exported models
-	@echo "Validating exported models with Triton..."
-	@echo "Checking Triton model repository status..."
-	@curl -s http://localhost:$(TRITON_HTTP_PORT)/v2/models | jq -r '.models[]? | "\(.name): \(.state)"' 2>/dev/null || echo "Triton not running. Start with: make up"
-	@echo ""
-	@echo "Model details:"
-	@curl -s http://localhost:$(TRITON_HTTP_PORT)/v2/models/yolov11_small_trt/config 2>/dev/null | jq '.name, .max_batch_size' || echo "  yolov11_small_trt: Not loaded"
-	@curl -s http://localhost:$(TRITON_HTTP_PORT)/v2/models/yolov11_small_trt_end2end/config 2>/dev/null | jq '.name, .max_batch_size' || echo "  yolov11_small_trt_end2end: Not loaded"
-
 # ==================================================================================
 # Face Detection & Recognition
 # ==================================================================================
@@ -781,29 +661,6 @@ validate-exports: ## Validate that Triton can load exported models
 download-face-models: ## Download ArcFace face recognition models
 	@echo "Downloading face recognition models..."
 	$(EXPORT_RUN) python /app/export/download_face_models.py
-
-.PHONY: export-face-recognition
-export-face-recognition: ## Export ArcFace to TensorRT
-	@echo "Exporting ArcFace face recognition to TensorRT..."
-	$(EXPORT_RUN) python /app/export/export_face_recognition.py
-	$(EXPORT_RUN) python /app/export/export_face_recognition.py --uint8
-	@$(MAKE) load-face-models
-
-.PHONY: load-face-models
-load-face-models: ## Load face models into Triton (SCRFD + ArcFace)
-	@echo "Loading face models into Triton..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/arcface_w600k_r50/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps_uint8/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/arcface_w600k_r50_uint8/load" || true
-	@echo "Face models loaded."
-
-.PHONY: setup-face-pipeline
-setup-face-pipeline: download-face-models export-face-recognition export-scrfd restart-triton load-face-models ## Complete face pipeline setup (SCRFD + ArcFace)
-	@echo "Face pipeline setup complete!"
-	@echo ""
-	@echo "Loaded models:"
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/index" | grep -E "(scrfd|arcface)" || true
 
 .PHONY: download-face-test-data
 download-face-test-data: ## Download LFW and WIDER Face test datasets
@@ -815,26 +672,6 @@ download-face-test-data: ## Download LFW and WIDER Face test datasets
 # ==================================================================================
 # SCRFD (Face Detection with 5-point Landmarks)
 # ==================================================================================
-
-.PHONY: export-scrfd
-export-scrfd: ## Download + export SCRFD to TensorRT for Triton
-	@echo "Exporting SCRFD face detection to TensorRT..."
-	$(EXPORT_RUN) python /app/export/export_scrfd.py
-	$(EXPORT_RUN) python /app/export/export_scrfd.py --uint8
-
-.PHONY: load-scrfd
-load-scrfd: ## Load SCRFD model into Triton
-	@echo "Loading SCRFD model..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/scrfd_10g_bnkps_uint8/load" || true
-	@echo "SCRFD loaded."
-
-.PHONY: setup-scrfd
-setup-scrfd: export-scrfd restart-triton load-scrfd ## Complete SCRFD setup (download, export, deploy)
-	@echo "SCRFD setup complete!"
-	@echo ""
-	@echo "Test with:"
-	@echo "  curl -X POST http://localhost:$(API_PORT)/faces/recognize -F 'file=@test.jpg' | jq '.faces[0].landmarks'"
 
 # ==================================================================================
 # Integration Tests (uses tests/test_endpoints.sh)
@@ -849,7 +686,7 @@ test-endpoints: download-test-images ## Run ALL endpoint integration tests
 	@./tests/test_endpoints.sh all
 
 .PHONY: test-models
-test-models: ## Verify all Triton models are loaded
+test-models: ## Verify all models are loaded
 	@./tests/test_endpoints.sh models
 
 # ==================================================================================
@@ -860,31 +697,6 @@ test-models: ## Verify all Triton models are loaded
 download-paddleocr: ## Download PP-OCRv6 ONNX models and dictionaries
 	@echo "Downloading PP-OCRv6 models..."
 	$(EXPORT_RUN) python /app/export/download_paddleocr.py
-
-.PHONY: export-paddleocr-det
-export-paddleocr-det: ## Export PaddleOCR detection model to TensorRT
-	@echo "Exporting PP-OCRv6 detection to TensorRT..."
-	$(EXPORT_RUN) python /app/export/export_paddleocr_det.py
-
-.PHONY: export-paddleocr-rec
-export-paddleocr-rec: ## Export PaddleOCR recognition model to TensorRT
-	@echo "Exporting PP-OCRv6 recognition to TensorRT..."
-	$(EXPORT_RUN) python /app/export/export_paddleocr_rec.py
-
-.PHONY: export-paddleocr
-export-paddleocr: export-paddleocr-det export-paddleocr-rec ## Export both PaddleOCR models to TensorRT
-	@echo "Both OCR models exported!"
-
-.PHONY: setup-ocr
-setup-ocr: download-paddleocr export-paddleocr restart-triton ## Complete OCR pipeline setup
-	@echo "OCR pipeline setup complete!"
-
-.PHONY: load-ocr-models
-load-ocr-models: ## Load OCR models into Triton
-	@echo "Loading OCR models into Triton..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_det_trt_uint8/load" || true
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/paddleocr_rec_trt_uint8/load" || true
-	@echo "OCR models loaded."
 
 # ==================================================================================
 # Monitoring and Metrics
@@ -902,10 +714,6 @@ open-prometheus: ## Open Prometheus UI in browser
 	@echo "Opening Prometheus..."
 	@xdg-open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || echo "Please open http://localhost:$(PROMETHEUS_PORT) in your browser"
 
-.PHONY: metrics
-metrics: ## Show Triton metrics
-	@curl -s http://localhost:$(TRITON_METRICS_PORT)/metrics | grep -E "nv_inference_|nv_gpu_" | head -n 20
-
 .PHONY: gpu
 gpu: ## Show GPU status
 	@nvidia-smi
@@ -915,76 +723,11 @@ gpu-watch: ## Watch GPU status (updates every second)
 	@watch -n 1 nvidia-smi
 
 # ==================================================================================
-# Triton Model Management
-# ==================================================================================
-
-.PHONY: triton-health
-triton-health: ## Check Triton server health
-	@echo "Checking Triton health..."
-	@curl -sf http://localhost:$(TRITON_HTTP_PORT)/v2/health/ready > /dev/null && echo "Triton is ready" || (echo "Triton not ready"; exit 1)
-
-.PHONY: triton-models-ready
-triton-models-ready: ## List all READY models in Triton
-	@echo "=== Triton Models (READY) ==="
-	@curl -s -X POST http://localhost:$(TRITON_HTTP_PORT)/v2/repository/index 2>/dev/null | \
-		python3 -c "import sys,json; models=json.load(sys.stdin); ready=[m['name'] for m in models if m.get('state')=='READY']; print(f'Total: {len(ready)} models'); [print(f'  - {n}') for n in sorted(ready)]" 2>/dev/null || echo "Error: Cannot connect to Triton"
-
-.PHONY: triton-stats
-triton-stats: ## Show Triton model statistics
-	@echo "=== Triton Model Statistics ==="
-	@curl -s http://localhost:$(TRITON_HTTP_PORT)/v2/models/stats 2>/dev/null | \
-		python3 -c "import sys,json; stats=json.load(sys.stdin); ms=stats.get('model_stats',[]); [print(f\"{m['name']}: {m['inference_stats']['success']['count']} inferences\") for m in ms if m['inference_stats']['success']['count']>0]" 2>/dev/null || echo "Error: Cannot fetch stats"
-
-.PHONY: triton-metrics
-triton-metrics: ## Show key Triton metrics (inference counts, latencies)
-	@echo "=== Triton Key Metrics ==="
-	@curl -s http://localhost:$(TRITON_METRICS_PORT)/metrics 2>/dev/null | \
-		grep -E "nv_inference_count|nv_inference_compute_infer_duration" | \
-		grep -v "^#" | head -30
-
-.PHONY: triton-unload-all
-triton-unload-all: ## Unload all models from Triton server
-	@echo "Unloading all models from Triton..."
-	@for model in $$(curl -s -X POST http://localhost:$(TRITON_HTTP_PORT)/v2/repository/index | jq -r '.[].name'); do \
-		echo "  Unloading $$model..."; \
-		curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/$$model/unload" > /dev/null; \
-	done
-	@sleep 3
-	@echo ""
-	@echo "READY models remaining:"
-	@curl -s -X POST http://localhost:$(TRITON_HTTP_PORT)/v2/repository/index | jq -r '.[] | select(.state == "READY") | .name'
-
-.PHONY: triton-models
-triton-models: ## List all Triton models and their state
-	@echo "Triton Model Repository:"
-	@curl -s -X POST http://localhost:$(TRITON_HTTP_PORT)/v2/repository/index | jq -r '.[] | "\(.name): \(.state)"'
-
-.PHONY: triton-load
-triton-load: ## Load a model into Triton (usage: make triton-load MODEL=model_name)
-	@if [ -z "$(MODEL)" ]; then \
-		echo "Error: MODEL parameter required"; \
-		echo "Usage: make triton-load MODEL=model_name"; \
-		exit 1; \
-	fi
-	@echo "Loading $(MODEL) into Triton..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/$(MODEL)/load" | jq '.'
-
-.PHONY: triton-unload
-triton-unload: ## Unload a model from Triton (usage: make triton-unload MODEL=model_name)
-	@if [ -z "$(MODEL)" ]; then \
-		echo "Error: MODEL parameter required"; \
-		echo "Usage: make triton-unload MODEL=model_name"; \
-		exit 1; \
-	fi
-	@echo "Unloading $(MODEL) from Triton..."
-	@curl -s -X POST "http://localhost:$(TRITON_HTTP_PORT)/v2/repository/models/$(MODEL)/unload" | jq '.'
-
-# ==================================================================================
 # Health & Status Checks
 # ==================================================================================
 
 .PHONY: check-all
-check-all: ## Full system health check (API + Triton)
+check-all: ## Full system health check (API + frame engine)
 	@echo "==================================================================================="
 	@echo "System Health Check"
 	@echo "==================================================================================="
@@ -992,8 +735,8 @@ check-all: ## Full system health check (API + Triton)
 	@echo "--- API Service ---"
 	@curl -sf http://localhost:$(API_PORT)/health > /dev/null && echo "API is healthy" || echo "API not responding"
 	@echo ""
-	@echo "--- Triton Server ---"
-	@curl -sf http://localhost:$(TRITON_HTTP_PORT)/v2/health/ready > /dev/null && echo "Triton is ready" || echo "Triton not ready"
+	@echo "--- Frame engine ---"
+	@$(COMPOSE) exec -T frame-engine op-frame-engine health > /dev/null 2>&1 && echo "Engine is ready" || echo "Engine not ready"
 	@echo ""
 	@echo "--- GPU Status ---"
 	@nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo "Cannot query GPU"
@@ -1005,16 +748,12 @@ check-all: ## Full system health check (API + Triton)
 # ==================================================================================
 
 .PHONY: scan
-scan: ## Scan both Docker images for vulnerabilities (trivy/grype/dockle; FAIL_ON_CRITICAL=true)
+scan: ## Scan the Docker image for vulnerabilities (trivy/grype/dockle; FAIL_ON_CRITICAL=true)
 	bash $(SCRIPTS_DIR)/security-scan.sh all
 
 .PHONY: scan-api
 scan-api: ## Scan only the API image
 	bash $(SCRIPTS_DIR)/security-scan.sh api
-
-.PHONY: scan-triton
-scan-triton: ## Scan only the Triton image
-	bash $(SCRIPTS_DIR)/security-scan.sh triton
 
 # ==================================================================================
 # Cleanup
@@ -1089,8 +828,6 @@ info: ## Show service URLs and ports
 	@echo ""
 	@echo "Services:"
 	@echo "  API:                       http://localhost:$(API_PORT)"
-	@echo "  Triton HTTP:               http://localhost:$(TRITON_HTTP_PORT)"
-	@echo "  Triton gRPC:               http://localhost:$(TRITON_GRPC_PORT)"
 	@echo ""
 	@echo "Monitoring:"
 	@echo "  Grafana:                   http://localhost:$(GRAFANA_PORT) (admin/admin)"
@@ -1239,24 +976,20 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
 # Phony targets (targets that don't create files)
 # ==================================================================================
 
-.PHONY: help up down restart restart-triton restart-api build rebuild \
-        logs logs-triton logs-api status health ps \
+.PHONY: help up down restart restart-api build rebuild \
+        logs logs-api status health ps \
         test-detect test-faces test-verify test-embed test-embed-text test-embed-boxes test-ocr test-analyze test-analyze-full test-search test-ingest test-all \
         test-api-health test \
         bench-quick bench-detect bench-faces bench-embed bench-ingest bench-search bench-results bench-python \
-        models-list models-status models-reload \
-        shell-api shell-triton profile-api resize-images test-create-images \
+        models-list models-status \
+        shell-api profile-api resize-images test-create-images \
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
-        export-models export-all export-onnx export-custom export-config export-list \
-        export-mobileclip export-status validate-exports \
-        download-face-models export-face-recognition load-face-models setup-face-pipeline download-face-test-data download-test-images \
-        export-scrfd load-scrfd setup-scrfd \
-        download-paddleocr export-paddleocr-det export-paddleocr-rec export-paddleocr setup-ocr load-ocr-models \
-        open-grafana open-prometheus metrics gpu gpu-watch \
-        triton-health triton-models-ready triton-stats triton-metrics \
-        triton-unload-all triton-models triton-load triton-unload \
+        export-onnx export-status \
+        download-face-models download-face-test-data download-test-images \
+        download-paddleocr \
+        open-grafana open-prometheus gpu gpu-watch \
         check-all \
         clean clean-all clean-logs clean-bench clean-exports \
         info docs docs-build \

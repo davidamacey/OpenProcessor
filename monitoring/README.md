@@ -1,11 +1,11 @@
 # Monitoring stack
 
-Prometheus, Grafana, Loki and exporters for OpenProcessor and the NVIDIA Triton
-Inference Server under it. It is opt-in: the `monitoring` compose profile.
+Prometheus, Grafana, Loki and exporters for OpenProcessor and the frame engine
+that runs its models. It is opt-in: the `monitoring` compose profile.
 
 ## Architecture
 
-- **Prometheus**: Metrics collection and alerting (Triton + System metrics)
+- **Prometheus**: Metrics collection and alerting (frame engine, GPU and system metrics)
 - **Node Exporter**: System-level CPU, memory, and hardware metrics
 - **Grafana**: Visualization dashboards
 - **Loki**: Log aggregation
@@ -33,7 +33,6 @@ The compose profile, every monitoring service and its port override are in [Moni
 | Grafana | http://localhost:4605 | admin / admin |
 | Prometheus | http://localhost:4604 | - |
 | Loki | http://localhost:4606 | - |
-| Triton Metrics | http://localhost:4602/metrics | - |
 
 The API job is `api-py:4613/metrics`, scraped once inside the compose network; it already aggregates every API worker (multiprocess mode, `PROMETHEUS_MULTIPROC_DIR` on a tmpfs in compose). The API port refuses `/metrics`, so a person on the network cannot read it. The Rust front's own series (job `api-front`) are on `api:8001/metrics/front`, the internal listener that is never published.
 
@@ -41,18 +40,17 @@ The API job is `api-py:4613/metrics`, scraped once inside the compose network; i
 
 Six dashboards are provisioned on startup (list at the end of this file). Open Grafana at http://localhost:4605.
 
-### OpenProcessor Triton Dashboard (`triton-unified-dashboard.json`)
+### OpenProcessor Frame Engine Dashboard (`engine-unified-dashboard.json`)
 
 Model performance, GPU resources and system metrics in one place.
 
 **Dashboard Layout:**
 
-**Row 1: Service Overview (5 gauges)**
+**Row 1: Service Overview (4 gauges)**
 
-- Total Throughput (req/s)
-- Average Latency (ms)
-- Queue Time (µs)
-- Pending Requests
+- Total Throughput (calls/s)
+- Average Compute Time per call (ms)
+- Queue Wait per call (s)
 - GPU Usage (%)
 
 **Row 2: System Overview (4 gauges)**
@@ -65,15 +63,13 @@ Model performance, GPU resources and system metrics in one place.
 **Row 3-6: Model Performance Analysis**
 
 - Model Throughput Comparison (timeseries)
-- Model Latency Comparison - Avg, P95, P99 (timeseries)
+- Model Latency Comparison - Avg (timeseries)
 - Model Performance Leaderboard (bar gauge)
 - Average Batch Size by Model
 
-**Row 7-8: Queue & Errors**
+**Row 7: Queue**
 
 - Queue Time Comparison (timeseries)
-- Pending Requests by Model
-- Failed Requests by Model
 
 **Row 9-12: GPU Resources**
 
@@ -95,7 +91,7 @@ Model performance, GPU resources and system metrics in one place.
 - Performance optimization
 - Resource capacity planning
 
-**Note:** Dashboard is auto-provisioned on startup. Manual import from `monitoring/dashboards/triton-unified-dashboard.json` is only needed for updates.
+**Note:** Dashboard is auto-provisioned on startup. Manual import from `monitoring/dashboards/engine-unified-dashboard.json` is only needed for updates.
 
 ## Alerts
 
@@ -103,7 +99,7 @@ Two alerting systems are configured:
 
 ### Prometheus alerts
 
-Rules in `monitoring/alerts/triton-alerts.yml`, evaluated by Prometheus and shown at
+Rules in `monitoring/alerts/engine-alerts.yml`, evaluated by Prometheus and shown at
 `http://localhost:4604/alerts`. There is no Alertmanager, so they notify nobody.
 
 ### Grafana unified alerting
@@ -120,12 +116,11 @@ with a logged error. Replace the receivers (below).
 | Group | Alerts |
 |-------|--------|
 | API Service Health | Error rate (5xx share of `http_request_duration_seconds_count`), slow response time |
-| Triton Inference Server | Server down, high latency, high queue |
+| Frame Engine | Engine down, high latency, high queue wait |
 | GPU Resources | High utilization, memory pressure, temperature (DCGM, `DCGM_FI_DEV_GPU_TEMP`) |
 | System Resources | CPU, memory, load average |
 
-There is no rule for per-model readiness: Triton does not
-export `nv_model_ready_state`, so a rule on it could never fire. Use `GET /models/` for readiness and `GET /health` for the database. A rule or dashboard panel may only read a series
+There is no rule for per-model readiness: the engine exports no readiness gauge, so a rule on one could never fire. Use `GET /models/` for readiness and `GET /health` for the database. A rule or dashboard panel may only read a series
 listed as exported in `tests/test_monitoring_metrics.py`; that test also covers the Grafana
 rules, so a rule on a series nothing exports fails the offline suite.
 
@@ -136,10 +131,10 @@ rules, so a rule on a series nothing exports fails the offline suite.
 | API Error Rate | >5% | - | 2m |
 | API P95 Latency | >500ms | - | 2m |
 | Inference Latency | >100ms | >500ms | 2m / 1m |
-| Failure Rate | >1% | >5% | 2m / 1m |
+| FP16 Fallback Rate | >1% of batches | - | 5m |
 | GPU Utilization | >95% | - | 5m |
 | GPU Memory | >90% | >95% | 5m / 2m |
-| Queue Depth | >50 | - | 2m |
+| Queue Wait per call | >0.5s | - | 2m |
 | System Memory | >90% | - | 5m |
 | System CPU | >90% | - | 5m |
 | System Load | >2.0/cpu | - | 5m |
@@ -192,8 +187,8 @@ away from `unconfigured-`.
 3. Use LogQL queries:
 
 ```logql
-# All Triton logs (job is triton, fastapi or worker)
-{job="triton"}
+# All frame engine logs (job is frame-engine, fastapi or worker)
+{job="frame-engine"}
 
 # API logs
 {job="fastapi"}
@@ -202,7 +197,7 @@ away from `unconfigured-`.
 {job="worker"}
 
 # Error lines only
-{job="triton"} |~ "(?i)error"
+{job="frame-engine"} |~ "(?i)error"
 
 # Warnings or errors from the API
 {job="fastapi"} |~ "(?i)warn|error"
@@ -221,48 +216,42 @@ Combine logs with metrics in the same dashboard:
 ### Throughput Metrics
 
 ```promql
-# Requests per second by model
-rate(nv_inference_request_success[1m])
+# Calls per second by model
+rate(op_frame_engine_model_inference_count_total[1m])
 
 # Total throughput
-sum(rate(nv_inference_request_success[1m]))
+sum(rate(op_frame_engine_model_inference_count_total[1m]))
 ```
 
 ### Latency Metrics
 
 ```promql
-# Average inference latency (ms)
-rate(nv_inference_compute_infer_duration_us[1m])
-  / rate(nv_inference_request_success[1m]) / 1000
-
-# P95 latency
-histogram_quantile(0.95,
-  rate(nv_inference_request_duration_us_bucket[1m])) / 1000
-
-# P99 latency
-histogram_quantile(0.99,
-  rate(nv_inference_request_duration_us_bucket[1m])) / 1000
+# Average compute time per call (ms)
+1000 * rate(op_frame_engine_model_compute_seconds_total[1m])
+  / rate(op_frame_engine_model_inference_count_total[1m])
 ```
+
+The engine exports sums and counts, not histograms, so there are no percentile queries.
 
 ### Batch Size Metrics
 
 ```promql
-# Average batch size
-rate(nv_inference_exec_count[1m])
-  / rate(nv_inference_request_success[1m])
+# Average calls per batch
+rate(op_frame_engine_model_inference_count_total[1m])
+  / rate(op_frame_engine_model_exec_count_total[1m])
 ```
 
-### GPU Metrics
+### GPU Metrics (DCGM)
 
 ```promql
-# GPU utilization percentage (0-1, multiply by 100 for %)
-nv_gpu_utilization * 100
+# GPU utilization percentage
+DCGM_FI_DEV_GPU_UTIL
 
-# GPU memory used
-nv_gpu_memory_used_bytes
+# GPU memory used (MiB)
+DCGM_FI_DEV_FB_USED
 
 # GPU memory percentage
-(nv_gpu_memory_used_bytes / nv_gpu_memory_total_bytes) * 100
+100 * DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE)
 ```
 
 ### System Metrics (Node Exporter)
@@ -292,12 +281,9 @@ node_memory_Buffers_bytes
 ### Queue Metrics
 
 ```promql
-# Pending requests
-nv_inference_pending_request_count
-
-# Average queue time (µs)
-rate(nv_inference_queue_duration_us[1m])
-  / rate(nv_inference_request_success[1m])
+# Average wait of a call in the model batcher (s)
+rate(op_frame_engine_model_queue_seconds_total[1m])
+  / rate(op_frame_engine_model_inference_count_total[1m])
 ```
 
 ## Model Comparison Queries
@@ -305,33 +291,21 @@ rate(nv_inference_queue_duration_us[1m])
 ### Compare throughput across models
 
 ```promql
-# Show all model throughputs
-rate(nv_inference_request_success[1m])
+rate(op_frame_engine_model_inference_count_total[1m])
 ```
 
 ### Find highest-throughput model
 
 ```promql
-# Most inferences per second
-topk(3,
-  rate(nv_inference_request_success[5m]))
+topk(3, rate(op_frame_engine_model_inference_count_total[5m]))
 ```
 
 ### Find lowest-latency model
 
 ```promql
-# Lowest latency wins
 topk(1,
-  rate(nv_inference_compute_infer_duration_us[5m])
-  / rate(nv_inference_request_success[5m]))
-```
-
-### Compare efficiency (throughput per GPU %)
-
-```promql
-# Requests per second per GPU utilization point
-rate(nv_inference_request_success[5m])
-  / (nv_gpu_utilization / 100)
+  rate(op_frame_engine_model_compute_seconds_total[5m])
+  / rate(op_frame_engine_model_inference_count_total[5m]))
 ```
 
 ## Troubleshooting
@@ -342,8 +316,8 @@ rate(nv_inference_request_success[5m])
 # Check Prometheus targets
 curl http://localhost:4604/api/v1/targets
 
-# Verify Triton metrics endpoint
-curl http://localhost:4602/metrics
+# Check the scrape targets, the frame engine among them
+curl http://localhost:4604/api/v1/targets
 ```
 
 ### Loki not receiving logs
@@ -369,8 +343,8 @@ curl http://localhost:4606/ready
 # Verify Prometheus is collecting metrics
 curl http://localhost:4604/api/v1/query?query=up
 
-# Check if Triton is exposing metrics
-curl http://localhost:4602/metrics | grep nv_inference
+# Check that the frame engine series exist
+curl 'http://localhost:4604/api/v1/query?query=op_frame_engine_model_inference_count_total'
 
 # Restart Grafana to reload datasources
 docker compose restart grafana
@@ -434,36 +408,39 @@ monitoring/
 ├── loki-config.yml                       # Loki log aggregation config
 ├── alloy-config.alloy                    # Grafana Alloy log shipping config
 ├── alerts/
-│   └── triton-alerts.yml                 # Prometheus alert rules
+│   └── engine-alerts.yml                 # Prometheus alert rules
 └── dashboards/                           # Six dashboards, auto-loaded (list below)
 ```
 
 ## Available Metrics
 
-### Triton Inference Metrics
+### Frame engine metrics
 
-Exposed by Triton on port 8002 (mapped to 4602):
+Exposed by the frame engine on port 8002 inside the compose network (job `frame-engine`). Counters
+end in `_total`; the seconds series are counters too, so divide their rates by the call count.
 
 | Metric | Description |
 |--------|-------------|
-| `nv_inference_request_success` | Total successful requests |
-| `nv_inference_request_failure` | Total failed requests |
-| `nv_inference_count` | Number of inferences performed |
-| `nv_inference_exec_count` | Number of model executions |
-| `nv_inference_request_duration_us` | End-to-end request duration |
-| `nv_inference_queue_duration_us` | Time in queue |
-| `nv_inference_compute_input_duration_us` | Input processing time |
-| `nv_inference_compute_infer_duration_us` | Inference computation time |
-| `nv_inference_compute_output_duration_us` | Output processing time |
-| `nv_inference_pending_request_count` | Current queue depth |
-| `nv_gpu_utilization` | GPU usage (0-1 decimal, multiply by 100 for %) |
-| `nv_gpu_memory_total_bytes` | Total GPU memory |
-| `nv_gpu_memory_used_bytes` | Used GPU memory |
-| `nv_gpu_power_usage` | GPU power consumption (watts) |
-| `nv_gpu_power_limit` | GPU power limit (watts) |
-| `nv_energy_consumption` | Total energy consumed |
+| `op_frame_engine_model_inference_count_total` | Calls a model answered, by model |
+| `op_frame_engine_model_exec_count_total` | Batches a model ran |
+| `op_frame_engine_model_queue_seconds_total` | Seconds calls waited in the batcher |
+| `op_frame_engine_model_compute_seconds_total` | Seconds batches ran |
+| `op_frame_engine_model_fp16_fallbacks_total` | FP16 batches rerun in FP32 |
+| `op_frame_engine_model_loads_total`, `..._unloads_total` | Models made ready, unloaded |
+| `op_frame_engine_model_load_seconds_total` | Seconds spent building models |
+| `op_frame_engine_model_device_bytes` | Device bytes of weights leased to a model |
+| `op_frame_engine_weight_store_bytes` | Bytes of weights resident, shared tensors once |
+| `op_frame_engine_stage_seconds_total`, `..._stage_observations_total` | Time and count per pipeline stage |
+| `op_frame_engine_overloads_total` | Requests refused because the engine was full |
 
-**View all Triton metrics:** `curl http://localhost:4602/metrics`
+### GPU metrics (DCGM exporter)
+
+| Metric | Description |
+|--------|-------------|
+| `DCGM_FI_DEV_GPU_UTIL` | GPU utilization (%) |
+| `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE` | Framebuffer used and free (MiB) |
+| `DCGM_FI_DEV_POWER_USAGE` | Power draw (W) |
+| `DCGM_FI_DEV_GPU_TEMP` | GPU temperature (C) |
 
 ### System Metrics (Node Exporter)
 
@@ -487,7 +464,7 @@ Query them in Prometheus (`http://localhost:4604`) or Grafana Explore.
 ## Provisioned dashboards (`monitoring/dashboards/`)
 
 `overview.json`, `ingest-pipeline.json`, `api-curation.json`,
-`triton-unified-dashboard.json`, `gpu-metrics-dashboard.json`, `logs.json`.
+`engine-unified-dashboard.json`, `gpu-metrics-dashboard.json`, `logs.json`.
 All carry the `openprocessor` tag and a links dropdown. Metric names are
 pinned by `tests/test_monitoring_metrics.py`. See
 `docs-site/docs/operations/monitoring.mdx` for what each panel uses.

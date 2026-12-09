@@ -795,7 +795,7 @@ document (`/curation/projects/{project}/ingest_profiles`) holding a list of `det
 `version`, `input_size`, `labels_path`, `confidence_floor`, `batch_limit` and `output`
 (`fused` or `raw`). With none active, the
 deployment's `OP_INGEST_PRIMARY_*` / `OP_INGEST_SECONDARY_*` settings apply. Activating
-checks that Triton serves the models. The ingest policy no longer has a `detector` field:
+checks that the frame engine serves the models. The ingest policy no longer has a `detector` field:
 a stored one is reset with a logged message and the project falls back to the deployment
 detector until a profile is activated.
 [Ingest profiles](../docs-site/docs/guides/ingest-profiles.mdx).
@@ -2368,7 +2368,7 @@ Nothing here ships a pretrained region detector, VLM or trainer weights.
   `pe_crop_encoder` (object crops, the same weights at a 224 input, each box letterboxed whole;
   its vectors are a space of their own) are required; the text tower `pe_text_encoder` is needed
   for semantic search and serves both. Build all three with
-  `make export-pe`. If it fails with `ModuleNotFoundError: No module named 'core'`,
+  `./openprocessor models install --only pe`. If it fails with `ModuleNotFoundError: No module named 'core'`,
   the `api` image predates the source tree: rebuild it first.
 - **An item detector for ingest**, named by `OP_INGEST_PRIMARY_DETECTOR_MODEL` or by a
   project's active [ingest profile](#ingest-profiles). Ingest returns 503 until one is
@@ -2437,7 +2437,7 @@ require re-ingesting, since the stored paths no longer resolve.
 
 Cropwright, or any frontend that consumes `/curation`, needs `API_UPSTREAM`
 (`http://op-api:8000`), `PUBLIC_API_PREFIX` (equal to `OP_API_PREFIX`) and the
-`<COMPOSE_PROJECT_NAME>_triton_net` Docker network. See
+`<COMPOSE_PROJECT_NAME>_op_net` Docker network. See
 [Cropwright deployment](../docs-site/docs/cropwright/operations/deployment.md) and
 [Compose profiles](../docs-site/docs/getting-started/compose-profiles.mdx).
 

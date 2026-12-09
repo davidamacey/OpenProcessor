@@ -190,16 +190,12 @@ require_checkout() {
 # the hardcoded literals used to report ANOTHER stack's /health as this
 # one's.
 API_PORT="$(env_port API_PORT 4603)"
-TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
+FRAME_ENGINE_METRICS_PORT="$(env_port FRAME_ENGINE_METRICS_PORT 4613)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Source optional libraries only when needed
 load_download_lib() {
     source "${SCRIPT_DIR}/lib/download.sh"
-}
-
-load_export_lib() {
-    source "${SCRIPT_DIR}/lib/export.sh"
 }
 
 load_config_lib() {
@@ -253,7 +249,7 @@ cmd_start() {
     fi
     dc up -d --remove-orphans
     log_success "Services started"
-    # The containers are up once they answer /live; the Triton models load after that. Waiting for
+    # The containers are up once they answer /live; the engine loads its models after that. Waiting for
     # them is bounded (OP_READY_TIMEOUT) and ends in "still loading", never in "unhealthy".
     local ready_rc=0
     api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || ready_rc=$?
@@ -380,8 +376,8 @@ cmd_status() {
     if [[ -z "$active" ]] || grep -qx -- api <<< "$active"; then
         api_ready_status_line "localhost:${API_PORT}"
     fi
-    status_probe "Triton (${TRITON_HTTP_PORT}):    " "$active" triton-server \
-        "localhost:${TRITON_HTTP_PORT}/v2/health/ready" "$RED"
+    status_probe "Frame engine (${FRAME_ENGINE_METRICS_PORT}): " "$active" frame-engine \
+        "localhost:${FRAME_ENGINE_METRICS_PORT}/metrics" "$RED"
     status_probe "Grafana (${GRAFANA_PORT}):   " "$active" grafana "localhost:${GRAFANA_PORT}/api/health" "$YELLOW"
     status_internal_services "$active"
 
@@ -419,7 +415,8 @@ main() {
 
     # Only here: dc() often runs inside a command substitution, where an exit is swallowed.
     case "$command" in
-        help | --help | -h | version) ;;
+        # upgrade and repair run the installer, which migrates a 0.7.0 .env before it refuses anything.
+        help | --help | -h | version | upgrade | repair) ;;
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 
@@ -445,10 +442,6 @@ main() {
         models)
             load_cli_core_lib
             cmd_models "$@"
-            ;;
-        export)
-            load_cli_core_lib
-            cmd_export "$@"
             ;;
         download)
             load_cli_core_lib

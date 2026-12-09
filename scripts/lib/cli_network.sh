@@ -74,9 +74,9 @@ _network_status() {
         echo "  your local network, not the internet; never port-forward it (SECURITY.md)"
     fi
     _network_print_urls "$bind" "$port"
-    echo "Backend ports (API, Triton, the database, ...): OP_BIND_ADDRESS=$(_env_value OP_BIND_ADDRESS)"
+    echo "Backend ports (API, the engine's metrics, the database, ...): OP_BIND_ADDRESS=$(_env_value OP_BIND_ADDRESS)"
     echo "  this command never changes them. The API is reached only through the web app's sign-in;"
-    echo "  Triton, the database and the other services are not published."
+    echo "  the database and the other services are not published."
 }
 
 # _network_apply BIND [URL] -- write the bind, the certificate and the sign-in address, recreate the web app and
@@ -131,9 +131,11 @@ _network_lan() {
                 url="$2"; shift 2
                 ;;
             --tls-cert)
+                # shellcheck disable=SC2034  # read by _tls_install_supplied (setup_access.sh)
                 OP_TLS_CERT_FILE="${2:-}"; shift 2
                 ;;
             --tls-key)
+                # shellcheck disable=SC2034  # read by _tls_install_supplied (setup_access.sh)
                 OP_TLS_KEY_FILE="${2:-}"; shift 2
                 ;;
             *)

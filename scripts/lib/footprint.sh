@@ -14,15 +14,15 @@
 #   API_WORKERS_CAP                 uvicorn workers are min(nproc, cap)   (the one source of API_WORKERS)
 #   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB, OP_STOP_GRACE_HOME
 #                                   the two merged Celery workers of the home layout
-#   OP_HOME_BULK_MEM_LIMIT, OP_HOME_FAST_MEM_LIMIT, OP_HOME_API_MEM_LIMIT, OP_HOME_TRITON_MEM_RESERVATION
-#                                   memory limits of the two workers and api-py, Triton's host-memory reservation
+#   OP_HOME_BULK_MEM_LIMIT, OP_HOME_FAST_MEM_LIMIT, OP_HOME_API_MEM_LIMIT, OP_HOME_ENGINE_MEM_RESERVATION
+#                                   memory limits of the two workers and api-py, the engine's host-memory reservation
 #                                   (docker-compose.home.yml; plan section 5.5)
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
-#   OP_TRITON_ON_DEMAND, OP_TRITON_IDLE_UNLOAD_S, OP_STAGED_INGEST
+#   OP_MODEL_ON_DEMAND, OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
 #   OP_DEFAULT_TIERS                the tiers a fresh install of this footprint starts with
 #   MIN_RAM_MIB                     RAM for Docker below which the install is refused (and `auto` steps up)
-#   MIN_FREE_VRAM_MIB               free VRAM of the Triton card below which the install is refused
+#   MIN_FREE_VRAM_MIB               free VRAM of the engine's card below which the install is refused
 #   AUTO_MIN_FREE_VRAM_MIB          free VRAM from which `auto` picks this footprint
 # By card (functions below): footprint_gpu_profile, footprint_preload.
 # OP_REQUIRED_MODELS is derived, not a cell: for an on-demand footprint it is the preload list
@@ -44,7 +44,7 @@ _footprint_row() {
         OP_HOME_BULK_MEM_LIMIT) echo '1536m|3g|' ;;
         OP_HOME_FAST_MEM_LIMIT) echo '1g|1g|' ;;
         OP_HOME_API_MEM_LIMIT) echo '1g|1536m|' ;;
-        OP_HOME_TRITON_MEM_RESERVATION) echo '1g|1536m|' ;;
+        OP_HOME_ENGINE_MEM_RESERVATION) echo '1g|1536m|' ;;
         OP_PG_SHARED_BUFFERS) echo '256MB|512MB|1GB' ;;
         OP_PG_MAX_CONNECTIONS) echo '60|100|400' ;;
         OP_PG_MEM_LIMIT) echo '1g|2g|4g' ;;
@@ -54,8 +54,8 @@ _footprint_row() {
         OP_VALKEY_MAXMEMORY) echo '128mb|256mb|1gb' ;;
         OP_VALKEY_MEM_LIMIT) echo '256m|512m|2g' ;;
         OP_DB_API_CONNECTIONS_TOTAL) echo '16|16|128' ;;
-        OP_TRITON_ON_DEMAND) echo 'true|true|false' ;;
-        OP_TRITON_IDLE_UNLOAD_S) echo '300|300|0' ;;
+        OP_MODEL_ON_DEMAND) echo 'true|true|false' ;;
+        OP_MODEL_IDLE_UNLOAD_S) echo '300|300|0' ;;
         OP_STAGED_INGEST) echo 'true|false|false' ;;
         OP_DEFAULT_TIERS) echo 'core,cropwright|core,cropwright|' ;;
         MIN_RAM_MIB) echo '7168|14336|28672' ;;
@@ -117,7 +117,7 @@ footprint_gpu_profile() {
     esac
 }
 
-# footprint_preload FOOTPRINT FREE_GB -> OP_TRITON_PRELOAD: the Triton models loaded at start (plan section
+# footprint_preload FOOTPRINT FREE_GB -> OP_MODEL_PRELOAD: the models the engine loads at start (plan section
 # 6.3). `standard` prints nothing (the compose default is today's full list); `small` adds OCR from 12 GB.
 footprint_preload() {
     local free="$2"
@@ -141,7 +141,7 @@ _footprint_gib() {
 
 # footprint_auto RAM_MIB FREE_MIB -> the footprint `auto` picks (plan section 7.2): the largest whose RAM floor
 # (MIN_RAM_MIB) and free-VRAM floor (AUTO_MIN_FREE_VRAM_MIB) the host holds. RAM_MIB is the memory Docker gets
-# (the WSL VM's limit under WSL2), FREE_MIB the free VRAM of the Triton card. Prints nothing and returns
+# (the WSL VM's limit under WSL2), FREE_MIB the free VRAM of the engine's card. Prints nothing and returns
 # non-zero when even `tiny` does not fit, or a reading is not a number.
 footprint_auto() {
     local ram="$1" free="$2" f pick=""
@@ -171,7 +171,7 @@ footprint_fits() {
         return 1
     fi
     if ((free < need_free)); then
-        echo "footprint ${name} needs $(_footprint_gib "$need_free") GiB of free VRAM on the Triton card and it has $(_footprint_gib "$free") GiB"
+        echo "footprint ${name} needs $(_footprint_gib "$need_free") GiB of free VRAM on the engine's card and it has $(_footprint_gib "$free") GiB"
         return 1
     fi
 }
@@ -181,15 +181,15 @@ footprint_fits() {
 # set equal to the table.
 FOOTPRINT_ENV_KEYS=(
     OP_HOME_BULK_CONCURRENCY OP_HOME_FAST_CONCURRENCY OP_HOME_MAX_MEMORY_PER_CHILD_KB OP_STOP_GRACE_HOME
-    OP_HOME_BULK_MEM_LIMIT OP_HOME_FAST_MEM_LIMIT OP_HOME_API_MEM_LIMIT OP_HOME_TRITON_MEM_RESERVATION
+    OP_HOME_BULK_MEM_LIMIT OP_HOME_FAST_MEM_LIMIT OP_HOME_API_MEM_LIMIT OP_HOME_ENGINE_MEM_RESERVATION
     OP_PG_SHARED_BUFFERS OP_PG_MAX_CONNECTIONS OP_PG_MEM_LIMIT OP_PG_EFFECTIVE_CACHE_SIZE OP_PG_WORK_MEM
     OP_PG_MAINTENANCE_WORK_MEM OP_VALKEY_MAXMEMORY OP_VALKEY_MEM_LIMIT OP_DB_API_CONNECTIONS_TOTAL
-    OP_TRITON_ON_DEMAND OP_TRITON_IDLE_UNLOAD_S OP_STAGED_INGEST
+    OP_MODEL_ON_DEMAND OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
 )
 
 # footprint_env_lines FOOTPRINT FREE_GB -> the KEY=VALUE lines the installer and `openprocessor footprint set`
 # write into .env: OP_FOOTPRINT always; for a home footprint (tiny, small) every non-empty cell of the table
-# and OP_TRITON_PRELOAD for the card (footprint_preload). `standard` writes its name only: its values are the
+# and OP_MODEL_PRELOAD for the card (footprint_preload). `standard` writes its name only: its values are the
 # compose defaults and the host-sized PostgreSQL and worker values of host_sizing.sh (a test keeps the
 # `standard` cells equal to the compose defaults).
 footprint_env_lines() {
@@ -202,5 +202,5 @@ footprint_env_lines() {
         [[ -z "$cell" ]] || echo "${key}=${cell}"
     done
     preload="$(footprint_preload "$name" "$2")" || return 1
-    [[ -z "$preload" ]] || echo "OP_TRITON_PRELOAD=${preload}"
+    [[ -z "$preload" ]] || echo "OP_MODEL_PRELOAD=${preload}"
 }

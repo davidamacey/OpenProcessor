@@ -50,9 +50,7 @@ engine: it speaks the wire (`src/domain/frame_engine_wire.py`, `src/clients/fram
   branch outputs), `frame_engine_plan_cases.json`, `frame_engine_source_cases.json` and
   `frame_engine_plan_build_cases.json`. Python and Rust are both held to the same cases, so the
   [Python builder and the Rust parser cannot drift](./contracts.mdx).
-- **Models stay in Triton.** The engine is a Triton *client*: inputs travel as slices of one CUDA
-  shared-memory region registered with the card's Triton (`OP_FRAME_ENGINE_TRANSPORT=cuda`) or in the
-  request body (`body`). A fault in decode or kernels never reaches the model server.
+- **The engine serves the models.** It mounts the model repository read-only at `/models` and runs every family (yolo, pe, clip, plate, faces, ocr) in process, from `model.safetensors` and `model.json`.
 - Branch results are all-or-nothing per branch: a photo is answered `ok` with per-branch states
   (`model_error`, `dependency_failed`), and a lost CUDA context refuses work as retryable and exits for a
   restart.
@@ -62,8 +60,7 @@ engine: it speaks the wire (`src/domain/frame_engine_wire.py`, `src/clients/fram
 Every setting is read once at start (`engine/crates/frame_engine/src/settings.rs`) and a malformed value refuses
 startup. The ones developers touch: `OP_FRAME_ENGINE_BUDGET_MIB` (device bytes admitted),
 `..._LANES`, `..._MAX_IN_FLIGHT`, `..._MAX_MEGAPIXELS` and `..._MIN_MEGAPIXELS` (route and cap),
-`..._HOST_DECODE_MIB`, `..._LANDING_ROOT` and `..._SOURCE_ROOT`, `..._TRITON_URL`,
-`..._TRITON_TIMEOUT_SECONDS`, `..._REQUEST_DEADLINE_SECONDS`. The image is built from
+`..._HOST_DECODE_MIB`, `..._LANDING_ROOT` and `..._SOURCE_ROOT`, `..._REQUEST_DEADLINE_SECONDS`. The image is built from
 `docker/frame-engine/Dockerfile` (CUDA pins in `cuda-pins.txt`); the service is `frame-engine` in
 `docker-compose.yml`, and the API front's image from `docker/op-server/Dockerfile`.
 
@@ -80,7 +77,7 @@ cargo deny check                  # licences and advisories
 Golden tests under `engine/crates/frame_engine/tests/` compare the engine's pixels and numbers against files
 produced by the generators `scripts/codegen/frame_engine_*_goldens.py`. Database-tier Rust tests
 (`op_db`, `op_jobs`) start a PostgreSQL container and load `engine/crates/op_db/schema/head.sql`. GPU parity
-against a running Triton and engine is `tests/gpu` (`-m gpu`), see [Testing and gates](./testing.mdx).
+against a running engine is `tests/gpu` (`-m gpu`), see [Testing and gates](./testing.mdx).
 Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain inside it.
 
 ## Rules a change must keep
@@ -94,15 +91,10 @@ Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain in
 
 ## Next: standalone Rust GPU crates
 
-The engine today is the two crates above plus TensorRT plans in Triton. The next direction is
-[`docs/design/v080_rust/00_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md):
-the image engine as **standalone Rust crates with our own GPU kernels**, one crate per model family
-(`yolors`, `faces_rs`, `vit_rs`, `ppocr_rs`) over a generic scheduler, a model runtime on cuBLASLt and a
-parity-test crate, with TensorRT kept only as the measuring stick until each family passes its speed and
-parity gates. The stated targets are a serving image of at most 750 MB (from about 7.3 GB), at most
-6 GiB of VRAM for the standard set (from about 21 GB), no per-card engine build at install and a warm
-start inside 10 s. **The plan is open and nothing of it is built**; the numbers above are its targets, not
-measurements. The lane cards and the evidence behind it are
+The engine serves every model itself from standalone Rust crates with our own GPU kernels, one crate per model family
+(`yolors`, `faces_rs`, `vit_rs`, `ppocr_rs`) over a generic scheduler and a model runtime on cuBLASLt. The plan, its lane
+cards and the evidence behind it are
+[`docs/design/v080_rust/00_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md),
 [`01_lane_cards.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/01_lane_cards.md)
 and
 [`02_sources.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/02_sources.md).

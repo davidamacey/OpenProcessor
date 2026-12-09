@@ -13,7 +13,7 @@
 #   pull_bad_digest     present -> a pull records the wrong RepoDigest
 #   images/<ref>        a "local" image: its RepoDigests, one per line
 #   compose_version     `docker compose version --short` output
-#   services            `compose config --services` output (default: postgres, triton-server, api)
+#   services            `compose config --services` output (default: postgres, frame-engine, api)
 #   running_services    `compose ps --services --status running` output
 #   training_lock       present -> `compose exec ... lock-check` finds the GPU lock
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
@@ -183,7 +183,7 @@ cmd_compose() {
             ;;
         config)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
-                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'postgres\ntriton-server\napi\n'; fi
+                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'postgres\nframe-engine\napi\n'; fi
                 return 0
             fi
             local cpn="${COMPOSE_PROJECT_NAME:-}"
@@ -197,7 +197,7 @@ cmd_compose() {
                 tag="${tag:-0.7.0}"
                 local profiles wanted
                 profiles=",$(env_val "$envfile" COMPOSE_PROFILES),"
-                wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_TRITON_IMAGE:openprocessor-triton OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine"
+                wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine"
                 [[ "$cli_profiles" == *,setup,* ]] && wanted+=" OP_EXPORT_IMAGE:openprocessor-export"
                 [[ "$profiles" == *,curation,* ]] && wanted+=" OP_ML_IMAGE:openprocessor-ml"
                 [[ "$profiles" == *,segmenter,* ]] && wanted+=" OP_SEGMENTER_IMAGE:openprocessor-segmenter"
@@ -248,8 +248,8 @@ cmd_compose() {
 {
   "name": "${project}",
   "networks": {
-    "triton_net": {
-      "name": "${project}_triton_net",
+    "op_net": {
+      "name": "${project}_op_net",
       "driver": "bridge",
       "ipam": {}
     }
@@ -259,11 +259,11 @@ ${cservice}
     "postgres": {
       "container_name": "${cpn}-postgres",
       "networks": {
-        "triton_net": null
+        "op_net": null
       }
     },
-    "triton-server": {
-      "container_name": "${cpn}-triton"
+    "frame-engine": {
+      "container_name": "${cpn}-frame-engine"
     },
     "library-worker": {
       "volumes": [

@@ -39,17 +39,12 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 
-from src.config.env import env_path
+from src.config.model_repo import model_repo_dir
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-
-# Mirrors src.services.training.triton_repo.resolve_triton_models_dir --
-# duplicated (not imported) so this module has no dependency on the
-# training subsystem, which pulls in a much heavier import chain.
-_DEFAULT_TRITON_MODELS_DIR = Path('/app/models')
 
 _LABEL_FILENAME_RE = re.compile(r'label_filename\s*:\s*"([^"]*)"')
 
@@ -57,16 +52,12 @@ _cache_lock = threading.Lock()
 _class_name_cache: dict[str, tuple[tuple[int, int], dict[int, str]]] = {}
 
 
-def _triton_models_dir() -> Path:
-    return env_path('OP_TRITON_MODEL_REPO', _DEFAULT_TRITON_MODELS_DIR)
-
-
 def confine_labels_path(path: str) -> Path:
     """Resolve a configured ``labels_path`` and require it to be a ``.txt``
     regular file inside the Triton model repository (symlinks followed, so a
     link out of the repository is refused too). Raises ``ValueError`` before
     anything is read."""
-    root = _triton_models_dir().resolve()
+    root = model_repo_dir().resolve()
     resolved = Path(path).resolve()
     if not resolved.is_relative_to(root):
         msg = 'labels_path must name a file inside the model repository'
@@ -103,7 +94,7 @@ def _label_filename_from_config(model_dir: Path) -> str | None:
 
 
 def _load_class_names(model_name: str) -> dict[int, str]:
-    model_dir = _triton_models_dir() / model_name
+    model_dir = model_repo_dir() / model_name
 
     names = _read_labels_file(model_dir / 'labels.txt')
     if names is not None:
@@ -121,7 +112,7 @@ def _load_class_names(model_name: str) -> dict[int, str]:
 def get_class_names(model_name: str) -> dict[int, str]:
     """Class-id -> name map for ``model_name``, cached per ``labels.txt`` version."""
     try:
-        st = (_triton_models_dir() / model_name / 'labels.txt').stat()
+        st = (model_repo_dir() / model_name / 'labels.txt').stat()
     except OSError:
         return _load_class_names(model_name)
     version = (st.st_mtime_ns, st.st_size)

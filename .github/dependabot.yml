@@ -33,8 +33,7 @@ updates:
       # requirements-test.txt and pyproject.toml equal). The export head changed inside 8.4.x
       # (#447), so every bump is by hand after the export checks.
       - dependency-name: "ultralytics"
-      # tensorrt-cu13 must equal the TensorRT inside the Triton image (engine compatibility,
-      # asserted at image build in Dockerfile.triton). Bump both together by hand.
+      # tensorrt-cu13 builds the engines of promoted models: bump it by hand, with an engine rebuild.
       - dependency-name: "tensorrt-cu13"
       # nvidia-modelopt[onnx] 0.48 requires onnx~=1.21.0 on Linux, so every manifest
       # keeps onnx below 1.22. Lift the cap and this rule together when modelopt does.
@@ -169,10 +168,6 @@ updates:
     ignore:
       # Interpreter moves are owner decisions; digest-only updates for the same tag still arrive.
       - dependency-name: "python"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # The Triton image carries TensorRT, which must equal tensorrt-cu13 (asserted in
-      # Dockerfile.triton); move both together by hand, with an engine rebuild.
-      - dependency-name: "nvcr.io/nvidia/tritonserver"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: "docker"

@@ -51,7 +51,7 @@ _footprint_show() {
     esac
     _footprint_off_line
     echo "  values in force (.env):"
-    for key in API_WORKERS "${FOOTPRINT_ENV_KEYS[@]}" OP_TRITON_PRELOAD; do
+    for key in API_WORKERS "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
         value="$(_env_value "$key")"
         [[ -z "$value" ]] || echo "    ${key}=${value}"
     done

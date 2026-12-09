@@ -32,7 +32,6 @@ _USER = re.compile(r'^USER\s+(\S+)', re.IGNORECASE)
 _THIRD_PARTY_WITHOUT_USER = {
     'curation-mlflow': 'upstream MLflow image default; training profile only; not audited here',
     'vlm': 'vLLM runs as root and mounts /root/.cache/huggingface (lane P4 moves that cache folder)',
-    'triton-sdk': 'NVIDIA SDK client image for the benchmark profile; dev tooling, never part of a deployment',
     'node-exporter': 'upstream image default (nobody); monitoring profile; not audited here',
     'dcgm-exporter': 'needs the GPU devices; upstream image default; monitoring profile',
     'valkey-exporter': 'upstream image default; monitoring profile; not audited here',
@@ -102,7 +101,7 @@ def image_table() -> list[tuple[str, str, Path, str]]:
 
 def test_the_image_table_is_read() -> None:
     keys = {key for key, *_ in image_table()}
-    assert {'api', 'server', 'triton', 'frame_engine', 'cropwright'} <= keys
+    assert {'api', 'server', 'frame_engine', 'cropwright'} <= keys
 
 
 @pytest.mark.parametrize(
@@ -270,7 +269,6 @@ def test_the_print_program_and_its_assets_are_installed_where_the_client_looks()
 _VIDEO_ENGINE = re.compile(r'video[-_]engine|VIDEO_ENGINE_IMAGE', re.IGNORECASE)
 _PUBLISHING = (
     'scripts/lib/image_keys.sh',
-    'scripts/docker-build-push.sh',
     'scripts/release/build_and_publish.sh',
     'scripts/release/build_deploy_bundle.sh',
 )

@@ -41,7 +41,7 @@ dynamic_batching {
 }
 
 # No `gpus` list: Triton places `count` instances on every GPU the container
-# sees, so TRITON_GPU_ID in .env decides how many cards encode in parallel
+# sees, so FRAME_ENGINE_GPU_ID in .env decides how many cards encode in parallel
 # (one card by default; "0,2" runs two). One dynamic-batcher queue feeds all
 # instances. Every other model stays pinned to `gpus: [ 0 ]`, the lowest
 # listed card. See INSTALLATION.md, "Spreading the PE encoder over GPUs".

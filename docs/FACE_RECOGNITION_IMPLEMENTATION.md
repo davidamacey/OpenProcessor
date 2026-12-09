@@ -145,13 +145,8 @@ Identify all people in image against the face database.
 ## Setup
 
 ```bash
-# Export SCRFD and ArcFace to TensorRT
-make setup-face-pipeline
-
-# Or individually:
-make export-scrfd              # SCRFD → TensorRT
-make export-face-recognition   # ArcFace → TensorRT
-make load-face-models          # Load into Triton
+# Install the verified SCRFD and ArcFace weights; the frame engine loads them at start
+./openprocessor models install --only faces
 ```
 
 ---

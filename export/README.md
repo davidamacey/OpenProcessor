@@ -1,10 +1,10 @@
 # Model Export Scripts
 
-This folder contains scripts for exporting models to TensorRT format for NVIDIA Triton Inference Server deployment.
+This folder contains scripts for exporting models into the model repository the frame engine serves (`models/<name>/<version>/`).
 
 ## Overview
 
-The export process transforms PyTorch models into optimized TensorRT engines for high-performance GPU inference.
+The export process transforms PyTorch models into the files the frame engine loads. `./openprocessor models install|repair` fetches the verified files for a normal install; these scripts build them yourself.
 
 ## Where these scripts run
 
@@ -21,7 +21,6 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 | `export_mobileclip_text_encoder.py` | MobileCLIP text encoder | TensorRT engine |
 | `download_pe_weights.py` | Pinned, SHA-256-verified PE-Core-L14-336 checkpoint (both PE exporters) | HF cache |
 | `export_pe_image_encoder.py` | PE-Core-L14-336 image encoder (curation `pe_embedding`); `--crop`: the crop encoder at 224 | ONNX + `config.pbtxt` |
-| `build_pe_trt.sh` | PE-Core ONNX → TensorRT engine, through `build_pe_engine.py` in this image (Polygraphy), on the card Triton serves from (`TRITON_GPU_ID`) | TensorRT engine |
 | `build_pe_engine.py` | One dynamic-shape plan from an ONNX with min, opt and max shapes and a workspace (the installer's PE steps and the bench stand-in tool call it) | TensorRT engine |
 | `export_pe_text_encoder.py` | PE-Core-L14-336 text encoder (semantic-search queries), parity-gated | ONNX, then the TensorRT FP16 plan |
 | `export_paddleocr_det.py` | PP-OCRv6 text detection; builds `paddleocr_det_trt_uint8` for the frame engine | TensorRT engine |
@@ -32,7 +31,7 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 | `download_paddleocr.py` | Download PP-OCRv6 models | ONNX models |
 | `download_pytorch_models.py` | Download YOLO11 PyTorch models | PyTorch weights |
 | `video_models.py` | The video engine's two detectors as ONNX graphs plus `manifest.json` (`op-video-models-1`): YOLO26 small and SCRFD 10G, each ending in `[batch, 300, 6]`; `scrfd_end2end.py` appends the SCRFD decode and NMS to the graph, `video_quantize.py` makes the INT8 Q/DQ graphs (ModelOpt PTQ, head kept FP32). `make export-video-models` | `pytorch_models/video/` |
-| `export_worker.py` | The `model-export-worker` service: runs the builds `POST /models/upload` and `POST /models/{model_name}/export` queue (a `jobs` row on the `gpu_export` queue; read it at `GET /models/export/{task_id}`), then loads the engines into Triton (a loaded model is unloaded first). It runs `ultralytics_export.py` for every head kind (the head kind only names the engine: `{name}_trt` for the NMS-free head of YOLO26 and YOLOv10, `{name}_trt_end2end` for an embedded-NMS head); a job queued by an older version has no head kind and fails with "re-upload the model" | the job row |
+| `export_worker.py` | The `model-export-worker` service: runs the builds `POST /models/upload` and `POST /models/{model_name}/export` queue (a `jobs` row on the `gpu_export` queue; read it at `GET /models/export/{task_id}`), then loads the models into the frame engine (a loaded model is unloaded first). It runs `ultralytics_export.py` for every head kind (the head kind only names the engine: `{name}_trt` for the NMS-free head of YOLO26 and YOLOv10, `{name}_trt_end2end` for an embedded-NMS head); a job queued by an older version has no head kind and fails with "re-upload the model" | the job row |
 
 ## Model Directory Structure
 
@@ -44,7 +43,7 @@ pytorch_models/
 ├── mobileclip2_s2_image_encoder.onnx   # MobileCLIP image encoder ONNX
 ├── mobileclip2_s2_text_encoder.onnx    # MobileCLIP text encoder ONNX
 ├── pe_image_encoder.onnx               # PE-Core-L14-336 image encoder ONNX
-└── pe_text_encoder.onnx                # PE-Core-L14-336 text encoder ONNX (installed into Triton by make pe-export-text-triton; the API does not mount it)
+└── pe_text_encoder.onnx                # PE-Core-L14-336 text encoder ONNX (installed into the model repository by `export_pe_text_encoder.py --install-triton`; the API does not mount it)
 
 models/
 ├── yolov11_small_end2end/              # the fused ONNX the engine below is built from
@@ -90,10 +89,7 @@ models/
 ### YOLO11 Object Detection
 
 ```bash
-# Export the default detector as a TensorRT engine
-make export-models
-
-# Or directly (any Ultralytics detection checkpoint):
+# Export a detector (any Ultralytics detection checkpoint) as a TensorRT engine:
 docker compose run --rm model-export python /app/export/ultralytics_export.py \
     --models small \
     --formats trt
@@ -118,10 +114,7 @@ docker compose run --rm model-export python /app/export/export_face_recognition.
 ### MobileCLIP (Visual Search)
 
 ```bash
-# Export both image and text encoders
-make export-mobileclip
-
-# Or individually:
+# Export the image and text encoders:
 docker compose run --rm model-export python /app/export/export_mobileclip_image_encoder.py
 docker compose run --rm model-export python /app/export/export_mobileclip_text_encoder.py
 ```
@@ -133,9 +126,9 @@ Encoder) provides both towers of one shared 1024-d embedding space:
 
 | Tower | Consumer | Serving | Contract (hardcoded in `src/clients/pe_encoder.py`, `src/clients/pe_text_backends.py`) |
 |-------|----------|---------|-----------------------------------------------------|
-| Image (frame) | the frame engine's `embed_frame` branch → the frame `pe_embedding` field (near-dup, frame search, embedding viz) | Triton `pe_image_encoder`, **required** | `images` UINT8 `[B, 3, 336, 336]` → `image_embeddings` FP32 `[B, 1024]` |
-| Image (crops) | the frame engine's `embed_crops` branch → the item and box vectors (clustering, search by picture, text search over crops) | Triton `pe_crop_encoder`, **required** | `images` UINT8 `[B, 3, 224, 224]` → `image_embeddings` FP32 `[B, 1024]` |
-| Text  | `PEEncoder.encode_text` → `GET /curation/projects/{project}/search/text` queries | **Triton `pe_text_encoder`** only (one shared GPU TensorRT FP16 instance for every uvicorn worker); there is no in-process fallback | `text_tokens` INT64 `[B, T≤32]` → `text_embeddings` FP32 `[B, 1024]` |
+| Image (frame) | the frame engine's `embed_frame` branch → the frame `pe_embedding` field (near-dup, frame search, embedding viz) | frame engine `pe_image_encoder`, **required** | `images` UINT8 `[B, 3, 336, 336]` → `image_embeddings` FP32 `[B, 1024]` |
+| Image (crops) | the frame engine's `embed_crops` branch → the item and box vectors (clustering, search by picture, text search over crops) | frame engine `pe_crop_encoder`, **required** | `images` UINT8 `[B, 3, 224, 224]` → `image_embeddings` FP32 `[B, 1024]` |
+| Text  | `PEEncoder.encode_text` → `GET /curation/projects/{project}/search/text` queries | **frame engine `pe_text_encoder`** only (one shared GPU TensorRT FP16 instance for every uvicorn worker); there is no in-process fallback | `text_tokens` INT64 `[B, T≤32]` → `text_embeddings` FP32 `[B, 1024]` |
 
 Both embeddings come out L2-normalized. See
 [`docs/CURATION.md`](../docs/CURATION.md#models-you-must-supply) for what
@@ -147,20 +140,16 @@ depends on them.
 ```bash
 make pe-download        # 0. weights: pinned commit + SHA-256 into the HF cache
 make pe-export-image    # 1. image tower -> pytorch_models/pe_image_encoder.onnx
-make pe-build-trt       # 2. -> models/pe_image_encoder/1/model.plan
-make pe-export-crop     # 2b. the crop encoder: the same weights at 224 -> pytorch_models/pe_crop_encoder.onnx
-make pe-build-crop-trt  # 2c. -> models/pe_crop_encoder/1/model.plan
-make pe-export-text-triton  # 3. text tower -> pytorch_models/pe_text_encoder.onnx
-                             #    + builds, gates and installs models/pe_text_encoder/1/model.plan + config.pbtxt
-# 4. load both models in Triton (explicit model control): both are in the
-#    default OP_TRITON_PRELOAD list of docker-compose.yml already (a shorter
-#    OP_TRITON_PRELOAD in .env must name them), then
-make restart-triton
-make pe-text-status     # expect "backend": "triton"
+make pe-export-crop     # 2. the crop encoder: the same weights at 224 -> pytorch_models/pe_crop_encoder.onnx
+# 3. the plans: build_pe_engine.py builds a dynamic-shape plan from each ONNX (see its docstring), and
+#    export_pe_text_encoder.py --install-triton builds, gates and installs the text tower
+# 4. both image models and the text tower are in the default OP_MODEL_PRELOAD list of docker-compose.yml;
+#    restart the frame engine to load them
+make pe-text-status
 ```
 
-`make export-pe` runs steps 0–3 (with the text tower installed for
-Triton) plus the Triton restart.
+The installer does none of this: it installs the verified weights pair of each model
+(`./openprocessor models install`).
 
 #### 0. Weights — `download_pe_weights.py`
 
@@ -176,26 +165,23 @@ verified. `download_pe_weights.py --verify-file <path>` checks a file
 offline. The API's PyTorch fallback loads through `perception_models`' own
 `hf_hub_download` into the same cache.
 
-#### 1–2. Image tower — `export_pe_image_encoder.py` + `build_pe_trt.sh`
+#### 1–2. Image tower — `export_pe_image_encoder.py` + `build_pe_engine.py`
 
 The ONNX export and the TensorRT build both run in the model-export image (TensorRT and Polygraphy are
-installed there; Triton only serves the plan). `build_pe_trt.sh` runs `build_pe_engine.py` through
-`docker compose run ... model-export` on the card named by `TRITON_GPU_ID` (the plan is built for the
-card that serves it); `PE_BUILD` replaces that command:
+installed there; the frame engine only serves the result). `build_pe_engine.py` builds one dynamic-shape plan
+from an ONNX through Polygraphy's Python API, on the card the container reserved (the plan is built for the
+card that serves it):
 
 ```bash
 docker compose run --rm model-export python /app/export/export_pe_image_encoder.py
-ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+docker compose run --rm model-export python /app/export/build_pe_engine.py \
+    --onnx /app/pytorch_models/pe_image_encoder.onnx --plan /app/models/pe_image_encoder/1/model.plan \
+    --min-shapes images:1x3x336x336 --opt-shapes images:8x3x336x336 --max-shapes images:32x3x336x336
 ```
 
-`build_pe_trt.sh` exits `3` when the TensorRT build fails (PE's attention-pooling head has, on some
-TensorRT releases, used ops the ONNX parser rejects). The engine is FP16 with a uint8 input;
-if the FP16 bake or the FP16 build fails, `build_pe_trt.sh` exits `4` instead of shipping an FP32
-engine, and `ALLOW_FP32=1` is the explicit opt-in to one (`BAKE_FP16=0` needs it too). The installer
-records any FP32 fallback as `degraded` in its precision ledger. The build installs
-into `models/pe_image_encoder/` and renders the matching `config.pbtxt`
-(`tensorrt_plan`). The committed `models/pe_image_encoder/config.pbtxt`
-is the rendered default (TensorRT, max batch 32).
+The engine is FP16 with a uint8 input. The committed `models/pe_image_encoder/config.pbtxt` is the rendered
+default (TensorRT, max batch 32). The installer does not run this build: it installs the verified weights
+pair a release publishes.
 
 The exporter's last step is `pe_rope_layout.py`: it rewrites the ONNX in place so the rotary
 embedding works on contiguous even/odd channel halves instead of interleaved pairs (the query and key
@@ -209,12 +195,12 @@ OUT.onnx`, then rebuild the engine. A graph that is not PE-Core's is left as exp
 | `--checkpoint-path`, `--no-verify-checkpoint` | Use a local checkpoint / skip the SHA-256 check. |
 | `--method optimum` | Export `facebook/PE-Core-L14-336-hf` via Optimum instead of `perception_models`. Needs no local PE install, but names its tensors `pixel_values`/`image_embeds` — the exporter reports the mismatch rather than shipping a model the client can't call. That HF repo **is gated**: set `HF_TOKEN`. |
 | `--config-only` | Re-render just `config.pbtxt` (what the build script calls). |
-| `--models-dir`, `--max-batch`, `--gpus` (pins the encoder to those cards; omit it to run one instance per visible GPU), `--instance-count` | Target repository + Triton tuning. `--max-batch` must match the engine's profile. |
+| `--models-dir`, `--max-batch`, `--gpus` (pins the encoder to those cards; omit it to run one instance per visible GPU), `--instance-count` | Target repository and instance tuning. `--max-batch` must match the engine's profile. |
 | `--skip-validate` | Skip the ONNX Runtime probe (which also catches a static leading axis — see below). |
 
 > **Trace batch size matters.** The image exporter traces with a batch-**2**
 > dummy on purpose. With batch 1, PE's attention pool bakes the batch
-> dimension into a Reshape as a constant volume; Triton then loads the model
+> dimension into a Reshape as a constant volume; the frame engine then loads the model
 > fine and rejects every request with batch > 1. The validation step detects
 > and reports this — re-export rather than editing `config.pbtxt`.
 
@@ -247,11 +233,11 @@ the `nn.MultiheadAttention` reshapes, so this exporter uses the
 `torch.export`-based exporter (`dynamo=True`, opset 18) with symbolic
 `Dim`s.
 
-Text encoding is Triton-only: the API sends tokens to the `pe_text_encoder`
+Text encoding runs on the frame engine only: the API sends tokens to the `pe_text_encoder`
 model and keeps no in-process encoder, so N uvicorn workers share one ~1.4 GB
 instance instead of loading N copies. The `OP_PE_TEXT_*` variables are
 retired and refused at startup. `GET /health/pe_text` (`make pe-text-status`)
-reports whether the Triton model is ready. Tokenization stays in Python with
+reports whether the model is ready. Tokenization stays in Python with
 PE's own `SimpleTokenizer`.
 
 Reference CPU numbers (Xeon E5-2680 v3, 8 intra-op threads on a shared,
@@ -266,7 +252,7 @@ Net effect for a single query: ~114 ms → ~48 ms, half the memory, a third
 of the warm-up. At batch 8 both backends are within noise once trimmed —
 the tower is weight-bandwidth bound in FP32 on this CPU.
 
-Triton serving. `--install-triton` builds the **TensorRT FP16 plan** (`KIND_GPU`): FP16 is baked into the ONNX (`trt_utils.bake_fp16_onnx`), the plan is built with the Python
+model serving. `--install-triton` builds the **TensorRT FP16 plan** (`KIND_GPU`): FP16 is baked into the ONNX (`trt_utils.bake_fp16_onnx`), the plan is built with the Python
 builder over an optimization profile of batch 1..`--max-batch` (opt 1) and 2..32 tokens (opt 12), then
 compared with the FP32 ONNX Runtime graph over a set of distinct prompts of many lengths. **The export
 refuses to install an engine below median cosine 0.999 or p01 0.995** (`pe_text_engine.py`) and leaves any
@@ -286,8 +272,8 @@ These are engine-side figures; the gRPC hop and tokenization come on top in a re
 
 ```bash
 docker compose run --rm model-export python /app/export/export_pe_text_encoder.py \
-    --install-triton --models-dir /app/models      # = make pe-export-text-triton
-# pe_text_encoder is already in the default OP_TRITON_PRELOAD list of docker-compose.yml
+    --install-triton --models-dir /app/models
+# pe_text_encoder is already in the default OP_MODEL_PRELOAD list of docker-compose.yml
 ```
 
 `models/pe_text_encoder/config.pbtxt` (committed) is the rendered default
@@ -298,9 +284,9 @@ batches are accepted.
 |------|---------|
 | `--checkpoint-path`, `--no-verify-checkpoint` | As for the image exporter. |
 | `--onnx-out` | Destination (default `/app/pytorch_models/pe_text_encoder.onnx`). |
-| `--install-triton`, `--models-dir`, `--gpus`, `--instance-count`, `--max-batch` | Triton model-repo entry (the TensorRT plan). |
+| `--install-triton`, `--models-dir`, `--gpus`, `--instance-count`, `--max-batch` | Model-repo entry (the TensorRT plan). |
 | `--config-only` | Re-render only `config.pbtxt` (no torch needed). |
-| `--skip-validate`, `--skip-parity`, `--parity-threshold` | QA gates. A failed gate exits 1 and never installs into Triton. |
+| `--skip-validate`, `--skip-parity`, `--parity-threshold` | QA gates. A failed gate exits 1 and never installs into the model repository. |
 | `--benchmark`, `--bench-threads`, `--bench-iterations` | Latency table. |
 
 #### Sources relied on
@@ -317,7 +303,6 @@ batches are accepted.
   <https://docs.pytorch.org/docs/stable/onnx_export.html>
 - ONNX Runtime Python API / threading (`SessionOptions.intra_op_num_threads`,
   `CPUExecutionProvider`): <https://onnxruntime.ai/docs/performance/tune-performance/threading.html>
-- Triton model configuration (variable dims `-1`): <https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/model_configuration.html>
 - Polygraphy `CreateConfig` profiles and memory pool limits, used by `build_pe_engine.py`:
   <https://docs.nvidia.com/deeplearning/tensorrt/latest/_static/polygraphy/index.html>
 
@@ -385,7 +370,7 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
 - Input: `images` `[B, 3, 336, 336]` UINT8 RGB
   (resize shorter edge to 336, center-crop — see
   `scripts/bench/pe_preprocess.py`, the Python copy of the rule); the engine applies PE-Core's
-  `(x / 255 - 0.5) / 0.5` itself (`export/uint8_input.py`, run by `build_pe_trt.sh`
+  `(x / 255 - 0.5) / 0.5` itself (`export/uint8_input.py`, run by the plan build
   after the FP16 bake)
 - Output: `image_embeddings` `[B, 1024]` FP32, L2-normalized
 - Dynamic batching: 1-32 (engine profile min=1 / opt=8 / max=32)
@@ -393,12 +378,12 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
 ### PE-Core Crop Encoder (`pe_crop_encoder`, object-crop vector)
 
 - The same weights and the same text tower as the frame encoder, built at a 224 input
-  (`export_pe_image_encoder.py --crop`, `PE_ROLE=crop build_pe_trt.sh`; `make pe-export-crop`,
-  `make pe-build-crop-trt`). PE's own code interpolates the absolute position embedding and rebuilds
+  (`export_pe_image_encoder.py --crop`, `make pe-export-crop`,
+  `build_pe_engine.py`). PE's own code interpolates the absolute position embedding and rebuilds
   the 2-D RoPE grid for another input size (`core/vision_encoder/pe.py` `_sample_abs_posemb`, `rope.py`
   `update_grid`); the rotary-layout pass is told the 257 tokens of a 224 input
   (`pe_rope_layout.Geometry.for_input`).
-- Input: `images` `[B, 3, S, S]` UINT8 RGB, `S` = `PE_CROP_SIZE` (224 by default, or 336: `make pe-export-crop` and `make pe-build-crop-trt` read it, as does the installer; any other value exits 2): the **whole** box scaled to fit the square, aspect
+- Input: `images` `[B, 3, S, S]` UINT8 RGB, `S` = `PE_CROP_SIZE` (224 by default, or 336: `make pe-export-crop` reads it, as does the installer; any other value exits 2): the **whole** box scaled to fit the square, aspect
   kept (antialiased when the box is larger than 224 px, plain bilinear when smaller: Pillow
   `BILINEAR`, the rule beside `letterbox_geometry` in `src/domain/image_geometry.py`), on a square of grey 128 (`scripts/bench/pe_preprocess.py` `letterbox_crop_rgb`; the frame engine
   cuts the same square on the GPU, `engine/crates/frame_engine/src/branches/embed.rs`). 128 is the value that stays at
@@ -416,7 +401,7 @@ model is in its manifest entry; SCRFD's pretrained weights are for non-commercia
 - Input: `text_tokens` `[B, T]` INT64, `T <= 32` — PE `SimpleTokenizer` ids,
   trimmed after the batch's last EOT by the client
 - Output: `text_embeddings` `[B, 1024]` FP32, L2-normalized
-- Served by Triton `pe_text_encoder` (`tensorrt_plan`, GPU, max batch 32,
+- Served by the frame engine `pe_text_encoder` (`tensorrt_plan`, GPU, max batch 32,
   the only text backend)
 
 ### PP-OCRv6 Detection
@@ -438,7 +423,7 @@ All exports use these common settings:
 - Optimization profiles for dynamic batching
 
 Workspace and engine max batch come from one place, `export/trt_build_settings.py`
-(`scripts/lib/trt_settings.sh` for the shell builds):
+(the installer's profile step reads the same rule):
 
 | Setting | Effect |
 |---|---|
@@ -448,9 +433,8 @@ Workspace and engine max batch come from one place, `export/trt_build_settings.p
 
 An invalid value fails the build. The values are recorded in the engine stamp, so a change
 rebuilds the engine. The workspace caps only the build's scratch memory; serve-time memory is
-set by the max batch and the Triton instance count. Pass them to the installer's export with
-`./openprocessor models install --build-target small --workspace 2`; `.env` keys of the same
-names are read by the `model-export-worker` as well.
+set by the max batch and the instance count. `.env` keys of the same names are read by the
+`model-export-worker`.
 
 ## Troubleshooting
 
@@ -464,18 +448,18 @@ make download-models
 
 ### "Failed to build TensorRT engine" / `permanent:oom`
 
-The build card also holds loaded Triton engines. Free it, or rebuild with the small target
-(`./openprocessor models repair --build-target small`). Check GPU memory:
+The build card also holds the frame engine's loaded models. Free it, or rebuild with the small target
+(`OP_TRT_BUILD_TARGET=small` in `.env`). Check GPU memory:
 
 ```bash
 docker compose exec api-py nvidia-smi
 ```
 
-### Triton fails to load model
+### The frame engine fails to load a model
 
-Verify file structure and restart Triton:
+Verify file structure and restart the frame engine:
 
 ```bash
 ls -lh models/{model_name}/1/
-docker compose restart triton-server
+docker compose restart frame-engine
 ```

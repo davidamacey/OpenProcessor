@@ -2,7 +2,7 @@
 # =============================================================================
 # config.sh - Configuration generation for OpenProcessor
 # =============================================================================
-# Generates Triton config.pbtxt files based on GPU profile
+# Generates the config.pbtxt files (instance counts and batch bounds) the engine reads, based on the GPU profile
 # =============================================================================
 
 # Avoid redefining if already sourced
@@ -21,10 +21,6 @@ source "${_CONFIG_SH_DIR}/host_sizing.sh"
 source "${_CONFIG_SH_DIR}/env_generator.sh"
 # shellcheck source=config_models.sh
 source "${_CONFIG_SH_DIR}/config_models.sh"
-# shellcheck source=trt_settings.sh
-source "${_CONFIG_SH_DIR}/trt_settings.sh"
-# shellcheck source=uint8_config_heal.sh
-source "${_CONFIG_SH_DIR}/uint8_config_heal.sh"
 
 # =============================================================================
 # Configuration
@@ -49,14 +45,6 @@ generate_model_config() {
 
     local config_file="$MODELS_DIR/$model_name/config.pbtxt"
     local backup_file="$MODELS_DIR/$model_name/config.pbtxt.backup"
-
-    # Before the backup below overwrites the exporter's file with the damaged one.
-    case "$model_name" in
-        scrfd_10g_bnkps_uint8 | arcface_w600k_r50_uint8 | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8)
-            heal_uint8_engine_config "$MODELS_DIR/$model_name"
-            ;;
-        *) ;;
-    esac
 
     # Backup existing config
     if [[ -f "$config_file" ]]; then
@@ -92,9 +80,6 @@ generate_model_config() {
             ;;
     esac
 
-    # No profile pass may leave a batch above what the engine of the active build target was built with.
-    trt_cap_config_max_batch "$config_file" "$model_name" || return 1
-
     log_debug "Generated config for $model_name (profile=$profile)"
     return 0
 }
@@ -103,14 +88,14 @@ generate_model_config() {
 # Profile Settings Updater (preserves original input/output definitions)
 # =============================================================================
 
-# triton_instance_cap MODEL: the most instances MODEL ever runs, whatever the profile asks; prints nothing for
-# a model the profile sizes alone. Every instance of a TensorRT plan holds its own activation memory for the
+# model_instance_cap MODEL: the most instances MODEL ever runs, whatever the profile asks; prints nothing for
+# a model the profile sizes alone. Every instance of a model holds its own activation memory for the
 # profile's largest batch, and a second instance of these models measured no gain
 # (docs/design/v080_rust/02_sources.md finding F1; docs/design/v070_rebuild/09g_research_gpu_pipeline.md), so the
 # plate pair, the PaddleOCR pair and the MobileCLIP text tower run one. The profile pass is where the count is
 # set on an install, because sync_model_seed.py carries an installed count across a refreshed config.pbtxt
 # (a seed that lowers the number alone would never reach an upgrade).
-triton_instance_cap() {
+model_instance_cap() {
     case "$1" in
         identity_text_detector | identity_text_reader | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | mobileclip2_s2_text_encoder)
             echo 1
@@ -119,11 +104,11 @@ triton_instance_cap() {
     esac
 }
 
-# triton_instance_count CONFIG_FILE REQUESTED: REQUESTED, lowered to the cap of the model whose directory holds
-# CONFIG_FILE (triton_instance_cap).
-triton_instance_count() {
+# model_instance_count CONFIG_FILE REQUESTED: REQUESTED, lowered to the cap of the model whose directory holds
+# CONFIG_FILE (model_instance_cap).
+model_instance_count() {
     local cap
-    cap="$(triton_instance_cap "$(basename "$(dirname "$1")")")"
+    cap="$(model_instance_cap "$(basename "$(dirname "$1")")")"
     if [[ -n "$cap" ]] && (($2 > cap)); then
         echo "$cap"
     else
@@ -144,7 +129,7 @@ update_config_profile_settings() {
     fi
 
     local instance_count
-    instance_count="$(triton_instance_count "$config_file" "$PROFILE_INSTANCE_COUNT")"
+    instance_count="$(model_instance_count "$config_file" "$PROFILE_INSTANCE_COUNT")"
     local max_batch="$PROFILE_MAX_BATCH"
     local batch_sizes
     batch_sizes=$(get_batch_sizes_string "$profile")
@@ -188,7 +173,7 @@ update_config_instance_settings() {
     fi
 
     local instance_count
-    instance_count="$(triton_instance_count "$config_file" "${4:-$PROFILE_INSTANCE_COUNT}")"
+    instance_count="$(model_instance_count "$config_file" "${4:-$PROFILE_INSTANCE_COUNT}")"
 
     # Only update instance_group count and gpu_id (not max_batch_size or preferred_batch_size)
     local temp_file
@@ -247,7 +232,7 @@ generate_all_configs() {
     local profile="${1:-standard}"
     local gpu_id="${2:-0}"
 
-    log_step "Generating Triton configs (profile=$profile, GPU=$gpu_id)..."
+    log_step "Generating model configs (profile=$profile, GPU=$gpu_id)..."
 
     local models=(
         "yolov11_small_trt_end2end"

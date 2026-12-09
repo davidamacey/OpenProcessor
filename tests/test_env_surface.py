@@ -85,6 +85,8 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
     # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
     'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
+    # docker/trainer/incumbent_compare.py (lane v8-py-cutover's file) still reads it; that lane removes it.
+    'OP_TRITON_HTTP_URL': 'removed by v8-py-cutover',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
@@ -107,6 +109,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # shell-only var: the `openprocessor` CLI and setup-openprocessor.sh (repo root, outside the scanned roots) read it
     # and write docker-compose.source-roots.yml from it; compose then feeds the services' own OP_SOURCE_PATH_ALIASES.
     'OP_SOURCE_EXTRA_ROOTS',
+    # shell-only var: scripts/lib/segmenter_weights.sh (fetch_segmenter_weights) reads it as the default
+    # source of the SAM 3 files, not Python code.
+    'OP_SEGMENTER_WEIGHTS_SOURCE',
     # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
     # so a git worktree can share the main checkout's secrets folder.
     'OP_SECRETS_DIR',
@@ -218,7 +223,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_HOME_FAST_CONCURRENCY',
     'OP_HOME_FAST_MEM_LIMIT',
     'OP_HOME_MAX_MEMORY_PER_CHILD_KB',
-    'OP_HOME_TRITON_MEM_RESERVATION',
+    'OP_HOME_ENGINE_MEM_RESERVATION',
     'OP_STOP_GRACE_HOME',
 }
 

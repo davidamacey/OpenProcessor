@@ -21,7 +21,7 @@
 # Usage:
 #   scripts/release/build_and_publish.sh --dry-run
 #   scripts/release/build_and_publish.sh --push
-#   scripts/release/build_and_publish.sh --push --only api,triton
+#   scripts/release/build_and_publish.sh --push --only api,frame_engine
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
@@ -110,7 +110,7 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
-  --only LIST         comma-separated subset of: api,server,export,ml,triton,segmenter,frame_engine,trainer,library_render,cropwright,postgres
+  --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
   --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)
@@ -337,7 +337,7 @@ build_image() {
     [[ "$svc" == cropwright ]] && ctx_args=(--build-context "contracts=$EXPORT_DIR/contracts")
     # The server image embeds the retired-variable list and the frame engine its wire contract;
     # the root .dockerignore keeps contracts/ out of the main context: named build context.
-    [[ "$svc" == server || "$svc" == frame_engine ]] && ctx_args=(--build-context "contracts_json=$EXPORT_DIR/contracts/json")
+    [[ "$svc" == server || "$svc" == frame_engine || "$svc" == segmenter ]] && ctx_args=(--build-context "contracts_json=$EXPORT_DIR/contracts/json")
 
     log "building $svc -> $version_tag (cache on, $dockerfile${target:+ target $target})"
     "$DOCKER_BIN" build \
@@ -388,18 +388,6 @@ smoke_cropwright() {
             err "nginx rejects a Cropwright config variant; nothing will be pushed"; return 1
         }
     ok "smoke clean: cropwright"
-}
-
-# smoke_binaries CHECK TAG: a check of scripts/release/smoke_image_binaries.sh on the built image
-# (a shared library the slim base lacks only shows when the binary starts).
-smoke_binaries() {
-    local check="$1" tag="$2"
-    log "smoke-testing $check ($tag)"
-    DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_image_binaries.sh" "$check" "$tag" \
-        || {
-            err "$check failed for $tag; nothing will be pushed"; return 1
-        }
-    ok "smoke clean: $check"
 }
 
 # ── scan ─────────────────────────────────────────────────────────────────────
@@ -532,7 +520,6 @@ for svc in "${SERVICES[@]}"; do
     BUILT_TAGS["$svc"]="$tag"
     audit_image "$svc" "$tag" || FAILED=true
     [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
-    [[ "$svc" == triton ]] && { smoke_binaries triton-libs "$tag" || FAILED=true; }
 done
 
 $FAILED && {

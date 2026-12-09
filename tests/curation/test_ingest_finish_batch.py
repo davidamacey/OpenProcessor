@@ -95,7 +95,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
 
 @pytest.fixture(autouse=True)
 def _labels_inside_the_model_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
 
 
 async def _ingest(tmp_path: Path, n: int, ensurer: Any = None, *, seed0: int = 1) -> Any:

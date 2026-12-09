@@ -30,99 +30,42 @@ cmd_models() {
                     --only)
                         only="${2:?--only needs a group name}"; shift 2
                         ;;
-                    --build-target)
-                        OP_TRT_BUILD_TARGET="${2:?--build-target needs default or small}"; shift 2
-                        ;;
-                    --workspace)
-                        OP_TRT_WORKSPACE_GB="${2:?--workspace needs a whole number of GB}"; shift 2
-                        ;;
                     --yes | -y) shift ;; # never prompts; accepted so scripted callers can pass the same flag everywhere
                     *)
                         log_error "unknown option: $1"; return 2
                         ;;
                 esac
             done
-            export OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB
             cmd_models_install "$only"
             ;;
         *)
-            log_error "usage: openprocessor models status|install|repair [--only GROUP] [--build-target default|small] [--workspace GB] [--yes]"
+            log_error "usage: openprocessor models status|install|repair [--only GROUP] [--yes]"
             return 2
             ;;
     esac
 }
 
-# Engines that were not built at the preferred precision (the installer's
-# precision ledger). A local file, so it prints even when Triton is down.
-_models_precision_section() {
-    local degraded model precision reason
-    # shellcheck source=scripts/lib/model_setup.sh
-    source "${SCRIPT_DIR}/lib/model_setup.sh"
-    local stamps trt cc sha
-    stamps="$(OP_DIR="$PROJECT_DIR" model_setup_stamp_report)"
-    if [[ -n "$stamps" ]]; then
-        echo -e "${BOLD}Engine build stamps:${NC}"
-        while IFS=$'\t' read -r model precision trt cc sha; do
-            echo "  ${model}: ${precision}, TensorRT ${trt}, compute capability ${cc}, ONNX ${sha}"
-        done <<< "$stamps"
-        echo ""
-    fi
-    degraded="$(OP_DIR="$PROJECT_DIR" model_setup_precision_report)"
-    [[ -n "$degraded" ]] || return 0
-    echo -e "${BOLD}Degraded precision:${NC}"
-    while IFS=$'\t' read -r model precision reason; do
-        echo -e "  ${YELLOW}[${precision^^}]${NC} ${model}: not the FP16 default. ${reason}"
-    done <<< "$degraded"
-    echo "  Retry FP16 after fixing the cause: ./openprocessor models install --only pe"
-    echo ""
-}
-
-# Every engine of the install's groups against its build stamp: current, stale (the release pins
-# another ONNX, another TensorRT, another recipe or build setting) or missing. Local files only,
-# so it prints even when Triton is down. A stale engine keeps serving its old build until rebuilt.
-_models_engine_section() {
-    local row group model state why
-    local -a groups=() rows=()
-    mapfile -t groups < <(model_setup_groups_for_tiers "$_MODELS_TIERS")
-    mapfile -t rows < <(model_setup_engine_report "${groups[@]}")
-    [[ ${#rows[@]} -gt 0 ]] || return 0
-    echo -e "${BOLD}Engines against this release:${NC}"
-    for row in "${rows[@]}"; do
-        IFS=$'\t' read -r group model state why <<< "$row"
-        case "$state" in
-            current) echo -e "  ${GREEN}[CURRENT]${NC} ${model}" ;;
-            stale) echo -e "  ${YELLOW}[STALE]${NC} ${model}: ${why}. It keeps serving its old build; run ./openprocessor models repair --only ${group}" ;;
-            *) echo -e "  ${RED}[MISSING]${NC} ${model}: ${why}; run ./openprocessor models install --only ${group}" ;;
-        esac
-    done
-    echo ""
-}
-
+# Every model of the install's groups against the model repository: its verified weights are there or
+# not. Local files only, so it prints even when the engine is down.
 cmd_models_status() {
-    _models_precision_section
     _models_load_env
-    _models_engine_section
-    log_info "Fetching the model repository index from Triton..."
-    local response
-    response=$(curl -s -X POST "localhost:${TRITON_HTTP_PORT}/v2/repository/index" 2> /dev/null)
-    if [[ -z "$response" ]]; then
-        log_error "Triton not responding"
-        return 1
-    fi
-    echo ""
-    echo -e "${BOLD}Models:${NC}"
-    # No host Python: split the JSON array into objects with sed.
-    printf '%s\n' "$response" | sed 's/},{/}\n{/g' | while IFS= read -r obj; do
-        local name state
-        name="$(printf '%s' "$obj" | sed -n -E 's/.*"name":"([^"]*)".*/\1/p')"
-        state="$(printf '%s' "$obj" | sed -n -E 's/.*"state":"([^"]*)".*/\1/p')"
-        [[ -z "$name" ]] && continue
-        if [[ "$state" == READY ]]; then
-            echo -e "  ${GREEN}[READY]${NC} ${name}"
-        else
-            echo -e "  ${YELLOW}[${state:-UNAVAILABLE}]${NC} ${name}"
-        fi
+    local group model any=0
+    local -a groups=()
+    mapfile -t groups < <(model_setup_groups_for_tiers "$_MODELS_TIERS")
+    echo -e "${BOLD}Models (weights in ${PROJECT_DIR}/models):${NC}"
+    for group in "${groups[@]}"; do
+        for model in $(model_setup_group_models "$group"); do
+            any=1
+            if model_setup_installed "$model"; then
+                echo -e "  ${GREEN}[INSTALLED]${NC} ${model} (group ${group})"
+            else
+                echo -e "  ${YELLOW}[MISSING]${NC} ${model} (group ${group}): ./openprocessor models install --only ${group}"
+            fi
+        done
     done
+    ((any)) || log_info "no model groups for the tiers of this install"
+    echo ""
+    log_info "What the engine has loaded: ./openprocessor status (the API's /ready lists the models it waits for)"
 }
 
 # _models_load_env: the settings scripts/lib/model_setup.sh reads, from .env and .install/state.json
@@ -137,46 +80,33 @@ _models_load_env() {
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
     OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
-    OP_HEALTH_HOST=127.0.0.1
     GPU_PROFILE="$(_env_value GPU_PROFILE)"
-    TRITON_GPU_ID="$(_env_value TRITON_GPU_ID)"
-    API_GPU_ID="$(_env_value API_GPU_ID)"
-    # A flag beats .env; .env (what the model-export-worker also reads) beats the profile.
-    OP_TRT_BUILD_TARGET="${OP_TRT_BUILD_TARGET:-$(_env_value OP_TRT_BUILD_TARGET)}"
-    OP_TRT_WORKSPACE_GB="${OP_TRT_WORKSPACE_GB:-$(_env_value OP_TRT_WORKSPACE_GB)}"
-    PE_CROP_SIZE="${PE_CROP_SIZE:-$(_env_value PE_CROP_SIZE)}"
     if [[ -f "$PROJECT_DIR/.install/state.json" ]]; then
-        # --encoder both was recorded: both engine sets are built whichever one serves.
+        # --encoder both was recorded: both model sets are installed whichever one serves.
         [[ "$(sed -n -E 's/^  "encoders": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)" == both ]] \
             && MODEL_SETUP_BOTH_ENCODERS=1
     fi
-    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
-        TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS GPU_PROFILE
 }
 
-# One implementation with the installer: scripts/lib/model_setup.sh.
+# One implementation with the installer: scripts/lib/model_setup.sh. The weights go in, then the engine
+# is (re)started, because it loads its preload list when it starts.
 cmd_models_install() {
     local only="$1"
     _models_load_env
     [[ -f "$PROJECT_DIR/.install/state.json" ]] \
-        || log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
-    # shellcheck source=scripts/lib/uint8_config_heal.sh
-    source "${SCRIPT_DIR}/lib/uint8_config_heal.sh"
-    heal_uint8_engine_configs "$PROJECT_DIR/models"
-    dc up -d triton-server
+        || log_info "no .install/state.json (a checkout, not an installed directory): every model group is installed"
     if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
-        if [[ -n "${MODEL_SETUP_STALE_GROUPS:-}" ]]; then
-            log_error "the rebuild failed for: ${MODEL_SETUP_STALE_GROUPS}; the old engines keep serving; see ${PROJECT_DIR}/.install/logs"
-            return 1
-        fi
         if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
-            log_warn "no ONNX asset set to install from for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; set OP_ONNX_ASSET_SOURCE in .env (a folder, a file:// URL or an https:// URL), then run ./openprocessor models install --only <group>"
+            log_warn "the asset set has no verified weights yet for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; set OP_ONNX_ASSET_SOURCE in .env (a folder, a file:// URL or an https:// URL), then run ./openprocessor models install --only <group>"
         fi
         log_success "model groups done"
     else
         log_error "some model groups failed; see ${PROJECT_DIR}/.install/logs"
         return 1
     fi
+    dc up -d frame-engine
+    dc restart frame-engine
     if [[ -z "$only" || "$only" == pe ]] && [[ "$_MODELS_TIERS" == *curation* ]]; then
         dc restart api-py
     fi
@@ -420,29 +350,6 @@ cmd_identity_text() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
 }
 
-cmd_export() {
-    local model="${1:-all}"
-
-    load_export_lib
-    OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
-    export OP_FACES_ENABLED
-
-    case "$model" in
-        all)
-            export_all_models
-            ;;
-        essential)
-            export_essential_models
-            ;;
-        status)
-            check_exported_models
-            ;;
-        *)
-            export_model "$model"
-            ;;
-    esac
-}
-
 cmd_download() {
     local target="${1:-all}"
 
@@ -582,12 +489,10 @@ Service Commands:
   health              Check API health endpoint
 
 Model Commands:
-  models [status]     List Triton models and their state
-  models install [--only GROUP] [--build-target default|small] [--workspace GB] [--yes]
-                      Export/load model groups (skips up-to-date ones)
+  models [status]     List the model weights of this install
+  models install [--only GROUP] [--yes]
+                      Fetch and verify the model weights, then restart the frame engine
   models repair       Same as install: re-runs failed or missing groups
-  export <model>      Export model to TensorRT
-                      Options: yolo, scrfd, arcface, clip-image, clip-text, ocr, all, essential, status
   download <model>    Download model
                       Options: all, essential, ocr, status, <model-name>
 
@@ -769,7 +674,7 @@ cmd_config() {
     esac
 }
 
-# Explain where the PE image encoder runs and refuse a TRITON_GPU_ID that this
+# Explain where the PE image encoder runs and refuse a FRAME_ENGINE_GPU_ID that this
 # host cannot honour (missing card, mixed architectures, no room).
 # One code path: lifecycle commands run this install's own verified
 # setup-openprocessor.sh against this directory.

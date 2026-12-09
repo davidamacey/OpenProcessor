@@ -160,7 +160,7 @@ def file_sha256(path: Path) -> str:
 
 
 def build_stamp(max_batch: int, opt_batch: int, size: int, flags: str, dtype: str) -> str:
-    """The same text ``scripts/lib/model_stamps.sh`` writes for the other engines."""
+    """The same text the installer's engine stamps carried for the other engines."""
     return f'min1/opt{opt_batch}/max{max_batch} {size}x{size} {flags} strongly-typed input={dtype}'
 
 

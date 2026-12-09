@@ -31,7 +31,7 @@ _BUILD_SHA_SERVICES = (
 _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
-    (REPO_ROOT / 'Dockerfile', 'segmenter'),
+    (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile', None),
     (REPO_ROOT / 'Dockerfile', 'ml'),
     (REPO_ROOT / 'Dockerfile', 'trainer'),
     (REPO_ROOT / 'Dockerfile', 'render'),
@@ -94,7 +94,6 @@ _FORBIDDEN_BASE_MOUNT_PREFIXES = (
 # Every custom (davidamacey/openprocessor*) image, and the per-service
 # override var docker-compose.yml pins it through.
 _CUSTOM_IMAGE_OVERRIDE_VARS = {
-    'triton-server': 'OP_TRITON_IMAGE',
     'api': 'OP_SERVER_IMAGE',
     'api-py': 'OP_API_IMAGE',
     'curation-detection-worker': 'OP_API_IMAGE',

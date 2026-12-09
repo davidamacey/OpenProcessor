@@ -25,7 +25,7 @@
           "classes_export",
           "ship"
         ],
-        "note": "Export freezes a test holdout; train, bake-off, and promote to the Triton registry follow."
+        "note": "Export freezes a test holdout; train, bake-off, and promote to the model repository follow."
       },
       {
         "id": "feedback",

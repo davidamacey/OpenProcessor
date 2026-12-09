@@ -49,7 +49,7 @@ exactly which `--tiers` command would add a missing project tier (`workspace_tie
 tiers (`curation`, `vlm`, `trainer`) to a library-only install needs no re-ingest. The video tier is refused
 until the DeepStream license is accepted: videos are then registered and played but not analyzed.
 
-GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`, `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`,
+GPU placement comes from `.env` (`FRAME_ENGINE_GPU_ID`, `API_GPU_ID`, `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`,
 `VLM_GPU_ID`, `MEDIA_GPU_ID`); compose files pin no GPU. `./openprocessor gpu plan` prints the placement.
 
 ## Startup order and refusals
@@ -66,9 +66,8 @@ process calls `wait_for_dependencies` and the schema check in `src/db/schema_che
 `setup-openprocessor.sh` is the one-line installer (`curl ... | bash -s -- --tiers core,curation --unattended`).
 It checks the host (Docker, the NVIDIA Container Toolkit, disk, RAM, GPU memory against the footprint's floors),
 asks for consent before publishing beyond loopback (`OP_BIND_ADDRESS`), generates `.env` from `env.template`
-(`scripts/lib/env_generator.sh`), makes the secrets, pulls images by the digests in `images.lock`, exports and
-loads the model groups (`scripts/lib/model_setup.sh`, `model_groups.sh`, with the `model-export` image building
-TensorRT plans on the target card), loads the place names (`./openprocessor places install`), starts the stack,
+(`scripts/lib/env_generator.sh`), makes the secrets, pulls images by the digests in `images.lock`, fetches and
+loads the model groups (`scripts/lib/model_setup.sh`, `model_groups.sh`: verified safetensors pairs into `models/`), loads the place names (`./openprocessor places install`), starts the stack,
 waits for readiness (`scripts/lib/api_ready.sh`, bounded by `OP_READY_TIMEOUT`) and prints the owner's setup
 link. It is also the upgrade path (`./openprocessor upgrade`): a pre-upgrade database dump, then `db-migrate`. The
 file list it installs is `release-manifest.txt`, read by `scripts/release/build_deploy_bundle.sh`.
@@ -92,13 +91,13 @@ target that does not exist.
 ## Releasing images
 
 There is no CI image build. `scripts/release/build_and_publish.sh` (run by hand, or `make release`) builds every
-published image (`api`, `triton`, `trainer`, `segmenter`, `cropwright`, plus the Rust `server`, `frame-engine`,
+published image (`api`, `trainer`, `segmenter`, `cropwright`, plus the Rust `server`, `frame-engine`,
 `postgres`, `export`, `ml` and `library-render` images) with the Docker build cache, gates on a **Trivy CRITICAL
 scan**, and only with `--push` pushes digest-pinned tags and writes `images.lock` and its checksum for the
 installer to verify. `--dry-run` builds and scans and pushes nothing; `make release-verify` dry-runs the installer
 on the built bundle. Image file audits (`audit_image_files.py`, `image_budgets.tsv`) catch an untracked model or
 a size regression before a push. The registry is `davidamacey/<image>`; `OP_IMAGE_REPO` and `OP_IMAGE_TAG` select
-another. `docker/` holds the side-car images: `triton/`, `frame-engine/`, `op-server/`, `postgres/`, `trainer/`,
+another. `docker/` holds the side-car images: `frame-engine/`, `op-server/`, `postgres/`, `trainer/`,
 `segmenter/`, `video-engine/`, `library-render/`, `bench/`, `test/`, and the shared `buildlib/`.
 
 ## Cloud and Kubernetes
@@ -112,7 +111,7 @@ it has not run on a cluster yet: [Kubernetes](../deployment/kubernetes.mdx).
 
 ```bash
 .venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
-make up            # core stack (Triton + API + PostgreSQL + the workers)
+make up            # core stack (frame engine + API + PostgreSQL + the workers)
 make restart-api   # route changes need an API restart; src/ is mounted, most edits are live
 make dev-restart   # the code-mounting containers
 ```

@@ -1,10 +1,10 @@
 #!/bin/bash
-# api_ready.sh - wait for the API to be READY (its Triton models loaded), bounded, with progress.
+# api_ready.sh - wait for the API to be READY (its models loaded), bounded, with progress.
 #
 # The api-py container's healthcheck asks /live: is the process up and serving. `compose up` and
-# `service_healthy` dependents therefore resolve in seconds. Whether the required Triton models
+# `service_healthy` dependents therefore resolve in seconds. Whether the required models
 # are READY is readiness, and that is what this waits for (docker docs, HEALTHCHECK: a check says
-# the container works; Triton model management: in explicit mode the models load, in minutes on
+# the container works; the engine loads its preload list before it serves, in minutes on
 # TensorRT engines, after the server is up). `./openprocessor start` and the installer both use it.
 # Sourced by `openprocessor` and by setup-openprocessor.sh, which supply log_info/warn/error/success.
 # It also holds wait_http, the bounded wait for one URL, shared the same way (the installer's health
@@ -42,7 +42,7 @@ _api_ready_pending() {
 }
 
 # _api_ready_loadable BODY -- how many models `services.models.loadable` names: the on-demand models
-# (OP_TRITON_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
+# (OP_MODEL_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
 # out of "n of m". 0 for a body that has no such list.
 _api_ready_loadable() {
     local list
@@ -53,7 +53,7 @@ _api_ready_loadable() {
 
 # _api_ready_failed STATE REASON -- 0 when the model will not load by waiting: not in the
 # repository, a size that does not match, or a load that failed (an UNAVAILABLE with a reason that
-# is not Triton's plain "unloaded").
+# is not a plain "unloaded").
 _api_ready_failed() {
     case "$1" in
         MISSING | MISCONFIGURED) return 0 ;;
@@ -81,7 +81,7 @@ _api_ready_assess() {
         if [[ "$code" == 000 ]]; then
             _API_READY_LINE="the API does not answer yet"
         elif grep -q '"triton":{"ok":false' <<< "$body"; then
-            _API_READY_LINE="waiting for Triton (HTTP ${code})"
+            _API_READY_LINE="waiting for the frame engine (HTTP ${code})"
         else
             _API_READY_LINE="the API answered HTTP ${code}, not ready yet"
         fi
@@ -120,7 +120,7 @@ api_ready_status_line() {
 api_ready_wait() {
     local base="$1" secs="${2:-$API_READY_DEFAULT_TIMEOUT_S}" waited=0 shown_at=0 last="" out code step row
     [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && ((OP_HEALTH_TIMEOUT < secs)) && secs=$OP_HEALTH_TIMEOUT
-    log_info "Waiting for the API to be ready: the Triton models load after the services start (bound ${secs}s, OP_READY_TIMEOUT)"
+    log_info "Waiting for the API to be ready: the models load after the services start (bound ${secs}s, OP_READY_TIMEOUT)"
     while :; do
         out="$(_api_ready_fetch "${base}/ready")"
         code="${out%%$'\n'*}"
@@ -133,7 +133,7 @@ api_ready_wait() {
             failed)
                 log_error "Models that will not load by waiting:"
                 while IFS= read -r row; do [[ -n "$row" ]] && echo "  ${row}"; done <<< "$_API_READY_FAILED"
-                log_error "Build or repair them with ./openprocessor models install (or models repair); logs: ./openprocessor logs triton-server"
+                log_error "Build or repair them with ./openprocessor models install (or models repair); logs: ./openprocessor logs frame-engine"
                 return 1
                 ;;
         esac

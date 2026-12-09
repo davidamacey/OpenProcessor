@@ -43,6 +43,27 @@ jobs:
         with:
           sarif_file: trivy-fs.sarif
 
+  # The C libraries the Rust images vendor are in no package manager's database, so each image lists
+  # them in a CycloneDX file beside its Dockerfile; Trivy scans that list (docker/*/Dockerfile).
+  vendored-libs-scan:
+    name: Vendored C libraries (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [frame-engine, segmenter]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Trivy SBOM scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: sbom
+          scan-ref: docker/${{ matrix.image }}/vendored-c-libraries.cdx.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          trivyignores: scripts/release/trivy-allowlist.txt
+
   # Every published image is built and scanned, one image per job so a hosted runner's disk
   # fits it; the free-disk step reclaims ~30 GB of preinstalled toolchains first and each job's
   # image is removed after its scan.
@@ -79,9 +100,9 @@ jobs:
             context: .
             target: render
           - image: segmenter
-            file: Dockerfile
+            file: docker/segmenter/Dockerfile
             context: .
-            target: segmenter
+            target: ''
           - image: frame_engine
             file: docker/frame-engine/Dockerfile
             context: .
@@ -92,11 +113,6 @@ jobs:
             target: ''
           - image: postgres
             file: docker/postgres/Dockerfile
-            context: .
-            target: ''
-          # The built image is about 7 GB, but the build pulls the 21 GB NGC full image as its copy source. Needs the free-disk step.
-          - image: triton
-            file: Dockerfile.triton
             context: .
             target: ''
     steps:
@@ -132,9 +148,6 @@ jobs:
               - 'requirements.txt'
               - 'requirements-ml.txt'
             segmenter:
-              - 'Dockerfile'
-              - 'requirements.txt'
-              - 'requirements-ml.txt'
               - 'docker/segmenter/**'
             frame_engine:
               - 'docker/frame-engine/Dockerfile'
@@ -145,8 +158,6 @@ jobs:
               - 'frontend/package-lock.json'
               - 'frontend/src/**'
               - 'contracts/ts/**'
-            triton:
-              - 'Dockerfile.triton'
             postgres:
               - 'docker/postgres/Dockerfile'
 

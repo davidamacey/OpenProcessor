@@ -77,7 +77,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   api-py: *pooled
   jobs-worker: *pooled

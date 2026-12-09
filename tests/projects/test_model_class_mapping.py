@@ -40,7 +40,7 @@ async def test_model_classes_prefers_the_promotion_labels_over_labels_txt(
     tmp_path: Path, monkeypatch, model_registry_fake: FakeModelRegistry
 ) -> None:
     """§5.5 #1/#2: the live promotion's labels (model order) win outright."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     model_dir = tmp_path / 'cars__det_v3'
     model_dir.mkdir()
     model_registry_fake.promote(
@@ -60,7 +60,7 @@ async def test_model_classes_falls_back_to_labels_txt_for_a_base_model(
     tmp_path: Path, monkeypatch
 ) -> None:
     """A base/core-pipeline model has no promotion at all."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     model_dir = tmp_path / 'yolov11_small_trt_end2end'
     model_dir.mkdir()
     (model_dir / 'labels.txt').write_text('person\nbicycle\ncar\n')
@@ -80,7 +80,7 @@ async def test_model_classes_falls_back_to_labels_txt_for_a_base_model(
 async def test_model_class_mapping_exact_case_insensitive_and_none(
     tmp_path: Path, monkeypatch, model_registry_fake: FakeModelRegistry
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     model_registry_fake.promote(
         'cars__det_v3', owner='cars', labels=['car', 'Truck', 'van'], shared_with=['wheels']
     )
@@ -106,7 +106,7 @@ async def test_a_renamed_class_is_unmapped_even_in_its_own_project(
 ) -> None:
     """§5.5 #4: this runs for every model, own-project included -- a
     class renamed since training shows up as unmapped there too."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     model_registry_fake.promote('cars__det_v3', owner='cars', labels=['sedan'])
     registry = _registry((0, 'sedan_renamed'))
 

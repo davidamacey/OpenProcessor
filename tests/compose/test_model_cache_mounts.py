@@ -1,7 +1,7 @@
 """The model cache plan: one host folder (OP_MODEL_CACHE_DIR) for the downloaded model files.
 
 Chapter 6 card P4 (decision MC1). The Hugging Face hub cache, the vLLM cache and the source weights
-come from the setting; the Triton model repository (built engines belong to one card) and the data
+come from the setting; the model repository and the data
 folder stay beside the install. A folder with no setting renders exactly the paths it had before.
 """
 
@@ -14,7 +14,7 @@ from compose.test_vlm_service_command import _interpolate
 
 
 HF_TARGET = '/home/appuser/.cache/huggingface'
-SERVICES_WITH_HF_CACHE = ('api-py', 'model-export', 'model-export-worker', 'segmenter')
+SERVICES_WITH_HF_CACHE = ('api-py', 'model-export', 'model-export-worker')
 SERVICES_WITH_WEIGHTS = ('api-py', 'model-export', 'model-export-worker')
 COMPOSE_FILES = sorted(p.name for p in REPO_ROOT.glob('docker-compose*.yml'))
 
@@ -92,7 +92,7 @@ def _environment(service: str, env: dict[str, str]) -> dict[str, str]:
     return out
 
 
-@pytest.mark.parametrize('service', ['api-py', 'segmenter', 'vlm'])
+@pytest.mark.parametrize('service', ['api-py', 'vlm'])
 def test_offline_models_reaches_every_service_that_calls_the_hub(service: str) -> None:
     """`--offline-models` writes HF_HUB_OFFLINE=1 to .env; the services that fetch from the hub at
     run time pass it on (huggingface_hub reads it: no network call, the cache only), default off."""

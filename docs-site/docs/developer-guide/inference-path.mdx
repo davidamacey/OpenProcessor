@@ -5,7 +5,7 @@ title: The inference path
 
 # The inference path
 
-How a request that needs a model gets one: which service calls what, which models exist in Triton and
+How a request that needs a model gets one: which service calls what, which models the frame engine serves and
 what the routes map onto. The engine internals are on [The image engine](./image-engine.mdx); what is
 done to one photo at ingest is [Frame engine and the ingest flow](../architecture/frame-engine-and-ingest.mdx).
 
@@ -29,7 +29,7 @@ answer (letterbox boxes to normalized corners, face landmarks, OCR quads to boxe
 Text is the one thing the API encodes itself: `src/services/inference.py` and
 `src/services/clip_text_encoder.py` turn query text into a vector in the deployment's encoder family
 (`OP_CORE_ENCODER`: `pe` or `mobileclip`), calling the `pe_text_encoder` or `mobileclip2_s2_text_encoder`
-model in Triton through `src/clients/pe_text_backends.py`, with an LRU cache. There is no in-process
+model on the frame engine through `src/clients/pe_text_backends.py`, with an LRU cache. There is no in-process
 fallback: a text model that is not ready is a 503 naming it.
 
 ## Routes to models
@@ -43,14 +43,13 @@ Counts are operations in `contracts/openapi/core.json`; every route also has a `
 | Embeddings | `POST /embed/image`, `/embed/batch`, `/embed/text`, `/embed/boxes` | `embed_frame` and `embed_crops`: `pe_image_encoder`, `pe_crop_encoder`, `pe_text_encoder`, or the `mobileclip2_s2_*` pair |
 | OCR | `POST /ocr/predict`, `/ocr/batch` | `ocr`: `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` (PP-OCRv6 dictionary `ppocrv6_dict.txt`) |
 | Analyze | `POST /analyze`, `/analyze/batch` | Any plan of the vocabulary in one call |
-| Search | `POST /search/image`, `/search/text`, `/search/face`, `/search/object`, `/search/ocr` | Encode (engine for pictures, Triton for text) then a VectorChord query in PostgreSQL |
-| Models | `GET /models/`, `POST /models/{model_name}/load`, `/unload`, `/status`, `/test`, `/export`, `/models/upload` | Triton model control and the `gpu_export` job |
+| Search | `POST /search/image`, `/search/text`, `/search/face`, `/search/object`, `/search/ocr` | Encode (the frame engine for pictures and text) then a VectorChord query in PostgreSQL |
+| Models | `GET /models/`, `POST /models/{model_name}/load`, `/unload`, `/status`, `/test`, `/export`, `/models/upload` | The frame engine's repository calls and the `gpu_export` job |
 | Library, curation | `/curation/...` | The same engine with the project's detector and encoder (`src/services/library/encoder_choice.py`) |
 
 ## The models in `models/`
 
-All are TensorRT plans (`platform: "tensorrt_plan"`); the plan files (`.plan`) are built on the target card
-by `model-export`, not committed. `config.pbtxt` holds the batch size and instance count.
+Every model is a `model.safetensors` and a `model.json` under `models/<name>/<version>/`, mounted read-only by the frame engine and fetched and verified at install, not committed. The batch sizes and instance counts below are those of the former Triton configs.
 
 | Directory | Role | Max batch | Instances |
 |---|---|---|---|
@@ -64,11 +63,11 @@ by `model-export`, not committed. `config.pbtxt` holds the batch size and instan
 | `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | Text detection and recognition | 1 and 16 | 2 |
 | `identity_text_detector`, `identity_text_reader` | Text on objects (plates and other identity text) | 8 and 32 | 2 |
 
-`yolov11_small_end2end` holds only a `labels.txt` and no `config.pbtxt`, so Triton does not serve it. A project's
+A project's
 promoted model is written under a project prefix into the model repository and loaded at once (see
 [Curation](./curation-internals.mdx#train-bake-off-and-promote)).
 
-## Triton client behavior
+## Model-server client behavior
 
 - **Pool.** `src/clients/triton_pool_core.py`: an async gRPC pool, round-robin over a few gRPC channels per process
   (`triton_channels()` and `triton_inflight()` in `src/config/api_pools.py`), a semaphore as backpressure, one deadline on every call
@@ -77,9 +76,9 @@ promoted model is written under a project prefix into the model repository and l
 - **Router.** `src/clients/triton_router.py` picks, per call, the server with the fewest outstanding
   requests in this process among those whose `serving_reports` say the model is ready. The servers come
   from the active **serving profile**; none ready is `NoServerError` and the call fails closed.
-- **Residency.** `src/clients/model_residency.py` loads a model on first use when Triton preloads only
-  some (`OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`); `op.periodic.model_idle_unload` unloads idle ones.
-  Triton runs in explicit model-control mode, so a load or unload is a request to its repository API.
+- **Residency.** `src/clients/model_residency.py` loads a model on first use when the frame engine preloads only
+  some (`OP_MODEL_PRELOAD`, `OP_MODEL_ON_DEMAND`); `op.periodic.model_idle_unload` unloads idle ones
+  (`OP_MODEL_IDLE_UNLOAD_S`). A load or unload is a request to the engine's repository API.
 - **Frame engine client.** `src/clients/frame_engine.py`: one request per photo, no pool retry, an
   overload answer retried three times; readiness verdicts cached for 5 s per detector shape.
 
@@ -87,12 +86,11 @@ promoted model is written under a project prefix into the model repository and l
 
 `POST /models/upload` checks the structure of a `.pt` file with the standard library
 (`src/services/models/model_export.py`, `checkpoint_inspect.py`) and queues a `model_export` job on the
-`gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the TensorRT
-build. The API image carries no TensorRT, torch or Ultralytics. A promoted project model takes the same
+`gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the model build. The API image carries no torch or Ultralytics. A promoted project model takes the same
 path through `src/services/training/triton_promote.py`.
 
 ## Tests
 
 `tests/clients/` and `tests/models/` cover the pool, router and residency offline; `tests/ocr/` the OCR
-mapping; `tests/gpu` (`-m gpu`) drives a running Triton and engine on real GPUs; the live harness answers
-Triton calls with `docker/test/fake_triton.py`. See [Testing and gates](./testing.mdx).
+mapping; `tests/gpu` (`-m gpu`) drives a running engine on real GPUs; the live harness answers
+model-server calls with the harness's model-server stand-in (`docker/test/`). See [Testing and gates](./testing.mdx).

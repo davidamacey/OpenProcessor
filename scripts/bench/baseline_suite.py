@@ -1,4 +1,4 @@
-"""One entry point for the baseline: environment, ingest, Triton, endpoints, VLM.
+"""One entry point for the baseline: environment, ingest, endpoints, VLM.
 
 Writes (and merges into) one JSON document with a fixed schema, so a phase can be
 re-run alone. Phases (``--phases``, comma list; default all but ``vlm``):
@@ -9,7 +9,6 @@ re-run alone. Phases (``--phases``, comma list; default all but ``vlm``):
   ``POST .../ingest/upload`` and ``POST .../ingest/batch`` on a fresh project each,
   with the stage timers, Triton statistics, wire bytes, CPU seconds, GPU samples,
   cluster training wall time.
-* ``triton``: perf_analyzer points per model at batch 1/8/16/32 (SDK container).
 * ``endpoints``: /detect, /embed/image, /faces/detect, /ocr/predict, sequential and concurrent.
 * ``vlm``: ``POST .../vlm/label_batch`` on crops of the last ingest project.
 
@@ -43,19 +42,13 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.baseline_report import add_api_metrics_argument
 from scripts.bench.suite_ingest import phase_ingest
 from scripts.bench.suite_lib import SCHEMA
-from scripts.bench.suite_phases import (
-    PERF_BATCHES,
-    PERF_MODELS,
-    phase_endpoints,
-    phase_triton,
-    phase_vlm,
-)
+from scripts.bench.suite_phases import phase_endpoints, phase_vlm
 from scripts.bench.suite_probes import phase_env
 from scripts.lib import api_auth, api_auth_httpx
 
 
-PHASES = ('env', 'ingest', 'triton', 'endpoints', 'vlm')
-DEFAULT_PHASES = ('env', 'ingest', 'triton', 'endpoints')
+PHASES = ('env', 'ingest', 'endpoints', 'vlm')
+DEFAULT_PHASES = ('env', 'ingest', 'endpoints')
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -100,20 +93,6 @@ def build_parser() -> argparse.ArgumentParser:
         default='all',
         help='ingest embedding policy of each run project: all (detect + embed) or lazy (detect only)',
     )
-    p.add_argument('--perf-dir', type=Path, default=Path('artifacts_local/bench/perf_analyzer'))
-    p.add_argument('--perf-models', default=','.join(PERF_MODELS))
-    p.add_argument('--perf-batches', default=','.join(str(b) for b in PERF_BATCHES))
-    p.add_argument(
-        '--perf-concurrency',
-        default='1:16:5',
-        help='perf_analyzer --concurrency-range start:end:step (quick tier: 1:1:1)',
-    )
-    p.add_argument(
-        '--perf-interval-ms',
-        type=int,
-        default=5000,
-        help='perf_analyzer --measurement-interval in ms (quick tier: 2000)',
-    )
     p.add_argument('--endpoint-images', type=int, default=200)
     p.add_argument('--vlm-crops', type=int, default=200)
     p.add_argument('--vlm-reps', type=int, default=2)
@@ -136,7 +115,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     args.vlm_params = dict(kv.split('=', 1) for kv in args.vlm_param)
-    args.perf_dir = args.perf_dir.resolve()
     args.images = args.images.resolve()
     phases = args.phases.split(',')
     if set(phases) - set(PHASES):
@@ -146,7 +124,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     runners: dict[str, Callable[[], dict[str, Any]]] = {
         'ingest': lambda: phase_ingest(args),
-        'triton': lambda: phase_triton(args),
         'endpoints': lambda: phase_endpoints(args),
         'vlm': lambda: phase_vlm(args, doc),
     }
@@ -154,7 +131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for phase in phases:
             started = time.monotonic()
             result = phase_env(args, client) if phase == 'env' else runners[phase]()
-            doc[phase] = {**doc.get(phase, {}), **result} if phase == 'triton' else result
+            doc[phase] = result
             doc.setdefault('phase_seconds', {})[phase] = time.monotonic() - started
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')

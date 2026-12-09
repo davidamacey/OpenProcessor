@@ -145,7 +145,7 @@ seen failing):
 - The Triton metrics port serves the counters only for models that loaded: the model is loaded on
   first use, so the warm-up images of every row (default 100) also load it.
 - The runbook reuses the stopped agent's install (`optest2`, ports 5700 to 5712). Its `.env` still
-  says `TRITON_GPU_ID=2` and `API_GPU_ID=2`: step 1 changes both to 0 before anything starts.
+  says `FRAME_ENGINE_GPU_ID=2` and `API_GPU_ID=2`: step 1 changes both to 0 before anything starts.
   Starting it unchanged would put the stack on the owner's GPU 2.
 
 ## Decisions needed from the owner (gate ids)
@@ -245,7 +245,7 @@ to its `api` service (`environment:` list) before the first start:
 
 ```bash
 # the install's .env still points at GPU 2: move Triton and the API to GPU 0 (edit with an editor, do not print the file)
-#   TRITON_GPU_ID=0     API_GPU_ID=0
+#   FRAME_ENGINE_GPU_ID=0     API_GPU_ID=0
 # install this branch's gpu_image_prep (config, model.py, stage_metrics.py) into the model repository
 cp -a $INST/models/gpu_image_prep $SCRATCH/sp/bak/gpu_image_prep_before_sp0       # new name, keeps the v0.6.0 copy
 rsync -a --exclude __pycache__ $WT/models/gpu_image_prep/ $INST/models/gpu_image_prep/

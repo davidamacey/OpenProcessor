@@ -7,7 +7,6 @@ what the installer actually tells Docker to do, in order.
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -27,18 +26,6 @@ if TYPE_CHECKING:
 
 
 BUNDLE = REPO_ROOT / 'scripts/release/build_deploy_bundle.sh'
-
-PLAN_FILES = [
-    'yolov11_small_trt_end2end/1/model.plan',
-    'mobileclip2_s2_image_encoder/1/model.plan',
-    'mobileclip2_s2_text_encoder/1/model.plan',
-    'scrfd_10g_bnkps/1/model.plan',
-    'arcface_w600k_r50/1/model.plan',
-    'scrfd_10g_bnkps_uint8/1/model.plan',
-    'arcface_w600k_r50_uint8/1/model.plan',
-    'paddleocr_det_trt_uint8/1/model.plan',
-    'paddleocr_rec_trt_uint8/1/model.plan',
-]
 
 
 def install(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
@@ -72,46 +59,6 @@ def index_of(lines: list[str], needle: str) -> int:
     raise AssertionError(f'{needle!r} never happened:\n' + '\n'.join(lines))
 
 
-# What the shimmed nvidia-smi answers to the compute_cap query (the stamp must match it).
-SHIM_COMPUTE_CAP = '8.6'
-
-# engine model -> the ONNX its build stamp hashes
-ONNX_OF_ENGINE = {
-    'yolov11_small_trt_end2end': 'models/yolov11_small_end2end/1/model.onnx',
-    'mobileclip2_s2_image_encoder': 'pytorch_models/mobileclip2_s2_image_encoder.onnx',
-    'mobileclip2_s2_text_encoder': 'pytorch_models/mobileclip2_s2_text_encoder.onnx',
-    'scrfd_10g_bnkps': 'pytorch_models/scrfd_10g_bnkps.onnx',
-    'arcface_w600k_r50': 'pytorch_models/arcface_w600k_r50.onnx',
-    'scrfd_10g_bnkps_uint8': 'pytorch_models/scrfd_10g_bnkps.onnx',
-    'arcface_w600k_r50_uint8': 'pytorch_models/arcface_w600k_r50.onnx',
-    'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_det_medium.onnx',
-    'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx',
-}
-
-
-def fake_engines(inst: Path) -> None:
-    """Engines plus the build stamps and ONNX files a real build leaves (shimmed docker builds none)."""
-    for rel in PLAN_FILES:
-        p = inst / 'models' / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text('engine')
-    rows = []
-    for model, rel in ONNX_OF_ENGINE.items():
-        onnx = inst / rel
-        onnx.parent.mkdir(parents=True, exist_ok=True)
-        onnx.write_bytes(b'onnx')
-        sha = hashlib.sha256(b'onnx').hexdigest()
-        ws = 8 if model in {'paddleocr_rec_trt_uint8', 'pe_image_encoder'} else 4
-        flags = f'trt-python-api target=default workspace={ws}G'
-        if model == 'yolov11_small_trt_end2end':  # the detector's stamp names its export recipe
-            flags += ' recipe=fused-v1'
-        if model.startswith('paddleocr_'):  # so does the OCR pair's (the PP-OCRv6 medium pin)
-            flags += ' recipe=ppocrv6-medium-v1'
-        flags += f' onnx={rel}'
-        rows.append(f'{model}\tfp16\t\tv110100\t{SHIM_COMPUTE_CAP}\t{sha}\t{flags}\n')
-    (inst / '.install' / 'precision.tsv').write_text(''.join(rows))
-
-
 def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     result = install(shimmed)
     assert result.returncode == 0, result.stderr[-3000:]
@@ -119,24 +66,25 @@ def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     # the export image stays (re-exports need it); the summary says how to reclaim its space
     assert re.search(r'docker image rm \S*openprocessor-export\S*', result.stdout)
     m = shimmed.mutating_docker_calls()
-    pull = index_of(m, 'docker pull davidamacey/openprocessor-triton@sha256:')
+    pull = index_of(m, 'docker pull davidamacey/openprocessor-frame-engine@sha256:')
     # the export image is pulled (and digest-verified) up front, not on the first `run`
     index_of(m, 'docker pull davidamacey/openprocessor-export@sha256:')
     probe = index_of(m, 'docker run --rm --gpus device=0 --entrypoint nvidia-smi')
-    triton = index_of(m, ' up -d triton-server')
     preflight = index_of(m, 'python -m export.preflight')
-    yolo = index_of(m, 'export/ultralytics_export.py')
+    yolo = index_of(
+        m, 'export/install_weights.py --models-dir /app/models yolov11_small_trt_end2end'
+    )
     up = index_of(m, ' up -d --remove-orphans')
     probes = index_of(m, ' exec -T api-py python -c')
     places = index_of(m, 'api-py python -m scripts.library.install_places')
-    assert pull < probe < triton < preflight < yolo < up < probes < places
+    assert pull < probe < preflight < yolo < up < probes < places
     for line in m:
         if 'docker compose' in line:
             assert f' -p {PROJECT} ' in line, line
     state = (shimmed.root / 'inst' / '.install' / 'state.json').read_text()
     assert '"health": "ok"' in state
     assert '"yolo": {"status": "ok"' in state
-    log = shimmed.root / 'inst' / '.install' / 'logs' / 'yolo_export.log'
+    log = shimmed.root / 'inst' / '.install' / 'logs' / 'yolo_weights.log'
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
     assert stat.S_IMODE(log.parent.stat().st_mode) == 0o700
 
@@ -202,7 +150,6 @@ def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> N
         'openprocessor',
         'openprocessor-server',
         'openprocessor-export',
-        'openprocessor-triton',
         'openprocessor-frame-engine',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
@@ -212,72 +159,6 @@ def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> N
     # Our images come from the local build and the core tier has no third-party image: nothing is pulled.
     assert pulls == []
     assert 'UNPINNED' in result.stderr
-
-
-def test_rerun_skips_up_to_date_groups_and_repair_rebuilds_only_the_missing_one(
-    shimmed: Shimmed,
-) -> None:
-    assert install(shimmed).returncode == 0
-    inst = shimmed.root / 'inst'
-    fake_engines(inst)
-    reset_mutations(shimmed)
-    again = install(shimmed)
-    assert again.returncode == 0, again.stderr[-2000:]
-    assert 'group yolo: up to date, skipped' in again.stdout
-    assert not [ln for ln in shimmed.mutating_docker_calls() if 'ultralytics_export.py' in ln]
-
-    (inst / 'models' / PLAN_FILES[0]).unlink()
-    reset_mutations(shimmed)
-    repair = shimmed.run(['--repair', '--unattended', '--dir', 'inst'], OP_HEALTH_TIMEOUT='1')
-    assert repair.returncode == 0, repair.stderr[-2000:]
-    m = shimmed.mutating_docker_calls()
-    assert [ln for ln in m if 'ultralytics_export.py' in ln]
-    assert not [ln for ln in m if 'export_mobileclip' in ln or 'export_scrfd' in ln]
-    assert all(f' -p {PROJECT} ' in ln for ln in m if 'docker compose' in ln)
-
-
-def _w13_ocr_stamps(inst: Path) -> None:
-    """The OCR rows as the w13 images left them: no recipe, no onnx= token."""
-    ledger = inst / '.install' / 'precision.tsv'
-    rows = []
-    for line in ledger.read_text().splitlines():
-        keep = re.sub(r' recipe=\S+| onnx=\S+', '', line) if line.startswith('paddleocr_') else line
-        rows.append(keep + '\n')
-    ledger.write_text(''.join(rows))
-
-
-def test_an_upgrade_rebuilds_the_ocr_engines_a_new_pin_made_stale(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
-    inst = shimmed.root / 'inst'
-    fake_engines(inst)
-    _w13_ocr_stamps(inst)
-    reset_mutations(shimmed)
-    again = install(shimmed)
-    assert again.returncode == 0, again.stderr[-2000:]
-    assert 'group ocr: engine stamp is stale' in again.stdout
-    assert 'group yolo: up to date, skipped' in again.stdout
-    m = shimmed.mutating_docker_calls()
-    assert [ln for ln in m if 'export_paddleocr_det.py' in ln]
-    assert not [ln for ln in m if 'ultralytics_export.py' in ln]
-
-
-def test_an_upgrade_whose_ocr_rebuild_fails_completes_and_names_the_repair(
-    shimmed: Shimmed,
-) -> None:
-    assert install(shimmed).returncode == 0
-    inst = shimmed.root / 'inst'
-    fake_engines(inst)
-    _w13_ocr_stamps(inst)
-    shimmed.flag('ocr_export_fail')
-    reset_mutations(shimmed)
-    again = install(shimmed)
-    out = again.stdout + again.stderr
-    assert again.returncode == 0, out[-2000:]
-    assert 'is installed and healthy' in again.stdout
-    assert 'stale: paddleocr_det_trt_uint8' in out
-    assert 'STALE model groups' in out
-    assert 'rebuild: ./openprocessor models repair --only ocr' in out
-    assert '"ocr": {"status": "stale"' in (inst / '.install' / 'state.json').read_text()
 
 
 def test_repair_needs_an_existing_install(shimmed: Shimmed) -> None:
@@ -539,7 +420,6 @@ def test_local_release_dir_and_local_image_tags_install_end_to_end(shimmed: Shim
         'openprocessor',
         'openprocessor-server',
         'openprocessor-export',
-        'openprocessor-triton',
         'openprocessor-frame-engine',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
@@ -657,7 +537,6 @@ def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
         ('api', 'openprocessor'),
         ('server', 'openprocessor-server'),
         ('export', 'openprocessor-export'),
-        ('triton', 'openprocessor-triton'),
         ('frame_engine', 'openprocessor-frame-engine'),
     ):
         ref = f'davidamacey/{name}@{fake_digest(key)}'
@@ -764,7 +643,7 @@ def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     assert 'installed and healthy (--skip-models' in result.stdout
     ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in f'{ln} ']
     assert ups
-    assert all('--no-deps' in ln for ln in ups if 'triton-server' not in ln)
+    assert all('--no-deps' in ln for ln in ups)
 
 
 def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> None:

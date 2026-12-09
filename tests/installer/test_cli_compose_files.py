@@ -83,7 +83,7 @@ def test_curation_up_accepts_service_names(shimmed: Shimmed, inst: Path) -> None
     assert ups[0].endswith(' up -d curation-detection-worker curation-evaluator')
 
 
-@pytest.mark.parametrize('bad', ['api', 'triton-server', 'nonsense'])
+@pytest.mark.parametrize('bad', ['api', 'frame-engine', 'nonsense'])
 def test_curation_up_refuses_a_name_that_is_not_a_curation_service(
     shimmed: Shimmed, inst: Path, bad: str
 ) -> None:

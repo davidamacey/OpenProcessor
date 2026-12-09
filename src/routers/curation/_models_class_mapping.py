@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from src.config.curation_accessors import get_curation_config
+from src.config.model_repo import model_repo_dir
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import get_class_registry, router
 from src.services.training import model_registry
@@ -28,7 +29,6 @@ from src.services.training.model_classes import (
     model_owner_project,
     model_sharing_revision,
 )
-from src.services.training.triton_repo import resolve_triton_models_dir
 
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ async def get_model_class_mapping(model_name: str) -> ModelClassMappingResponse:
     classes never reach another project."""
     from src.services.training.promoted_models import is_core_model, project_owns_model
 
-    exists = (resolve_triton_models_dir() / model_name).is_dir()
+    exists = (model_repo_dir() / model_name).is_dir()
     if not exists or not (
         is_core_model(model_name)
         or await project_owns_model(model_name)

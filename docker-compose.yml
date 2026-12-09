@@ -112,106 +112,26 @@ x-media-worker: &media-worker
     valkey:
       condition: service_healthy
   networks:
-    - triton_net
+    - op_net
 
 services:
-  triton-server:
-    # No init: tritonserver must be PID 1 so the frame engine (under an init, see its comment)
-    # never shares its process id, which CUDA IPC refuses. TensorRT models only, no backend stubs.
-    image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.7.0}}
-    logging: *default-logging
-    restart: always
-    ports:
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${TRITON_HTTP_PORT:-4600}:8000"  # HTTP
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${TRITON_GRPC_PORT:-4601}:8001"  # gRPC
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${TRITON_METRICS_PORT:-4602}:8002"  # Metrics
-    volumes:
-      - ./models:/models
-    # The start script (docker/triton/start.sh, copied by Dockerfile.triton) turns OP_TRITON_PRELOAD into
-    # --load-model flags and execs tritonserver, which stays PID 1; NVIDIA's entrypoint of the base image
-    # runs first and then this command. Every flag but --load-model stays here.
-    command:
-      - /opt/openprocessor/start.sh
-      - --model-store=/models
-      - --backend-config=default-max-batch-size=128
-      - --strict-model-config=false
-      # The API and workers ping every 30 s while idle
-      # (src/clients/triton_pool_core.py); Triton's defaults refuse idle pings
-      # and pings under 5 minutes apart, so every client got a GOAWAY
-      # ("too_many_pings") and reconnected.
-      - --grpc-keepalive-permit-without-calls=true
-      - --grpc-http2-min-recv-ping-interval-without-data=20000
-      - --model-control-mode=explicit
-      # Serve whatever exported: a missing/failed engine (e.g. the minimal
-      # setup profile skips OCR) leaves that model unloaded instead of
-      # killing the server. The API reports per-model status.
-      - --exit-on-error=false
-      - --strict-readiness=false
-      # The frame engine registers one CUDA shared-memory region and sends the
-      # model inputs as slices of it (the engine's shared-memory transport).
-      - --allow-client-shm=true
-      - --log-verbose=0
-      - --log-info=true
-    environment:
-      # TRITON_GPU_ID may list several cards. CUDA's default order is fastest
-      # first; PCI order makes "gpus: [ 0 ]" mean the lowest listed id.
-      - CUDA_DEVICE_ORDER=PCI_BUS_ID
-      # The models loaded at start (a comma list); every other model of the repository stays unloaded
-      # until a client asks for it when OP_TRITON_ON_DEMAND=true. The default is every model the API can
-      # call. G-07: pe_image_encoder backs curation semantic search and the near-dup/uniqueness item
-      # scorers and is required, so it is listed. pe_crop_encoder is the same weights at a 224 input, one
-      # vector per object box (its own vector space; the frame engine's plan.crop_embed). pe_text_encoder
-      # served here means every uvicorn worker shares ONE CPU instance instead of loading its own ~1.4 GB
-      # ONNX Runtime session (F-07 remainder, fresh-start E2E findings 2026-09-25).
-      # The CLI, the installer and the Makefile pass a shorter list (scripts/lib/compose_files.sh,
-      # compose_triton_preload) that leaves out the face models with faces off and the embedding family
-      # OP_CORE_ENCODER does not name; that family loads on demand (src/clients/model_residency.py).
-      - OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector,identity_text_reader}
-    shm_size: 8g
-    ulimits:
-      memlock: -1
-      stack: 67108864
-    healthcheck:
-      # Liveness: the server answers. /v2/health/ready would wait for every --load-model model
-      # (about 27 minutes of TensorRT engines on a first start) and hold `compose up --wait` and
-      # the service_healthy dependents; model readiness is waited for once, with progress, by
-      # `./openprocessor start` (scripts/lib/api_ready.sh), and the workers wait for the models
-      # themselves (src/services/models/model_wait.py).
-      # https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md
-      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
-      retries: 5
-    deploy:
-      resources:
-        reservations:
-          memory: 4g
-          devices:
-            - driver: nvidia
-              device_ids: [ '${TRITON_GPU_ID:-0}' ]
-              capabilities:
-                - gpu
-    networks:
-      - triton_net
-
-  # The frame engine (docker/frame-engine/): decodes each photo
-  # once on the GPU, cuts every model input from that frame and calls the
-  # TensorRT models above as a Triton client, so a fault in decode or prep
-  # never reaches the model server. Every Python process finds it
-  # at OP_FRAME_ENGINE_URL (KServe v2 gRPC, model frame_engine; default frame-engine:8001,
-  # set in src/clients/frame_engine.py). Same card as
-  # Triton by default: the inputs travel as slices of a CUDA shared-memory
-  # region registered with this card's Triton.
+  # The frame engine (docker/frame-engine/): decodes each photo once on the GPU, cuts every model input
+  # from that frame and runs every model itself (YOLO, SCRFD and ArcFace, PE and MobileCLIP, PP-OCR, the
+  # plate reader) from the safetensors of the model repository, which it mounts read-only: there is no
+  # separate model server. Every Python process finds it at OP_FRAME_ENGINE_URL (KServe v2 gRPC, model
+  # frame_engine plus the repository calls; default frame-engine:8001, set in src/clients/frame_engine.py).
+  # It loads OP_MODEL_PRELOAD before it serves; every other model of the repository loads on demand when
+  # OP_MODEL_ON_DEMAND=true. The CLI, the installer and the Makefile pass a shorter list
+  # (scripts/lib/compose_files.sh, compose_model_preload) that leaves out the face models with faces off
+  # and the embedding family OP_CORE_ENCODER does not name; that family loads on demand
+  # (src/clients/model_residency.py).
   frame-engine:
     image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
     restart: always
-    # Registering a CUDA shared-memory region fails when the registering
-    # process has the model server's process id (both are 1 without an init).
     init: true
     ports:
-      # Prometheus metrics (stage timing, overloads, region registrations); the gRPC
+      # Prometheus metrics (stage timing, overloads, model loads and memory); the gRPC
       # front (8001) stays on the internal network.
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${FRAME_ENGINE_METRICS_PORT:-4613}:8002"
     env_file:
@@ -219,9 +139,14 @@ services:
         required: false
     environment:
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
-      - OP_FRAME_ENGINE_TRITON_URL=${OP_FRAME_ENGINE_TRITON_URL:-triton-server:8001}
-      - OP_FRAME_ENGINE_TRANSPORT=${OP_FRAME_ENGINE_TRANSPORT:-cuda}
-      - OP_FRAME_ENGINE_REGION_MIB=${OP_FRAME_ENGINE_REGION_MIB:-1024}
+      # The in-process models: every family, loaded from the mounted repository. The models loaded
+      # before the engine serves (a comma list) are the models the API can call. G-07: pe_image_encoder
+      # backs curation semantic search and the near-dup/uniqueness item scorers and is required, so it
+      # is listed. pe_crop_encoder is the same weights at a 224 input, one vector per object box (its
+      # own vector space; the frame engine's plan.crop_embed).
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
+      - OP_FRAME_ENGINE_MODEL_DIR=/models
+      - OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector,identity_text_reader}
       - OP_FRAME_ENGINE_POOL_MIB=${OP_FRAME_ENGINE_POOL_MIB:-4096}
       # Empty is unset to the engine: the cores, lowered to what fits on the card.
       - OP_FRAME_ENGINE_LANES=${OP_FRAME_ENGINE_LANES:-}
@@ -240,6 +165,8 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
     volumes:
+      # The model repository: <name>/<version>/model.safetensors and model.json, config.pbtxt beside them.
+      - ./models:/models:ro
       - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
@@ -255,31 +182,30 @@ services:
     ulimits:
       memlock: -1
     healthcheck:
-      # Ready means Triton answers and the region is registered (KServe ServerReady).
+      # Ready means the preloaded models are in (KServe ServerReady): the front serves after the preload.
+      # start_period is provisional; measure at Gate 2 (a first start loads every model of the list).
       test: ["CMD", "op-frame-engine", "health"]
       interval: 10s
       timeout: 5s
-      start_period: 60s
+      start_period: 300s
       retries: 3
     deploy:
       resources:
         reservations:
-          memory: 2g
+          memory: 4g
           devices:
             - driver: nvidia
-              device_ids: [ '${FRAME_ENGINE_GPU_ID:-${TRITON_GPU_ID:-0}}' ]
+              device_ids: [ '${FRAME_ENGINE_GPU_ID:-0}' ]
               capabilities:
                 - gpu
     depends_on:
       volumes-init:
         condition: service_completed_successfully
-      triton-server:
-        condition: service_healthy
       # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
       api-py:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The video engine (docker/video-engine/, engine/video_engine/, C++ on DeepStream 9.2): one process
   # per card decodes many videos at once on NVDEC, finds objects and faces with TensorRT, tracks
@@ -347,7 +273,7 @@ services:
       volumes-init:
         condition: service_completed_successfully
     networks:
-      - triton_net
+      - op_net
 
   # The second card: the same engine on its own GPU (the development host's second A6000).
   video-engine-1:
@@ -442,7 +368,7 @@ services:
     healthcheck:
       # Asks through the front: healthy means the front is up and the Python API answers `/`, which
       # asks no dependency (the front answers /live itself, so it would not reach the Python API).
-      # Whether the Triton models are READY is readiness, not health: `/ready`, which
+      # Whether the models are loaded is readiness, not health: `/ready`, which
       # `./openprocessor start` waits for with progress. A container that is up while the models
       # load must not be "unhealthy": `compose up` and `service_healthy` dependents would fail.
       # The probe waits 9 s, inside the 10 s timeout, because a loaded host answers slowly.
@@ -462,7 +388,7 @@ services:
       # Cropwright's out-of-the-box default resolve without every deployer
       # having to override API_UPSTREAM. See docs/CURATION.md "Wiring up
       # Cropwright".
-      triton_net:
+      op_net:
         aliases:
           - op-api
 
@@ -517,6 +443,8 @@ services:
       # deploy-safe base file; docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
@@ -561,20 +489,20 @@ services:
       # `tmpfs:` below), so it is empty on every container start.
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-multiproc
       # The one worker-count knob: uvicorn's --workers defaults to $WEB_CONCURRENCY
-      # (https://www.uvicorn.org/settings/); the database, thread and Triton pool shares per
+      # (https://www.uvicorn.org/settings/); the database, thread and engine-call pool shares per
       # process are derived from the same value. The installer writes API_WORKERS from nproc.
       - WEB_CONCURRENCY=${API_WORKERS:-8}
       # glibc malloc: keep freed memory instead of returning it to the kernel and faulting it
       # back in. Ingest allocates and frees tens of megabytes of pixel data per image (a
-      # 1.35 MB PE crop, a 52 MB decoded photo, 14 MB of Triton tensors), and with the pixel
+      # 1.35 MB PE crop, a 52 MB decoded photo, 14 MB of model tensors), and with the pixel
       # work on pool threads each thread's arena trimmed itself after every call. Measured: 0.109
       # to 0.096 CPU-s per 640 x 480 image. Costs up to about 128 MB of resident memory
       # per worker process; remove the three lines to restore the glibc defaults.
       - MALLOC_TRIM_THRESHOLD_=134217728
       - MALLOC_TOP_PAD_=67108864
       - MALLOC_MMAP_THRESHOLD_=33554432
-      # Triton gRPC endpoint (Docker service name)
-      - TRITON_URL=triton-server:8001
+      # The engine's gRPC endpoint (Docker service name); src/clients/triton_router.py still reads this name
+      - TRITON_URL=frame-engine:8001
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -647,7 +575,7 @@ services:
       # S-7: curation workers gate startup on `condition: service_healthy`
       # against the front (api), which waits for this service's health; without a healthcheck here
       # that condition can never resolve. /live is process liveness only: /ready (and its alias
-      # /health) answers 503 until the required Triton models are READY, which on a first start
+      # /health) answers 503 until the required models are loaded, which on a first start
       # outlasts any healthcheck window (about 31 minutes on a loaded host) and left the container
       # "unhealthy" while it only waited. See `scripts/lib/api_ready.sh` for the readiness wait.
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4613/live')\" || exit 1"]
@@ -674,10 +602,8 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
-        condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The phone's resumable upload server: tusd (MIT), the tus project's reference server. It has its own
   # port because nginx does not forward the IETF draft's 104 interim response, which Apple's URLSession
@@ -774,7 +700,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # Control plane (B2): Postgres (all relational state), Valkey (the Celery broker) and the
@@ -877,7 +803,7 @@ services:
         reservations:
           memory: 1g
     networks:
-      - triton_net
+      - op_net
 
   valkey:
     image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
@@ -920,7 +846,7 @@ services:
         reservations:
           memory: 256m
     networks:
-      - triton_net
+      - op_net
 
   # One-shot: populates the two shared volumes before any service mounts them. Docker copies an
   # image folder's files into an EMPTY named volume at the first mount, and every container that
@@ -949,7 +875,7 @@ services:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
     networks:
-      - triton_net
+      - op_net
 
   # One-shot: Alembic. Every other Python service waits on it (completed).
   db-migrate:
@@ -1000,7 +926,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft-shutdown path; the grace period
   # outlasts the 30 s soft shutdown.
@@ -1019,6 +945,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1040,7 +968,7 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=triton-server:8001
+      - TRITON_URL=frame-engine:8001
       # bulk_ingest_run posts its batches to the API.
       - OP_API_LOOPBACK_URL=http://api:8000
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
@@ -1083,10 +1011,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # Label operations a person waits on (single label, cluster label, undo) have their own queue and
   # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
@@ -1160,7 +1088,7 @@ services:
       valkey:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   periodic-worker:
     init: true
@@ -1178,6 +1106,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1210,10 +1140,8 @@ services:
       # The two-minute transcript tick starts nothing while OpenTranscribe is not configured.
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
-      # reload_promoted reads the model repository and asks Triton to load; serving_inventory
-      # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
-      - OP_TRITON_MODEL_REPO=/models
-      - OP_TRITON_HTTP_URL=http://triton-server:8000
+      # reload_promoted reads the model repository and asks the engine to load.
+      - OP_MODEL_REPO=/models
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1258,10 +1186,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The `backup` queue's only consumer (chapter 11): backups, verifies, prunes and the restore's prepare step,
   # one at a time. It is the one worker that holds the database owner and superuser passwords (the dump, and
@@ -1311,7 +1239,7 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       # The promoted models are found in the model repository.
-      - OP_TRITON_MODEL_REPO=/models
+      - OP_MODEL_REPO=/models
       # The front's internal listener (never published): the bucket presence check of a run goes through it.
       - OP_PHOTO_PATH_URL=http://api:8001
     tmpfs:
@@ -1383,7 +1311,7 @@ services:
       valkey:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The scratch PostgreSQL a verify restores a backup into, so the live database is never the test bed. Same
   # image and same command as `postgres` (the anchors above), its own volume, no published port. Its password
@@ -1430,7 +1358,7 @@ services:
       start_period: 30s
       retries: 30
     networks:
-      - triton_net
+      - op_net
 
   open-vocab-worker:
     init: true
@@ -1448,6 +1376,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -1467,7 +1397,7 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=triton-server:8001
+      - TRITON_URL=frame-engine:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1493,10 +1423,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # Research clustering (profile curation): CPU only in 0.7.0; a fresh child per run releases memory.
   cluster-worker:
@@ -1559,10 +1489,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The library queue (every library job: trash expiry, erasure, source scan, people grouping, places):
   # CPU only, a fresh child per job releases memory.
@@ -1644,10 +1574,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The library_scan queue: the whole-library scans (source scan, metadata scan, health check, path repair),
   # which can run for an hour on a big library. They have their own worker so one library's long scan never
@@ -1731,10 +1661,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The `media_remux` queue's consumer (a browser-incompatible container or audio is remuxed to MP4,
   # the video stream copied; the storyboard job decodes a video's key frames on NVDEC), from the
@@ -1844,7 +1774,7 @@ services:
   # The `media_analyse` queue's consumer: one video at a time per child, each holding one server-streamed
   # `Analyse` call to a video engine (the engine owns the GPU and the decode) and sending each still it
   # keeps to the photo engine, so this worker has no GPU. Shaped on library-worker, not on the media
-  # workers: it needs the frame-engine, encoder and Triton settings (`process`, the library's encoders)
+  # workers: it needs the frame-engine, encoder and engine settings (`process`, the library's encoders)
   # that the media workers' anchor leaves out, and the store read-write for the stills it keeps.
   media-analyse-worker:
     init: true
@@ -1862,6 +1792,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
@@ -1884,7 +1816,7 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=triton-server:8001
+      - TRITON_URL=frame-engine:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1910,10 +1842,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The `media_render` queue's consumer (slideshow renders of a memory and the beat analysis of a
   # music track): the optional openprocessor-library-render image, compose profile `render`. It
@@ -2016,10 +1948,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   flower:
     init: true
@@ -2059,10 +1991,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # model-export: the engine-build toolchain (TensorRT, ModelOpt, the YOLO11 venv, the
@@ -2104,12 +2036,12 @@ services:
               capabilities:
                 - gpu
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # model-export-worker: the consumer of queue `gpu_export`: runs the engine builds the API
   # queues for POST /models/upload and POST /models/{model_name}/export, and the promote of a
-  # trained run (its TensorRT engine; the Triton image serves plans only). Opt in with
+  # trained run (its TensorRT engine). Opt in with
   # `--profile export`, or `--profile training` with the trainer; the routes answer 503 naming
   # this service while it is down.
   # ===================================================================
@@ -2130,6 +2062,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - REMAP_SIGTERM=SIGQUIT
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -2178,7 +2112,7 @@ services:
       valkey:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # Cropwright: the labeling frontend, opt-in via `--profile cropwright`. It is
@@ -2269,7 +2203,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # Curation subsystem — EXPERIMENTAL, opt-in via `--profile curation`
@@ -2316,6 +2250,8 @@ services:
       # into the image (see Dockerfile); docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2335,7 +2271,7 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=triton-server:8001
+      - TRITON_URL=frame-engine:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -2377,10 +2313,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   curation-vlm-worker:
     init: true
@@ -2447,10 +2383,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   curation-auto-label-worker:
     init: true
@@ -2471,6 +2407,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2489,7 +2427,7 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=triton-server:8001
+      - TRITON_URL=frame-engine:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
       - OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
@@ -2526,10 +2464,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   curation-assist-loop-worker:
     init: true
@@ -2606,10 +2544,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The consumer of queue `gpu_probe`: the probe job, the one job that runs a PyTorch model, so it runs on
   # the ML image and not on the API image's `jobs` worker. Celery routes the kind to its queue (task_routes)
@@ -2692,10 +2630,10 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      triton-server:
+      frame-engine:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # The consumer of queue `gpu_eval`, in its own profile so `--profile curation up -d` does not
   # reserve a GPU for it: `docker compose --profile evaluator up -d curation-evaluator`.
@@ -2715,6 +2653,8 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2767,13 +2707,14 @@ services:
       valkey:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
-  # The detection cascade's segmenter leg (see docker/segmenter/README.md).
-  # Its own profile, not `curation`: it needs a GPU of its own plus a
-  # HuggingFace token for gated weights, so enabling it is an explicit
-  # choice. Leaving it off keeps OP_SEGMENTER_URL empty, which makes the leg a
-  # clean no-op (tests/curation/test_sam3_optional.py).
+  # The detection cascade's segmenter leg (see docker/segmenter/README.md): the Rust `op-segmenter`
+  # (SAM 3 on sam3rs, one model behind a bounded queue). Its own profile, not `curation`: it needs a GPU of
+  # its own and Meta's gated SAM 3 weights, which the installer fetches on the host with the HuggingFace
+  # token (scripts/lib/segmenter_weights.sh) into ${OP_MODEL_CACHE_DIR}/sam3; the container mounts them
+  # read-only and never sees the token (no env_file here, so nothing of .env reaches it). Leaving the profile
+  # off keeps OP_SEGMENTER_URL empty, which makes the leg a clean no-op (tests/curation/test_sam3_optional.py).
   #
   #   OP_SEGMENTER_URL=http://segmenter:8000 \
   #     docker compose --profile curation --profile segmenter up -d
@@ -2784,44 +2725,28 @@ services:
     profiles:
       - segmenter
     restart: unless-stopped
-    env_file:
-      - path: ./.env
-        required: false
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${SEGMENTER_PORT:-4611}:8000"  # Segmentation HTTP API
     volumes:
-      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # ST-2: nvme-backed HF cache (appuser, matches api)
+      - ${OP_MODEL_CACHE_DIR:-./cache}/sam3:/models/sam3:ro
+      # The CUDA JIT cache of a card with no exact kernel build (the image sets CUDA_CACHE_PATH here).
+      - openprocessor-segmenter-cuda-cache:/var/cache/op-segmenter/cuda
     environment:
-      # SEGMENTER_LISTEN_PORT is the container's own uvicorn bind port and
-      # is intentionally NOT the same name as SEGMENTER_PORT (the host-side
-      # port env.template/.env map below) -- env_file loads the whole .env
-      # into this container, and a shared name would let the host port
-      # clobber the in-container bind (F-75). Fixed at 8000, matching the
-      # Dockerfile default and the port mapping/healthcheck/OP_SEGMENTER_URL
-      # below; do not source this from .env.
+      # SEGMENTER_LISTEN_PORT is the container's own bind port and is intentionally NOT the same name as
+      # SEGMENTER_PORT (the host-side port env.template maps above): fixed at 8000, matching the port
+      # mapping, the healthcheck and OP_SEGMENTER_URL; do not source it from .env.
       - SEGMENTER_LISTEN_PORT=8000
-      # Gated weights: the service boots and logs a warning without a
-      # token, then fails the download. Set HF_TOKEN in .env.
-      - HF_TOKEN=${HF_TOKEN:-}
-      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
-      - SEGMENTER_DEVICE=${SEGMENTER_DEVICE:-cuda:0}
-      - SEGMENTER_INSTANCES=${SEGMENTER_INSTANCES:-2}
-      - SEGMENTER_SHARED_WEIGHTS=${SEGMENTER_SHARED_WEIGHTS:-1}
-      - SEGMENTER_COMPILE=${SEGMENTER_COMPILE:-0}
-      - SEGMENTER_ENABLE_MASKS=${SEGMENTER_ENABLE_MASKS:-1}
+      - SEGMENTER_LOG_LEVEL=${SEGMENTER_LOG_LEVEL:-info}
+      - SEGMENTER_MODEL_DIR=/models/sam3
+      - SEGMENTER_PRECISION=${SEGMENTER_PRECISION:-bf16}
+      - CUDA_CACHE_PATH=/var/cache/op-segmenter/cuda
     healthcheck:
-      # Matches the Dockerfile's probe: /health answers 200 with
-      # loaded=false while weights download and the pool builds.
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys, urllib.request; sys.exit(0 if b'\"loaded\":true' in urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).read() else 1)",
-        ]
-      interval: 30s
-      timeout: 10s
-      start_period: 600s
+      # `op-segmenter health` asks GET /health and succeeds only when the model is loaded.
+      test: ["CMD", "op-segmenter", "health"]
+      interval: 15s
+      timeout: 5s
+      # Provisional: measure at Gate 2 (cold load of the 3.4 GB weights and the first kernel JIT).
+      start_period: 120s
       retries: 3
     deploy:
       resources:
@@ -2833,7 +2758,7 @@ services:
               capabilities:
                 - gpu
     networks:
-      - triton_net
+      - op_net
 
   # ===================================================================
   # Training pipeline: the consumer of queue `gpu_train`, opt-in via `--profile training` (G3).
@@ -2874,10 +2799,12 @@ services:
       # read-write for the run's artifacts (run.log, weights, metrics), published under the
       # store key projects/<project key>/derived/training/<job id>.
       - ./data:/app/data
-      # Triton model repo, read-only — only so the incumbent comparison can
-      # read a served model's labels.txt (OP_TRITON_MODEL_REPO).
+      # The model repository, read-only — only so the incumbent comparison can
+      # read a served model's labels.txt (OP_MODEL_REPO).
       - ./models:/models:ro
     environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2900,8 +2827,7 @@ services:
       - OP_TRAIN_GPU_ORDER=${OP_TRAIN_GPU_ORDER:-0}
       - OP_API_BASE_URL=http://api:8000
       - OP_API_PREFIX=${OP_API_PREFIX:-/curation}
-      - OP_TRITON_HTTP_URL=http://triton-server:8000
-      - OP_TRITON_MODEL_REPO=/models
+      - OP_MODEL_REPO=/models
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-openprocessor}
     shm_size: 8g
@@ -2932,7 +2858,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
   # Experiment tracking for training runs. Optional: every MLflow hook in
   # docker/trainer/mlflow_callbacks.py degrades to a warning when this is
@@ -2983,7 +2909,7 @@ services:
       start_period: 30s
       retries: 5
     networks:
-      - triton_net
+      - op_net
 
   # G-10: optional in-compose VLM (Gemma 4 E4B) for the labeling/verify
   # legs (OP_VLM_URL). Off by default -- most deployments either have no
@@ -3030,7 +2956,7 @@ services:
       - VLM_DTYPE=${VLM_DTYPE:-bfloat16}
       - VLM_MAX_MODEL_LEN=${VLM_MAX_MODEL_LEN:-16384}
       # Fraction of this GPU's VRAM vLLM may claim. Lower it to share the
-      # GPU with Triton/the segmenter/training; see docs/CURATION.md
+      # GPU with the engine/the segmenter/training; see docs/CURATION.md
       # "Choosing a VLM" (VRAM per catalog model).
       - VLM_GPU_MEMORY_UTILIZATION=${VLM_GPU_MEMORY_UTILIZATION:-0.4}
       # Keep this equal to OP_VLM_MAX_IMAGES_PER_CALL.
@@ -3077,20 +3003,7 @@ services:
               capabilities:
                 - gpu
     networks:
-      - triton_net
-
-  triton-sdk:
-    init: true
-    image: nvcr.io/nvidia/tritonserver:26.11-py3-sdk
-    logging: *default-logging
-    mem_reservation: 256m
-    profiles:
-      - benchmark
-    command: sleep infinity
-    volumes:
-      - ./models:/models
-    networks:
-      - triton_net
+      - op_net
 
   node-exporter:
     image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.13.1}
@@ -3114,10 +3027,10 @@ services:
       start_period: 10s
       retries: 3
     networks:
-      - triton_net
+      - op_net
 
   # Per-GPU utilization / VRAM / power / temperature for Grafana across ALL
-  # host GPUs (not just Triton's). Read-only; does not reserve compute.
+  # host GPUs (not just the engine's). Read-only; does not reserve compute.
   dcgm-exporter:
     image: ${DCGM_EXPORTER_IMAGE:-nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04}
     logging: *default-logging
@@ -3143,7 +3056,7 @@ services:
               count: all
               capabilities: [gpu, utility]
     networks:
-      - triton_net
+      - op_net
 
   # Valkey has no /metrics of its own; this exporter turns INFO into Prometheus series for the
   # memory alert (monitoring/alerts/jobs-alerts.yml).
@@ -3164,7 +3077,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
     networks:
-      - triton_net
+      - op_net
     depends_on:
       valkey:
         condition: service_healthy
@@ -3202,10 +3115,8 @@ services:
       start_period: 30s
       retries: 3
     networks:
-      - triton_net
+      - op_net
     depends_on:
-      triton-server:
-        condition: service_healthy
       node-exporter:
         condition: service_healthy
 
@@ -3244,7 +3155,7 @@ services:
       start_period: 30s
       retries: 3
     networks:
-      - triton_net
+      - op_net
     depends_on:
       prometheus:
         condition: service_healthy
@@ -3270,7 +3181,7 @@ services:
       - loki_data:/loki
     command: -config.file=/etc/loki/local-config.yaml
     networks:
-      - triton_net
+      - op_net
 
   # Log shipper: Grafana Alloy (Promtail reached EOL 2026-03-02).
   alloy:
@@ -3292,7 +3203,7 @@ services:
       - /etc/alloy/config.alloy
       - --storage.path=/tmp/alloy
     networks:
-      - triton_net
+      - op_net
     depends_on:
       # No healthcheck on Loki to wait for: its image has no shell or HTTP client.
       loki:
@@ -3349,7 +3260,7 @@ services:
       s3-local-init:
         condition: service_completed_successfully
     networks:
-      - triton_net
+      - op_net
 
   # One-shot, the only root container of the profile and only for one command: a new named volume
   # takes the owner of the image's mount point (root for this image), so the server, which runs as
@@ -3377,7 +3288,7 @@ services:
     volumes:
       - openprocessor-s3-local:/data
     networks:
-      - triton_net
+      - op_net
 
   # Runs once after the server is healthy and is safe to run again: the bucket named by
   # OP_STORAGE_URL (s3://bucket), a user that reaches only that bucket (its keys are the two files of
@@ -3466,10 +3377,10 @@ services:
       s3-local:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net
 
 networks:
-  triton_net:
+  op_net:
     driver: bridge
 
 volumes:
@@ -3485,6 +3396,8 @@ volumes:
   openprocessor-store-cache:
   # The driver's compiled CUDA filter kernels of the two media workers (see media-transcode-worker).
   openprocessor-cuda-cache:
+  # The segmenter's CUDA JIT cache (a card with no exact kernel build compiles once, then reuses it).
+  openprocessor-segmenter-cuda-cache:
   # The video engine's TensorRT engines, one folder per engine key (card, TensorRT, batch, precision, models).
   openprocessor-video-engines:
   openprocessor-pg:

@@ -121,7 +121,7 @@ its own short deployment-scope transaction:
 
 If Valkey is down, rules a, b, d, f, g still run. Other beat ticks include the ingest dispatcher, the open-vocab
 sweep, `cluster_refresh`, the near-duplicate rescore, summary compaction (every 5 s), `serving_inventory`,
-`reload_promoted` (every 15 s, so a promoted model reaches every Triton), the GPU arbiter or home sequencer
+`reload_promoted` (every 15 s, so a promoted model reaches every frame engine), the GPU arbiter or home sequencer
 (15 s), the upload sweeps, library nightly work, share and account sweeps, and the backup schedule.
 
 ## Events

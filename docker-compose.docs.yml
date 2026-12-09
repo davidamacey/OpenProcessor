@@ -19,4 +19,4 @@ services:
     ports:
       - "${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}:${DOCS_PORT:-4616}:8080"
     networks:
-      - triton_net
+      - op_net

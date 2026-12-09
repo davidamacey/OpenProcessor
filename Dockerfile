@@ -303,7 +303,7 @@ COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval
      ./scripts/bench/
 COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/footprint.sh scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
+     scripts/lib/footprint.sh scripts/lib/host_sizing.sh \
      scripts/lib/trt_engine_batch.tsv scripts/lib/ffmpeg_run.py ./scripts/lib/
 # The licence and the third-party notices GET /curation/about/license and /about/notices serve (AGPL-3.0 section 13).
 COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./
@@ -723,7 +723,7 @@ COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.
     scripts/purge_identity_text.py ./scripts/
 COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/api_auth_httpx.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/footprint.sh scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
+     scripts/lib/footprint.sh scripts/lib/host_sizing.sh \
      scripts/lib/trt_engine_batch.tsv scripts/lib/ffmpeg_run.py ./scripts/lib/
 # GET /curation/about/license and /about/notices serve these two files (src/services/about.py).
 COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./

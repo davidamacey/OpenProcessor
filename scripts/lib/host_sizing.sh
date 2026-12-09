@@ -10,7 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
 
 # api_workers_for_host -> API_WORKERS default: min(nproc, cap of the footprint) with the cap from
 # footprint.sh (`standard` 8, `small` 2, `tiny` 1); OP_FOOTPRINT picks the footprint, `standard` when unset.
-# uvicorn reads it as WEB_CONCURRENCY; the database, thread and Triton pool shares per process shrink as it
+# uvicorn reads it as WEB_CONCURRENCY; the database, thread and engine-call pool shares per process shrink as it
 # grows (src/config/api_pools.py).
 api_workers_for_host() {
     footprint_api_workers "${OP_FOOTPRINT:-standard}"
@@ -32,7 +32,7 @@ host_memory_mb() {
 
 # postgres_memory_for_host -> the PostgreSQL memory knobs docker-compose.yml reads, one KEY=VALUE per
 # line. The container ceiling is a quarter of the host's memory, between 2 and 64 GB (the database
-# shares the host with Triton, the API and the workers). Inside it, PostgreSQL 18's "Resource
+# shares the host with the engine, the API and the workers). Inside it, PostgreSQL 18's "Resource
 # Consumption" guidance (https://www.postgresql.org/docs/18/runtime-config-resource.html): shared_buffers
 # a quarter ("a reasonable starting value ... is 25% of the memory"), maintenance_work_mem a sixteenth up
 # to 1 GB (index builds and VACUUM; each autovacuum worker may take as much), work_mem 16 MB, 32 MB from a

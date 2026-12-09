@@ -10,7 +10,8 @@
 print_summary() {
     local h="$1" api tri seg vlmp ml failed degraded stale unavailable
     api="$(read_env_var "$ENV_FILE" API_PORT || true)"
-    tri="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT || true)"
+    tri="$(read_env_var "$ENV_FILE" FRAME_ENGINE_METRICS_PORT || true)"
+    tri="${tri:-4613}"
     log_step "Summary"
     echo "  install dir : ${OP_REAL_DIR}"
     echo "  release     : $(_short_ref "$INSTALL_REF") (${RESOLVED_MODE}; images: ${IMAGE_MODE})"
@@ -27,12 +28,12 @@ print_summary() {
     if [[ "$export_bytes" =~ ^[0-9]+$ ]]; then
         frees=" (frees about $(awk -v b="$export_bytes" 'BEGIN { printf "%.1f GB", b / 1073741824 }'))"
     fi
-    echo "                kept for re-exports (models repair, export); to reclaim its disk space: docker image rm ${export_ref}${frees}"
+    echo "                kept for publishing and research (the model weights are installed by models install); to reclaim its disk space: docker image rm ${export_ref}${frees}"
     echo ""
     echo "  URLs:"
     echo "    API docs    http://${h}:${api}/docs"
     echo "    API health  http://${h}:${api}/health"
-    echo "    Triton      http://${h}:${tri}/v2/health/ready"
+    echo "    Engine      http://${h}:${tri}/metrics (the frame engine, which serves the models)"
     if _has_tier segmenter; then
         seg="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"
         echo "    Segmenter   http://${h}:${seg}/health"

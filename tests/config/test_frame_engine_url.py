@@ -23,7 +23,7 @@ def test_the_resolver_names_the_engine_without_loading_the_web_stack(tmp_path: P
     )
     env = {
         'PYTHONPATH': str(ROOT),
-        'OP_TRITON_MODEL_REPO': str(tmp_path),
+        'OP_MODEL_REPO': str(tmp_path),
         'OP_FRAME_ENGINE_NATIVE_FAMILIES': 'yolo',
         'OP_FRAME_ENGINE_URL': 'fe:8001',
     }

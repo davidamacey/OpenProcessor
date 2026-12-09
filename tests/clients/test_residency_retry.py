@@ -79,7 +79,7 @@ async def _reload(
 
 @pytest.fixture(autouse=True)
 def _on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
 
 
 @pytest.mark.asyncio
@@ -145,7 +145,7 @@ async def test_a_good_answer_asks_triton_nothing() -> None:
 async def test_without_on_demand_a_failure_is_raised_and_the_pool_is_not_fetched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'false')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
 
     def no_client() -> _Triton:
         raise AssertionError('the Triton pool was asked for')

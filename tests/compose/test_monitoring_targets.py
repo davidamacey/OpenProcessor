@@ -38,12 +38,12 @@ def _logged_services() -> set[str]:
     return kept
 
 
-def test_api_and_triton_are_scraped_by_dns_so_every_replica_is_a_target() -> None:
+def test_api_and_frame_engine_are_scraped_by_dns_so_every_replica_is_a_target() -> None:
     jobs = _prometheus_jobs()
     for name, service, port in (
         ('api', 'api-py', 4613),
         ('api-front', 'api', 8001),
-        ('triton', 'triton-server', 8002),
+        ('frame-engine', 'frame-engine', 8002),
     ):
         dns = jobs[name]['dns_sd_configs']
         assert dns == [{'names': [service], 'type': 'A', 'port': port}]
@@ -62,7 +62,7 @@ def test_each_api_job_scrapes_the_path_its_process_serves() -> None:
 
 def test_every_queue_consumer_and_api_has_a_log_rule() -> None:
     wanted = {name for names in consumers(_services()).values() for name in names}
-    wanted |= {'api', 'api-py', 'triton-server', 'postgres', 'valkey', *ARBITER}
+    wanted |= {'api', 'api-py', 'frame-engine', 'postgres', 'valkey', *ARBITER}
     assert wanted <= _logged_services(), sorted(wanted - _logged_services())
 
 

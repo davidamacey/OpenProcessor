@@ -29,7 +29,7 @@ BASE = 'yolov11_small_trt_end2end'
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A model repository holding the base model and another project's model; the bound project
     owns neither by name, and nothing is shared."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     for name in (BASE, 'alpha__model'):
         (tmp_path / name).mkdir()
 

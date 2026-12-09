@@ -67,7 +67,7 @@ def test_the_front_is_healthy_when_the_python_api_answers_through_it() -> None:
 
 def test_every_caller_inside_the_network_reaches_the_front_on_the_old_address() -> None:
     services = _services()
-    aliases = services['api']['networks']['triton_net']['aliases']
+    aliases = services['api']['networks']['op_net']['aliases']
     assert 'op-api' in aliases
     assert 'networks' in services['api-py']
     assert 'aliases' not in str(services['api-py']['networks'])

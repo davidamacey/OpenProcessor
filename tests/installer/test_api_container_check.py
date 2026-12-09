@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pytest
 from installer_harness import run_bash
 
 
@@ -53,24 +52,3 @@ download_paddleocr_models
         for c in calls
     ), calls
     assert not any(' exec ' in c for c in calls), calls
-
-
-@pytest.mark.parametrize('service', ['api', 'triton-server'])
-def test_export_paddleocr_check_container_resolves_through_the_project(
-    shimmed: Shimmed, repo_root: Path, tmp_path: Path, service: str
-) -> None:
-    shimmed.containers([(PROJECT, '/srv/op', f'{PROJECT}-{service}', '')])
-    shimmed.flag(f'{service}_container')
-    script = f"""
-set -u
-PROJECT_DIR={tmp_path}
-source {repo_root}/scripts/lib/ports.sh
-source <(sed -n '/^dc() {{/,/^}}/p;/^check_container() {{/,/^}}/p' {repo_root}/scripts/lib/paddleocr_export.sh)
-COMPOSE_PROJECT_NAME={PROJECT}
-check_container {service} && echo FOUND || echo MISSING
-check_container nothing-here && echo FOUND || echo MISSING
-"""
-    result = run_bash(script, env=shimmed.env())
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.split() == ['FOUND', 'MISSING']
-    assert any(f'-p {PROJECT} ' in c and ' ps -q ' in c for c in _compose_calls(shimmed))

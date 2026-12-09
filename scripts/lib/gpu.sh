@@ -255,21 +255,21 @@ wait_for_gpu_memory() {
 }
 
 # =============================================================================
-# PE encoder placement (TRITON_GPU_ID may list several GPUs)
+# PE encoder placement (FRAME_ENGINE_GPU_ID may list several GPUs)
 # =============================================================================
 
-# gpu_pe_placement IDS PE_MIB TABLE [TRITON_RUNNING] [PRIMARY_MIB]
-#   IDS     TRITON_GPU_ID as written in .env: "1" or "0,2" (host indexes)
+# gpu_pe_placement IDS PE_MIB TABLE [ENGINE_RUNNING] [PRIMARY_MIB]
+#   IDS     FRAME_ENGINE_GPU_ID as written in .env: "1" or "0,2" (host indexes)
 #   PE_MIB  GPU memory of one instance of each PE encoder (frame + crop)
 #   TABLE   one GPU per line: index|name|total_mib|used_mib|compute_cap
-#   TRITON_RUNNING=1: this stack's Triton already holds its memory, so a
+#   ENGINE_RUNNING=1: this stack's frame engine already holds its memory, so a
 #           shortfall of free memory is a warning, not a refusal
-#   PRIMARY_MIB: memory the primary card needs for every Triton model (the
+#   PRIMARY_MIB: memory the primary card needs for every model (the
 #           profile's budget); a 12 GB card is a PE-only secondary, not a primary
 # Prints, one per line: primary=ID, pe_gpus=ID,ID, gpu=ID role=... lines,
 # warn=... and problem=.... Returns 1 when there is any problem. Fails closed:
 # a listed GPU the host does not have, a repeated id, cards of different
-# compute capability (one TensorRT plan serves them all) or too little free
+# compute capability (the engine's kernels are built per capability) or too little free
 # memory all refuse.
 gpu_pe_placement() {
     local ids_csv="$1" pe_mib="$2" table="$3" running="${4:-0}" primary_mib="${5:-0}"
@@ -288,16 +288,16 @@ gpu_pe_placement() {
     done <<< "$table"
 
     if [[ -z "$ids_csv" ]]; then
-        problems+=("TRITON_GPU_ID is empty")
+        problems+=("FRAME_ENGINE_GPU_ID is empty")
     else
         IFS=',' read -ra want <<< "$ids_csv"
     fi
     for id in "${want[@]}"; do
         id="${id// /}"
         if [[ ! "$id" =~ ^[0-9]+$ ]]; then
-            problems+=("TRITON_GPU_ID entry '${id}' is not a GPU index")
+            problems+=("FRAME_ENGINE_GPU_ID entry '${id}' is not a GPU index")
         elif [[ "$seen" == *" ${id} "* ]]; then
-            problems+=("GPU ${id} is listed twice in TRITON_GPU_ID")
+            problems+=("GPU ${id} is listed twice in FRAME_ENGINE_GPU_ID")
         elif [[ -z "${total[$id]+x}" ]]; then
             problems+=("GPU ${id} is not present on this host (it has: $(
                 IFS=,
@@ -317,12 +317,12 @@ gpu_pe_placement() {
         what="the PE encoder (frame and crop encoders) needs about ${pe_mib} MiB"
         if [[ "$id" == "$primary" ]] && ((primary_mib > pe_mib)); then
             need=$primary_mib
-            what="the primary card runs every Triton model and needs about ${primary_mib} MiB (put a larger card first, i.e. give it the lowest id)"
+            what="the primary card runs every model and needs about ${primary_mib} MiB (put a larger card first, i.e. give it the lowest id)"
         fi
         if ((free < need)); then
             line="GPU ${id} has ${free} MiB free; ${what}"
             if [[ "$running" == 1 ]]; then
-                warns+=("${line} (Triton is running: its own memory is already counted as used)")
+                warns+=("${line} (the engine is running: its own memory is already counted as used)")
             else
                 problems+=("$line")
             fi
@@ -331,10 +331,10 @@ gpu_pe_placement() {
         kinds[${name[$id]}]=1
     done
     if (($(wc -w <<< "$ccs") > 1)); then
-        problems+=("the listed GPUs have different compute capabilities (${ccs% }): one TensorRT plan cannot serve them all")
+        problems+=("the listed GPUs have different compute capabilities (${ccs% }): the engine cannot run one model on cards of different compute capabilities")
     fi
     if ((${#kinds[@]} > 1)); then
-        warns+=("the listed GPUs are different models; the PE plan is built on one model, TensorRT warns when another loads it and the cards run at their own speed")
+        warns+=("the listed GPUs are different models; the cards run at their own speed")
     fi
 
     if [[ -n "$primary" ]]; then
@@ -374,93 +374,4 @@ print_gpu_summary() {
     echo "-------------------------------------------"
     check_gpu_memory_usage "${GPU_ID:-0}"
     echo ""
-}
-
-# =============================================================================
-# One Triton server per card (installer-generated overlay)
-# =============================================================================
-
-# gpu_topo_cpusets TOPO_TEXT
-#   TOPO_TEXT  the output of `nvidia-smi topo -m`
-# Prints one line per GPU row: index|cpu_list (the "CPU Affinity" column, e.g. 0-11,24-35).
-# Returns 1 when the matrix has no GPU row with a CPU affinity. The affinity column sits right
-# after the matrix cells: one cell per header entry before the "CPU" column (GPUs and NICs).
-gpu_topo_cpusets() {
-    local text="$1" line cells=0 found=0 tok
-    local -a f
-    text="$(sed -E 's/\x1B\[[0-9;]*m//g' <<< "$text")"
-    while IFS= read -r line; do
-        read -ra f <<< "$line"
-        if ((cells == 0)); then
-            for tok in "${f[@]}"; do
-                [[ "$tok" == CPU ]] && break
-                [[ "$tok" =~ ^(GPU|NIC)[0-9]+$ ]] && cells=$((cells + 1))
-            done
-            continue
-        fi
-        if [[ "${f[0]:-}" =~ ^GPU([0-9]+)$ && -n "${f[$((cells + 1))]:-}" ]]; then
-            echo "${BASH_REMATCH[1]}|${f[$((cells + 1))]}"
-            found=1
-        fi
-    done <<< "$text"
-    ((found == 1))
-}
-
-# gpu_triton_cards_overlay IDS TOPO_TEXT
-#   IDS  TRITON_GPU_ID as written in .env ("0,2": host indexes, two or more cards)
-# Prints docker-compose.triton-cards.yml: `triton-server` keeps the lowest listed card (the
-# primary, where every Triton model runs) and every other card gets `triton-server-<slot>`,
-# an extension of it with no published ports; each is pinned (cpuset) to the CPUs of the
-# card's NUMA node, from the topology matrix. Fails closed: a card with no CPU affinity in
-# the matrix, a repeated or non-numeric id, or fewer than two cards prints nothing, returns 1.
-gpu_triton_cards_overlay() {
-    local ids_csv="$1" topo="$2" id primary="" seen=" " map
-    local -a want=() sorted=()
-    local -A cpus=()
-    map="$(gpu_topo_cpusets "$topo")" || {
-        echo "no CPU affinity in the topology matrix" >&2; return 1
-    }
-    while IFS='|' read -r id c; do cpus[$id]="$c"; done <<< "$map"
-    IFS=',' read -ra want <<< "$ids_csv"
-    for id in "${want[@]}"; do
-        id="${id// /}"
-        [[ "$id" =~ ^[0-9]+$ ]] || {
-            echo "GPU id '${id}' is not an index" >&2; return 1
-        }
-        [[ "$seen" == *" ${id} "* ]] && {
-            echo "GPU ${id} is listed twice" >&2; return 1
-        }
-        [[ -n "${cpus[$id]:-}" ]] || {
-            echo "GPU ${id} has no CPU affinity in the matrix" >&2; return 1
-        }
-        seen+="${id} "
-        sorted+=("$id")
-    done
-    ((${#sorted[@]} >= 2)) || {
-        echo "one card needs no per-card overlay" >&2; return 1
-    }
-    mapfile -t sorted < <(printf '%s\n' "${sorted[@]}" | sort -n)
-    primary="${sorted[0]}"
-    echo "# Written by the installer from TRITON_GPU_ID and \`nvidia-smi topo -m\`; do not edit."
-    echo "services:"
-    for id in "${sorted[@]}"; do
-        if [[ "$id" == "$primary" ]]; then
-            echo "  triton-server:"
-        else
-            echo "  triton-server-${id}:"
-            echo "    extends:"
-            echo "      file: docker-compose.yml"
-            echo "      service: triton-server"
-            echo "    ports: !override []"
-        fi
-        echo "    cpuset: \"${cpus[$id]}\""
-        echo "    deploy:"
-        echo "      resources:"
-        echo "        reservations:"
-        echo "          devices: !override"
-        echo "            - driver: nvidia"
-        echo "              device_ids: [ '${id}' ]"
-        echo "              capabilities:"
-        echo "                - gpu"
-    done
 }

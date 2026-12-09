@@ -287,7 +287,7 @@ def engine_plan(
 
 
 def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
-    """The Triton models a plan calls, for the on-demand load (``OP_TRITON_ON_DEMAND``)."""
+    """The Triton models a plan calls, for the on-demand load (``OP_MODEL_ON_DEMAND``)."""
     names: list[str] = []
     if plan.detector is not None:
         names.append(plan.detector.model)
@@ -436,7 +436,7 @@ async def process_reloading(
 ) -> frame_engine.EngineAnswer:
     """:func:`frame_engine.process`, with one more try after an idle unload.
 
-    With ``OP_TRITON_ON_DEMAND`` on, a model of the plan that the idle unload took between the
+    With ``OP_MODEL_ON_DEMAND`` on, a model of the plan that the idle unload took between the
     readiness check and the engine's call makes the call fail (an unavailable engine, or a failed
     branch). The plan's models are then checked, the missing one is loaded, and the call runs once
     more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.

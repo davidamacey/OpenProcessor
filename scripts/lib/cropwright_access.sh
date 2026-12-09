@@ -76,5 +76,5 @@ verify_cropwright() {
     wait_http "${base}/nginx-health" 120 "" "$flags" || fails+=("cropwright /nginx-health not 200")
     wait_http "${base}/" 120 "" "$flags" || fails+=("cropwright / not 200")
     # A public route (src/domain/access.py PUBLIC_ROUTES): every other /curation route answers 401 until someone signs in.
-    wait_http "${base}/curation/auth/status" 60 "" "$flags" || fails+=("cropwright cannot reach the API through its proxy (network ${OP_PROJECT}_triton_net)")
+    wait_http "${base}/curation/auth/status" 60 "" "$flags" || fails+=("cropwright cannot reach the API through its proxy (network ${OP_PROJECT}_op_net)")
 }

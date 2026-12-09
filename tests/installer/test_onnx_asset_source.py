@@ -68,9 +68,8 @@ def test_the_source_reaches_the_export_container_as_an_environment_variable(
     _bundle(tmp_path)
     script = (
         _prelude(tmp_path)
-        + f'{"_ms_compute_cap() { echo 8.6; }; _ms_trt_version() { echo v110100; };"} '
         + f'dc() {{ echo "DC $*" >> "{tmp_path}/dc.log"; return 0; }}; '
-        + '_ms_trt_env; _ms_export python /app/export/x.py'
+        + '_ms_env; _ms_export python /app/export/x.py'
     )
     bash(script)
     assert 'OP_ONNX_ASSET_SOURCE=/app/onnx_assets' in (tmp_path / 'dc.log').read_text()
@@ -79,8 +78,7 @@ def test_the_source_reaches_the_export_container_as_an_environment_variable(
 def _group_script(tmp: Path, step_output: str, rc: int) -> str:
     return (
         _prelude(tmp)
-        + '_ms_trt_env() { _MS_TRT_ENV=(); }; '
-        + f'dc() {{ if [[ "$*" == *export_identity_text_detector* ]]; then echo "{step_output}" >&2; '
+        + f'dc() {{ if [[ "$*" == *install_weights.py*identity_text_detector* ]]; then echo "{step_output}" >&2; '
         + f'return {rc}; fi; return 0; }}; '
         + f'model_setup_run_groups core {GROUP}; echo "rc=$?"; '
         + 'echo "unavailable=${MODEL_SETUP_UNAVAILABLE_GROUPS:-}"'

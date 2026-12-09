@@ -6,8 +6,8 @@ On a shared host running a second, remapped-port OpenProcessor stack this
 silently read ANOTHER stack's ``/health`` and reported it as this one's,
 with no way to override. The Makefile already handled this via
 ``-include .env`` + ``API_PORT ?= 4603``; ``scripts/lib/ports.sh::env_port``
-is the shell-script equivalent, now shared by ``scripts/openprocessor.sh``,
-``scripts/setup.sh`` and ``scripts/export_paddleocr.sh``.
+is the shell-script equivalent, now shared by ``scripts/openprocessor.sh`` and
+``scripts/setup.sh``.
 
 No Docker/GPU required -- these just exercise the bash functions and
 grep the scripts for regressions.
@@ -49,9 +49,11 @@ class TestEnvPort:
 
     def test_reads_a_remapped_port_from_env_file(self, tmp_path: Path) -> None:
         # Second isolated stack per env.template's "Isolation" section.
-        env_contents = 'COMPOSE_PROJECT_NAME=opfresh\nAPI_PORT=4853\nTRITON_HTTP_PORT=4850\n'
+        env_contents = (
+            'COMPOSE_PROJECT_NAME=opfresh\nAPI_PORT=4853\nFRAME_ENGINE_METRICS_PORT=4850\n'
+        )
         assert _run_env_port(env_contents, 'API_PORT', '4603', tmp_path) == '4853'
-        assert _run_env_port(env_contents, 'TRITON_HTTP_PORT', '4600', tmp_path) == '4850'
+        assert _run_env_port(env_contents, 'FRAME_ENGINE_METRICS_PORT', '4613', tmp_path) == '4850'
 
     def test_last_definition_wins_like_a_real_env_file(self, tmp_path: Path) -> None:
         env_contents = 'API_PORT=4603\n# overridden below\nAPI_PORT=4863\n'
@@ -63,7 +65,7 @@ class TestNoStrayHardcodedPorts:
     through env_port()/the Makefile's ``-include .env`` pattern, not a bare
     literal in a curl call."""
 
-    STOCK_PORTS = ('4600', '4601', '4602', '4603', '4605', '4607', '4608')
+    STOCK_PORTS = ('4603', '4605', '4607', '4608')
 
     def _bare_literal_port_lines(self, path: Path) -> list[str]:
         offenders: list[str] = []
@@ -91,17 +93,10 @@ class TestNoStrayHardcodedPorts:
             offenders += self._bare_literal_port_lines(REPO_ROOT / 'scripts' / 'lib' / lib)
         assert offenders == []
 
-    def test_export_paddleocr_sh_has_no_bare_localhost_ports(self) -> None:
-        offenders = self._bare_literal_port_lines(REPO_ROOT / 'scripts' / 'export_paddleocr.sh')
-        for lib in ('paddleocr_export.sh', 'paddleocr_ops.sh'):
-            offenders += self._bare_literal_port_lines(REPO_ROOT / 'scripts' / 'lib' / lib)
-        assert offenders == []
-
     def test_ports_lib_exists_and_is_sourced_by_both_scripts(self) -> None:
         assert PORTS_LIB.exists()
-        for name in ('export_paddleocr.sh', 'setup.sh'):
-            body = (REPO_ROOT / 'scripts' / name).read_text()
-            assert 'lib/ports.sh' in body, f'{name} does not source ports.sh'
+        body = (REPO_ROOT / 'scripts' / 'setup.sh').read_text()
+        assert 'lib/ports.sh' in body, 'setup.sh does not source ports.sh'
         # Installer plan section 5.5 / section 8: the CLI body moved to the
         # repo-root `openprocessor` script; scripts/openprocessor.sh is now
         # a 3-line exec shim to it, so it sources ports.sh transitively.

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def models_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     clear_class_name_cache()
     yield tmp_path
     clear_class_name_cache()

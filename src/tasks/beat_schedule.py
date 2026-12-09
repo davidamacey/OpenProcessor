@@ -5,7 +5,7 @@ dropped instead of replayed (Celery periodic tasks guide). ``src/tasks/app.py`` 
 schedule when the app's configuration loads, never at import. An interval that an operator can set
 (``OP_INGEST_DISPATCH_S`` and the like) is read when the schedule is built; ``0`` leaves the entry
 out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set, and ``model_idle_unload`` only when
-``OP_TRITON_ON_DEMAND`` is true and ``OP_TRITON_IDLE_UNLOAD_S`` is above 0, or the home GPU sequencer is on (a home
+``OP_MODEL_ON_DEMAND`` is true and ``OP_MODEL_IDLE_UNLOAD_S`` is above 0, or the home GPU sequencer is on (a home
 footprint that loads on demand): the same tick serves the GPU claims, so it runs at the arbiter's 15 s then.
 """
 

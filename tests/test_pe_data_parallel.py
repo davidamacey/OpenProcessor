@@ -1,7 +1,7 @@
 """PE encoder placement across GPUs.
 
 The frame encoder ``pe_image_encoder`` and the crop encoder ``pe_crop_encoder`` carry no ``gpus``
-list, so Triton starts one instance of each on every GPU the container sees and ``TRITON_GPU_ID``
+list, so Triton starts one instance of each on every GPU the container sees and ``FRAME_ENGINE_GPU_ID``
 in ``.env`` decides how many cards encode in parallel. Every other model stays on the first
 visible card, which the NVIDIA runtime numbers in host order, so it is the lowest listed id.
 """
@@ -74,7 +74,7 @@ def test_pe_encoder_is_not_pinned_to_a_gpu(model: str) -> None:
     assert block, 'no instance_group'
     assert 'KIND_GPU' in block.group(1)
     assert not re.search(r'^\s*gpus:', block.group(1), re.M), (
-        'a gpus list pins the encoder to those cards regardless of TRITON_GPU_ID'
+        'a gpus list pins the encoder to those cards regardless of FRAME_ENGINE_GPU_ID'
     )
     assert re.findall(r'^\s*count:\s*(\d+)', block.group(1), re.M) == ['1']
 
@@ -148,14 +148,14 @@ def test_the_planning_table_is_the_same_in_the_export_the_installer_and_the_cli(
 
 def test_triton_service_passes_the_gpu_list_through_unsplit() -> None:
     compose = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())
-    devices = compose['services']['triton-server']['deploy']['resources']['reservations']['devices']
+    devices = compose['services']['frame-engine']['deploy']['resources']['reservations']['devices']
     # One string: the NVIDIA runtime accepts "0,2" in a single device id.
-    assert devices[0]['device_ids'] == ['${TRITON_GPU_ID:-0}']
+    assert devices[0]['device_ids'] == ['${FRAME_ENGINE_GPU_ID:-0}']
 
 
 def test_env_template_documents_the_gpu_list() -> None:
     text = (ROOT / 'env.template').read_text()
-    block = text.split('TRITON_GPU_ID=0', 1)[0].rsplit('\n\n', 1)[-1]
+    block = text.split('FRAME_ENGINE_GPU_ID=0', 1)[0].rsplit('\n\n', 1)[-1]
     assert 'comma' in block.lower()
     assert 'PE' in block
 
@@ -164,5 +164,5 @@ def test_triton_numbers_its_gpus_by_pci_bus() -> None:
     # CUDA's default order is fastest first, so an RTX A6000 would come before a lower-numbered
     # RTX 3080 Ti and the "gpus: [ 0 ]" models would land on a card other than the lowest id.
     compose = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())
-    env = compose['services']['triton-server'].get('environment') or []
+    env = compose['services']['frame-engine'].get('environment') or []
     assert 'CUDA_DEVICE_ORDER=PCI_BUS_ID' in env

@@ -888,14 +888,14 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "The Triton models the ingest path calls."
+        "content": "The frame engine models the ingest path calls."
       },
       "transparent": true
     },
     {
       "type": "timeseries",
-      "title": "Model server queue vs compute time (per inference)",
-      "description": "Queue much larger than compute means the model server is saturated. Triton's models, and the frame engine's own models (engine).",
+      "title": "Model queue vs compute time (per inference)",
+      "description": "Queue much larger than compute means the card is saturated. The frame engine's own models.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -906,7 +906,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "sum(rate(nv_inference_queue_duration_us[$__rate_interval])) / clamp_min(sum(rate(nv_inference_count[$__rate_interval])),1e-9) / 1e6",
+          "expr": "sum(rate(op_frame_engine_model_queue_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
           "legendFormat": "queue",
           "refId": "A"
         },
@@ -915,27 +915,9 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "sum(rate(nv_inference_compute_infer_duration_us[$__rate_interval])) / clamp_min(sum(rate(nv_inference_count[$__rate_interval])),1e-9) / 1e6",
+          "expr": "sum(rate(op_frame_engine_model_compute_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
           "legendFormat": "compute",
           "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_frame_engine_model_queue_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
-          "legendFormat": "queue (engine)",
-          "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_frame_engine_model_compute_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
-          "legendFormat": "compute (engine)",
-          "refId": "D"
         }
       ],
       "fieldConfig": {

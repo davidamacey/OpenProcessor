@@ -24,16 +24,16 @@ if TYPE_CHECKING:
 
 @pytest.fixture(autouse=True)
 def _clear_cache_and_env(monkeypatch: pytest.MonkeyPatch):
-    """Every test gets a clean class-name cache and no OP_TRITON_MODEL_REPO
+    """Every test gets a clean class-name cache and no OP_MODEL_REPO
     leaking in from the real environment."""
     cn.clear_class_name_cache()
-    monkeypatch.delenv('OP_TRITON_MODEL_REPO', raising=False)
+    monkeypatch.delenv('OP_MODEL_REPO', raising=False)
     yield
     cn.clear_class_name_cache()
 
 
 def _point_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     return tmp_path
 
 

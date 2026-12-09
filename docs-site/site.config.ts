@@ -20,7 +20,7 @@ const githubRepo = 'https://github.com/davidamacey/OpenProcessor';
 export const siteConfig = {
   title: 'OpenProcessor',
   tagline:
-    'Self-hosted, Triton-backed visual AI: detection, faces, embeddings, OCR, and an active-learning curation backend',
+    'Self-hosted visual AI on a native GPU engine: detection, faces, embeddings, OCR, and an active-learning curation backend',
   favicon: 'img/favicon.svg',
   logo: 'img/logo.svg',
 
@@ -40,7 +40,7 @@ export const siteConfig = {
   // public-sample-data stack. Set to null to hide it.
   heroDemo: {
     src: '/img/openprocessor-workflow.gif',
-    alt: 'OpenProcessor walkthrough: API calls in a terminal, the Swagger API docs, Triton model status, live Grafana dashboards, Prometheus targets, MLflow training runs and a run comparison, OpenSearch Dashboards, then Cropwright, the labeling UI for this API',
+    alt: 'OpenProcessor walkthrough: API calls in a terminal, the Swagger API docs, model status, live Grafana dashboards, Prometheus targets, MLflow training runs and a run comparison, OpenSearch Dashboards, then Cropwright, the labeling UI for this API',
   } as {src: string; alt: string} | null,
 
   // Cross-links to sibling projects sharing this docs framework / product family.

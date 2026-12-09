@@ -1,5 +1,5 @@
 # gpu:PR-0..PR-2 research venv (Python 3.12). Install with exact pins; the full resolved set is in
-# requirements-gpu-research.lock.txt (RD-7). tensorrt and cupy match Dockerfile.triton so the venv
+# requirements-gpu-research.lock.txt (RD-7). tensorrt and cupy match the export image's pins so the venv
 # loads the same plans. DALI 2.4.0 requires nvidia-nvimgcodec-cu13 < 0.10.
 cupy-cuda13x==13.6.0
 tensorrt-cu13==11.1.0.106

@@ -86,24 +86,10 @@ def test_wire_bytes_uses_dtype_and_counts() -> None:
     assert out['response_bytes'] == (300 * 4 * 2 + 4) * 10
 
 
-def test_parse_perf_csv_converts_microseconds_to_ms() -> None:
-    text = (
-        'Concurrency,Inferences/Second,Client Send,Network+Server Send/Recv,Server Queue,'
-        'Server Compute Input,Server Compute Infer,Server Compute Output,Client Recv,'
-        'p50 latency,p90 latency,p95 latency,p99 latency\n'
-        '1,100.5,1,2,500,200,3000,100,1,4000,5000,6000,7000\n'
-        '6,300.0,1,2,900,200,6000,100,1,9000,9500,10000,11000\n'
-    )
-    rows = s.parse_perf_csv(text)
-    assert rows[0]['p50_ms'] == 4.0
-    assert rows[0]['queue_ms'] == 0.5
-    assert s.best_point(rows)['concurrency'] == 6.0
-
-
 PMON = """# gpu pid type sm mem enc dec jpg ofa fb ccpm command
 # Idx # C/G % % % % % % MB MB name
-    0       10     C     40      -      -      -      -      -   100      0    tritonserver
-    0       11     C     25      -      -      -      -      -   100      0    tritonserver
+    0       10     C     40      -      -      -      -      -   100      0    op-frame-engine
+    0       11     C     25      -      -      -      -      -   100      0    op-frame-engine
     0       12     G      -      -      -      -      -      -     4      0    Xorg
     1       13     C     90      -      -      -      -      -   100      0    python3
 """

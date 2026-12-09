@@ -24,22 +24,10 @@ def test_the_core_tier_installs_the_group_and_no_tier_requires_its_model(bash) -
         assert MODEL not in required, tiers
 
 
-def test_the_group_is_in_the_tier_list_after_the_detector_and_has_its_tables(bash) -> None:
+def test_the_group_is_in_the_tier_list_after_the_detector_and_installs_its_model(bash) -> None:
     every = bash(_source('echo "${MODEL_SETUP_ALL_GROUPS[*]}"')).stdout.split()
     assert every.index('identity_text') == every.index('identity_text_detector') + 1
     assert bash(_source('model_setup_group_models identity_text')).stdout.split() == [MODEL]
-    outputs = bash(_source('OP_DIR=/op; model_setup_group_outputs identity_text')).stdout
-    assert outputs.split() == [f'/op/models/{MODEL}/1/model.plan']
-    engines = bash(_source('model_setup_group_engines identity_text')).stdout.splitlines()
-    assert [row.split('\t') for row in engines] == [
-        [MODEL, 'pytorch_models/identity_text/cct_s_v2_global.onnx', 'fp32']
-    ]
-
-
-def test_the_group_runs_the_export_script_and_records_a_stamp() -> None:
-    steps = (REPO_ROOT / LIB).read_text()
-    assert '/app/export/export_identity_text_reader.py ||' in steps
-    assert '_ms_record_group_stamps identity_text' in steps
 
 
 def test_the_model_gets_its_config_by_name_only() -> None:
@@ -50,4 +38,4 @@ def test_the_model_gets_its_config_by_name_only() -> None:
         'a case arm, a member of generate_all_configs, an instance cap'
     )
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert f',{MODEL}}}' in compose, "Triton preloads the default install's plate reader"
+    assert f',{MODEL}}}' in compose, "the engine preloads the default install's plate reader"

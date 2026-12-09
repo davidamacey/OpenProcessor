@@ -74,6 +74,10 @@
       "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
     },
     {
+      "name": "OP_HOME_TRITON_MEM_RESERVATION",
+      "was": "renamed to OP_HOME_ENGINE_MEM_RESERVATION"
+    },
+    {
       "name": "OP_INGEST_GPU_DECODE",
       "was": "removed: the frame engine decodes every photo; the API has no host stage to fall back to"
     },
@@ -99,7 +103,7 @@
     },
     {
       "name": "OP_LOAD_PROFILE",
-      "was": "removed: OP_TRITON_PRELOAD lists the models Triton loads at start and OP_TRITON_ON_DEMAND=true loads every other model on first use"
+      "was": "removed: OP_MODEL_PRELOAD lists the models the engine loads at start and OP_MODEL_ON_DEMAND=true loads every other model on first use"
     },
     {
       "name": "OP_MAX_REFINE_MEMBERS",
@@ -134,6 +138,30 @@
       "was": "removed: the engine's size limit answers the 413"
     },
     {
+      "name": "OP_TRITON_HTTP_URL",
+      "was": "removed: the engine has no HTTP model server; a promoted model is loaded through its repository calls at OP_FRAME_ENGINE_URL"
+    },
+    {
+      "name": "OP_TRITON_IDLE_UNLOAD_S",
+      "was": "renamed to OP_MODEL_IDLE_UNLOAD_S"
+    },
+    {
+      "name": "OP_TRITON_IMAGE",
+      "was": "removed: there is no Triton image; OP_FRAME_ENGINE_IMAGE names the engine that serves the models"
+    },
+    {
+      "name": "OP_TRITON_MODEL_REPO",
+      "was": "renamed to OP_MODEL_REPO"
+    },
+    {
+      "name": "OP_TRITON_ON_DEMAND",
+      "was": "renamed to OP_MODEL_ON_DEMAND"
+    },
+    {
+      "name": "OP_TRITON_PRELOAD",
+      "was": "renamed to OP_MODEL_PRELOAD"
+    },
+    {
       "name": "OP_TRITON_URL",
       "was": "renamed to TRITON_URL"
     },
@@ -156,6 +184,22 @@
     {
       "name": "SEGMENTER_SHARED_WEIGHTS",
       "was": "removed: the segmenter runs one model behind a bounded queue; there is no instance pool"
+    },
+    {
+      "name": "TRITON_GPU_ID",
+      "was": "renamed to FRAME_ENGINE_GPU_ID"
+    },
+    {
+      "name": "TRITON_GRPC_PORT",
+      "was": "removed: there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
+    },
+    {
+      "name": "TRITON_HTTP_PORT",
+      "was": "removed: there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
+    },
+    {
+      "name": "TRITON_METRICS_PORT",
+      "was": "removed: there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
     }
   ],
   "source": "src/config/retired_env.py"

@@ -1,8 +1,7 @@
-"""Triton, endpoint and VLM measurement phases of the baseline suite."""
+"""Endpoint and VLM measurement phases of the baseline suite."""
 
 from __future__ import annotations
 
-import os
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,19 +15,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 from scripts.bench.baseline_report import metrics_delta, percentile
-from scripts.bench.suite_lib import best_point, parse_perf_csv, summarize_runs, triton_stats_delta
-from scripts.bench.suite_probes import (
-    Gauges,
-    chunks,
-    label_batch_and_wait,
-    run_cmd,
-    scrape,
-    triton_snapshot,
-)
+from scripts.bench.suite_lib import summarize_runs, triton_stats_delta
+from scripts.bench.suite_probes import Gauges, chunks, label_batch_and_wait, scrape, triton_snapshot
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
 from scripts.lib import api_auth_httpx
-from src.config.settings import TritonModelConfig
 
 
 CROPS_PAGE = 500  # the most ``GET /crops`` serves in one page
@@ -45,72 +36,12 @@ VLM_CLASSES = (
     'chair',
     'bottle',
 )
-PERF_MODELS = (
-    TritonModelConfig.YOLO_MODEL,
-    TritonModelConfig.PE_IMAGE_MODEL,
-    TritonModelConfig.FACE_DETECT_MODEL,
-    TritonModelConfig.ARCFACE_MODEL,
-    TritonModelConfig.CLIP_IMAGE_MODEL,
-)
-PERF_BATCHES = (1, 8, 16, 32)
 ENDPOINTS = (
     ('detect', '/detect'),
     ('embed_image', '/embed/image'),
     ('faces_detect', '/faces/detect'),
     ('ocr_predict', '/ocr/predict'),
 )
-SDK_IMAGE = 'nvcr.io/nvidia/tritonserver:26.11-py3-sdk'
-
-
-def phase_triton(args: argparse.Namespace) -> dict[str, Any]:
-    outdir = args.perf_dir
-    outdir.mkdir(parents=True, exist_ok=True)
-    result: dict[str, Any] = {}
-    for model in args.perf_models.split(','):
-        for batch in (int(b) for b in args.perf_batches.split(',')):
-            csv_name = f'{model}_b{batch}.csv'
-            run_cmd(
-                [
-                    'docker',
-                    'run',
-                    '--rm',
-                    '--name',
-                    f'{args.project}-pa-{model}-{batch}',
-                    '--user',
-                    f'{os.getuid()}:{os.getgid()}',
-                    '--network',
-                    f'{args.project}_triton_net',
-                    '-v',
-                    f'{outdir}:/out',
-                    SDK_IMAGE,
-                    'perf_analyzer',
-                    '-m',
-                    model,
-                    '-u',
-                    f'{args.project}-triton:8001',
-                    '-i',
-                    'grpc',
-                    '-b',
-                    str(batch),
-                    '--concurrency-range',
-                    args.perf_concurrency,
-                    '--measurement-interval',
-                    str(args.perf_interval_ms),
-                    '--stability-percentage',
-                    '10',
-                    '-f',
-                    f'/out/{csv_name}',
-                ],
-                timeout=900,
-            )
-            path = outdir / csv_name
-            rows = parse_perf_csv(path.read_text()) if path.is_file() else []
-            result.setdefault(model, {})[str(batch)] = {
-                'points': rows,
-                'best': best_point(rows) if rows else None,
-            }
-    return result
-
 
 # ---------------------------------------------------------------- endpoints
 

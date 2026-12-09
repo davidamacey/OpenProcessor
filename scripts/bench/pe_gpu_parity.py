@@ -1,12 +1,12 @@
 """Do the cards agree? PE embeddings of the same crops, captured on one GPU at a time.
 
-    pe_gpu_parity.py capture --triton-url triton-server:8001 --images DIR --label gpu1 \\
+    pe_gpu_parity.py capture --triton-url frame-engine:8001 --images DIR --label gpu1 \\
         --out artifacts_local/bench/pe_gpu/gpu1.npz [--count 256]
     pe_gpu_parity.py compare A.npz B.npz [C.npz ...]
 
 ``capture`` encodes the first ``--count`` pinned images (resize, centre crop, uint8, exactly the
 ingest preprocessing) through ``pe_image_encoder`` in batches of 32 and stores the vectors. Run
-it once per card against a Triton that sees only that card (``TRITON_GPU_ID=<n>``), from a
+it once per card against a Triton that sees only that card (``FRAME_ENGINE_GPU_ID=<n>``), from a
 container on the Triton network that has ``tritonclient`` (the API image). ``compare`` prints,
 for every pair, the cosine between the two vectors of the same crop and how many are bit-identical.
 """

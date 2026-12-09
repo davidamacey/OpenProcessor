@@ -261,7 +261,7 @@ async def test_the_embedding_mask_equals_resolving_classes_first(
     classes: list[str],
     record_rows: Record,
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     svc, _engine, sizes = _name_registry_service(
         tmp_path, assigns_class=assigns_class, mode=mode, classes=classes
     )
@@ -297,7 +297,7 @@ async def test_a_plan_that_skips_a_class_leaves_that_crop_without_a_vector_and_u
 ) -> None:
     """With ``embed_classes`` the engine answers only the picked rows; the API must read each
     detection's own row (here the one detection is the only row or no row), never a shifted one."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     svc, engine, sizes = _name_registry_service(
         tmp_path, assigns_class=False, mode='selected', classes=classes
     )

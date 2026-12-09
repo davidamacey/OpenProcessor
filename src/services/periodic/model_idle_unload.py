@@ -1,6 +1,6 @@
 """``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
 
-Scheduled every 60 s only under ``OP_TRITON_ON_DEMAND=true`` with ``OP_TRITON_IDLE_UNLOAD_S`` above 0
+Scheduled every 60 s only under ``OP_MODEL_ON_DEMAND=true`` with ``OP_MODEL_IDLE_UNLOAD_S`` above 0
 (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
 them to the model servers' control APIs (``src/services/models/triton_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
@@ -10,7 +10,7 @@ A model that any project's active region profile names as its detector is never 
 both a base model and a region detector); a stored profile that no longer decodes stops the pass, as it stops a
 model delete.
 
-``OP_TRITON_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
+``OP_MODEL_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
 
 On the home footprints the same tick first runs the home GPU sequencer
@@ -97,8 +97,8 @@ async def tick() -> dict[str, Any]:
         return {'skipped': 'idle unload is off'}
     preloaded = model_residency.preloaded_models()
     if preloaded is None:
-        logger.warning('model_idle_unload_refused', reason='OP_TRITON_PRELOAD is not set')
-        return {'skipped': 'OP_TRITON_PRELOAD is not set, so the resident models are not known'}
+        logger.warning('model_idle_unload_refused', reason='OP_MODEL_PRELOAD is not set')
+        return {'skipped': 'OP_MODEL_PRELOAD is not set, so the resident models are not known'}
     triton = _Triton()
     result: dict[str, Any] = {}
     if sequencer:

@@ -1,0 +1,215 @@
+"""A 0.7.0 ``.env`` is upgraded in place: Triton-era names renamed, retired ones stripped, a backup kept.
+
+The upgrade is the installer's re-run (``setup-openprocessor.sh``, which ``./openprocessor upgrade``
+runs). The names come from the one list the refusal uses, ``scripts/lib/retired_env.sh``, so what is
+migrated is exactly what would otherwise be refused. The test of the result is the refusal itself: the
+upgraded file passes ``refuse_retired_env`` and the Python guard.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+from typing import TYPE_CHECKING
+
+import pytest
+from _setup_dry_run_helpers import configure, dry
+from installer_harness import REPO_ROOT
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from installer_harness import Shimmed
+
+V070_ENV = """\
+# a 0.7.0 install
+COMPOSE_PROJECT_NAME=openprocessor
+OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder
+OP_TRITON_ON_DEMAND=true
+OP_TRITON_IDLE_UNLOAD_S=300
+OP_TRITON_MODEL_REPO=/models
+OP_TRITON_IMAGE=registry.example/triton:custom
+OP_TRITON_HTTP_URL=http://triton-server:8000
+OP_HOME_TRITON_MEM_RESERVATION=2g
+TRITON_GPU_ID=1
+TRITON_HTTP_PORT=4600
+TRITON_GRPC_PORT=4601
+TRITON_METRICS_PORT=4602
+SEGMENTER_INSTANCES=2
+SEGMENTER_SHARED_WEIGHTS=1
+SEGMENTER_COMPILE=0
+SEGMENTER_ENABLE_MASKS=1
+SEGMENTER_DEVICE=cuda:0
+SEGMENTER_GPU_ID=0
+# OP_TRITON_PRELOAD=a-comment-is-left-alone
+"""
+
+RENAMED = {
+    'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
+    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
+    'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
+    'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
+    'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
+    'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
+}
+STRIPPED = (
+    'OP_TRITON_IMAGE',
+    'OP_TRITON_HTTP_URL',
+    'TRITON_HTTP_PORT',
+    'TRITON_GRPC_PORT',
+    'TRITON_METRICS_PORT',
+    'SEGMENTER_INSTANCES',
+    'SEGMENTER_SHARED_WEIGHTS',
+    'SEGMENTER_COMPILE',
+    'SEGMENTER_ENABLE_MASKS',
+    'SEGMENTER_DEVICE',
+)
+
+
+def _sh(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['bash', '-c', f'source {REPO_ROOT}/scripts/lib/retired_env.sh; {script}', 'x', *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+
+def _keys(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        if '=' in line and not line.startswith('#'):
+            k, v = line.split('=', 1)
+            out[k] = v
+    return out
+
+
+def test_a_v070_env_is_refused_before_and_clean_after_the_migration(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text(V070_ENV)
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
+    done = _sh('migrate_retired_env "$1"', str(env))
+    assert done.returncode == 0, done.stderr
+    keys = _keys(env)
+    for old, new in RENAMED.items():
+        assert old not in keys
+        assert new in keys
+    assert keys['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
+    assert keys['FRAME_ENGINE_GPU_ID'] == '1'
+    for gone in STRIPPED:
+        assert gone not in keys
+    assert keys['SEGMENTER_GPU_ID'] == '0'
+    assert '# OP_TRITON_PRELOAD=a-comment-is-left-alone' in env.read_text()
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_the_migrated_env_passes_the_python_guard(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text(V070_ENV)
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    code = 'from src.config.retired_env import reject_retired_env; reject_retired_env(); print("clean")'
+    done = subprocess.run(
+        [str(REPO_ROOT / '.venv/bin/python'), '-c', code],
+        cwd=REPO_ROOT,
+        env={**{k: v for k, v in os.environ.items() if k in ('PATH', 'HOME')}, **_keys(env)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert 'clean' in done.stdout
+
+
+def test_the_old_env_is_kept_as_a_private_backup(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text(V070_ENV)
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    backup = tmp_path / '.env.pre-0.8.0'
+    assert backup.read_text() == V070_ENV
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+def test_a_second_run_changes_nothing_and_keeps_the_first_backup(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text(V070_ENV)
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    once = env.read_text()
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert env.read_text() == once
+    assert (tmp_path / '.env.pre-0.8.0').read_text() == V070_ENV
+
+
+def test_a_value_already_under_the_new_name_wins(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text('OP_TRITON_PRELOAD=old\nOP_MODEL_PRELOAD=new\n')
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _keys(env) == {'OP_MODEL_PRELOAD': 'new'}
+
+
+def test_a_clean_env_is_not_touched_and_gets_no_backup(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text('OP_MODEL_PRELOAD=a\n')
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert env.read_text() == 'OP_MODEL_PRELOAD=a\n'
+    assert not (tmp_path / '.env.pre-0.8.0').exists()
+
+
+def test_a_name_with_no_safe_migration_is_still_refused(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text('OP_TRITON_PRELOAD=a\nOP_INGEST_GPU_MIN_MEGAPIXELS=3\n')
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    refused = _sh('refuse_retired_env "$1"', str(env))
+    assert refused.returncode == 2
+    assert 'OP_INGEST_GPU_MIN_MEGAPIXELS was removed' in refused.stderr
+    assert 'OP_TRITON_PRELOAD' not in refused.stderr
+
+
+def test_the_installer_rerun_upgrades_a_v070_env_and_starts_clean(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    env = shimmed.root / 'inst' / '.env'
+    env.write_text(env.read_text() + V070_ENV.split('\n', 2)[2])
+    assert dry(shimmed).returncode == 0
+    assert 'OP_TRITON_PRELOAD' in env.read_text(), 'a dry run must not rewrite the file'
+    done = configure(shimmed)
+    assert done.returncode == 0, done.stderr
+    keys = _keys(env)
+    assert 'OP_TRITON_PRELOAD' not in keys
+    assert keys['OP_MODEL_ON_DEMAND'] == 'true'
+    assert 'SEGMENTER_INSTANCES' not in keys
+    assert (shimmed.root / 'inst' / '.env.pre-0.8.0').is_file()
+
+
+@pytest.mark.parametrize('command', ['upgrade', 'repair'])
+def test_the_cli_does_not_refuse_the_commands_that_run_the_upgrade(
+    shimmed: Shimmed, command: str
+) -> None:
+    assert configure(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    (inst / '.env').write_text((inst / '.env').read_text() + 'OP_TRITON_PRELOAD=a\n')
+    done = subprocess.run(
+        [str(inst / 'openprocessor'), command, '--help'],
+        check=False,
+        cwd=str(shimmed.root),
+        env=shimmed.env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        start_new_session=True,
+    )
+    assert 'retired env' not in done.stdout + done.stderr
+    assert 'was renamed to' not in done.stdout + done.stderr
+
+
+def test_the_gpu_id_is_carried_over_only_when_the_engine_has_none(tmp_path: Path) -> None:
+    unset = tmp_path / 'unset.env'
+    unset.write_text('TRITON_GPU_ID=2\n')
+    assert _sh('migrate_retired_env "$1"', str(unset)).returncode == 0
+    assert _keys(unset) == {'FRAME_ENGINE_GPU_ID': '2'}
+    set_already = tmp_path / 'set.env'
+    set_already.write_text('TRITON_GPU_ID=2\nFRAME_ENGINE_GPU_ID=0\n')
+    assert _sh('migrate_retired_env "$1"', str(set_already)).returncode == 0
+    assert _keys(set_already) == {'FRAME_ENGINE_GPU_ID': '0'}

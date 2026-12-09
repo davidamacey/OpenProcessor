@@ -36,7 +36,7 @@ POLICY_URL = '/curation/projects/default/ingest/policy'
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / 'models'
     (root / 'det').mkdir(parents=True)
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(root))
+    monkeypatch.setenv('OP_MODEL_REPO', str(root))
     load_label_names.cache_clear()
     return root
 

@@ -1,4 +1,4 @@
-"""gpu_pe_placement: what `openprocessor gpu plan` says about TRITON_GPU_ID lists.
+"""gpu_pe_placement: what `openprocessor gpu plan` says about FRAME_ENGINE_GPU_ID lists.
 
 The table rows are ``index|name|total_mib|used_mib|compute_cap``.
 """
@@ -97,14 +97,14 @@ def test_cards_of_different_compute_capability_refuse() -> None:
     assert any('compute capabilities' in p for p in out['problem'])
 
 
-def test_a_card_without_room_for_an_instance_refuses_unless_triton_runs() -> None:
+def test_a_card_without_room_for_an_instance_refuses_unless_the_engine_runs() -> None:
     rows = [(0, A6000, 49140, 0, '8.6'), (1, TI, 12288, 11500, '8.6')]
     rc, out = placement('0,1', rows)
     assert rc == 1
     assert any('GPU 1 has 788 MiB free' in p for p in out['problem'])
     rc, out = placement('0,1', rows, running=1)
     assert rc == 0
-    assert any('Triton is running' in w for w in out['warn'])
+    assert any('the engine is running' in w for w in out['warn'])
 
 
 def test_a_12_gb_card_is_refused_as_the_primary_but_serves_as_a_secondary() -> None:

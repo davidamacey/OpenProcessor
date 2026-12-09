@@ -68,8 +68,8 @@ def _unloaded() -> list[dict[str, str]]:
 
 
 async def test_unloaded_engines_pass_when_on_demand_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'yolo11_small_trt_end2end')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     _index(monkeypatch, _unloaded())
     await core_library._require_engines_ready(core_library.install_encoder())
 
@@ -77,7 +77,7 @@ async def test_unloaded_engines_pass_when_on_demand_is_on(monkeypatch: pytest.Mo
 async def test_unloaded_engines_refuse_when_on_demand_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
+    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
     _index(monkeypatch, _unloaded())
     with pytest.raises(EmbeddingSpaceError):
         await core_library._require_engines_ready(core_library.install_encoder())
@@ -86,8 +86,8 @@ async def test_unloaded_engines_refuse_when_on_demand_is_off(
 async def test_missing_and_failed_engines_refuse_even_on_demand(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'yolo11_small_trt_end2end')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     failed = [{'name': MOBILECLIP[0], 'state': 'UNAVAILABLE', 'reason': 'failed to load'}]
     _index(monkeypatch, failed)
     with pytest.raises(EmbeddingSpaceError) as raised:

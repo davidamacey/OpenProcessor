@@ -75,11 +75,11 @@ def test_the_checkout_setup_counts_free_memory_not_total(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize('profile', PROFILES)
-def test_triton_need_equals_the_gpu_plan_primary_model_table(profile: str) -> None:
+def test_engine_need_equals_the_gpu_plan_primary_model_table(profile: str) -> None:
     arms = re.findall(r'(\w+|\*)\) primary_mib=(\d+)', CLI_GPU_SH.read_text())
     # the `*)` arm is standard
     table = {('standard' if arm == '*' else arm): mib for arm, mib in arms}
-    assert int(_installer(f'_triton_need_gb {profile}')) * 1024 == int(table[profile])
+    assert int(_installer(f'_engine_need_gb {profile}')) * 1024 == int(table[profile])
 
 
 @pytest.mark.parametrize('profile', PROFILES)

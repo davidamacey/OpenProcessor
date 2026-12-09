@@ -21,7 +21,7 @@ _setup_faces_on() {
     model_setup_faces_enabled
 }
 
-# _setup_required_models: the Triton models setup waits for, one per line: the core tier's
+# _setup_required_models: the models setup waits for, one per line: the core tier's
 # models from model_setup_required_models (PE with the pe core encoder, MobileCLIP with
 # OP_CORE_ENCODER=mobileclip, the face models only when faces are on) plus the OCR engines the
 # smoke test calls.
@@ -68,7 +68,7 @@ start_services_step() {
     storage_check_data_location "$PROJECT_DIR"
     backup_nas_prepare "$PROJECT_DIR" || return 1
 
-    # Start all services (now that model.plan files exist, triton-server will load them)
+    # Start all services (the engine loads the model weights installed above)
     log_info "Starting all services..."
     dc up -d --remove-orphans
 
@@ -79,67 +79,13 @@ start_services_step() {
 wait_for_services() {
     print_section "Waiting for Services"
 
-    # Wait for Triton HTTP endpoint (up to 5 minutes for first-time model loading)
-    log_info "Waiting for Triton HTTP endpoint..."
-    local triton_http=false
-    for i in {1..150}; do
-        if curl -s localhost:${TRITON_HTTP_PORT}/v2/health/ready > /dev/null 2>&1; then
-            triton_http=true
-            break
-        fi
-        printf "\r  Waiting for Triton... %ds " "$((i * 2))"
-        sleep 2
-    done
-    echo ""
-
-    if [[ "$triton_http" != "true" ]]; then
-        log_warn "Triton HTTP endpoint not responding after 300s"
-        log_info "Triton may still be loading models. Check: docker compose logs triton-server"
-        log_info "Continuing setup - smoke tests may fail."
-        # Don't return 1 here; let smoke tests diagnose specific failures
-    else
-        log_success "Triton HTTP endpoint ready"
-    fi
-
-    # Wait for required models to load
-    log_info "Waiting for TensorRT models to load..."
-    local required_models
-    mapfile -t required_models < <(_setup_required_models)
-    local all_loaded=false
-
-    for i in {1..90}; do # Wait up to 3 minutes for models
-        local loaded=0
-        local total=${#required_models[@]}
-
-        for model in "${required_models[@]}"; do
-            # Triton returns HTTP 200 with empty body when model is ready
-            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
-                loaded=$((loaded + 1))
-            fi
-        done
-
-        printf "\r  Models loaded: %d/%d " "$loaded" "$total"
-
-        if [[ $loaded -eq $total ]]; then
-            all_loaded=true
-            break
-        fi
-        sleep 2
-    done
-    echo ""
-
-    if [[ "$all_loaded" == "true" ]]; then
-        log_success "All TensorRT models loaded"
+    # Wait for the models: the API is ready once the frame engine has loaded the required ones.
+    log_info "Waiting for the models to load (bound ${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}s, OP_READY_TIMEOUT)..."
+    if api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}"; then
+        log_success "All required models loaded"
     else
         log_warn "Some models may not be loaded yet - continuing anyway"
-        log_info "Loaded models:"
-        for model in "${required_models[@]}"; do
-            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
-                log_success "  $model"
-            else
-                log_warn "  $model (not ready)"
-            fi
-        done
+        log_info "Check: docker compose logs frame-engine"
     fi
 
     # Wait for API
@@ -257,15 +203,13 @@ run_smoke_test() {
         failed=$((failed + 1))
     fi
 
-    # Test 6: Triton model count
-    log_info "Checking Triton models..."
-    local model_count
-    model_count=$(curl -s -X POST localhost:${TRITON_HTTP_PORT}/v2/repository/index 2> /dev/null | grep -o '"name"' | wc -l)
-    if [[ "$model_count" -ge 5 ]]; then
-        log_success "[6/7] Triton models - PASS ($model_count models loaded)"
+    # Test 6: the engine is ready
+    log_info "Checking the frame engine..."
+    if dc exec -T frame-engine op-frame-engine health > /dev/null 2>&1; then
+        log_success "[6/7] Frame engine - PASS (ready)"
         passed=$((passed + 1))
     else
-        log_warn "[6/7] Triton models - WARN (only $model_count models)"
+        log_warn "[6/7] Frame engine - WARN (not ready)"
     fi
 
     # Test 7: Ingest (stores the image in the core library)
@@ -307,7 +251,7 @@ print_success_summary() {
     echo "Services running:"
     echo "  API:         http://localhost:${API_PORT}"
     echo "  API Docs:    http://localhost:${API_PORT}/docs"
-    echo "  Triton:      http://localhost:${TRITON_HTTP_PORT}"
+    echo "  Engine:      http://localhost:${FRAME_ENGINE_METRICS_PORT}/metrics"
     echo "  Grafana:     http://localhost:${GRAFANA_PORT} (admin/admin)"
     echo ""
     echo "Quick test:"
@@ -343,10 +287,10 @@ The steps above set up core inference only. To also get curation
 (active-learning labeling, clustering, region detection, training):
 
   1. Export the semantic-search encoder (required, not optional):
-       make export-pe
-     pe_image_encoder is in the default OP_TRITON_PRELOAD list (docker-compose.yml;
-     set OP_TRITON_PRELOAD in .env only to load fewer models); restart Triton so it
-     loads: make restart-triton
+       ./openprocessor models install --only pe
+     pe_image_encoder is in the default OP_MODEL_PRELOAD list (docker-compose.yml;
+     set OP_MODEL_PRELOAD in .env only to load fewer models); restart the engine so it
+     loads: ./openprocessor restart frame-engine
 
   2. Seed a class registry (there is no default one):
        Add classes via POST {API}/curation/projects/default/classes, or via the

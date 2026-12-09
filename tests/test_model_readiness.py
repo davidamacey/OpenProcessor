@@ -186,8 +186,8 @@ def _split_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,pe_image_encoder')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,pe_image_encoder')
     required = mr.required_model_names()
     assert mr.on_demand_model_names(required) == [
         n for n in required if n not in ('a', 'pe_image_encoder')
@@ -203,11 +203,11 @@ def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
 def test_nothing_is_on_demand_unless_the_switch_is_on_and_the_preload_list_is_known(
     monkeypatch: pytest.MonkeyPatch, on_demand: str, preload: str | None
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', on_demand)
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
     if preload is None:
-        monkeypatch.delenv('OP_TRITON_PRELOAD', raising=False)
+        monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
     else:
-        monkeypatch.setenv('OP_TRITON_PRELOAD', preload)
+        monkeypatch.setenv('OP_MODEL_PRELOAD', preload)
     assert mr.on_demand_model_names(mr.required_model_names()) == []
 
 
@@ -220,8 +220,8 @@ async def test_ready_stays_green_while_an_on_demand_model_is_unloaded(
     from src.routers import health
     from src.services.models import triton_control
 
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,b,pe_image_encoder')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b,pe_image_encoder')
     required = mr.required_model_names()
     asked: list[str] = []
 
@@ -251,8 +251,8 @@ async def test_ready_is_red_when_an_on_demand_model_is_not_in_the_repository(
     from src.routers import health
     from src.services.models import triton_control
 
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a,b')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b')
 
     async def index(_self: object) -> list[dict[str, str]]:
         return [_entry(n, 'READY') for n in mr.required_model_names() if n != 'c']
@@ -485,8 +485,8 @@ def _both_built_pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         'OP_REQUIRED_MODELS', f'pe_image_encoder,pe_crop_encoder,{",".join(MOBILECLIP)}'
     )
-    monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
-    monkeypatch.delenv('OP_TRITON_PRELOAD', raising=False)
+    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
+    monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')

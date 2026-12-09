@@ -1,4 +1,4 @@
-"""Pin per-service mounts, environment wiring and Triton server flags."""
+"""Pin per-service mounts and environment wiring."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_evaluator_gets_the_same_mlflow_tracking_url_as_the_trainer() -> None:
 def test_api_evaluator_segmenter_gpu_ids_are_env_driven_not_hardcoded() -> None:
     """api, curation-evaluator
     and segmenter used to hardcode device_ids: ['0'] regardless of
-    TRITON_GPU_ID/VLM_GPU_ID, so a host whose free GPU wasn't 0 needed a
+    FRAME_ENGINE_GPU_ID/VLM_GPU_ID, so a host whose free GPU wasn't 0 needed a
     compose edit to run them at all."""
     services = _services()
     expectations = {
@@ -88,23 +88,16 @@ def test_no_service_mounts_the_retired_crop_cache_volume() -> None:
         assert not any('CROP_CACHE' in e for e in env), (name, env)
 
 
-def test_segmenter_hf_cache_mounted_at_appuser_home() -> None:
-    """ST-2: the segmenter container runs as uid 1000 (``appuser``) with
-    ``HF_HOME=/home/appuser/.cache/huggingface``. A cache bind at
-    ``/root/.cache/huggingface`` silently misses (wrong user), so the ~3.3G
-    of gated SAM3 weights land in the writable container layer and
-    re-download on every recreate instead of hitting the nvme bind."""
-    mounts = [str(v) for v in (_services()['segmenter'].get('volumes') or [])]
-    assert any(m.endswith(':/home/appuser/.cache/huggingface') for m in mounts), mounts
-    assert not any(m.endswith(':/root/.cache/huggingface') for m in mounts), mounts
-
-
-def test_triton_does_not_log_every_pinned_memory_allocation() -> None:
-    """`--log-verbose=1` printed an allocation and a free line for every tensor of every
-    request (12,038 lines in one 2,000-image window) and bought nothing in production."""
-    command = _services()['triton-server']['command']
-    assert '--log-verbose=0' in command
-    assert not any(a.startswith('--log-verbose=') and a != '--log-verbose=0' for a in command)
+def test_segmenter_reads_its_weights_from_a_read_only_folder_and_holds_no_token() -> None:
+    """The installer fetches the three SAM 3 files on the host; the container mounts the folder
+    read-only at SEGMENTER_MODEL_DIR and never sees a HuggingFace token or cache."""
+    service = _services()['segmenter']
+    mounts = [str(v) for v in (service.get('volumes') or [])]
+    assert any(m.endswith(':/models/sam3:ro') for m in mounts), mounts
+    env = {str(e).partition('=')[0]: str(e).partition('=')[2] for e in service['environment']}
+    assert env['SEGMENTER_MODEL_DIR'] == '/models/sam3'
+    assert not {'HF_TOKEN', 'HF_HOME', 'HF_HUB_OFFLINE'} & set(env), env
+    assert not any('huggingface' in m for m in mounts), mounts
 
 
 def test_api_keeps_freed_pixel_buffers_instead_of_trimming_them() -> None:
@@ -224,22 +217,13 @@ def test_http_client_only_curation_services_stay_lightweight() -> None:
         )
 
 
-def test_pe_image_encoder_in_default_triton_preload_list() -> None:
+def test_pe_image_encoder_in_default_model_preload_list() -> None:
     """G-07: docs/CURATION.md calls pe_image_encoder required, not
-    optional -- it must be in the default OP_TRITON_PRELOAD list, not left for
+    optional -- it must be in the default OP_MODEL_PRELOAD list, not left for
     every deployment to add by hand."""
-    from compose._helpers import default_triton_preload
+    from compose._helpers import default_model_preload
 
-    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default_triton_preload())
-
-
-def test_triton_serves_partial_model_sets() -> None:
-    """The minimal setup profile skips OCR, and setup continues past a failed
-    export; with Triton's default exit-on-error a single missing engine in the
-    --load-model list kills the server, so nothing is served at all."""
-    cmd = [str(c) for c in _services()['triton-server']['command']]
-    assert '--exit-on-error=false' in cmd, cmd
-    assert '--strict-readiness=false' in cmd, cmd
+    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default_model_preload())
 
 
 def test_api_service_aggregates_metrics_across_workers() -> None:

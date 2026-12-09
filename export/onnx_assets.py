@@ -82,6 +82,20 @@ def fetch(file: str, dest: Path, sha256: str, *, source: str | None = None) -> P
     return dest
 
 
+def fetch_index(file: str, dest: Path, *, source: str | None = None) -> Path:
+    """Put the set's own index file (``manifest.json``) at ``dest``. It carries no pin of its own: it is
+    what names the SHA-256 of every other file, so a caller trusts the source it came from (a release
+    bundle verified against its SHA256SUMS, or the release URL over https).
+
+    Raises:
+        AssetUnavailableError: the file is not at the source, or the release URL cannot be reached.
+        AssetError: the source scheme is not allowed.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _copy(resolve_source(source), file, dest)
+    return dest
+
+
 def _copy(base: str, file: str, partial: Path) -> None:
     parsed = urlparse(base)
     if parsed.scheme == 'https':

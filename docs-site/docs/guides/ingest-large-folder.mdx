@@ -218,7 +218,7 @@ and above all on whether the databases sit on solid-state storage.
 
 **GPU decode.** Every photo goes to the frame engine,
 which decodes baseline JPEGs on the GPU and everything else on the CPU inside the engine.
-It needs about 6 GB more VRAM on the Triton card at the `full` sizes. While the engine is down a batch is
+It needs about 6 GB more VRAM on the frame engine's card at the `full` sizes. While the engine is down a batch is
 answered 503 with `Retry-After`; a bulk run waits and resumes, it does not fail files.
 Check with `./openprocessor gpu plan`.
 

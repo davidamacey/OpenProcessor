@@ -24,14 +24,13 @@ def test_dry_run_makes_no_mutating_docker_call_and_plans_every_step(shimmed: Shi
     joined = '\n'.join(dry_lines)
     for expected in (
         'docker pull davidamacey/openprocessor@sha256:',
-        'docker pull davidamacey/openprocessor-triton@sha256:',
+        'docker pull davidamacey/openprocessor-frame-engine@sha256:',
         'docker pull davidamacey/openprocessor-export@sha256:',
         'docker run --rm --gpus device=0',
-        'up -d triton-server',
         'model-export python -m export.preflight',
         '--entrypoint python model-export /app/export/sync_model_seed.py /opt/openprocessor/model_repo_seed /app/models',
-        'export/ultralytics_export.py',
-        'export_paddleocr_rec.py',
+        'export/install_weights.py --models-dir /app/models yolov11_small_trt_end2end',
+        'step ocr_weights',
         'up -d --remove-orphans',
     ):
         assert expected in joined, f'missing planned step: {expected}'
@@ -124,7 +123,7 @@ def test_container_name_owned_by_another_project_exits_3(shimmed: Shimmed) -> No
 def test_unprefixed_container_names_exit_3(shimmed: Shimmed) -> None:
     shimmed.flag(
         'config.json',
-        '{\n  "networks": {\n    "triton_net": {\n      "name": "opinst-test_triton_net"\n    }\n  },\n'
+        '{\n  "networks": {\n    "op_net": {\n      "name": "opinst-test_op_net"\n    }\n  },\n'
         '  "services": {\n    "api": {\n      "container_name": "openprocessor-api"\n    }\n  }\n}\n',
     )
     result = dry(shimmed)
@@ -135,7 +134,7 @@ def test_unprefixed_container_names_exit_3(shimmed: Shimmed) -> None:
 def test_wrong_network_name_exits_3(shimmed: Shimmed) -> None:
     shimmed.flag(
         'config.json',
-        '{\n  "networks": {\n    "triton_net": {\n      "name": "openprocessor_triton_net"\n    }\n  },\n'
+        '{\n  "networks": {\n    "op_net": {\n      "name": "openprocessor_op_net"\n    }\n  },\n'
         '  "services": {\n    "api": {\n      "container_name": "opinst-test-api"\n    }\n  }\n}\n',
     )
     assert dry(shimmed).returncode == 3
@@ -148,14 +147,14 @@ def _config_with_networks(networks: str) -> str:
     )
 
 
-OWN_NETWORK = '    "triton_net": {\n      "name": "opinst-test_triton_net"\n    }'
+OWN_NETWORK = '    "op_net": {\n      "name": "opinst-test_op_net"\n    }'
 
 
 def test_an_external_network_of_a_local_overlay_is_allowed(shimmed: Shimmed) -> None:
     shimmed.flag(
         'config.json',
         _config_with_networks(
-            OWN_NETWORK + ',\n    "s3gate": {\n      "name": "other_triton_net",\n'
+            OWN_NETWORK + ',\n    "s3gate": {\n      "name": "other_op_net",\n'
             '      "external": true\n    }\n'
         ),
     )
@@ -233,7 +232,7 @@ def test_port_base_moves_the_whole_block(shimmed: Shimmed) -> None:
     result = configure(shimmed, '--port-base', '4970')
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
-    assert (env['TRITON_HTTP_PORT'], env['API_PORT']) == ('4970', '4973')
+    assert (env['FRAME_ENGINE_METRICS_PORT'], env['API_PORT']) == ('4983', '4973')
 
 
 def test_port_base_moves_cropwright_with_the_block(shimmed: Shimmed) -> None:

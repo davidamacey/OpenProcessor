@@ -10,7 +10,7 @@ runs ``export/build_pe_engine.py`` in this image (TensorRT and Polygraphy are
 installed here; Triton only serves the plan):
 
 1. ``export/export_pe_image_encoder.py`` — PyTorch -> ONNX (this file)
-2. ``export/build_pe_trt.sh``            — ONNX -> TensorRT plan
+2. ``export/build_pe_engine.py``         — ONNX -> TensorRT plan
 
 Why this model matters
 ----------------------
@@ -66,17 +66,17 @@ Usage
 
 Then build the engine:
 
-    ONNX_PATH=/app/pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+    python export/build_pe_engine.py --onnx /app/pytorch_models/pe_image_encoder.onnx \
+        --plan <plan path> --min-shapes ... --opt-shapes ... --max-shapes ...   (see its docstring)
 
 The crop encoder (``--crop``)
 -----------------------------
 The same weights are exported a second time as a model of its own, ``pe_crop_encoder``, at a 224
 input (``pe_image_constants.CROP_IMAGE_SIZE``): the encoder of object crops, each box letterboxed
 whole (``scripts/bench/pe_preprocess.py`` ``letterbox_crop_rgb``). ``--crop`` presets the Triton name,
-the input size and the ONNX path for it; the build script takes ``PE_ROLE=crop``:
+the input size and the ONNX path for it; build it with the crop encoder's own plan path and shapes:
 
     python export/export_pe_image_encoder.py --crop
-    PE_ROLE=crop bash export/build_pe_trt.sh
 """
 
 from __future__ import annotations
@@ -356,7 +356,9 @@ def main(argv: list[str] | None = None) -> int:
         f'{cfg.output_name} [B, {cfg.embedding_dim}] FP32'
     )
     logger.info('Next:')
-    logger.info(f'  ONNX_PATH={onnx_path} bash export/build_pe_trt.sh')
+    logger.info(
+        f'  python export/build_pe_engine.py --onnx {onnx_path} --plan <plan path> (see its docstring)'
+    )
     logger.info('=' * 70)
 
     if problems:

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from compose._helpers import default_triton_preload
+from compose._helpers import default_model_preload
 
 from src.config import footprint as fp
 from src.config.env import EnvError
@@ -98,7 +98,7 @@ def test_preload_lists_grow_with_the_footprint_and_standard_keeps_the_compose_li
     assert set(tiny) < set(small8) < set(small12)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(small12) - set(small8)
     assert _shell('footprint_preload standard 24').stdout.strip() == ''
-    default = default_triton_preload()
+    default = default_model_preload()
     for model in small12:
         assert model in default
 
@@ -163,7 +163,7 @@ def test_footprint_is_read_from_the_environment_and_unknown_is_refused(
 
 def test_the_home_footprints_stage_only_where_the_plan_says() -> None:
     assert [fp.value(f, 'OP_STAGED_INGEST') for f in fp.FOOTPRINTS] == ['true', 'false', 'false']
-    assert [fp.value(f, 'OP_TRITON_ON_DEMAND') for f in fp.FOOTPRINTS] == ['true', 'true', 'false']
+    assert [fp.value(f, 'OP_MODEL_ON_DEMAND') for f in fp.FOOTPRINTS] == ['true', 'true', 'false']
 
 
 def test_floors_rise_with_the_footprint() -> None:

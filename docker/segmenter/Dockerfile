@@ -116,6 +116,7 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
 ENTRYPOINT ["op-segmenter"]
 
 ARG OP_BUILD_SHA=unknown
+ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.title="OpenProcessor Segmenter" \
       org.opencontainers.image.description="Promptable segmentation (SAM 3, sam3rs) for the detection cascade and the open-vocabulary pass; Rust" \
       org.opencontainers.image.vendor="OpenProcessor" \

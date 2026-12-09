@@ -14,9 +14,7 @@ declare -A REPOS=(
     ["ultralytics-official"]="https://github.com/ultralytics/ultralytics.git"
     ["ml-mobileclip"]="https://github.com/apple/ml-mobileclip.git"
     ["open_clip"]="https://github.com/mlfoundations/open_clip.git"
-    ["triton-server-yolo"]="https://github.com/levipereira/triton-server-yolo.git"
     ["DeepStream-Yolo"]="https://github.com/marcoslucianops/DeepStream-Yolo.git"
-    ["yolov8-triton"]="https://github.com/omarabid59/yolov8-triton.git"
 )
 
 # Descriptions for each repo
@@ -25,15 +23,13 @@ declare -A DESCRIPTIONS=(
     ["ultralytics-official"]="Official Ultralytics repo for comparison"
     ["ml-mobileclip"]="Apple MobileCLIP for CLIP embeddings"
     ["open_clip"]="OpenCLIP reference implementation"
-    ["triton-server-yolo"]="Triton YOLO server reference by levipereira"
     ["DeepStream-Yolo"]="DeepStream YOLO implementation reference"
-    ["yolov8-triton"]="YOLOv8 Triton deployment reference"
 )
 
 # Categories
 ESSENTIAL=("ultralytics-end2end" "ml-mobileclip")
 RECOMMENDED=("open_clip" "ultralytics-official")
-OPTIONAL=("triton-server-yolo" "DeepStream-Yolo" "yolov8-triton")
+OPTIONAL=("DeepStream-Yolo")
 
 print_usage() {
     echo "Usage: $0 [OPTIONS]"

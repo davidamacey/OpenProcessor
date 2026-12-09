@@ -118,7 +118,7 @@ models exported to ONNX/TensorRT.
 
 - `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
 - `export/download_paddleocr.py`: fetches the ONNX source models
-- No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by Triton
+- No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by the frame engine
 - The frame engine's `ocr` branch re-implements, in `engine/crates/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
 
 ---
@@ -141,7 +141,7 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 - `export/download_pe_weights.py`: downloads and SHA-256-verifies the
   pinned `PE-Core-L14-336.pt` checkpoint
 - `export/export_pe_image_encoder.py` / `export/export_pe_text_encoder.py`: export the vision/text towers to ONNX/TensorRT
-- `src/clients/pe_encoder.py`: runtime client (Triton, ONNX Runtime, or
+- `src/clients/pe_encoder.py`: runtime client (the frame engine, ONNX Runtime, or
   an in-process PyTorch fallback via the upstream `perception_models` package)
 - No PE-Core source code is vendored into this repository; the
   `perception_models` package is a pip dependency
@@ -1039,7 +1039,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 
 ### Per-model weight-license summary (redistributable vs. user-fetched)
 
-| Model (Triton name) | Weights source | Weight license | Redistributable? |
+| Model (repository name) | Weights source | Weight license | Redistributable? |
 |---|---|---|---|
 | YOLO11s end2end (`yolov11_small_trt_end2end`) | Ultralytics release assets | AGPL-3.0 | Yes, under AGPL |
 | YOLO26 (`yolo26_small_trt` / trainer base `yolo26s.pt`, `yolo26n.pt`) | Ultralytics | AGPL-3.0 | Yes, under AGPL |

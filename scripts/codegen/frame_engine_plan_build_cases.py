@@ -158,7 +158,7 @@ def _ingest(
     with tempfile.TemporaryDirectory() as tmp:
         labels = Path(tmp) / 'labels.txt'
         labels.write_text('\n'.join(LABELS) + '\n')
-        os.environ['OP_TRITON_MODEL_REPO'] = tmp
+        os.environ['OP_MODEL_REPO'] = tmp
         for image_model, crop_model, crop_size in encoders:
             ingest_gpu_decode.PE_IMAGE_MODEL = image_model
             ingest_gpu_decode.PE_CROP_MODEL = crop_model

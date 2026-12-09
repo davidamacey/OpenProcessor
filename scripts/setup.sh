@@ -35,7 +35,8 @@ export PROJECT_DIR
 source "${SCRIPT_DIR}/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/gpu.sh"
 source "${SCRIPT_DIR}/lib/download.sh"
-source "${SCRIPT_DIR}/lib/export.sh"
+source "${SCRIPT_DIR}/lib/api_ready.sh"
+source "${SCRIPT_DIR}/lib/model_setup.sh"
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
@@ -57,16 +58,15 @@ dc() { docker compose "${DC_FILES[@]}" "$@"; }
 # env_port() (scripts/lib/ports.sh) reads a single KEY=value
 # out of .env without sourcing the whole file. Smoke tests below hit
 # whatever ports THIS deployment's .env actually configured, not the
-# hardcoded defaults -- a remapped API_PORT/TRITON_HTTP_PORT
+# hardcoded defaults -- a remapped API_PORT/FRAME_ENGINE_METRICS_PORT
 # (e.g. a second isolated stack) must still smoke-test correctly.
 API_PORT="$(env_port API_PORT 4603)"
-TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
+FRAME_ENGINE_METRICS_PORT="$(env_port FRAME_ENGINE_METRICS_PORT 4613)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Default options
 AUTO_YES=false
-SKIP_EXPORT=false
-SKIP_DOWNLOAD=false
+SKIP_MODELS=false
 SKIP_START=false
 SELECTED_GPU=""
 FORCE_PROFILE=""
@@ -107,12 +107,8 @@ parse_args() {
                 OP_FOOTPRINT="$FOOTPRINT_CHOICE" # api_workers_for_host reads it
                 shift
                 ;;
-            --skip-export)
-                SKIP_EXPORT=true
-                shift
-                ;;
-            --skip-download)
-                SKIP_DOWNLOAD=true
+            --skip-models)
+                SKIP_MODELS=true
                 shift
                 ;;
             --skip-start)
@@ -153,11 +149,10 @@ Options:
   --yes, -y           Skip confirmation prompts (auto-accept defaults)
   --profile=NAME      Force GPU profile (minimal, small, standard, full)
   --gpu=ID            Use specific GPU ID (default: 0)
-  --footprint=NAME    tiny, small or standard: write that footprint's values (workers, memory, Triton
+  --footprint=NAME    tiny, small or standard: write that footprint's values (workers, memory, engine
                       preload) into a new .env; exits 4 when this host is below its floors.
                       The installer (setup-openprocessor.sh) also takes auto and picks it from the host
-  --skip-export       Skip TensorRT export (use existing models)
-  --skip-download     Skip model download (use existing)
+  --skip-models       Skip installing the model weights (use the ones in models/)
   --skip-start        Don't start services after setup
   --force             Re-apply profile and GPU to an existing .env, keeping its other values (default: never touch one)
   --curation          Print the curation/labeling subsystem next steps at the end
@@ -167,7 +162,7 @@ Examples:
   ./scripts/setup.sh                          # Interactive setup
   ./scripts/setup.sh --yes                    # Auto-accept defaults
   ./scripts/setup.sh --profile=minimal --yes  # Minimal profile, non-interactive
-  ./scripts/setup.sh --skip-export            # Skip long TensorRT export
+  ./scripts/setup.sh --skip-models            # Keep the model weights already in models/
   ./scripts/setup.sh --profile=standard --gpu=1 --yes  # Use GPU 1
   ./scripts/setup.sh --curation --yes         # Also print curation setup steps
 
@@ -202,7 +197,7 @@ print_banner() {
        |_|
 EOF
     echo -e "${NC}"
-    echo -e "  ${DIM}Visual AI API - Powered by NVIDIA Triton${NC}"
+    echo -e "  ${DIM}Visual AI API - GPU image engine in Rust${NC}"
     echo -e "  ${DIM}https://github.com/davidamacey/OpenProcessor${NC}"
     echo ""
 }
@@ -212,8 +207,8 @@ EOF
 # =============================================================================
 
 build_docker_images() {
-    if [[ "$SKIP_EXPORT" == "true" ]] && [[ "$SKIP_START" == "true" ]]; then
-        log_info "Skipping Docker build (export and start both skipped)"
+    if [[ "$SKIP_START" == "true" ]]; then
+        log_info "Skipping Docker build (start skipped)"
         return 0
     fi
 
@@ -223,103 +218,54 @@ build_docker_images() {
     # Fall back to building from Dockerfiles if pull fails (e.g., first release,
     # no internet, or user wants a custom build).
     log_step "Pulling pre-built images from Docker Hub..."
-    if dc pull api api-py triton-server 2> /dev/null; then
+    if dc pull api api-py frame-engine 2> /dev/null; then
         log_success "Pre-built images pulled from Docker Hub"
         return 0
     else
         log_warn "Could not pull pre-built images from Docker Hub"
-        log_info "Building from source instead (first run pulls base images ~15GB)..."
+        log_info "Building from source instead (first run pulls base images)..."
         echo ""
     fi
 
     # Build from Dockerfiles
-    log_step "Building api-py image..."
-    if ! dc build api-py; then
-        log_error "Failed to build api-py image"
-        log_info "Check your internet connection and disk space (need ~5GB free)"
-        return 1
-    fi
-    log_success "api-py image ready"
-
-    log_step "Building api image (the Rust front)..."
-    if ! dc build api; then
-        log_error "Failed to build api image"
-        log_info "Check your internet connection and disk space (need ~2GB free)"
-        return 1
-    fi
-    log_success "api image ready"
-
-    log_step "Building triton-server image..."
-    if ! dc build triton-server; then
-        log_error "Failed to build triton-server image"
-        log_info "Check your internet connection and disk space (need ~20GB free)"
-        return 1
-    fi
-    log_success "triton-server image ready"
+    local svc
+    for svc in api-py api frame-engine; do
+        log_step "Building ${svc} image..."
+        if ! dc build "$svc"; then
+            log_error "Failed to build ${svc} image"
+            log_info "Check your internet connection and disk space (need ~5GB free per image)"
+            return 1
+        fi
+        log_success "${svc} image ready"
+    done
 
     log_success "Docker images ready"
 }
 
 # =============================================================================
-# TensorRT Export
+# Model weights
 # =============================================================================
 
-export_models_step() {
-    if [[ "$SKIP_EXPORT" == "true" ]]; then
-        log_info "Skipping TensorRT export (--skip-export)"
+install_models_step() {
+    if [[ "$SKIP_MODELS" == "true" ]]; then
+        log_info "Skipping the model weights (--skip-models)"
         return 0
     fi
 
-    print_section "TensorRT Model Export"
+    print_section "Model weights"
 
-    # Check what's already exported
-    check_exported_models
-
-    # Check if all required models are already exported
-    if all_models_exported; then
-        log_success "All required models already exported!"
-
-        if [[ "$AUTO_YES" != "true" ]]; then
-            if ! confirm "Re-export models?" "N"; then
-                return 0
-            fi
-        else
-            return 0
-        fi
+    # The groups run in the export image and write models/<name>/1/ (verified safetensors and model.json);
+    # the engine loads them when it starts. A group the asset set has no weights for is skipped, not fatal.
+    local rc=0
+    OP_DIR="$PROJECT_DIR"
+    export OP_DIR
+    model_setup_run_groups "core curation" || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        log_warn "Some model groups failed (see .install/logs)"
+        log_info "Setup will continue with the models that installed. Retry: ./openprocessor models install"
     fi
-
-    echo ""
-    log_warn "TensorRT export can take 45-60 minutes for all models."
-    log_info "The GPU will be heavily utilized during this process."
-    echo ""
-
-    if [[ "$AUTO_YES" != "true" ]]; then
-        if ! confirm "Start TensorRT export?" "Y"; then
-            log_info "Skipping export. Run manually with: ./scripts/openprocessor.sh export all"
-            return 0
-        fi
-    fi
-
-    # All exports use 'docker compose run --rm --no-deps -T' to create temporary
-    # containers. This avoids the chicken-and-egg problem where triton-server
-    # crashes because model.plan files don't exist yet, and api crash-loops
-    # because it can't connect to triton-server.
-
-    # Export based on profile
-    # Use || true to prevent set -e from aborting setup on partial failures.
-    # Individual export functions log failures and export_all_models reports a summary.
-    # Setup should continue to start services with whatever models exported successfully.
-    local export_rc=0
-    if [[ "$SELECTED_PROFILE" == "minimal" ]]; then
-        export_essential_models || export_rc=$?
-    else
-        export_all_models || export_rc=$?
-    fi
-
-    if [[ $export_rc -ne 0 ]]; then
-        log_warn "Some model exports failed (exit code $export_rc)"
-        log_info "Setup will continue with successfully exported models."
-        log_info "Re-run failed exports later: ./scripts/openprocessor.sh export all"
+    if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
+        log_warn "The asset set has no verified weights yet for: ${MODEL_SETUP_UNAVAILABLE_GROUPS} (set OP_ONNX_ASSET_SOURCE in .env)"
     fi
 }
 
@@ -338,34 +284,15 @@ generate_configs_step() {
         }
     fi
 
-    # Generate Triton model configs
-    export GPU_PROFILE="$SELECTED_PROFILE" # the host-side export reads it for the TensorRT build target
+    # Generate the model configs
+    export GPU_PROFILE="$SELECTED_PROFILE"
     generate_all_configs "$SELECTED_PROFILE" "$GPU_ID"
 
     # Generate .env file (G-04: never overwrites an existing one unless
     # --force was passed)
     generate_env_file "$SELECTED_PROFILE" "$GPU_ID" "$FORCE_ENV"
 
-    write_triton_cards_overlay
     log_success "Configuration generated"
-}
-
-# Two or more cards in TRITON_GPU_ID: one Triton server per card, each pinned to its card's NUMA
-# node (docker-compose.triton-cards.yml, read by ./openprocessor). One card: no overlay, and a
-# stale one is removed. A topology the installer cannot read leaves the single-server layout.
-write_triton_cards_overlay() {
-    local overlay="${PROJECT_DIR}/docker-compose.triton-cards.yml" ids topo out
-    rm -f "$overlay"
-    ids="$(env_port TRITON_GPU_ID 0)"
-    [[ "$ids" == *,* ]] || return 0
-    command -v nvidia-smi &> /dev/null || return 0
-    topo="$(nvidia-smi topo -m 2> /dev/null)" || return 0
-    if out="$(gpu_triton_cards_overlay "$ids" "$topo")"; then
-        printf '%s\n' "$out" > "$overlay"
-        log_info "One Triton server per card: ${overlay##*/} (TRITON_GPU_ID=${ids})"
-    else
-        log_warn "TRITON_GPU_ID=${ids}: no per-card Triton servers (topology unreadable); one server uses all listed cards"
-    fi
 }
 
 # =============================================================================
@@ -388,17 +315,6 @@ main() {
     # Step 3: Create directories
     create_directories
 
-    # Step 4: Download models
-    # Allow partial failures: exports will re-attempt individual downloads as needed
-    local download_rc=0
-    local step_start=$SECONDS
-    download_models_step || download_rc=$?
-    if [[ $download_rc -ne 0 ]]; then
-        log_warn "Some model downloads failed. Setup will continue."
-        log_info "Missing models can be re-downloaded: ./scripts/openprocessor.sh download all"
-    fi
-    log_info "Download step: $(format_elapsed $((SECONDS - step_start)))"
-
     # Step 5: Pull or build Docker images
     step_start=$SECONDS
     if ! build_docker_images; then
@@ -412,13 +328,13 @@ main() {
     fi
     log_info "Docker image step: $(format_elapsed $((SECONDS - step_start)))"
 
-    # Step 6: Generate configuration (before export so configs match engines)
+    # Step 6: Generate configuration (before the weights so the seed and the profile configs are in place)
     generate_configs_step
 
-    # Step 7: Export to TensorRT
+    # Step 7: Install the model weights
     step_start=$SECONDS
-    export_models_step
-    log_info "TensorRT export step: $(format_elapsed $((SECONDS - step_start)))"
+    install_models_step
+    log_info "Model weights step: $(format_elapsed $((SECONDS - step_start)))"
 
     # Step 8: Start services
     step_start=$SECONDS

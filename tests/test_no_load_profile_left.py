@@ -1,6 +1,6 @@
 """``OP_LOAD_PROFILE`` and its two overlay files are gone: no tracked file may still use them.
 
-``OP_TRITON_PRELOAD`` (the models Triton loads at start) and ``OP_TRITON_ON_DEMAND`` (load the
+``OP_MODEL_PRELOAD`` (the models Triton loads at start) and ``OP_MODEL_ON_DEMAND`` (load the
 others on first use) replaced them (docs/design/deployment_profiles_plan.md, section 6.1). The
 retired name stays where it is refused, and in history files that record what was true then.
 """

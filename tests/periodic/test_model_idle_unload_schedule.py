@@ -14,8 +14,8 @@ TASK = 'op.periodic.model_idle_unload'
 
 
 def test_it_runs_every_minute_when_models_load_on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.delenv('OP_TRITON_IDLE_UNLOAD_S', raising=False)
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.delenv('OP_MODEL_IDLE_UNLOAD_S', raising=False)
     assert build_schedule()['model_idle_unload'] == {
         'task': TASK,
         'schedule': 60.0,
@@ -27,8 +27,8 @@ def test_it_runs_every_minute_when_models_load_on_demand(monkeypatch: pytest.Mon
 def test_it_is_absent_without_on_demand_or_with_a_zero_limit(
     monkeypatch: pytest.MonkeyPatch, on_demand: str, limit: str
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', on_demand)
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', limit)
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', limit)
     assert 'model_idle_unload' not in build_schedule()
 
 
@@ -37,10 +37,10 @@ def test_it_is_routed_to_the_periodic_queue() -> None:
 
 
 def test_the_limit_is_read_as_a_whole_number_of_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_TRITON_IDLE_UNLOAD_S', raising=False)
+    monkeypatch.delenv('OP_MODEL_IDLE_UNLOAD_S', raising=False)
     assert model_residency.idle_unload_s() == 300
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '90')
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '90')
     assert model_residency.idle_unload_s() == 90
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '-1')
-    with pytest.raises(ValueError, match='OP_TRITON_IDLE_UNLOAD_S'):
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '-1')
+    with pytest.raises(ValueError, match='OP_MODEL_IDLE_UNLOAD_S'):
         model_residency.idle_unload_s()

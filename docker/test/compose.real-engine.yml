@@ -35,7 +35,7 @@ services:
       - --log-info=true
     environment: !override
       CUDA_DEVICE_ORDER: PCI_BUS_ID
-      OP_TRITON_PRELOAD: yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector
+      OP_MODEL_PRELOAD: yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector
     volumes: !override
       - ${OP_TEST_TRITON_MODELS:?set OP_TEST_TRITON_MODELS}:/models:ro
     shm_size: 8g

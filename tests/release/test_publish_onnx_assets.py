@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -164,26 +163,6 @@ def test_verify_accepts_a_good_set_and_names_a_tampered_file(
     (out / 'pe_image_encoder.onnx').write_bytes(b'tampered')
     problems = pub.verify(out)
     assert any('pe_image_encoder.onnx' in p for p in problems)
-
-
-def test_the_table_covers_every_onnx_of_the_default_install_groups(pub) -> None:
-    """``scripts/lib/model_groups.sh`` names the ONNX each default group builds its engines from; the
-    publisher must carry each one, or a first boot would have to export it."""
-    script = (
-        'source scripts/lib/model_groups.sh; '
-        'for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do model_setup_group_engines "$g"; done'
-    )
-    out = subprocess.run(
-        ['bash', '-c', script], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30
-    ).stdout
-    wanted = {line.split('\t')[1] for line in out.splitlines() if line}
-    # The MobileCLIP encoders are an opt-in encoder under a research-only licence: never an asset.
-    wanted = {p for p in wanted if 'mobileclip' not in p}
-    # The plate reader's weights carry no licence from their publisher: the install fetches them from the
-    # publisher, pinned by SHA-256 (export/export_identity_text_reader.py), and we never republish them.
-    wanted = {p for p in wanted if not p.startswith('pytorch_models/identity_text/')}
-    published = {a.onnx for a in pub.ASSETS}
-    assert wanted <= published, sorted(wanted - published)
 
 
 def test_verify_names_a_model_the_set_does_not_carry(pub, source: Path, tmp_path: Path) -> None:

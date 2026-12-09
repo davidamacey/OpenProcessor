@@ -34,11 +34,11 @@ validation is never silently rendered broken.
 
 | Group     | id                     | Type         | What it shows |
 | --------- | ---------------------- | ------------ | ------------- |
-| System    | `system-overview`      | architecture | The Rust front, FastAPI, the engine and Triton, PostgreSQL, Valkey, the worker families and the opt-in tiers. |
+| System    | `system-overview`      | architecture | The Rust front, FastAPI, the frame engine, PostgreSQL, Valkey, the worker families and the opt-in tiers. |
 | System    | `backend-modules`      | architecture | The `src/` packages and the import direction between them. |
 | System    | `data-model`           | erd          | The main tables of the PostgreSQL schema at head 0068 and their keys. |
 | System    | `deployment-tiers`     | architecture | Compose layers, the core tier, the opt-in profiles, the installer and CLI. |
-| Workflows | `inference-and-ingest` | workflow     | One photo from request to stored, through the engine and Triton. |
+| Workflows | `inference-and-ingest` | workflow     | One photo from request to stored, through the engine. |
 | Workflows | `curation-workflow`    | workflow     | Ingest, region, cluster, label, train, promote. |
 | Workflows | `backup-and-restore`   | workflow     | The consistent backup, verify by restoring, prepare and swap. |
 | Sequences | `jobs-and-leases`      | sequence     | Start, claim, heartbeat, fence, reap. |

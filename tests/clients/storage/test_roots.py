@@ -75,7 +75,7 @@ def test_paths_come_from_the_existing_settings(
 ) -> None:
     curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'p'))
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path / 'm'))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path / 'm'))
     monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path / 's'))
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'st'))
     got = storage_root_paths()

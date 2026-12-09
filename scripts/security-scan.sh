@@ -21,7 +21,6 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 DOCKERHUB_USERNAME="${DOCKERHUB_USERNAME:-davidamacey}"
 REPO_API="${DOCKERHUB_USERNAME}/openprocessor"
-REPO_TRITON="${DOCKERHUB_USERNAME}/openprocessor-triton"
 SCAN_TARGET="${1:-all}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/security-reports}"
 SEVERITY_THRESHOLD="${SEVERITY_THRESHOLD:-MEDIUM}"
@@ -320,10 +319,6 @@ scan_component() {
             dockerfile="${PROJECT_DIR}/Dockerfile"
             image="${REPO_API}:latest"
             ;;
-        triton)
-            dockerfile="${PROJECT_DIR}/Dockerfile.triton"
-            image="${REPO_TRITON}:latest"
-            ;;
         *)
             print_error "Invalid component: ${component}"
             return 1
@@ -459,8 +454,7 @@ Tools used:
 
 Options:
     api         Scan only API image (api/FastAPI)
-    triton      Scan only Triton image (inference server)
-    all         Scan both images (default)
+    all         Scan the image (default)
     install     Install all required tools
     help        Show this help message
 
@@ -531,7 +525,7 @@ main() {
             show_usage
             exit 0
             ;;
-        api | triton)
+        api)
             # Check required tools
             install_trivy
             install_grype
@@ -551,12 +545,7 @@ main() {
             check_dockle
 
             scan_component "api"
-            api_exit=$?
-
-            scan_component "triton"
-            triton_exit=$?
-
-            exit_code=$((api_exit + triton_exit))
+            exit_code=$?
             ;;
         *)
             print_error "Invalid option: ${SCAN_TARGET}"

@@ -35,14 +35,14 @@ def test_a_refused_probe_prints_one_http_code_not_two(shimmed: Shimmed, inst: Pa
 
 def test_status_probes_the_ports_in_this_installs_env(shimmed: Shimmed, inst: Path) -> None:
     with (inst / '.env').open('a') as env:
-        env.write('API_PORT=5703\nTRITON_HTTP_PORT=5700\n')
+        env.write('API_PORT=5703\nFRAME_ENGINE_METRICS_PORT=5713\n')
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))
-    assert 'localhost:5700/' in urls
+    assert 'localhost:5713/' in urls
     assert 'localhost:5703/' in urls
-    assert 'localhost:4600' not in urls
-    assert 'Triton (5700)' in done.stdout
+    assert 'localhost:4613' not in urls
+    assert 'Frame engine (5713)' in done.stdout
 
 
 def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, inst: Path) -> None:
@@ -52,10 +52,10 @@ def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, i
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))
-    assert ':4600' not in urls
+    assert ':4613' not in urls
     assert ':4605' not in urls
     out = _plain(done.stdout)
-    assert 'Triton (4600):    not part of this install' in out
+    assert 'Frame engine (4613): not part of this install' in out
     assert 'Grafana (4605):   not part of this install' in out
     assert 'API (4603):       healthy' in out
     assert re.search(r'library-render:\s+not part of this install', out)

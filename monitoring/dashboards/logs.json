@@ -1,7 +1,7 @@
 {
   "uid": "op-logs",
   "title": "OpenProcessor / Logs",
-  "description": "Loki log volume, errors and warnings for the API and Triton services.",
+  "description": "Loki log volume, errors and warnings for the API and frame engine services.",
   "tags": [
     "openprocessor",
     "logs"

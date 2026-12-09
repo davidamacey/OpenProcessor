@@ -18,7 +18,7 @@ schemas, open the running API's `/docs`.
 | POST | `/detect/batch` | `images` (up to 64); same query | One result per image |
 
 `model_name` selects any loaded detector, YOLO11 end2end or YOLO26 alike:
-the output format is resolved from Triton metadata.
+the output format is resolved from the model's metadata.
 
 ```bash
 curl -X POST "http://localhost:4603/detect?confidence=0.3" -F "image=@photo.jpg"
@@ -101,9 +101,9 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/models` | Models in the Triton repository |
+| GET | `/models` | Models in the model repository |
 | POST | `/models/upload` | Upload a checkpoint (`file`; form `triton_name`, `max_batch`, `formats`, `auto_load`) |
-| POST | `/models/{model_name}/export` | Export to TensorRT in the background |
+| POST | `/models/{model_name}/export` | Export in the background |
 | GET | `/models/export/{task_id}`, `/models/exports` | Export task status |
 | GET | `/models/{model_name}/status` | Load status |
 | POST | `/models/{model_name}/load`, `/models/{model_name}/unload` | Runtime load / unload (a load of a loaded model unloads it first and waits, so it answers unavailable for a second or two) |
@@ -147,7 +147,7 @@ five x/y pairs):
 ```
 
 Status codes of the face routes (`/faces/*` and the face search routes): `400` when the image
-cannot be decoded, `503` when the face models fail (the Triton call, or a landmark count that does
+cannot be decoded, `503` when the face models fail (the model call, or a landmark count that does
 not match the boxes), `400 faces_disabled` while `OP_FACES_ENABLED=false`. They used to answer `500`
 with `status: error` for the first two.
 

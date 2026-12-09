@@ -4,7 +4,7 @@
 # schedules that tick only when OP_GPU_ARBITER_CONTAINERS is set, so the queue never receives
 # messages without this consumer.
 #
-# OP_GPU_ARBITER_CONTAINERS names Compose services (`vlm`, `triton-server`, ...), optionally
+# OP_GPU_ARBITER_CONTAINERS names Compose services (`vlm`, `frame-engine`, ...), optionally
 # `service@gpu-ids`; the worker resolves each to its containers by the Compose labels
 # `com.docker.compose.project` and `com.docker.compose.service`. No service has a
 # container_name.
@@ -97,4 +97,4 @@ services:
       valkey:
         condition: service_healthy
     networks:
-      - triton_net
+      - op_net

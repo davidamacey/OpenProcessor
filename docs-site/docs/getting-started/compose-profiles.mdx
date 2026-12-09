@@ -6,14 +6,14 @@ title: Compose profiles
 # Compose profiles
 
 `docker-compose.yml` defines every service. The services with no profile are
-Triton, the API and the control plane (PostgreSQL, Valkey, the
+the frame engine, the API and the control plane (PostgreSQL, Valkey, the
 one-shot `db-migrate`, `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker` and
 `jobs-beat`), so a plain `docker compose up -d` (or `make up`) starts those.
 Everything else is opt-in.
 
 | Profile | Services | Needs a GPU | Start with |
 |---|---|---|---|
-| *(none)* | `triton-server`, `frame-engine`, `api`, `postgres`, `valkey`, `volumes-init` (one-shot), `db-migrate`, `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Triton, and the API for torch fallbacks | `docker compose up -d` / `make up` |
+| *(none)* | `frame-engine`, `api`, `postgres`, `valkey`, `volumes-init` (one-shot), `db-migrate`, `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | The frame engine, and the API for torch fallbacks | `docker compose up -d` / `make up` |
 | `setup` | `model-export` (TensorRT and ModelOpt export toolchain, one-shot) | yes | never started by `up`; `./openprocessor models install` and `export` run it with `docker compose run --rm model-export ...` |
 | `export` | `model-export-worker` (runs the engine builds queued by `POST /models/upload` and `POST /models/{model_name}/export`) | yes | `docker compose --profile export up -d model-export-worker` |
 | `curation` | `curation-detection-worker`, `curation-vlm-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | no | `docker compose --profile curation up -d` / `make curation-up` |
@@ -24,7 +24,6 @@ Everything else is opt-in.
 | `cropwright` | `cropwright` (the web UI; the installer's `cropwright` tier) | no | `docker compose --profile cropwright up -d` |
 | `render` | `library-render` (memory slideshow renders and music beat analysis; the installer's `render` tier) | NVENC on the media card, else CPU | `docker compose --profile render up -d library-render` |
 | `monitoring` | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `dcgm-exporter`, `valkey-exporter`, `flower` | no (DCGM reads all GPUs) | `docker compose --profile monitoring up -d` / `make up-monitoring` |
-| `benchmark` | `triton-sdk` (Triton client SDK image, idles for `perf_analyzer`) | no | `docker compose --profile benchmark up -d triton-sdk` |
 
 Notes:
 
@@ -73,7 +72,6 @@ Notes:
 | Service | Port |
 |---|---|
 | API | 4603 |
-| Triton HTTP / gRPC / metrics | 4600 / 4601 / 4602 |
 | Prometheus, Grafana, Loki | 4604, 4605, 4606 |
 | MLflow | 4609 |
 | DCGM exporter | 4610 |
@@ -91,7 +89,7 @@ Ports bind to `127.0.0.1` unless `OP_BIND_ADDRESS` says otherwise; `--port-base 
 ## Wiring a frontend to the stack
 
 The compose project creates one network,
-`${COMPOSE_PROJECT_NAME:-openprocessor}_triton_net`. `api` carries
+`${COMPOSE_PROJECT_NAME:-openprocessor}_op_net`. `api` carries
 the network alias `op-api`, so a frontend on that network reaches the API
 at `http://op-api:8000` (or `http://api:8000`). For Cropwright:
 
@@ -99,5 +97,5 @@ at `http://op-api:8000` (or `http://api:8000`). For Cropwright:
 |---|---|
 | `API_UPSTREAM` | `http://op-api:8000` |
 | `PUBLIC_API_PREFIX` | `/curation` (must equal `OP_API_PREFIX`) |
-| `PUBLIC_TRITON_API_URL` | leave empty in Docker; the frontend never talks to Triton directly |
-| Docker network | join `<project>_triton_net` as an `external: true` network |
+| `PUBLIC_TRITON_API_URL` | leave empty in Docker; the frontend never talks to the frame engine directly |
+| Docker network | join `<project>_op_net` as an `external: true` network |

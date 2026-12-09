@@ -19,9 +19,8 @@ is replaced if the user did not edit it, and kept, with the new shipped file sav
 (max batch size, preferred batch sizes, instance count, GPU ids) do not count as edits, and the
 instance count and GPU ids of the installed file are carried into the refreshed one (so a release that
 lowers a count reaches an install through the installer's profile pass, which runs right after this sync:
-``triton_instance_cap`` in ``scripts/lib/config.sh``). An install
-that has no record yet is judged by the same rule against the new shipped config. An engine built
-for the old served batch is rebuilt by the installer's engine stamps (``scripts/lib/model_stamps.sh``).
+``model_instance_cap`` in ``scripts/lib/config.sh``). An install
+that has no record yet is judged by the same rule against the new shipped config.
 
 A model the product no longer ships (:data:`RETIRED_MODELS`) is removed from the install with its
 built files; any other directory the seed does not ship is left alone.
@@ -42,7 +41,7 @@ VERSION_FILE = 'MODEL_VERSION'
 CONFIG_FILE = 'config.pbtxt'
 DIST_FILE = 'config.pbtxt.dist'
 LEDGER_FILE = '.shipped_config.json'
-#: Lines the installer's profile step and engine cap rewrite (scripts/lib/config.sh, trt_settings.sh);
+#: Lines the installer's profile step and engine cap rewrite (scripts/lib/config.sh);
 #: they are not the user's edits. Comment lines start with "#" and never match.
 _PROFILE_LINE = re.compile(r'^\s*(max_batch_size|preferred_batch_size|count|gpus)\s*:')
 _PLACEMENT_LINE = re.compile(r'^\s*(count|gpus)\s*:')

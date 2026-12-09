@@ -22,7 +22,7 @@ TWO_A6000 = '0, NVIDIA RTX A6000, 49140, 100, 8.6\n2, NVIDIA RTX A6000, 49140, 1
 
 def test_gpu_plan_lists_every_pe_card_and_the_primary(shimmed: Shimmed, inst: Path) -> None:
     shimmed.gpus(TWO_A6000)
-    set_env(inst, TRITON_GPU_ID='0,2')
+    set_env(inst, FRAME_ENGINE_GPU_ID='0,2')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
     assert 'GPU 0 role=primary' in done.stdout
@@ -31,7 +31,7 @@ def test_gpu_plan_lists_every_pe_card_and_the_primary(shimmed: Shimmed, inst: Pa
 
 def test_gpu_plan_refuses_a_gpu_the_host_does_not_have(shimmed: Shimmed, inst: Path) -> None:
     shimmed.gpus(TWO_A6000)
-    set_env(inst, TRITON_GPU_ID='0,1')
+    set_env(inst, FRAME_ENGINE_GPU_ID='0,1')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 1
     assert 'GPU 1 is not present' in done.stdout + done.stderr
@@ -39,7 +39,7 @@ def test_gpu_plan_refuses_a_gpu_the_host_does_not_have(shimmed: Shimmed, inst: P
 
 def test_gpu_plan_refuses_mixed_compute_capability(shimmed: Shimmed, inst: Path) -> None:
     shimmed.gpus('0, NVIDIA RTX A6000, 49140, 100, 8.6\n1, NVIDIA RTX 4090, 24564, 100, 8.9\n')
-    set_env(inst, TRITON_GPU_ID='0,1')
+    set_env(inst, FRAME_ENGINE_GPU_ID='0,1')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 1
     assert 'compute capabilities' in done.stdout + done.stderr
@@ -49,7 +49,7 @@ def test_gpu_plan_budgets_both_encoders_on_every_pe_card(shimmed: Shimmed, inst:
     """Triton runs an instance of the frame encoder and one of the crop encoder on every listed
     card, so a card is planned for both (each one's GPU_MIB_PER_INSTANCE)."""
     shimmed.gpus(TWO_A6000)
-    set_env(inst, TRITON_GPU_ID='0,2')
+    set_env(inst, FRAME_ENGINE_GPU_ID='0,2')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
     assert 'PE encoders (frame + crop, about 2304 MiB per card)' in done.stdout
@@ -61,7 +61,7 @@ def test_gpu_plan_budgets_the_336_crop_encoder_at_its_own_figure(
     """The shipped config is the 224 build's (768 MiB); a deployment set to 336 is planned at
     least at 1024, never at the other size's reading."""
     shimmed.gpus(TWO_A6000)
-    set_env(inst, TRITON_GPU_ID='0,2', PE_CROP_SIZE='336')
+    set_env(inst, FRAME_ENGINE_GPU_ID='0,2', PE_CROP_SIZE='336')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
     assert 'PE encoders (frame + crop, about 2560 MiB per card)' in done.stdout
@@ -80,8 +80,8 @@ def test_gpu_plan_of_a_library_only_install_places_no_project_service(
     for key in PROJECT_KEYS:
         assert f'{key}=' not in done.stdout, key
     assert 'VLM (' not in done.stdout
-    assert 'TRITON_GPU_ID=' in done.stdout
-    assert 'Triton models (profile' in done.stdout
+    assert 'FRAME_ENGINE_GPU_ID=' in done.stdout
+    assert 'engine models (profile' in done.stdout
 
 
 def test_gpu_plan_names_a_project_service_when_its_profile_is_on(
@@ -103,11 +103,11 @@ def test_gpu_plan_names_a_project_service_when_its_profile_is_on(
     assert ' GB on GPU 0' in done.stdout
 
 
-def test_gpu_plan_states_the_triton_models_planned_on_the_primary_card(
+def test_gpu_plan_states_the_engine_models_planned_on_the_primary_card(
     shimmed: Shimmed, inst: Path
 ) -> None:
     shimmed.gpus(TWO_A6000)
-    set_env(inst, TRITON_GPU_ID='2', GPU_PROFILE='full')
+    set_env(inst, FRAME_ENGINE_GPU_ID='2', GPU_PROFILE='full')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
-    assert 'Triton models (profile full): about 17408 MiB on GPU 2' in done.stdout
+    assert 'engine models (profile full): about 17408 MiB on GPU 2' in done.stdout

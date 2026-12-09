@@ -138,7 +138,7 @@ def leak_env(
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'fake_item_detector')
     # The seed-from-detector route reads the detector's label list.
-    # It must live inside the model repository (OP_TRITON_MODEL_REPO above).
+    # It must live inside the model repository (OP_MODEL_REPO above).
     # Not the model's own directory: that lookup is cached across tests.
     labels = tmp_path / 'models' / '_sweep_labels' / 'detector_labels.txt'
     labels.parent.mkdir(parents=True, exist_ok=True)

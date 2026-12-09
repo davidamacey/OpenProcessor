@@ -18,7 +18,7 @@ FAMILIES_RS = ROOT / 'engine' / 'crates' / 'frame_engine' / 'src' / 'models' / '
 
 @pytest.fixture
 def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.delenv(ms.NATIVE_FAMILIES_ENV, raising=False)
     ms._family_cache.clear()
     return tmp_path

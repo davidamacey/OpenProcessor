@@ -647,6 +647,28 @@ retried without new evidence.
   family.
 - **Tests (red):** `tests/test_no_triton.py` (`git grep` finds no Triton server path outside
   `CHANGELOG.md` and `docs/design/`); compose, installer, release and retired-env tests.
+- **Result (lane v8-p52-switch, CPU tiers):** built: (1) the `OP_TRITON_*` settings are `OP_MODEL_*`
+  (preload, on-demand, repository) with the old names in the retired lists, and an upgrade of a 0.7.0 `.env` renames them in
+  place (`d6d5f2a8ae`); (2) no compose file has `triton-server`: the frame engine mounts the model repository and reads
+  `OP_FRAME_ENGINE_PRELOAD` (set from `OP_MODEL_PRELOAD`), `OP_FRAME_ENGINE_MODEL_DIR` and
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES`; the home overlay's Triton override, the ports 4600 to 4602 and the per-card
+  NUMA-pinned Triton overlay are gone; (3) the installer, `./openprocessor models install` and the groups install a verified
+  weights pair per model through `export/install_weights.py` (hashes checked, a pair that differs is not kept); no plan is
+  built, so `export`, `--build-target`, `--workspace`, the TensorRT stamps, `scripts/lib/{export,export_steps,model_stamps,
+  triton_load,trt_settings,uint8_config_heal,paddleocr_*}.sh`, `scripts/export_paddleocr.sh` and the TensorRT `make export-*` targets are
+  deleted; the GPU plan key is `engine=` and the export memory floor is gone; (4) `Dockerfile.triton`, `docker/triton/`,
+  the Triton smoke check, its CI matrix row and dependabot entry and the `triton` budget row are deleted;
+  `tests/test_no_triton.py` is the guard. Tests: the removed behaviour's tests are deleted with rows in
+  `tests/parity/ledger/p52-switch.tsv`; the rest are renamed or fixed at the real name.
+  **Release blocker:** the weights pairs for MobileCLIP and the plate reader (`identity_text_reader`) are not published
+  yet; their groups report `unavailable` (installer exit 3, group status `unavailable`, rc 5) until the pairs are
+  published with `scripts/release/publish_onnx_assets.py`. v0.8.0 cannot ship before they are.
+  **Owed:** live install and upgrade runs on the stack (pending wave run); Rust `model_server.rs`, `Routed` and
+  `OP_FRAME_ENGINE_TRITON_*` stay until their lane removes them (rows still in the docs); the Python promote, bake-off
+  and `docker/trainer/incumbent_compare.py` Triton paths belong to lane v8-py-cutover; the `export/` TensorRT builders
+  (`export/export_*.py`, `trt_build_settings.py`, `README.md`) are left for a later export lane. Multi-card placement:
+  `FRAME_ENGINE_GPU_ID=0,2` is one engine placing each model on its cards; the per-card Triton overlay and its NUMA CPU pinning
+  have no replacement yet and, if wanted, are a feature of the engine, not of compose.
 
 ### P5.3 Python callers
 - **Files** (per the L0 table): `src/clients/model_residency.py`, `src/services/models/{triton_control,
@@ -972,6 +994,20 @@ from the Python service instead (ask the owner).
   `SEGMENTER_INSTANCES` into `.env`. S5b stops writing them and, on upgrade, removes them from an existing `.env`
   (test: an upgrade of a 0.7.0 `.env` starts clean). Until S5b merges, no compose stack runs from `int/v080`;
   Gate 2 runs `op-segmenter` on its own.
+
+- **Result (lane v8-p52-switch):** built: `docker-compose.yml` runs the segmenter from `docker/segmenter/Dockerfile`
+  (`OP_SEGMENTER_IMAGE`, own context `contracts_json`, own budget row 748000000 against 679,674,356 measured plus about
+  10%); the model folder `${OP_MODEL_CACHE_DIR}/sam3` is mounted read-only at `SEGMENTER_MODEL_DIR=/models/sam3`, a volume
+  holds `CUDA_CACHE_PATH=/var/cache/op-segmenter/cuda`, the environment is `SEGMENTER_PRECISION`, `SEGMENTER_LISTEN_PORT`,
+  `SEGMENTER_LOG_LEVEL` only, no `HF_TOKEN`; the healthcheck is the image's `op-segmenter health`. The installer fetches the
+  three SAM 3 files on the host against the pins and hashes in `scripts/lib/segmenter_weights.sh`
+  (`OP_SEGMENTER_WEIGHTS_SOURCE` names a folder or https mirror instead of the gated download), shows and records the SAM
+  License, and removes `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`, `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS` and
+  `SEGMENTER_DEVICE` from an upgraded `.env`. Release: `image_keys.sh` row, `contracts_json` build context, the Trivy SBOM scan
+  of `docker/segmenter/vendored-c-libraries.cdx.json` beside the image scan.
+  **Provisional:** `start_period` is 120 s (cold load of 3.4 GB plus the first kernel JIT); measure it at Gate 2 and set the
+  measured value. **Owed:** live install and upgrade runs (pending wave run); the files of `docker/segmenter/` and the
+  root `Dockerfile` stages are deleted by lane v8-seg-cutover, merged beside this one.
 
 ### S6 Docs
 - `docker/segmenter/README.md`, `NOTICE`, `ATTRIBUTION.md` (sam3rs Apache-2.0, weights under the SAM

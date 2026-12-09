@@ -125,7 +125,7 @@ def test_installer_plan_matches_the_profile_file(
 
 def test_gpu_plan_names_the_engine_and_has_no_decode_switch(shimmed: Shimmed, inst: Path) -> None:
     shimmed.gpus(A6000)
-    set_env(inst, GPU_PROFILE='full', TRITON_GPU_ID='0')
+    set_env(inst, GPU_PROFILE='full', FRAME_ENGINE_GPU_ID='0')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
     assert 'Frame engine (ingest): the frame engine holds about' in done.stdout
@@ -140,7 +140,7 @@ def test_gpu_plan_warns_but_does_not_refuse_a_card_without_room(
     set_env(
         inst,
         GPU_PROFILE='standard',
-        TRITON_GPU_ID='0',
+        FRAME_ENGINE_GPU_ID='0',
         OP_FRAME_ENGINE_REGION_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
         OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
@@ -159,7 +159,7 @@ def test_gpu_plan_sizes_the_engine_from_its_settings(shimmed: Shimmed, inst: Pat
     set_env(
         inst,
         GPU_PROFILE='full',
-        TRITON_GPU_ID='0',
+        FRAME_ENGINE_GPU_ID='0',
         OP_FRAME_ENGINE_REGION_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
         OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
@@ -177,7 +177,7 @@ def test_gpu_plan_counts_the_decode_lanes_buffers(shimmed: Shimmed, inst: Path) 
     set_env(
         inst,
         GPU_PROFILE='full',
-        TRITON_GPU_ID='0',
+        FRAME_ENGINE_GPU_ID='0',
         OP_FRAME_ENGINE_REGION_MIB='16',
         OP_FRAME_ENGINE_POOL_MIB='282',
         OP_FRAME_ENGINE_LANES='1',

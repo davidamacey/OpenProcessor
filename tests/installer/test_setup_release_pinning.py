@@ -77,7 +77,7 @@ def _lock_with(key: str, ref: str) -> str:
     ('key', 'ref', 'expected'),
     [
         ('mlflow', 'evil/mlflow:3.6.0', 'ghcr.io/mlflow/mlflow'),
-        ('api', 'davidamacey/openprocessor-triton', 'davidamacey/openprocessor'),
+        ('api', 'davidamacey/openprocessor-server', 'davidamacey/openprocessor'),
         ('grafana', 'grafana/loki:3.7.11', 'grafana/grafana'),
     ],
 )
@@ -179,7 +179,6 @@ def _local_images(shimmed: Shimmed, repo: str, tag: str) -> None:
         'openprocessor',
         'openprocessor-server',
         'openprocessor-export',
-        'openprocessor-triton',
         'openprocessor-frame-engine',
     ):
         (images / f'{repo}_{name}_{tag}').write_text(f'{repo}/{name}@sha256:{"0" * 64}\n')

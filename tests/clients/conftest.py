@@ -25,10 +25,10 @@ def engine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Running]
     write_model(tmp_path, PE_TEXT, 'pe')
     running = Running(Engine({YOLO: '', CLIP_TEXT: '', PE_IMAGE: '', PE_TEXT: ''}))
     monkeypatch.setenv('OP_FRAME_ENGINE_URL', running.url)
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setenv(model_server.NATIVE_FAMILIES_ENV, 'yolo,clip')
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'unrelated_model')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'unrelated_model')
     model_server._family_cache.clear()
     yield running
     running.stop()

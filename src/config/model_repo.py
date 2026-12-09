@@ -1,4 +1,4 @@
-"""Where the model repository is mounted in this container (``OP_TRITON_MODEL_REPO``)."""
+"""Where the model repository is mounted in this container (``OP_MODEL_REPO``)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,6 @@ DEFAULT_MODEL_REPO: Final = Path('/app/models')
 
 
 def model_repo_dir() -> Path:
-    """``OP_TRITON_MODEL_REPO``, else ``/app/models``; read at call time so a test or a deployment
+    """``OP_MODEL_REPO``, else ``/app/models``; read at call time so a test or a deployment
     overlay that mounts the repository elsewhere is honoured."""
-    return env_path('OP_TRITON_MODEL_REPO', DEFAULT_MODEL_REPO)
+    return env_path('OP_MODEL_REPO', DEFAULT_MODEL_REPO)

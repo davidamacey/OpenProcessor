@@ -1,5 +1,5 @@
 """Pure logic for the baseline suite: run statistics, Triton statistics deltas,
-perf_analyzer CSV parsing, GPU attribution.
+GPU attribution.
 
 No network, no subprocess, no filesystem: every number the suite reports goes
 through a function here that a unit test pins down.
@@ -7,8 +7,6 @@ through a function here that a unit test pins down.
 
 from __future__ import annotations
 
-import csv
-import io
 import statistics
 from typing import Any
 
@@ -158,34 +156,6 @@ def triton_wire_bytes(
             'response_bytes': per_out * row['inferences'],
         }
     return out
-
-
-def parse_perf_csv(text: str) -> list[dict[str, float]]:
-    """perf_analyzer ``-f`` CSV -> one dict per concurrency level (latencies in ms)."""
-    rows = []
-    for rec in csv.DictReader(io.StringIO(text)):
-        row = {
-            'concurrency': float(rec['Concurrency']),
-            'infer_per_sec': float(rec['Inferences/Second']),
-        }
-        for label, key in (('p50', 'p50 latency'), ('p95', 'p95 latency'), ('p99', 'p99 latency')):
-            if rec.get(key):
-                row[f'{label}_ms'] = float(rec[key]) / 1000.0
-        for label, key in (
-            ('queue', 'Server Queue'),
-            ('compute_input', 'Server Compute Input'),
-            ('compute_infer', 'Server Compute Infer'),
-            ('compute_output', 'Server Compute Output'),
-        ):
-            if rec.get(key):
-                row[f'{label}_ms'] = float(rec[key]) / 1000.0
-        rows.append(row)
-    return rows
-
-
-def best_point(rows: list[dict[str, float]]) -> dict[str, float]:
-    """The concurrency level with the highest throughput."""
-    return max(rows, key=lambda r: r['infer_per_sec'])
 
 
 def foreign_gpu_summary(samples: list[dict[int, float]], own_pids: set[int]) -> dict[str, float]:

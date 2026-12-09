@@ -66,7 +66,7 @@ def test_the_real_engine_overlay_runs_the_products_triton_and_the_gpu_pipeline_o
 
 
 def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call() -> None:
-    preload = _env(_services('compose.real-engine.yml')['fake-triton'])['OP_TRITON_PRELOAD'].split(
+    preload = _env(_services('compose.real-engine.yml')['fake-triton'])['OP_MODEL_PRELOAD'].split(
         ','
     )
     assert {

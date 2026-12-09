@@ -139,8 +139,8 @@ def test_api_carries_op_api_network_alias() -> None:
     alias lets that default resolve without every deployer overriding it."""
     networks = _services()['api'].get('networks')
     assert isinstance(networks, dict), 'expected api networks: to carry aliases (dict form)'
-    aliases = (networks.get('triton_net') or {}).get('aliases') or []
-    assert 'op-api' in aliases, f'expected op-api in api triton_net aliases: {aliases}'
+    aliases = (networks.get('op_net') or {}).get('aliases') or []
+    assert 'op-api' in aliases, f'expected op-api in api op_net aliases: {aliases}'
 
 
 # =============================================================================

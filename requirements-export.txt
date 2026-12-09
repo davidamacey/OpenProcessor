@@ -6,7 +6,7 @@
 # of either set moves. The `perception_models` package is installed there too, with --no-deps.
 # Never install this file into the host .venv, and never into the API image.
 # Mirrors the [project.optional-dependencies] `export` extra in pyproject.toml.
-tensorrt-cu13==11.5.0.63  # MUST match the Triton image TensorRT (11.4.0.106 -- asserted at image build) for engine compatibility -- bump only together with the Dockerfile.triton TRT_VERSION assertion
+tensorrt-cu13==11.5.0.63  # the TensorRT that builds the engines of promoted models and the export image's own plans; bump with a rebuild of every engine
 nvidia-modelopt[onnx]==0.48.0  # TRT 11 is strongly-typed: FP16 is baked into ONNX via ModelOpt AutoCast at export time
 nvidia-cudnn-cu13==9.26.0.51  # the cuDNN 9 wheel of NVIDIA; the version torch==2.15.0 requires (requirements-ml.txt), so the constraint holds. ModelOpt's INT8 calibration runs ONNX Runtime's CUDA provider, which needs libcudnn.so.9 on LD_LIBRARY_PATH (Dockerfile, export stage)
 polygraphy==0.53.6  # export/pe_text_engine.py runs the built plan through TrtRunner (also a dependency of nvidia-modelopt[onnx])

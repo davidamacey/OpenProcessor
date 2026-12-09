@@ -13,9 +13,7 @@ Model: PP-OCRv6 Multilingual Recognition (SVTR-LCNet architecture)
 The multilingual ONNX is downloaded by download_paddleocr.py (no PaddleX needed).
 This script verifies the ONNX and builds the TensorRT engine in-process with the
 TensorRT Python API -- self-contained, no docker CLI / Triton container dependency
-(see convert_to_tensorrt_via_python_api). scripts/export_paddleocr.sh is the
-alternative HOST-side path (docker compose run ... trtexec), for when you'd
-rather build from outside any container.
+(see convert_to_tensorrt_via_python_api).
 
 Usage:
     python export/export_paddleocr_rec.py               # Verify + TRT convert

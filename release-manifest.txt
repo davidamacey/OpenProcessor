@@ -14,7 +14,6 @@ scripts/lib/gpu.sh
 scripts/lib/config.sh
 scripts/lib/env_generator.sh
 scripts/lib/config_models.sh
-scripts/lib/uint8_config_heal.sh
 scripts/lib/cli_core.sh
 scripts/lib/cli_footprint.sh
 scripts/lib/cli_backup.sh
@@ -24,13 +23,8 @@ scripts/lib/cli_network.sh
 scripts/lib/cli_transcribe.sh
 scripts/lib/cli_quarantine.sh
 scripts/lib/download.sh
-scripts/lib/export.sh
-scripts/lib/export_steps.sh
 scripts/lib/model_groups.sh
 scripts/lib/model_setup.sh
-scripts/lib/model_stamps.sh
-scripts/lib/triton_load.sh
-scripts/lib/trt_settings.sh
 scripts/lib/trt_engine_batch.tsv
 scripts/lib/vlm_catalog.sh
 scripts/lib/vlm_switch.sh
@@ -38,13 +32,13 @@ scripts/lib/image_keys.sh
 scripts/lib/footprint.sh
 scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
+scripts/lib/segmenter_weights.sh
 scripts/lib/cropwright_access.sh
 scripts/lib/install_summary.sh
 scripts/lib/api_ready.sh
 scripts/lib/setup_access.sh
 scripts/tls/make_self_signed.sh
 examples/vlm/catalog.tsv
-export/build_pe_trt.sh	exec
 monitoring/**	optional
 docker-compose.data-dir.yml	optional
 docker-compose.home.yml	optional
