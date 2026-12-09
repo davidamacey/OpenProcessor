@@ -520,6 +520,21 @@ retried without new evidence.
   WIDER FACE. Not built here: an FP16 plan; the SCRFD anchors, NMS, alignment and the embedding's normalisation stay in
   `frame_engine`.
 
+- **Result (lane v8-faces-fp16, GPU 0):** both networks run on the FP16 tensor-core path and as captured graphs at FP32 and FP16
+  (`gpu_nn::net::cuda::PrecisionSessions`, shared with `yolors`, whose `DeviceSession` is now that plus its answer split). New FP16 steps in the `convmma`
+  area (rebuilt in the pinned image): K1's epilogue takes `Activation::ReluAfterResidual` (through the shared `common::epilogue`), `convmma_maxblur_f16`
+  (the detector's stem pool) and `convmma_prelu_f16` (ArcFace); `maxblur_entry!` and `prelu_entry!` in `common.rs` are the one source of the FP32 and FP16
+  kernels (the FP32 conv area was rebuilt from them; its device tests pass and the real SCRFD FP32 figures against ONNX Runtime are unchanged).
+  Shared pieces moved into `gpu_nn`: `net::tune` (tile choice), `net::half` (weight conversion refused by tensor name), `net::fp16::Precision`.
+  `faces_rs` pads every channel count to a multiple of 8 with exact zeros (SCRFD's stem has 28). Engine: `OP_FRAME_ENGINE_FACES_PRECISION`
+  (`auto`, default, FP16 on sm_80 and newer; `fp32`; `fp16`), `CudaSessions::with_faces_precision`, FP32 reruns counted in the existing metric. Measured
+  figures, the proposed FP16 bars and the default decision: `02_sources.md` section E, "Faces FP16": SCRFD 54 to 57 ms per image eager, 59 FP32 graph,
+  2.9 ms (batch 1) and 2.0 ms (batch 8) at FP16; ArcFace 52 to 53 ms eager, 0.67 to 1.6 ms at FP16; FP16 finds every face FP32 finds (1,292 of
+  1,292), recall on WIDER val identical, ArcFace cosine at least 0.9999972 and the same nearest face for 1,500 of 1,500. **Owed:** the RV6 paired bootstrap,
+  the box IoU tail of faces under 64 px (min 0.9647 against the 0.99 asked), the wave's `tests/gpu` legs of the new kernels in a full run (the five tile rows
+  keep their open finding), `OP_FRAME_ENGINE_FACES_PRECISION` in the video rig, and the merge of `int/v080` into this branch (not done by the lane: the
+  merge was refused by the permission check).
+
 ### P4.3 OCR (`ppocr_rs`)
 - **Goal:** PP-OCRv6 medium det (conv stack, dynamic H and W in shape buckets) and rec (conv + SVTR).
 - **Files:** `engine/crates/ppocr_rs/**`, `export/weights/ppocr.py`, engine wiring.
