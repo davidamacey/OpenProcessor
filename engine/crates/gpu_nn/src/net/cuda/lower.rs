@@ -34,7 +34,7 @@ use crate::net::{
 };
 use crate::shape::{
     Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
-    SdpaShape,
+    SdpaShape, WindowMode, WindowShape,
 };
 
 /// A run of arena memory, in elements of the type a launcher reads it as.
@@ -154,6 +154,19 @@ pub struct MaxBlurOp {
     pub src: Operand,
     /// The blur weights `[9][c]`.
     pub weight: WeightId,
+    /// The output view.
+    pub dst: Operand,
+}
+
+/// A pooling window: a maximum, a mean or a strided pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowOp {
+    /// The largest value or the mean.
+    pub mode: WindowMode,
+    /// The input map, window, stride and end padding.
+    pub shape: WindowShape,
+    /// The input view.
+    pub src: Operand,
     /// The output view.
     pub dst: Operand,
 }
@@ -316,6 +329,8 @@ pub enum Op {
     Pool(PoolOp),
     /// `conv_maxblur_f32`.
     MaxBlur(MaxBlurOp),
+    /// `conv_window_f32`.
+    Window(WindowOp),
     /// `yolo_attn_f32`.
     Attn(AttnOp),
     /// Argmax, two top-k, gather and rows.
@@ -417,6 +432,7 @@ impl Op {
             Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
             Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
             Self::MaxBlur(_) => &[(Conv, "conv_maxblur_f32")],
+            Self::Window(_) => &[(Conv, "conv_window_f32")],
             Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
             Self::Decode(d) if d.form == RowForm::Oriented => &[
                 (Norm, "norm_argmax_f32"),
@@ -652,6 +668,12 @@ fn lower_step(
             src: operand(at, &mut pools.f32_read, m.src),
             weight: m.weight,
             dst: operand(at, &mut pools.f32_write, m.dst),
+        }),
+        Step::Window(w) => Op::Window(WindowOp {
+            mode: w.mode,
+            shape: w.shape(at.batch),
+            src: operand(at, &mut pools.f32_read, w.src),
+            dst: operand(at, &mut pools.f32_write, w.dst),
         }),
         Step::Attn(a) => Op::Attn(attn(at, pools, a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),

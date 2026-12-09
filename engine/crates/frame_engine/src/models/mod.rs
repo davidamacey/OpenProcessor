@@ -14,6 +14,7 @@ pub mod in_process;
 pub mod job;
 pub mod ledger;
 pub mod metrics;
+pub mod ocr;
 pub mod pe;
 pub mod routed;
 pub mod stub;

@@ -248,3 +248,111 @@ fn the_device_runner_matches_the_host_runner_on_the_face_steps() -> Result<(), c
     assert!(worst < 1e-4, "worst relative difference {worst}");
     Ok(())
 }
+
+/// A first layer from the planes of a 6 x 9 image into 4 channels, then a 2 x 2 max pool at
+/// stride 1 padded at the end (the stem of the OCR networks) and a 2 x 3 mean at stride 2 x 3.
+fn windows() -> (
+    gpu_nn::net::Program,
+    Vec<Vec<f32>>,
+    gpu_nn::net::host::Arena,
+) {
+    use gpu_nn::net::{
+        BufferDesc, BufferId, FirstConv, Program, ProgramInput, Step, View, WeightDesc, WeightId,
+        Window,
+    };
+    use gpu_nn::shape::{Activation, WindowMode};
+    let view = |buf: u32| View {
+        buf: BufferId(buf),
+        c_off: 0,
+        c: 4,
+        row_off: 0,
+    };
+    let program = Program {
+        buffers: vec![
+            BufferDesc { rows: 54, c: 4 },
+            BufferDesc { rows: 54, c: 4 },
+            BufferDesc { rows: 6, c: 4 },
+        ],
+        weights: vec![WeightDesc { len: 16 }, WeightDesc { len: 4 }],
+        steps: vec![
+            Step::First(FirstConv {
+                dst: view(0),
+                weight: WeightId(0),
+                bias: WeightId(1),
+                wc: 4,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                act: Activation::None,
+                centred: false,
+                in_hw: (6, 9),
+            }),
+            Step::Window(Window {
+                mode: WindowMode::Max,
+                src: view(0),
+                dst: view(1),
+                in_hw: (6, 9),
+                window: (2, 2),
+                stride: (1, 1),
+                pad_end: (1, 1),
+            }),
+            Step::Window(Window {
+                mode: WindowMode::Mean,
+                src: view(1),
+                dst: view(2),
+                in_hw: (6, 9),
+                window: (2, 3),
+                stride: (2, 3),
+                pad_end: (0, 0),
+            }),
+        ],
+        input: ProgramInput::Planes { hw: (6, 9) },
+        output: BufferId(2),
+    };
+    let weights = vec![
+        (0..16).map(|j| ((j * 5 % 11) as f32 - 5.0) / 7.0).collect(),
+        vec![0.1, -0.2, 0.3, -0.4],
+    ];
+    let arena = gpu_nn::net::host::Arena {
+        offsets: vec![0, 2048, 4096],
+        total_bytes: 4096 + 512,
+    };
+    (program, weights, arena)
+}
+
+#[test]
+fn the_device_runner_matches_the_host_runner_on_the_window_pools() -> Result<(), cudakit::Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let (program, weights, arena) = windows();
+    let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
+    let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
+    let runtime = std::sync::Arc::new(runtime);
+    let runner = Runner::load(&runtime).expect("the areas are built");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(input.len()).expect("an input buffer");
+    runner.upload_input(&input, &mut staged).expect("upload");
+    let stream = runner.stream();
+    let uploaded: Vec<CudaSlice<u8>> = weights
+        .iter()
+        .map(|w| {
+            let bytes: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stream.clone_htod(&bytes).expect("a weight")
+        })
+        .collect();
+    let refs: Vec<&CudaSlice<u8>> = uploaded.iter().collect();
+    bound.run(&runner, &staged, &refs).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    assert_eq!(got.len(), want.len());
+    // A maximum is exact and the mean is six FP32 terms and one division: the figure of
+    // `conv_window_f32` in tolerances.toml bounds the difference.
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-6, "worst relative difference {worst}");
+    Ok(())
+}

@@ -453,6 +453,24 @@ retried without new evidence.
 - **Tests (red):** shape-bucket planning; batches only among equal shapes.
 - **Gate (wave 3):** det map max abs 1e-4, DB boxes identical; rec text identical; COCO-Text F1, identical
   text share 0.98.
+- **Result (lane v8-p43-ocr, CPU tiers):** `engine/crates/ppocr_rs` (spec and tensor table from the manifest, FP32 host
+  reference, lowering of both networks to `gpu_nn::net::Program`s at one input shape, shape-bucket planning,
+  `HostSession` and `DeviceSession`, the detector's cell decoder and the recogniser's arg-max read) and
+  `export/weights/ppocr.py` (+ `ppocr_graph`, `ppocr_parse`, `ppocr_numpy`): the converter walks the two shipped ONNX
+  files by dataflow, folds bias adds, batch norms and the neck's three-branch sums, and verifies a NumPy forward from
+  the written file against ONNX Runtime at every stage (the real `ppocrv6_det_medium.onnx` and `ppocrv6_rec_medium.onnx`
+  convert and verify at 3.3e-6 and 4.7e-5 relative on this host, and so do the tiny fixtures). New in `gpu_nn`: the
+  `conv_window_f32` kernel and the `Window` step (end-padded 2 x 2 max pool of both stems, the recogniser's 3 x 2 mean,
+  the `(2, 1)` row pick) and the hard-sigmoid conv epilogue (source only). Folded exactly at lowering: the input
+  normalisation (a 1 x 1 first layer, so convolutions pad zeros of the normalised map), the 2 x 2 `SAME_UPPER`
+  convolutions (3 x 3 with a zero first row and column), resize by 4 and 8 (chained upsamples), sums (residual
+  epilogues) and both transposed convolutions (1 x 1 phases; `decode::unshuffle_map` puts the 16 values of a cell in
+  place), the class head padded to a multiple of four. `frame_engine::models::ocr::OcrBuilder` is a `ModelBuilder`
+  that reports the memory plan of its largest bucket and refuses to build until the registry wiring (P2.4). Owed: the
+  builder-image build of `conv` (`conv_window_f32`, the hard-sigmoid epilogue), the device legs (`gpu_nn`
+  `tests/gpu/net_cuda.rs`, `ppocr_rs` `tests/device_gpu.rs`), an arg-max step on the card (the recogniser is read back
+  as probabilities today; TensorRT returned only indices and scores), the engine's use of the native detector at
+  batch above 1, and the wave-3 gate.
 
 ### P4.4 MobileCLIP, text towers and the tensor front
 - **Goal:** MobileCLIP2-S2 image (reparameterised conv folded at conversion, attention stages) and both
