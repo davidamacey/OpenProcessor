@@ -705,6 +705,37 @@ retried without new evidence.
   benchmark suites; (f) live rows pending wave run: the harness with the stub repository (`verify-data-init` seed, a promote through
   `fake_consumers.py`), `compose.real-engine.yml`, the Helm pod on a cluster, a native promote with a real run.
 
+- **Rust teardown (lane v8-rust-teardown, CPU tiers; closes owed item (a) of Triton-final):** built: (1) every model runs in
+  process: `Routed`, `Held`, `Holds` and the server branch of the engine's calls are deleted, the `Gpu` calls `InProcess`
+  directly and always hands a launch job's inputs off by event; `OP_FRAME_ENGINE_NATIVE_FAMILIES` is gone (every family serves,
+  an unknown architecture is still `NotNative`; small cards choose what loads with `OP_MODEL_PRELOAD`, as before); readiness is
+  the context; `self-check` loads the plans' models through the repository; (2) `gpu_frame`'s `model_server.rs`,
+  `model_server/`, its build-time gRPC client, `region.rs` and `slab.rs` are deleted: the IPC export and registration go, and
+  what stays (one `cuMemAlloc`, first fit, the bounded wait, the gate release) is the input arena
+  (`gpu_frame::input_arena::{InputArena, InputSlot}`, `input_arena/free_list.rs`) that `prep.cu` writes into and the sessions
+  copy from (`run_from_device`), decided with the coordinator (option B; slots from the frame pool are later speed work);
+  `photo/fake.rs` keeps the same free list; `op-fe-loadgen` loses its `z` and `regions` commands (Triton only), and the
+  `op_frame_engine_region_registrations` series is deleted; (3) settings: `OP_FRAME_ENGINE_TRITON_{URL,CHANNELS,DEVICE_ID}`,
+  `_TRANSPORT`, `_INSTANCE` and `_NATIVE_FAMILIES` are removed and `_REGION_MIB` / `_TRITON_TIMEOUT_SECONDS` are renamed
+  `_INPUT_MIB` / `_CALL_TIMEOUT_SECONDS` in every home (the three retired lists, `migrate_retired_env` renames with the value
+  and strips the rest, compose, Helm, env.template, the installer profiles and GPU plan, the docs); the engine now refuses
+  any retired name at start (`settings::refuse_retired`, read from `contracts/json/retired_env.json`, blank is unset);
+  (4) the N0 bed, its hold and fault scripts, their tests and the comparison page are deleted; (5) `_OWED` of
+  `tests/test_no_triton.py` is deleted, the guard is unchanged. Commits `22bb79097d`, `3729dab6aa`, `4621745d3f` (the video
+  card side alone), `d11634b101`, `4f11ad2fd6`; deleted tests in `tests/parity/ledger/rust-teardown.tsv`.
+  **Contract names that still say Triton (left, owner's call for a later contract rename):** `triton_name` (curation and core
+  OpenAPI, `job_kinds.json`), `kind: 'triton'`, `services.triton` of `/health`, the `triton_model_name` column
+  (`src/db/models/training.py`, `embedding_spaces`), and the metric `op_frame_engine_triton_call_errors` (field
+  `Metrics::triton_errors`).
+  **Owed:** `scripts/bench/frame_engine_stand_ins.py`, `frame_engine_capture_model.py` (Triton stand-in models, with their test)
+  and the stand-in, `compare-inputs` and crop-count paths of `gpu_prep_parity.py`, which only served the bed and the `z` mode.
+  **Pending wave run (GPU 0):** a card start with the input arena and no region export (`GpuPipeline::start`,
+  `gpu_native::open` with every family; `CUDA_VISIBLE_DEVICES=0 target/release/op-frame-engine --pipeline gpu self-check
+  --photo <coco.jpg>` with `OP_FRAME_ENGINE_MODEL_DIR` set); the event hand-off now always taken by `launch_on_thread`
+  (round-2 crops, warps) and `Gpu::infer`/`infer_host` through `InProcess` only; the video card side without the body copy
+  (`cargo test -p frame_engine --features gpu-tests --test video_analyse_device --test video_gate_device`); the `gpu_frame`
+  self-test's arena check (`CUDA_VISIBLE_DEVICES=0 cargo run -p gpu_frame --example gpu_frame_selftest -- --jpeg <a.jpg>`).
+
 ### P5.3 Python callers
 - **Files** (per the L0 table): `src/clients/model_residency.py`, `src/services/models/{triton_control,
   model_readiness,model_wait,model_unload_guard,idle_unload}.py`, `src/config/footprint.py` (renamed
