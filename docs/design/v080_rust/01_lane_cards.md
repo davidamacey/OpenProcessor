@@ -399,9 +399,15 @@ retried without new evidence.
   pooling; source only), the channel multiplier of `conv_dw_f32`, ReLU in the conv epilogue, `causal` on `attn_sdpa_*`, the
   steps `ChannelScale`, `Gather`, `PoolEot` (the pixel mean is the `GlobalPool` of P4.1a), `Program::input` (planar `uint8` or
   token ids with a vocabulary), `run_tokens`, `Runner::with_clip` and `Bound::upload_ids`. `models/clip.rs` is a
-  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the tensor
-  `ModelInfer` front and its contract, the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
+  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
   `tests/gpu/clip.rs` and `net_cuda.rs`, `vit_rs` `tests/clip_device_gpu.rs`), and the wave-3 gate.
+  **Result (lane v8-p44c-front, CPU tiers):** the tensor `ModelInfer` is in the front (`front/tensor.rs`): KServe v2 binary
+  tensors (`raw_input_contents`, little-endian, row-major) for the two text towers, checked against `tensor_models` of
+  `contracts/json/frame_engine_v1.json` (count, names, datatype, shape, batch 1 to `max_batch_size`, byte size; unknown model
+  `NOT_FOUND`, a wrong request `INVALID_ARGUMENT` with the contract's text), `ModelReady` and `ModelMetadata` for them,
+  `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
+  region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
+  the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
 
 ## Phase 5: residency and the switch
 
