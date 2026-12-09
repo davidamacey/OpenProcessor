@@ -107,6 +107,16 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} OP_TRITON_PRELOAD lists the models Triton loads at start and '
         'OP_TRITON_ON_DEMAND=true loads every other model on first use'
     ),
+    # The segmenter is the Rust op-segmenter on sam3rs: one model on one GPU, always with masks.
+    **dict.fromkeys(
+        ('SEGMENTER_INSTANCES', 'SEGMENTER_SHARED_WEIGHTS'),
+        f'{_REMOVED} the segmenter runs one model behind a bounded queue; there is no instance pool',
+    ),
+    'SEGMENTER_COMPILE': f'{_REMOVED} the segmenter is native Rust; there is no torch.compile',
+    'SEGMENTER_ENABLE_MASKS': f'{_REMOVED} the segmenter always produces masks',
+    'SEGMENTER_DEVICE': (
+        f'{_REMOVED} the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it'
+    ),
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
