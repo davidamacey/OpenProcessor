@@ -161,7 +161,7 @@ in front of PostgreSQL.
 - **PE-Core text** embeddings come from the `pe_text_encoder` on the frame engine only, so
   every uvicorn worker shares one instance; there is no in-process fallback, and
   a search answers 503 naming the model when it is not ready. See
-  [export/README.md](../export/README.md#pe-core-encoders-curation-embeddings).
+  [export/README.md](../export/README.md#pe-core-encoders).
 
 ---
 
