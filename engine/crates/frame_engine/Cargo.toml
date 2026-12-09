@@ -12,6 +12,11 @@ publish.workspace = true
 name = "op-frame-engine"
 path = "src/main.rs"
 
+[features]
+# The tests that need a card (`tests/video_convert_device.rs`, `tests/video_analyse_device.rs`); a wave runs them.
+# They run the models, so the kernel tiers of `gpu_nn` are built in.
+gpu-tests = ["gpu_nn/kernels"]
+
 [dependencies]
 bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }

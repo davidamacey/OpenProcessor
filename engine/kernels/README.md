@@ -122,7 +122,7 @@ fake device
 
 ## The frame engine's CUDA C kernels
 
-The seven files of `crates/frame_engine/kernels/*.cu` are not cuda-oxide kernels: NVRTC compiles them
+The eight files of `crates/frame_engine/kernels/*.cu` are not cuda-oxide kernels: NVRTC compiles them
 offline, once, with the options CuPy 14.2.0 passes (`-ftz=true`, `-arch=sm_<arch>`,
 `--device-as-default-execution-space`; `engine/xtask/src/kernels/frame/mod.rs`), into one exact cubin
 per file and architecture (75, 80, 86, 89, 90, 100, 120, 121: every architecture NVRTC 13.2 lists in

@@ -18,7 +18,9 @@
 //! above are tested with stubs and no card; the device legs are `gpu_video::session::NvdecDecoder`
 //! and the engine's analyser over the resident detector.
 
+pub mod convert;
 pub mod device;
+pub mod kernel;
 pub mod proto;
 pub mod sampling;
 pub mod service;

@@ -1,6 +1,6 @@
 //! The frame engine's CUDA C kernels, compiled offline by NVRTC into committed cubins.
 //!
-//! The seven files of `crates/frame_engine/kernels/` used to be compiled by NVRTC at every start
+//! The eight files of `crates/frame_engine/kernels/` used to be compiled by NVRTC at every start
 //! of the engine, with the options CuPy 14.2.0 passes. This module is that compile step, run once
 //! in the pinned builder image (`docker/kernel-builder/Dockerfile`): the same NVRTC (version pinned
 //! below), the same options, one exact cubin per kernel file and architecture.
@@ -43,7 +43,7 @@ pub(crate) const CRATE_DIR: &str = "crates/frame_engine_cubins";
 pub(crate) const MANIFEST: &str = "kernels/frame_cubins.toml";
 
 /// The kernel files (without `.cu`), which are the names `frame_engine` loads them under.
-pub(crate) const PROGRAMS: [&str; 7] = [
+pub(crate) const PROGRAMS: [&str; 8] = [
     "prep",
     "orient",
     "colour",
@@ -51,6 +51,7 @@ pub(crate) const PROGRAMS: [&str; 7] = [
     "planes_to_rgb",
     "ocr_warp",
     "faces_warp",
+    "video",
 ];
 
 /// The architectures with an exact cubin: Turing through Blackwell, `sm_86` (the cards the engine
