@@ -210,7 +210,7 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         let c = contract();
         let ready = if request.name == c.model.name {
             c.model_ready.versions_accepted.contains(&request.version) && self.state.ready()
-        } else if tensor::model(&request.name).is_some() {
+        } else if tensor::shipped(&request.name).is_some() {
             self.state.pipeline.tensor_model_ready(&request.name)
                 && c.model_ready.versions_accepted.contains(&request.version)
                 && self.state.ready()
@@ -226,7 +226,7 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
     ) -> Result<Response<ModelMetadataResponse>, Status> {
         let request = request.into_inner();
         let c = contract();
-        if let Some(model) = tensor::model(&request.name) {
+        if let Some(model) = self.tensor_table(&request.name).await? {
             let shaped = |t: &crate::wire::contract::Tensor| {
                 tensor_metadata(&t.name, &t.datatype, &tensor::metadata_shape(t))
             };
@@ -311,9 +311,9 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         let arrived = Instant::now();
         let request = request.into_inner();
         let state = &self.state;
-        if let Some(model) = tensor::model(&request.model_name) {
+        if let Some(model) = self.tensor_table(&request.model_name).await? {
             return self
-                .infer_tensor(model, request, arrived)
+                .infer_tensor(&model, request, arrived)
                 .await
                 .map(Response::new);
         }

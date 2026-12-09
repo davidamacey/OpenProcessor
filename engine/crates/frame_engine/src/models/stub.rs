@@ -17,7 +17,7 @@ use gpu_sched::Batch;
 
 use super::job::{InferJob, Outputs, ShapeKey, datatype_size, rows};
 use super::metrics::{Metered, ModelMetrics};
-use crate::proto::DataType;
+use crate::repository::config::kserve_datatype;
 use crate::repository::{Families, FamilyError, LoadRequest};
 
 /// One output tensor the stub gives.
@@ -162,14 +162,6 @@ impl StubFamilies {
         self.workspace_bytes = bytes;
         self
     }
-}
-
-/// The KServe name of a config's data type (`TYPE_FP32` is `FP32`).
-fn kserve_datatype(data_type: i32) -> String {
-    DataType::try_from(data_type)
-        .map_or("INVALID", |t| t.as_str_name())
-        .trim_start_matches("TYPE_")
-        .to_owned()
 }
 
 impl<D: DeviceBackend> Families<D> for StubFamilies {
