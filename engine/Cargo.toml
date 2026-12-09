@@ -25,6 +25,7 @@ members = [
     "crates/op_phone_core",
     "crates/op_phone_ffi",
     "crates/op_segment",
+    "crates/op_segmenter",
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",

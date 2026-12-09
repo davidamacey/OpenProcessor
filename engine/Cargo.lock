@@ -3616,6 +3616,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "op_segmenter"
+version = "0.7.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "clap",
+ "http-body-util",
+ "image",
+ "op_config",
+ "op_segment",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "op_server"
 version = "0.7.0"
 dependencies = [
