@@ -43,7 +43,7 @@ for _dir in (ROOT / 'export', ROOT):
 
 from weights import common, reference, yolo, yolo_numpy, yolo_onnx, yolo_spec
 
-from scripts.native_parity import oracle_ort
+from scripts.native_parity import oracle_ort, oracle_yolo_task
 
 
 SIZE = 64
@@ -1001,3 +1001,77 @@ def test_top_k_rows_carry_the_extras_of_their_own_anchor() -> None:
     rows = yolo_numpy.topk_rows(boxes, scores, 3, extra=extra)
     assert rows[0, :, 4].tolist() == pytest.approx([0.9, 0.7, 0.5])
     assert rows[0, :, 6:].tolist() == [[2, 3], [6, 7], [10, 11]]
+
+
+# ------------------------------------------------------------------------ the segment and pose oracle
+
+
+def test_oracle_yolo_task_writes_masks_equal_to_process_mask_for_a_segment_model(
+    tmp_path: Path, work: Path
+) -> None:
+    from ultralytics.utils.ops import process_mask
+
+    model = _synthetic('yolo26n-seg.yaml', kind=SegmentationModel, task='segment')
+    for tower in model.model[-1].one2one_cv2:  # positive distances: boxes with an inside to crop to
+        tower[-1].bias.data[:] = 2.0
+    pt = _save(model, work / 'oracle_seg.pt')
+    inputs = tmp_path / 'in.npz'
+    images = np.concatenate(list(_images().values()))
+    oracle_yolo_task.save_npz(inputs, {'images': images})
+    out = tmp_path / 'golden.npz'
+    code = oracle_yolo_task.main(
+        ['--model', str(pt), '--inputs', str(inputs), '--max-masks', '5', '--out', str(out)]
+    )
+    assert code == 0
+    golden = oracle_yolo_task.load_npz(out)
+    assert golden['rows'].shape == (2, 84, 6 + 32)
+    assert golden['masks'].shape == (2, 5, SIZE, SIZE)
+    assert golden['masks'].dtype == np.uint8
+    assert golden['masks'].any()
+    for i in range(2):
+        rows = golden['rows'][i]
+        want = process_mask(
+            torch.from_numpy(golden['protos'][i]),
+            torch.from_numpy(rows[:5, 6:].copy()),
+            torch.from_numpy(rows[:5, :4].copy()),
+            (SIZE, SIZE),
+            upsample=True,
+        ).numpy()
+        assert (golden['masks'][i] == want).all()
+    record = json.loads((tmp_path / 'golden.npz.run.json').read_text(encoding='utf-8'))
+    assert record['oracle'] == 'ultralytics-task-fp32'
+
+
+def test_oracle_yolo_task_writes_decoded_keypoints_for_a_pose_model(
+    tmp_path: Path, work: Path
+) -> None:
+    model = _synthetic('yolo26n-pose.yaml', kind=PoseModel, task='pose', data_kpt_shape=(5, 3))
+    pt = _save(model, work / 'oracle_pose.pt')
+    inputs = tmp_path / 'in.npz'
+    oracle_yolo_task.save_npz(inputs, {'images': _images()['img1']})
+    out = tmp_path / 'golden.npz'
+    assert (
+        oracle_yolo_task.main(['--model', str(pt), '--inputs', str(inputs), '--out', str(out)]) == 0
+    )
+    golden = oracle_yolo_task.load_npz(out)
+    assert golden['keypoints'].shape == (1, 84, 5, 3)
+    assert (golden['keypoints'][..., 2] >= 0).all()
+    assert (golden['keypoints'][..., 2] <= 1).all()
+    assert 'masks' not in golden
+
+
+def test_oracle_yolo_task_refuses_a_detector_and_a_bad_input(tmp_path: Path, work: Path) -> None:
+    pt = _save(_synthetic('yolo26n.yaml'), work / 'oracle_det.pt')
+    inputs = tmp_path / 'in.npz'
+    oracle_yolo_task.save_npz(inputs, {'images': _images()['img1']})
+    argv = ['--model', str(pt), '--inputs', str(inputs), '--out', str(tmp_path / 'o.npz')]
+    assert oracle_yolo_task.main(argv) == 2
+    assert oracle_yolo_task.main([*argv, '--input-name', 'nothing']) == 2
+    flat = tmp_path / 'flat.npz'
+    oracle_yolo_task.save_npz(flat, {'images': np.zeros((3, 3), np.float32)})
+    assert (
+        oracle_yolo_task.main(
+            ['--model', str(pt), '--inputs', str(flat), '--out', str(tmp_path / 'p.npz')]
+        )
+        == 2
+    )
