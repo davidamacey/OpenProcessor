@@ -139,6 +139,31 @@ def test_the_stand_in_segmenter_honours_the_request_limits() -> None:
     assert [c['score'] for c in floor['candidates']] == [0.91, 0.86]
 
 
+def test_the_stand_in_segmenter_answers_every_prompt_of_one_image_in_order() -> None:
+    answer = fake_segmenter.segment_prompts(
+        {
+            'prompts': [
+                {'text_prompt': 'wheel', 'max_candidates': 1},
+                {'text_prompt': 'door', 'max_candidates': 4, 'min_score': 0.5},
+            ],
+            'return_masks': True,
+        }
+    )
+    assert answer is not None
+    assert [r['prompt'] for r in answer['results']] == ['wheel', 'door']
+    assert [len(r['candidates']) for r in answer['results']] == [1, 2]
+    assert all(c['mask_polygon'] for r in answer['results'] for c in r['candidates'])
+    assert all(r['error'] is None for r in answer['results'])
+
+
+def test_the_stand_in_segmenter_refuses_the_prompt_counts_the_real_one_refuses() -> None:
+    assert fake_segmenter.segment_prompts({'prompts': []}) is None
+    assert fake_segmenter.segment_prompts({}) is None
+    many = [{'text_prompt': f'p{i}'} for i in range(fake_segmenter.MAX_PROMPTS + 1)]
+    assert fake_segmenter.segment_prompts({'prompts': many}) is None
+    assert fake_segmenter.segment_prompts({'prompts': many[:-1]}) is not None
+
+
 def test_the_seed_scripts_take_a_project_defaulting_to_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

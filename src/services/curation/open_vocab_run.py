@@ -64,10 +64,13 @@ from src.services.detection.open_vocab_select import (
     select_open_vocab_hits,
 )
 from src.services.detection.segmenter_gate import GateDecision, GateSubject, HitRateTracker, decide
+from src.services.detection.segmenter_http import SegmenterCallError, SegmentPrompt
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.db.repos.rerun_reads import StoredPhoto
     from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
@@ -87,20 +90,23 @@ _WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 
 
 class SegmentImage(Protocol):
+    """One call per image: every prompt of the pass, answered in the prompts' order. A prompt that
+    could not be answered is a ``SegmenterCallError`` for the whole call, never an empty list."""
+
     async def __call__(
         self,
         jpeg: bytes,
-        prompt: str,
+        prompts: Sequence[SegmentPrompt],
+        /,
         *,
-        min_score: float | None,
-        max_candidates: int,
         return_masks: bool,
-    ) -> list[RegionCandidate]: ...
+    ) -> list[list[RegionCandidate]]: ...
 
 
 @dataclass
 class OpenVocabImageResult:
-    """What one image's pass did. ``dropped`` counts every discarded candidate
+    """What one image's pass did: ``calls`` is the segmenter calls spent (one, with every prompt that
+    ran, or none when the gate skipped them all). ``dropped`` counts every discarded candidate
     by reason (the select reasons plus ``id_collision``)."""
 
     calls: int = 0
@@ -226,32 +232,28 @@ def _detected(
     )
 
 
-async def _segment_target(
-    segment: SegmentImage, jpeg: bytes, target: OpenVocabTarget
-) -> list[RegionCandidate]:
+async def _segment_targets(
+    segment: SegmentImage, jpeg: bytes, targets: tuple[OpenVocabTarget, ...]
+) -> list[list[RegionCandidate]]:
+    """One segmenter call for the image with every target's prompt (the segmenter encodes the image
+    once); the candidates of each target, in the targets' order. A polygon is asked for when any
+    target wants one, and :func:`_detected` keeps it only for the targets that do."""
+    if not targets:
+        return []
+    prompts = [SegmentPrompt(t.prompt, t.max_instances, t.min_score) for t in targets]
     started = time.monotonic()
     outcome = 'error'
     try:
-        found = await segment(
-            jpeg,
-            target.prompt,
-            min_score=target.min_score,
-            max_candidates=target.max_instances,
-            return_masks=target.mask,
-        )
-        outcome = 'hit' if found else 'miss'
+        found = await segment(jpeg, prompts, return_masks=any(t.mask for t in targets))
+        if len(found) != len(targets):
+            raise SegmenterCallError('segmenter call failed: the reply answered too few prompts')
+        outcome = 'hit' if any(found) else 'miss'
     finally:
         elapsed = time.monotonic() - started
         OP_OPEN_VOCAB_CALL_SECONDS.labels(outcome=outcome).observe(elapsed)
         if outcome != 'error':
-            segmenter_latency.observe(elapsed)
+            segmenter_latency.observe(elapsed, len(targets))
     return found
-
-
-async def _segment_targets(
-    segment: SegmentImage, jpeg: bytes, targets: tuple[OpenVocabTarget, ...]
-) -> list[list[RegionCandidate]]:
-    return list(await asyncio.gather(*(_segment_target(segment, jpeg, t) for t in targets)))
 
 
 def _count_decision(decision: GateDecision) -> None:
@@ -404,7 +406,7 @@ async def run_open_vocab_image(
         photo.photo_key, frame.jpeg, ov, todo, segment=segment, gate=gate
     )
     selection, own, existing_ids = plan.selection, plan.own_ids, plan.existing_ids
-    result.calls = len(plan.ran)
+    result.calls = int(bool(plan.ran))
     result.locked_untouched = plan.locked_untouched
     result.dropped.update(reason for _hit, reason in selection.dropped)
     result.skipped.update(d.label for _t, d in plan.skipped)

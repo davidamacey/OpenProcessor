@@ -38,7 +38,7 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     path = Path(photo_front.put('a.jpg', jpeg_bytes()))
     cutting = install_cutting_engine(tmp_path, monkeypatch)
     seg = _seg()
-    monkeypatch.setattr('src.routers.curation.open_vocab_test.segment_image_http', seg)
+    monkeypatch.setattr('src.routers.curation.open_vocab_test.segment_image_prompts_http', seg)
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
     monkeypatch.delenv('OP_SEGMENTER_URL', raising=False)
     app = FastAPI()

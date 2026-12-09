@@ -47,7 +47,7 @@ repos:
       - id: python-check-blanket-type-ignore
       - id: python-no-eval
         # PyTorch model.eval() is safe; it is not the eval() builtin.
-        exclude: ^(export/|docker/segmenter/sam3_backend\.py)
+        exclude: ^export/
       - id: python-use-type-annotations
 
   # Every coded noqa says why. A bare `# noqa: CODE` is how a silenced rule is forgotten.
@@ -590,15 +590,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
-
-      - id: segmenter-wire-cases-drift
-        name: Segmenter wire cases and polygon goldens are in sync with the Python segmenter
-        # Delete this hook and scripts/codegen/segmenter_wire_cases.py with docker/segmenter/sam3_backend.py (card S5b);
-        # the committed file stays and engine/crates/op_segment/tests/polygon_goldens.rs keeps guarding it.
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/segmenter_wire_cases.py --check'
-        language: system
-        pass_filenames: false
-        files: ^(contracts/json/segmenter_wire_cases\.json|scripts/codegen/segmenter_wire_cases\.py|docker/segmenter/sam3_backend\.py)$
 
       - id: model-manifest-drift
         name: The model.json schema is in sync with export/weights/common.py

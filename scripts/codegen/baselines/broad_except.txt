@@ -1,4 +1,3 @@
-docker/segmenter/sam3_backend.py	1	optional VRAM probe: a failed torch.cuda.mem_get_info is logged and never breaks boot
 docker/trainer/augment.py	2	per-item boundary: a bad augment override and a failed pipeline copy are each logged and skipped, the run continues
 docker/trainer/job_manifest.py	1	terminal-write boundary: manifest build must never block the job status write
 docker/trainer/job_status.py	3	optional telemetry boundary: an NVML init failure yields no GPU readings, one bad GPU read is logged and skipped, an MLflow run-id lookup failure is logged; none fails the job

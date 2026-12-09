@@ -1,0 +1,21 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "name": "openprocessor-segmenter",
+      "description": "CUDA libraries in the segmenter image that no package manager lists: Trivy cannot see them in the image. Scanned with `trivy sbom` (see docker/segmenter/Dockerfile)."
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "cublas",
+      "version": "13.11.0.59",
+      "purl": "pkg:pypi/nvidia-cublas@13.11.0.59",
+      "description": "libcublas.so.13 and libcublasLt.so.13 from NVIDIA's wheel (docker/segmenter/cuda-pins.txt), copied to /opt/nvidia/lib"
+    }
+  ]
+}

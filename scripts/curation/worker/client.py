@@ -138,7 +138,6 @@ class SegmenterClient:
         # segment) rather than raising at construction time.
         self.enabled = bool(urls)
         self.base_urls = urls
-        self._rr_lock = asyncio.Lock()
         self._rr_idx = 0
         self.timeout_s = timeout_s
         self.max_candidates = max_candidates

@@ -20,11 +20,13 @@ from src.services.detection.segmenter_http import SegmenterCallError
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     import pytest
 
     from src.services.curation.ingest import CurationIngestService
+    from src.services.detection.segmenter_http import SegmentPrompt
 
 BOX = (0.1, 0.2, 0.3, 0.5)
 POLY = ((0.1, 0.2), (0.3, 0.2), (0.3, 0.5))
@@ -57,7 +59,8 @@ class StatefulRegistry(InMemoryRegistry):
 
 
 class FakeSegmenter:
-    """Implements ``SegmentImage``; records every call, can be taken down."""
+    """Implements ``SegmentImage``; records every call (one per image, with all its prompts), can be
+    taken down."""
 
     def __init__(self) -> None:
         self.by_prompt: dict[str, list[RegionCandidate]] = {}
@@ -68,29 +71,25 @@ class FakeSegmenter:
     async def __call__(
         self,
         jpeg: bytes,
-        prompt: str,
+        prompts: Sequence[SegmentPrompt],
         *,
-        min_score: float | None,
-        max_candidates: int,
         return_masks: bool,
-    ) -> list[RegionCandidate]:
+    ) -> list[list[RegionCandidate]]:
         self.calls.append(
             {
-                'prompt': prompt,
-                'min_score': min_score,
-                'max_candidates': max_candidates,
+                'prompts': [p.text for p in prompts],
+                'specs': list(prompts),
                 'return_masks': return_masks,
                 'size': Image.open(io.BytesIO(jpeg)).size,
             }
         )
         if self.down:
             raise SegmenterCallError('segmenter call failed: down')
-        found = self.by_prompt.get(prompt, self.default or [])
-        return list(found)
+        return [list(self.by_prompt.get(p.text, self.default or [])) for p in prompts]
 
     @property
     def prompts(self) -> list[str]:
-        return [c['prompt'] for c in self.calls]
+        return [text for c in self.calls for text in c['prompts']]
 
 
 def cand(box: tuple[float, float, float, float] = BOX, score: float = 0.9) -> RegionCandidate:

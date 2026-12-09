@@ -1,162 +1,130 @@
 # OpenProcessor segmenter
 
-A promptable segmentation service (Meta's SAM 3) that serves the
-**segmenter leg** of the curation detection cascade. See
-[`docs/CURATION.md`](../../docs/CURATION.md) for where that leg sits in
-the pipeline.
+`op-segmenter`: promptable segmentation with Meta's SAM 3, served from Rust
+([`engine/crates/op_segmenter`](../../engine/crates/op_segmenter) over
+[`op_segment`](../../engine/crates/op_segment) and the
+[sam3rs](https://github.com/avencera/sam3rs) runtime, no PyTorch). It serves two
+callers:
 
-## Role
+- the **segmenter leg of the curation detection cascade**: when the primary detector misses a region
+  or the VLM rejects its candidate, the detection worker
+  ([`scripts/curation/worker/client.py`](../../scripts/curation/worker/client.py)) sends that crop
+  here with `POST /segment`. See [`docs/CURATION.md`](../../docs/CURATION.md).
+- the **open-vocabulary pass**: the API sends one stored photo with every prompt of the active
+  prompt set in one `POST /segment/prompts` call, so the image is encoded once however many prompts
+  the set has ([Open-vocabulary detection](../../docs-site/docs/guides/open-vocabulary.mdx)).
 
-The cascade's primary detector is a Triton-hosted box detector. When it
-misses a region (unusual viewpoint, occlusion, an object class the
-detector was never trained on) or when the VLM rejects its candidate,
-the detection worker
-([`scripts/curation/worker/client.py`](../../scripts/curation/worker/client.py))
-routes that crop here. SAM 3 is a promptable segmentation model: pass
-`text_prompt="<the thing you are curating>"` and it returns instances of
-that thing directly — no segment-everything-then-filter step.
-
-The worker routes here **selectively** (a minority of crops): each call
-is on the order of a second or more on a mid-range GPU, too slow for an
-every-crop fanout. The routing policy lives in the worker, not here.
-
-**This service is domain-neutral.** `text_prompt` is a required
-per-request field with no server-side default — what you segment for is
-a deployment decision, not a property of the server. There are no class
+**The service is domain-neutral.** `text_prompt` is required in every request; there are no class
 names, dataset paths or thresholds baked in.
 
 ## API
 
-### `GET /health`
+Failures answer `{"detail": ...}`: 422 for a body or number out of range, 400 for an image that
+cannot be read, 503 while the model is not ready (with the reason) or the queue is full
+(`Retry-After`), 504 after the 120 s request timeout.
 
-Liveness + readiness. `loaded` stays `false` while the model pool is
-still building (first boot also downloads weights), so the container
-healthcheck probes the flag rather than the socket. When the Hugging Face
-token is missing or has no access to the gated weights, the service stays up
-with `"status": "not_ready"` and a `reason` that names the token and the
-repo (`facebook/sam3`); it logs that line once, without a traceback, and
-`/segment` answers 503 with it.
+### `GET /health`
 
 ```jsonc
 {
-  "status": "healthy", "reason": null, "model": "sam3", "device": "cuda:0", "loaded": true, "instances": 2,
-  "max_candidates": 128,       // this server's top-K ceiling
-  "default_min_score": 0.5     // score floor a request gets when it omits min_score
-                                // (the upstream Sam3Processor's own confidence_threshold)
+  "status": "healthy",          // or "loading", or "not_ready" with a reason
+  "reason": null,
+  "model": "sam3",
+  "device": "cuda:0",
+  "loaded": true,               // the container healthcheck reads this flag
+  "instances": 1,               // 1 when loaded, else 0: one model thread behind a 16-job queue
+  "max_candidates": 128,
+  "default_min_score": 0.5
 }
 ```
 
 ### `POST /segment`
 
-```jsonc
-{
-  "crop_jpeg_b64": "<base64 jpeg>",  // data: prefix tolerated
-  "text_prompt": "shipping label",    // REQUIRED — no default
-  "max_candidates": 4,                // optional, top-K by score, 1-128
-  "min_score": 0.4,                   // optional score floor for this call;
-                                       // omit for the processor default (GET /health)
-  "return_masks": false               // optional: also return each candidate's mask_polygon
-}
-```
-
-Returns:
+One prompt on one image.
 
 ```jsonc
 {
-  "candidates": [
-    {
-      "bbox_norm": [0.51, 0.62, 0.58, 0.67],   // crop-frame normalized
-      "score": 0.88,
-      "mask_iou": 0.92,                         // rectangularity, null if masks disabled
-      "mask_polygon": null                      // [[x, y], ...] (<= 256 points, crop-frame
-                                                // normalized) only with return_masks=true;
-                                                // null if masks disabled
-    }
-  ],
-  "elapsed_ms": 2937.4,
-  "crop_size": [256, 256],
-  "prompt": "shipping label"
+  "crop_jpeg_b64": "<base64 jpeg or png>",   // a data: prefix is tolerated
+  "text_prompt": "shipping label",            // REQUIRED, no default
+  "max_candidates": 4,                        // optional, top-K by score, 1 to 128
+  "min_score": 0.4,                           // optional; the model's own 0.5 is the lowest it can give
+  "return_masks": false                       // optional: also return each candidate's mask_polygon
 }
 ```
 
-### `POST /segment/batch`
+Returns `{candidates: [{bbox_norm, score, mask_iou, mask_polygon}], elapsed_ms, crop_size, prompt}`.
+`bbox_norm` is `[x1, y1, x2, y2]` normalized to the submitted image, clamped, corners ordered.
+`mask_iou` is the mask's rectangularity (mask area over the area of its own tight box).
+`mask_polygon` (only with `return_masks`) is the largest outer contour, at most 256 points, or
+`null` when the contour degenerates.
 
-`{crops_jpeg_b64: [...], text_prompt, max_candidates, min_score}` → `results[]`
-aligned 1:1 with the request order. N images run under one processor
-lock and one HTTP round trip. The caller chunks; 4–16 per request is the
-useful range — bigger batches hold a processor longer and cut overall
-concurrency, smaller ones don't amortize the per-call overhead.
+### `POST /segment/prompts`
 
-**Coordinate frame:** `bbox_norm` is normalized to the **submitted
-image**. When that image is a crop of a larger frame, re-projecting to
-the source frame is the caller's job — the worker does it via
-`crop_norm_to_source_norm()` in
-[`src/services/detection/cascade_detect/`](../../src/services/detection/cascade_detect/)
-before persisting, the same contract the primary-detector path uses.
+One image, 1 to 32 prompts, the image encoded once.
+
+```jsonc
+{
+  "crop_jpeg_b64": "<base64 jpeg or png>",
+  "prompts": [{"text_prompt": "traffic cone", "max_candidates": 20, "min_score": 0.5}],
+  "return_masks": true
+}
+```
+
+Returns `{results: [{prompt, candidates, error}], crop_size, elapsed_ms}`, one result per prompt in
+the request's order. A prompt that fails alone (a bad prompt, a model failure) carries its `error` in
+its own slot and the others are still answered; more than 32 prompts, or none, is 422. The API's
+client treats any slot's `error` as a failure of the whole image, so a prompt that was not answered
+never reads as "no hit".
+
+There is no batch route: `POST /segment/batch` of the Python service was never called and is gone.
+
+**Coordinate frame:** `bbox_norm` is normalized to the **submitted image**. When that image is a crop
+of a larger frame, re-projecting to the source frame is the caller's job (the worker does it before
+persisting).
 
 ## Build and run
 
+The image is built from the repository root (BuildKit; the named build context carries the
+retired-variable list the binary embeds):
+
 ```bash
-# Build (SAM3_SHA defaults to a pinned upstream commit; upstream publishes no releases).
-docker compose --profile segmenter build segmenter
-
-# Pin upstream SAM 3 to a specific commit.
-docker compose --profile segmenter build --build-arg SAM3_SHA=<sha> segmenter
-
-# Run it alongside the curation workers, and point them at it.
-OP_SEGMENTER_URL=http://segmenter:8000 \
-  docker compose --profile curation --profile segmenter up -d
+docker build -f docker/segmenter/Dockerfile --build-context contracts_json=contracts/json \
+  -t op-local/openprocessor-segmenter:dev .
 ```
 
-The service ships under its own compose profile rather than `curation`
-because it needs a GPU and a HuggingFace token — enabling it is an
-explicit choice, and the cascade runs without it (`OP_SEGMENTER_URL` empty ⇒ the
-segmenter leg is a clean no-op; see
-`tests/curation/test_segmenter_optional.py`).
+Three stages on digest-pinned bases (the Dockerfile header says which): cuBLAS 13 from a
+hash-pinned `nvidia-cublas` wheel ([`cuda-pins.txt`](./cuda-pins.txt)), `cargo build --release
+--locked` of `op_segmenter`, and a `debian:trixie-slim` runtime that runs as a non-root user. The
+image holds no weights and needs no Hugging Face token. The NVIDIA container toolkit mounts the
+driver.
+
+The weights are three files in one directory, mounted read-only at `SEGMENTER_MODEL_DIR`
+(`model.safetensors`, `vocab.json`, `merges.txt`). The installer fetches them at pinned hashes.
 
 ## Environment
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `HF_TOKEN` | (required) | HuggingFace auth for the gated SAM 3 weights. `HUGGINGFACE_HUB_TOKEN` and `HUGGING_TOKEN` are also accepted. |
-| `SEGMENTER_DEVICE` | `cuda:0` | Torch device to host the model on. |
-| `SEGMENTER_LISTEN_PORT` | `8000` | HTTP port inside the container. Deliberately distinct from `SEGMENTER_PORT`, the host-side port compose maps (`env.template`) — sharing a name let `.env`'s host-port value leak into the container's own uvicorn bind and break it. |
-| `SEGMENTER_LOG_LEVEL` | `info` | uvicorn / app log level. |
-| `SEGMENTER_INSTANCES` | `2` | Processors in the pool = max concurrent forwards. |
-| `SEGMENTER_SHARED_WEIGHTS` | `0` in the code, `1` under the compose service | `1` builds the model once and wraps it in N processors (see below). |
-| `SEGMENTER_COMPILE` | `0` | `1` enables `torch.compile`. First call pays a 30–60 s warmup; steady state improves ~25–50%. |
-| `SEGMENTER_ENABLE_MASKS` | `1` | `0` skips the mask head — faster, but `mask_iou` comes back `null`. |
+| `SEGMENTER_LISTEN_PORT` | `8000` | HTTP port inside the container. Distinct from `SEGMENTER_PORT`, the host-side port compose maps. |
+| `SEGMENTER_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug`, `trace` or `off`. |
+| `SEGMENTER_MODEL_DIR` | `/models/sam3` | The directory with the three weight files. |
+| `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32`. |
+| `CUDA_CACHE_PATH`, `CUDA_CACHE_MAXSIZE` | `/var/cache/op-segmenter/cuda`, 2 GiB | The driver's compiled-kernel cache: sam3rs ships PTX for compute 8.0 and 12.0, so other cards compile it once; a volume here keeps the result across restarts. |
 
-Never put the token in the Dockerfile or commit it; compose loads it
-from `.env`.
+The pool and device settings of the Python service (`SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,
+`SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS`, `SEGMENTER_DEVICE`) are retired: the service refuses
+to start while one is set (`src/config/retired_env.py`). The card is chosen by compose
+(`SEGMENTER_GPU_ID`).
 
-## Sizing and the weight-sharing tradeoff
+## Sizing
 
-A SAM 3 image model is roughly 4 GB in bf16, and the pool bounds
-concurrency:
-
-* **Independent weights** (`SEGMENTER_SHARED_WEIGHTS=0`, the code default; compose sets `1`) — each
-  processor gets its own model copy. Simple and obviously safe; VRAM
-  scales linearly with `SEGMENTER_INSTANCES`.
-* **Shared weights** (`=1`) — one model, N processors over it.
-  `Sam3Processor.set_image()` returns an explicit state dict rather than
-  mutating the processor, and the model runs in eval mode with no
-  parameter writes, so this is safe for inference. CUDA serializes
-  kernel launches on a device anyway, so the parallelism you gain is
-  overlapped Python pre/post-processing and HTTP overhead — what you
-  really buy is the VRAM back. If shared init fails for any reason the
-  service logs it and falls back to independent weights rather than
-  failing to boot.
-
-Weights stay fp32 and inference runs under bf16 autocast (matching the
-upstream inference path); activation checkpointing is disabled at load,
-since it is a training-time memory optimization that only costs time
-during inference.
+One model thread serves every request, behind a bounded queue of 16 jobs; a full queue answers 503
+at once. SAM 3 needs a card with compute capability 8.0 or newer (Ampere or later) and driver r580
+or newer. VRAM and timings are measured at the release's Gate 2 and recorded in
+[`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md).
 
 ## Attribution
 
-See [`NOTICE`](./NOTICE). SAM 3 is from
-[facebookresearch/sam3](https://github.com/facebookresearch/sam3)
-(SAM License, Meta's custom license; see NOTICE); the service shape draws on
-[efwfe/Labely](https://github.com/efwfe/Labely)'s SAM 3 inference
-pattern.
+See [`NOTICE`](./NOTICE) and [`ATTRIBUTION.md`](../../ATTRIBUTION.md): sam3rs is Apache-2.0, the SAM 3
+weights are under Meta's SAM License, whose text the image carries at
+`/usr/share/licenses/sam3/LICENSE`.
