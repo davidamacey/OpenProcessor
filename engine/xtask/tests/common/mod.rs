@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// `cargo +<nightly> clean|oxide build ...` as cudakit-build calls it; anything else is real
+/// `cargo +<toolchain> clean|oxide build ...` as cudakit-build calls it; anything else is real
 /// cargo. `oxide build --arch <arch> --features <area>[,<tier>]` writes
 /// `$FAKE_PTX_DIR/<area>.<arch>.ptx` if it exists, and nothing otherwise (an area without
 /// kernels).

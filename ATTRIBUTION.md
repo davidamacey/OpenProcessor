@@ -643,8 +643,9 @@ beside them).
 - **cudakit and cudakit-build 0.3.0** (https://github.com/avencera/cudakit, Copyright Praveen Perera), **Apache-2.0**.
   `cargo xtask kernels` calls `cudakit-build` to build, hash and check the committed PTX and cubins; the source of
   every generated `engine/crates/gpu_kernels_ptx_*/src/lib.rs` is that crate's template. `gpu_nn` loads the kernels
-  through `cudakit::Runtime`. Neither is vendored.
-- **cuda-oxide** (https://github.com/NVlabs/cuda-oxide, NVIDIA), **Apache-2.0**, at `918bbde`: compiles the Rust kernels
+  through `cudakit::Runtime`. Neither is vendored; `cudakit-build` 0.3.0 drives cuda-oxide v0.5.0 on stable Rust 1.99.1 through
+  the pins `engine/xtask/src/kernels/projects.rs` hands it (its `cuda_oxide_nightly` field is only the `cargo +<toolchain>` string).
+- **cuda-oxide** (https://github.com/NVIDIA/cuda-rust, `cuda-oxide/`, NVIDIA), **Apache-2.0**, at v0.5.0 (`32b93c1`): compiles the Rust kernels
   of `engine/kernels/op-nn-kernels` to PTX inside the builder image; its `cuda-device` crate is a dependency of the
   kernel crate. Not vendored.
 - `docker/kernel-builder/Dockerfile` follows cudakit's `scripts/setup-gpu-box.sh` (Apache-2.0). The CUDA 13.0 base image
