@@ -116,3 +116,13 @@ entry_points = [
     "obb_rows_nms_f32",
     "obb_rows_topk_f32",
 ]
+
+[[area]]
+project = "op-nn"
+name = "clip"
+state = "source-only"
+entry_points = [
+    "clip_scale_f32",
+    "clip_gather_f32",
+    "clip_eot_f32",
+]

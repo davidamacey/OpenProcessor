@@ -122,6 +122,7 @@ fn sdpa_cases<T: Host>(rt: &Rt, k: &Attn) -> Result<(), Error> {
             heads,
             head_dim,
             scale: (head_dim as f32).powf(-0.5),
+            causal: false,
         };
         let q = hosts::<T>(&values(batch * lq * c, seed, -1.5, 1.5));
         let kv = hosts::<T>(&values(batch * lk * 2 * c, seed + 10, -1.5, 1.5));

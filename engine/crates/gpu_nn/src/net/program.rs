@@ -47,7 +47,8 @@ pub struct WeightDesc {
 pub enum ConvKind {
     /// `conv_nhwc_f32`: weights `[oc][ky][kx][wc]`.
     Dense,
-    /// `conv_dw_f32`: weights `[ky * k + kx][wc]`, one filter per channel.
+    /// `conv_dw_f32`: weights `[ky * k + kx][wc]` over the output channels, one filter per output
+    /// channel; with `dst.c = m * src.c` output channel `o` reads input channel `o / m`.
     Depthwise,
 }
 
@@ -229,6 +230,12 @@ pub enum Step {
     ObbDecode(ObbDecode),
     /// Rotated Fast-NMS and its rows.
     ObbNms(ObbNms),
+    /// A map times a per-channel gate, in place.
+    ChannelScale(super::clip::ChannelScale),
+    /// The embedding of every token id.
+    Gather(super::clip::Gather),
+    /// The row at the end-of-text token.
+    PoolEot(super::clip::PoolEot),
 }
 
 /// Why a program is not runnable.
@@ -277,6 +284,34 @@ pub enum ProgramError {
     },
 }
 
+/// What a program is fed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramInput {
+    /// Planar `uint8` `[batch][3][h][w]`, read by [`FirstConv`].
+    Planes {
+        /// Height and width.
+        hw: (usize, usize),
+    },
+    /// Token ids, `i32` `[batch][len]`, each in `0..vocab`, read by `Gather` and `PoolEot`.
+    Tokens {
+        /// Ids per row.
+        len: usize,
+        /// The vocabulary: ids are below it.
+        vocab: usize,
+    },
+}
+
+impl ProgramInput {
+    /// The bytes of one batch's input: `batch * 3 * h * w` planes or `batch * len` four-byte ids.
+    #[must_use]
+    pub fn bytes(&self, batch: usize) -> usize {
+        match *self {
+            Self::Planes { hw } => batch * 3 * hw.0 * hw.1,
+            Self::Tokens { len, .. } => batch * len * 4,
+        }
+    }
+}
+
 /// A forward pass: buffers, weights and steps in launch order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
@@ -286,8 +321,8 @@ pub struct Program {
     pub weights: Vec<WeightDesc>,
     /// The steps in launch order.
     pub steps: Vec<Step>,
-    /// The network input height and width (planar `uint8` `[batch][3][h][w]`).
-    pub input_hw: (usize, usize),
+    /// What the program is fed.
+    pub input: ProgramInput,
     /// The buffer holding the answer.
     pub output: BufferId,
 }
@@ -386,10 +421,19 @@ impl Program {
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_) => self.check_vit(step, s),
+            Step::ChannelScale(c) => self.check_scale(step, c),
+            Step::Gather(g) => self.check_gather(step, g),
+            Step::PoolEot(p) => self.check_eot(step, p),
         }
     }
 
     fn check_first(&self, step: usize, f: &FirstConv) -> Result<(), ProgramError> {
+        if matches!(self.input, ProgramInput::Tokens { .. }) {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the first layer reads planar input, the program is fed token ids",
+            });
+        }
         let (oh, ow) = conv_out(f.in_hw, f.k, f.stride, f.pad, step)?;
         self.check_view(step, f.dst, oh * ow)?;
         self.check_weight(step, f.weight, f.dst.c * f.k * f.k * f.wc)?;
@@ -419,19 +463,23 @@ impl Program {
         let weights = match c.kind {
             ConvKind::Dense => c.dst.c * c.k * c.k * c.wc,
             ConvKind::Depthwise => {
-                if c.src.c != c.dst.c {
+                if !c.dst.c.is_multiple_of(c.src.c) {
                     return Err(ProgramError::Geometry {
                         step,
-                        reason: "a depthwise convolution keeps its channels",
+                        reason: "a depthwise convolution's output channels are a multiple of its input channels",
                     });
                 }
                 c.k * c.k * c.wc
             }
         };
-        if c.wc < c.src.c {
+        let weight_channels = match c.kind {
+            ConvKind::Dense => c.src.c,
+            ConvKind::Depthwise => c.dst.c,
+        };
+        if c.wc < weight_channels {
             return Err(ProgramError::Geometry {
                 step,
-                reason: "the weight stride is below the input channels",
+                reason: "the weight stride is below the channels the filters cover",
             });
         }
         self.check_weight(step, c.weight, weights)?;
@@ -635,6 +683,9 @@ impl Step {
                 ]
             }
             Self::AddRows(r) | Self::SetRows(r) => vec![r.x.buf],
+            Self::ChannelScale(c) => vec![c.x.buf, c.gate.buf],
+            Self::Gather(g) => vec![g.dst.buf],
+            Self::PoolEot(p) => vec![p.src.buf, p.dst.buf],
         }
     }
 }

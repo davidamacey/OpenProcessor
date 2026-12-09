@@ -20,15 +20,16 @@ use super::heads::{
 use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
+use crate::net::clip::{ChannelScale, Gather, PoolEot};
 use crate::net::host::Arena;
 use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, RowForm, Step,
-    View, WeightId,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, ProgramInput,
+    RowForm, Step, View, WeightId,
 };
 use crate::shape::{
-    Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
-    SdpaShape,
+    Activation, AttnShape, ConvShape, EotShape, GatherShape, Layout, Levels, LinearShape, MapShape,
+    RopeShape, RowsShape, SdpaShape,
 };
 
 /// A run of arena memory, in elements of the type a launcher reads it as.
@@ -243,6 +244,39 @@ pub struct RowsOp {
     pub table: WeightId,
 }
 
+/// A map times a per-channel gate, in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScaleOp {
+    /// The map.
+    pub shape: MapShape,
+    /// The map, in place (`f32` write pool).
+    pub x: Operand,
+    /// The one-row gate (`f32` read pool).
+    pub gate: Operand,
+}
+
+/// The embedding of every token id of the program's input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GatherOp {
+    /// Rows of ids, tokens, width and vocabulary.
+    pub shape: GatherShape,
+    /// The table `[vocab][width]`.
+    pub table: WeightId,
+    /// The tokens written.
+    pub dst: Operand,
+}
+
+/// The token row at the end-of-text id of each image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EotOp {
+    /// Images, tokens and channels.
+    pub shape: EotShape,
+    /// The tokens.
+    pub src: Operand,
+    /// The one-row result.
+    pub dst: Operand,
+}
+
 /// A span a launch writes and a later launch reads: its index in the write and the read pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rw {
@@ -321,6 +355,12 @@ pub enum Op {
     ObbDecode(ObbDecodeOp),
     /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
     ObbNms(ObbNmsOp),
+    /// `clip_scale_f32`.
+    Scale(ScaleOp),
+    /// `clip_gather_f32`.
+    Gather(GatherOp),
+    /// `clip_eot_f32`.
+    Eot(EotOp),
 }
 
 impl Op {
@@ -355,12 +395,18 @@ impl Op {
         )
     }
 
+    /// Whether the op needs the `clip` area [`super::Runner::with_clip`] loads.
+    #[must_use]
+    pub fn needs_clip(&self) -> bool {
+        matches!(self, Self::Scale(_) | Self::Gather(_) | Self::Eot(_))
+    }
+
     /// The kernels this op launches, in launch order, as `(area, entry point)`; every entry is
     /// listed in its area's `ENTRIES` and `ABI` tables, which `tests/kernel_abi.rs` holds to the
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Attn, Conv, Gelu, Norm, Obb, Yolo};
+        use NnKernels::{Attn, Clip, Conv, Gelu, Norm, Obb, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -406,6 +452,9 @@ impl Op {
                 (Norm, "norm_topk_merge"),
                 (Obb, "obb_rows_nms_f32"),
             ],
+            Self::Scale(_) => &[(Clip, "clip_scale_f32")],
+            Self::Gather(_) => &[(Clip, "clip_gather_f32")],
+            Self::Eot(_) => &[(Clip, "clip_eot_f32")],
         }
     }
 }
@@ -444,8 +493,11 @@ pub struct LaunchPlan {
     pub pools: Pools,
     /// The bytes each weight must have (`WeightId` order).
     pub weight_bytes: Vec<usize>,
-    /// The bytes of the `uint8` input, `batch * 3 * h * w`.
+    /// The bytes of the input: `batch * 3 * h * w` of `uint8` planes, or `batch * len` four-byte
+    /// token ids.
     pub input_bytes: usize,
+    /// The vocabulary a token input's ids are below (`None` for planar input).
+    pub vocab: Option<usize>,
     /// The buffer holding the answer, as bytes in the arena.
     pub output: Span,
     /// The arena bytes the plan needs: the end of its highest buffer.
@@ -472,13 +524,16 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
         .enumerate()
         .map(|(index, step)| lower_step(&at, &mut pools, (index, step)))
         .collect::<Result<Vec<_>, _>>()?;
-    let (h, w) = program.input_hw;
     Ok(LaunchPlan {
         batch,
         ops,
         pools,
         weight_bytes: program.weights.iter().map(|w| w.len * 4).collect(),
-        input_bytes: batch * 3 * h * w,
+        input_bytes: program.input.bytes(batch),
+        vocab: match program.input {
+            ProgramInput::Tokens { vocab, .. } => Some(vocab),
+            ProgramInput::Planes { .. } => None,
+        },
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
     })
@@ -587,6 +642,9 @@ fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
+        Step::ChannelScale(c) => Op::Scale(scale(at, pools, c)),
+        Step::Gather(g) => Op::Gather(gather(at, pools, g)),
+        Step::PoolEot(p) => Op::Eot(eot(at, pools, p)),
     })
 }
 
@@ -727,6 +785,7 @@ fn sdpa(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> SdpaOp {
             heads: a.heads,
             head_dim: a.head_dim,
             scale: a.scale,
+            causal: a.causal,
         },
         q: operand(at, &mut pools.f32_read, a.q),
         k: operand(at, &mut pools.f32_read, a.k),
@@ -745,6 +804,52 @@ fn rows(at: &Places<'_>, pools: &mut Pools, r: &Rows, add: bool) -> RowsOp {
         },
         x: operand(at, &mut pools.f32_write, r.x),
         table: r.table,
+    }
+}
+
+fn map_shape(at: &Places<'_>, hw: (usize, usize), c: usize) -> MapShape {
+    MapShape {
+        batch: at.batch,
+        h: hw.0,
+        w: hw.1,
+        c,
+    }
+}
+
+fn scale(at: &Places<'_>, pools: &mut Pools, c: &ChannelScale) -> ScaleOp {
+    ScaleOp {
+        shape: map_shape(at, c.hw, c.x.c),
+        x: operand(at, &mut pools.f32_write, c.x),
+        gate: operand(at, &mut pools.f32_read, c.gate),
+    }
+}
+
+fn gather(at: &Places<'_>, pools: &mut Pools, g: &Gather) -> GatherOp {
+    let vocab = match at.program.input {
+        ProgramInput::Tokens { vocab, .. } => vocab,
+        ProgramInput::Planes { .. } => 0,
+    };
+    GatherOp {
+        shape: GatherShape {
+            batch: at.batch,
+            tokens: g.tokens,
+            width: g.dst.c,
+            vocab,
+        },
+        table: g.table,
+        dst: operand(at, &mut pools.f32_write, g.dst),
+    }
+}
+
+fn eot(at: &Places<'_>, pools: &mut Pools, p: &PoolEot) -> EotOp {
+    EotOp {
+        shape: EotShape {
+            batch: at.batch,
+            tokens: p.tokens,
+            c: p.src.c,
+        },
+        src: operand(at, &mut pools.f32_read, p.src),
+        dst: operand(at, &mut pools.f32_write, p.dst),
     }
 }
 

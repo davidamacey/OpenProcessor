@@ -9,6 +9,7 @@
 //! Both are CUDA-free and tested on any machine; the GPU legs compare the device against them.
 
 pub mod attn;
+pub mod clip;
 pub mod conv;
 pub mod elementwise;
 pub mod emulate;

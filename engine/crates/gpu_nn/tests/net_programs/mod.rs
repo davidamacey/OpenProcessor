@@ -5,8 +5,8 @@
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use gpu_nn::net::{
-    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program, RowForm,
-    Step, View, WeightDesc, WeightId,
+    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program,
+    ProgramInput, RowForm, Step, View, WeightDesc, WeightId,
 };
 use gpu_nn::shape::{Activation, Levels};
 
@@ -90,7 +90,7 @@ pub fn concat() -> (Program, Vec<Vec<f32>>, Arena) {
                 8,
             ),
         ],
-        input_hw: (4, 4),
+        input: ProgramInput::Planes { hw: (4, 4) },
         output: BufferId(3),
     };
     let weights = program
@@ -149,7 +149,7 @@ pub fn decode(nc: usize, anchors: usize, k: usize, scratch: usize) -> (Program, 
             },
             form: RowForm::Boxes,
         })],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: id(6),
     };
     // Every buffer one after another, each aligned like the planner's.
@@ -229,6 +229,7 @@ fn transformer_steps(t: usize, w: usize) -> Vec<Step> {
             heads: 1,
             head_dim: w,
             scale: (w as f32).powf(-0.5),
+            causal: false,
         }),
         linear(ch(3, 0, w), x, true, 8, t),
         linear(x, ch(4, 0, 2 * w), false, 10, t),
@@ -288,7 +289,7 @@ pub fn transformer() -> (Program, Vec<Vec<f32>>, Arena) {
             .collect(),
         weights: lens.iter().map(|&len| WeightDesc { len }).collect(),
         steps: transformer_steps(t, w),
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(6),
     };
     let weights = program

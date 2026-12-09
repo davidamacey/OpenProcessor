@@ -45,6 +45,13 @@ pub fn activate<R: Real>(value: R, act: Activation) -> R {
         Activation::None => value,
         Activation::Silu => value / (R::ONE + (-value).exp()),
         Activation::Sigmoid => R::ONE / (R::ONE + (-value).exp()),
+        Activation::Relu => {
+            if value < R::ZERO {
+                R::ZERO
+            } else {
+                value
+            }
+        }
     }
 }
 
@@ -161,17 +168,19 @@ pub fn conv_first_u8<R: Real>(
         .collect()
 }
 
-/// A depthwise convolution (`conv_dw_f32`): channel `c` reads channel `c`; weights `[k * k][wc]`;
-/// `shape.c_in == shape.c_out`.
+/// A depthwise convolution (`conv_dw_f32`): output channel `o` reads input channel
+/// `o / (c_out / c_in)`; weights `[k * k][wc]` over the output channels. With equal channel counts
+/// each channel reads itself.
 ///
 /// # Panics
 ///
-/// As [`conv`]; the channel counts must be equal.
+/// As [`conv`]; `c_out` must be a whole multiple of `c_in`.
 pub fn dwconv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
-    assert_eq!(
-        shape.c_in, shape.c_out,
-        "a depthwise convolution keeps its channels"
+    assert!(
+        shape.c_out.is_multiple_of(shape.c_in),
+        "a depthwise convolution's output channels are a multiple of its input channels"
     );
+    let mult = shape.c_out / shape.c_in;
     let (oh, ow) = shape
         .out_size()
         .unwrap_or_else(|e| panic!("conv shape: {e}"));
@@ -180,7 +189,8 @@ pub fn dwconv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
             let (ch, x, y, n) = split(i, shape.c_out, ow, oh);
             let mut acc = R::ZERO;
             for (pixel, tap) in taps(shape, y, x) {
-                acc = acc + op.src[op.src_layout.at(n, pixel, ch)] * op.weight[tap * op.wc + ch];
+                acc = acc
+                    + op.src[op.src_layout.at(n, pixel, ch / mult)] * op.weight[tap * op.wc + ch];
             }
             finish(acc, op.bias[ch], op, n, y * ow + x, ch)
         })

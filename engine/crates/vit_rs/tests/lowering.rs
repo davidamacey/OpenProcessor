@@ -5,6 +5,7 @@
 mod common;
 
 use common::{BUCKETS, Golden, assert_close, tiny};
+use gpu_nn::net::ProgramInput;
 use vit_rs::arch::{PeSpec, Stop, lower};
 use vit_rs::exec::{HostSession, RunError};
 use vit_rs::plan;
@@ -80,8 +81,8 @@ fn the_two_buckets_have_their_own_shapes_and_share_one_set_of_tensors() {
     let small = lower(&spec, 24, Stop::Embedding).expect("24 px");
     assert_eq!((big.bucket.grid, big.bucket.tokens), (8, 65));
     assert_eq!((small.bucket.grid, small.bucket.tokens), (6, 37));
-    assert_eq!(big.program.input_hw, (32, 32));
-    assert_eq!(small.program.input_hw, (24, 24));
+    assert_eq!(big.program.input, ProgramInput::Planes { hw: (32, 32) });
+    assert_eq!(small.program.input, ProgramInput::Planes { hw: (24, 24) });
     // The same steps over fewer tokens; only the position and rotary tables differ in size.
     assert_eq!(big.program.steps.len(), small.program.steps.len());
     assert_eq!(big.weights.len(), small.weights.len());

@@ -37,8 +37,8 @@ pub const ABI: &[(&str, &str)] = &[
     (
         "conv_dw_f32",
         "src: &[f32], weight: &[f32], bias: &[f32], residual: &[f32], dst: DisjointSlice<f32>, \
-         batch: u32, h: u32, width: u32, wc: u32, oh: u32, ow: u32, c: u32, k: u32, stride: u32, \
-         pad: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, res_pix: u32, \
+         batch: u32, h: u32, width: u32, wc: u32, oh: u32, ow: u32, c: u32, mult: u32, k: u32, \
+         stride: u32, pad: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, res_pix: u32, \
          res_img: u32, act: u32, has_res: u32",
     ),
 ];
@@ -230,11 +230,13 @@ impl Conv {
         Ok(())
     }
 
-    /// A depthwise convolution (`shape.c_in == shape.c_out`), weights `[k * k][wc]`.
+    /// A depthwise convolution, weights `[k * k][wc]` over the output channels: output channel `o`
+    /// reads input channel `o / (c_out / c_in)`, so `shape.c_out` is a whole multiple of
+    /// `shape.c_in` (equal counts for the plain form, twice for a stage that doubles its width).
     ///
     /// # Errors
     ///
-    /// As [`Self::conv`]; the channel counts must be equal.
+    /// As [`Self::conv`]; `c_out` must be a whole multiple of `c_in`.
     pub fn conv_dw(
         &self,
         stream: &CudaStream,
@@ -244,10 +246,10 @@ impl Conv {
     ) -> Result<(), Error> {
         let context = "conv_dw";
         let s = &args.shape;
-        if s.c_in != s.c_out {
+        if s.c_in == 0 || !s.c_out.is_multiple_of(s.c_in) {
             return Err(unsupported(
                 context,
-                "a depthwise convolution keeps its channels",
+                "a depthwise convolution's output channels are a multiple of its input channels",
             ));
         }
         if args.wc < s.c_out {
@@ -259,7 +261,17 @@ impl Conv {
         let views = checked_views(context, args, (dst, dst_layout), s.k * s.k * args.wc)?;
         let (oh, ow) = views.out;
         let head = [
-            s.batch, s.h, s.w, args.wc, oh, ow, s.c_out, s.k, s.stride, s.pad,
+            s.batch,
+            s.h,
+            s.w,
+            args.wc,
+            oh,
+            ow,
+            s.c_out,
+            s.c_out / s.c_in,
+            s.k,
+            s.stride,
+            s.pad,
         ];
         let words = scalars_of(
             context,

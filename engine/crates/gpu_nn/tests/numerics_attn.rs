@@ -202,6 +202,7 @@ fn sdpa_defective(shape: &SdpaShape, views: &SdpaViews<'_, f32>, defect: Defect)
         heads,
         head_dim,
         scale,
+        ..
     } = *shape;
     let mut out = Vec::new();
     for n in 0..batch {
@@ -285,6 +286,7 @@ fn sdpa_as_written_passes_and_the_classic_defects_are_caught() {
             heads,
             head_dim,
             scale: (head_dim as f32).powf(-0.5),
+            causal: false,
         };
         // The queries and the keys and values sit in two fused buffers, so the views are strided.
         let q = values(batch * lq * c, case.seed, -1.5, 1.5);
@@ -358,6 +360,94 @@ fn sdpa_as_written_passes_and_the_classic_defects_are_caught() {
             }
         }
     }
+}
+
+/// `rows` tokens of `c` channels per image in reverse token order.
+fn reversed(x: &[f32], batch: usize, rows: usize, c: usize) -> Vec<f32> {
+    (0..batch)
+        .flat_map(|n| (0..rows).rev().map(move |t| (n, t)))
+        .flat_map(|(n, t)| x[(n * rows + t) * c..(n * rows + t + 1) * c].to_vec())
+        .collect()
+}
+
+#[test]
+fn causal_sdpa_as_written_passes_and_the_missing_or_reversed_mask_is_caught() {
+    // The text tower of PE-Core in miniature: self-attention of 2 images, 19 tokens, 3 heads of 64.
+    let (batch, t, heads, head_dim) = (2, 19, 3, 64);
+    let c = heads * head_dim;
+    let shape = SdpaShape {
+        batch,
+        lq: t,
+        lk: t,
+        heads,
+        head_dim,
+        scale: (head_dim as f32).powf(-0.5),
+        causal: true,
+    };
+    let (q, k, v) = (
+        values(batch * t * c, 101, -1.5, 1.5),
+        values(batch * t * c, 102, -1.5, 1.5),
+        values(batch * t * c, 103, -1.5, 1.5),
+    );
+    let layout = Layout::dense(t, 1, c);
+    let views = SdpaViews {
+        q: (&q[..], layout),
+        k: (&k[..], layout),
+        v: (&v[..], layout),
+    };
+    let (wq, wk, wv) = (wide32(&q), wide32(&k), wide32(&v));
+    let want = round32(
+        sdpa_oracle(
+            &shape,
+            &SdpaViews {
+                q: (&wq[..], layout),
+                k: (&wk[..], layout),
+                v: (&wv[..], layout),
+            },
+        )
+        .into_iter(),
+    );
+    passes(
+        "attn_sdpa_f32",
+        "causal, 2 images of 19 tokens, 3 heads of 64",
+        &cmp32(&sdpa_emulate(&shape, &views), &want),
+    );
+    // Query 0 sees only key 0, so its output is the value of token 0.
+    let first = &sdpa_emulate(&shape, &views)[..c];
+    assert_eq!(first, &v[..c], "the first query attends to itself alone");
+    // The mask forgotten.
+    let open = sdpa_emulate(
+        &SdpaShape {
+            causal: false,
+            ..shape
+        },
+        &views,
+    );
+    caught(
+        "attn_sdpa_f32",
+        "causal mask forgotten",
+        &cmp32(&open, &want),
+    );
+    // The mask the other way: query i sees the keys i.. (the sequence reversed under a causal
+    // mask, reversed back).
+    let (rq, rk, rv) = (
+        reversed(&q, batch, t, c),
+        reversed(&k, batch, t, c),
+        reversed(&v, batch, t, c),
+    );
+    let flipped = sdpa_emulate(
+        &shape,
+        &SdpaViews {
+            q: (&rq[..], layout),
+            k: (&rk[..], layout),
+            v: (&rv[..], layout),
+        },
+    );
+    caught(
+        "attn_sdpa_f32",
+        "mask on the wrong side",
+        &cmp32(&reversed(&flipped, batch, t, c), &want),
+    );
 }
 
 #[test]

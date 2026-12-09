@@ -25,6 +25,8 @@ pub mod common;
 
 #[cfg(feature = "attn")]
 pub mod attn;
+#[cfg(feature = "clip")]
+pub mod clip;
 #[cfg(feature = "conv")]
 pub mod conv;
 #[cfg(feature = "elementwise")]

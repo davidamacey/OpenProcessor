@@ -45,3 +45,8 @@ pub(crate) const fn attn() -> AreaPtx {
 pub(crate) const fn obb() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `clip` area (source-only: embeds nothing).
+pub(crate) const fn clip() -> AreaPtx {
+    AreaPtx::EMPTY
+}

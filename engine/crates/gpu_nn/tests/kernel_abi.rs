@@ -3,7 +3,7 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{attn, conv, elementwise, gelu, norm, obb, yolo};
+use gpu_nn::kernels::{attn, clip, conv, elementwise, gelu, norm, obb, yolo};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -26,6 +26,8 @@ const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decod
 const AVGPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/avgpool.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
 
+const CLIP_PIXELS: &str = include_str!("../../../kernels/op-nn-kernels/src/clip/pixels.rs");
+const CLIP_TOKENS: &str = include_str!("../../../kernels/op-nn-kernels/src/clip/tokens.rs");
 const OBB_DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/decode.rs");
 const OBB_SUPPRESS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/suppress.rs");
 const OBB_ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/rows.rs");
@@ -35,7 +37,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 22] = [
+const SOURCES: [&str; 24] = [
     ACTIVATION,
     EPILOGUE,
     LAYOUT,
@@ -51,6 +53,8 @@ const SOURCES: [&str; 22] = [
     DFL,
     DECODE,
     AVGPOOL,
+    CLIP_PIXELS,
+    CLIP_TOKENS,
     OBB_DECODE,
     OBB_SUPPRESS,
     OBB_ROWS,
@@ -167,6 +171,11 @@ fn the_attention_launch_shape_shares_the_vit_device_constants() {
 #[test]
 fn the_yolo_launchers_follow_the_device_signatures() {
     check(yolo::ENTRIES, &[plain(yolo::ABI)]);
+}
+
+#[test]
+fn the_clip_launchers_follow_the_device_signatures() {
+    check(clip::ENTRIES, &[plain(clip::ABI)]);
 }
 
 #[test]

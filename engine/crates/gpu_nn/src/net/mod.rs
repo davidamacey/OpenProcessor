@@ -14,6 +14,7 @@
 //! step names its input and output views and its spatial size; the sizes are checked by
 //! [`Program::validate`] before anything runs.
 
+pub mod clip;
 pub mod cuda;
 pub mod heads;
 pub mod host;
@@ -22,5 +23,5 @@ pub mod vit;
 
 pub use program::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program,
-    ProgramError, RowForm, Step, View, WeightDesc, WeightId,
+    ProgramError, ProgramInput, RowForm, Step, View, WeightDesc, WeightId,
 };

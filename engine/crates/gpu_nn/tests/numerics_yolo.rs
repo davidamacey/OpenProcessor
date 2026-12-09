@@ -299,6 +299,147 @@ fn the_depthwise_conv_as_written_passes_and_channel_mixing_is_caught() {
     );
 }
 
+/// `src` (`pixels` of `c` channels) with output channel `o` reading input channel `pick(o)`: the
+/// input a plain depthwise convolution of `c * mult` channels needs to equal one with a multiplier.
+fn expanded(src: &[f32], c: usize, out: usize, pick: impl Fn(usize) -> usize) -> Vec<f32> {
+    src.chunks(c)
+        .flat_map(|pixel| (0..out).map(|o| pixel[pick(o)]).collect::<Vec<_>>())
+        .collect()
+}
+
+#[test]
+fn the_depthwise_conv_with_a_channel_multiplier_passes_and_the_interleaved_grouping_is_caught() {
+    let (c_in, mult) = (6, 2);
+    let c_out = c_in * mult;
+    let shape = ConvShape {
+        batch: 2,
+        h: 9,
+        w: 11,
+        c_in,
+        c_out,
+        k: 3,
+        stride: 2,
+        pad: 1,
+    };
+    let wc = 16;
+    let src = values(2 * 9 * 11 * c_in, 331, -2.0, 2.0);
+    let w = values(9 * wc, 332, -0.5, 0.5);
+    let b = values(c_out, 333, -1.0, 1.0);
+    let (wide_w, wb, ws) = (widen(&w), widen(&b), widen(&src));
+    let oracle = ConvOperands {
+        src: &ws,
+        src_layout: Layout::dense(9, 11, c_in),
+        weight: &wide_w,
+        wc,
+        bias: &wb,
+        act: Activation::Relu,
+        residual: None,
+    };
+    let want = round32(dwconv(&shape, &oracle).into_iter());
+    let got = ConvOperands {
+        src: &src,
+        src_layout: Layout::dense(9, 11, c_in),
+        weight: &w,
+        wc,
+        bias: &b,
+        act: Activation::Relu,
+        residual: None,
+    };
+    passes(
+        "conv_dw_f32",
+        "multiplier 2, 2 x 9 x 11 x 6, ReLU, stride 2",
+        &cmp32(&dwconv(&shape, &got), &want),
+    );
+    // The multiplier is `PyTorch`'s grouping: output `o` reads input `o / 2`, which is what a plain
+    // depthwise convolution over the input with each channel repeated twice computes.
+    let plain = ConvShape {
+        c_in: c_out,
+        ..shape
+    };
+    let repeated = expanded(&src, c_in, c_out, |o| o / mult);
+    let same = dwconv(
+        &plain,
+        &ConvOperands {
+            src: &repeated,
+            src_layout: Layout::dense(9, 11, c_out),
+            ..got
+        },
+    );
+    assert_eq!(
+        same,
+        dwconv(&shape, &got),
+        "the multiplier is the repeated input"
+    );
+    // Output `o` reading input `o % 6`: the interleaved grouping, the classic slip.
+    let interleaved = expanded(&src, c_in, c_out, |o| o % c_in);
+    let wrong = dwconv(
+        &plain,
+        &ConvOperands {
+            src: &interleaved,
+            src_layout: Layout::dense(9, 11, c_out),
+            ..got
+        },
+    );
+    caught(
+        "conv_dw_f32",
+        "interleaved channel grouping",
+        &cmp32(&wrong, &want),
+    );
+}
+
+#[test]
+fn relu_in_the_conv_epilogue_clamps_after_the_bias_and_a_leak_is_caught() {
+    let shape = ConvShape {
+        batch: 1,
+        h: 5,
+        w: 5,
+        c_in: 8,
+        c_out: 8,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let src = values(25 * 8, 341, -2.0, 2.0);
+    let w = values(8 * 8, 342, -1.0, 1.0);
+    let b = values(8, 343, -0.5, 0.5);
+    let operands = |act| ConvOperands {
+        src: &src,
+        src_layout: Layout::dense(5, 5, 8),
+        weight: &w,
+        wc: 8,
+        bias: &b,
+        act,
+        residual: None,
+    };
+    let linear = conv(&shape, &operands(Activation::None));
+    let wide_src = widen(&src);
+    let (ww, wb) = (widen(&w), widen(&b));
+    let oracle = ConvOperands {
+        src: &wide_src,
+        src_layout: Layout::dense(5, 5, 8),
+        weight: &ww,
+        wc: 8,
+        bias: &wb,
+        act: Activation::Relu,
+        residual: None,
+    };
+    let want = round32(conv(&shape, &oracle).into_iter());
+    passes(
+        "conv_nhwc_f32",
+        "1x1, ReLU",
+        &cmp32(&conv(&shape, &operands(Activation::Relu)), &want),
+    );
+    assert!(
+        linear.iter().any(|v| *v < 0.0),
+        "the case has negative sums"
+    );
+    let leaky: Vec<f32> = linear
+        .iter()
+        .map(|v| if *v < 0.0 { v * 0.1 } else { *v })
+        .collect();
+    caught("conv_nhwc_f32", "leaky ReLU", &cmp32(&leaky, &want));
+}
+
 #[test]
 fn pool_and_upsample_are_exact_and_planted_defects_are_caught() {
     let shape = MapShape {

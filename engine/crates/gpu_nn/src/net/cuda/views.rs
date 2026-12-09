@@ -127,3 +127,11 @@ pub(super) fn f32_weights(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<
     // allocations are 256-byte aligned and every bit pattern is a valid `f32`.
     unsafe { bytes.transmute::<f32>(len) }
 }
+
+/// `bytes` as `len` `i32` token ids: the program's token input, uploaded as little-endian words.
+pub(super) fn i32_ids(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<'_, i32>> {
+    // SAFETY: the caller uploaded `len` `i32` words with `Bound::upload_ids` (`transmute` returns
+    // `None` if the buffer is shorter than `len` words); device allocations are 256-byte aligned
+    // and every bit pattern is a valid `i32`.
+    unsafe { bytes.transmute::<i32>(len) }
+}

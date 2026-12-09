@@ -9,7 +9,9 @@
 mod common;
 
 use gpu_nn::net::host::{Feed, run_with};
-use gpu_nn::net::{BufferDesc, BufferId, Decode, DecodeBuffers, Program, RowForm, Step};
+use gpu_nn::net::{
+    BufferDesc, BufferId, Decode, DecodeBuffers, Program, ProgramInput, RowForm, Step,
+};
 use gpu_nn::shape::Levels;
 use yolors::plan;
 use yolors::reference::{Tensor, Weights};
@@ -66,7 +68,7 @@ fn program(nc: usize, anchors: usize, k: usize, levels: Levels) -> Program {
         buffers,
         weights: vec![],
         steps: vec![Step::Decode(decode)],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: id(6),
     }
 }

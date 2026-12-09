@@ -3,7 +3,7 @@
 //! per query row, FP32 or FP16 storage.
 //!
 //! For one head, one query `q` and keys and values `k_j`, `v_j` (`torch.nn.functional.
-//! scaled_dot_product_attention`, no mask, no dropout):
+//! scaled_dot_product_attention`, no dropout; with `causal` the mask of `is_causal=True`):
 //!
 //! ```text
 //! s_j   = scale * sum_d q_d * k_jd
@@ -12,7 +12,9 @@
 //! out   = acc / l
 //! ```
 //!
-//! so no score matrix is kept and any key count fits. The lane `l` of the warp owns the channels
+//! so no score matrix is kept and any key count fits. A causal launch (`causal != 0`, `lq == lk`:
+//! self-attention) lets query `i` see the keys `0..=i` only, which is a shorter loop, not a mask
+//! added to the scores. The lane `l` of the warp owns the channels
 //! `l, l + 32, l + 64, l + 96` of the head, so a head width is 32, 64, 96 or 128 ([`MAX_HEAD_DIM`]);
 //! a score is the lanes' partial dot products added by an xor butterfly over the warp, so every
 //! lane holds the same score and the same running state. The query, key and value rows are read
@@ -30,13 +32,12 @@ use crate::common::Act;
 /// Channels one lane holds at the widest head.
 const MAX_PER_LANE: usize = MAX_HEAD_DIM / 32;
 
-
 #[inline(always)]
 fn run<A: Act>(
     (q, k, v): (&[A], &[A], &[A]),
     out: &mut DisjointSlice<A>,
     (lq, lk, head_dim): (u32, u32, u32),
-    scale: f32,
+    (scale, causal): (f32, u32),
     strides: [u32; 6],
 ) {
     // `(pix, img)` of the query view, of the shared key and value view, and of the output.
@@ -50,7 +51,12 @@ fn run<A: Act>(
     if query >= lq as usize {
         return;
     }
-    let (keys, hd) = (lk as usize, head_dim as usize);
+    let hd = head_dim as usize;
+    let keys = if causal != 0 {
+        (lk as usize).min(query + 1)
+    } else {
+        lk as usize
+    };
     let per_lane = hd / 32;
     let q_at = image * q_img + query * q_pix + head * hd + lane;
     let mut qv = [0.0f32; MAX_PER_LANE];
@@ -102,8 +108,8 @@ fn run<A: Act>(
 }
 
 /// Attention over FP16 values. Grid `(ceil(lq / SDPA_WARPS), heads, batch)` of `32 * SDPA_WARPS`
-/// threads. The launcher checks `lk >= 1`, `head_dim` a multiple of 32 up to [`MAX_HEAD_DIM`] and
-/// every view against its strides.
+/// threads. The launcher checks `lk >= 1`, `lq == lk` when `causal`, `head_dim` a multiple of 32
+/// up to [`MAX_HEAD_DIM`] and every view against its strides.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -118,6 +124,7 @@ pub fn attn_sdpa_f16(
     lk: u32,
     head_dim: u32,
     scale: f32,
+    causal: u32,
     q_pix: u32,
     q_img: u32,
     kv_pix: u32,
@@ -126,7 +133,13 @@ pub fn attn_sdpa_f16(
     o_img: u32,
 ) {
     let strides = [q_pix, q_img, kv_pix, kv_img, o_pix, o_img];
-    run((q, k, v), &mut out, (lq, lk, head_dim), scale, strides);
+    run(
+        (q, k, v),
+        &mut out,
+        (lq, lk, head_dim),
+        (scale, causal),
+        strides,
+    );
 }
 
 /// Attention over FP32 values; see [`attn_sdpa_f16`].
@@ -144,6 +157,7 @@ pub fn attn_sdpa_f32(
     lk: u32,
     head_dim: u32,
     scale: f32,
+    causal: u32,
     q_pix: u32,
     q_img: u32,
     kv_pix: u32,
@@ -152,5 +166,11 @@ pub fn attn_sdpa_f32(
     o_img: u32,
 ) {
     let strides = [q_pix, q_img, kv_pix, kv_img, o_pix, o_img];
-    run((q, k, v), &mut out, (lq, lk, head_dim), scale, strides);
+    run(
+        (q, k, v),
+        &mut out,
+        (lq, lk, head_dim),
+        (scale, causal),
+        strides,
+    );
 }

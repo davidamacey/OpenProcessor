@@ -40,6 +40,8 @@ obb = []
 # The vision transformer's token-side kernels (card P3.1): half-split 2-D rotary embedding, scaled
 # dot-product attention with an online softmax, row tables (class token, position embedding).
 attn = []
+# The CLIP family's own kernels (card P4.4): per-channel product of a map (the excite of squeeze-excite), embedding gather from i32 token ids and end-of-text pooling.
+clip = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []
