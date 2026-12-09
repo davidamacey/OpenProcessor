@@ -1,17 +1,26 @@
-//! The `NvSORT`-equivalent tracker: Kalman prediction, cascaded greedy association on box proximity,
-//! and the target lifecycle, one call per frame.
+//! The tracker: Kalman prediction, cascaded greedy association, and the target lifecycle, one call
+//! per frame; the `NvSORT`-equivalent with no visual tracker, the `NvDCF`-equivalent with one.
 //!
-//! Written from the Gst-nvtracker documentation (`NvSORT`; Data Association, "cascaded"; Target
-//! Management) and the SORT paper (Bewley et al. 2016). Where the documentation is silent the
-//! choice is stated at the item and is a point for the black-box comparison on captured tracks
-//! (plan section 9.3): a new target comes only from a confirmed detection; frames the detector
-//! skipped only predict (no association, no ageing).
+//! Written from the Gst-nvtracker documentation (`NvSORT` and `NvDCF`; Data Association,
+//! "cascaded"; State Estimation; Target Management) and the SORT paper (Bewley et al. 2016). Where
+//! the documentation is silent the choice is stated at the item and is a point for the black-box
+//! comparison on captured tracks (plan section 9.3): a new target comes only from a confirmed
+//! detection; frames the detector skipped only predict (no association, no ageing).
+//!
+//! With a [`Visual`] tracker ([`SortTracker::step_with`]) every frame also localizes each target
+//! visually: the answer is a second measurement for the Kalman filter (variance
+//! `measurementNoiseVar4Tracker`, used when the confidence reaches `minTrackerConfidence`), the
+//! response at a detection is the visual similarity of a target-detection pair, and a target the
+//! detector missed stays active while the visual tracker is confident, going inactive (shadow
+//! mode) when it is not. The filters learn on the box the frame settled on, for targets matched to
+//! a detection or tracked with confidence.
 
 use crate::BBox;
-use crate::assoc::{ScoreRule, iou, match_boxes};
+use crate::assoc::{ScoreRule, iou, match_boxes_visual};
 use crate::config::{MatcherType, TrackerConfig};
 use crate::kalman::BboxKalman;
 use crate::lifecycle::{Lifecycle, Observation, TargetState};
+use crate::visual::{Localization, NoVisual, Visual};
 
 /// One detection entering the tracker.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,8 +47,11 @@ pub struct TargetReport {
     /// Frames since creation that carried detections.
     pub age: u32,
     /// The index (in the `step` call's slice) of the detection associated with it this frame;
-    /// `None` on a frame without detections.
+    /// `None` on a frame without detections or one the target was not matched in.
     pub detection: Option<usize>,
+    /// The visual tracker's confidence in it this frame; `None` without a visual tracker or a
+    /// localization.
+    pub tracker_confidence: Option<f32>,
 }
 
 /// What a frame produced.
@@ -57,6 +69,9 @@ struct Target {
     class_id: i32,
     confidence: f32,
     reported: bool,
+    tracker_confidence: Option<f32>,
+    /// Whether the visual tracker learns from the target's box after this frame.
+    learn: bool,
     kalman: BboxKalman,
     lifecycle: Lifecycle,
 }
@@ -88,37 +103,135 @@ impl SortTracker {
         self.targets.len()
     }
 
-    /// One frame the detector ran on.
+    /// One frame the detector ran on, with no visual tracker: a target the detector misses goes
+    /// to shadow mode at once.
     pub fn step(&mut self, detections: &[Detection]) -> FrameResult {
+        match self.step_with(detections, &mut NoVisual) {
+            Ok(result) => result,
+            Err(never) => match never {},
+        }
+    }
+
+    /// One frame the detector ran on, with `visual` localizing every target before association and
+    /// learning from the boxes the frame settles on.
+    ///
+    /// # Errors
+    /// The visual tracker's own; the tracker's targets are then in an unspecified frame state, so
+    /// the stream should be restarted.
+    pub fn step_with<V: Visual>(
+        &mut self,
+        detections: &[Detection],
+        visual: &mut V,
+    ) -> Result<FrameResult, V::Error> {
         for t in &mut self.targets {
             t.kalman.predict();
         }
-        self.matched_detection = self.associate(detections);
-        let var = self.config.estimator.measurement_noise_detector;
-        for (t, matched) in self.targets.iter_mut().zip(&self.matched_detection) {
+        let locs = self.localize(visual)?;
+        self.matched_detection = self.associate(detections, &locs);
+        let est = &self.config.estimator;
+        let (var_det, var_trk) = (
+            est.measurement_noise_detector,
+            est.measurement_noise_tracker,
+        );
+        let min_conf = self.config.targets.min_tracker_confidence;
+        for ((t, matched), loc) in self
+            .targets
+            .iter_mut()
+            .zip(&self.matched_detection)
+            .zip(&locs)
+        {
+            let confident = loc.as_ref().filter(|l| l.confidence >= min_conf);
+            if let Some(l) = confident {
+                t.kalman.update(shifted(&t.kalman.bbox(), l), var_trk);
+            }
+            t.tracker_confidence = loc.as_ref().map(|l| l.confidence);
             if let Some(d) = matched.and_then(|i| detections.get(i)) {
-                t.kalman.update(d.bbox, var);
+                t.kalman.update(d.bbox, var_det);
                 t.confidence = d.confidence;
                 t.lifecycle.step(Observation::Matched, None);
             } else {
-                t.lifecycle.step(Observation::Missed, None);
+                t.lifecycle.step(Observation::Missed, t.tracker_confidence);
             }
+            t.learn = matched.is_some() || confident.is_some();
         }
-        let terminated = self.remove_terminated();
+        let (terminated, removed) = self.remove_terminated();
+        visual.forget(&removed);
         self.spawn(detections);
-        self.report(terminated)
+        self.learn(visual)?;
+        Ok(self.report(terminated))
     }
 
-    /// One frame the detector skipped: every target moves by its velocity, nothing is associated.
+    /// One frame the detector skipped, with no visual tracker: every target moves by its velocity,
+    /// nothing is associated.
     pub fn step_predict_only(&mut self) -> FrameResult {
+        match self.step_predict_only_with(&mut NoVisual) {
+            Ok(result) => result,
+            Err(never) => match never {},
+        }
+    }
+
+    /// One frame the detector skipped, with `visual`: every target moves by its velocity and, where
+    /// the visual tracker is confident, by what it saw; nothing is associated and no target ages.
+    ///
+    /// # Errors
+    /// As [`Self::step_with`].
+    pub fn step_predict_only_with<V: Visual>(
+        &mut self,
+        visual: &mut V,
+    ) -> Result<FrameResult, V::Error> {
         for t in &mut self.targets {
             t.kalman.predict();
         }
+        let locs = self.localize(visual)?;
+        let var_trk = self.config.estimator.measurement_noise_tracker;
+        let min_conf = self.config.targets.min_tracker_confidence;
+        for (t, loc) in self.targets.iter_mut().zip(&locs) {
+            let confident = loc.as_ref().filter(|l| l.confidence >= min_conf);
+            if let Some(l) = confident {
+                t.kalman.update(shifted(&t.kalman.bbox(), l), var_trk);
+            }
+            t.tracker_confidence = loc.as_ref().map(|l| l.confidence);
+            t.learn = confident.is_some();
+        }
         self.matched_detection = vec![None; self.targets.len()];
-        self.report(Vec::new())
+        self.learn(visual)?;
+        Ok(self.report(Vec::new()))
     }
 
-    fn associate(&self, detections: &[Detection]) -> Vec<Option<usize>> {
+    /// The visual tracker's answer for every target at its predicted box, one entry per target.
+    fn localize<V: Visual>(&self, visual: &mut V) -> Result<Vec<Option<Localization>>, V::Error> {
+        if self.targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let boxes: Vec<(u64, BBox)> = self
+            .targets
+            .iter()
+            .map(|t| (t.id, t.kalman.bbox()))
+            .collect();
+        let mut locs = visual.localize(&boxes)?;
+        locs.resize(self.targets.len(), None);
+        Ok(locs)
+    }
+
+    /// Shows the visual tracker the settled box of every target flagged to learn.
+    fn learn<V: Visual>(&self, visual: &mut V) -> Result<(), V::Error> {
+        let learn: Vec<(u64, BBox)> = self
+            .targets
+            .iter()
+            .filter(|t| t.learn)
+            .map(|t| (t.id, t.kalman.bbox()))
+            .collect();
+        if learn.is_empty() {
+            return Ok(());
+        }
+        visual.learn(&learn)
+    }
+
+    fn associate(
+        &self,
+        detections: &[Detection],
+        locs: &[Option<Localization>],
+    ) -> Vec<Option<usize>> {
         let mut matched = vec![None; self.targets.len()];
         let mut det_used = vec![false; detections.len()];
         let floor = self.config.base.min_detector_confidence;
@@ -136,7 +249,7 @@ impl SortTracker {
                     &full,
                     &all_targets,
                     &cols,
-                    detections,
+                    (detections, locs),
                     &mut matched,
                     &mut det_used,
                 );
@@ -153,7 +266,7 @@ impl SortTracker {
                     &full,
                     &validated,
                     &cols(&confirmed, &det_used),
-                    detections,
+                    (detections, locs),
                     &mut matched,
                     &mut det_used,
                 );
@@ -168,7 +281,7 @@ impl SortTracker {
                     &rule,
                     &active,
                     &cols(&tentative, &det_used),
-                    detections,
+                    (detections, locs),
                     &mut matched,
                     &mut det_used,
                 );
@@ -182,7 +295,7 @@ impl SortTracker {
                     &rule,
                     &probation,
                     &cols(&confirmed, &det_used),
-                    detections,
+                    (detections, locs),
                     &mut matched,
                     &mut det_used,
                 );
@@ -202,7 +315,7 @@ impl SortTracker {
         rule: &ScoreRule,
         rows: &[usize],
         cols: &[usize],
-        detections: &[Detection],
+        (detections, locs): (&[Detection], &[Option<Localization>]),
         matched: &mut [Option<usize>],
         det_used: &mut [bool],
     ) {
@@ -212,22 +325,36 @@ impl SortTracker {
             .collect();
         let det_boxes: Vec<BBox> = cols.iter().map(|&j| detections[j].bbox).collect();
         let check = self.config.base.check_class_match;
-        let result = match_boxes(rule, &target_boxes, &det_boxes, |r, c| {
-            !check || self.targets[rows[r]].class_id == detections[cols[c]].class_id
-        });
+        let result = match_boxes_visual(
+            rule,
+            &target_boxes,
+            &det_boxes,
+            |r, c| !check || self.targets[rows[r]].class_id == detections[cols[c]].class_id,
+            |r, c| {
+                let loc = locs.get(rows[r])?.as_ref()?;
+                let (tx, ty) = target_boxes[r].center();
+                let (dx, dy) = det_boxes[c].center();
+                Some(loc.response.similarity_at(dx - tx, dy - ty))
+            },
+        );
         for (r, c) in result.pairs {
             matched[rows[r]] = Some(cols[c]);
             det_used[cols[c]] = true;
         }
     }
 
-    fn remove_terminated(&mut self) -> Vec<u64> {
+    /// Drops terminated targets: the ids of those that had been reported, and of all of them.
+    fn remove_terminated(&mut self) -> (Vec<u64>, Vec<u64>) {
         let mut ended = Vec::new();
+        let mut removed = Vec::new();
         let mut keep = Vec::with_capacity(self.targets.len());
         self.targets.retain(|t| {
             let gone = t.lifecycle.state() == TargetState::Terminated;
-            if gone && t.reported {
-                ended.push(t.id);
+            if gone {
+                removed.push(t.id);
+                if t.reported {
+                    ended.push(t.id);
+                }
             }
             keep.push(!gone);
             !gone
@@ -235,7 +362,7 @@ impl SortTracker {
         let mut flags = keep.into_iter();
         self.matched_detection
             .retain(|_| flags.next().unwrap_or(false));
-        ended
+        (ended, removed)
     }
 
     fn spawn(&mut self, detections: &[Detection]) {
@@ -277,6 +404,8 @@ impl SortTracker {
             class_id: d.class_id,
             confidence: d.confidence,
             reported: false,
+            tracker_confidence: None,
+            learn: true,
             kalman: BboxKalman::initiate(d.bbox, noise, var),
             lifecycle,
         });
@@ -296,6 +425,7 @@ impl SortTracker {
                     confidence: t.confidence,
                     age: t.lifecycle.age(),
                     detection: *detection,
+                    tracker_confidence: t.tracker_confidence,
                 });
             }
         }
@@ -304,4 +434,14 @@ impl SortTracker {
             terminated,
         }
     }
+}
+
+/// The box moved by the visual tracker's shift.
+fn shifted(bbox: &BBox, loc: &Localization) -> BBox {
+    BBox::new(
+        bbox.left + loc.shift.0,
+        bbox.top + loc.shift.1,
+        bbox.width,
+        bbox.height,
+    )
 }

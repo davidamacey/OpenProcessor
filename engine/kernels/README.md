@@ -88,6 +88,7 @@ shared memory) is not stored in the manifests: read it with
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
 | `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16`, `convmma_{first_u8,dw,maxpool5,upsample2}_f16`, `convmma_cast_{f16_f32,f32_f16}` | `gpu_nn::kernels::convmma` and `convmma_layers` (card P2.3, K1 and K7, and the FP16 layers and island casts of the FP16 lowering, which run on any tier: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
+| `track` | `src/track/` | `track_{features,fft_lines,train,respond,weights,peak}_f32` | `gpu_nn::kernels::track` (card P7.4, the visual tracker of `gpu_track::dcf`: the search-region crop as cell means of an RGB frame into colour-name and gradient channels under a window, the radix-2 2-D FFT with one thread per row or column, the moving-average correlation filter, its response, the per-channel reliability weights and the sub-pixel response peak; no libdevice call, since window, Gaussian, twiddle and colour tables are host parameters; feature sides 16 and 32) |
 
 `_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
 `conv` and `yolo` areas are FP32 only (the reference precision of the detection family, card P2.2): they
@@ -101,12 +102,12 @@ For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESID
 ResNet block's ReLU after its shortcut), `conv_first_u8_f32` takes `centred` (pixels read as `(v - 127.5) / 255`, so zero
 padding stays mid-grey after a normalisation with a mean of 127.5) and `conv_prelu_f32` is the per-channel PReLU in place.
 All
-ten areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0; `convmma` 9 Dec 2026, which ships an `sm75` and an `sm80` variant; a full `check --rebuild` byte-for-byte proof). `convmma` under `ptxas -v` for `sm_80`: no spills, 61 to 100 registers for the five tile entries, 140 for the fused attention, 22 for the casts; the local frames of the tile and attention entries are 48 to 160 bytes.
+eleven areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0; `convmma` 9 Dec 2026, which ships an `sm75` and an `sm80` variant; a full `check --rebuild` byte-for-byte proof). `track` (9 Dec 2026) under `ptxas -v` for `sm_75`: no stack frames or spills, 38 to 72 registers (the feature kernel 72, the weights kernel 66, the rest under 45). `convmma` under `ptxas -v` for `sm_80`: no spills, 61 to 100 registers for the five tile entries, 140 for the fused attention, 22 for the casts; the local frames of the tile and attention entries are 48 to 160 bytes.
 Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
 the device source on the host (no GPU, no ptxas) with
-`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip,convmma`
+`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip,convmma,track`
 (add `tier-sm80` to type-check the tensor-core bodies of `convmma`, which the sm_75 variant replaces with a trap).
 `cargo test -p gpu_nn --test numerics` judges the emulations and planted defects against the rows
 (`OP_NUMERICS_MEASURE=1` prints the figures to re-measure a limit); `crates/gpu_nn/tests/gpu/` is the

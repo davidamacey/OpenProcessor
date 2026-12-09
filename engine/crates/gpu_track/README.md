@@ -1,8 +1,9 @@
 # gpu_track
 
 The multi-object tracker of the video path (v0.8.0 plan section 6.7): the NvSORT-equivalent, written from NVIDIA's
-Gst-nvtracker documentation and the SORT and DeepSORT papers. The NvDCF-equivalent (visual tracker) adds a `dcf`
-module later. The crate has no CUDA dependency yet.
+Gst-nvtracker documentation and the SORT and DeepSORT papers, and the NvDCF-equivalent, the same tracker with a
+correlation-filter visual tracker (`dcf`) plugged in. The crate builds and tests with no GPU: the visual tracker's host
+backend runs the f32 emulation of the `track` kernels (`gpu_nn::reference::track`), which the device is judged against.
 
 | Module | What it gives |
 |---|---|
@@ -10,7 +11,9 @@ module later. The crate has no CUDA dependency yet.
 | `assoc` | `iou`, `size_similarity`, `ScoreRule` (weighted score with thresholds), `greedy_match`, `match_boxes` |
 | `lifecycle` | `Lifecycle` (tentative, active, inactive in shadow tracking, terminated); `ExpiryNet`, the safety-net expiry rule ported from `engine/video_engine/src/core/track_state.cpp` |
 | `config` | `TrackerConfig::from_file` reads `tracker_nvdcf_perf.yml` (`BaseConfig`, `TargetManagement`, `DataAssociator`, `StateEstimator`) and refuses unknown keys and options the tracker does not implement |
-| `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one |
+| `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one; `step_with` and `step_predict_only_with` take a `Visual` |
+| `visual` | `Visual`, the seam of a visual tracker (`localize`, `learn`, `forget`); `Localization` (shift, confidence, response map); `ResponseMap::similarity_at`; `NoVisual` |
+| `dcf` | The correlation-filter visual tracker: `DcfParams` from the `VisualTracker` keys, `VisualBackend` and `Dcf`, `CpuBackend` over `gpu_nn::reference::track` on an `RgbFrame`; the device backend over `gpu_nn::kernels::track` is owed with the video engine's frame hand-off |
 
 ## Choices the documentation leaves open
 
@@ -20,8 +23,14 @@ Each is a point for the black-box comparison on captured tracks (plan section 9.
 - association is greedy (the documentation: "each stage uses greedy matching"), best score first, ties to the lower index;
   a pair must overlap (IoU above 0) whatever the thresholds;
 - a new target comes only from a confirmed detection (confidence at least `tentativeDetectorConfidence`);
-- an unmatched target goes to shadow mode at once (no visual tracker, so no tracker confidence);
+- without a visual tracker an unmatched target goes to shadow mode at once (no tracker confidence); with one it stays
+  active while its confidence is at least `minTrackerConfidence`;
 - a frame the detector skipped only predicts: it does not age targets;
+- the visual tracker's own choices (the colour-name table, the gradient channels, the feature side as the nearest power of
+  two to the documented 12 to 36, the confidence as the clamped response peak, learning only on frames a target was matched
+  or tracked with confidence) are listed in the `dcf` module documentation;
+- a pair a visual tracker did not score (the target has no filter yet, or its search region left the frame) is scored on
+  overlap and size alone;
 - `enableBboxUnClipping` is read and not applied; state estimators other than the simple one (type 1), the aspect-ratio
   state and height-proportional noise are refused rather than ignored.
 
@@ -32,4 +41,6 @@ cd engine && cargo test -p gpu_track --locked
 ```
 
 Replay tests (`tests/replay.rs`) play JSON-line records (the `--record-meta` form of the video engine) through the
-tracker. `tests/fixtures/crossing.jsonl` is synthetic; its header says how it was made.
+tracker. `tests/fixtures/crossing.jsonl` is synthetic; its header says how it was made. The visual-tracker replays draw
+frames from the records' ground truth (`tests/common`: a noisy background and one smooth texture per object id); replay on
+real DeepStream captures (plan section 9.3) is owed until the video engine's capture lane has produced them.

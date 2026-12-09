@@ -1,0 +1,549 @@
+//! Launchers of the `track` area: the visual tracker's feature extraction, 2-D transform, filter
+//! update, response, channel weights and peak search. Host references and emulations:
+//! [`crate::reference::track`]; device code: `engine/kernels/op-nn-kernels/src/track/`.
+//!
+//! Every method queues launches on `stream` after checking each buffer against the shape, because
+//! the kernels index unchecked. All FP32; complex data is interleaved `[re, im]`; a feature
+//! batch is `[target][channel][n * n]` and the filter state is `[slot][channel][n * n]` (the
+//! `FilterState` layout of the reference), `n` a power of two the transform supports.
+
+use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, CudaViewMut, PushKernelArg};
+use cudakit::{Error, check_len, element_count};
+
+use super::conv::scalars_of;
+use super::launch::{elements, unsupported};
+use super::{NnKernels, NnRuntime};
+use crate::reference::track::{CONSTS_LEN, FeatureShape};
+
+/// The entry points the host looks up in this area.
+pub const ENTRIES: &[&str] = &[
+    "track_features_f32",
+    "track_fft_lines_f32",
+    "track_train_f32",
+    "track_respond_f32",
+    "track_weights_f32",
+    "track_peak_f32",
+];
+
+/// The side lengths the transform kernel supports (a power of two with a shared twiddle table).
+pub const SIDES: [usize; 2] = [16, 32];
+
+/// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
+pub const ABI: &[(&str, &str)] = &[
+    (
+        "track_features_f32",
+        "frame: &[u8], boxes: &[f32], consts: &[f32], window: &[f32], out: DisjointSlice<f32>, \
+         targets: u32, n: u32, width: u32, height: u32, pitch: u32, use_cn: u32, use_hog: u32",
+    ),
+    (
+        "track_fft_lines_f32",
+        "data: DisjointSlice<f32>, tw: &[f32], lines: u32, n: u32, log2n: u32, axis: u32, \
+         inverse: u32",
+    ),
+    (
+        "track_train_f32",
+        "x: &[f32], y: &[f32], slots: &[u32], rates: &[f32], a: DisjointSlice<f32>, \
+         b: DisjointSlice<f32>, lambda: DisjointSlice<f32>, targets: u32, channels: u32, n: u32, \
+         reg: f32",
+    ),
+    (
+        "track_respond_f32",
+        "x: &[f32], a: &[f32], b: &[f32], lambda: &[f32], weights: &[f32], slots: &[u32], \
+         out: DisjointSlice<f32>, targets: u32, channels: u32, n: u32",
+    ),
+    (
+        "track_weights_f32",
+        "x: &[f32], a: &[f32], b: &[f32], lambda: &[f32], slots: &[u32], rates: &[f32], \
+         weights: DisjointSlice<f32>, targets: u32, channels: u32, n: u32",
+    ),
+    (
+        "track_peak_f32",
+        "resp: &[f32], out: DisjointSlice<f32>, targets: u32, n: u32",
+    ),
+];
+
+/// An interleaved RGB frame on the device.
+#[derive(Debug, Clone, Copy)]
+pub struct DeviceFrame<'a> {
+    /// `height * pitch` bytes.
+    pub data: &'a CudaView<'a, u8>,
+    /// Width in pixels.
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// Bytes per row.
+    pub pitch: usize,
+}
+
+/// The filter state of the device, all slots (the layout of `reference::track::FilterState`).
+#[derive(Debug)]
+pub struct StateMut<'a, 'b> {
+    /// `A`, `[slot][channel][n * n]` complex.
+    pub a: &'b mut CudaViewMut<'a, f32>,
+    /// `B`, `[slot][channel][n * n]`.
+    pub b: &'b mut CudaViewMut<'a, f32>,
+    /// `lambda`, `[slot][channel]`.
+    pub lambda: &'b mut CudaViewMut<'a, f32>,
+}
+
+/// The filter state, read.
+#[derive(Debug, Clone, Copy)]
+pub struct StateRef<'a> {
+    /// `A`.
+    pub a: &'a CudaView<'a, f32>,
+    /// `B`.
+    pub b: &'a CudaView<'a, f32>,
+    /// `lambda`.
+    pub lambda: &'a CudaView<'a, f32>,
+}
+
+/// The batch a filter kernel runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Batch {
+    /// Targets in the batch.
+    pub targets: usize,
+    /// Channels per target.
+    pub channels: usize,
+    /// Feature image side.
+    pub n: usize,
+}
+
+impl Batch {
+    fn plane(&self) -> usize {
+        self.n * self.n
+    }
+
+    fn check(&self, context: &'static str) -> Result<(), Error> {
+        if self.targets == 0 || self.channels == 0 {
+            return Err(unsupported(context, "empty batch"));
+        }
+        if !SIDES.contains(&self.n) {
+            return Err(unsupported(
+                context,
+                format!("feature side {} is not one of {SIDES:?}", self.n),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Complex elements of a spectrum batch.
+    fn spectra(&self, context: &'static str) -> Result<usize, Error> {
+        Ok(2 * element_count(context, &[self.targets, self.channels, self.plane()])?)
+    }
+}
+
+/// The `track` kernels, loaded for one device.
+#[derive(Debug)]
+pub struct Track {
+    features: CudaFunction,
+    fft: CudaFunction,
+    train: CudaFunction,
+    respond: CudaFunction,
+    weights: CudaFunction,
+    peak: CudaFunction,
+}
+
+impl Track {
+    /// Loads the `track` area.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when the area is not compiled in or not built for this device.
+    pub fn load(runtime: &NnRuntime) -> Result<Self, Error> {
+        let kernels = runtime.load_embedded(NnKernels::Track)?;
+        Ok(Self {
+            features: kernels.function("track_features_f32")?,
+            fft: kernels.function("track_fft_lines_f32")?,
+            train: kernels.function("track_train_f32")?,
+            respond: kernels.function("track_respond_f32")?,
+            weights: kernels.function("track_weights_f32")?,
+            peak: kernels.function("track_peak_f32")?,
+        })
+    }
+
+    /// Writes the windowed feature channels of `shape.targets` regions (`boxes`: four floats each)
+    /// into `out`, `[target][channel][n * n]` complex.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty shape, a side the transform does not support or no
+    /// feature on; [`Error::BufferLength`] when a buffer does not cover the shape; a launch error.
+    pub fn features(
+        &self,
+        stream: &CudaStream,
+        frame: DeviceFrame<'_>,
+        (boxes, tables): (&CudaView<'_, f32>, (&CudaView<'_, f32>, &CudaView<'_, f32>)),
+        shape: &FeatureShape,
+        out: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "track_features";
+        let batch = Batch {
+            targets: shape.targets,
+            channels: shape.channels(),
+            n: shape.n,
+        };
+        batch.check(context)?;
+        let (consts, window) = tables;
+        if frame.width == 0 || frame.height == 0 || frame.pitch < 3 * frame.width {
+            return Err(unsupported(
+                context,
+                "an empty frame or a pitch under 3 * width",
+            ));
+        }
+        check_len(context, frame.pitch * frame.height, frame.data.len())?;
+        check_len(context, 4 * shape.targets, boxes.len())?;
+        check_len(context, CONSTS_LEN, consts.len())?;
+        check_len(context, batch.plane(), window.len())?;
+        check_len(context, batch.spectra(context)?, out.len())?;
+        let words = scalars_of(
+            context,
+            &[
+                shape.targets,
+                shape.n,
+                frame.width,
+                frame.height,
+                frame.pitch,
+                usize::from(shape.use_cn),
+                usize::from(shape.use_hog),
+            ],
+        )?;
+        let grid = elements(context, shape.targets * batch.plane())?;
+        let lens = [
+            frame.data.len() as u64,
+            boxes.len() as u64,
+            consts.len() as u64,
+            window.len() as u64,
+            out.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.features);
+        launch
+            .arg(frame.data)
+            .arg(&lens[0])
+            .arg(boxes)
+            .arg(&lens[1])
+            .arg(consts)
+            .arg(&lens[2])
+            .arg(window)
+            .arg(&lens[3])
+            .arg(&mut *out)
+            .arg(&lens[4]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `track_features_f32` of `ABI`: five slices (pointer, `u64` length)
+        // then seven `u32` in the order of `words`; the frame, boxes, tables and output were
+        // checked against the shape, and the kernel clamps every frame coordinate into the
+        // checked frame; one thread per (target, feature pixel), each writing only its own samples.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// The 2-D transform in place of `items` images of `n x n` complex samples: every row, then
+    /// every column. The inverse scales by `1 / n^2`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::features`], for the images and the twiddle table (`n` floats,
+    /// `reference::track::twiddles`).
+    pub fn fft2(
+        &self,
+        stream: &CudaStream,
+        data: &mut CudaViewMut<'_, f32>,
+        tw: &CudaView<'_, f32>,
+        (items, n): (usize, usize),
+        inverse: bool,
+    ) -> Result<(), Error> {
+        let context = "track_fft";
+        Batch {
+            targets: items,
+            channels: 1,
+            n,
+        }
+        .check(context)?;
+        check_len(
+            context,
+            2 * element_count(context, &[items, n, n])?,
+            data.len(),
+        )?;
+        check_len(context, n, tw.len())?;
+        let log2n = n.trailing_zeros() as usize;
+        let lens = [data.len() as u64, tw.len() as u64];
+        let grid = elements(context, items * n)?;
+        for axis in [0usize, 1] {
+            let words = scalars_of(context, &[items * n, n, log2n, axis, usize::from(inverse)])?;
+            let mut launch = stream.launch_builder(&self.fft);
+            launch.arg(&mut *data).arg(&lens[0]).arg(tw).arg(&lens[1]);
+            for word in &words {
+                launch.arg(word);
+            }
+            // SAFETY: the kernel is `track_fft_lines_f32` of `ABI`: two slices (pointer, `u64`
+            // length) then five `u32` in the order of `words`; `data` holds `items` images of
+            // `n x n` complex samples and `tw` the `n` floats the side needs (both checked); one
+            // thread per line, each touching only its own row or column, and the two passes are
+            // ordered by the stream.
+            unsafe { launch.launch(grid) }?;
+        }
+        Ok(())
+    }
+
+    /// Moves the slots' filters toward the batch's spectra `x` (`[target][channel][n * n]`
+    /// complex) against the desired spectrum `y` (`n * n` complex). `slots` is `[target]` and
+    /// `rates` `[target][2]` (filter rate, weights rate; 1 replaces).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::features`]; the slot count is the state's, and the kernel writes nothing for a
+    /// slot outside it.
+    pub fn train(
+        &self,
+        stream: &CudaStream,
+        batch: Batch,
+        (x, y): (&CudaView<'_, f32>, &CudaView<'_, f32>),
+        (slots, rates): (&CudaView<'_, u32>, &CudaView<'_, f32>),
+        state: StateMut<'_, '_>,
+        reg: f32,
+    ) -> Result<(), Error> {
+        let context = "track_train";
+        batch.check(context)?;
+        check_len(context, batch.spectra(context)?, x.len())?;
+        check_len(context, 2 * batch.plane(), y.len())?;
+        check_len(context, batch.targets, slots.len())?;
+        check_len(context, 2 * batch.targets, rates.len())?;
+        check_state_len(
+            context,
+            &batch,
+            state.a.len(),
+            state.b.len(),
+            state.lambda.len(),
+        )?;
+        let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
+        let grid = elements(context, batch.targets * batch.channels)?;
+        let lens = [
+            x.len() as u64,
+            y.len() as u64,
+            slots.len() as u64,
+            rates.len() as u64,
+            state.a.len() as u64,
+            state.b.len() as u64,
+            state.lambda.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.train);
+        launch
+            .arg(x)
+            .arg(&lens[0])
+            .arg(y)
+            .arg(&lens[1])
+            .arg(slots)
+            .arg(&lens[2])
+            .arg(rates)
+            .arg(&lens[3])
+            .arg(&mut *state.a)
+            .arg(&lens[4])
+            .arg(&mut *state.b)
+            .arg(&lens[5])
+            .arg(&mut *state.lambda)
+            .arg(&lens[6]);
+        for word in &words {
+            launch.arg(word);
+        }
+        launch.arg(&reg);
+        // SAFETY: the kernel is `track_train_f32` of `ABI`: seven slices (pointer, `u64` length),
+        // three `u32` in the order of `words`, then `reg` (`f32`); the buffers are the sizes
+        // checked above, the kernel writes nothing for a slot beyond the state, and one thread
+        // owns each (target, channel), whose slot rows are its own while a slot appears once.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// The weighted response spectra `out` (`[target][n * n]` complex) of the batch's spectra
+    /// `x` against the slots' filters.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::train`].
+    pub fn respond(
+        &self,
+        stream: &CudaStream,
+        batch: Batch,
+        (x, slots): (&CudaView<'_, f32>, &CudaView<'_, u32>),
+        (state, weights): (StateRef<'_>, &CudaView<'_, f32>),
+        out: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "track_respond";
+        batch.check(context)?;
+        check_len(context, batch.spectra(context)?, x.len())?;
+        check_len(context, batch.targets, slots.len())?;
+        check_state_len(
+            context,
+            &batch,
+            state.a.len(),
+            state.b.len(),
+            state.lambda.len(),
+        )?;
+        check_len(context, state.lambda.len(), weights.len())?;
+        check_len(context, 2 * batch.targets * batch.plane(), out.len())?;
+        let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
+        let grid = elements(context, batch.targets * batch.plane())?;
+        let lens = [
+            x.len() as u64,
+            state.a.len() as u64,
+            state.b.len() as u64,
+            state.lambda.len() as u64,
+            weights.len() as u64,
+            slots.len() as u64,
+            out.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.respond);
+        launch
+            .arg(x)
+            .arg(&lens[0])
+            .arg(state.a)
+            .arg(&lens[1])
+            .arg(state.b)
+            .arg(&lens[2])
+            .arg(state.lambda)
+            .arg(&lens[3])
+            .arg(weights)
+            .arg(&lens[4])
+            .arg(slots)
+            .arg(&lens[5])
+            .arg(&mut *out)
+            .arg(&lens[6]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `track_respond_f32` of `ABI`: seven slices (pointer, `u64`
+        // length) then three `u32` in the order of `words`; the buffers are the sizes checked
+        // above and the kernel's reads of the state are bounds-checked; one thread per (target,
+        // frequency), each writing only its own sample.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// Moves the slots' channel weights toward the reliabilities of the batch's spectra `x` (after
+    /// [`Self::train`] on the same batch).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::train`].
+    pub fn weights(
+        &self,
+        stream: &CudaStream,
+        batch: Batch,
+        (x, state): (&CudaView<'_, f32>, StateRef<'_>),
+        (slots, rates): (&CudaView<'_, u32>, &CudaView<'_, f32>),
+        weights: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "track_weights";
+        batch.check(context)?;
+        check_len(context, batch.spectra(context)?, x.len())?;
+        check_len(context, batch.targets, slots.len())?;
+        check_len(context, 2 * batch.targets, rates.len())?;
+        check_state_len(
+            context,
+            &batch,
+            state.a.len(),
+            state.b.len(),
+            state.lambda.len(),
+        )?;
+        check_len(context, state.lambda.len(), weights.len())?;
+        let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
+        let grid = elements(context, batch.targets)?;
+        let lens = [
+            x.len() as u64,
+            state.a.len() as u64,
+            state.b.len() as u64,
+            state.lambda.len() as u64,
+            slots.len() as u64,
+            rates.len() as u64,
+            weights.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.weights);
+        launch
+            .arg(x)
+            .arg(&lens[0])
+            .arg(state.a)
+            .arg(&lens[1])
+            .arg(state.b)
+            .arg(&lens[2])
+            .arg(state.lambda)
+            .arg(&lens[3])
+            .arg(slots)
+            .arg(&lens[4])
+            .arg(rates)
+            .arg(&lens[5])
+            .arg(&mut *weights)
+            .arg(&lens[6]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `track_weights_f32` of `ABI`: seven slices (pointer, `u64`
+        // length) then three `u32` in the order of `words`; the buffers are the sizes checked
+        // above, the kernel writes nothing for a slot beyond the state, and one thread owns each
+        // target's slot row while a slot appears once.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// `[dx, dy, peak, 0]` of every target's response map (`resp`, `[target][n * n]` complex).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::train`].
+    pub fn peak(
+        &self,
+        stream: &CudaStream,
+        (targets, n): (usize, usize),
+        resp: &CudaView<'_, f32>,
+        out: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "track_peak";
+        Batch {
+            targets,
+            channels: 1,
+            n,
+        }
+        .check(context)?;
+        check_len(
+            context,
+            2 * element_count(context, &[targets, n, n])?,
+            resp.len(),
+        )?;
+        check_len(context, 4 * targets, out.len())?;
+        let words = scalars_of(context, &[targets, n])?;
+        let grid = elements(context, targets)?;
+        let lens = [resp.len() as u64, out.len() as u64];
+        let mut launch = stream.launch_builder(&self.peak);
+        launch.arg(resp).arg(&lens[0]).arg(&mut *out).arg(&lens[1]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `track_peak_f32` of `ABI`: two slices (pointer, `u64` length) then
+        // `targets` and `n` (`u32`); the buffers are the sizes checked above; one thread per
+        // target, each writing only its own four floats.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+}
+
+/// The three state buffers agree: `A` is complex `B`, and `lambda` has one entry per channel row.
+fn check_state_len(
+    context: &'static str,
+    batch: &Batch,
+    a: usize,
+    b: usize,
+    lambda: usize,
+) -> Result<(), Error> {
+    let row = batch.channels * batch.plane();
+    if b == 0 || !b.is_multiple_of(row) {
+        return Err(unsupported(
+            context,
+            format!(
+                "a state of {b} B entries is not whole slots of {} channels",
+                batch.channels
+            ),
+        ));
+    }
+    check_len(context, 2 * b, a)?;
+    check_len(context, b / batch.plane(), lambda)
+}

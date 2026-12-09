@@ -8,6 +8,8 @@
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
+//! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels;
+//! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
 #![forbid(unsafe_code)]
@@ -15,8 +17,10 @@
 pub mod assoc;
 mod bbox;
 pub mod config;
+pub mod dcf;
 pub mod kalman;
 pub mod lifecycle;
 pub mod sort;
+pub mod visual;
 
 pub use bbox::BBox;

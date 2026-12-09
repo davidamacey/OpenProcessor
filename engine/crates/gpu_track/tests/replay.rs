@@ -6,13 +6,16 @@
 //! record's ids are `DeepStream`'s targets and the comparison is the gate's; here the fixtures are
 //! synthetic and their ids are ground truth.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
+use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
-use gpu_track::sort::{Detection, SortTracker};
+use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use serde::Deserialize;
 
 const SHIPPED_CONFIG: &str = concat!(
@@ -101,15 +104,26 @@ impl Outcome {
 
 fn replay(records: &[Record], config: &TrackerConfig) -> Outcome {
     let mut tracker = SortTracker::new(config.clone());
-    let mut out = Outcome::default();
-    for (frame, record) in records.iter().enumerate() {
-        let dets = detections(record);
-        let result = if record.inferred {
+    drive(records, |record, dets| {
+        if record.inferred {
             let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
             tracker.step(&plain)
         } else {
             tracker.step_predict_only()
-        };
+        }
+    })
+}
+
+/// Plays the records through `step`, which returns the tracker's frame for one record and its
+/// detections, and collects what the comparison needs.
+fn drive(
+    records: &[Record],
+    mut step: impl FnMut(&Record, &[(Detection, Option<u64>)]) -> FrameResult,
+) -> Outcome {
+    let mut out = Outcome::default();
+    for (frame, record) in records.iter().enumerate() {
+        let dets = detections(record);
+        let result = step(record, &dets);
         for r in &result.reports {
             let Some(reference) = r.detection.and_then(|i| dets[i].1) else {
                 continue;
@@ -126,6 +140,65 @@ fn replay(records: &[Record], config: &TrackerConfig) -> Outcome {
             .push(result.reports.iter().map(|r| r.id).collect());
     }
     out
+}
+
+/// Where every reference object is on every frame: the record's boxes, with a gap of up to ten
+/// frames inside an object's life filled by straight-line motion (the detector missed it; the
+/// object was there).
+fn ground_truth(records: &[Record]) -> Vec<Vec<(BBox, u64)>> {
+    let mut seen: BTreeMap<u64, Vec<(usize, [f32; 4])>> = BTreeMap::new();
+    for (frame, record) in records.iter().enumerate() {
+        for o in record
+            .objects
+            .iter()
+            .filter(|o| o.gie == 1 && o.parent.is_none())
+        {
+            if let Some(id) = o.id {
+                seen.entry(id).or_default().push((frame, o.ltwh));
+            }
+        }
+    }
+    let mut frames = vec![Vec::new(); records.len()];
+    for (id, track) in &seen {
+        for pair in track.windows(2) {
+            let ((f0, b0), (f1, b1)) = (pair[0], pair[1]);
+            let end = if f1 - f0 <= 11 { f1 } else { f0 + 1 };
+            for (f, on_frame) in frames.iter_mut().enumerate().take(end).skip(f0) {
+                let t = (f - f0) as f32 / (f1 - f0) as f32;
+                let at = |i: usize| b0[i] + (b1[i] - b0[i]) * t;
+                on_frame.push((BBox::new(at(0), at(1), at(2), at(3)), *id));
+            }
+        }
+        if let Some(&(f, b)) = track.last() {
+            frames[f].push((BBox::new(b[0], b[1], b[2], b[3]), *id));
+        }
+    }
+    frames
+}
+
+/// The same replay with the correlation-filter visual tracker, over frames drawn from the
+/// ground truth (each object has its own texture; 1280 x 720).
+fn replay_dcf(records: &[Record], config: &TrackerConfig) -> Outcome {
+    const SIZE: (usize, usize) = (1280, 720);
+    let background = common::background(SIZE.0, SIZE.1);
+    let truth = ground_truth(records);
+    let mut dcf = Dcf::new(CpuBackend::new(
+        DcfParams::from_config(config).expect("the shipped config selects the correlation filter"),
+    ));
+    let mut tracker = SortTracker::new(config.clone());
+    let mut frame_no = 0;
+    drive(records, |record, dets| {
+        let frame = common::render(&background, SIZE, &truth[frame_no]);
+        frame_no += 1;
+        let mut visual = dcf.frame(&frame);
+        if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            tracker.step_with(&plain, &mut visual)
+        } else {
+            tracker.step_predict_only_with(&mut visual)
+        }
+        .expect("the host backend does not fail")
+    })
 }
 
 fn shipped() -> TrackerConfig {
@@ -223,4 +296,59 @@ fn the_safety_net_never_ends_a_target_before_the_tracker_does() {
     }
     // Targets still live at the end are ended by end-of-stream, in order of first sight.
     assert_eq!(net.end_all().len(), 3);
+}
+
+#[test]
+fn with_the_visual_tracker_the_crossing_scene_keeps_every_identity() {
+    let records = fixture("crossing.jsonl");
+    let out = replay_dcf(&records, &shipped());
+    assert_eq!(out.id_switches(), 0, "{:?}", out.ours_of);
+    assert_eq!(out.merges(), 0);
+    assert_eq!(
+        out.ours_of.keys().copied().collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
+}
+
+#[test]
+fn with_the_visual_tracker_a_dropout_keeps_the_person_reported() {
+    // Person 1 is missing on frames 20 to 23. The visual tracker still sees the person (the
+    // frames are drawn from the ground truth), so the target stays active through the gap and is
+    // the same one after it; without a visual tracker it goes inactive at once.
+    let records = fixture("crossing.jsonl");
+    let out = replay_dcf(&records, &shipped());
+    let id = out.ours_of[&1][0];
+    for (frame, reported) in out.reported.iter().enumerate().take(25).skip(19) {
+        assert!(reported.contains(&id), "frame {frame}");
+    }
+    assert_eq!(out.ours_of[&1].len(), 1);
+}
+
+#[test]
+fn with_the_visual_tracker_targets_end_on_the_frames_the_record_expects() {
+    let records = fixture("crossing.jsonl");
+    let out = replay_dcf(&records, &shipped());
+    let expected: Vec<(usize, u64)> = records
+        .iter()
+        .enumerate()
+        .flat_map(|(f, r)| r.terminated.iter().map(move |&id| (f, id)))
+        .collect();
+    let got: Vec<(usize, u64)> = out
+        .terminated
+        .iter()
+        .map(|&(f, ours)| (f, out.reference_of(ours).unwrap()))
+        .collect();
+    assert_eq!(got, expected);
+    assert_ne!(out.ours_of[&3][0], out.ours_of[&4][0]);
+}
+
+#[test]
+fn with_the_visual_tracker_frames_the_detector_skipped_keep_one_track() {
+    let records = fixture("interval.jsonl");
+    let out = replay_dcf(&records, &shipped());
+    assert_eq!(out.ours_of[&3], vec![1]);
+    assert_eq!(out.id_switches(), 0);
+    assert!(out.terminated.is_empty());
+    assert!(out.reported[..4].iter().all(Vec::is_empty));
+    assert!(out.reported[4..].iter().all(|r| r == &vec![1]));
 }
