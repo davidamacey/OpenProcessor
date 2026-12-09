@@ -12,12 +12,22 @@ pub use device::{DeviceError, DeviceSession, ModelFiles};
 pub(crate) use device::{Item, ProgramSet, check_batch};
 
 use gpu_nn::net::Program;
-use gpu_nn::net::host::{self, HostError};
+use gpu_nn::net::host::HostError;
+use gpu_nn::net::session::{SessionError, run_host};
 
 use crate::SpecError;
 use crate::arch::{PeSpec, Stop, lower};
-use crate::plan;
 use crate::weights::{self, Checkpoint, LoadError};
+
+impl From<SessionError> for RunError {
+    fn from(error: SessionError) -> Self {
+        match error {
+            SessionError::EmptyBatch => Self::EmptyBatch,
+            SessionError::Plan(e) => Self::Plan(e),
+            SessionError::Host(e) => Self::Host(e),
+        }
+    }
+}
 
 /// A model at one bucket, ready to run on the host.
 #[derive(Debug)]
@@ -101,9 +111,5 @@ pub(crate) fn run_program(
     batch: usize,
     input: &[u8],
 ) -> Result<Vec<f32>, RunError> {
-    if batch == 0 {
-        return Err(RunError::EmptyBatch);
-    }
-    let arena = plan::arena(program, batch)?;
-    Ok(host::run(program, weights, &arena, batch, input)?)
+    Ok(run_host(program, weights, batch, input)?)
 }

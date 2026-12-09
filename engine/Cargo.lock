@@ -1792,6 +1792,7 @@ dependencies = [
  "gpu_kernels_ptx_sm75",
  "gpu_kernels_ptx_sm80",
  "gpu_parity",
+ "gpu_runtime",
  "half",
  "libm",
  "thiserror 2.0.21",
