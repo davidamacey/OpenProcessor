@@ -16,9 +16,15 @@ const ANSWERED: [&str; 5] = [
     "ModelInfer",
 ];
 
+use prost::Message;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../gpu_frame/proto");
     let mut files = protox::compile(["grpc_service.proto"], ["../gpu_frame/proto"])?;
+    // The descriptors of every message, services included, for the `config.pbtxt` reader
+    // (`src/repository/config.rs`): prost-reflect parses the text format against them at run time.
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    std::fs::write(out.join("inference.fds"), files.encode_to_vec())?;
     for file in &mut files.file {
         for service in &mut file.service {
             service

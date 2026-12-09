@@ -1457,6 +1457,7 @@ dependencies = [
  "procfs",
  "prometheus-client",
  "prost",
+ "prost-reflect",
  "protox",
  "resvg",
  "rustix",
