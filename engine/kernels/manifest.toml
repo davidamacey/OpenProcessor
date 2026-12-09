@@ -126,7 +126,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "clip"
-state = "source-only"
+state = "built"
 entry_points = [
     "clip_scale_f32",
     "clip_gather_f32",

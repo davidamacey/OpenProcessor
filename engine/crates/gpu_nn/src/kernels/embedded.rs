@@ -145,7 +145,15 @@ pub(crate) const fn obb() -> AreaPtx {
         )
 }
 
-/// The embedded variants of the `clip` area (source-only: embeds nothing).
+/// The embedded variants of the `clip` area (built).
 pub(crate) const fn clip() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/clip.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
