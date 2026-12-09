@@ -49,6 +49,11 @@ std::vector<std::string> read_labels(const std::string& path, std::vector<std::s
 std::uint32_t read_tracker_shadow_age(const std::string& path, std::uint32_t expiry_frames,
                                       std::vector<std::string>* defects);
 
+// The tracker capture needs the tracker to hand over its lists: `TargetManagement` must set
+// `outputTerminatedTracks: 1` and `outputShadowTracks: 1` (Gst-nvtracker, "Miscellaneous Data
+// Output"). One defect per missing key, naming the file.
+void check_tracker_capture_outputs(const std::string& path, std::vector<std::string>* defects);
+
 // -- rendering from the model manifest (pytorch_models/video/manifest.json, schema
 // op-video-models-1, written by export/video_models.py) -----------------------------------------
 

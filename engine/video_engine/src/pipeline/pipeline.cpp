@@ -13,6 +13,7 @@
 
 #include "core/refusal.hpp"
 #include "gstnvdsmeta.h"
+#include "pipeline/capture_probe.hpp"
 #include "pipeline/loop_shutdown.hpp"
 #include "pipeline/meta_reader.hpp"
 
@@ -22,6 +23,9 @@ namespace {
 
 // A slot holding more undelivered windows than this stops decoding until its client catches up.
 constexpr std::uint32_t kMaxUndeliveredWindows = 2;
+// Frames of detections the capture holds at the tracker's input before a frame is read at the end
+// of the chain: 16 slots, a batch each, and the queues between.
+constexpr std::size_t kCaptureInputFrames = 4096;
 // A released slot whose GST_NVEVENT_PAD_DELETED never reaches the sink is freed after this.
 constexpr unsigned kForceFreeAfterS = 30;
 
@@ -196,6 +200,10 @@ std::unique_ptr<DeepStreamPipeline> DeepStreamPipeline::create(PipelineOptions o
     p->detectors_.faces_id = -1;
   }
   p->shadow_age_ = read_tracker_shadow_age(o.tracker_config, kTrackExpiryFrames, defects);
+  if (o.record_capture) {
+    check_tracker_capture_outputs(o.tracker_config, defects);
+    p->capture_inputs_ = std::make_unique<InputStore>(kCaptureInputFrames);
+  }
   if (!defects->empty()) {
     return nullptr;
   }
@@ -255,6 +263,9 @@ bool DeepStreamPipeline::start(std::string* error) {
         .add("nvtracker", "tracker", "ll-lib-file", o.tracker_lib, "ll-config-file",
              o.tracker_config, "gpu-id", o.gpu_id);
     chain.insert(chain.end(), {"q_tracker", "tracker"});
+    if (capture_inputs_) {
+      attach_tracker_input_probe(GST_ELEMENT(p["tracker"].getGObject()), capture_inputs_.get());
+    }
     if (o.face_path == FacePath::kSecondary) {
       p.add("queue", "q_faces")
           .add("nvinfer", "faces", "config-file-path", o.faces_config, "batch-size", batch,
@@ -498,6 +509,11 @@ void DeepStreamPipeline::on_batch(GstBuffer* buffer) {
                                 : static_cast<double>(pts_ns) / 1e9;
   });
 
+  TrackerLists tracker_lists;
+  if (options_.record_capture) {
+    tracker_lists = read_tracker_lists(meta);
+  }
+
   struct Wanted {
     std::size_t frame;
     std::uint64_t generation;
@@ -558,6 +574,10 @@ void DeepStreamPipeline::on_batch(GstBuffer* buffer) {
       }
       if (options_.record_frame) {
         options_.record_frame(FrameRecord{s->job.request.video_ref(), sf.frame, still.outcome});
+      }
+      if (options_.record_capture) {
+        options_.record_capture(FrameRecord{s->job.request.video_ref(), sf.frame, still.outcome},
+                                capture_extras_for(sf, tracker_lists, *capture_inputs_));
       }
       s->builder->add_frame(sf.frame, still.outcome, std::move(still.jpeg));
     }

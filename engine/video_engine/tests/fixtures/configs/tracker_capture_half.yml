@@ -1,0 +1,6 @@
+%YAML:1.0
+# Only one of the two lists is on.
+TargetManagement:
+  maxShadowTrackingAge: 51
+  outputTerminatedTracks: 1
+  outputShadowTracks: 0
