@@ -7,7 +7,7 @@
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 One checkpoint serves both shape buckets of the engine, the frame encoder at 336 and the crop encoder at 224
-(``export/pe_image_constants.py``): the file keeps PyTorch's layouts and tensors, the position embedding is
+(the crop encoder's size, ``PE_CROP_SIZE``): the file keeps PyTorch's layouts and tensors, the position embedding is
 resampled and the rotary grid rebuilt per bucket at load, by the same rules as the PyTorch source
 (``_sample_abs_posemb``, ``Rope2D.update_grid``). The ``spec`` of the manifest records every attribute of the
 live ``VisionTransformer`` (width, depth, heads, MLP ratios, patch size, pooling head, rotary base, buckets).
@@ -41,7 +41,7 @@ from weights import common, pe_numpy, public_images as public_images_module, ref
 
 _TOOLS = ('torch', 'numpy', 'safetensors', 'einops')
 _ROPE_THETA = 10000.0  # RotaryEmbedding's default, which Rope2D uses
-_CROP_SIZE = 224  # the crop encoder's input (pe_image_constants.CROP_IMAGE_SIZES)
+_CROP_SIZE = 224  # the crop encoder's input (224 or 336)
 _CHECKPOINT_URL = (
     'https://huggingface.co/facebook/PE-Core-L14-336/resolve/'
     'bafb0f76541d399057e980a25947f67acec76575/PE-Core-L14-336.pt'

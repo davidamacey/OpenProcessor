@@ -68,11 +68,9 @@ class TestPins:
         assert pin.revision is None
         assert pin.sha256 is None
 
-    def test_default_variant_matches_both_exporters(self) -> None:
-        import pe_image_constants
+    def test_default_variant_matches_the_converters(self) -> None:
         import pe_text_constants
 
-        assert dl.DEFAULT_VARIANT == pe_image_constants.PE_VARIANT
         assert dl.DEFAULT_VARIANT == pe_text_constants.PE_VARIANT
 
 

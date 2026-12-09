@@ -27,24 +27,6 @@ def check_core_import() -> str | None:
     return None
 
 
-def check_tensorrt_import() -> str | None:
-    try:
-        import tensorrt  # noqa: F401  # availability probe only
-    except ImportError as exc:
-        return f'import tensorrt failed: {exc}'
-    return None
-
-
-def check_cuda_available() -> str | None:
-    try:
-        import torch
-    except ImportError as exc:
-        return f'import torch failed: {exc}'
-    if not torch.cuda.is_available():
-        return 'torch.cuda.is_available() is False'
-    return None
-
-
 def check_model_repo_seed() -> str | None:
     if not MODEL_REPO_SEED.is_dir():
         return f'{MODEL_REPO_SEED} does not exist'
@@ -53,8 +35,6 @@ def check_model_repo_seed() -> str | None:
 
 CHECKS = (
     ('core import', check_core_import),
-    ('tensorrt import', check_tensorrt_import),
-    ('cuda available', check_cuda_available),
     ('model repo seed', check_model_repo_seed),
 )
 

@@ -3,10 +3,10 @@
 PE-Core Checkpoint Download + Verification
 ==========================================
 
-Fetches the Perception Encoder (PE-Core) checkpoint both PE exporters load:
+Fetches the Perception Encoder (PE-Core) checkpoint both PE converters load:
 
-* ``export/export_pe_image_encoder.py`` — vision tower -> ``pe_image_encoder``
-* ``export/export_pe_text_encoder.py``  — text tower   -> ``pe_text_encoder``
+* ``export/weights/pe.py`` — vision tower -> ``pe_image_encoder``
+* ``export/weights/pe_text.py``  — text tower   -> ``pe_text_encoder``
 
 and, at runtime, the in-process PyTorch fallback of
 ``src/clients/pe_encoder.py`` (``PEEncoder.warm_text_encoder``), which goes

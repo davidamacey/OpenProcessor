@@ -251,8 +251,7 @@ def print_summary(results: dict[str, bool]) -> int:
         print('All models downloaded successfully!')
         print(f'Output directory: {OUTPUT_DIR}')
         print('\nNext steps:')
-        print('  1. Export to TensorRT: python export/export_face_detection.py')
-        print('  2. Export to TensorRT: python export/export_face_recognition.py')
+        print('  Convert them to the engine weights: python export/install_weights.py')
     else:
         print('Some downloads failed. Check network and try again.')
         return 1

@@ -28,7 +28,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 # The Python API container (shell, profiling, benchmarks, restart after a route change). The Rust
 # front in front of it is the service `api`; `make logs-api` follows both.
 API_SERVICE := api-py
-# One-shot export-image container: TensorRT, ModelOpt and the export scripts are not in the API image.
+# One-shot export-image container: the converters and the export scripts are not in the API image.
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
 AUTO_LABEL_SERVICE := curation-auto-label-worker
 BENCHMARK_DIR := benchmarks
@@ -61,13 +61,6 @@ LOKI_PORT ?= 4606
 MLFLOW_PORT ?= 4609
 DCGM_PORT ?= 4610
 SEGMENTER_PORT ?= 4611
-# Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
-# own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
-PE_CROP_SIZE ?=
-# The PE plans are built on the card the engine runs on: the build script reads FRAME_ENGINE_GPU_ID, which
-# lives in .env, so the targets pass it on.
-PE_BUILD_ENV = $(if $(FRAME_ENGINE_GPU_ID),FRAME_ENGINE_GPU_ID=$(FRAME_ENGINE_GPU_ID))
-
 # Default target
 .DEFAULT_GOAL := help
 
@@ -585,11 +578,6 @@ download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s
 	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
 	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
 
-.PHONY: export-onnx
-export-onnx: ## Export the default detector's fused ONNX only (no engine)
-	@echo "Exporting the fused ONNX only..."
-	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats onnx
-
 # The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
 # the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
 VIDEO_CALIBRATION_DIR ?=
@@ -605,53 +593,16 @@ export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD
 		python /app/export/video_models.py --models yolo26_small,scrfd_10g --precision fp16,int8 \
 		--calibration-root /calibration --calibration-list "/calibration/$(VIDEO_CALIBRATION_LIST)"
 
-# PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md
-# "PE-Core Encoders". Steps run in the model-export container (torch +
-# perception_models + the mounted HF cache); the TRT build runs in the same
-# image (export/build_pe_engine.py), on the card the engine runs on.
+# PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md "PE-Core Encoders".
 .PHONY: pe-download
 pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into the HF cache
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
-
-.PHONY: pe-export-image
-pe-export-image: ## PE-Core: image tower -> pytorch_models/pe_image_encoder.onnx (+ config.pbtxt)
-	$(EXPORT_RUN) python /app/export/export_pe_image_encoder.py
-
-.PHONY: pe-export-crop
-pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (default) or 336) -> pytorch_models/pe_crop_encoder.onnx (+ config.pbtxt)
-	$(COMPOSE) run --rm --no-deps -T $(if $(PE_CROP_SIZE),-e PE_CROP_SIZE=$(PE_CROP_SIZE)) model-export python /app/export/export_pe_image_encoder.py --crop
-
-.PHONY: pe-export-text
-pe-export-text: ## PE-Core: text tower -> pytorch_models/pe_text_encoder.onnx (parity-gated vs PyTorch)
-	$(EXPORT_RUN) python /app/export/export_pe_text_encoder.py
 
 .PHONY: pe-text-status
 pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
 	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
 	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
-
-.PHONY: export-status
-export-status: ## Show status of all exported models
-	@echo "==================================================================================="
-	@echo "Model Export Status"
-	@echo "==================================================================================="
-	@echo ""
-	@echo "PyTorch Models (pytorch_models/):"
-	@ls -lh pytorch_models/*.pt 2>/dev/null || echo "  No PyTorch models found"
-	@echo ""
-	@echo "Models (models/):"
-	@for dir in models/yolov11*; do \
-		if [ -d "$$dir" ]; then \
-			name=$$(basename $$dir); \
-			model=""; config=""; \
-			[ -f "$$dir/1/model.onnx" ] && model="ONNX"; \
-			[ -f "$$dir/1/model.plan" ] && model="TRT"; \
-			[ -f "$$dir/config.pbtxt" ] && config="OK" || config="MISSING"; \
-			printf "  %-35s model: %-5s config: %s\n" "$$name" "$${model:-NONE}" "$$config"; \
-		fi \
-	done
-	@echo ""
 
 # ==================================================================================
 # Face Detection & Recognition
@@ -782,34 +733,6 @@ clean-bench: ## Remove benchmark results
 	@echo "Removing benchmark results..."
 	@rm -rf $(BENCHMARK_DIR)/results/*
 	@echo "Benchmark results cleared."
-
-.PHONY: clean-exports
-clean-exports: ## Clean old model exports (keeps configs, prepares for re-export)
-	@echo "==================================================================================="
-	@echo "Cleaning old model exports..."
-	@echo "==================================================================================="
-	@echo ""
-	@echo "Backing up config.pbtxt files..."
-	@mkdir -p models/backup_configs_$$(date +%Y%m%d_%H%M%S)
-	@for config in models/*/config.pbtxt; do \
-		if [ -f "$$config" ]; then \
-			model_name=$$(dirname "$$config" | xargs basename); \
-			cp "$$config" "models/backup_configs_$$(date +%Y%m%d_%H%M%S)/$${model_name}_config.pbtxt" 2>/dev/null || true; \
-		fi; \
-	done
-	@echo ""
-	@echo "Removing old ONNX and TRT files..."
-	@for dir in models/yolov11_*/1; do \
-		if [ -d "$$dir" ]; then \
-			rm -f "$$dir/model.onnx" "$$dir/model.onnx.old" "$$dir/model.plan" "$$dir/model.plan.old" 2>/dev/null || true; \
-		fi; \
-	done
-	@echo ""
-	@echo "Clearing TRT cache..."
-	@rm -rf trt_cache/* 2>/dev/null || true
-	@echo ""
-	@echo "Done! Run 'make export-status' to see current state."
-	@echo "Then run 'make export-models' or 'make export-all' to re-export."
 
 # ==================================================================================
 # Documentation
@@ -986,12 +909,11 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
-        export-onnx export-status \
         download-face-models download-face-test-data download-test-images \
         download-paddleocr \
         open-grafana open-prometheus gpu gpu-watch \
         check-all \
-        clean clean-all clean-logs clean-bench clean-exports \
+        clean clean-all clean-logs clean-bench \
         info docs docs-build \
         clone-refs-essential clone-refs-recommended clone-refs-all clone-refs-list clone-ref \
         dev-up dev-monitoring-up dev-down dev-restart dev-ps curation-up curation-down curation-logs curation-status curation-seed \

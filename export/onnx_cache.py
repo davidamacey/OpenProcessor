@@ -1,16 +1,13 @@
 """Reuse an ONNX file that an earlier install already wrote into the shared model cache.
 
-``--model-cache DIR`` lets several installs share ``DIR/pytorch_models``. The engines (``model.plan``)
-live in each install's own ``models/`` folder, so a second install rebuilds them, and every build
-script used to rewrite the ONNX intermediates beside the weights first (the torch export, the FP16
-bake, the uint8 input prefix, the batch patch). Rewriting files another install may be reading is
-wasted work and a hazard; the installer's rule is that a second install against a full cache changes
-nothing in it.
+``--model-cache DIR`` lets several installs share ``DIR/pytorch_models``. A script that rewrote the
+ONNX intermediates beside the weights (the torch export, the batch patch) for every install would do
+wasted work and touch files another install may be reading; the installer's rule is that a second
+install against a full cache changes nothing in it.
 
 A file is reused only while its sidecar ``<file>.stamp`` holds the key of what would be built now and
 the file still has the size recorded beside it. The key is the sha256 of the input files, the
-parameters, the text of every ``export/*.py`` and ``src/utils/uint8_input.py`` and the versions of
-the libraries that write ONNX; so a changed weight file, parameter, recipe or library rebuilds the
+parameters, the text of every ``export/*.py`` and the versions of the libraries that write ONNX; so a changed weight file, parameter, recipe or library rebuilds the
 file. The stamp is written last (atomically) and removed before a rebuild starts, so an interrupted
 write is never taken for a good file.
 """
@@ -33,10 +30,9 @@ from src.utils.atomic_write import atomic_write_json
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
 STAMP_SUFFIX = '.stamp'
 # The libraries whose version changes what an export writes.
-_WRITER_LIBRARIES = ('onnx', 'onnxconverter-common', 'torch', 'numpy')
+_WRITER_LIBRARIES = ('onnx', 'torch', 'numpy')
 _CHUNK = 1 << 20
 
 
@@ -64,7 +60,6 @@ def _recipe_digest() -> str:
     """The text of the build scripts and the versions of the writing libraries."""
     digest = hashlib.sha256()
     sources = sorted(Path(__file__).resolve().parent.glob('*.py'))
-    sources.append(_REPO_ROOT / 'src' / 'utils' / 'uint8_input.py')
     for source in sources:
         if source.is_file():
             digest.update(source.name.encode())

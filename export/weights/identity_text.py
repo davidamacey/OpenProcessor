@@ -9,13 +9,13 @@
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 The reader is ``cct-s-v2-global-model`` of ``fast-plate-ocr`` 1.1.0, published as an ONNX graph
-(``export_identity_text_reader.py`` pins and downloads it). Its weights are the graph's initialisers, read by
+(``identity_text_source.py`` pins and downloads it). Its weights are the graph's initialisers, read by
 the names of the nodes that use them. The file keeps the layers' own values with three exact re-layouts: the
 dense layers' ``[in, out]`` matrices are written ``[out, in]`` (``F.linear``'s layout, as ``pe`` does), the
 query, key and value projections of a block are one fused ``qkv`` (rows concatenated), and the source's
 constant one-hot unfolding of 2 x 2 patches followed by a dense layer is one 2 x 2 stride-2 convolution (the
 one-hot is checked, then folded: a permutation of the dense weights). The ``region`` head, which the
-shipped engine graph prunes (``export_identity_text_reader.wrap_graph``), is not converted. The ``spec`` of
+shipped engine graph prunes, is not converted. The ``spec`` of
 the manifest records the architecture; the class names are the alphabet, a character each, so a class is
 its character and never its index.
 
@@ -40,7 +40,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import export_identity_text_reader as shipped
+import identity_text_source as shipped
 import numpy as np
 import onnx
 from onnx import numpy_helper

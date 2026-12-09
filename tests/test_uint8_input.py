@@ -1,4 +1,4 @@
-"""``export/uint8_input.py``: the in-graph prefix that turns a float image input into uint8.
+"""``src/utils/uint8_input.py``: the in-graph prefix that turns a float image input into uint8.
 
 The graph keeps its input name, rank and dynamic batch; a uint8 pixel run through the
 prefix must equal the value the CPU lookup table used to build, so the model's outputs
@@ -7,8 +7,7 @@ do not move.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import onnx
@@ -16,12 +15,11 @@ import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
 
+from src.utils import uint8_input
 
-EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
-if str(EXPORT_DIR) not in sys.path:
-    sys.path.insert(0, str(EXPORT_DIR))
 
-import uint8_input
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _model(graph: onnx.GraphProto) -> onnx.ModelProto:

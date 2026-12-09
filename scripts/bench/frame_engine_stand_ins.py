@@ -20,14 +20,11 @@ Two kinds, loaded in the model server beside the real models from a second repos
   vector, four text lines per text map, one character per line), so a capacity row of the full
   plan measures the engine's face and text work, not the models (plan 17 N2).
 
-``generate`` writes the configs, the capture models' code and, with ``--onnx``, the graphs. The
-TensorRT plans are built from those graphs by ``export/build_pe_engine.py`` in the export image
-(the way the export image builds a plan: ``docker compose run ... model-export python
-/app/export/build_pe_engine.py``; the model server only serves plans);
-``plan-commands`` prints the commands and runs them only with ``--run``. A lane runs no containers.
+``generate`` writes the configs, the capture models' code and, with ``--onnx``, the graphs. Nothing in
+this repository builds a TensorRT plan from them any more (the builders left the export image), so the
+Triton side of the comparison cannot be rebuilt.
 
     python scripts/bench/frame_engine_stand_ins.py generate --out artifacts_local/native_engine/n0/stand_in --onnx
-    python scripts/bench/frame_engine_stand_ins.py plan-commands --out artifacts_local/native_engine/n0/stand_in
 """
 
 from __future__ import annotations
@@ -35,10 +32,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shlex
-import shutil
-import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -52,7 +45,6 @@ if TYPE_CHECKING:
 
 CAPTURE_MODEL_SOURCE = Path(__file__).with_name('frame_engine_capture_model.py')
 #: Where the compose file mounts the repository and the capture directory in the model server.
-SERVER_STAND_IN_DIR = '/stand_in'
 SERVER_CAPTURE_DIR = '/capture'
 
 DETECTOR_ROWS_MAX = 300
@@ -144,9 +136,8 @@ class ProductNull:
     #: the real model whose config (tensors, batching, instances) the null model repeats
     real: str
     input_name: str
-    #: the plan builder's ``--min-shapes`` / ``--opt-shapes`` / ``--max-shapes`` of the input, ``BxCxHxW``: the
-    #: real model's build range (``export/export_scrfd.py``, ``export_face_recognition.py``,
-    #: ``export_paddleocr_det.py`` uint8 build, ``export_paddleocr_rec.py``)
+    #: the min, opt and max shapes of the input, ``BxCxHxW``: the real model's range (the committed
+    #: ``config.pbtxt`` of the model it stands in for)
     shapes: tuple[str, str, str]
 
 
@@ -333,8 +324,7 @@ def null_onnx(s: Spec) -> ModelProto:
         [helper.make_tensor_value_info(s.output_name, TensorProto.FLOAT, ['B', *s.output_dims])],
         inits,
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
-    model.ir_version = 9
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=9)
     onnx.checker.check_model(model)
     return model
 
@@ -376,13 +366,14 @@ def _constant_answers(
         outputs,
         inits,
     )
-    return _checked(helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)]))
+    return _checked(
+        helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=9)
+    )
 
 
 def _checked(model: ModelProto) -> ModelProto:
     import onnx
 
-    model.ir_version = 9
     onnx.checker.check_model(model)
     return model
 
@@ -453,7 +444,9 @@ def _text_map_onnx(p: ProductNull) -> ModelProto:
         [helper.make_tensor_value_info('fetch_name_0', TensorProto.FLOAT, ['B', 1, 'H', 'W'])],
         inits,
     )
-    return _checked(helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)]))
+    return _checked(
+        helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=9)
+    )
 
 
 def _text_lines_onnx(p: ProductNull) -> ModelProto:
@@ -492,7 +485,9 @@ def _text_lines_onnx(p: ProductNull) -> ModelProto:
         ],
         inits,
     )
-    return _checked(helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)]))
+    return _checked(
+        helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)], ir_version=9)
+    )
 
 
 def product_null_onnx(p: ProductNull) -> ModelProto:
@@ -511,65 +506,7 @@ def product_null_onnx(p: ProductNull) -> ModelProto:
     return _text_lines_onnx(p)
 
 
-def _build_args(onnx: str, plan: str, input_name: str, shapes: tuple[str, str, str]) -> list[str]:
-    """The ``export/build_pe_engine.py`` flags: min, opt and max shapes of one input (the
-    ``trtexec`` shape syntax, ``name:BxCxHxW``); the workspace is ``trt_build_settings``'s. TensorRT 11 builds are strongly
-    typed, so there is no precision flag."""
-    lo, opt, hi = shapes
-    return [
-        '--onnx', onnx,
-        '--plan', plan,
-        '--min-shapes', f'{input_name}:{lo}',
-        '--opt-shapes', f'{input_name}:{opt}',
-        '--max-shapes', f'{input_name}:{hi}',
-    ]  # fmt: skip
-
-
-def product_build_args(p: ProductNull, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
-    """The plan builder's flags for a product null's plan over the real model's input range."""
-    return _build_args(
-        f'{repo}/_onnx/{p.null_name}.onnx',
-        f'{repo}/{p.null_name}/1/model.plan',
-        p.input_name,
-        p.shapes,
-    )
-
-
-def build_args(s: Spec, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
-    """The plan builder's flags for ``<repo>/<null>/1/model.plan``, from the ONNX graph at the
-    real model's batch profile."""
-    lo, opt, hi = s.profile
-    shape = f'x3x{s.side}x{s.side}'
-    return _build_args(
-        f'{repo}/_onnx/{s.null_name}.onnx',
-        f'{repo}/{s.null_name}/1/model.plan',
-        'images',
-        (f'{lo}{shape}', f'{opt}{shape}', f'{hi}{shape}'),
-    )
-
-
-#: How a plan build reaches the builder: the export image carries TensorRT and
-#: Polygraphy, the model server does not build. The runner uses the main compose file's
-#: ``model-export`` service (a one-shot, no dependencies). A plan is built for the card that runs
-#: it: set ``API_GPU_ID`` in the environment of the command to the card the test bed's model
-#: server uses. The test bed's compose file mounts the stand-in repository at ``/stand_in``
-#: read-only (serving only reads it), so the build run mounts the host directory a second time,
-#: writable, at ``BUILD_STAND_IN_DIR`` and reads and writes through that. ``{stand_in}`` is the
-#: host directory.
-BUILD_STAND_IN_DIR = '/stand_in_build'
-DEFAULT_RUNNER = (
-    'docker compose -p op-n0 -f docker-compose.yml '
-    'run --rm --no-deps -T -v {stand_in}:' + BUILD_STAND_IN_DIR
-    + ' model-export python /app/export/build_pe_engine.py'
-)  # fmt: skip
 DEFAULT_OUT = Path('artifacts_local/native_engine/n0/stand_in')
-
-
-def plan_commands(out: Path = DEFAULT_OUT, runner: str = DEFAULT_RUNNER) -> list[list[str]]:
-    prefix = shlex.split(runner.replace('{stand_in}', shlex.quote(str(out.resolve()))))
-    return [[*prefix, *build_args(s, BUILD_STAND_IN_DIR)] for s in SPECS] + [
-        [*prefix, *product_build_args(p, BUILD_STAND_IN_DIR)] for p in PRODUCT_NULLS
-    ]
 
 
 def generate(
@@ -618,10 +555,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     gen.add_argument('--onnx', action='store_true', help="also write the null models' ONNX graphs")
     gen.add_argument('--detector-instances', type=int, default=2)
     gen.add_argument('--encoder-instances', type=int, default=1)
-    cmds = sub.add_parser('plan-commands', help='the commands that build the null plans')
-    cmds.add_argument('--out', type=Path, default=DEFAULT_OUT, help='the stand-in repository')
-    cmds.add_argument('--runner', default=DEFAULT_RUNNER, help='what runs the plan builder')
-    cmds.add_argument('--run', action='store_true', help="run them (the coordinator's step)")
     sub.add_parser(
         'detections', help='how many detections (crops) a stand-in detector gives a photo'
     )
@@ -646,16 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(json.dumps(null_names() if args.kind == 'null' else capture_names()))
         return 0
-    for command in plan_commands(args.out, args.runner):
-        print(shlex.join(command))
-        if args.run:
-            if shutil.which(command[0]) is None:
-                print(f'{command[0]}: not found', file=sys.stderr)
-                return 1
-            # argv list built from this file's own constants and the --runner argument, no shell
-            if subprocess.run(command, check=False).returncode != 0:  # nosec B603
-                return 1
-    return 0
+    return 2
 
 
 if __name__ == '__main__':

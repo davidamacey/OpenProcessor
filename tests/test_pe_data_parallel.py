@@ -21,9 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / 'export') not in sys.path:
     sys.path.insert(0, str(ROOT / 'export'))
 
-import pe_image_constants
-import pe_image_triton_config
-
 
 MODELS = ROOT / 'models'
 PE_MODELS = ('pe_image_encoder', 'pe_crop_encoder')
@@ -99,13 +96,8 @@ def test_pe_encoders_record_their_memory_and_the_installer_plans_it(crop_size: i
     if crop_size == 224:
         recorded['pe_crop_encoder'] = _recorded_mib('pe_crop_encoder')
     else:
-        # The committed config is the 224 one; the 336 one is what the export renders.
-        text = pe_image_triton_config.render_config(
-            pe_image_triton_config.PETritonConfig(model_name='pe_crop_encoder', image_size=336)
-        )
-        match = re.search(rf'key:\s*"{MEM_KEY}"\s*value:\s*{{\s*string_value:\s*"(\d+)"', text)
-        assert match
-        recorded['pe_crop_encoder'] = int(match.group(1))
+        # The committed config is the 224 one; the 336 one is the installer's planning figure.
+        recorded['pe_crop_encoder'] = _installer_crop_mib(336)
     assert all(mib > 0 for mib in recorded.values()), recorded
     # The installer's gate works in whole gigabytes; `gpu plan` checks the exact MiB.
     planned_gb = _installer_pe_budget_gb(crop_size)
@@ -115,22 +107,24 @@ def test_pe_encoders_record_their_memory_and_the_installer_plans_it(crop_size: i
     assert planned_gb == {224: 2, 336: 3}[crop_size]
 
 
-def test_the_planning_table_is_the_same_in_the_export_the_installer_and_the_cli() -> None:
-    table = pe_image_constants.PE_CROP_GPU_MIB_PER_INSTANCE
-    assert set(table) == set(pe_image_constants.CROP_IMAGE_SIZES)
-    for size, mib in table.items():
-        installer = subprocess.run(
-            [
-                'bash',
-                '-c',
-                f'OP_SOURCE_ONLY=1 source "{ROOT / "setup-openprocessor.sh"}"; pe_crop_mib "$1"',
-                '_',
-                str(size),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+def _installer_crop_mib(size: int) -> int:
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'OP_SOURCE_ONLY=1 source "{ROOT / "setup-openprocessor.sh"}"; pe_crop_mib "$1"',
+            '_',
+            str(size),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return int(done.stdout)
+
+
+def test_the_planning_table_is_the_same_in_the_installer_and_the_cli() -> None:
+    for size, mib in {224: 768, 336: 1024}.items():
         cli = subprocess.run(
             [
                 'bash',
@@ -142,8 +136,8 @@ def test_the_planning_table_is_the_same_in_the_export_the_installer_and_the_cli(
             text=True,
             env={'PE_CROP_SIZE': str(size), 'PATH': '/usr/bin:/bin'},
         )
-        assert int(installer.stdout) == mib == int(cli.stdout), size
-    assert _recorded_mib('pe_image_encoder') == pe_image_constants.PE_GPU_MIB_PER_INSTANCE
+        assert _installer_crop_mib(size) == mib == int(cli.stdout), size
+    assert _recorded_mib('pe_image_encoder') == 1536
 
 
 def test_triton_service_passes_the_gpu_list_through_unsplit() -> None:

@@ -81,7 +81,7 @@ FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
-#: The line reader of the ``ocr`` branch (``export/export_identity_text_reader.py``, whose own copy of
+#: The line reader of the ``ocr`` branch (``export/identity_text_source.py``, whose own copy of
 #: the numbers a test keeps equal to these): the Triton model, its input and its character classes.
 LINE_READER_MODEL = 'identity_text_reader'
 LINE_READER_HEIGHT = 64

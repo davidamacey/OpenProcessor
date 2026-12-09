@@ -4,7 +4,7 @@ whole frames and object crops. The product does this in the frame engine.
 Convention: resize so the shorter edge is 336, center-crop to
 336x336, return CHW uint8. The scale to ``[0,1]`` and PE-Core's own mean/std
 (0.5, 0.5 — upstream ``core.vision_encoder.transforms.get_image_transform``)
-are applied inside the TensorRT engine (``export/uint8_input.py``), so the
+are applied inside the engine (``src/utils/uint8_input.py``), so the
 request carries a quarter of the bytes of the float tensor.
 
 A crop of an object goes to the crop encoder (:data:`~src.config.settings.TritonModelConfig.
@@ -56,7 +56,7 @@ def to_chw(rgb_uint8: np.ndarray) -> np.ndarray:
     """HWC-uint8 RGB -> contiguous CHW uint8 (a batch ``(N,H,W,3)`` -> ``(N,3,H,W)``).
 
     No arithmetic: the PE engine does ``(v / 255 - 0.5) / 0.5`` itself (see
-    ``export/uint8_input.py``), so the request carries the pixels as decoded.
+    ``src/utils/uint8_input.py``), so the request carries the pixels as decoded.
     """
     axes = (0, 3, 1, 2) if rgb_uint8.ndim == 4 else (2, 0, 1)
     return np.ascontiguousarray(rgb_uint8.transpose(axes))

@@ -18,20 +18,18 @@ generate_yolo_detection_config() {
     local profile="$2"
     local gpu_id="$3"
 
-    # The exporter (export/ultralytics_export.py) writes the detector's config.pbtxt with the
-    # engine, from the engine's own tensors; a profile only tunes a config that exists.
+    # The detector's config.pbtxt is written with the model (src/domain/fused_detector_config.py), from
+    # the model's own tensors; a profile only tunes a config that exists.
     if [[ -f "$config_file" ]]; then
         update_config_profile_settings "$config_file" "$profile" "$gpu_id"
         return $?
     fi
-    log_info "No detector config.pbtxt yet: ultralytics_export.py writes it with the engine"
+    log_info "No detector config.pbtxt yet: it is written with the model"
     return 0
 }
 
-# The frame engine's uint8 builds (faces: export_scrfd.py / export_face_recognition.py --uint8; OCR:
-# export_paddleocr_det.py / export_paddleocr_rec.py --uint8) write the config with the engine, from the
-# engine's own tensors; a profile only tunes it. The engines are built with a fixed max batch (the
-# PaddleOCR detector with 1), so the profile may change the instance count and GPU, never the batch.
+# The frame engine's face and OCR models ship their committed config; a profile only tunes it. The
+# max batch is fixed by the model, so the profile may change the instance count and GPU, never the batch.
 generate_uint8_engine_config() {
     local config_file="$1"
     local profile="$2"
@@ -41,7 +39,7 @@ generate_uint8_engine_config() {
         update_config_instance_settings "$config_file" "$profile" "$gpu_id"
         return $?
     fi
-    log_info "No uint8 config.pbtxt yet: the exporter's --uint8 build writes it with the engine"
+    log_info "No config.pbtxt yet for this model: the committed one is installed with the weights"
     return 0
 }
 

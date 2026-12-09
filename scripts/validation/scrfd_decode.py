@@ -23,8 +23,6 @@ INPUT_SIZE = 640
 # Output tensor names matching Triton config
 SCORE_NAMES = [f'score_{s}' for s in FPN_STRIDES]
 BBOX_NAMES = [f'bbox_{s}' for s in FPN_STRIDES]
-KPS_NAMES = [f'kps_{s}' for s in FPN_STRIDES]
-ALL_OUTPUT_NAMES = SCORE_NAMES + BBOX_NAMES + KPS_NAMES
 
 
 def _generate_anchors(height: int, width: int, stride: int) -> np.ndarray:

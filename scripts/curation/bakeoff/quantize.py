@@ -11,10 +11,7 @@ FP16 ONNX comes from Ultralytics' own exporter (``quantize=16``). Ultralytics ha
 no INT8-ONNX path, so INT8 uses ONNX Runtime's static quantizer
 (``quantize_static`` + QDQ), post-training-calibrated on images from a YOLO
 dataset export (by default its ``train`` split -- never calibrate on the frozen
-test split you score on). ``--formats plan`` optionally builds a TensorRT
-engine with ``trtexec``; a ``.plan`` is locked to the GPU arch/TensorRT version
-it was built on, so it is for a local Triton server only, never for
-distribution.
+test split you score on).
 
 Run inside the evaluator container (Ultralytics + onnx + onnxruntime-gpu)::
 
@@ -30,7 +27,6 @@ import json
 import logging
 import random
 import shutil
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -47,7 +43,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger('bakeoff.quantize')
 
 IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
-ALL_FORMATS = ('fp32_onnx', 'fp16_onnx', 'int8_onnx', 'plan')
+ALL_FORMATS = ('fp32_onnx', 'fp16_onnx', 'int8_onnx')
 DEFAULT_IMGSZ = 640
 DEFAULT_N_CALIB = 1000
 DEFAULT_CALIB_SPLIT = 'train'
@@ -222,29 +218,6 @@ def quantize_int8_qdq(fp32_onnx: Path, out: Path, calib_images: list[Path], imgs
     return out
 
 
-def export_trt_plan(onnx_path: Path, out: Path, *, int8: bool) -> Path | None:
-    """Optional local-only TensorRT engine via ``trtexec`` (None if unavailable).
-
-    TensorRT 11.1 is strongly typed: ``trtexec --fp16`` (and the
-    ``BuilderFlag.FP16``/``platform_has_fast_fp16`` Python-API equivalents
-    used elsewhere in ``export/trt_utils.py``) no longer exist. Precision
-    is decided entirely by ``onnx_path``'s own tensor dtypes, so the
-    caller is responsible for passing an already fp16-baked ONNX (e.g.
-    ``fp16.onnx`` from Ultralytics' ``quantize=16`` export) when it wants a
-    reduced-precision engine; this function never adds a precision flag.
-    """
-    trtexec = shutil.which('trtexec') or '/usr/src/tensorrt/bin/trtexec'
-    if not Path(trtexec).exists():
-        logger.warning('trtexec not found; skipping .plan')
-        return None
-    cmd = [trtexec, f'--onnx={onnx_path}', f'--saveEngine={out}']
-    if int8:
-        cmd.append('--int8')  # reads the QDQ scales embedded in int8_qdq.onnx
-    logger.warning('building device-locked .plan (local Triton only): %s', ' '.join(cmd))
-    subprocess.run(cmd, check=True)  # nosec B603 - fixed argv, no shell
-    return out
-
-
 def validate_request(
     formats: list[str], pt: Path | None, calib_root: Path | None
 ) -> tuple[list[str], Path]:
@@ -289,7 +262,7 @@ def run(
 
     entries: list[dict[str, Any]] = []
     fp32_path = out_dir / 'fp32.onnx'
-    if {'fp32_onnx', 'int8_onnx', 'plan'} & set(formats):
+    if {'fp32_onnx', 'int8_onnx'} & set(formats):
         _ultralytics_export_onnx(pt_local, fp32_path, imgsz, half=False)
         if 'fp32_onnx' in formats:
             entries.append(_artifact_entry('fp32_onnx', fp32_path))
@@ -315,22 +288,6 @@ def run(
         (out_dir / 'calibration_manifest.json').write_text(
             json.dumps([str(p) for p in calib_images], indent=2), encoding='utf-8'
         )
-
-    if 'plan' in formats:
-        # TRT 11.1 builds follow the source ONNX's own dtypes (no trtexec
-        # --fp16 flag anymore), so prefer the fp16-baked ONNX when one was
-        # produced -- otherwise the plan silently stays FP32/TF32.
-        int8_src = out_dir / 'int8_qdq.onnx'
-        fp16_src = out_dir / 'fp16.onnx'
-        if int8_src.is_file():
-            src = int8_src
-        elif fp16_src.is_file():
-            src = fp16_src
-        else:
-            src = fp32_path
-        plan = export_trt_plan(src, out_dir / 'model.plan', int8=src == int8_src)
-        if plan is not None:
-            entries.append(_artifact_entry('plan', plan, distributable=False))
 
     manifest = {
         'model_id': model_id,

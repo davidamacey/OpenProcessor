@@ -138,7 +138,7 @@ def test_the_stand_ins_and_the_capture_directory_are_mounted_where_the_configs_s
     # `${VARIABLE:-default}:/target[:ro]`: the target follows the closing brace
     volumes = [str(v) for v in services()['triton-server']['volumes']]
     mounts = {m.group(1): v for v in volumes if (m := re.search(r'\}:(/[\w/]+)(?::ro)?$', v))}
-    assert set(mounts) == {'/models', si.SERVER_STAND_IN_DIR, si.SERVER_CAPTURE_DIR}
+    assert set(mounts) == {'/models', '/stand_in', si.SERVER_CAPTURE_DIR}
     assert mounts['/models'].endswith(':/models:ro')
     assert mounts['/capture'].endswith(':/capture')
 

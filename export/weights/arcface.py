@@ -15,7 +15,7 @@ elsewhere is refused. The file keeps the layers' own values with these exact fol
 - the last stage's batch norm and the embedding's batch norm are folded into the fully connected layer
   (a scale of the input channels, a scale and shift of the output), which is stored as a
   ``[512, 512, 7, 7]`` weight in the source's flatten order;
-- the pixel normalisation ``(v - 127.5) / 127.5`` (``export_face_recognition.UINT8_MEAN`` / ``UINT8_STD``) is
+- the pixel normalisation ``(v - 127.5) / 127.5`` (``PIXEL_MEAN`` / ``PIXEL_STD``) is
   folded into the first convolution as a scale of 2, so the network reads ``(v - 127.5) / 255``.
 
 The ``PReLU`` slopes are stored as vectors. The embedding is the raw output; the frame engine normalises it. The
@@ -40,7 +40,6 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import export_face_recognition
 import numpy as np
 import onnx
 from google.protobuf.message import DecodeError
@@ -56,6 +55,8 @@ from weights import (
 from weights.face_onnx import Net, attribute
 
 
+PIXEL_MEAN = (0.5, 0.5, 0.5)  # the source network's own normalisation, in units of 255
+PIXEL_STD = (0.5, 0.5, 0.5)
 _TOOLS = ('onnx', 'onnxruntime', 'numpy', 'safetensors', 'pillow')
 _ARCHITECTURE = 'iresnet'
 _SCALE = 'r50-w600k'
@@ -226,9 +227,7 @@ def from_model(model: onnx.ModelProto, onnx_path: Path, url: str) -> Loaded:
         )
     if net.outputs != [cuts['output']]:
         raise common.ConversionError('the graph has outputs other than the embedding')
-    scale = face_onnx.centred_scale(
-        export_face_recognition.UINT8_MEAN, export_face_recognition.UINT8_STD
-    )
+    scale = face_onnx.centred_scale(PIXEL_MEAN, PIXEL_STD)
     tensors['stem.weight'] = face_onnx.fold_scale(tensors['stem.weight'], scale)
     spec['normalize'] = {'mean': 127.5, 'std': 127.5, 'folded_into': 'stem', 'scale': scale}
     source = common.SourceEntry(name=onnx_path.name, url=url, sha256=common.sha256_file(onnx_path))

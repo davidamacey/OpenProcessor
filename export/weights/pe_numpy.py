@@ -4,7 +4,7 @@ the safetensors tensors (plan section 6.6).
 This is the converter's check that the file alone reproduces the source framework: nothing here
 imports torch or reads a pickle. It runs the model the way the native engine does, so the shipped
 layout is proved against PyTorch here too: the query and key channels of every head are permuted
-(even channels, then odd: ``export/pe_rope_layout.py``) and the rotary embedding is the half-split
+(even channels, then odd) and the rotary embedding is the half-split
 form ``x * cos + concat(-x[half:], x[:half]) * sin`` over tables permuted the same way. The file
 itself keeps PyTorch's layouts and FP32 tensors. The arithmetic is float64 on purpose, and
 ``weights.pe`` judges it against a float64 copy of the PyTorch model (``reference_model``): PyTorch's float32

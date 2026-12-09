@@ -1,5 +1,5 @@
 """The export image runs ``python /app/export/<script>.py``; the script directory, not /app, is
-then ``sys.path[0]``, so ``from src...`` imports (ultralytics_export.py) need PYTHONPATH=/app."""
+then ``sys.path[0]``, so ``from src...`` imports (the converters, fused_onnx.py) need PYTHONPATH=/app."""
 
 from __future__ import annotations
 

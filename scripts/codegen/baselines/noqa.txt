@@ -1,7 +1,6 @@
 docker/test/fake_vlm.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 docker/trainer/augment.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-export/export_mobileclip_image_encoder.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-export/preflight.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
+export/preflight.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 frontend/e2e/stubbed/test_bulk_ingest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 scripts/bench/gpu_decode_kernels.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 scripts/bench/ingest_transport_bench.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

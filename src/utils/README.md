@@ -16,7 +16,7 @@ for its functions.
 | `cpu_pool.py` | Per-process thread pool for per-image CPU work |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |
 | `face_response.py` | Consistency check on a face-recognition response |
-| `uint8_input.py` | Turn a float image input of an ONNX graph into a uint8 input with the `/255` scaling inside the graph (used when promoting a model) |
+| `uint8_input.py` | Turn a float image input of an ONNX graph into a uint8 input with the `/255` scaling inside the graph (used by the parity oracle scripts) |
 | `atomic_write.py` | `atomic_write_bytes`, `atomic_write_json`: a temp file unique to each writer, then an atomic replace |
 | `retry.py` | `retry_sync` and `is_retryable_error` |
 | `search_timing.py` | Per-request stage timing for the curation kNN search routes (`Server-Timing` header) |

@@ -390,8 +390,7 @@ models/
 ```text
 export/
 ├── download_paddleocr.py         # Download ONNX models
-├── export_paddleocr_det.py       # Export the detection model
-└── export_paddleocr_rec.py       # Export the recognition model
+└── weights/ppocr.py              # Convert the detection and recognition models
 
 scripts/
 └── export_paddleocr.sh           # Automated export script

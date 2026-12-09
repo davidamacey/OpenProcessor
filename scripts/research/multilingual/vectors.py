@@ -10,7 +10,7 @@ function that uses it, so the pure parts (captions, languages, photo status) run
 
 The two product encoders are the research loaders of ``scripts/research/near_dup/encode.py`` for the photos
 (through ``scripts/research/utility_probe/fit.extract_vectors``, which caches one file per encoder) and the export
-scripts' loaders (``load_pe_clip``, ``load_mobileclip_model``) for text, as the product's towers are built.
+loaders of export/clip_loaders.py (``load_pe_clip``, ``load_mobileclip_model``) for text, as the product's towers are built.
 Documentation read: https://huggingface.co/docs/transformers/model_doc/siglip2 (``padding="max_length"`` is how the
 model was trained) and the cards of the two reference models cited in the note.
 
@@ -239,7 +239,7 @@ def photo_vectors(
 def encode_texts(
     model_key: str, texts: Sequence[str], device: str, batch: int = TEXT_BATCH
 ) -> np.ndarray:
-    """Unit-length text vectors from the product tower of ``model_key`` (the export scripts' loaders), loaded once.
+    """Unit-length text vectors from the product tower of ``model_key`` (the export loaders of export/clip_loaders.py), loaded once.
 
     ``utility_probe.fit.encode_phrases`` does the same for a short list but reloads the tower and encodes one
     batch; the teacher vectors of 20,000 captions need chunks.
@@ -250,7 +250,7 @@ def encode_texts(
     out: list[np.ndarray] = []
     with torch.inference_mode():
         if model_key.startswith('pe_core'):
-            from export_pe_text_encoder import load_pe_clip
+            from clip_loaders import load_pe_clip
 
             ckpt = os.environ.get('PE_CHECKPOINT')
             clip, tokenizer = load_pe_clip(checkpoint_path=Path(ckpt) if ckpt else None)
@@ -260,7 +260,7 @@ def encode_texts(
                 out.append(clip.encode_text(tokens, normalize=True).float().cpu().numpy())
         else:
             import open_clip
-            from export_mobileclip_text_encoder import load_mobileclip_model
+            from clip_loaders import load_mobileclip_model
 
             model: Any = load_mobileclip_model(
                 'MobileCLIP2-S2', os.environ['FG_MOBILECLIP_CKPT']

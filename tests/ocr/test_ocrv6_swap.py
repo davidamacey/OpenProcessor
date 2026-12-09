@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 
@@ -18,11 +17,6 @@ def test_dictionary_matches_model_class_count() -> None:
 
 def test_old_dictionary_is_gone() -> None:
     assert not (ROOT / 'models/paddleocr_rec_trt_uint8/ppocrv5_dict.txt').exists()
-
-
-def test_export_script_class_count() -> None:
-    text = (ROOT / 'export/export_paddleocr_rec.py').read_text(encoding='utf-8')
-    assert re.search(rf'^NUM_CHARS = {OCRV6_CLASSES}\b', text, re.M)
 
 
 def test_onnx_names_are_ocrv6() -> None:
