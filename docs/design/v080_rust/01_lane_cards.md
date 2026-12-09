@@ -704,6 +704,34 @@ retried without new evidence.
   (e) the `scripts/bench` Triton readers (`triton_snapshot`, `TritonModels`) and the Triton-HTTP `/metrics` probes of the
   benchmark suites; (f) live rows pending wave run: the harness with the stub repository (`verify-data-init` seed, a promote through
   `fake_consumers.py`), `compose.real-engine.yml`, the Helm pod on a cluster, a native promote with a real run.
+- **Export native (lane v8-export-native, CPU tiers; Python, image and docs done; the bench Triton readers and the N0 bed left):**
+  built: (1) `POST /models/upload` and `POST /models/{name}/export` run `weights.yolo convert` in a subprocess
+  (`src/services/models/convert_run.py`) and place the verified pair as a new version of the model's own name, `config.pbtxt`
+  and `labels.txt` first and the manifest last (`src/services/models/native_export.py`, `model_folder.py`); a file that fails
+  verification, is not a detector or names a model no upload created is refused with a typed error and leaves nothing behind;
+  the job row, Idempotency-Key and 409 `job_busy` are unchanged; the `formats`, `formats_completed`, `formats_pending`,
+  `triton_trt*`, `embedded_nms` and `track` wire fields, `engine_builds` (now `model_uploads`), `engine_facts` and the
+  head-kind engine names are deleted and the contracts regenerated; (2) the TensorRT builders are deleted with their tests
+  (`export_*`, `trt_utils`, `trt_build_settings`, `yolo_trt_build`, `build_pe_engine`, the Triton config renderers, the PE ONNX
+  export and its rotary and rearrange shims, `ocr_graph`, `ultralytics_export`, the `--formats plan` path of the bake-off
+  quantizer), 282 ledger rows (both commits) in `tests/parity/ledger/export-native.tsv`; what other code needed moved first
+  (`weights/arcface.py` owns its pixel normalisation, `export/identity_text_source.py` is the line reader's pinned source,
+  `export/clip_loaders.py` the research CLIP loaders); (3) the export image has no TensorRT (the `engine-builder` and
+  `builder-engine` stages, the pin and the preflight checks are gone) and keeps PyTorch from the layer it shares with ml,
+  trainer and render, the converters and the two bundled photos: 8,452,595,371 bytes by `docker image inspect` (13.2 GB as
+  0.7.0), 359,484,928 bytes on top of the ml layers, budget 396,000,000; (4) the promote `fp16` field and its checkbox are
+  gone (the engine's `OP_FRAME_ENGINE_YOLO_PRECISION` decides); (5) the per-image licence, Flickr URL and author of the two
+  bundled COCO photos are in their notice. **Finding for the owner:** id 1584 is CC BY-NC-ND 2.0 and id 11051 CC BY-ND 2.0, not
+  the permissive terms the old notice implied; the files ship unchanged but the NonCommercial term is a restriction on
+  every use of the first, so a replacement photo with a public-domain or CC BY licence is the clean fix (it moves the
+  converters' numerical check inputs). **Owed and deferred:** the `scripts/bench` Triton readers (`triton_snapshot`,
+  `TritonModels`, `parse_triton_stats`, the Triton-HTTP probes of `suite_probes`, `ingest_sweep_probes`, `run_baseline`,
+  `gpu_decode_bench`) and the whole N0 comparison bed (stand-in TensorRT plans, `compose.n0.yml`, `frame_engine_bed.sh`,
+  `test_n0_bed`), which has no model server left and whose plan builder is now gone; **P7.5 deletion items** (DeepStream
+  stays until the video gate passes): `export/video_models.py`, `fused_onnx.py`, `video_quantize.py`, `scrfd_end2end.py`,
+  `make export-video-models`, ModelOpt, `polygraphy`, `nvidia-cudnn-cu13` and the `LD_LIBRARY_PATH` of the export stage.
+  Live rows pending the wave: an upload and an export through `model-export-worker` against a real engine, the DB tests of
+  the handler and routes rewritten in the previous commit.
 
 ### P5.3 Python callers
 - **Files** (per the L0 table): `src/clients/model_residency.py`, `src/services/models/{triton_control,
