@@ -118,12 +118,19 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
     @override
     def ModelStatistics(self, request: Any, context: Any) -> Any:
         self._note('statistics', request.name)
-        if request.name not in self.states:
+        if request.name and request.name not in self.states:
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
-        stats = service_pb2.ModelStatistics(
-            name=request.name, version='1', inference_count=7, execution_count=3
-        )
-        return service_pb2.ModelStatisticsResponse(model_stats=[stats])
+        # an empty name is every loaded model, as the engine answers it (repository/native.rs)
+        names = [request.name] if request.name else sorted(self.states)
+        stats = []
+        for name in names:
+            row = service_pb2.ModelStatistics(
+                name=name, version='1', inference_count=7, execution_count=3
+            )
+            row.inference_stats.compute_infer.count = 3
+            row.inference_stats.compute_infer.ns = 2_500_000
+            stats.append(row)
+        return service_pb2.ModelStatisticsResponse(model_stats=stats)
 
     @override
     def ModelInfer(self, request: Any, context: Any) -> Any:

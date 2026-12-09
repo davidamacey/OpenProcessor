@@ -216,14 +216,14 @@ def test_the_image_id_of_the_trial_is_documented_as_the_item_wire_image_id() -> 
 
 
 def _patch_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
-    import src.routers.curation.models as models_mod
+    from src.services.models import server_status
 
     class _Client(httpx.AsyncClient):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             kwargs['transport'] = httpx.MockTransport(handler)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(models_mod.httpx, 'AsyncClient', _Client)
+    monkeypatch.setattr(server_status.httpx, 'AsyncClient', _Client)
 
 
 @pytest.mark.usefixtures('vlm_env_active')
