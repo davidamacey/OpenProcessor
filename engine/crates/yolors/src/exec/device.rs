@@ -5,8 +5,10 @@
 //! keys a tensor by the digest of the bytes it holds, here the kernel layout) and read by the
 //! kernels from there. The activations live in one arena allocation made when the session loads,
 //! sized for the largest planned batch; each batch size has its own plan and its own launches
-//! ([`Bound`]). The kernel areas are checked before anything is allocated, and a binary without
-//! them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
+//! ([`Bound`]). Every batch size is run once and captured as a CUDA graph when the session loads
+//! ([`CapturedSession`]); `run(b)` uploads the input and replays the graph of `b`. The kernel areas
+//! are checked before anything is allocated, and a binary without them refuses
+//! ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
 //!
 //! The model registry's scratch slots and the governor lease for the arena come with the engine
 //! wiring (card P2.4); until then the arena is allocated here and not counted by the governor.
@@ -15,10 +17,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
-use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
+use gpu_nn::net::cuda::{Bound, CapturedSession, CudaRunError, Runner};
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::{Program, RowForm, Step};
-use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
+use gpu_runtime::{CudaDevice, ModelId, WeightError, WeightStore};
 
 use crate::arch::{Spec, Task, lower};
 use crate::manifest::Manifest;
@@ -51,13 +53,9 @@ pub enum DeviceError {
 
 /// A model resident on a card.
 pub struct DeviceSession {
-    runner: Runner,
+    captured: CapturedSession,
     program: Program,
-    weights: Vec<Arc<ResidentTensor<CudaDevice>>>,
-    input: DeviceInput,
-    // One per batch size, `bound[b - 1]`; they alias `arena`, which they keep alive.
-    bound: Vec<Bound>,
-    arena: DeviceArena,
+    arena_bytes: usize,
     input_hw: (usize, usize),
     task: Task,
     classes: usize,
@@ -66,8 +64,8 @@ pub struct DeviceSession {
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
-            .field("max_batch", &self.bound.len())
-            .field("arena_bytes", &self.arena.bytes())
+            .field("max_batch", &self.captured.max_batch())
+            .field("arena_bytes", &self.arena_bytes)
             .finish_non_exhaustive()
     }
 }
@@ -90,7 +88,8 @@ impl DeviceSession {
     ///
     /// [`DeviceError::Cuda`] naming an area that is not built, before anything is allocated;
     /// [`DeviceError::Spec`], [`DeviceError::Load`] and [`DeviceError::Store`] for an architecture
-    /// or weights that are refused; [`DeviceError::Batch`] for `max_batch == 0`.
+    /// or weights that are refused; [`DeviceError::Batch`] for `max_batch == 0`; [`DeviceError::Cuda`]
+    /// for a failed eager pass or capture of any batch size.
     pub fn new(
         runtime: &Arc<NnRuntime>,
         (store, owner): (&WeightStore<CudaDevice>, &ModelId),
@@ -122,13 +121,17 @@ impl DeviceSession {
             .enumerate()
             .map(|(i, p)| Bound::new(&runner, &lowered.program, p, i + 1, &arena))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
+        let weight_buffers: Vec<_> = resident.iter().map(|t| t.buffer()).collect();
+        let captured = CapturedSession::capture(
             runner,
-            program: lowered.program,
-            weights: resident,
-            input,
             bound,
-            arena,
+            input,
+            (&weight_buffers, Box::new(resident.clone())),
+        )?;
+        Ok(Self {
+            captured,
+            program: lowered.program,
+            arena_bytes: arena.bytes(),
             input_hw,
             task: model.spec.task,
             classes: model.spec.class_names.len(),
@@ -144,7 +147,7 @@ impl DeviceSession {
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        self.arena.bytes()
+        self.arena_bytes
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][h][w]`) and returns each image's
@@ -153,13 +156,13 @@ impl DeviceSession {
     /// # Errors
     ///
     /// [`DeviceError::Batch`] for an empty or too large batch or an input of the wrong size;
-    /// [`DeviceError::Cuda`] when a launch or the copy fails.
+    /// [`DeviceError::Cuda`] when a launch, the copy or the replay fails.
     pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<Answer>, DeviceError> {
         let (h, w) = self.input_hw;
-        if batch == 0 || batch > self.bound.len() {
+        if batch == 0 || batch > self.captured.max_batch() {
             return Err(DeviceError::Batch(format!(
                 "a batch of {batch} on a session built for 1 to {}",
-                self.bound.len()
+                self.captured.max_batch()
             )));
         }
         if input.len() != batch * 3 * h * w {
@@ -168,11 +171,7 @@ impl DeviceSession {
                 input.len()
             )));
         }
-        self.runner.upload_input(input, &mut self.input)?;
-        let weights: Vec<_> = self.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut self.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        let rows = bound.read_output(&self.runner)?;
+        let rows = self.captured.run(batch, input)?;
         Ok(Answer::split(self.task, self.classes, &rows, batch))
     }
 }

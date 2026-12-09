@@ -22,7 +22,8 @@
 //!
 //! One stream runs everything (cudakit's `Gpu` stream), so the order of the ops is the order of the
 //! work, whatever the aliasing of the slices; cudarc's per-slice event tracking only orders work
-//! across streams, and the engine uses one. CUDA graphs and FP16 are the next card (P2.3).
+//! across streams, and the engine uses one. `graph` captures one graph per batch size at load and
+//! replays it (card P2.3); the FP16 programs (the `convmma` kernels) are not lowered here yet.
 //!
 //! Docs read: cudarc 0.19.10 `driver::safe::core` (`CudaSlice`, `CudaView`, `CudaStream::
 //! upgrade_device_ptr` ("Useful in conjunction with `CudaSlice::leak()`"), `CudaSlice::leak`,
@@ -36,6 +37,7 @@
 
 mod clip;
 mod clip_ops;
+mod graph;
 mod heads;
 pub mod lower;
 mod run;
@@ -47,6 +49,7 @@ mod transformer;
 mod views;
 
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
+pub use graph::{BatchOutOfRange, CapturedSession, PerBatch};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
