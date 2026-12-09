@@ -47,7 +47,7 @@ in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face
 | `yolo` | `./openprocessor models install --only yolo` | The verified weights pair of the YOLO11 small detector (fused `[300, 6]` output, boxes in letterboxed input pixels), its `labels.txt` and `config.pbtxt` |
 | `faces` | `./openprocessor models install --only faces` | The verified SCRFD-10G and ArcFace pairs |
 | `mobileclip` | `./openprocessor models install --only mobileclip` | MobileCLIP's image and text encoders (Apple's research license, see `ATTRIBUTION.md`). A core install installs them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE. Until their weights pair is published the group reports `unavailable` (exit code 3) |
-| `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recogniser pairs |
+| `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recognizer pairs |
 
 Nothing is built at install: each model's verified weights are copied into `models/<name>/1/` and the frame
 engine loads its preload list at start. `make export-onnx` writes the fused detector ONNX only;
