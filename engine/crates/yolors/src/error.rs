@@ -80,3 +80,9 @@ pub enum SpecError {
     #[error("the manifest's verification did not pass")]
     Unverified,
 }
+
+impl From<gpu_runtime::manifest::TableError> for SpecError {
+    fn from(error: gpu_runtime::manifest::TableError) -> Self {
+        Self::Tensors(error.to_string())
+    }
+}

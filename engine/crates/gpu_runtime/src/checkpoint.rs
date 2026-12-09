@@ -11,15 +11,21 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::marker::PhantomData;
 use std::path::Path;
 
-use crate::manifest::TensorEntry;
+use crate::manifest::{TableError, TensorEntry, check_tensor_table};
 use crate::weights::{Dtype, Sha256Digest, WeightError, WeightFile};
 
-/// Why a checkpoint could not be read or a weight could not be made from it.
+/// Why a model's weights were refused: the one error of every family's loader.
+///
+/// `S` is the family's own spec error (what a manifest or architecture that disagrees with the
+/// tensors is reported as); the family names it once, as `type LoadError = ...<SpecError>`.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum CheckpointError {
+pub enum LoadError<S> {
+    /// The manifest or architecture disagrees with the tensors.
+    #[error(transparent)]
+    Spec(S),
     /// The file could not be mapped, a tensor is missing, or a declared digest is malformed.
     #[error(transparent)]
     File(#[from] WeightError),
@@ -34,7 +40,7 @@ pub enum CheckpointError {
     },
 }
 
-impl CheckpointError {
+impl<S> LoadError<S> {
     /// A tensor refusal.
     #[must_use]
     pub fn tensor(name: &str, reason: String) -> Self {
@@ -45,47 +51,117 @@ impl CheckpointError {
     }
 }
 
-/// The tensors of a checkpoint by name, in the converter's layouts, verified.
-#[derive(Debug, Clone, Default)]
-pub struct Checkpoint(BTreeMap<String, Vec<f32>>);
+/// One tensor an architecture needs: its checkpoint name and shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TensorPlan {
+    /// The tensor's name in the file.
+    pub name: String,
+    /// Its shape.
+    pub shape: Vec<usize>,
+}
 
-impl FromIterator<(String, Vec<f32>)> for Checkpoint {
-    /// A checkpoint of `tensors`, unverified (tests that build one in memory).
-    fn from_iter<I: IntoIterator<Item = (String, Vec<f32>)>>(tensors: I) -> Self {
-        Self(tensors.into_iter().collect())
+impl TensorPlan {
+    /// A tensor of `name` and `shape`.
+    #[must_use]
+    pub fn new(name: impl Into<String>, shape: &[usize]) -> Self {
+        Self {
+            name: name.into(),
+            shape: shape.to_vec(),
+        }
     }
 }
 
-impl Checkpoint {
+fn pairs(plan: &[TensorPlan]) -> impl Iterator<Item = (&str, &[usize])> {
+    plan.iter().map(|t| (t.name.as_str(), t.shape.as_slice()))
+}
+
+/// Checks that the manifest's table `listed` is exactly the tensors of `plan`, with their shapes.
+///
+/// # Errors
+///
+/// The first difference as the family's spec error `E`.
+pub fn check_table<E: From<TableError>>(
+    listed: &BTreeMap<String, TensorEntry>,
+    plan: &[TensorPlan],
+) -> Result<(), E> {
+    check_tensor_table(listed, pairs(plan)).map_err(E::from)
+}
+
+/// [`check_table`], then [`read`] of the file at `path`: the whole fail-closed load of a model's
+/// checkpoint.
+///
+/// # Errors
+///
+/// As [`check_table`] (as [`LoadError::Spec`]) and [`read`].
+pub fn read_plan<S: From<TableError>>(
+    path: &Path,
+    listed: &BTreeMap<String, TensorEntry>,
+    plan: &[TensorPlan],
+) -> Result<Checkpoint<S>, LoadError<S>> {
+    check_table(listed, plan).map_err(LoadError::Spec)?;
+    read(path, listed, pairs(plan))
+}
+
+/// The tensors of a checkpoint by name, in the converter's layouts, verified.
+///
+/// `S` is the family's spec error, the parameter of its [`LoadError`].
+pub struct Checkpoint<S>(BTreeMap<String, Vec<f32>>, PhantomData<fn() -> S>);
+
+impl<S> Debug for Checkpoint<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Checkpoint").field(&self.0).finish()
+    }
+}
+
+impl<S> Clone for Checkpoint<S> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), PhantomData)
+    }
+}
+
+impl<S> Default for Checkpoint<S> {
+    fn default() -> Self {
+        Self(BTreeMap::new(), PhantomData)
+    }
+}
+
+impl<S> FromIterator<(String, Vec<f32>)> for Checkpoint<S> {
+    /// A checkpoint of `tensors`, unverified (tests that build one in memory).
+    fn from_iter<I: IntoIterator<Item = (String, Vec<f32>)>>(tensors: I) -> Self {
+        Self(tensors.into_iter().collect(), PhantomData)
+    }
+}
+
+impl<S> Checkpoint<S> {
     /// A checkpoint of `tensors`, unverified (tests that build one in memory).
     #[must_use]
     pub fn from_tensors(tensors: BTreeMap<String, Vec<f32>>) -> Self {
-        Self(tensors)
+        Self(tensors, PhantomData)
     }
 
     /// The values of the tensor `name`.
     ///
     /// # Errors
     ///
-    /// [`CheckpointError::Tensor`] when the checkpoint has none of that name.
-    pub fn get(&self, name: &str) -> Result<&[f32], CheckpointError> {
+    /// [`LoadError::Tensor`] when the checkpoint has none of that name.
+    pub fn get(&self, name: &str) -> Result<&[f32], LoadError<S>> {
         self.0
             .get(name)
             .map(Vec::as_slice)
-            .ok_or_else(|| CheckpointError::tensor(name, "not in the checkpoint".to_owned()))
+            .ok_or_else(|| LoadError::tensor(name, "not in the checkpoint".to_owned()))
     }
 
     /// The values of the tensor `name`, which must hold exactly `want` values.
     ///
     /// # Errors
     ///
-    /// [`CheckpointError::Tensor`] when the tensor is missing or has another count.
-    pub fn exact(&self, name: &str, want: usize) -> Result<&[f32], CheckpointError> {
+    /// [`LoadError::Tensor`] when the tensor is missing or has another count.
+    pub fn exact(&self, name: &str, want: usize) -> Result<&[f32], LoadError<S>> {
         let values = self.get(name)?;
         if values.len() == want {
             Ok(values)
         } else {
-            Err(CheckpointError::tensor(
+            Err(LoadError::tensor(
                 name,
                 format!("{} values, the recipe reads {want}", values.len()),
             ))
@@ -107,19 +183,18 @@ pub fn f32_le(bytes: &[u8]) -> Vec<f32> {
 /// Reads the safetensors file at `path` and verifies every `wanted` tensor (name and shape)
 /// against the manifest's table `listed`.
 ///
-/// The caller has checked that `listed` is exactly the wanted set
-/// ([`check_tensor_table`](crate::manifest::check_tensor_table)).
+/// The caller has checked that `listed` is exactly the wanted set ([`check_tensor_table`]).
 ///
 /// # Errors
 ///
-/// [`CheckpointError`] for a file that does not map, a tensor the file lacks, a tensor the file
+/// [`LoadError`] for a file that does not map, a tensor the file lacks, a tensor the file
 /// holds that the manifest does not list, or a wanted tensor that is not `F32`, of another shape
 /// or of another digest than the manifest declares.
-pub fn read<'a>(
+pub fn read<'a, S>(
     path: &Path,
     listed: &BTreeMap<String, TensorEntry>,
     wanted: impl IntoIterator<Item = (&'a str, &'a [usize])>,
-) -> Result<Checkpoint, CheckpointError> {
+) -> Result<Checkpoint<S>, LoadError<S>> {
     let file = WeightFile::open(path)?;
     let tensors = file.tensors()?;
     if let Some(extra) = tensors
@@ -127,7 +202,7 @@ pub fn read<'a>(
         .into_iter()
         .find(|n| !listed.contains_key(*n))
     {
-        return Err(CheckpointError::tensor(
+        return Err(LoadError::tensor(
             extra,
             "the file holds it but the manifest does not list it".to_owned(),
         ));
@@ -138,13 +213,13 @@ pub fn read<'a>(
             .tensor(name)
             .map_err(|_| WeightError::Missing(name.to_owned()))?;
         if view.dtype() != Dtype::F32 {
-            return Err(CheckpointError::tensor(
+            return Err(LoadError::tensor(
                 name,
                 format!("dtype {:?}, not F32", view.dtype()),
             ));
         }
         if view.shape() != shape {
-            return Err(CheckpointError::tensor(
+            return Err(LoadError::tensor(
                 name,
                 format!("shape {:?}, expected {shape:?}", view.shape()),
             ));
@@ -156,14 +231,14 @@ pub fn read<'a>(
             .parse()?;
         let actual = Sha256Digest::of(view.data());
         if actual != declared {
-            return Err(CheckpointError::tensor(
+            return Err(LoadError::tensor(
                 name,
                 format!("manifest declares sha256 {declared}, the file holds {actual}"),
             ));
         }
         out.insert(name.to_owned(), f32_le(view.data()));
     }
-    Ok(Checkpoint(out))
+    Ok(Checkpoint(out, PhantomData))
 }
 
 /// The weights of a program: one per entry of `plan`, in order, each made by `make` and checked
@@ -173,13 +248,13 @@ pub fn read<'a>(
 ///
 /// # Errors
 ///
-/// What `make` returns, or [`CheckpointError::Tensor`] naming the recipe when a weight has another
+/// What `make` returns, or [`LoadError::Tensor`] naming the recipe when a weight has another
 /// length than the program declares.
-pub fn build_weights<P, S: Debug>(
+pub fn build_weights<P, R: Debug, S>(
     plan: &[P],
-    parts: impl Fn(&P) -> (&S, usize),
-    mut make: impl FnMut(&S, usize) -> Result<Vec<f32>, CheckpointError>,
-) -> Result<Vec<Vec<f32>>, CheckpointError> {
+    parts: impl Fn(&P) -> (&R, usize),
+    mut make: impl FnMut(&R, usize) -> Result<Vec<f32>, LoadError<S>>,
+) -> Result<Vec<Vec<f32>>, LoadError<S>> {
     plan.iter()
         .map(|entry| {
             let (recipe, len) = parts(entry);
@@ -187,7 +262,7 @@ pub fn build_weights<P, S: Debug>(
             if values.len() == len {
                 Ok(values)
             } else {
-                Err(CheckpointError::tensor(
+                Err(LoadError::tensor(
                     &format!("{recipe:?}"),
                     format!("{} values, the program declares {len}", values.len()),
                 ))
@@ -319,21 +394,26 @@ mod tests {
         let dir = tempfile::tempdir().expect("a dir");
         let (path, listed) = fixture(dir.path(), &[f32s("a", &[1.0, 2.0]), f32s("b", &[3.0])]);
         let want = [("a", vec![2]), ("b", vec![1])];
-        let ckpt = read(&path, &listed, wanted(&want)).expect("reads");
+        let ckpt: Checkpoint<TableError> =
+            read::<TableError>(&path, &listed, wanted(&want)).expect("reads");
         assert_eq!(ckpt.get("a").expect("a"), [1.0, 2.0]);
         assert_eq!(ckpt.get("b").expect("b"), [3.0]);
     }
 
     #[test]
     fn a_tensor_the_checkpoint_lacks_or_miscounts_is_a_named_refusal() {
-        let ckpt: Checkpoint = [("a".to_owned(), vec![1.0, 2.0])].into_iter().collect();
-        assert!(matches!(ckpt.get("z"), Err(CheckpointError::Tensor { name, .. }) if name == "z"));
+        let ckpt: Checkpoint<TableError> = [("a".to_owned(), vec![1.0, 2.0])].into_iter().collect();
+        assert!(matches!(ckpt.get("z"), Err(LoadError::Tensor { name, .. }) if name == "z"));
         assert_eq!(ckpt.exact("a", 2).expect("two"), [1.0, 2.0]);
-        let Err(CheckpointError::Tensor { reason, .. }) = ckpt.exact("a", 3) else {
+        let Err(LoadError::Tensor { reason, .. }) = ckpt.exact("a", 3) else {
             panic!("a miscount must be refused");
         };
         assert_eq!(reason, "2 values, the recipe reads 3");
-        assert!(Checkpoint::from_tensors(BTreeMap::new()).get("a").is_err());
+        assert!(
+            Checkpoint::<TableError>::from_tensors(BTreeMap::new())
+                .get("a")
+                .is_err()
+        );
     }
 
     #[test]
@@ -342,7 +422,8 @@ mod tests {
         let (path, mut listed) = fixture(dir.path(), &[f32s("a", &[1.0]), f32s("extra", &[2.0])]);
         listed.remove("extra");
         let want = [("a", vec![1])];
-        let Err(CheckpointError::Tensor { name, reason }) = read(&path, &listed, wanted(&want))
+        let Err(LoadError::Tensor { name, reason }) =
+            read::<TableError>(&path, &listed, wanted(&want))
         else {
             panic!("an unlisted tensor must be refused");
         };
@@ -364,8 +445,8 @@ mod tests {
         );
         let want = [("a", vec![1]), ("ghost", vec![1])];
         assert!(matches!(
-            read(&path, &listed, wanted(&want)),
-            Err(CheckpointError::File(WeightError::Missing(n))) if n == "ghost"
+            read::<TableError>(&path, &listed, wanted(&want)),
+            Err(LoadError::File(WeightError::Missing(n))) if n == "ghost"
         ));
     }
 
@@ -374,14 +455,16 @@ mod tests {
         let dir = tempfile::tempdir().expect("a dir");
         let (path, mut listed) = fixture(dir.path(), &[f32s("a", &[1.0, 2.0])]);
         let shape = [("a", vec![3])];
-        let Err(CheckpointError::Tensor { reason, .. }) = read(&path, &listed, wanted(&shape))
+        let Err(LoadError::Tensor { reason, .. }) =
+            read::<TableError>(&path, &listed, wanted(&shape))
         else {
             panic!("a shape must be refused");
         };
         assert_eq!(reason, "shape [2], expected [3]");
         listed.get_mut("a").expect("a").sha256 = Sha256Digest::of(b"other").to_string();
         let right = [("a", vec![2])];
-        let Err(CheckpointError::Tensor { reason, .. }) = read(&path, &listed, wanted(&right))
+        let Err(LoadError::Tensor { reason, .. }) =
+            read::<TableError>(&path, &listed, wanted(&right))
         else {
             panic!("a digest must be refused");
         };
@@ -399,7 +482,8 @@ mod tests {
         let (path, mut listed) = fixture(dir.path(), &[half]);
         listed.get_mut("a").expect("a").sha256 = "not a digest".to_owned();
         let want = [("a", vec![9])];
-        let Err(CheckpointError::Tensor { reason, .. }) = read(&path, &listed, wanted(&want))
+        let Err(LoadError::Tensor { reason, .. }) =
+            read::<TableError>(&path, &listed, wanted(&want))
         else {
             panic!("a dtype must be refused");
         };
@@ -413,9 +497,27 @@ mod tests {
         listed.get_mut("a").expect("a").sha256 = "xyz".to_owned();
         let want = [("a", vec![1])];
         assert!(matches!(
-            read(&path, &listed, wanted(&want)),
-            Err(CheckpointError::File(WeightError::BadDigest(_)))
+            read::<TableError>(&path, &listed, wanted(&want)),
+            Err(LoadError::File(WeightError::BadDigest(_)))
         ));
+    }
+
+    #[test]
+    fn a_manifest_table_that_is_not_the_plan_is_refused_before_the_file_is_opened() {
+        let dir = tempfile::tempdir().expect("a dir");
+        let (path, listed) = fixture(dir.path(), &[f32s("a", &[1.0, 2.0])]);
+        let missing = [TensorPlan::new("a", &[2]), TensorPlan::new("b", &[1])];
+        assert!(matches!(
+            read_plan(&dir.path().join("absent"), &listed, &missing),
+            Err(LoadError::Spec(TableError::Missing(n))) if n == "b"
+        ));
+        assert!(matches!(
+            check_table::<TableError>(&listed, &[TensorPlan::new("a", &[3])]),
+            Err(TableError::Shape { .. })
+        ));
+        let right = [TensorPlan::new("a", &[2])];
+        let ckpt: Checkpoint<TableError> = read_plan(&path, &listed, &right).expect("reads");
+        assert_eq!(ckpt.get("a").expect("a"), [1.0, 2.0]);
     }
 
     #[test]
@@ -430,11 +532,14 @@ mod tests {
             (&p.0, p.1)
         }
         let plan = [("one".to_owned(), 2usize), ("two".to_owned(), 3)];
-        let ok = build_weights(&plan, parts, |s, len| Ok(vec![s.len() as f32; len])).expect("ok");
+        let ok = build_weights(&plan, parts, |s, len| {
+            Ok::<_, LoadError<TableError>>(vec![s.len() as f32; len])
+        })
+        .expect("ok");
         assert_eq!(ok, [vec![3.0; 2], vec![3.0; 3]]);
-        let Err(CheckpointError::Tensor { name, reason }) =
-            build_weights(&plan, parts, |_, _| Ok(vec![0.0; 1]))
-        else {
+        let Err(LoadError::Tensor { name, reason }) = build_weights(&plan, parts, |_, _| {
+            Ok::<_, LoadError<TableError>>(vec![0.0; 1])
+        }) else {
             panic!("a length must be refused");
         };
         assert_eq!(name, "\"one\"");
@@ -450,7 +555,7 @@ mod tests {
         let mut seen = Vec::new();
         let out = build_weights(&plan, parts, |s, _| {
             seen.push(*s);
-            Err(CheckpointError::tensor("t", "no".into()))
+            Err(LoadError::<TableError>::tensor("t", "no".into()))
         });
         assert!(out.is_err());
         assert_eq!(seen, [1]);

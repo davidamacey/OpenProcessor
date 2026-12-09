@@ -33,7 +33,7 @@ struct Case {
 fn tensor_of(view: &safetensors::tensor::TensorView<'_>) -> Tensor {
     Tensor::new(
         view.shape().to_vec(),
-        crate::weights::layout::f32_le(view.data()),
+        gpu_runtime::checkpoint::f32_le(view.data()),
     )
 }
 
