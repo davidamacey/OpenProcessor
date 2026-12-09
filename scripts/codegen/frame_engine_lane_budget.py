@@ -76,12 +76,12 @@ CONTEXT_MIB = 1024
 
 
 def profile_lanes(
-    decode_on: bool, card_free_mib: int, models_mib: int, region_mib: int, pool_mib: int
+    decode_on: bool, card_free_mib: int, models_mib: int, input_mib: int, pool_mib: int
 ) -> int:
     """``frame_engine_lanes`` of an installer profile: one lane where the GPU decode is off, else
     what fits on the profile's smallest card beside its models, at most ``PROFILE_LANE_CAP``."""
     if not decode_on:
         return MIN_LANES
-    free = (card_free_mib - models_mib - CONTEXT_MIB - region_mib) * MIB
+    free = (card_free_mib - models_mib - CONTEXT_MIB - input_mib) * MIB
     fit = lanes_that_fit(free, pool_mib * MIB, SIZED_FOR_MEGAPIXELS)
     return min(fit.lanes, PROFILE_LANE_CAP)

@@ -40,6 +40,12 @@ RETIRED_REMOVED_ENV=(
     "TRITON_HTTP_PORT|there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
     "TRITON_GRPC_PORT|there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
     "TRITON_METRICS_PORT|there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
+    "OP_FRAME_ENGINE_TRITON_URL|the frame engine runs every model in its own process; there is no model server to reach"
+    "OP_FRAME_ENGINE_TRITON_CHANNELS|the frame engine runs every model in its own process; there is no model server to reach"
+    "OP_FRAME_ENGINE_TRITON_DEVICE_ID|the frame engine runs every model in its own process; there is no model server to reach"
+    "OP_FRAME_ENGINE_TRANSPORT|the frame engine runs every model in its own process; the inputs never leave the card"
+    "OP_FRAME_ENGINE_INSTANCE|it named the engine's shared-memory region for the model server, which is gone"
+    "OP_FRAME_ENGINE_NATIVE_FAMILIES|every model family runs in the frame engine; OP_MODEL_PRELOAD lists the models it loads at start"
     "SEGMENTER_INSTANCES|the segmenter runs one model behind a bounded queue; there is no instance pool"
     "SEGMENTER_SHARED_WEIGHTS|the segmenter runs one model behind a bounded queue; there is no instance pool"
     "SEGMENTER_COMPILE|the segmenter is native Rust; there is no torch.compile"
@@ -47,7 +53,7 @@ RETIRED_REMOVED_ENV=(
     "SEGMENTER_DEVICE|the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it"
 )
 
-# Renamed with the same meaning and value (the engine serves the models; Triton is gone). Each entry
+# Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
 # is OLD|NEW. The upgrade (migrate_retired_env) renames them in an existing .env; the refusal names
 # the new variable for any that is left.
 RETIRED_RENAMED_ENV=(
@@ -57,6 +63,8 @@ RETIRED_RENAMED_ENV=(
     "OP_TRITON_MODEL_REPO|OP_MODEL_REPO"
     "OP_HOME_TRITON_MEM_RESERVATION|OP_HOME_ENGINE_MEM_RESERVATION"
     "TRITON_GPU_ID|FRAME_ENGINE_GPU_ID"
+    "OP_FRAME_ENGINE_REGION_MIB|OP_FRAME_ENGINE_INPUT_MIB"
+    "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS|OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS"
 )
 
 # The removed names the upgrade deletes from an existing .env: each only configured a part that no
@@ -75,6 +83,12 @@ RETIRED_STRIPPED_ENV=(
     SEGMENTER_COMPILE
     SEGMENTER_ENABLE_MASKS
     SEGMENTER_DEVICE
+    OP_FRAME_ENGINE_TRITON_URL
+    OP_FRAME_ENGINE_TRITON_CHANNELS
+    OP_FRAME_ENGINE_TRITON_DEVICE_ID
+    OP_FRAME_ENGINE_TRANSPORT
+    OP_FRAME_ENGINE_INSTANCE
+    OP_FRAME_ENGINE_NATIVE_FAMILIES
 )
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)

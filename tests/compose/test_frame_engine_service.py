@@ -1,8 +1,9 @@
-"""The frame-engine service: the shape its CUDA shared-memory transport and its recovery need."""
+"""The frame-engine service: the shape its in-process models and its recovery need."""
 
 from __future__ import annotations
 
 from compose._helpers import REPO_ROOT, _load_yaml, _services
+from src.config.retired_env import RETIRED_ENV
 
 
 def _engine() -> dict:
@@ -31,15 +32,12 @@ def test_the_engine_mounts_the_model_repository_read_only_and_serves_every_famil
     assert './models:/models:ro' in engine['volumes']
     env = {e.split('=', 1)[0]: e.split('=', 1)[1] for e in engine['environment']}
     assert env['OP_FRAME_ENGINE_MODEL_DIR'] == '/models'
-    assert env['OP_FRAME_ENGINE_NATIVE_FAMILIES'] == (
-        '${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}'
-    )
     assert env['OP_FRAME_ENGINE_PRELOAD'].startswith('${OP_MODEL_PRELOAD:-')
 
 
 def test_the_engine_reads_no_model_server_setting() -> None:
     env = {e.split('=', 1)[0] for e in _engine()['environment']}
-    assert not {n for n in env if 'TRITON' in n or n == 'OP_FRAME_ENGINE_TRANSPORT'}
+    assert not {n for n in env if 'TRITON' in n or n in RETIRED_ENV}
 
 
 def test_the_engine_has_the_card_the_installer_names() -> None:

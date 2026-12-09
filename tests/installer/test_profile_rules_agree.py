@@ -88,7 +88,7 @@ def test_frame_engine_sizes_equal_the_profile_file(profile: str) -> None:
     want = ' '.join(
         str(data[k])
         for k in (
-            'frame_engine_region_mib',
+            'frame_engine_input_mib',
             'frame_engine_pool_mib',
             'frame_engine_budget_mib',
             'frame_engine_lanes',

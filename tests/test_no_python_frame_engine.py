@@ -3,8 +3,7 @@
 The guard keeps its paths, its imports, its launch command, its requirements file, the old name of
 the native image's folder and its one retired setting out of the tracked tree (plan 17, N3).
 Records may name them: ``CHANGELOG.md`` and ``docs/design/`` (plans are records; the docs checker
-still resolves their links), and so may the N0 test bed ``docker/frame-engine/compose.n0.yml``, whose
-Python arm runs the saved image of the Python return point (never a build of this tree).
+still resolves their links).
 
 Text that only names the old directory in prose (a docstring, a docs page) is not matched here.
 """
@@ -19,7 +18,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-_ALLOWED_RECORDS = ('CHANGELOG.md', 'docs/design/', 'docker/frame-engine/compose.n0.yml')
+_ALLOWED_RECORDS = ('CHANGELOG.md', 'docs/design/')
 #: Files that must name the retired setting: the retired lists, the native engine that refuses it
 #: and the two tests that pin that refusal.
 _RETIRED_SETTING = 'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS'
@@ -29,7 +28,6 @@ _RETIRED_SETTING_HOMES = (
     'contracts/json/retired_env.json',
     'engine/',
     'tests/native/test_native_process.py',
-    'tests/compose/test_n0_bed.py',
     'tests/test_env_surface.py',  # the scan that leaves a refused name out of the settings
     'tests/parity/ledger/',  # the rows of the deleted Python tests of the setting
 )

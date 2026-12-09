@@ -1,6 +1,6 @@
 [package]
 name = "frame_engine_loadgen"
-description = "op-fe-loadgen: one client that measures any engine speaking protocol version 1, and the models alone"
+description = "op-fe-loadgen: one client that measures any engine speaking protocol version 1"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,8 +15,6 @@ path = "src/main.rs"
 [dependencies]
 bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
-futures-util = { version = "=0.3.34", default-features = false, features = ["alloc"] }
-gpu_frame = { path = "../gpu_frame" }
 nvml-wrapper = { workspace = true }
 op_engine_client = { path = "../op_engine_client" }
 op_local_file = { path = "../op_local_file" }

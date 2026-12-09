@@ -18,19 +18,14 @@ use crate::list::PhotoList;
 use crate::measure::{Gpu, Setup, measure};
 use crate::plan::PlanFile;
 use crate::row::{EngineEvidence, Row};
-use crate::z_mode;
 
 /// The subcommand: which measurement or readiness check to run.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Measure an engine at an address: a closed loop of photos in flight, protocol version 1.
     Engine(Box<EngineArgs>),
-    /// Measure the models alone: the same model calls with inputs already resident.
-    Z(Box<ZArgs>),
     /// Exit 0 when the server answers `ServerReady` and `ModelReady` for a model.
     Ready(ReadyArgs),
-    /// List the model server's CUDA shared-memory regions; exit 0 when one carries the prefix.
-    Regions(RegionsArgs),
 }
 
 /// Arguments of every measured row.
@@ -57,8 +52,7 @@ pub struct Common {
     /// Append the row to this file as one JSON line (it is also printed).
     #[arg(long)]
     pub out: Option<PathBuf>,
-    /// The cgroup v2 `cpu.stat` of the process measured: the engine, or in `z` mode the model
-    /// server. Memory files beside it are read too.
+    /// The cgroup v2 `cpu.stat` of the engine measured. Memory files beside it are read too.
     #[arg(long)]
     pub cpu_stat: Option<PathBuf>,
     /// The model server's gRPC address, for the statistics deltas.
@@ -110,29 +104,6 @@ pub struct EngineArgs {
     pub derived_dir: Option<String>,
 }
 
-/// Arguments of the `z` (models alone) mode.
-#[derive(Debug, Args)]
-pub struct ZArgs {
-    /// The arguments every measured row takes.
-    #[command(flatten)]
-    pub common: Common,
-    /// Each photo's crop count as a parity run recorded it (required when the plan embeds crops).
-    #[arg(long)]
-    pub crop_counts: Option<PathBuf>,
-    /// The card as this process's CUDA numbers it (`CUDA_VISIBLE_DEVICES` applies).
-    #[arg(long, default_value_t = 0)]
-    pub cuda_device: usize,
-    /// The same card as the model server numbers it.
-    #[arg(long, default_value_t = 0)]
-    pub server_device_id: i64,
-    /// Region size in MiB; by default what the in-flight photos need.
-    #[arg(long)]
-    pub region_mib: Option<usize>,
-    /// Channels to the model server.
-    #[arg(long, default_value_t = 4)]
-    pub channels: usize,
-}
-
 /// Arguments of the `ready` check.
 #[derive(Debug, Args)]
 pub struct ReadyArgs {
@@ -142,20 +113,6 @@ pub struct ReadyArgs {
     /// The model asked after: `frame_engine` for an engine, a model's name for the model server.
     #[arg(long, default_value = client::MODEL)]
     pub model: String,
-    /// Seconds to wait for each call.
-    #[arg(long, default_value_t = 5.0)]
-    pub timeout_s: f64,
-}
-
-/// Arguments of the `regions` check.
-#[derive(Debug, Args)]
-pub struct RegionsArgs {
-    /// The model server's gRPC address.
-    #[arg(long)]
-    pub url: String,
-    /// The prefix of the engine's regions (`op-fe-`).
-    #[arg(long, default_value = "op-fe-")]
-    pub prefix: String,
     /// Seconds to wait for each call.
     #[arg(long, default_value_t = 5.0)]
     pub timeout_s: f64,
@@ -185,9 +142,7 @@ pub fn secs(label: &str, v: f64) -> Result<Duration, Failure> {
 pub async fn run(command: Command, argv: Vec<String>) -> Result<ExitCode, Failure> {
     match command {
         Command::Engine(a) => engine(*a, argv).await,
-        Command::Z(a) => z_mode::run(*a, argv).await,
         Command::Ready(a) => ready(&a).await,
-        Command::Regions(a) => regions(&a).await,
     }
 }
 
@@ -197,25 +152,6 @@ async fn ready(a: &ReadyArgs) -> Result<ExitCode, Failure> {
     let ready = client::is_ready(&mut clients[0], &a.model, timeout).await?;
     println!("{}", if ready { "ready" } else { "not ready" });
     Ok(if ready {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
-}
-
-/// Whether any of `names` carries `prefix` (an empty prefix matches nothing).
-pub fn holds_prefix(names: &[String], prefix: &str) -> bool {
-    !prefix.is_empty() && names.iter().any(|n| n.starts_with(prefix))
-}
-
-async fn regions(a: &RegionsArgs) -> Result<ExitCode, Failure> {
-    let timeout = secs("--timeout-s", a.timeout_s)?;
-    let mut clients = client::connect(&a.url, 1, timeout).await?;
-    let names = client::cuda_regions(&mut clients[0], timeout).await?;
-    for name in &names {
-        println!("{name}");
-    }
-    Ok(if holds_prefix(&names, &a.prefix) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -336,7 +272,6 @@ async fn engine(a: EngineArgs, argv: Vec<String>) -> Result<ExitCode, Failure> {
             channels: a.channels,
             timeout_s: a.timeout_s,
         }),
-        z: None,
     };
     let row = measure(setup, exchange).await;
     finish(&a.common, row)
@@ -375,15 +310,6 @@ mod tests {
     use std::fs;
 
     use super::*;
-
-    #[test]
-    fn a_region_is_the_engines_when_its_name_starts_with_the_prefix() {
-        let names = ["op-fe-4242".to_string(), "other".to_string()];
-        assert!(holds_prefix(&names, "op-fe-"));
-        assert!(!holds_prefix(&names, "op-fz-"));
-        assert!(!holds_prefix(&names, ""), "an empty prefix matches nothing");
-        assert!(!holds_prefix(&[], "op-fe-"));
-    }
 
     #[test]
     fn a_duration_must_be_a_positive_number_of_seconds() {

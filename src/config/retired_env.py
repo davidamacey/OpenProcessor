@@ -121,6 +121,28 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the engine has no HTTP model server; a promoted model is loaded through its '
         'repository calls at OP_FRAME_ENGINE_URL'
     ),
+    # The engine runs every model in process: its model-server settings are gone (lane v8-rust-teardown).
+    'OP_FRAME_ENGINE_REGION_MIB': 'OP_FRAME_ENGINE_INPUT_MIB',
+    'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': 'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS',
+    **dict.fromkeys(
+        (
+            'OP_FRAME_ENGINE_TRITON_URL',
+            'OP_FRAME_ENGINE_TRITON_CHANNELS',
+            'OP_FRAME_ENGINE_TRITON_DEVICE_ID',
+        ),
+        f'{_REMOVED} the frame engine runs every model in its own process; there is no model server '
+        'to reach',
+    ),
+    'OP_FRAME_ENGINE_TRANSPORT': (
+        f'{_REMOVED} the frame engine runs every model in its own process; the inputs never leave the card'
+    ),
+    'OP_FRAME_ENGINE_INSTANCE': (
+        f"{_REMOVED} it named the engine's shared-memory region for the model server, which is gone"
+    ),
+    'OP_FRAME_ENGINE_NATIVE_FAMILIES': (
+        f'{_REMOVED} every model family runs in the frame engine; OP_MODEL_PRELOAD lists the models '
+        'it loads at start'
+    ),
     'OP_TRITON_IMAGE': (
         f'{_REMOVED} there is no Triton image; OP_FRAME_ENGINE_IMAGE names the engine that serves the models'
     ),

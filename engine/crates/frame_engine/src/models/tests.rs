@@ -19,7 +19,7 @@ use super::in_process::{Queueing, job_refusal};
 use super::job::{EventHandle, Handoff, InferJob, InputSpan, Outputs, ShapeKey, rows};
 use super::stub::{StubBuilder, StubOutput, StubSpec, answer};
 use super::wired::{Forward, SessionPlan, WiredBuilder, Wiring, first_inputs, fp32};
-use super::{InProcess, Metered, ModelEvents, Residents, Routed};
+use super::{InProcess, Metered, ModelEvents, Residents};
 use crate::metrics::Metrics;
 
 const MIB: u64 = 1 << 20;
@@ -143,115 +143,6 @@ async fn infer<C: ModelCalls>(
         deadline: deadline(),
     })
     .await
-}
-
-/// The in-process filling shared with the test, as the engine holds it beside the server.
-struct Shared(Arc<InProcess<FakeDevice>>);
-
-impl super::Holds for Shared {
-    fn holds(&self, model: &str) -> bool {
-        self.0.holds(model)
-    }
-}
-
-impl ModelCalls for Shared {
-    fn infer<'a>(
-        &'a self,
-        call: InferCall<'a>,
-    ) -> impl std::future::Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a {
-        self.0.infer(call)
-    }
-}
-
-/// The model server's filling as the stub stands in for it: the same numbers, counted calls.
-struct Server {
-    spec: StubSpec,
-    calls: AtomicUsize,
-}
-
-impl ModelCalls for Server {
-    async fn infer<'a>(&'a self, call: InferCall<'a>) -> Result<Vec<OutputTensor>, CallError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        let wanted: Vec<String> = call.outputs.iter().map(|o| (*o).to_owned()).collect();
-        let rows = call
-            .inputs
-            .first()
-            .and_then(|i| i.shape.first().copied())
-            .unwrap_or(1);
-        answer(&self.spec, rows, &wanted).map_err(|e| CallError::Model {
-            code: "Internal".into(),
-            message: e.to_string(),
-        })
-    }
-}
-
-fn server() -> Server {
-    Server {
-        spec: spec(),
-        calls: AtomicUsize::new(0),
-    }
-}
-
-#[tokio::test]
-async fn the_in_process_answer_is_the_model_servers_for_the_same_call() {
-    let c = card();
-    load_stub(&c, "det");
-    let old = server();
-    for outputs in [&["output0"][..], &["mask", "output0"]] {
-        let native = infer(&*c.process, "det", outputs)
-            .await
-            .expect("in process");
-        assert_eq!(native, infer(&old, "det", outputs).await.expect("server"));
-    }
-}
-
-#[test]
-fn routed_serves_in_process_a_model_loaded_after_it_was_built() {
-    let c = card();
-    let routed = Routed::new(Shared(Arc::clone(&c.process)), server(), ["det".to_owned()]);
-    assert!(!routed.is_native("promoted"), "not loaded: the server's");
-    load_stub(&c, "promoted");
-    assert!(
-        routed.is_native("promoted"),
-        "a promoted model is held by the runtime"
-    );
-    assert!(!routed.is_native("pe"));
-}
-
-#[tokio::test]
-async fn routed_sends_each_model_to_its_filling_and_both_answer_alike() {
-    let c = card();
-    load_stub(&c, "det");
-    let routed = Routed::new(Shared(Arc::clone(&c.process)), server(), ["det".to_owned()]);
-    assert!(routed.is_native("det") && !routed.is_native("pe"));
-    let through_routed = infer(&routed, "det", &["output0", "mask"])
-        .await
-        .expect("native");
-    assert_eq!(
-        routed.server().calls.load(Ordering::SeqCst),
-        0,
-        "det stayed in process"
-    );
-    let from_server = infer(routed.server(), "det", &["output0", "mask"])
-        .await
-        .expect("server");
-    assert_eq!(
-        through_routed, from_server,
-        "the same answer through either filling"
-    );
-    // a model off the list goes to the server, which the in-process runtime does not even load
-    let other = infer(&routed, "pe", &["output0"])
-        .await
-        .expect("server model");
-    assert_eq!(other.len(), 1);
-    assert_eq!(routed.server().calls.load(Ordering::SeqCst), 2);
-    let asked = infer(&*c.process, "pe", &["output0"])
-        .await
-        .expect_err("not loaded here");
-    assert!(
-        matches!(&asked, CallError::Model { code, .. } if code == "NotFound"),
-        "{asked:?}"
-    );
 }
 
 #[tokio::test]
@@ -615,10 +506,6 @@ struct Writer(usize);
 impl EventHandle for Writer {
     fn raw_handle(&self) -> usize {
         self.0
-    }
-
-    fn wait_host(&self) -> Result<(), String> {
-        Err("the in-process models never wait on the host".into())
     }
 }
 

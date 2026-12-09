@@ -53,13 +53,13 @@ NAMES = ('micro', 'minimal', 'small', 'standard', 'full')
 #: held to 3.2 GiB free is measured in the wave (deployment_profiles_plan sections 6.3 and 11.3).
 FLOOR_NAMES = ('minimal', 'small', 'standard', 'full')
 KEYS = (
-    'frame_engine_region_mib',
+    'frame_engine_input_mib',
     'frame_engine_pool_mib',
     'frame_engine_budget_mib',
     'frame_engine_lanes',
     'frame_engine_workers',
 )
-SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
+SETTINGS = ('input_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 #: The free memory each profile's own models need (setup-openprocessor.sh _engine_need_gb).
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
@@ -395,7 +395,7 @@ def test_each_profiles_lanes_are_what_the_lane_arithmetic_gives(name: str) -> No
         _sizes(name) == WORKING,
         floor_mib,
         MODELS_MIB[name],
-        profile['frame_engine_region_mib'],
+        profile['frame_engine_input_mib'],
         profile['frame_engine_pool_mib'],
     )
     assert profile['frame_engine_lanes'] == want

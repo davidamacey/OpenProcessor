@@ -51,7 +51,7 @@ def test_the_recorded_sizes_and_the_full_profile_are_the_arithmetics() -> None:
     full = body['full_profile']
     assert (
         lb.profile_lanes(
-            True, full['card_free_mib'], full['models_mib'], full['region_mib'], full['pool_mib']
+            True, full['card_free_mib'], full['models_mib'], full['input_mib'], full['pool_mib']
         )
         == full['lanes']
     )

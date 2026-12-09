@@ -173,11 +173,7 @@ impl Sessions<FakeDevice> for FakeSessions {
     }
 }
 
-fn families(
-    c: &Card,
-    sessions: &Arc<FakeSessions>,
-    enabled: &[Family],
-) -> NativeFamilies<FakeDevice> {
+fn families(c: &Card, sessions: &Arc<FakeSessions>) -> NativeFamilies<FakeDevice> {
     let shapes = vec![
         ppocr_rs::buckets::Shape::det(64, 96).expect("a bucket"),
         ppocr_rs::buckets::Shape::rec(72).expect("a bucket"),
@@ -185,7 +181,6 @@ fn families(
     NativeFamilies::new(
         Arc::clone(sessions) as Arc<dyn Sessions<FakeDevice>>,
         Arc::clone(&c.governor),
-        enabled.iter().copied(),
         shapes,
     )
 }
@@ -197,7 +192,6 @@ fn tiny(relative: &str) -> PathBuf {
 /// One model of a family: its tracked config (edited to the fixture's size), the fixture folder
 /// that holds its `model.json`, and the call to make.
 struct Case {
-    family: Family,
     model: &'static str,
     edit: &'static [(&'static str, &'static str)],
     fixture: &'static str,
@@ -208,7 +202,6 @@ struct Case {
 
 const CASES: [Case; 9] = [
     Case {
-        family: Family::Pe,
         model: "pe_crop_encoder",
         edit: &[("3, 224, 224", "3, 32, 32")],
         fixture: "vit_rs/tests/fixtures/tiny_pe",
@@ -216,7 +209,6 @@ const CASES: [Case; 9] = [
         outputs: &["image_embeddings"],
     },
     Case {
-        family: Family::Clip,
         model: "mobileclip2_s2_image_encoder",
         edit: &[],
         fixture: "vit_rs/tests/fixtures/tiny_mci",
@@ -224,7 +216,6 @@ const CASES: [Case; 9] = [
         outputs: &["image_embeddings"],
     },
     Case {
-        family: Family::Clip,
         model: "mobileclip2_s2_text_encoder",
         edit: &[],
         fixture: "vit_rs/tests/fixtures/tiny_mc_text",
@@ -232,7 +223,6 @@ const CASES: [Case; 9] = [
         outputs: &["text_embeddings"],
     },
     Case {
-        family: Family::Clip,
         model: "pe_text_encoder",
         edit: &[],
         fixture: "vit_rs/tests/fixtures/tiny_pe_text",
@@ -240,7 +230,6 @@ const CASES: [Case; 9] = [
         outputs: &["text_embeddings"],
     },
     Case {
-        family: Family::Plate,
         model: "identity_text_reader",
         edit: &[],
         fixture: "vit_rs/tests/fixtures/tiny_cct",
@@ -248,7 +237,6 @@ const CASES: [Case; 9] = [
         outputs: &["indices", "scores"],
     },
     Case {
-        family: Family::Faces,
         model: "scrfd_10g_bnkps_uint8",
         edit: &[],
         fixture: "faces_rs/tests/fixtures/tiny_scrfd",
@@ -259,7 +247,6 @@ const CASES: [Case; 9] = [
         ],
     },
     Case {
-        family: Family::Faces,
         model: "arcface_w600k_r50_uint8",
         edit: &[],
         fixture: "faces_rs/tests/fixtures/tiny_arcface",
@@ -267,7 +254,6 @@ const CASES: [Case; 9] = [
         outputs: &["output"],
     },
     Case {
-        family: Family::Ocr,
         model: "paddleocr_det_trt_uint8",
         edit: &[],
         fixture: "ppocr_rs/tests/fixtures/tiny_det",
@@ -275,7 +261,6 @@ const CASES: [Case; 9] = [
         outputs: &["fetch_name_0"],
     },
     Case {
-        family: Family::Ocr,
         model: "paddleocr_rec_trt_uint8",
         edit: &[],
         fixture: "ppocr_rs/tests/fixtures/tiny_rec",
@@ -385,9 +370,8 @@ fn load_case(c: &Card, f: &NativeFamilies<FakeDevice>, case: &Case) -> Result<()
 async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
     let c = card_of(4096 * MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &Family::ALL);
+    let f = families(&c, &sessions);
     for (k, case) in CASES.iter().enumerate() {
-        assert!(f.serves(case.family), "{}", case.model);
         load_case(&c, &f, case).unwrap_or_else(|e| panic!("{}: {e:?}", case.model));
         let id = ModelId::new(case.model);
         assert_eq!(
@@ -437,7 +421,13 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
     }
     let opened = sessions.opened.lock().expect("lock").clone();
     // the detector has its own test (a tiny fixture is not a shipped scale)
-    for family in Family::ALL.into_iter().filter(|f| *f != Family::Yolo) {
+    for family in [
+        Family::Pe,
+        Family::Clip,
+        Family::Plate,
+        Family::Faces,
+        Family::Ocr,
+    ] {
         assert!(
             opened.iter().any(|o| o.starts_with(match family {
                 Family::Yolo => "yolo",
@@ -453,19 +443,10 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
 }
 
 #[test]
-fn a_family_that_is_not_enabled_or_an_unknown_architecture_stays_with_the_model_server() {
+fn an_unknown_architecture_is_served_by_no_family() {
     let c = card_of(4096 * MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &[Family::Pe]);
-    assert!(f.serves(Family::Pe) && !f.serves(Family::Plate));
-    let not_native = load_case(&c, &f, &CASES[3]).expect_err("the plate reader is not enabled");
-    assert!(
-        matches!(not_native, FamilyError::NotNative),
-        "{not_native:?}"
-    );
-    assert!(sessions.opened.lock().expect("lock").is_empty());
-    assert_eq!(c.registry.state(&ModelId::new(CASES[3].model)), None);
-
+    let f = families(&c, &sessions);
     // an architecture no family serves
     let dir = tempfile::tempdir().expect("a folder");
     std::fs::write(dir.path().join("model.json"), r#"{"architecture": "vgg"}"#).expect("written");
@@ -480,14 +461,12 @@ fn a_family_that_is_not_enabled_or_an_unknown_architecture_stays_with_the_model_
         },
     );
     assert!(matches!(refused, Err(FamilyError::NotNative)));
+    assert!(sessions.opened.lock().expect("lock").is_empty());
+    assert_eq!(c.registry.state(&ModelId::new("vgg")), None);
 }
 
 #[test]
-fn a_family_by_name_is_known_or_refused() {
-    for family in Family::ALL {
-        assert_eq!(Family::parse(family.name()), Some(family));
-    }
-    assert_eq!(Family::parse("triton"), None);
+fn a_family_is_known_by_its_architecture() {
     assert_eq!(Family::of_architecture("yolo26"), Some(Family::Yolo));
     assert_eq!(Family::of_architecture("clip_text"), Some(Family::Clip));
     assert_eq!(Family::of_architecture("resnet"), None);
@@ -498,7 +477,7 @@ fn a_model_that_does_not_fit_beside_what_is_loaded_is_refused_with_the_arithmeti
     // the PE session's arena is megabytes; the card's ledger has one
     let c = card_of(MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &Family::ALL);
+    let f = families(&c, &sessions);
     let case = &CASES[0];
     let config = config_of(case.model, case.edit);
     // the real-size model: its arena is far beyond the ledger
@@ -569,7 +548,7 @@ pub(super) fn pe_json(real: bool) -> String {
 async fn a_call_with_input_bytes_that_do_not_match_its_shape_is_refused() {
     let c = card_of(4096 * MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &Family::ALL);
+    let f = families(&c, &sessions);
     let case = &CASES[0];
     load_case(&c, &f, case).expect("loads");
     let mut span = span_of(case, 0x1000);
@@ -659,7 +638,7 @@ fn a_detector_manifest_outside_the_builtin_scales_is_refused_by_name() {
     // the tiny fixture's scale `t` is not a shipped scale: the family refuses it, fail closed
     let c = card_of(4096 * MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &Family::ALL);
+    let f = families(&c, &sessions);
     let config = config_of("yolov11_small_trt_end2end", &[]);
     let dir = tiny("yolors/tests/fixtures/tiny_detect11");
     let error = f
@@ -696,7 +675,7 @@ fn a_promoted_model_whose_manifest_did_not_verify_is_refused_and_opens_no_sessio
     .expect("manifest");
     let c = card_of(4096 * MIB);
     let sessions = FakeSessions::new();
-    let f = families(&c, &sessions, &Family::ALL);
+    let f = families(&c, &sessions);
     let config = config_of(case.model, case.edit);
     let error = f
         .load(

@@ -269,13 +269,6 @@
     },
     {
       "labels": [
-        "cause"
-      ],
-      "name": "op_frame_engine_region_registrations",
-      "type": "counter"
-    },
-    {
-      "labels": [
         "model",
         "code",
         "reason"

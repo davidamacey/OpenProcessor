@@ -139,7 +139,7 @@ pub struct PhotoSettings {
     pub budget_bytes: u64,
     /// How long a photo waits for the frame budget, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
     pub budget_wait: Duration,
-    /// How long a photo waits for room in the shared-memory region, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
+    /// How long a photo waits for room in the input region, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
     pub slab_wait: Duration,
     /// Region bytes one photo may hold with calls in flight.
     pub window: usize,

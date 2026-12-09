@@ -182,14 +182,14 @@ pub trait Device: Send + Sync + 'static {
     /// Whether the context is lost (every photo is then refused).
     fn lost(&self) -> bool;
 
-    /// A slice of the registered region, waiting at most `wait` for room.
+    /// A slice of the input region, waiting at most `wait` for room.
     fn slice(
         &self,
         bytes: usize,
         wait: Duration,
     ) -> impl Future<Output = Result<Self::Input, SliceError>> + Send;
 
-    /// A slice of the registered region when a block holds it now, never waiting.
+    /// A slice of the input region when a block holds it now, never waiting.
     ///
     /// # Errors
     ///

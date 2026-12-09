@@ -280,8 +280,7 @@ pub async fn spawn(
     let (Some(model_dir), Some(repository)) = (&settings.native.model_dir, pipeline.repository())
     else {
         return Err(
-            "OP_VIDEO_ENGINE_PORT needs the in-process models: set OP_FRAME_ENGINE_MODEL_DIR and \
-             OP_FRAME_ENGINE_NATIVE_FAMILIES"
+            "OP_VIDEO_ENGINE_PORT needs the in-process models: set OP_FRAME_ENGINE_MODEL_DIR"
                 .into(),
         );
     };

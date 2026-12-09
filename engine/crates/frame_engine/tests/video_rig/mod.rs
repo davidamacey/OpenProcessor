@@ -21,7 +21,7 @@ use frame_engine::models::families::Family;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::settings::VideoSettings;
-use gpu_frame::{ByteCount, Context, FramePool, Lanes, Region};
+use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
 use yolors::plan::Precision;
@@ -102,10 +102,9 @@ pub fn rig(models: &Path) -> Rig {
     .expect("nvJPEG");
     let parts = CardParts {
         encoders: lanes.encoders(),
-        region: Region::local(&ctx, 256 * MIB as usize).expect("region"),
+        region: InputArena::new(&ctx, 256 * MIB as usize).expect("arena"),
         frames,
         ctx,
-        body: false,
     };
     // the lanes' nvJPEG state lives as long as the encoders it made
     std::mem::forget(lanes);

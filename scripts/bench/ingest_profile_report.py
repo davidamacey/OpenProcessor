@@ -90,8 +90,7 @@ def triton_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, f
 
 def engine_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, float]]:
     """``(model, queue ms per request, compute ms per request)`` for every model the frame engine ran
-    itself (a family of ``OP_FRAME_ENGINE_NATIVE_FAMILIES``): its series are in seconds, not Triton's
-    microseconds."""
+    itself: its series are in seconds, not Triton's microseconds."""
     per_rep: list[dict[str, dict[str, float]]] = []
     for r in reports:
         models: dict[str, dict[str, float]] = {}
