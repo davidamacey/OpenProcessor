@@ -3,7 +3,8 @@
 //!
 //! One body per kernel, generic over [`Real`]: instantiated with `f64` it is the oracle of rung 2
 //! (plan section 7), with `f32` it is the kernel as written (plain multiplies and adds in the
-//! order kernel row, kernel column, input channel, then bias, activation and residual). The
+//! order kernel row, kernel column, input channel, summed in blocks for the dense convolution, then
+//! bias, activation and residual). The
 //! inputs are the device's views: a source slice that starts at the view's first channel and
 //! row, read through a [`Layout`]; weights `[oc][ky][kx][wc]`; the output is dense
 //! `[batch][oh][ow][oc]`.
@@ -116,7 +117,86 @@ fn finish<R: Real>(
     }
 }
 
-/// A dense convolution (`conv_nhwc_f32`): `act(sum + bias) + residual`, dense NHWC output.
+/// Input channels of one tap summed in sequence before the block sum is added on: the constant
+/// `ACC_BLOCK` of the kernel (`engine/kernels/op-nn-kernels/src/conv.rs`).
+pub const ACC_BLOCK: usize = 16;
+
+/// Block sums added in sequence into a group sum before it is added to the total: the kernel's
+/// `ACC_GROUP`.
+pub const ACC_GROUP: usize = 16;
+
+/// The blocked sum of the dense convolution and the global mean: block sums (of [`ACC_BLOCK`]
+/// terms; in the convolution the last block of a tap is shorter) add into a group sum,
+/// [`ACC_GROUP`] block sums to a group, and the group sums add into the total. The rounding error
+/// of n terms then grows as `ACC_BLOCK + ACC_GROUP + n / (ACC_BLOCK * ACC_GROUP)` where one
+/// sequential sum grows as n; this is the tiled reduction of production libraries (cuDNN,
+/// CUTLASS's split-K partial sums, the pairwise sum of `NumPy`). The order is the kernels', so the
+/// emulation (`f32`) is the kernel as written and the oracle (`f64`) differs from it only by
+/// precision.
+#[derive(Debug, Clone, Copy)]
+pub struct BlockedSum<R> {
+    total: R,
+    group: R,
+    blocks: usize,
+}
+
+impl<R: Real> BlockedSum<R> {
+    /// An empty sum.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            total: R::ZERO,
+            group: R::ZERO,
+            blocks: 0,
+        }
+    }
+
+    /// Adds one finished block sum.
+    pub fn add_block(&mut self, block: R) {
+        self.group = self.group + block;
+        self.blocks += 1;
+        if self.blocks == ACC_GROUP {
+            self.total = self.total + self.group;
+            self.group = R::ZERO;
+            self.blocks = 0;
+        }
+    }
+
+    /// The sum so far.
+    #[must_use]
+    pub fn total(self) -> R {
+        self.total + self.group
+    }
+
+    /// The sum of `terms` in blocks of [`ACC_BLOCK`]: the order of `yolo_avgpool_f32`.
+    pub fn of(terms: impl Iterator<Item = R>) -> R {
+        let mut sums = Self::new();
+        let mut block = R::ZERO;
+        let mut in_block = 0;
+        for term in terms {
+            block = block + term;
+            in_block += 1;
+            if in_block == ACC_BLOCK {
+                sums.add_block(block);
+                block = R::ZERO;
+                in_block = 0;
+            }
+        }
+        if in_block > 0 {
+            sums.add_block(block);
+        }
+        sums.total()
+    }
+}
+
+impl<R: Real> Default for BlockedSum<R> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A dense convolution (`conv_nhwc_f32`): `act(sum + bias) + residual`, dense NHWC output. The sum
+/// is blocked as [`BlockedSum`] says.
 ///
 /// # Panics
 ///
@@ -128,15 +208,20 @@ pub fn conv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
     (0..shape.output_len().unwrap_or(0))
         .map(|i| {
             let (o, x, y, n) = split(i, shape.c_out, ow, oh);
-            let mut acc = R::ZERO;
+            let mut sums = BlockedSum::new();
             for (pixel, tap) in taps(shape, y, x) {
                 let s = op.src_layout.at(n, pixel, 0);
                 let w = (o * shape.k * shape.k + tap) * op.wc;
-                for c in 0..shape.c_in {
-                    acc = acc + op.src[s + c] * op.weight[w + c];
+                for c0 in (0..shape.c_in).step_by(ACC_BLOCK) {
+                    let end = (c0 + ACC_BLOCK).min(shape.c_in);
+                    let mut block = R::ZERO;
+                    for c in c0..end {
+                        block = block + op.src[s + c] * op.weight[w + c];
+                    }
+                    sums.add_block(block);
                 }
             }
-            finish(acc, op.bias[o], op, n, y * ow + x, o)
+            finish(sums.total(), op.bias[o], op, n, y * ow + x, o)
         })
         .collect()
 }

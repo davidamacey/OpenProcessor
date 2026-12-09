@@ -11,11 +11,11 @@
 //!   multiplier `m`, output channel `o` reads input channel `o / m`, PyTorch's `groups = c_in`).
 //!
 //! One thread per output element and a fixed accumulation order (kernel row, kernel column, input
-//! channel, ascending), so an output element is the same bits whatever the batch size or the
-//! launch shape holds (plan section 7, rung 3, BI-1). Plain multiplies and adds, no TF32: this is
-//! the `fp32` precision mode that judges the others. A fixed-order SIMT convolution on NHWC,
-//! without tiling: the tiled and tensor-core paths (yolo.cu's `k_conv_mma`, speakrs' conv) are a
-//! later card (P2.3).
+//! channel, ascending; the dense kernel sums in blocks, see [`conv_nhwc_f32`]), so an output element
+//! is the same bits whatever the batch size or the launch shape holds (plan section 7, rung 3,
+//! BI-1). Plain multiplies and adds, no TF32: this is the `fp32` precision mode that judges the
+//! others. A fixed-order SIMT convolution on NHWC, without tiling: the tiled and tensor-core paths
+//! (yolo.cu's `k_conv_mma`, speakrs' conv) are a later card (P2.3).
 //!
 //! Tensors are views of NHWC buffers: pixel `(y, x)` of image `n` is at element
 //! `n * img + (y * width + x) * pix`, channel `c` at `+ c`, where the launcher has already
@@ -45,6 +45,14 @@ pub const ACT_RELU_AFTER_RESIDUAL: u32 = 4;
 /// value of 0.166_666_7, not 1/6) and `beta`; a NaN stays a NaN.
 pub const ACT_HARD_SIGMOID: u32 = 5;
 
+/// Input channels of one tap summed in sequence before the block sum is added on (see
+/// [`conv_nhwc_f32`]); `gpu_nn::reference::conv::ACC_BLOCK` is the host's copy.
+const ACC_BLOCK: usize = 16;
+
+/// Block sums added in sequence into a group sum before it is added to the total;
+/// `gpu_nn::reference::conv::ACC_GROUP` is the host's copy.
+const ACC_GROUP: usize = 16;
+
 /// The output element this thread owns, `(channel, x, y, image)`, or `None` past the last of
 /// `batch` images of `oh * ow` pixels of `c` channels.
 #[device]
@@ -69,6 +77,14 @@ unsafe fn store(dst: &mut DisjointSlice<f32>, at: usize, value: f32) {
 }
 
 /// Dense FP32 convolution of an NHWC view with the epilogue `act(sum + bias) + residual`.
+///
+/// The sum is blocked: up to `ACC_BLOCK` consecutive input channels of a tap add into a block sum,
+/// `ACC_GROUP` block sums add into a group sum, and the group sums add into the total. The rounding
+/// error of n terms then grows as `ACC_BLOCK + ACC_GROUP + n / (ACC_BLOCK * ACC_GROUP)` rather than n,
+/// the tiled reduction of production libraries (CUTLASS's split-K partial sums, NumPy's pairwise sum).
+/// A tap outside the image adds no block, and the blocks are counted in order, so an output element is
+/// the same bits whatever the batch size or launch shape. The host copy of this order is
+/// `gpu_nn::reference::conv::conv`.
 ///
 /// Launch: one thread per output element over a 1-D grid covering
 /// `batch * oh * ow * oc` threads. The launcher checks every view against its shape.
@@ -113,6 +129,8 @@ pub fn conv_nhwc_f32(
     let (h, width, c_in, wc) = (h as usize, width as usize, c_in as usize, wc as usize);
     let base = o * k * k * wc;
     let mut acc = 0.0f32;
+    let mut group = 0.0f32;
+    let mut blocks = 0;
     let mut ky = 0;
     while ky < k {
         let mut kx = 0;
@@ -124,14 +142,30 @@ pub fn conv_nhwc_f32(
                 let wt = base + (ky * k + kx) * wc;
                 let mut c = 0;
                 while c < c_in {
-                    acc += src[s + c] * weight[wt + c];
-                    c += 1;
+                    let end = if c + ACC_BLOCK < c_in {
+                        c + ACC_BLOCK
+                    } else {
+                        c_in
+                    };
+                    let mut block = 0.0f32;
+                    while c < end {
+                        block += src[s + c] * weight[wt + c];
+                        c += 1;
+                    }
+                    group += block;
+                    blocks += 1;
+                    if blocks == ACC_GROUP {
+                        acc += group;
+                        group = 0.0;
+                        blocks = 0;
+                    }
                 }
             }
             kx += 1;
         }
         ky += 1;
     }
+    acc += group;
     let pixel = y * ow + x;
     let res = if has_res != 0 {
         residual[n * res_img as usize + pixel * res_pix as usize + o]

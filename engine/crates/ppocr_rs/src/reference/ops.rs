@@ -1,6 +1,8 @@
 //! The layers of both networks as a straightforward FP32 NCHW forward of one image: direct loops in
-//! the order kernel row, kernel column, input channel (the order of the device kernels), no
-//! batching, no tiling. The oracle of the lowering; judged against ONNX Runtime by the tests.
+//! the order kernel row, kernel column, input channel (the order of the device kernels; the dense
+//! convolutions and the global mean sum in blocks, as they do), no batching, no tiling. The oracle of the lowering; judged against ONNX Runtime by the tests.
+
+use gpu_nn::reference::conv::{ACC_BLOCK, BlockedSum};
 
 use crate::weights::{Checkpoint, LoadError};
 
@@ -96,6 +98,9 @@ pub fn conv(x: &Chw, a: &ConvArgs<'_>) -> Chw {
     for o in 0..a.oc {
         for y in 0..oh {
             for xx in 0..ow {
+                // A dense convolution adds in the blocks of `gpu_nn`'s `conv_nhwc_f32`; a depthwise
+                // one is one sequential sum, as `conv_dw_f32`.
+                let mut sums = BlockedSum::new();
                 let mut acc = 0.0f32;
                 for ky in 0..kh {
                     for kx in 0..kw {
@@ -106,13 +111,22 @@ pub fn conv(x: &Chw, a: &ConvArgs<'_>) -> Chw {
                         if iy >= x.h || ix >= x.w {
                             continue;
                         }
-                        for c in 0..ic {
+                        let term = |c: usize| {
                             let src = if a.depthwise { o } else { c };
-                            acc += x.at(src, iy, ix) * a.weight[((o * ic + c) * kh + ky) * kw + kx];
+                            x.at(src, iy, ix) * a.weight[((o * ic + c) * kh + ky) * kw + kx]
+                        };
+                        if a.depthwise {
+                            acc += term(0);
+                            continue;
+                        }
+                        for c0 in (0..ic).step_by(ACC_BLOCK) {
+                            let end = (c0 + ACC_BLOCK).min(ic);
+                            sums.add_block((c0..end).fold(0.0f32, |s, c| s + term(c)));
                         }
                     }
                 }
-                out.data[(o * oh + y) * ow + xx] = acc + a.bias.map_or(0.0, |b| b[o]);
+                let sum = if a.depthwise { acc } else { sums.total() };
+                out.data[(o * oh + y) * ow + xx] = sum + a.bias.map_or(0.0, |b| b[o]);
             }
         }
     }
@@ -228,12 +242,7 @@ pub fn global_mean(x: &Chw) -> Chw {
         h: 1,
         w: 1,
         data: (0..x.c)
-            .map(|c| {
-                x.data[c * x.h * x.w..(c + 1) * x.h * x.w]
-                    .iter()
-                    .sum::<f32>()
-                    / n
-            })
+            .map(|c| BlockedSum::of(x.data[c * x.h * x.w..(c + 1) * x.h * x.w].iter().copied()) / n)
             .collect(),
     }
 }

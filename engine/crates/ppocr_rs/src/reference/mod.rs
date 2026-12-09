@@ -21,7 +21,8 @@ use crate::weights::{Checkpoint, LoadError};
 /// The stages of a forward pass by name; maps are `[c][h][w]`, token tensors `[tokens][c]`.
 pub type Stages = BTreeMap<String, Vec<f32>>;
 
-/// The network's input: `(x / 255 - mean) / std` of `uint8` planes `[3][h][w]`.
+/// The network's input: `(x / 255 - mean) / std` of `uint8` planes `[3][h][w]`, rounded as the
+/// lowered program's first layer does (`x / 255` times `1 / std`, plus `-mean / std`).
 ///
 /// # Panics
 ///
@@ -32,8 +33,9 @@ pub fn normalise(planes: &[u8], (h, w): (usize, usize), input: &InputSpec) -> Ch
     let mut out = Chw::zeros(3, h, w);
     for c in 0..3 {
         for i in 0..h * w {
-            out.data[c * h * w + i] =
-                (f32::from(planes[c * h * w + i]) / 255.0 - input.mean[c]) / input.std[c];
+            out.data[c * h * w + i] = f32::from(planes[c * h * w + i]) / 255.0
+                * (1.0 / input.std[c])
+                + -input.mean[c] / input.std[c];
         }
     }
     out

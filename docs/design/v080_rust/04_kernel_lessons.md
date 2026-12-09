@@ -99,6 +99,31 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - **Report the parabola's height, not the sample's.** A correlation peak between two samples read 0.3 to 0.5 lower than
   one on a sample, which made the tracker's confidence jump with sub-sample motion.
 
+## What the blocked sums taught (wave 1d, lane v8-conv-accum)
+
+- **A long FP32 sum in one thread is a defect at 25,000 terms and a tail at 4,000.** A sequential sum of n terms
+  has a rounding error that grows as n. Two parity misses had this one cause in two different kernels: the 1.4e-4
+  to 5e-4 map of the PP-OCRv6 detector (the squeeze-excite global mean, `yolo_avgpool_f32`, one thread adding up to
+  25,600 pixels) and the 2.5e-3 px box tail of YOLO26 s segment (`conv_nhwc_f32`, up to 4,608 terms).
+- **Sum in blocks.** 16 terms into a block sum, 16 block sums into a group sum, the group sums into the total: the
+  error grows as `16 + 16 + n / 256`, the tiled reduction of production libraries (CUTLASS's split-K partial sums,
+  NumPy's pairwise sum). On random sums of 864 to 9,216 terms the mean error fell 3.9x to 10x and the worst 6x to 19x
+  against the sequential sum, and three levels of 16 match a full pairwise tree within 1.3x. Nothing needs shared
+  memory, a barrier or a different thread mapping, so the kernel keeps one thread per output and its
+  batch-invariant bits.
+- **Find the kernel before changing one.** The convolution change alone left the OCR detector's miss untouched (1.82e-4
+  against 1.84e-4 before): the cause was another kernel. Compare the engine and the framework against a float64
+  forward of the same weights, then try one kernel at a time; the host emulation of the program shows which op
+  accumulates the most terms (`Step::GlobalPool`, `Step::Window`).
+- **The device fuses, the emulation does not.** `acc += a * b` in the kernel is `fma.rn.f32` in the PTX (ptxas and the
+  cuda-oxide backend contract it), while the host emulation rounds the product first. Device and emulation therefore
+  differ by up to 1.5e-5 on the deepest case whatever the order, and are never bit-identical. A kernel that wants
+  the product rounded first must say so (the `_rn` libdevice operations stop the contraction).
+- **A sum order is checked by a hand value, not by a tolerance.** `2^24` followed by ones: a sequential FP32 sum
+  keeps `2^24` (each `+ 1` rounds back), a block sum recovers the ones of later blocks. The cases in
+  `reference_yolo_hand_values.rs` and on the device (`conv::the_dense_conv_adds_in_blocks_on_the_device`) fail on
+  the old order and pass on the new one.
+
 ## Shipping
 
 - **Ship exact cubins for every target beside the PTX.** PTX-only cost a 1.9 s cold JIT against 5 ms warm

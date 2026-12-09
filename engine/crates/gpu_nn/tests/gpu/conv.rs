@@ -8,6 +8,7 @@
 //! prints every figure and judges nothing: the way to measure a limit.
 
 use cudakit::Error;
+use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::conv::{Conv, ConvArgs, Operand};
 use gpu_nn::kernels::yolo::{Target, Yolo};
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv as host_conv, conv_first_u8, dwconv};
@@ -175,6 +176,67 @@ fn the_dense_conv_matches_the_oracle_on_the_device() -> Result<(), Error> {
             cmp32(&got, &emulated)
         );
     }
+    Ok(())
+}
+
+/// The dense convolution of one pixel over `src` with unit weights on the device.
+fn unit_sum_on_the_device(runtime: &NnRuntime, src: &[f32]) -> Result<f32, Error> {
+    let stream = runtime.stream();
+    let kernel = Conv::load(runtime)?;
+    let c = src.len();
+    let shape = ConvShape {
+        batch: 1,
+        h: 1,
+        w: 1,
+        c_in: c,
+        c_out: 1,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let (d_src, d_w, d_b) = (
+        stream.clone_htod(src)?,
+        stream.clone_htod(&vec![1.0f32; c])?,
+        stream.clone_htod(&[0.0f32])?,
+    );
+    let mut out = stream.alloc_zeros::<f32>(1)?;
+    kernel.conv(
+        stream,
+        &ConvArgs {
+            shape,
+            src: Operand {
+                data: &d_src.as_view(),
+                layout: Layout::dense(1, 1, c),
+            },
+            weight: &d_w.as_view(),
+            wc: c,
+            bias: &d_b.as_view(),
+            act: Activation::None,
+            residual: None,
+        },
+        &mut out.as_view_mut(),
+        Layout::dense(1, 1, 1),
+    )?;
+    Ok(stream.clone_dtoh(&out)?[0])
+}
+
+/// The cases of `the_dense_sum_adds_*` in `reference_yolo_hand_values.rs`: the device's order is the
+/// emulation's, 16 channels to a block sum and 16 block sums to a group sum (a sequential sum gives
+/// 16 777 216 in both).
+#[test]
+fn the_dense_conv_adds_in_blocks_on_the_device() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let mut blocks = vec![1.0f32; 40];
+    blocks[0] = 16_777_216.0;
+    assert_eq!(unit_sum_on_the_device(&runtime, &blocks)?, 16_777_240.0);
+    let mut groups = vec![0.0f32; 320];
+    groups[0] = 16_777_216.0;
+    for block in 1..20 {
+        groups[16 * block] = 1.0;
+    }
+    assert_eq!(unit_sum_on_the_device(&runtime, &groups)?, 16_777_220.0);
     Ok(())
 }
 
