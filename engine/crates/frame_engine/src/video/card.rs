@@ -9,9 +9,11 @@
 //!    call returns;
 //! 2. [`Pixels::infer`]: the input slot is taken from the region, filled, written by the
 //!    photo path's resample kernels, the stream waited for, and the call awaited on the runtime;
-//! 3. [`Pixels::encode_jpeg`]: nvJPEG on the same stream.
+//! 3. [`Pixels::encode_jpeg`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
+//!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
+//!    the card keeps as many as were ever busy at once, not one per video.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -82,9 +84,60 @@ impl FrameRef for Rgb {
     }
 }
 
+/// Values lent out one caller at a time and kept for the next: as many exist as were ever in use
+/// at once.
+#[derive(Debug)]
+pub struct Shelf<T>(Mutex<Vec<T>>);
+
+impl<T> Default for Shelf<T> {
+    fn default() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+}
+
+impl<T> Shelf<T> {
+    /// Runs `use_it` on a kept value, or on one `make` gives when none is free, and keeps the
+    /// value afterwards (also when `use_it` failed: a failed encode leaves a usable encoder).
+    ///
+    /// # Errors
+    ///
+    /// `make`'s error; `use_it`'s result is returned as it is.
+    pub fn with<R, E>(
+        &self,
+        make: impl FnOnce() -> Result<T, E>,
+        use_it: impl FnOnce(&mut T) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let mut value = match kept {
+            Some(v) => v,
+            None => make()?,
+        };
+        let out = use_it(&mut value);
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(value);
+        out
+    }
+
+    /// Values kept now.
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// No value is kept now.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The still encoders the videos share, each on a stream of its own.
+pub type Stills = Shelf<Encoder>;
+
 /// Everything the videos share.
 pub struct Card<M: ModelCalls> {
     parts: CardParts,
+    stills: Stills,
     prep: PrepKernels,
     video: VideoKernels,
     calls: Arc<M>,
@@ -111,6 +164,7 @@ impl<M: ModelCalls + 'static> Card<M> {
         let video = VideoKernels::load(&parts.ctx)?;
         Ok(Self {
             parts,
+            stills: Stills::default(),
             prep,
             video,
             calls,
@@ -127,7 +181,6 @@ pub struct GpuPixels<M: ModelCalls> {
     // the visual tracker's view of `frame`
     view: Option<FrameView>,
     weights: WeightCache<DeviceBuf>,
-    encoder: Encoder,
     stream: Arc<Stream>,
     card: Arc<Card<M>>,
     rotation_deg: i32,
@@ -142,17 +195,15 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
     ///
     /// # Errors
     ///
-    /// The stream or the nvJPEG encoder cannot be made.
+    /// The stream cannot be made.
     pub fn open(card: &Arc<Card<M>>, rotation_deg: i32) -> Result<Self, AnalyseError> {
         let ctx = &card.parts.ctx;
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
-        let encoder = card.parts.encoders.create(&stream).map_err(fault)?;
         Ok(Self {
             frame: None,
             view: None,
             weights: WeightCache::new(WEIGHT_CACHE_BYTES),
-            encoder,
             stream,
             card: Arc::clone(card),
             rotation_deg,
@@ -249,14 +300,25 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
         let Some(frame) = &self.frame else {
             return Err(AnalyseError("no frame is loaded".into()));
         };
-        self.encoder
-            .encode(
-                frame,
-                (frame.width, frame.height),
-                u32::from(STILL_QUALITY),
-                Chroma::default(),
-            )
-            .map_err(fault)
+        // `load` waited for the frame's writes, so an encoder on another stream reads it whole
+        let parts = &self.card.parts;
+        parts.ctx.bind().map_err(fault)?;
+        self.card.stills.with(
+            || {
+                let stream = Stream::new(&parts.ctx).map_err(fault)?;
+                parts.encoders.create(&stream).map_err(fault)
+            },
+            |encoder| {
+                encoder
+                    .encode(
+                        frame,
+                        (frame.width, frame.height),
+                        u32::from(STILL_QUALITY),
+                        Chroma::default(),
+                    )
+                    .map_err(fault)
+            },
+        )
     }
 }
 
@@ -309,3 +371,6 @@ impl<M: ModelCalls + 'static> PixelsFactory for GpuPixelsFactory<M> {
         GpuPixels::open(&self.0, rotation_deg)
     }
 }
+
+#[cfg(test)]
+mod tests;
