@@ -1,0 +1,390 @@
+//! [`NativeRepository`]: the repository calls over the in-process model registry (plan 6.3, 6.4).
+//!
+//! The repository directory holds `<name>/config.pbtxt` and `<name>/<version>/...`. A model is on
+//! the card only after an explicit load; the engine never loads or evicts on its own (preload, on
+//! demand and idle unload are Python's policy and arrive as these calls). Everything that reads
+//! files or waits for a drain runs on the blocking pool.
+//!
+//! The families are the caller's: [`Families`] turns a validated config into the family's
+//! [`gpu_runtime::ModelBuilder`] and loads it into the registry, because the builders are generic
+//! over the job type and the repository must not be.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpu_runtime::{
+    ArenaError, DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError,
+};
+use gpu_sched::{BatcherConfig, ResidencyState};
+
+use super::config::{self, ServingConfig};
+use super::service::{IndexEntry, ModelRepository, RepositoryError};
+use super::statistics;
+use crate::models::config::valid_name;
+use crate::models::metrics::ModelMetrics;
+use crate::proto::{ModelConfig, ModelStatistics};
+
+/// The largest `config.pbtxt` the engine reads.
+const MAX_CONFIG_BYTES: u64 = 1 << 20;
+
+/// What a family needs to load one model.
+#[derive(Debug)]
+pub struct LoadRequest<'a> {
+    /// The model's repository name.
+    pub name: &'a str,
+    /// The version directory to load: `<repository>/<name>/<version>`.
+    pub version_dir: &'a Path,
+    /// The parsed config.
+    pub config: &'a ServingConfig,
+    /// The batcher the config describes.
+    pub batcher: BatcherConfig,
+}
+
+/// Why a [`Families`] could not load.
+#[derive(Debug)]
+pub enum FamilyError {
+    /// No native family serves this model (it is still the model server's while families are gated).
+    NotNative,
+    /// The registry refused or failed the load.
+    Registry(RegistryError),
+}
+
+/// The families of the native runtime: given a request, build the family's model and load it into
+/// `registry` (`registry.load(&ModelId::new(request.name), builder, request.batcher)`).
+pub trait Families<D: DeviceBackend>: Send + Sync + 'static {
+    /// Load the model, or say that no family serves it.
+    ///
+    /// # Errors
+    ///
+    /// [`FamilyError::NotNative`] for a model no family claims; [`FamilyError::Registry`] for a
+    /// refused or failed load.
+    fn load(
+        &self,
+        registry: &ModelRegistry<D>,
+        request: LoadRequest<'_>,
+    ) -> Result<(), FamilyError>;
+}
+
+/// The repository over one card's registry. Cheap to clone; clones share the registry.
+pub struct NativeRepository<D: DeviceBackend>(Arc<Inner<D>>);
+
+struct Inner<D: DeviceBackend> {
+    dir: PathBuf,
+    registry: ModelRegistry<D>,
+    families: Arc<dyn Families<D>>,
+    metrics: ModelMetrics,
+    unload_grace: Duration,
+}
+
+impl<D: DeviceBackend> NativeRepository<D> {
+    /// The repository at `dir`, loading through `families` into `registry`. An unload waits at most
+    /// `unload_grace` for the calls that hold the model.
+    pub fn new(
+        dir: PathBuf,
+        registry: ModelRegistry<D>,
+        families: Arc<dyn Families<D>>,
+        metrics: ModelMetrics,
+        unload_grace: Duration,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            dir,
+            registry,
+            families,
+            metrics,
+            unload_grace,
+        }))
+    }
+}
+
+impl<D: DeviceBackend> Clone for NativeRepository<D> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<D: DeviceBackend> Inner<D> {
+    fn model_dir(&self, name: &str) -> Result<PathBuf, RepositoryError> {
+        if !valid_name(name) {
+            return Err(RepositoryError::NotFound(format!("unknown model {name:?}")));
+        }
+        let dir = self.dir.join(name);
+        if dir.join("config.pbtxt").is_file() {
+            Ok(dir)
+        } else {
+            Err(RepositoryError::NotFound(format!(
+                "unknown model {name:?}: the repository has no {name}/config.pbtxt"
+            )))
+        }
+    }
+
+    fn read_config(dir: &Path, name: &str) -> Result<ServingConfig, RepositoryError> {
+        let path = dir.join("config.pbtxt");
+        let invalid = |why: String| RepositoryError::Invalid(format!("{name}: {why}"));
+        let meta = fs::metadata(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+        if meta.len() > MAX_CONFIG_BYTES {
+            return Err(invalid(format!(
+                "config.pbtxt is {} bytes; at most {MAX_CONFIG_BYTES}",
+                meta.len()
+            )));
+        }
+        let text =
+            fs::read_to_string(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+        let parsed = config::parse(&text).map_err(|e| invalid(e.to_string()))?;
+        if parsed.name() != name {
+            return Err(invalid(format!(
+                "config.pbtxt names the model {:?}, not its directory's name",
+                parsed.name()
+            )));
+        }
+        Ok(parsed)
+    }
+
+    /// The version directories of a model, ascending (numeric names only).
+    fn versions(dir: &Path) -> Vec<u64> {
+        let mut found: Vec<u64> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    fn load_blocking(&self, name: &str) -> Result<(), RepositoryError> {
+        let dir = self.model_dir(name)?;
+        let parsed = Self::read_config(&dir, name)?;
+        let batcher = parsed
+            .batcher()
+            .map_err(|e| RepositoryError::Invalid(format!("{name}: {e}")))?;
+        let version = Self::versions(&dir).last().copied().ok_or_else(|| {
+            RepositoryError::Invalid(format!("{name}: no version directory beside config.pbtxt"))
+        })?;
+        let version_dir = dir.join(version.to_string());
+        let id = ModelId::new(name);
+        if matches!(
+            self.registry.state(&id),
+            Some(ResidencyState::Ready | ResidencyState::Loading | ResidencyState::Draining)
+        ) {
+            return Err(RepositoryError::FailedPrecondition(format!(
+                "{name} is loaded; unload it first, then load it again"
+            )));
+        }
+        let request = LoadRequest {
+            name,
+            version_dir: &version_dir,
+            config: &parsed,
+            batcher,
+        };
+        match self.families.load(&self.registry, request) {
+            Ok(()) => Ok(()),
+            Err(FamilyError::NotNative) => Err(RepositoryError::NotNative(format!(
+                "no native family serves {name}"
+            ))),
+            Err(FamilyError::Registry(e)) => Err(registry_refusal(name, &e)),
+        }
+    }
+
+    fn unload_blocking(&self, name: &str) -> Result<(), RepositoryError> {
+        let id = ModelId::new(name);
+        match self.registry.state(&id) {
+            None | Some(ResidencyState::Absent | ResidencyState::Unloaded) => Ok(()),
+            Some(ResidencyState::Loading) => Err(RepositoryError::FailedPrecondition(format!(
+                "{name} is loading; unload it when it is ready"
+            ))),
+            Some(ResidencyState::Draining) => self.finish_unload(&id),
+            Some(ResidencyState::Ready) => {
+                self.registry
+                    .begin_unload(&id, self.unload_grace)
+                    .map_err(|e| registry_refusal(name, &e))?;
+                self.finish_unload(&id)
+            }
+        }
+    }
+
+    fn finish_unload(&self, id: &ModelId) -> Result<(), RepositoryError> {
+        loop {
+            match self.registry.complete_unload(id) {
+                Ok(gpu_runtime::Unload::Done) => return Ok(()),
+                Ok(gpu_runtime::Unload::Waiting { .. }) => {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(e) => return Err(registry_refusal(id.as_str(), &e)),
+            }
+        }
+    }
+
+    fn index_blocking(&self, ready_only: bool) -> Result<Vec<IndexEntry>, RepositoryError> {
+        let listing = fs::read_dir(&self.dir)
+            .map_err(|e| RepositoryError::Internal(format!("{}: {e}", self.dir.display())))?;
+        let mut names: Vec<String> = listing
+            .flatten()
+            .filter(|e| e.path().join("config.pbtxt").is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| valid_name(n))
+            .collect();
+        names.sort_unstable();
+        let mut rows = Vec::new();
+        for name in names {
+            let status = self.registry.status(&ModelId::new(&name));
+            let (state, reason) = describe(status.as_ref());
+            if ready_only && state != "READY" {
+                continue;
+            }
+            let versions = Self::versions(&self.dir.join(&name));
+            let served = versions.last().copied();
+            if versions.is_empty() {
+                rows.push(IndexEntry {
+                    name,
+                    version: String::new(),
+                    state,
+                    reason,
+                });
+                continue;
+            }
+            for v in versions {
+                // only the served version is on the card; the others are on disk only
+                let (state, reason) = if Some(v) == served {
+                    (state, reason.clone())
+                } else {
+                    ("", String::new())
+                };
+                if ready_only && state != "READY" {
+                    continue;
+                }
+                rows.push(IndexEntry {
+                    name: name.clone(),
+                    version: v.to_string(),
+                    state,
+                    reason,
+                });
+            }
+        }
+        Ok(rows)
+    }
+}
+
+/// Triton's index states for a model's standing; a model never asked to load has none.
+fn describe(status: Option<&gpu_runtime::ModelStatus>) -> (&'static str, String) {
+    let Some(s) = status else {
+        return ("", String::new());
+    };
+    let reason = s.reason.clone().unwrap_or_default();
+    match s.state {
+        ResidencyState::Ready => ("READY", String::new()),
+        ResidencyState::Loading => ("LOADING", String::new()),
+        ResidencyState::Draining => ("UNLOADING", String::new()),
+        ResidencyState::Unloaded => ("UNAVAILABLE", "unloaded".to_owned()),
+        ResidencyState::Absent if reason.is_empty() => ("", String::new()),
+        ResidencyState::Absent => ("UNAVAILABLE", reason),
+    }
+}
+
+/// What a registry refusal means to the caller of the repository.
+fn registry_refusal(name: &str, e: &RegistryError) -> RepositoryError {
+    let text = format!("{name}: {e}");
+    match e {
+        RegistryError::Unknown(_) => RepositoryError::NotFound(text),
+        RegistryError::State { .. } | RegistryError::StillLeased { .. } => {
+            RepositoryError::FailedPrecondition(text)
+        }
+        RegistryError::Load { source, .. } if over_budget(source) => {
+            RepositoryError::OverBudget(text)
+        }
+        RegistryError::Batcher { .. } | RegistryError::WrongTypes(_) => {
+            RepositoryError::Invalid(text)
+        }
+        _ => RepositoryError::Internal(text),
+    }
+}
+
+/// Whether a failed load was the governor's refusal.
+fn over_budget(e: &LoadError) -> bool {
+    matches!(
+        e,
+        LoadError::Vram(_)
+            | LoadError::Weights(WeightError::Vram { .. })
+            | LoadError::Arena(ArenaError::Vram(_))
+    )
+}
+
+#[tonic::async_trait]
+impl<D> ModelRepository for NativeRepository<D>
+where
+    D: DeviceBackend,
+    D::Buffer: Sync,
+{
+    async fn index(&self, ready_only: bool) -> Result<Vec<IndexEntry>, RepositoryError> {
+        let this = Arc::clone(&self.0);
+        blocking(move || this.index_blocking(ready_only)).await
+    }
+
+    async fn load(&self, name: &str) -> Result<(), RepositoryError> {
+        let (this, name) = (Arc::clone(&self.0), name.to_owned());
+        blocking(move || this.load_blocking(&name)).await
+    }
+
+    async fn unload(&self, name: &str) -> Result<(), RepositoryError> {
+        let (this, name) = (Arc::clone(&self.0), name.to_owned());
+        blocking(move || this.unload_blocking(&name)).await
+    }
+
+    async fn config(&self, name: &str, version: &str) -> Result<ModelConfig, RepositoryError> {
+        let (this, name, version) = (Arc::clone(&self.0), name.to_owned(), version.to_owned());
+        blocking(move || {
+            let dir = this.model_dir(&name)?;
+            if !version.is_empty()
+                && !Inner::<D>::versions(&dir)
+                    .iter()
+                    .any(|v| v.to_string() == version)
+            {
+                return Err(RepositoryError::NotFound(format!(
+                    "{name}: no version {version:?}"
+                )));
+            }
+            Ok(Inner::<D>::read_config(&dir, &name)?.proto().clone())
+        })
+        .await
+    }
+
+    async fn statistics(&self, name: &str) -> Result<Vec<ModelStatistics>, RepositoryError> {
+        let (this, name) = (Arc::clone(&self.0), name.to_owned());
+        blocking(move || {
+            let names: Vec<String> = if name.is_empty() {
+                this.registry
+                    .statuses()
+                    .into_iter()
+                    .map(|(id, _)| id.as_str().to_owned())
+                    .collect()
+            } else {
+                this.model_dir(&name)?;
+                vec![name]
+            };
+            Ok(names
+                .iter()
+                .map(|n| {
+                    let version = Inner::<D>::versions(&this.dir.join(n))
+                        .last()
+                        .map_or_else(String::new, ToString::to_string);
+                    statistics::of(&this.metrics, n, &version)
+                })
+                .collect())
+        })
+        .await
+    }
+
+    fn is_ready(&self, name: &str) -> bool {
+        self.0.registry.state(&ModelId::new(name)) == Some(ResidencyState::Ready)
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, RepositoryError> + Send + 'static,
+) -> Result<T, RepositoryError> {
+    tokio::task::spawn_blocking(job)
+        .await
+        .map_err(|e| RepositoryError::Internal(format!("the repository job failed: {e}")))?
+}
