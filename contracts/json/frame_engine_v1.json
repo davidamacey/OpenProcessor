@@ -856,8 +856,7 @@
     "src/domain/decode_route.py",
     "src/clients/frame_engine.py",
     "src/clients/pe_text_backends.py",
-    "models/pe_text_encoder/config.pbtxt",
-    "models/mobileclip2_s2_text_encoder/config.pbtxt",
+    "models/<name>/config.pbtxt",
     "engine/crates/frame_engine/src/front/tensor.rs",
     "engine/crates/frame_engine/src/front/mod.rs",
     "scripts/codegen/frame_engine_plan_cases.py",
@@ -908,21 +907,127 @@
     {
       "inputs": [
         {
-          "datatype": "INT64",
-          "name": "text_tokens",
+          "datatype": "FP32",
+          "name": "input",
           "shape": [
-            -1
+            3,
+            112,
+            112
+          ]
+        }
+      ],
+      "max_batch_size": 128,
+      "name": "arcface_w600k_r50",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output",
+          "shape": [
+            512
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            112,
+            112
+          ]
+        }
+      ],
+      "max_batch_size": 128,
+      "name": "arcface_w600k_r50_uint8",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output",
+          "shape": [
+            512
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 8,
+      "name": "identity_text_detector",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output0",
+          "shape": [
+            300,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "x",
+          "shape": [
+            3,
+            64,
+            128
           ]
         }
       ],
       "max_batch_size": 32,
-      "name": "pe_text_encoder",
+      "name": "identity_text_reader",
+      "outputs": [
+        {
+          "datatype": "INT32",
+          "name": "indices",
+          "shape": [
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "scores",
+          "shape": [
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            256,
+            256
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "mobileclip2_s2_image_encoder",
       "outputs": [
         {
           "datatype": "FP32",
-          "name": "text_embeddings",
+          "name": "image_embeddings",
           "shape": [
-            1024
+            512
           ]
         }
       ]
@@ -945,6 +1050,361 @@
           "name": "text_embeddings",
           "shape": [
             512
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "x",
+          "shape": [
+            3,
+            -1,
+            -1
+          ]
+        }
+      ],
+      "max_batch_size": 1,
+      "name": "paddleocr_det_trt_uint8",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "fetch_name_0",
+          "shape": [
+            1,
+            -1,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "x",
+          "shape": [
+            3,
+            48,
+            -1
+          ]
+        }
+      ],
+      "max_batch_size": 16,
+      "name": "paddleocr_rec_trt_uint8",
+      "outputs": [
+        {
+          "datatype": "INT32",
+          "name": "indices",
+          "shape": [
+            -1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "scores",
+          "shape": [
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_crop_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            336,
+            336
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_image_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "INT64",
+          "name": "text_tokens",
+          "shape": [
+            -1
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_text_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "text_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "FP32",
+          "name": "input.1",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "scrfd_10g_bnkps",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "score_8",
+          "shape": [
+            12800,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "score_16",
+          "shape": [
+            3200,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "score_32",
+          "shape": [
+            800,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_8",
+          "shape": [
+            12800,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_16",
+          "shape": [
+            3200,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_32",
+          "shape": [
+            800,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_8",
+          "shape": [
+            12800,
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_16",
+          "shape": [
+            3200,
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_32",
+          "shape": [
+            800,
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "scrfd_10g_bnkps_uint8",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "score_8",
+          "shape": [
+            12800,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "score_16",
+          "shape": [
+            3200,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "score_32",
+          "shape": [
+            800,
+            1
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_8",
+          "shape": [
+            12800,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_16",
+          "shape": [
+            3200,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "bbox_32",
+          "shape": [
+            800,
+            4
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_8",
+          "shape": [
+            12800,
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_16",
+          "shape": [
+            3200,
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "kps_32",
+          "shape": [
+            800,
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "yolo26_small_trt",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output0",
+          "shape": [
+            300,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "yolov11_small_trt_end2end",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output0",
+          "shape": [
+            300,
+            6
           ]
         }
       ]
