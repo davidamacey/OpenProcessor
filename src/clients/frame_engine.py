@@ -39,7 +39,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from src.config.env import env_str
+from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
@@ -61,8 +61,6 @@ OP_ENGINE_CALL_FAILURES_TOTAL = Counter(
     labelnames=('code', 'outcome'),
 )
 
-FRAME_ENGINE_URL_ENV = 'OP_FRAME_ENGINE_URL'
-DEFAULT_URL = 'frame-engine:8001'
 #: Retries of an UNAVAILABLE engine or a call lost in transit after the first try (a restarting
 #: engine is the caller's to wait out: the bulk run's 503 backoff); an overload is not counted,
 #: the deadline ends it.
@@ -118,10 +116,6 @@ _DEADLINE = 'DEADLINE_EXCEEDED'  # ``_code`` strips the ``StatusCode.`` prefix
 _INTERNAL = str(grpc.StatusCode.INTERNAL)
 #: The pool also raises RuntimeError: not initialized, or no server for the model.
 _CALL_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
-
-
-def frame_engine_url() -> str:
-    return env_str(FRAME_ENGINE_URL_ENV, DEFAULT_URL)
 
 
 async def open_pool(*, pool_size: int, max_concurrent: int) -> AsyncTritonPool:
@@ -481,10 +475,8 @@ def engine_call_error(exc: Exception, *, attempts: int, waited_s: float = 0.0) -
 
 __all__ = [
     'DEADLINE_SECONDS',
-    'DEFAULT_URL',
     'ENGINE_CHANNEL_OPTIONS',
     'ENGINE_KEEPALIVE_TIME_MS',
-    'FRAME_ENGINE_URL_ENV',
     'PROBE_ATTEMPTS',
     'PROBE_NOT_READY',
     'PROBE_READY',
@@ -496,7 +488,6 @@ __all__ = [
     'EngineAnswer',
     'EngineCallError',
     'Readiness',
-    'frame_engine_url',
     'open_pool',
     'probe_ready',
     'process',

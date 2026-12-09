@@ -26,6 +26,7 @@ from tritonclient.grpc import InferInput, InferRequestedOutput, aio, service_pb2
 from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine as client
+from src.config import frame_engine as frame_engine_config
 from src.domain import frame_engine_wire as wire
 
 from .engines import (
@@ -591,7 +592,7 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> Any:
     opened: list[Any] = []
 
     async def open_(engine: RustEngine) -> Any:
-        monkeypatch.setenv(client.FRAME_ENGINE_URL_ENV, engine.target)
+        monkeypatch.setenv(frame_engine_config.URL_VAR, engine.target)
         made = await client.open_pool(pool_size=2, max_concurrent=4)
         opened.append(made)
         return made
@@ -696,7 +697,7 @@ async def test_an_engine_that_refuses_connections_is_judged_undelivered_within_t
 ) -> None:
     from .engines import free_ports
 
-    monkeypatch.setenv(client.FRAME_ENGINE_URL_ENV, f'127.0.0.1:{free_ports(1)[0]}')
+    monkeypatch.setenv(frame_engine_config.URL_VAR, f'127.0.0.1:{free_ports(1)[0]}')
     made = await client.open_pool(pool_size=3, max_concurrent=4)
     try:
         started = time.monotonic()

@@ -20,6 +20,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.frame_engine import frame_engine_url
 from src.utils.retry import RetryExhaustedError
 
 
@@ -62,7 +63,7 @@ async def _client(url: str | None) -> AsyncIterator[Any]:
     # which imports ``model_residency``, which imports this module.
     import tritonclient.grpc.aio as grpcclient_aio
 
-    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS, frame_engine_url
+    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS
 
     client = grpcclient_aio.InferenceServerClient(
         url=url or frame_engine_url(), channel_args=list(ENGINE_CHANNEL_OPTIONS)

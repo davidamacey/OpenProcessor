@@ -33,9 +33,9 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from celery.signals import worker_init
 
-from src.clients.frame_engine import frame_engine_url
 from src.clients.model_server import ModelFamilyError, ModelServer, server_for
 from src.config.env import env_int
+from src.config.frame_engine import frame_engine_url
 from src.config.retired_env import reject_retired_env
 from src.config.settings import get_settings
 from src.db.repos import engine_builds, jobs as jobs_repo

@@ -25,6 +25,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.env import EnvError, env_str
+from src.config.frame_engine import frame_engine_url
 from src.config.model_repo import model_repo_dir
 
 
@@ -159,8 +160,4 @@ def engine_url_for(*model_names: str) -> str | None:
             f'models {", ".join(model_names)} are served by different servers; one call goes to one'
         )
         raise ValueError(msg)
-    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the Triton pool,
-    # which imports ``model_residency``, which imports this module.
-    from src.clients.frame_engine import frame_engine_url
-
     return frame_engine_url()
