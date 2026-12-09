@@ -7,8 +7,9 @@
 //! YAML 1.2 parser refuses that header and the files hold nothing else, so the reader here is a
 //! line reader; it fails closed on a key or shape it does not know.
 //!
-//! Groups this crate does not read (`TrajectoryManagement`, `VisualTracker`) are skipped whole: the
-//! visual tracker is the `NvDCF` lane's. A key the file leaves out takes the documented default.
+//! `VisualTracker` is the `NvDCF`-equivalent's group ([`VisualConfig`]; keys and defaults from the
+//! same page, "`NvDCF` Visual Tracker"). The group `TrajectoryManagement` is skipped whole. A key the
+//! file leaves out takes the documented default.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -121,6 +122,40 @@ pub struct TargetManagement {
     pub max_shadow_tracking_age: u32,
     /// `earlyTerminationAge`.
     pub early_termination_age: u32,
+    /// `searchRegionPaddingScale`: the visual tracker's search region is the box grown by this
+    /// multiple of `sqrt(w * h)` in each direction of size.
+    pub search_region_padding_scale: u32,
+}
+
+/// `visualTrackerType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualTrackerType {
+    /// `DUMMY` (0): no visual tracker; a target the detector misses goes to shadow mode at once.
+    None,
+    /// The correlation-filter tracker (the file's `NvDCF_VPI`, 2), see `dcf`.
+    Dcf,
+}
+
+/// The `VisualTracker` group (`NvDCF`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisualConfig {
+    /// `visualTrackerType`.
+    pub tracker: VisualTrackerType,
+    /// `useColorNames`: the 10-channel colour feature.
+    pub use_color_names: bool,
+    /// `useHog`: the 18-channel gradient-orientation feature.
+    pub use_hog: bool,
+    /// `featureImgSizeLevel`, 1 to 5: the feature image size, smallest to largest.
+    pub feature_img_size_level: u32,
+    /// `featureFocusOffsetFactor_y`: the window centre's vertical offset, as a fraction of the
+    /// feature height, from -0.5 to 0.5.
+    pub feature_focus_offset_y: f32,
+    /// `filterLr`: the learning rate of the filter's moving average.
+    pub filter_lr: f32,
+    /// `filterChannelWeightsLr`: the learning rate of the channel weights.
+    pub filter_channel_weights_lr: f32,
+    /// `gaussianSigma`: the standard deviation of the desired response, in feature pixels.
+    pub gaussian_sigma: f32,
 }
 
 /// The `DataAssociator` group.
@@ -176,6 +211,8 @@ pub struct TrackerConfig {
     pub association: DataAssociation,
     /// `StateEstimator`.
     pub estimator: StateEstimatorConfig,
+    /// `VisualTracker`.
+    pub visual: VisualConfig,
 }
 
 impl Default for TrackerConfig {
@@ -195,6 +232,7 @@ impl Default for TrackerConfig {
                 probation_age: 5,
                 max_shadow_tracking_age: 38,
                 early_termination_age: 2,
+                search_region_padding_scale: 1,
             },
             association: DataAssociation {
                 matcher: MatcherType::Greedy,
@@ -214,6 +252,16 @@ impl Default for TrackerConfig {
                 process_noise_vel: 0.1,
                 measurement_noise_detector: 4.0,
                 measurement_noise_tracker: 16.0,
+            },
+            visual: VisualConfig {
+                tracker: VisualTrackerType::None,
+                use_color_names: true,
+                use_hog: false,
+                feature_img_size_level: 2,
+                feature_focus_offset_y: 0.0,
+                filter_lr: 0.075,
+                filter_channel_weights_lr: 0.1,
+                gaussian_sigma: 0.75,
             },
         }
     }
@@ -284,6 +332,16 @@ impl TrackerConfig {
                 section = Some(name.to_owned());
             }
         }
+        let v = &config.visual;
+        if v.tracker == VisualTrackerType::Dcf && !v.use_color_names && !v.use_hog {
+            return Err(ConfigError::BadValue {
+                line: 0,
+                section: "VisualTracker".to_owned(),
+                key: "useColorNames/useHog".to_owned(),
+                value: "0/0".to_owned(),
+                expected: "at least one feature on",
+            });
+        }
         Ok(config)
     }
 
@@ -346,7 +404,8 @@ impl TrackerConfig {
             "TargetManagement" => self.apply_targets(e),
             "DataAssociator" => self.apply_association(e),
             "StateEstimator" => self.apply_estimator(e),
-            "TrajectoryManagement" | "VisualTracker" => Ok(()),
+            "VisualTracker" => self.apply_visual(e),
+            "TrajectoryManagement" => Ok(()),
             other => Err(syntax(e.line, &format!("unknown group {other}"))),
         }
     }
@@ -379,6 +438,12 @@ impl TrackerConfig {
             "probationAge" => t.probation_age = e.count(s)?,
             "maxShadowTrackingAge" => t.max_shadow_tracking_age = e.count(s)?,
             "earlyTerminationAge" => t.early_termination_age = e.count(s)?,
+            "searchRegionPaddingScale" => {
+                t.search_region_padding_scale = e.count(s)?;
+                if !(1..=3).contains(&t.search_region_padding_scale) {
+                    return Err(e.bad(s, "a whole number from 1 to 3"));
+                }
+            }
             // Ids are deterministic here, and the output options are debugging aids.
             "preserveStreamUpdateOrder"
             | "outputTerminatedTracks"
@@ -415,6 +480,39 @@ impl TrackerConfig {
             "matchingScoreWeight4Iou" => a.weight_iou = e.weight(s)?,
             "tentativeDetectorConfidence" => a.tentative_detector_confidence = e.unit(s)?,
             "minMatchingScore4TentativeIou" => a.min_tentative_iou = e.unit(s)?,
+            _ => return Err(e.unknown(s)),
+        }
+        Ok(())
+    }
+
+    fn apply_visual(&mut self, e: &Entry) -> Result<(), ConfigError> {
+        let s = "VisualTracker";
+        let v = &mut self.visual;
+        match e.key.as_str() {
+            "visualTrackerType" => v.tracker = e.tracker_type(s)?,
+            "useColorNames" => v.use_color_names = e.flag(s)?,
+            "useHog" => v.use_hog = e.flag(s)?,
+            "featureImgSizeLevel" => {
+                v.feature_img_size_level = e.count(s)?;
+                if !(1..=5).contains(&v.feature_img_size_level) {
+                    return Err(e.bad(s, "a whole number from 1 to 5"));
+                }
+            }
+            "featureFocusOffsetFactor_y" => {
+                let value = e.float(s)?;
+                if !(-0.5..=0.5).contains(&value) {
+                    return Err(e.bad(s, "a number from -0.5 to 0.5"));
+                }
+                v.feature_focus_offset_y = value as f32;
+            }
+            "filterLr" => v.filter_lr = e.unit(s)?,
+            "filterChannelWeightsLr" => v.filter_channel_weights_lr = e.unit(s)?,
+            "gaussianSigma" => v.gaussian_sigma = e.variance(s)? as f32,
+            // Features are FP32 here whatever the switch says (it picks 8 or 16 bits in the original).
+            "useHighPrecisionFeature" => {
+                e.flag(s)?;
+            }
+            "vpiBackend4DcfTracker" => e.cuda_backend(s)?,
             _ => return Err(e.unknown(s)),
         }
         Ok(())
@@ -483,6 +581,26 @@ fn entry_of(line: usize, content: &str) -> Result<Entry, ConfigError> {
 }
 
 impl Entry {
+    fn tracker_type(&self, section: &str) -> Result<VisualTrackerType, ConfigError> {
+        match self.count(section)? {
+            0 => Ok(VisualTrackerType::None),
+            1 => Err(self.unsupported(
+                section,
+                "the legacy NvDCF (1) is not implemented; 2 is the correlation-filter tracker",
+            )),
+            2 => Ok(VisualTrackerType::Dcf),
+            _ => Err(self.bad(section, "0 (none) or 2 (correlation filter)")),
+        }
+    }
+
+    fn cuda_backend(&self, section: &str) -> Result<(), ConfigError> {
+        match self.count(section)? {
+            1 => Ok(()),
+            2 => Err(self.unsupported(section, "the PVA backend is a Jetson one")),
+            _ => Err(self.bad(section, "1 (CUDA) or 2 (PVA)")),
+        }
+    }
+
     fn bad(&self, section: &str, expected: &'static str) -> ConfigError {
         ConfigError::BadValue {
             line: self.line,
