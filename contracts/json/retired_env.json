@@ -198,6 +198,14 @@
       "was": "removed: the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     },
     {
+      "name": "OP_TRT_BUILD_TARGET",
+      "was": "removed: no TensorRT engine is built; a model is converted natively into weights the frame engine loads"
+    },
+    {
+      "name": "OP_TRT_WORKSPACE_GB",
+      "was": "removed: no TensorRT engine is built; a model is converted natively into weights the frame engine loads"
+    },
+    {
       "name": "SEGMENTER_COMPILE",
       "was": "removed: the segmenter is native Rust; there is no torch.compile"
     },

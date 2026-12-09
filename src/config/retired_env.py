@@ -151,6 +151,12 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the '
         "engine's metrics",
     ),
+    # No TensorRT engine is built: a model is converted natively into verified weights.
+    **dict.fromkeys(
+        ('OP_TRT_BUILD_TARGET', 'OP_TRT_WORKSPACE_GB'),
+        f'{_REMOVED} no TensorRT engine is built; a model is converted natively into weights the '
+        'frame engine loads',
+    ),
     # The segmenter is the Rust op-segmenter on sam3rs: one model on one GPU, always with masks.
     **dict.fromkeys(
         ('SEGMENTER_INSTANCES', 'SEGMENTER_SHARED_WEIGHTS'),
