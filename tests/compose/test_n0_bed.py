@@ -106,7 +106,6 @@ def test_the_engine_defaults_are_the_committed_ones() -> None:
     main = {e.split('=', 1)[0]: e.split('=', 1)[1] for e in entries}
     env = services()['engine-native']['environment']
     for key in (
-        'OP_FRAME_ENGINE_REGION_MIB',
         'OP_FRAME_ENGINE_WORKERS',
         'OP_FRAME_ENGINE_BUDGET_MIB',
     ):

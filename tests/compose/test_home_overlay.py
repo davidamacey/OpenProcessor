@@ -177,7 +177,6 @@ def test_the_home_stack_is_about_ten_containers(home_env) -> None:
     assert always_on == {
         'postgres',
         'valkey',
-        'triton-server',
         'frame-engine',
         'api',
         'api-py',
@@ -338,8 +337,8 @@ def test_the_python_containers_the_front_and_the_data_stores_have_a_memory_limit
     services = _home(home_env('core', footprint), ('cropwright',))
     for name in (*LIMITED, 'cropwright', 'phone-upload'):
         assert _limit(services[name]), f'{name} has no memory limit under the {footprint} footprint'
-    # Triton and the frame engine pin host memory unpredictably: a reservation, never a limit.
-    for name in ('triton-server', 'frame-engine'):
+    # The frame engine pins host memory unpredictably: a reservation, never a limit.
+    for name in ('frame-engine',):
         assert _limit(services[name]) is None, name
         assert _reservation(services[name]), name
 
@@ -350,21 +349,21 @@ def test_the_home_reservations_are_smaller_than_the_standard_layouts(
 ) -> None:
     standard = render({}, BASE, profiles=())
     home = _home(home_env('core', footprint), ())
-    for name in ('triton-server', 'frame-engine'):
+    for name in ('frame-engine',):
         smaller, larger = _reservation(home[name]), _reservation(standard[name])
         assert smaller is not None
         assert larger is not None
         assert smaller < larger, name
     # The card reservation stays: the overlay only lowers the host-memory part.
-    assert _devices(home['triton-server']) == _devices(standard['triton-server'])
+    assert _devices(home['frame-engine']) == _devices(standard['frame-engine'])
 
 
 def test_the_tiny_footprint_fits_a_host_of_eight_gib(home_env) -> None:
-    """Limits of the capped containers plus the reservations of the two model servers, against the 8 GB of
+    """Limits of the capped containers plus the reservation of the engine, against the 8 GB of
     Docker memory the `tiny` footprint is for (plan section 5.5: about 7.0 GiB)."""
     services = _home(home_env('core', 'tiny'), ('cropwright',))
     capped = sum(_limit(services[n]) or 0 for n in (*LIMITED, 'cropwright', 'phone-upload'))
-    reserved = sum(_reservation(services[n]) or 0 for n in ('triton-server', 'frame-engine'))
+    reserved = sum(_reservation(services[n]) or 0 for n in ('frame-engine',))
     assert (capped + reserved) / GIB <= 7.5
 
 
@@ -455,4 +454,4 @@ def test_the_base_file_alone_is_still_one_container_per_queue() -> None:
     ):
         assert len(found[queue]) == 1
     assert _limit(services['api-py']) is None
-    assert _reservation(services['triton-server']) == 4 * GIB
+    assert _reservation(services['frame-engine']) == 4 * GIB

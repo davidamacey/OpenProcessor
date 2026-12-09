@@ -54,7 +54,7 @@ cmd_profile() {
     apply_profile_to_env "$profile"
 
     log_success "Profile switched to: $profile"
-    log_info "Restart services to apply: ./openprocessor restart triton-server"
+    log_info "Restart services to apply: ./openprocessor restart frame-engine"
 }
 
 # =============================================================================

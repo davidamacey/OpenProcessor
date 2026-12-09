@@ -378,8 +378,9 @@ def test_rerun_never_silently_switches_the_installed_vlm(shimmed: Shimmed) -> No
     inst = shimmed.root / 'inst'
     installed = env_value(inst / '.env', 'VLM_CATALOG_ID')
     assert installed
-    # 8 GB used: planning from scratch would fall back to the smaller qwen entry.
-    shimmed.gpus('0, NVIDIA RTX A6000, 49140, 8000, 8.6\n')
+    # 10 GB used: planning from scratch would fall back to the smaller qwen entry. (The segmenter holds one
+    # model, so the VLM card keeps 2 GB for it, not the 4 GB of two instances: 8 GB used would still fit.)
+    shimmed.gpus('0, NVIDIA RTX A6000, 49140, 10000, 8.6\n')
     again = install(shimmed, '--no-start', tiers=None)
     assert 'keeping the installed VLM' in again.stdout
     assert env_value(inst / '.env', 'VLM_CATALOG_ID') == installed, again.stdout[-1500:]
@@ -428,7 +429,7 @@ def test_a_crash_looping_container_does_not_hide_the_installs_own_vram(shimmed: 
 def test_rerun_without_gpu_plan_keeps_the_installed_placement(shimmed: Shimmed) -> None:
     two = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n'
     shimmed.gpus(two)
-    first = install(shimmed, '--no-start', '--gpu-plan', 'triton=1', tiers='core')
+    first = install(shimmed, '--no-start', '--gpu-plan', 'engine=1', tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
     assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '1'
@@ -438,17 +439,17 @@ def test_rerun_without_gpu_plan_keeps_the_installed_placement(shimmed: Shimmed) 
     assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '1'
 
 
-def test_rerun_keeps_a_triton_gpu_list_and_probes_each_card(shimmed: Shimmed) -> None:
+def test_rerun_keeps_an_engine_gpu_list_and_probes_each_card(shimmed: Shimmed) -> None:
     two = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n'
     shimmed.gpus(two)
-    first = install(shimmed, '--no-start', '--gpu-plan', 'triton=0+1', tiers='core')
+    first = install(shimmed, '--no-start', '--gpu-plan', 'engine=0+1', tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
     assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0,1'
     assert env_value(inst / '.env', 'API_GPU_ID') == '0'
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
-    assert 'keeping the installed GPU placement: triton=0+1' in again.stdout
+    assert 'keeping the installed GPU placement: engine=0+1' in again.stdout
     assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0,1'
 
 
@@ -459,7 +460,7 @@ def test_rerun_without_the_segmenter_tier_keeps_its_gpu_assignment(shimmed: Shim
     kept = [ln for ln in env.read_text().splitlines() if not ln.startswith('SEGMENTER_GPU_ID=')]
     env.write_text('\n'.join([*kept, 'SEGMENTER_GPU_ID=7']) + '\n')
     shimmed.gpus('0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n')
-    again = install(shimmed, '--no-start', '--gpu-plan', 'triton=0', tiers=None)
+    again = install(shimmed, '--no-start', '--gpu-plan', 'engine=0', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '7'
 
@@ -562,7 +563,7 @@ TWO_GPUS = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8
 
 def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: Shimmed) -> None:
     shimmed.gpus(TWO_GPUS)
-    plan = 'triton=0,segmenter=0,vlm=0,trainer=0'
+    plan = 'engine=0,segmenter=0,vlm=0,trainer=0'
     first = install(shimmed, '--no-start', '--gpu-plan', plan, tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
@@ -579,13 +580,15 @@ def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: 
 
 def test_segmenter_tier_turned_on_later_keeps_the_explicit_gpu(shimmed: Shimmed) -> None:
     shimmed.gpus(TWO_GPUS)
-    plan = 'triton=0,segmenter=0,vlm=0,trainer=0'
+    plan = 'engine=0,segmenter=0,vlm=0,trainer=0'
     assert install(shimmed, '--no-start', '--gpu-plan', plan, tiers='core').returncode == 0
     inst = shimmed.root / 'inst'
     tok = shimmed.root / 'tok'
     tok.write_text('hf_TESTSECRET1234567890\n')
     tok.chmod(0o600)
-    again = install(shimmed, '--no-start', tiers='core,segmenter', HF_TOKEN_FILE=str(tok))
+    again = install(
+        shimmed, '--no-start', '--skip-models', tiers='core,segmenter', HF_TOKEN_FILE=str(tok)
+    )
     assert again.returncode == 0, again.stderr[-1500:]
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
 
@@ -593,7 +596,7 @@ def test_segmenter_tier_turned_on_later_keeps_the_explicit_gpu(shimmed: Shimmed)
 # --- a running install's own GPU use never refuses its own upgrade ----------------------
 
 THREE_UUIDS = '0, GPU-aaaa\n1, GPU-bbbb\n2, GPU-cccc\n'
-GPU_PLAN_GATE = 'triton=0,segmenter=0,vlm=0,trainer=2'
+GPU_PLAN_GATE = 'engine=0,segmenter=0,vlm=0,trainer=2'
 # GPU 0 (48 GB) holds 41 GB: 40 GB of it by the processes below, 1 GB by pid 999.
 BUSY_GPU0 = (
     '0, NVIDIA RTX A6000, 49140, 41000, 8.6\n'
@@ -610,7 +613,7 @@ def _running_install(shimmed: Shimmed, own_pids: str, apps: str) -> Path:
     inst = shimmed.root / 'inst'
     shimmed.containers(
         [
-            (PROJECT, str(inst), f'{PROJECT}-triton-server-1', ''),
+            (PROJECT, str(inst), f'{PROJECT}-frame-engine-1', ''),
             (PROJECT, str(inst), f'{PROJECT}-vlm-1', ''),
         ]
     )

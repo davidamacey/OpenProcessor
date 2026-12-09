@@ -9,7 +9,7 @@
 #     (and the curation tier's queues when OP_HOME_CURATION_QUEUES is set, see below), each queue once.
 #     Both run the one worker image, which carries ffmpeg.
 #   - memory limits on the Python containers, the front and the small web services, a smaller host-memory
-#     reservation on Triton and the frame engine. Postgres and Valkey are sized by OP_PG_* and
+#     reservation on the frame engine. Postgres and Valkey are sized by OP_PG_* and
 #     OP_VALKEY_* (docker-compose.yml), which the footprint table writes.
 #
 # Merged workers hold the union of the services they replace: every secret and mount of the members
@@ -36,8 +36,8 @@
 # them in docker-compose.local.yml if you edit ./src on a home footprint. The settings that follow come
 # from scripts/lib/footprint.sh through `.env`; each default below is the `tiny` value.
 #
-# `shm_size: 8g` on Triton and `256m` on Postgres stay as in docker-compose.yml: they are caps, not
-# allocations, so they cost nothing until used (matters under an 8 GB WSL VM only if it were used).
+# `shm_size: 256m` on Postgres stays as in docker-compose.yml: it is a cap, not an allocation, so it
+# costs nothing until used (matters under an 8 GB WSL VM only if it were used).
 
 x-home-logging: &home-logging
   driver: json-file
@@ -73,10 +73,10 @@ x-home-worker: &home-worker
       condition: service_healthy
     valkey:
       condition: service_healthy
-    triton-server:
+    frame-engine:
       condition: service_healthy
   networks:
-    - triton_net
+    - op_net
 
 services:
   # Bulk queues: `jobs` (bulk ingest and the long jobs), `library`, `library_scan`, `open_vocab`,
@@ -129,7 +129,7 @@ services:
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
       OP_MODEL_REPO: /models
-      TRITON_URL: triton-server:8001
+      TRITON_URL: frame-engine:8001
       # The front's internal listener (never published) and bulk_ingest_run's batches.
       OP_PHOTO_PATH_URL: http://api:8001
       OP_API_LOOPBACK_URL: http://api:8000
@@ -248,7 +248,6 @@ services:
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
       OP_MODEL_REPO: /models
-      OP_TRITON_HTTP_URL: http://triton-server:8000
       OP_PHOTO_PATH_URL: http://api:8001
       OP_VIDEO_ANALYSE: ${OP_VIDEO_ANALYSE:-}
       OP_VIDEO_ENGINE_URLS: ${OP_VIDEO_ENGINE_URLS:-}
@@ -316,18 +315,13 @@ services:
   curation-assist-loop-worker: *home-split
 
   # Limits (section 5.5). An out-of-memory then kills one container, which compose restarts, and the host
-  # does not thrash. Triton and the frame engine get a smaller reservation and no limit: a model server
+  # does not thrash. The frame engine, which runs the models, gets a smaller reservation and no limit: it
   # pins host memory unpredictably.
-  triton-server:
-    deploy:
-      resources:
-        reservations:
-          memory: ${OP_HOME_ENGINE_MEM_RESERVATION:-1g}
   frame-engine:
     deploy:
       resources:
         reservations:
-          memory: 512m
+          memory: ${OP_HOME_ENGINE_MEM_RESERVATION:-1g}
   api:
     deploy:
       resources:

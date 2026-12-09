@@ -1,12 +1,19 @@
 """The default install group of the plate detector: built by every core install, never gating ``/ready``.
 
-Its ONNX is a release asset (``scripts/release/publish_onnx_assets.py``); the step is
-``export/export_identity_text_detector.py``.
+Its weights pair is a release asset (``scripts/release/publish_onnx_assets.py``); the step is
+``export/install_weights.py``.
 """
 
 from __future__ import annotations
 
+import importlib
+import sys
+
 from installer_harness import REPO_ROOT
+
+
+sys.path.insert(0, str(REPO_ROOT / 'export'))
+iw = importlib.import_module('install_weights')
 
 
 LIB = 'scripts/lib/model_setup.sh'
@@ -44,35 +51,22 @@ def test_the_detector_never_gates_readiness(bash) -> None:
         assert 'yolov11_small_trt_end2end' in required
 
 
-def test_the_group_has_its_tables(bash) -> None:
+def test_the_group_installs_its_one_model(bash) -> None:
     assert bash(_source(f'model_setup_group_models {GROUP}')).stdout.split() == [MODEL]
-    outputs = bash(_source(f'OP_DIR=/op; model_setup_group_outputs {GROUP}')).stdout
-    assert outputs.split() == [f'/op/models/{MODEL}/1/model.plan']
-    engines = bash(_source(f'model_setup_group_engines {GROUP}')).stdout.splitlines()
-    assert [row.split('\t') for row in engines] == [
-        [MODEL, 'pytorch_models/identity_text_detector/identity_text_detector.onnx', 'fp16']
-    ]
 
 
-def test_the_group_runs_the_export_script_and_records_a_stamp() -> None:
+def test_the_group_installs_the_published_weights_pair() -> None:
     steps = (REPO_ROOT / LIB).read_text()
-    assert '/app/export/export_identity_text_detector.py ||' in steps
-    assert '_ms_record_group_stamps identity_text_detector' in steps
-
-
-def test_the_export_time_estimate_exists(bash) -> None:
-    done = bash(
-        'set -euo pipefail; source scripts/lib/export.sh; echo "${EXPORT_TIMES[identity_text_detector]}"'
-    )
-    assert done.stdout.strip() == '3'
+    assert '"${group}_weights" _ms_install_weights' in steps
+    assert iw.ASSET_OF[MODEL] == 'identity_text_detector'
 
 
 def test_the_standard_footprint_loads_the_detector_at_start_and_the_home_ones_on_demand(
     bash,
 ) -> None:
-    from compose._helpers import default_triton_preload
+    from compose._helpers import default_model_preload
 
-    assert MODEL in default_triton_preload()
+    assert MODEL in default_model_preload()
     for footprint, free in (('tiny', 4), ('small', 8), ('small', 12)):
         listed = bash(
             f'source scripts/lib/footprint.sh; footprint_preload {footprint} {free}'

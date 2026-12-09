@@ -28,11 +28,6 @@
 # =============================================================================
 
 services:
-  triton-server:
-    build:
-      context: .
-      dockerfile: Dockerfile.triton
-
   # PostgreSQL with VectorChord (docker/postgres). `backup-verify-db` runs the same tag, built here.
   postgres:
     build:
@@ -265,10 +260,12 @@ services:
   segmenter:
     build:
       context: .
-      dockerfile: Dockerfile
-      target: segmenter
+      dockerfile: docker/segmenter/Dockerfile
+      additional_contexts:
+        contracts_json: ./contracts/json
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
 
   frame-engine:
     build:
@@ -296,7 +293,3 @@ services:
       target: trainer
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
-
-  triton-sdk:
-    volumes:
-      - ./benchmarks:/workspace/benchmarks

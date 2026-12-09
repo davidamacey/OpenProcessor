@@ -89,6 +89,8 @@ def test_token_never_in_output_trace_log_or_any_argv(
         RELEASE,
         '--tiers',
         'segmenter',
+        # the token flow is under test, not the 3.4 GB download (tests/installer/test_segmenter_weights.py)
+        '--skip-models',
     ]
     env: dict[str, str] = {}
     if how == 'env_var':

@@ -15,14 +15,14 @@
 #   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB, OP_STOP_GRACE_HOME
 #                                   the two merged Celery workers of the home layout
 #   OP_HOME_BULK_MEM_LIMIT, OP_HOME_FAST_MEM_LIMIT, OP_HOME_API_MEM_LIMIT, OP_HOME_ENGINE_MEM_RESERVATION
-#                                   memory limits of the two workers and api-py, Triton's host-memory reservation
+#                                   memory limits of the two workers and api-py, the engine's host-memory reservation
 #                                   (docker-compose.home.yml; plan section 5.5)
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
 #   OP_MODEL_ON_DEMAND, OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
 #   OP_DEFAULT_TIERS                the tiers a fresh install of this footprint starts with
 #   MIN_RAM_MIB                     RAM for Docker below which the install is refused (and `auto` steps up)
-#   MIN_FREE_VRAM_MIB               free VRAM of the Triton card below which the install is refused
+#   MIN_FREE_VRAM_MIB               free VRAM of the engine's card below which the install is refused
 #   AUTO_MIN_FREE_VRAM_MIB          free VRAM from which `auto` picks this footprint
 # By card (functions below): footprint_gpu_profile, footprint_preload.
 # OP_REQUIRED_MODELS is derived, not a cell: for an on-demand footprint it is the preload list
@@ -117,7 +117,7 @@ footprint_gpu_profile() {
     esac
 }
 
-# footprint_preload FOOTPRINT FREE_GB -> OP_MODEL_PRELOAD: the Triton models loaded at start (plan section
+# footprint_preload FOOTPRINT FREE_GB -> OP_MODEL_PRELOAD: the models the engine loads at start (plan section
 # 6.3). `standard` prints nothing (the compose default is today's full list); `small` adds OCR from 12 GB.
 footprint_preload() {
     local free="$2"
@@ -141,7 +141,7 @@ _footprint_gib() {
 
 # footprint_auto RAM_MIB FREE_MIB -> the footprint `auto` picks (plan section 7.2): the largest whose RAM floor
 # (MIN_RAM_MIB) and free-VRAM floor (AUTO_MIN_FREE_VRAM_MIB) the host holds. RAM_MIB is the memory Docker gets
-# (the WSL VM's limit under WSL2), FREE_MIB the free VRAM of the Triton card. Prints nothing and returns
+# (the WSL VM's limit under WSL2), FREE_MIB the free VRAM of the engine's card. Prints nothing and returns
 # non-zero when even `tiny` does not fit, or a reading is not a number.
 footprint_auto() {
     local ram="$1" free="$2" f pick=""
@@ -171,7 +171,7 @@ footprint_fits() {
         return 1
     fi
     if ((free < need_free)); then
-        echo "footprint ${name} needs $(_footprint_gib "$need_free") GiB of free VRAM on the Triton card and it has $(_footprint_gib "$free") GiB"
+        echo "footprint ${name} needs $(_footprint_gib "$need_free") GiB of free VRAM on the engine's card and it has $(_footprint_gib "$free") GiB"
         return 1
     fi
 }

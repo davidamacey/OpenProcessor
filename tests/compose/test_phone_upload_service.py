@@ -156,7 +156,7 @@ def test_it_waits_for_the_volumes_and_the_api(svc: dict[str, Any]) -> None:
     depends = svc['depends_on']
     assert depends['volumes-init']['condition'] == 'service_completed_successfully'
     assert depends['api']['condition'] == 'service_healthy'
-    assert svc['networks'] == ['triton_net']
+    assert svc['networks'] == ['op_net']
 
 
 def test_the_sweep_may_write_in_the_upload_folder_and_nowhere_else_in_the_store() -> None:

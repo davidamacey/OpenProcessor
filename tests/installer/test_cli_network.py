@@ -97,7 +97,7 @@ def test_status_says_the_backend_stays_on_loopback_and_the_api_is_behind_the_sig
     done = cli(shimmed, lan_inst, 'network', 'status')
     assert 'OP_BIND_ADDRESS=127.0.0.1' in done.stdout
     assert 'only through the web app' in done.stdout
-    assert 'Triton, the database and the other services are not published' in done.stdout
+    assert 'the database and the other services are not published' in done.stdout
 
 
 def test_status_of_a_local_install_names_no_lan_url(shimmed: Shimmed, local_inst: Path) -> None:

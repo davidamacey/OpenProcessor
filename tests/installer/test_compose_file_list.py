@@ -31,7 +31,6 @@ OVERLAYS = (
     'data-dir',
     'backup-nas',
     'home-backup-nas',
-    'triton-cards',
     'source-roots',
     'quarantine',
     'local',
@@ -40,7 +39,7 @@ OVERLAYS = (
 CASES = {
     'none': ([], (), []),
     'data-dir': (['OP_DATA_DIR=/srv/opdata'], ('data-dir',), ['data-dir']),
-    # faces off changes OP_MODEL_PRELOAD (compose_triton_preload), never the file list
+    # faces off changes OP_MODEL_PRELOAD (compose_model_preload), never the file list
     'faces-off': (['OP_FACES_ENABLED=false'], (), []),
     'local': ([], ('local',), ['local']),
     'source-roots': ([], ('source-roots',), ['source-roots']),
@@ -81,8 +80,8 @@ CASES = {
     ),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],
-        ('data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'),
-        ['data-dir', 'triton-cards', 'source-roots', 'quarantine', 'local'],
+        ('data-dir', 'source-roots', 'quarantine', 'local'),
+        ['data-dir', 'source-roots', 'quarantine', 'local'],
     ),
 }
 

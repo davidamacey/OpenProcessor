@@ -22,7 +22,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # (Dockerfile, context directory) for every published image.
 BUILDS = [
     ('Dockerfile', '.'),
-    ('Dockerfile.triton', '.'),
     ('docker/op-server/Dockerfile', '.'),
     ('frontend/Dockerfile', 'frontend'),
 ]

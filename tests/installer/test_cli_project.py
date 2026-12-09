@@ -204,8 +204,8 @@ def test_models_install_runs_the_shared_library_groups(shimmed: Shimmed, inst: P
     result = cli(shimmed, inst, 'models', 'install', '--only', 'yolo')
     assert result.returncode == 0, result.stderr
     m = shimmed.mutating_docker_calls()
-    assert [ln for ln in m if 'export/ultralytics_export.py' in ln and f' -p {PROJECT} ' in ln]
-    assert not [ln for ln in m if 'export_mobileclip' in ln]
+    assert [ln for ln in m if 'export/install_weights.py' in ln and f' -p {PROJECT} ' in ln]
+    assert not [ln for ln in m if 'mobileclip' in ln]
 
 
 def test_uninstall_runs_this_installs_setup_script(shimmed: Shimmed, inst: Path) -> None:

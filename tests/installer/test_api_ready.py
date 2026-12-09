@@ -140,7 +140,7 @@ def test_a_body_without_a_model_list_keeps_waiting(tmp_path: Path) -> None:
         tmp_path, [('503', '{"status":"not_ready","services":{"triton":{"ok":false}}}')], 10
     )
     assert done.returncode == 2, done.stdout + done.stderr
-    assert 'Triton' in done.stdout
+    assert 'waiting for the frame engine' in done.stdout
 
 
 # --- ./openprocessor start ---------------------------------------------------

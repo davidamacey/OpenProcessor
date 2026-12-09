@@ -81,7 +81,7 @@ def test_gpu_plan_of_a_library_only_install_places_no_project_service(
         assert f'{key}=' not in done.stdout, key
     assert 'VLM (' not in done.stdout
     assert 'FRAME_ENGINE_GPU_ID=' in done.stdout
-    assert 'Triton models (profile' in done.stdout
+    assert 'engine models (profile' in done.stdout
 
 
 def test_gpu_plan_names_a_project_service_when_its_profile_is_on(
@@ -103,11 +103,11 @@ def test_gpu_plan_names_a_project_service_when_its_profile_is_on(
     assert ' GB on GPU 0' in done.stdout
 
 
-def test_gpu_plan_states_the_triton_models_planned_on_the_primary_card(
+def test_gpu_plan_states_the_engine_models_planned_on_the_primary_card(
     shimmed: Shimmed, inst: Path
 ) -> None:
     shimmed.gpus(TWO_A6000)
     set_env(inst, FRAME_ENGINE_GPU_ID='2', GPU_PROFILE='full')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
-    assert 'Triton models (profile full): about 17408 MiB on GPU 2' in done.stdout
+    assert 'engine models (profile full): about 17408 MiB on GPU 2' in done.stdout

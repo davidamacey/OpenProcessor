@@ -5,7 +5,7 @@
 workspace of every model. Invalid values raise: a build never silently falls back.
 
 The engine max batch of each model is one table, ``scripts/lib/trt_engine_batch.tsv``, which
-``scripts/lib/trt_settings.sh`` reads too: it caps every ``config.pbtxt`` to the batch the engine
+the installer's profile step reads too: it caps every ``config.pbtxt`` to the batch the engine
 was built with.
 
 ``scripts/lib/model_setup.sh`` keeps the same workspace table for the trtexec
@@ -23,7 +23,7 @@ from pathlib import Path
 TARGETS = ('default', 'small', 'micro')
 
 # Profiles whose card has no room for the default workspace pools build with the small target
-# (scripts/lib/trt_settings.sh holds the same rule; a test keeps them equal).
+# (the installer's profile step holds the same rule; a test keeps them equal).
 SMALL_TARGET_PROFILES = ('minimal', 'small')
 
 # The GPU profile of the tiny footprint (4 to 6 GB card) builds every engine with the micro target

@@ -79,7 +79,7 @@ def test_an_existing_value_is_kept_and_new_template_keys_are_added(tmp_path: Pat
     assert re.search(r'^API_PORT=9999$', text, re.MULTILINE)
     assert 'API_PORT=4603' not in text
     assert 'MY_OWN=1' in text
-    assert re.search(r'^TRITON_HTTP_PORT=4600$', text, re.MULTILINE)
+    assert re.search(r'^FRAME_ENGINE_METRICS_PORT=4613$', text, re.MULTILINE)
     assert stat.S_IMODE((proj / '.env').stat().st_mode) == 0o600
 
 

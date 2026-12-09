@@ -22,7 +22,7 @@ Two kinds, loaded in the model server beside the real models from a second repos
 
 ``generate`` writes the configs, the capture models' code and, with ``--onnx``, the graphs. The
 TensorRT plans are built from those graphs by ``export/build_pe_engine.py`` in the export image
-(the way ``export/build_pe_trt.sh`` builds a plan: ``docker compose run ... model-export python
+(the way the export image builds a plan: ``docker compose run ... model-export python
 /app/export/build_pe_engine.py``; the model server only serves plans);
 ``plan-commands`` prints the commands and runs them only with ``--run``. A lane runs no containers.
 
@@ -64,7 +64,7 @@ BOX_SCORE = 0.9
 CANVAS = 640
 
 #: The build profile of a model: the real model's own batch range (its config's maximum;
-#: the PE builds use opt 8, ``export/build_pe_trt.sh``).
+#: the PE builds use opt 8).
 DETECTOR_PROFILE = (1, 16, 64)
 ENCODER_PROFILE = (1, 8, 32)
 
@@ -548,7 +548,7 @@ def build_args(s: Spec, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
     )
 
 
-#: How ``export/build_pe_trt.sh`` reaches the builder: the export image carries TensorRT and
+#: How a plan build reaches the builder: the export image carries TensorRT and
 #: Polygraphy, the model server does not build. The runner uses the main compose file's
 #: ``model-export`` service (a one-shot, no dependencies). A plan is built for the card that runs
 #: it: set ``API_GPU_ID`` in the environment of the command to the card the test bed's model

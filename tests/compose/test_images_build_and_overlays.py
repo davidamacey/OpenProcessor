@@ -94,7 +94,6 @@ _FORBIDDEN_BASE_MOUNT_PREFIXES = (
 # Every custom (davidamacey/openprocessor*) image, and the per-service
 # override var docker-compose.yml pins it through.
 _CUSTOM_IMAGE_OVERRIDE_VARS = {
-    'triton-server': 'OP_TRITON_IMAGE',
     'api': 'OP_SERVER_IMAGE',
     'api-py': 'OP_API_IMAGE',
     'curation-detection-worker': 'OP_API_IMAGE',

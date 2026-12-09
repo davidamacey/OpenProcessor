@@ -49,12 +49,12 @@ def _services() -> dict[str, dict[str, Any]]:
     return _load_compose()['services']
 
 
-def default_triton_preload() -> list[str]:
-    """The models docker-compose.yml's triton-server loads at start when ``OP_MODEL_PRELOAD`` is
-    unset: the default of the ``${OP_MODEL_PRELOAD:-...}`` entry of its environment."""
-    entries = [str(e) for e in _services()['triton-server']['environment']]
-    (entry,) = [e for e in entries if e.startswith('OP_MODEL_PRELOAD=')]
-    found = re.fullmatch(r'OP_MODEL_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}', entry)
+def default_model_preload() -> list[str]:
+    """The models docker-compose.yml's frame engine loads at start when ``OP_MODEL_PRELOAD`` is
+    unset: the default of the ``${OP_MODEL_PRELOAD:-...}`` entry of its ``OP_FRAME_ENGINE_PRELOAD``."""
+    entries = [str(e) for e in _services()['frame-engine']['environment']]
+    (entry,) = [e for e in entries if e.startswith('OP_FRAME_ENGINE_PRELOAD=')]
+    found = re.fullmatch(r'OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}', entry)
     assert found, entry
     return found.group(1).split(',')
 

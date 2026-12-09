@@ -62,7 +62,7 @@ _gpu_plan_placement() {
         log_warn "nvidia-smi not found: the placement of FRAME_ENGINE_GPU_ID=${ids} is not verified"
         return 0
     fi
-    # Triton runs one instance of each PE encoder on every listed card (neither config pins gpus).
+    # The engine runs one instance of each PE encoder on every listed card (neither config pins gpus).
     local frame_mib crop_mib
     frame_mib="$(_gpu_model_mib pe_image_encoder)"
     crop_mib="$(_gpu_model_mib pe_crop_encoder)"
@@ -72,7 +72,7 @@ _gpu_plan_placement() {
     pe_mib=$((${frame_mib:-1536} + crop_mib))
     project="$(_env_value COMPOSE_PROJECT_NAME)"
     if command -v docker &> /dev/null \
-        && _compose_service_running "${project:-openprocessor}" triton-server; then
+        && _compose_service_running "${project:-openprocessor}" frame-engine; then
         running=1
     fi
     local profile
@@ -96,8 +96,8 @@ _gpu_plan_placement() {
             problem=*) log_error "${line#problem=}" ;;
         esac
     done <<< "$out"
-    echo "  every other Triton model runs on the primary card (the lowest id in FRAME_ENGINE_GPU_ID)"
-    echo "  Triton models (profile ${profile}): about ${primary_mib} MiB on GPU $(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
+    echo "  every other model runs on the primary card (the lowest id in FRAME_ENGINE_GPU_ID)"
+    echo "  engine models (profile ${profile}): about ${primary_mib} MiB on GPU $(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
     _gpu_plan_decode "$ids" "$table" "$running" "$primary_mib"
     return "$rc"
 }
@@ -120,7 +120,7 @@ _gpu_plan_decode() {
     # shellcheck disable=SC2034  # name and cc are positional fields of the nvidia-smi row
     while IFS='|' read -r idx name total used cc; do
         [[ "$idx" == "$primary" ]] || continue
-        # A running Triton already holds its models, so only the card's total can be judged then.
+        # A running engine already holds its models, so only the card's total can be judged then.
         if [[ "$running" == 1 ]]; then have=$total; else have=$((total - used)); fi
         if ((have < need)); then
             log_warn "GPU ${idx} has ${have} MiB $([[ "$running" == 1 ]] && echo total || echo free); the ${profile} profile's models (${primary_mib} MiB) plus the frame engine (${decode_mib} MiB) need about ${need} MiB. Without room the engine cannot hold its frames and ingest answers 503 engine_unavailable; use the profile's small engine sizes (openprocessor profile)"

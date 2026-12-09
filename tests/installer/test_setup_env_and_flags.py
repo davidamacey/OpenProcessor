@@ -108,7 +108,9 @@ def test_host_shaped_three_gpus_write_the_placement(shimmed: Shimmed, tmp_path: 
     tok = tmp_path / 'tok'
     tok.write_text('hf_TESTSECRET1234567890\n')
     tok.chmod(0o600)
-    result = configure(shimmed, tiers='segmenter,vlm,trainer', HF_TOKEN_FILE=str(tok))
+    result = configure(
+        shimmed, '--skip-models', tiers='segmenter,vlm,trainer', HF_TOKEN_FILE=str(tok)
+    )
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
     assert env['FRAME_ENGINE_GPU_ID'] == env['API_GPU_ID'] == '1'
@@ -125,7 +127,7 @@ def test_segmenter_tier_sets_api_segmenter_url(shimmed: Shimmed, tmp_path: Path)
     tok = tmp_path / 'tok'
     tok.write_text('hf_TESTSECRET1234567890\n')
     tok.chmod(0o600)
-    result = configure(shimmed, tiers='segmenter', HF_TOKEN_FILE=str(tok))
+    result = configure(shimmed, '--skip-models', tiers='segmenter', HF_TOKEN_FILE=str(tok))
     assert result.returncode == 0, result.stderr
     assert env_file(shimmed)['OP_SEGMENTER_URL'] == 'http://segmenter:8000'
 
@@ -343,7 +345,7 @@ def test_the_control_plane_only_flag_is_refused_and_says_what_to_do(shimmed: Shi
     assert result.returncode == 2
     assert 'Preflight' not in result.stdout
     assert 'no longer exists' in result.stderr
-    assert 'Triton' in result.stderr
+    assert 'without the engine' in result.stderr
     assert 'NVIDIA GPU' in result.stderr
 
 
@@ -373,7 +375,7 @@ def test_an_upgrade_of_a_control_plane_only_install_refuses_before_touching_anyt
     result = configure(shimmed)
     assert result.returncode == 2
     assert 'control-plane-only' in result.stderr
-    assert 'Triton' in result.stderr
+    assert 'without the engine' in result.stderr
     assert not (inst / 'backups').exists()
 
 

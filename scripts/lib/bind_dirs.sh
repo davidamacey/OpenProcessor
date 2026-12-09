@@ -16,8 +16,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
 # and the source weights (<dir>/pytorch_models); installs that name the same folder share one copy.
 # docker-compose.yml mounts the same paths (tests/compose/test_model_cache_mounts.py): with no
 # setting the hub and vLLM caches are ./cache/huggingface and ./cache/vllm and the weights are
-# ./pytorch_models, so an installed folder keeps its paths. The Triton model repository (./models:
-# the built engines belong to one card and one TensorRT version) and ./data never move.
+# ./pytorch_models, so an installed folder keeps its paths. The SAM 3 files of the segmenter tier are
+# <dir>/sam3 (fetched by the installer, mounted read-only). The model repository (./models) and ./data
+# never move.
 
 # model_cache_setting ROOT: the OP_MODEL_CACHE_DIR line of ROOT/.env (last one wins), else empty.
 model_cache_setting() {
@@ -54,10 +55,16 @@ model_cache_weights_dir() {
     _model_cache_path "$1" "${set:-.}/pytorch_models"
 }
 
-# model_cache_make_dirs ROOT: create the three folders as the invoking user.
+model_cache_sam3_dir() {
+    local set
+    set="$(model_cache_setting "$1")"
+    _model_cache_path "$1" "${set:-cache}/sam3"
+}
+
+# model_cache_make_dirs ROOT: create the four folders as the invoking user.
 model_cache_make_dirs() {
     local dir
-    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")"; do
+    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")" "$(model_cache_sam3_dir "$1")"; do
         mkdir -p -- "$dir" || {
             log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1
         }

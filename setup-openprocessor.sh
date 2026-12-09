@@ -39,11 +39,11 @@
 #   OP_ACCEPT_DEEPSTREAM_LICENCE=1 / --accept-deepstream-licence   your acceptance of NVIDIA's DeepStream
 #                                    licence for the video tier: the engine image is built on this machine
 #                                    from NVIDIA's image; unattended runs leave the tier off without it
-#   OP_GPU_PLAN / --gpu-plan         triton=1,segmenter=0,vlm=2,trainer=0,video=0 (triton=0+2: PE encoder on both)
+#   OP_GPU_PLAN / --gpu-plan         engine=1,segmenter=0,vlm=2,trainer=0,video=0 (engine=0+2: PE encoder on both)
 #   GPU_PROFILE / --profile          minimal|small|standard|full
 #   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
 #                                    (default auto on a fresh install: the largest the RAM and the free VRAM
-#                                    of the Triton card hold; a re-run keeps the installed one)
+#                                    of the engine's card hold; a re-run keeps the installed one)
 #   OP_VLM_URL / --vlm-remote, OP_VLM_MODEL / --vlm-model,
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
@@ -121,7 +121,7 @@ __op_define() {
     EXIT_CONSENT=9
 
     TIER_LIST=(core curation segmenter vlm trainer cropwright render video)
-    RETIRED_CONTROL_PLANE_ONLY="--control-plane-only (and OP_CONTROL_PLANE_ONLY) no longer exists in 0.7.0: every service needs its dependencies and the API refuses to start without Triton. Install on a machine with an NVIDIA GPU and the NVIDIA container runtime (there is no CPU inference path); an install made with the flag cannot be upgraded, so reinstall on a GPU host or stay on 0.6.0."
+    RETIRED_CONTROL_PLANE_ONLY="--control-plane-only (and OP_CONTROL_PLANE_ONLY) no longer exists in 0.7.0: every service needs its dependencies and the API refuses to start without the engine. Install on a machine with an NVIDIA GPU and the NVIDIA container runtime (there is no CPU inference path); an install made with the flag cannot be upgraded, so reinstall on a GPU host or stay on 0.6.0."
 
     # --- Logging (self-contained: nothing is sourced before the release is verified) ---
     log_info() { echo "[INFO] $*"; }
@@ -930,9 +930,8 @@ __op_define() {
 
     # stop_own_services_for_gpu_plan -- a re-run that goes on to start services is stop-the-world
     # (INSTALLATION.md, "Upgrades are stop-the-world"): the install's own running containers are
-    # stopped before the GPUs are read. They hold VRAM that the GPU plan and the engine exports need
-    # (the exports run while only Triton is recreated, so a running vlm or segmenter would still
-    # hold its card), and nvidia-smi pids are not reliably mapped to containers. Other projects'
+    # stopped before the GPUs are read. They hold VRAM that the GPU plan needs
+    # (a running vlm or segmenter would still hold its card), and nvidia-smi pids are not reliably mapped to containers. Other projects'
     # containers are not touched (`-p` scopes compose to this project), so a card they hold still
     # counts as used. `compose stop` leaves the containers in place for `up -d`
     # (https://docs.docker.com/reference/cli/docker/compose/stop/); it only reaches profiled
@@ -941,7 +940,7 @@ __op_define() {
         local running
         running="$(docker ps -q --filter "label=com.docker.compose.project=${OP_PROJECT}" 2> /dev/null || true)"
         [[ -n "$running" ]] || return 0
-        log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan and the model exports, and the upgrade starts them again (if it stops first, the previous version's services are started again)"
+        log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan; the upgrade starts them again (if it stops first, the previous version's services are started again)"
         dc --profile '*' stop || die "could not stop the running services of '${OP_PROJECT}' for the GPU plan"
         _OP_SERVICES_STOPPED=1
     }
@@ -970,7 +969,7 @@ __op_define() {
 
     # micro is the tiny footprint's profile: its planned peak is the footprint's free-VRAM floor
     # (footprint.sh MIN_FREE_VRAM_MIB of tiny, 3277 MiB) in whole GB; tests/installer/test_footprint_plan.py keeps them equal.
-    _triton_need_gb() {
+    _engine_need_gb() {
         case "$1" in
             micro) echo 3 ;;
             minimal) echo 8 ;;
@@ -980,7 +979,7 @@ __op_define() {
         esac
     }
 
-    # Least free VRAM on the Triton card for the full profile: its models (17,408 MiB) plus the frame
+    # Least free VRAM on the engine's card for the full profile: its models (17,408 MiB) plus the frame
     # engine at its working sizes; 32 GB cards get standard (#373).
     _profile_min_free_gb() { case "$1" in full) echo 40 ;; *) echo 12 ;; esac; }
     _profile_for_free_gb() { if (($1 >= $(_profile_min_free_gb full))); then echo full; elif (($1 >= 16)); then echo standard; elif (($1 >= 12)); then echo small; else echo minimal; fi; }
@@ -1032,59 +1031,6 @@ __op_define() {
     MOBILECLIP_MIB=2560
     mobileclip_need_gb() {
         echo $(((MOBILECLIP_MIB * 2 + 1024) / 2048))
-    }
-
-    # export_need_gb GROUP [PROFILE]: whole GB of free VRAM the engine builds of a model group need on the Triton
-    # card, the floor the plan checks before it lets the API run the exports there. It is the TensorRT workspace
-    # pool limit of the group's largest engine, as the build for PROFILE sets it (scripts/lib/trt_settings.sh, the
-    # one workspace table: the minimal and small profiles build with the small target's 2 GB, the others 4 or 8 GB;
-    # the workspace caps tactic scratch memory, it is not a requirement) plus what the builder holds beside it:
-    # 2 GB (CUDA context, the engine being timed), 8 GB for the PE group (the L/14-336 tower at its largest
-    # batch), which with its 8 GB default workspace is the 16 GB floor of #111. A group that builds no engine
-    # (preflight, base) needs 0. Returns 1 when a workspace setting is invalid.
-    export_need_gb() {
-        local group="$1" profile="${2:-}" m w ws=0
-        for m in $(model_setup_group_models "$group"); do
-            w="$(GPU_PROFILE="$profile" OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$m")" || return 1
-            ((w > ws)) && ws=$w
-        done
-        ((ws == 0)) && {
-            echo 0; return 0
-        }
-        case "$group" in
-            pe) echo $((ws + 8)) ;;
-            *) echo $((ws + 2)) ;;
-        esac
-    }
-
-    # _export_group_label GROUP: the words a refusal uses for a group that builds engines.
-    _export_group_label() {
-        case "$1" in
-            pe) echo "the PE encoders (pe group)" ;;
-            mobileclip) echo "the MobileCLIP2-S2 encoder (mobileclip group)" ;;
-            ocr) echo "the OCR models (ocr group)" ;;
-            faces) echo "the face models (faces group)" ;;
-            yolo) echo "the detector (yolo group)" ;;
-            *) echo "the ${1} group" ;;
-        esac
-    }
-
-    # _plan_export_floor TIERS SETS ACTIVE PROFILE: "GB GROUP" of the group that needs the most free VRAM on the
-    # Triton card to build, among the groups this plan installs (the tiers, the encoder sets, faces on or off),
-    # with the build workspace of PROFILE. SETS `ask` is planned as MobileCLIP2-S2, the only set it can turn into.
-    # "0 none" when nothing builds.
-    _plan_export_floor() {
-        local tiers="$1" sets="$2" active="$3" profile="$4" both=0 g n need=0 who=none
-        [[ "$sets" == both ]] && both=1
-        [[ -n "$active" && "$sets" != ask ]] || active=mobileclip
-        for g in $(OP_CORE_ENCODER="$active" MODEL_SETUP_BOTH_ENCODERS="$both" model_setup_groups_for_tiers "$tiers"); do
-            n="$(export_need_gb "$g" "$profile")" || return 1
-            if ((n > need)); then
-                need=$n
-                who=$g
-            fi
-        done
-        echo "$need $who"
     }
 
     # Labels and licences of the two library encoders (the ENC line of the plan, the consent words).
@@ -1160,7 +1106,7 @@ __op_define() {
             n=$((n + 1))
         done <<< "$gpus"
 
-        local tri="" vlm="" seg="" trn="" vid="" profile="" single=0 tri_explicit=0
+        local tri="" vlm="" seg="" trn="" vid="" profile="" single=0
         local -a pe_extra=()
         local -a usable=()
         for ((i = 0; i < n; i++)); do
@@ -1218,7 +1164,7 @@ __op_define() {
                 tri=$a
                 vlm=$b
                 seg=$b
-                if ((free[a] - $(_triton_need_gb standard) - 2 >= 16)); then
+                if ((free[a] - $(_engine_need_gb standard) - 2 >= 16)); then
                     trn=$a
                 else
                     trn=$b
@@ -1226,7 +1172,7 @@ __op_define() {
             fi
             profile=$(_profile_for_free_gb "${free[tri]}")
         else
-            # Triton: the smallest card that is >= 12 GB (fixed, latency-bound).
+            # Engine: the smallest card that is >= 12 GB (fixed, latency-bound).
             tri=""
             for i in "${usable[@]}"; do
                 ((tot[i] >= 12)) || continue
@@ -1262,7 +1208,7 @@ __op_define() {
             for kv in "${pairs[@]}"; do
                 key="${kv%%=*}"
                 val="${kv#*=}"
-                # triton=0+2 also runs a PE encoder instance on GPU 2; the lowest
+                # engine=0+2 also runs a PE encoder instance on GPU 2; the lowest
                 # id is the primary card (the one every other model runs on, since
                 # the container numbers its GPUs in host order).
                 local -a listed=()
@@ -1278,14 +1224,13 @@ __op_define() {
                     seen+="${v} "
                     if [[ -z "$lowest" ]] || ((v < lowest)); then lowest=$v; fi
                 done
-                if ((${#listed[@]} > 1)) && [[ "$key" != triton ]]; then
-                    _plan_refuse "$n" "--gpu-plan ${kv}: only triton takes several GPUs (triton=0+2)" || return 1
+                if ((${#listed[@]} > 1)) && [[ "$key" != engine ]]; then
+                    _plan_refuse "$n" "--gpu-plan ${kv}: only engine takes several GPUs (engine=0+2)" || return 1
                 fi
                 val=$lowest
                 case "$key" in
-                    triton)
+                    engine)
                         tri=${pos[$val]}
-                        tri_explicit=1
                         pe_extra=()
                         for v in "${listed[@]}"; do
                             ((v == lowest)) || pe_extra+=("${pos[$v]}")
@@ -1296,7 +1241,7 @@ __op_define() {
                     trainer | evaluator) trn=${pos[$val]} ;;
                     video) vid=${pos[$val]} ;;
                     *)
-                        _plan_refuse "$n" "--gpu-plan: unknown key '${key}' (triton, segmenter, vlm, trainer, video)" || return 1
+                        _plan_refuse "$n" "--gpu-plan: unknown key '${key}' (engine, segmenter, vlm, trainer, video)" || return 1
                         ;;
                 esac
             done
@@ -1326,7 +1271,7 @@ __op_define() {
         # in whole GB, and `gpu plan` checks the exact figure in MiB.
         local tn pe_need
         pe_need="$(pe_need_gb "$crop_size")"
-        tn=$(_triton_need_gb "$profile")
+        tn=$(_engine_need_gb "$profile")
 
         # A plan refused after the placement still says which card and profile it refused.
         _plan_placed_keys() {
@@ -1334,7 +1279,7 @@ __op_define() {
             echo "GPU_PROFILE=${profile}"
         }
 
-        # Extra PE encoder GPUs (triton=0+2): each needs room for one instance
+        # Extra PE encoder GPUs (engine=0+2): each needs room for one instance
         # (GPU_MIB_PER_INSTANCE in models/pe_image_encoder/config.pbtxt, 2 GB here).
         local x pe_shared_vlm=0
         for x in "${pe_extra[@]}"; do
@@ -1343,7 +1288,7 @@ __op_define() {
                 if [[ "$force" != 1 ]]; then
                     echo "gpu_count=${n}"
                     _plan_placed_keys
-                    echo "refuse=--gpu-plan triton: ${pe_msg} (free it, drop that GPU from triton=, or pass --force)"
+                    echo "refuse=--gpu-plan engine: ${pe_msg} (free it, drop that GPU from engine=, or pass --force)"
                     for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                     return 1
                 fi
@@ -1370,7 +1315,7 @@ __op_define() {
         local -A allowed=() why=()
         local ftri=${free[tri]}
         allowed[core]=1
-        if ((ftri - tn >= pe_need || tri != seg)); then allowed[curation]=1; else why[curation]="not enough VRAM for the PE encoder next to Triton"; fi
+        if ((ftri - tn >= pe_need || tri != seg)); then allowed[curation]=1; else why[curation]="not enough VRAM for the PE encoder next to the engine's other models"; fi
         if ((single == 1 && free[seg] < 12)); then
             why[segmenter]="needs a card with at least 12 GB free (has ${free[seg]} GB)"
         else
@@ -1454,7 +1399,7 @@ __op_define() {
             [[ -n "${why[vlm]:-}" && "$remote" != 1 ]] && warns+=("local VLM not offered: ${why[vlm]}")
         fi
 
-        # The library's image encoder (OP_CORE_ENCODER). With none requested PE is chosen where it fits the Triton
+        # The library's image encoder (OP_CORE_ENCODER). With none requested PE is chosen where it fits the engine
         # card next to the profile's models (and always with the curation tier, whose workspaces are PE);
         # where it does not fit the plan says "ask": MobileCLIP2-S2 is under Apple's research licence and the
         # installer never picks it silently.
@@ -1487,7 +1432,7 @@ __op_define() {
                         enc_msg="--encoder both: PE-Core and MobileCLIP2-S2 together need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free; use --encoder pe or --encoder mobileclip"
                         ;;
                     *)
-                        enc_msg="the Triton models and MobileCLIP2-S2 need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free"
+                        enc_msg="the engine's models and MobileCLIP2-S2 need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free"
                         ;;
                 esac
                 if [[ "$force" != 1 ]] && { [[ "$enc_sets" == both ]] || { [[ "$enc_sets" == pe ]] && ((curation_on == 0)); }; }; then
@@ -1501,33 +1446,8 @@ __op_define() {
             fi
         fi
 
-        # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID == FRAME_ENGINE_GPU_ID).
-        # Triton loads existing engines first, so on a card with little free VRAM the builder hits CUDA
-        # out-of-memory (#111). The floor is the biggest build among the groups this plan installs
-        # (export_need_gb). An explicit --gpu-plan onto a card below it is refused unless --force; the
-        # automatic plan only warns (a fresh install has no engines loaded yet).
-        local export_floor_gb export_group export_floor
-        export_floor="$(_plan_export_floor "${final//,/ }" "$enc_sets" "$enc_active" "$profile")" \
-            || {
-                _plan_refuse "$n" "the engine export memory could not be worked out (a TensorRT workspace setting is invalid)"; return 1
-            }
-        read -r export_floor_gb export_group <<< "$export_floor"
-        if ((free[tri] < export_floor_gb)); then
-            local share_msg group_label
-            group_label="$(_export_group_label "$export_group")"
-            share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; building ${group_label} needs about ${export_floor_gb} GB there and fails with out-of-GPU-memory once Triton has engines loaded"
-            if ((tri_explicit == 1)) && [[ "$force" != 1 ]]; then
-                echo "gpu_count=${n}"
-                _plan_placed_keys
-                echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N), install fewer groups, or pass --force to try anyway"
-                for kv in "${warns[@]}"; do echo "warn=${kv}"; done
-                return 1
-            fi
-            warns+=("${share_msg}; if an export step reports out of GPU memory, re-run with --gpu-plan triton=<card with >= ${export_floor_gb} GB free> (or --force to keep this placement)")
-        fi
-
         if [[ ",$final," == *",vlm,"* ]] && ((single == 1 || tri == vlm)); then
-            warns+=("the VLM shares GPU ${ids[vlm]} with Triton; it gets only the VRAM left after Triton and the segmenter")
+            warns+=("the VLM shares GPU ${ids[vlm]} with the engine; it gets only the VRAM left after the engine and the segmenter")
         fi
         if [[ ",$final," == *",trainer,"* ]] && ((trn == vlm || trn == seg && single == 1)); then
             warns+=("training shares its GPU with the VLM/segmenter: run 'openprocessor train-mode on' before a run and 'train-mode off' after")
@@ -1544,14 +1464,14 @@ __op_define() {
             echo "${ids[*]}"
         )"
         echo "gpu_count=${n}"
-        local triton_ids="${ids[tri]}"
+        local engine_ids="${ids[tri]}"
         if ((${#pe_extra[@]} > 0)); then
-            triton_ids="$({
+            engine_ids="$({
                 echo "${ids[tri]}"
                 for x in "${pe_extra[@]}"; do echo "${ids[x]}"; done
             } | sort -n | paste -sd, -)"
         fi
-        echo "FRAME_ENGINE_GPU_ID=${triton_ids}"
+        echo "FRAME_ENGINE_GPU_ID=${engine_ids}"
         echo "API_GPU_ID=${ids[tri]}"
         echo "SEGMENTER_GPU_ID=${ids[seg]}"
         echo "VLM_GPU_ID=${ids[vlm]}"
@@ -1808,11 +1728,32 @@ __op_define() {
         log_success "HuggingFace token verified and stored in .env (mode 600)"
     }
 
+    # install_segmenter_weights: the segmenter tier's three SAM 3 files, on the host, against pinned hashes. The SAM
+    # License is shown and recorded first. The HuggingFace token stays here (the segmenter container mounts the
+    # folder read-only and gets no token). OP_SEGMENTER_WEIGHTS_SOURCE names a folder or an https mirror instead.
+    install_segmenter_weights() {
+        _has_tier segmenter || return 0
+        if [[ "$OP_SKIP_MODELS" == 1 ]]; then
+            log_info "--skip-models: the SAM 3 files are not fetched; run ./openprocessor models install later"
+            return 0
+        fi
+        local dir
+        dir="$(model_cache_sam3_dir "$OP_DIR")"
+        sam3_licence_notice
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            echo "DRY: fetch the SAM 3 files into ${dir} and check them against their pinned hashes"
+            return 0
+        fi
+        local _OP_SAM3_TOKEN
+        _OP_SAM3_TOKEN="$(read_env_var "$ENV_FILE" HF_TOKEN || true)"
+        fetch_segmenter_weights "$dir" "${OP_SEGMENTER_WEIGHTS_SOURCE:-$(read_env_var "$ENV_FILE" OP_SEGMENTER_WEIGHTS_SOURCE || true)}" _OP_SAM3_TOKEN \
+            || die "could not install the SAM 3 files for the segmenter tier (see above); the same step by hand: set HF_TOKEN_FILE and re-run, or point OP_SEGMENTER_WEIGHTS_SOURCE at a folder that holds the three files" "$EXIT_VERIFY"
+        record_segmenter_licence "$OP_DIR"
+        log_success "segmenter weights: ${dir} (SAM License shown and recorded in .install/sam3_licence_shown)"
+    }
+
     # --- 5.6 Ports ---
     PORT_DEFAULTS=(
-        "TRITON_HTTP_PORT 4600 core"
-        "TRITON_GRPC_PORT 4601 core"
-        "TRITON_METRICS_PORT 4602 core"
         "FRAME_ENGINE_METRICS_PORT 4613 core"
         "API_PORT 4603 base"
         "PHONE_UPLOAD_PORT 4617 base"
@@ -2011,7 +1952,7 @@ __op_define() {
     }
 
     # assert_compose_config -- before any `up`: every container is prefixed with
-    # the project, the network is <project>_triton_net, no name is taken.
+    # the project, the network is <project>_op_net, no name is taken.
     assert_compose_config() {
         local json names nets
         json="$(dc config --format json)" || die "compose config failed for ${OP_DIR}" "$EXIT_VERIFY"
@@ -2020,21 +1961,21 @@ __op_define() {
         mapfile -t names < <(compose_config_container_names "$json")
         ((${#names[@]} == 0)) || assert_container_names_free "${names[@]}"
         mapfile -t nets < <(compose_config_network_names "$json")
-        if [[ "${nets[*]:-}" != "${OP_PROJECT}_triton_net" ]]; then
-            die "compose network is '${nets[*]:-<none>}', expected '${OP_PROJECT}_triton_net'" "$EXIT_COLLISION"
+        if [[ "${nets[*]:-}" != "${OP_PROJECT}_op_net" ]]; then
+            die "compose network is '${nets[*]:-<none>}', expected '${OP_PROJECT}_op_net'" "$EXIT_COLLISION"
         fi
-        log_success "compose config: ${#names[@]} containers, all '${OP_PROJECT}-*', network ${OP_PROJECT}_triton_net"
+        log_success "compose config: ${#names[@]} containers, all '${OP_PROJECT}-*', network ${OP_PROJECT}_op_net"
     }
 
     # --- The library's image encoder: the request, the sets built, the licence consent ---
 
     # --- Footprint: tiny | small | standard (plan section 7; the table is scripts/lib/footprint.sh) ---
 
-    # footprint_host_free_mib GPUS -> free MiB of the card Triton will use: the first card of
-    # --gpu-plan triton=, else the card with the most free memory.
+    # footprint_host_free_mib GPUS -> free MiB of the card the engine will use: the first card of
+    # --gpu-plan engine=, else the card with the most free memory.
     footprint_host_free_mib() {
         local gpus="$1" want="" id total used free best=0 named=""
-        if [[ "${OP_GPU_PLAN:-}" =~ (^|,)triton=([0-9]+) ]]; then want="${BASH_REMATCH[2]}"; fi
+        if [[ "${OP_GPU_PLAN:-}" =~ (^|,)engine=([0-9]+) ]]; then want="${BASH_REMATCH[2]}"; fi
         while read -r id total used; do
             [[ -n "${id:-}" ]] || continue
             free=$((total - used))
@@ -2095,7 +2036,7 @@ __op_define() {
                 fi
                 FOOTPRINT=tiny
             fi
-            log_info "footprint auto: ${FOOTPRINT} ($(_footprint_gib "$ram") GiB RAM for Docker, $(_footprint_gib "$FOOTPRINT_FREE_MIB") GiB free VRAM on the Triton card; --footprint changes it)"
+            log_info "footprint auto: ${FOOTPRINT} ($(_footprint_gib "$ram") GiB RAM for Docker, $(_footprint_gib "$FOOTPRINT_FREE_MIB") GiB free VRAM on the engine's card; --footprint changes it)"
         fi
         case "$FOOTPRINT" in
             tiny | small)
@@ -2138,7 +2079,7 @@ __op_define() {
         case "$name" in
             standard) printf '  FOOT standard: one container per queue, API up to %s workers\n' "$workers" ;;
             *)
-                printf '  FOOT %s: home layout (worker %s + fast %s), API %s workers, Triton preload %s models, idle unload %s s\n' \
+                printf '  FOOT %s: home layout (worker %s + fast %s), API %s workers, engine preload %s models, idle unload %s s\n' \
                     "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
                     "$workers" "$(footprint_preload "$name" "$(plan_get "$plan" footprint_free_gb)" | tr ',' '\n' | grep -c .)" \
                     "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
@@ -2270,7 +2211,7 @@ WORDS
             [[ "${OP_ALLOW_PUBLIC_BIND:-0}" == 1 ]] && return 0
             die "binding to ${addr} publishes every service beyond this computer; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"
         fi
-        log_warn "Binding to ${addr} publishes every service beyond this computer. The API asks people to sign in; Triton, the monitoring tools and the other side services have no login."
+        log_warn "Binding to ${addr} publishes every service beyond this computer. The API asks people to sign in; the frame engine, the monitoring tools and the other side services have no login."
         log_warn "Docker-published ports bypass ufw/firewalld."
         log_warn "Put a reverse proxy with auth in front (see SECURITY.md)."
         prompt_line reply "Type 'expose' to continue: " "OP_ALLOW_PUBLIC_BIND=1"
@@ -2683,7 +2624,7 @@ WORDS
             log_info "all ${#images[@]} images are already present"
             return 0
         fi
-        log_info "pulling ${#missing[@]} image(s); the Triton image alone is ~30 GB"
+        log_info "pulling ${#missing[@]} image(s); the images carry the CUDA libraries and are large"
         for img in "${missing[@]}"; do
             if [[ "$IMAGE_MODE" == tag && "$RESOLVED_MODE" != branch && "$img" == "${OP_IMAGE_REPO}/openprocessor"*":${OP_IMAGE_TAG}" ]]; then
                 die "${img} is not present locally: --image-tag runs local builds only and never pulls an unpinned image (build it, or install a release)" "$EXIT_VERIFY"
@@ -2728,7 +2669,7 @@ WORDS
             [[ "$OP_DRY_RUN" == 1 ]] || log_success "all ${#IMAGE_DIGESTS[@]} pinned image digests verified"
         else
             local img
-            for img in openprocessor openprocessor-server openprocessor-export openprocessor-triton openprocessor-frame-engine; do
+            for img in openprocessor openprocessor-server openprocessor-export openprocessor-frame-engine; do
                 ref="${OP_IMAGE_REPO}/${img}:${OP_IMAGE_TAG}"
                 digest="$(docker image inspect --format '{{.Id}}' "$ref" 2> /dev/null || true)"
                 [[ -n "$digest" ]] && IMAGE_DIGESTS+=("${ref}=${digest}")
@@ -2739,8 +2680,8 @@ WORDS
     # gpu_container_probe ID... -- a real container sees each planned GPU
     gpu_container_probe() {
         local id img
-        img="$(read_env_var "$ENV_FILE" OP_TRITON_IMAGE || true)"
-        [[ -n "$img" ]] || img="${OP_IMAGE_REPO}/openprocessor-triton:${OP_IMAGE_TAG}"
+        img="$(read_env_var "$ENV_FILE" OP_FRAME_ENGINE_IMAGE || true)"
+        [[ -n "$img" ]] || img="${OP_IMAGE_REPO}/openprocessor-frame-engine:${OP_IMAGE_TAG}"
         for id in "$@"; do
             if [[ "$OP_DRY_RUN" == 1 ]]; then
                 echo "DRY: docker run --rm --gpus device=${id} --entrypoint nvidia-smi ${img} -L"
@@ -2902,7 +2843,7 @@ sys.exit(1)
 
     # run_health -- every check in plan 6.1 for the selected tiers
     run_health() {
-        local h p vp m fails=() vlm_repo models
+        local h p vp m fails=() vlm_repo
         h="$(_health_host)"
         HEALTH_RESULT="not-run"
         if [[ "$OP_DRY_RUN" == 1 || "$OP_NO_START" == 1 ]]; then
@@ -2911,22 +2852,14 @@ sys.exit(1)
         fi
         log_step "Health"
         p="$(read_env_var "$ENV_FILE" API_PORT)"
-        local tp api_rc=0
-        tp="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT)"
+        local api_rc=0
         # Models still loading (a first start, an upgrade right after one) are waited for first, with
-        # progress; the per-model checks below then ask a Triton that has finished loading.
+        # progress (its readiness covers the required models).
         if [[ "$OP_SKIP_MODELS" != 1 ]]; then
             api_ready_wait "http://${h}:${p}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || api_rc=$?
         fi
-        if wait_http "http://${h}:${tp}/v2/health/ready" 180; then
-            models=()
-            [[ "$OP_SKIP_MODELS" == 1 ]] || read -ra models <<< "$(model_setup_all_models "$SELECTED_TIERS")"
-            for m in ${models[@]+"${models[@]}"}; do
-                curl -fsS --max-time 5 "http://${h}:${tp}/v2/models/${m}/ready" > /dev/null 2>&1 \
-                    || fails+=("triton model ${m} not READY: ./openprocessor models install")
-            done
-        else
-            fails+=("triton not ready: ./openprocessor logs triton-server")
+        if [[ "$OP_SKIP_MODELS" != 1 ]] && ! dc exec -T frame-engine op-frame-engine health > /dev/null 2>&1; then
+            fails+=("the frame engine is not ready: ./openprocessor logs frame-engine")
         fi
         # The VLM loads for minutes on a cold start: wait for it before the verdict below.
         if _has_tier vlm; then
@@ -2943,7 +2876,7 @@ sys.exit(1)
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
             # Without its models (--skip-models) /health is 503 by design; its body still shows the database is up.
             wait_http "http://${h}:${p}/health" 240 '"database":{"ok":true' -sS \
-                && log_warn "API is up but not ready (expected without Triton models: --skip-models)" \
+                && log_warn "API is up but not ready (expected without the model weights: --skip-models)" \
                 || fails+=("API /health not ready: ./openprocessor logs api-py")
         elif ((api_rc == 2)); then
             fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
@@ -2970,7 +2903,7 @@ sys.exit(1)
             unreadable="$(find "${OP_DIR}/monitoring" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) 2> /dev/null | head -n 3)"
             [[ -z "$unreadable" ]] || fails+=("monitoring config not readable by the container users: ${unreadable//$'\n'/ }")
             p="$(read_env_var "$ENV_FILE" PROMETHEUS_PORT)"
-            wait_http "http://${h}:${p}/api/v1/status/config" 120 'job_name:triton' \
+            wait_http "http://${h}:${p}/api/v1/status/config" 120 'job_name:frame-engine' \
                 || fails+=("prometheus did not load monitoring/prometheus.yml: ./openprocessor logs prometheus")
             p="$(read_env_var "$ENV_FILE" LOKI_PORT)"
             wait_http "http://${h}:${p}/ready" 180 || fails+=("loki not ready (config not loaded?): ./openprocessor logs loki")
@@ -3239,7 +3172,7 @@ sys.exit(1)
         restore_install_files "$newest" "$undo" || die "could not restore ${newest}; the files it replaced are kept in ${undo}"
 
         IMAGE_MODE=lock
-        if [[ -z "$(read_env_var "$ENV_FILE" OP_TRITON_IMAGE || true)" ]]; then
+        if [[ -z "$(read_env_var "$ENV_FILE" OP_FRAME_ENGINE_IMAGE || true)" ]]; then
             IMAGE_MODE=tag
             OP_IMAGE_REPO="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_NAMESPACE")"
             OP_IMAGE_TAG="$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
@@ -3255,7 +3188,7 @@ sys.exit(1)
         if [[ "$OP_NO_START" == 1 ]]; then
             log_info "--no-start: nothing was restarted"
         else dc up -d --remove-orphans || die "compose up failed after restoring $(basename "$newest")"; fi
-        log_success "rolled back to $(basename "$newest"); run ./openprocessor health (engines rebuild with ./openprocessor models install if the Triton image changed)"
+        log_success "rolled back to $(basename "$newest"); run ./openprocessor health (run ./openprocessor models install if the model files changed)"
     }
 
     # --- Flags (section 5.4) ---
@@ -3274,9 +3207,9 @@ Usage: setup-openprocessor.sh [options]
                           the video tier builds its engine image on this machine from NVIDIA's DeepStream
                           container (never published): this is your acceptance of NVIDIA's license; an
                           unattended run without it leaves the tier off
-  --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0,video=0
-                          (triton=0+2 also runs the PE image encoder on GPU 2)
-  --profile NAME          minimal|small|standard|full (Triton instance profile)
+  --gpu-plan K=V,...      override placement: engine=1,segmenter=0,vlm=2,trainer=0,video=0
+                          (engine=0+2 also runs the PE image encoder on GPU 2)
+  --profile NAME          minimal|small|standard|full (the engine's model profile)
   --footprint auto|tiny|small|standard
                           how much of the host the install uses: tiny is a laptop (7 GiB RAM for Docker,
                           3.2 GiB free VRAM), small a homelab (14 GiB, 7 GiB), standard a workstation
@@ -3326,7 +3259,7 @@ Usage: setup-openprocessor.sh [options]
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
-  --skip-models           do not export/load models
+  --skip-models           do not install model weights (the model groups and the segmenter's SAM 3 files)
   --no-start              configure and pull only; start nothing
   --unattended            never prompt (automatic when there is no terminal)
   --dry-run               print every state-changing command; run none
@@ -3868,7 +3801,7 @@ EOF
         _OP_SCRATCH="$(mktemp -d)"
         scratch="$_OP_SCRATCH"
         local -a files=() changed=()
-        for rel in .env .install/managed.env docker-compose.source-roots.yml docker-compose.triton-cards.yml; do
+        for rel in .env .install/managed.env docker-compose.source-roots.yml; do
             [[ -f "${OP_REAL_DIR}/${rel}" ]] || continue
             rc=0
             moved_rewrite_file "${OP_REAL_DIR}/${rel}" "$old" "$OP_REAL_DIR" "${scratch}/${rel//\//_}" || rc=$?
@@ -4057,7 +3990,7 @@ EOF
     }
 
     # gpu_plan_memory_lines PLAN: one "  MEM  <service>: <card memory>" line per service the plan places on
-    # a card, from the tables that already decide the profile (_triton_need_gb, pe_need_gb,
+    # a card, from the tables that already decide the profile (_engine_need_gb, pe_need_gb,
     # mobileclip_need_gb, the frame engine sizes of the plan) and the VLM catalog; the VLM line only with
     # its tier on, the PE line whenever the pe group is installed, the MobileCLIP line when the library
     # encoder set holds it. These are planned figures, not peaks (peaks are measured at the release gate).
@@ -4069,9 +4002,9 @@ EOF
         primary="$(plan_get "$plan" FRAME_ENGINE_GPU_ID)"
         primary="${primary%%,*}"
         sets="$(plan_get "$plan" ENCODER_SETS)"
-        printf '  MEM  Triton models: %s GB on GPU %s (profile %s)\n' "$(_triton_need_gb "$profile")" "$primary" "$profile"
+        printf '  MEM  Engine models: %s GB on GPU %s (profile %s)\n' "$(_engine_need_gb "$profile")" "$primary" "$profile"
         if _plan_installs_pe "$plan" && pe_gb="$(pe_need_gb "$(crop_size_setting)")"; then
-            printf '  MEM  PE encoders: %s GB on each Triton card\n' "$pe_gb"
+            printf '  MEM  PE encoders: %s GB on each engine card\n' "$pe_gb"
         fi
         if [[ "$sets" == mobileclip || "$sets" == both ]]; then
             printf '  MEM  MobileCLIP2-S2: %s GB on GPU %s\n' "$(mobileclip_need_gb)" "$primary"
@@ -4395,6 +4328,8 @@ EOF
         source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
         # shellcheck source=scripts/lib/retired_env.sh
         source "${OP_DIR}/scripts/lib/retired_env.sh"
+        # shellcheck source=scripts/lib/segmenter_weights.sh
+        source "${OP_DIR}/scripts/lib/segmenter_weights.sh"
         # shellcheck source=scripts/lib/cropwright_access.sh
         source "${OP_DIR}/scripts/lib/cropwright_access.sh"
         # shellcheck source=scripts/lib/data_dir.sh
@@ -4450,11 +4385,11 @@ EOF
         # Likewise the installed GPU placement (also for tiers now off: managed.env records what the plan set): re-planning from free VRAM would move services on an unchanged re-run.
         if ((existing)) && [[ -z "$OP_GPU_PLAN" ]]; then
             local kept_plan="" kv_id spec
-            for spec in triton:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
+            for spec in engine:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
                 kv_id="$(read_env_var "$ENV_FILE" "${spec#*:}" || true)"
                 [[ "${spec%%:*}" == trainer ]] && kv_id="${kv_id%%,*}"
                 [[ -z "$kv_id" || ("${spec%%:*}" == vlm && -n "$OP_VLM_URL") ]] && continue
-                [[ "${spec%%:*}" == triton || ",${OP_TIERS}," == *",${spec%%:*},"* || -n "$(read_env_var "${OP_DIR}/.install/managed.env" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
+                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || -n "$(read_env_var "${OP_DIR}/.install/managed.env" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
             done
             if [[ -n "$kept_plan" ]]; then
                 OP_GPU_PLAN="${kept_plan%,}"
@@ -4498,7 +4433,7 @@ EOF
         fi
         if [[ "$OP_FORCE_CPU" == 1 || -z "$gpus" ]]; then
             log_error "$([[ "$OP_FORCE_CPU" == 1 ]] && echo "--cpu on its own cannot work" || echo "No usable NVIDIA GPU"). There is no CPU inference path today."
-            log_error "Triton needs an NVIDIA GPU and the NVIDIA container runtime; install on a host that has both."
+            log_error "The frame engine needs an NVIDIA GPU and the NVIDIA container runtime; install on a host that has both."
             exit "$EXIT_GPU"
         fi
         resolve_footprint "$gpus" "$existing"
@@ -4594,7 +4529,7 @@ EOF
         env_set OP_GPU_LABELS "$(printf '%s\n' "$raw_gpus" | gpu_labels)"
         env_set OP_REQUIRED_MODELS "$(model_setup_required_models "$SELECTED_TIERS")"
         GPU_PROFILE="$(read_env_var "$ENV_FILE" GPU_PROFILE)"
-        GPU_PLAN_SUMMARY="triton=$(read_env_var "$ENV_FILE" FRAME_ENGINE_GPU_ID),segmenter=$(read_env_var "$ENV_FILE" SEGMENTER_GPU_ID),vlm=$(read_env_var "$ENV_FILE" VLM_GPU_ID),trainer=$(read_env_var "$ENV_FILE" OP_TRAIN_GPU_ORDER),profile=${GPU_PROFILE}"
+        GPU_PLAN_SUMMARY="engine=$(read_env_var "$ENV_FILE" FRAME_ENGINE_GPU_ID),segmenter=$(read_env_var "$ENV_FILE" SEGMENTER_GPU_ID),vlm=$(read_env_var "$ENV_FILE" VLM_GPU_ID),trainer=$(read_env_var "$ENV_FILE" OP_TRAIN_GPU_ORDER),profile=${GPU_PROFILE}"
         if _has_tier vlm; then
             [[ -n "$VLM_PICK" ]] || die "the vlm tier was selected but no catalog entry was chosen" "$EXIT_GPU"
             local maxi ctx
@@ -4695,6 +4630,7 @@ EOF
         _has_tier segmenter && env_set_default OP_SEGMENTER_URL http://segmenter:8000
 
         ensure_hf_token
+        install_segmenter_weights
         plan_ports
         upload_direct_default_endpoint
         apply_image_pins
@@ -4724,12 +4660,6 @@ EOF
         fi
         source_roots_write "$OP_DIR" || die "could not write the extra source roots (OP_SOURCE_EXTRA_ROOTS)" "$EXIT_VERIFY"
         assert_compose_config
-        # A text-only fix of a config an older install damaged: configuration, so every path keeps it
-        # (--no-start, --skip-models; --dry-run only prints).
-        # shellcheck source=scripts/lib/uint8_config_heal.sh
-        source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"
-        # a dry run works in a scratch copy: it reports against the real install's models
-        heal_uint8_engine_configs "$([[ "$OP_DRY_RUN" == 1 ]] && echo "$OP_REAL_DIR" || echo "$OP_DIR")/models"
         state_write
 
         # --- disk -----------------------------------------------------------------
@@ -4812,12 +4742,10 @@ EOF
             return 0
         fi
 
-        # --- model setup (Triton first, then the export groups) -------------------
-        TRITON_HTTP_PORT="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT || echo 4600)"
-        # These four are read by scripts/lib/model_setup.sh (same shell).
+        # --- model setup (the weights go in before the engine starts: it loads its preload list at start) ---
+        # These are read by scripts/lib/model_setup.sh (same shell).
         # shellcheck disable=SC2034
         API_PORT="$(read_env_var "$ENV_FILE" API_PORT || echo 4603)"
-        OP_HEALTH_HOST="$(_health_host)"
         # The crop encoder's input size: the shell's value beats .env (as for the API).
         PE_CROP_SIZE="$(crop_size_setting)"
         export PE_CROP_SIZE
@@ -4825,13 +4753,9 @@ EOF
         MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
         local group_rc=0
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
-            log_info "--skip-models: engines are not exported; run ./openprocessor models install later"
+            log_info "--skip-models: the model weights are not installed; run ./openprocessor models install later"
         else
             log_step "Model setup"
-            dc up -d triton-server || die "could not start Triton"
-            if [[ "$OP_DRY_RUN" != 1 ]] && ! wait_http "http://${OP_HEALTH_HOST}:${TRITON_HTTP_PORT}/v2/health/live" 180; then
-                die "Triton did not come up: ./openprocessor logs triton-server" "$EXIT_HEALTH"
-            fi
             model_setup_run_groups "$SELECTED_TIERS" || group_rc=1
             state_write
         fi

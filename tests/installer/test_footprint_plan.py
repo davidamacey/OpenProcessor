@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 LIBS = ' '.join(
     f'source "{REPO_ROOT / "scripts" / "lib" / name}";'
-    for name in ('vlm_catalog.sh', 'trt_settings.sh', 'model_groups.sh', 'footprint.sh')
+    for name in ('vlm_catalog.sh', 'model_groups.sh', 'footprint.sh')
 )
 # Under 10 GB free the library encoder PE-Core does not fit, and MobileCLIP2-S2 needs its licence accepted
 # by the option (the installer never picks it silently).
@@ -122,7 +122,7 @@ def test_an_unknown_footprint_is_refused() -> None:
 
 def test_the_micro_floor_is_the_tiny_floor_of_the_table_in_whole_gb() -> None:
     done = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _triton_need_gb micro'],
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _engine_need_gb micro'],
         check=False,
         capture_output=True,
         text=True,
@@ -315,26 +315,10 @@ def test_gpu_plan_knows_the_micro_profile_the_way_the_installer_does() -> None:
     row = re.search(r'micro\) primary_mib=(\d+)', table)
     assert row
     done = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _triton_need_gb micro'],
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _engine_need_gb micro'],
         check=False,
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert int(row.group(1)) == int(done.stdout) * 1024
-
-
-def test_the_tiny_engine_build_floor_is_the_micro_workspace_plus_the_builder() -> None:
-    done = subprocess.run(
-        [
-            'bash',
-            '-c',
-            f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {LIBS} export_need_gb yolo micro',
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stderr
-    assert int(done.stdout) == 3

@@ -1,6 +1,6 @@
 """``openprocessor profile <name>`` applies the profile it names (issue #281).
 
-It rewrites the Triton model configs and records the choice in an existing ``.env``
+It rewrites the model configs and records the choice in an existing ``.env``
 (GPU_PROFILE, the one profile key something reads). It writes no
 ``docker-compose.override.yml`` and no TRITON_WORKERS / MAX_BATCH_SIZE / SHM_SIZE: nothing read them.
 """
@@ -76,7 +76,7 @@ def test_profile_writes_no_override_file_and_no_dead_keys(tmp_path: Path) -> Non
 def test_profile_restart_hint_names_the_real_command(tmp_path: Path) -> None:
     proj = _project(tmp_path, 'GPU_PROFILE=minimal\n')
     done = _profile(proj, 'full', '0')
-    assert './openprocessor restart triton-server' in done.stdout + done.stderr
+    assert './openprocessor restart frame-engine' in done.stdout + done.stderr
     assert 'scripts/openprocessor.sh' not in done.stdout + done.stderr
 
 

@@ -333,25 +333,6 @@ check_downloaded_models() {
     echo ""
 }
 
-# Get total size of models to download
-estimate_download_size() {
-    local profile="${1:-all}"
-    local total_mb=0
-
-    case "$profile" in
-        minimal)
-            # Essential models only (~250MB)
-            total_mb=250
-            ;;
-        small | standard | full | all)
-            # All models (~500MB)
-            total_mb=500
-            ;;
-    esac
-
-    echo "$total_mb"
-}
-
 # =============================================================================
 # MobileCLIP Reference Repository (for tokenizer)
 # =============================================================================
