@@ -334,11 +334,8 @@ fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
     // two calls of one image each, as two ranges of the card's memory
     let half = image.len() / 2;
     let parts = [
-        DeviceSource { addr, bytes: half },
-        DeviceSource {
-            addr: addr + half as u64,
-            bytes: half,
-        },
+        DeviceSource::new(addr, half),
+        DeviceSource::new(addr + half as u64, half),
     ];
     let got = device
         .run_from_device_at(Precision::Fp32, 2, &parts)
@@ -348,13 +345,60 @@ fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
         assert_same_rows(&format!("image {i}"), g, w);
     }
     // a range of another size is refused before a kernel runs
-    let short = [DeviceSource {
-        addr,
-        bytes: half - 1,
-    }];
+    let short = [DeviceSource::new(addr, half - 1)];
     assert!(
         device
             .run_from_device_at(Precision::Fp32, 1, &short)
             .is_err()
     );
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the writer's CUevent handle is given to the runner as a ReadyEvent"
+)]
+fn a_range_handed_off_by_event_is_read_after_its_writer_and_reports_its_read() {
+    use cudakit::cudarc::driver::DevicePtr;
+    use gpu_nn::net::cuda::{Consumed, DeviceSource, ReadyEvent};
+    use gpu_runtime::DeviceSelection;
+
+    let Some(card) = card() else { return };
+    let image = bytes(golden().get("small/input"));
+    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
+    let dev = CudaDevice::open(&selected).expect("the device");
+    // the writer is its own stream: it uploads the image and records an event; no host wait
+    let writer = dev
+        .stream()
+        .context()
+        .new_stream()
+        .expect("a writer stream");
+    let on_card = writer.clone_htod(&image).expect("an upload");
+    let event = writer.record_event(None).expect("the writer's event");
+    let (addr, _held) = on_card.device_ptr(&writer);
+    let mut device = session(&card, 2);
+    let want = rows(&device.run(2, &image).expect("uploaded"));
+    let half = image.len() / 2;
+    let (first, second) = (Consumed::new(), Consumed::new());
+    // SAFETY: `event` lives until the end of the test, past both runs.
+    let ready = unsafe { ReadyEvent::from_raw(event.cu_event() as usize) };
+    let parts = [
+        DeviceSource::new(addr, half)
+            .after(ready)
+            .reporting(first.clone()),
+        DeviceSource::new(addr + half as u64, half)
+            .after(ready)
+            .reporting(second.clone()),
+    ];
+    let got = device
+        .run_from_device_at(Precision::Fp32, 2, &parts)
+        .expect("from the writer's slots");
+    for (i, (g, w)) in rows(&got.answers).iter().zip(&want).enumerate() {
+        assert_same_rows(&format!("image {i}"), g, w);
+    }
+    // the runner read both slots and says when: the output read already waited for its stream
+    for read in [&first, &second] {
+        let done = read.completion().expect("a read was queued");
+        assert!(done.is_complete());
+    }
 }

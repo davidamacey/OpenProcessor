@@ -7,21 +7,71 @@
 //! it. A later step may let the first layer read the slices in place; that is an optimisation to
 //! take on evidence, not part of this contract.
 //!
+//! A part may carry the event its writer recorded ([`ReadyEvent`]) and a place for the event of
+//! the read ([`Consumed`]): the runner's stream waits for the first on the device before it copies
+//! the part, and records the second after the copy, so the host never waits for the writer and the
+//! writer learns when the slot may be reused (see [`super::handoff`]).
+//!
 //! Docs read: cudarc 0.19.10 `CudaStream::upgrade_device_ptr` ("Useful in conjunction with
-//! `CudaSlice::leak()`"), `CudaStream::memcpy_dtod`, `CudaSlice::leak`; cudakit 0.3.0 `Gpu` (one
-//! stream). The pattern is the one `views.rs` uses for the arena aliases.
+//! `CudaSlice::leak()`"), `CudaStream::memcpy_dtod`, `CudaStream::record_event`,
+//! `result::stream::wait_event`, `CudaSlice::leak`; cudakit 0.3.0 `Gpu` (one stream). The pattern
+//! is the one `views.rs` uses for the arena aliases.
 
-use cudakit::cudarc::driver::CudaSlice;
+use std::sync::Arc;
 
+use cudakit::cudarc::driver::{CudaEvent, CudaSlice, result, sys};
+
+use super::handoff::{Completion, Consumed, ReadyEvent};
 use super::{CudaRunError, DeviceInput, Runner};
 
 /// A range of device memory another stage wrote, to be read as part of a session's input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceSource {
     /// The device address of the first byte (`CUdeviceptr`).
     pub addr: u64,
     /// The bytes to read.
     pub bytes: usize,
+    /// The event the writer recorded after it filled the range, which the runner's stream waits
+    /// for before it reads; `None` when the writer's work is already done.
+    pub ready: Option<ReadyEvent>,
+    /// Where the runner leaves the event of its read, for the writer's slot to be gated on.
+    pub consumed: Option<Arc<Consumed>>,
+}
+
+impl DeviceSource {
+    /// A range the writer has finished with.
+    #[must_use]
+    pub fn new(addr: u64, bytes: usize) -> Self {
+        Self {
+            addr,
+            bytes,
+            ready: None,
+            consumed: None,
+        }
+    }
+
+    /// The same range, still being written until `ready` completes on the device.
+    #[must_use]
+    pub fn after(mut self, ready: ReadyEvent) -> Self {
+        self.ready = Some(ready);
+        self
+    }
+
+    /// The same range, the runner's read of it reported in `consumed`.
+    #[must_use]
+    pub fn reporting(mut self, consumed: Arc<Consumed>) -> Self {
+        self.consumed = Some(consumed);
+        self
+    }
+}
+
+/// The runner's own event, recorded on its stream after a copy.
+struct Recorded(CudaEvent);
+
+impl Completion for Recorded {
+    fn is_complete(&self) -> bool {
+        self.0.is_complete()
+    }
 }
 
 /// Refuses parts that do not add up to exactly `expected` bytes, or that start at no address, so a
@@ -47,9 +97,10 @@ impl Runner {
     /// Copies `parts` one after another to the front of `input` on the runner's stream (one
     /// device-to-device copy each) and sets the input's length.
     ///
-    /// The caller guarantees the writer of each part is done (the model call's ready event was
-    /// waited for) and that the parts stay allocated until the queued copies have run, which the
-    /// runner's next synchronisation (the output read) ends.
+    /// The runner's stream waits, on the device, for each part's [`ReadyEvent`] before its copy,
+    /// and after the copy records an event into the part's [`Consumed`]. The caller guarantees that
+    /// the parts stay allocated until the queued copies have run, which the part's consumed event
+    /// (or the runner's next synchronisation, the output read) ends.
     ///
     /// # Errors
     ///
@@ -72,7 +123,12 @@ impl Runner {
             )));
         }
         let mut at = 0;
+        let mut waited: Option<ReadyEvent> = None;
         for part in parts {
+            if let Some(ready) = part.ready.filter(|r| waited != Some(*r)) {
+                self.wait_for(ready)?;
+                waited = Some(ready);
+            }
             let mut dst = input
                 .buffer
                 .try_slice_mut(at..at + part.bytes)
@@ -91,9 +147,33 @@ impl Runner {
             let copied = self.stream.memcpy_dtod(&from, &mut dst);
             let _pointer = from.leak();
             copied?;
+            if let Some(consumed) = &part.consumed {
+                consumed.queued(Arc::new(Recorded(self.stream.record_event(None)?)));
+            }
             at += part.bytes;
         }
         input.len = total;
+        Ok(())
+    }
+}
+
+impl Runner {
+    /// Make the runner's stream wait, on the device, for `ready` (`cuStreamWaitEvent`).
+    #[expect(
+        unsafe_code,
+        reason = "the event is another stage's raw CUevent; ReadyEvent::from_raw's contract keeps it alive until this call returns"
+    )]
+    fn wait_for(&self, ready: ReadyEvent) -> Result<(), CudaRunError> {
+        self.stream.context().bind_to_thread()?;
+        // SAFETY: the stream is live (owned by the runner); `ready` is a live CUevent of this
+        // context (`ReadyEvent::from_raw`), which only has to exist at the time of the call.
+        unsafe {
+            result::stream::wait_event(
+                self.stream.cu_stream(),
+                ready.raw() as sys::CUevent,
+                sys::CUevent_wait_flags::CU_EVENT_WAIT_DEFAULT,
+            )
+        }?;
         Ok(())
     }
 }
@@ -103,7 +183,7 @@ mod tests {
     use super::*;
 
     fn part(addr: u64, bytes: usize) -> DeviceSource {
-        DeviceSource { addr, bytes }
+        DeviceSource::new(addr, bytes)
     }
 
     #[test]

@@ -164,7 +164,6 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
     fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
         for job in &jobs {
-            job.wait_ready().map_err(Fault::Failed)?;
             check_inputs(&self.id, job)?;
         }
         let full = self.forward.forward(&jobs)?;
@@ -225,7 +224,9 @@ pub fn fault(error: &dyn std::error::Error) -> Fault {
     }
 }
 
-/// The device ranges of each job's first input, in job order, and the rows they hold together.
+/// The device ranges of each job's first input, in job order, and the rows they hold together. A
+/// range carries its writer's event (the session's stream waits for it) and the place the
+/// session leaves the event of its read.
 ///
 /// # Errors
 ///
@@ -247,10 +248,13 @@ pub fn first_inputs(jobs: &[&InferJob]) -> Result<(Vec<DeviceSource>, Vec<usize>
             .ok_or_else(|| {
                 Fault::Failed(format!("input {:?}: shape {:?}", span.name, span.shape))
             })?;
-        parts.push(DeviceSource {
-            addr: span.addr,
-            bytes: span.len,
-        });
+        let mut part = DeviceSource::new(span.addr, span.len);
+        if let Some(handoff) = &job.ready {
+            part = part
+                .after(handoff.event())
+                .reporting(Arc::clone(handoff.consumed()));
+        }
+        parts.push(part);
         rows.push(n);
     }
     Ok((parts, rows))

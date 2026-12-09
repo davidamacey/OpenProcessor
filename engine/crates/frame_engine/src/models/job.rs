@@ -10,7 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::{DeviceRange, OutputTensor};
+use gpu_frame::{DeviceRange, Gate, OutputTensor};
+use gpu_nn::net::cuda::{Completion, Consumed, ReadyEvent};
 use gpu_runtime::{Job, JobError};
 use tokio::sync::oneshot;
 
@@ -108,37 +109,85 @@ pub fn rows(inputs: &[InputSpan]) -> i64 {
         .unwrap_or(1)
 }
 
-/// Whether the device is done with the input a writer was filling, so a model may read it
-/// (plan section 6.1, "device-to-device hand-off by event"). The writer records an event on its
-/// stream; the model waits for it on its own stream rather than the host waiting for the writer.
-pub trait Ready: Send + Sync {
-    /// Block (the model's runner thread, never an async worker) until the writer's work is done.
+/// What the stage that wrote a call's input slot hands the model that reads it (plan section 6.1,
+/// "device-to-device hand-off by event"): the event it recorded on its stream after the writes, for
+/// the model's stream to wait on, and the place the model leaves the event of its read in. Nothing
+/// here waits on the host: the model orders its stream after the writer's, and the writer gates the
+/// slot's reuse on the model's read ([`Self::slot_gate`]).
+pub struct Handoff {
+    event: ReadyEvent,
+    consumed: Arc<Consumed>,
+    // keeps what the raw handle names alive for as long as the model call can use it
+    keep: Arc<dyn EventHandle>,
+}
+
+/// A device event whose raw handle another stage's stream can wait on.
+pub trait EventHandle: Send + Sync + 'static {
+    /// The `CUevent` handle, valid while this value lives.
+    fn raw_handle(&self) -> usize;
+
+    /// Block the calling thread until the event completes: for a consumer that cannot wait on the
+    /// device (the model server in another process). Never call it on an async worker.
     ///
     /// # Errors
     ///
     /// The wait failed: a sticky device error.
-    fn wait(&self) -> Result<(), String>;
+    fn wait_host(&self) -> Result<(), String>;
 }
 
-/// A [`Ready`] over a device backend's event: the host-side wait the backend offers. A CUDA
-/// family waits on its own stream instead (`cuStreamWaitEvent`) and does not call [`Ready::wait`].
-pub struct DeviceEvent<D: gpu_runtime::DeviceBackend> {
-    device: Arc<D>,
-    event: D::Event,
-}
+impl Handoff {
+    /// The hand-off of `event`, which this value keeps alive: the handle a model's stream waits on
+    /// therefore outlives the model call that carries it.
+    #[expect(
+        unsafe_code,
+        reason = "ReadyEvent::from_raw takes a raw CUevent; the Arc this value holds keeps it live"
+    )]
+    pub fn of<E: EventHandle>(event: Arc<E>) -> Arc<Self> {
+        // SAFETY: `event` is a live event of the engine's context and is held by the hand-off
+        // for as long as a model call can use the handle.
+        let ready = unsafe { ReadyEvent::from_raw(event.raw_handle()) };
+        Arc::new(Self {
+            event: ready,
+            consumed: Consumed::new(),
+            keep: event,
+        })
+    }
 
-impl<D: gpu_runtime::DeviceBackend> DeviceEvent<D> {
-    /// `event`, recorded by a writer on `device`.
-    pub fn new(device: Arc<D>, event: D::Event) -> Self {
-        Self { device, event }
+    /// Block until the writer's work is done, for a model that runs in another process. The
+    /// in-process models never call it: their streams wait on the device.
+    ///
+    /// # Errors
+    ///
+    /// The wait failed.
+    pub fn wait_host(&self) -> Result<(), String> {
+        self.keep.wait_host()
+    }
+
+    /// The writer's event.
+    pub fn event(&self) -> ReadyEvent {
+        self.event
+    }
+
+    /// Where the model leaves the event of its read.
+    pub fn consumed(&self) -> &Arc<Consumed> {
+        &self.consumed
+    }
+
+    /// The gate to release the slot behind, once the call ended: the model's read of it, when it
+    /// queued one. `None` when it never did (the call failed first), so nothing reads the slot.
+    pub fn slot_gate(&self) -> Option<Arc<dyn Gate>> {
+        self.consumed
+            .completion()
+            .map(|read| Arc::new(ReadGate(read)) as Arc<dyn Gate>)
     }
 }
 
-impl<D: gpu_runtime::DeviceBackend> Ready for DeviceEvent<D> {
-    fn wait(&self) -> Result<(), String> {
-        self.device
-            .synchronize(&self.event)
-            .map_err(|e| e.to_string())
+/// A model's read of a slot as the gate of the slot.
+struct ReadGate(Arc<dyn Completion>);
+
+impl Gate for ReadGate {
+    fn is_complete(&self) -> bool {
+        self.0.is_complete()
     }
 }
 
@@ -192,8 +241,9 @@ pub struct InferJob {
     pub inputs: Vec<InputSpan>,
     /// The outputs to give, in this order.
     pub outputs: Vec<String>,
-    /// The writer of the inputs, when it is still working: the model waits for it before reading.
-    pub ready: Option<Arc<dyn Ready>>,
+    /// The writer's hand-off, when the writer's kernels may still be running: the model's stream
+    /// waits for its event on the device before it reads.
+    pub ready: Option<Arc<Handoff>>,
     reply: oneshot::Sender<Result<Outputs, JobError>>,
     _settle: Settle,
 }
@@ -214,7 +264,7 @@ impl InferJob {
         id: u64,
         inputs: Vec<InputSpan>,
         outputs: Vec<String>,
-        ready: Option<Arc<dyn Ready>>,
+        ready: Option<Arc<Handoff>>,
     ) -> (
         Self,
         oneshot::Receiver<Result<Outputs, JobError>>,
@@ -231,15 +281,6 @@ impl InferJob {
             _settle: Settle(Arc::clone(&flight)),
         };
         (job, answer, flight)
-    }
-
-    /// Wait until the inputs' writer is done; a job with no writer pending is ready at once.
-    ///
-    /// # Errors
-    ///
-    /// The writer's wait failed.
-    pub fn wait_ready(&self) -> Result<(), String> {
-        self.ready.as_ref().map_or(Ok(()), |ready| ready.wait())
     }
 }
 
@@ -323,17 +364,39 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_job_with_no_writer_pending_is_ready() {
-        struct Failing;
-        impl Ready for Failing {
-            fn wait(&self) -> Result<(), String> {
-                Err("sticky".into())
-            }
+    struct Fake(usize);
+
+    impl EventHandle for Fake {
+        fn raw_handle(&self) -> usize {
+            self.0
         }
-        let (job, _a, _f) = InferJob::new(1, vec![], vec![], None);
-        assert_eq!(job.wait_ready(), Ok(()));
-        let (job, _a, _f) = InferJob::new(2, vec![], vec![], Some(Arc::new(Failing)));
-        assert_eq!(job.wait_ready(), Err("sticky".into()));
+
+        fn wait_host(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    struct Done(std::sync::atomic::AtomicBool);
+
+    impl Completion for Done {
+        fn is_complete(&self) -> bool {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn a_slot_is_gated_on_the_models_read_only_once_the_model_queued_one() {
+        let handoff = Handoff::of(Arc::new(Fake(0x40)));
+        assert_eq!(handoff.event().raw(), 0x40);
+        assert!(
+            handoff.slot_gate().is_none(),
+            "nothing read the slot: it is free to go"
+        );
+        let read = Arc::new(Done(std::sync::atomic::AtomicBool::new(false)));
+        handoff.consumed().queued(read.clone());
+        let gate = handoff.slot_gate().expect("a read is queued");
+        assert!(!gate.is_complete(), "the read has not finished");
+        read.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(gate.is_complete());
     }
 }

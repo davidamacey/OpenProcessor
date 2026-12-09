@@ -251,7 +251,6 @@ impl<D: DeviceBackend> Model<D> for StubModel<D> {
         let mut answers = Vec::with_capacity(batch.items.len());
         for item in &batch.items {
             let job = &item.item;
-            job.wait_ready().map_err(Fault::Failed)?;
             check_inputs(job).map_err(|e| Fault::Failed(e.to_string()))?;
             answers.push(
                 answer(&self.spec, rows(&job.inputs), &job.outputs)

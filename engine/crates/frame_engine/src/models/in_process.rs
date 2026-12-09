@@ -11,9 +11,10 @@
 //!   with its job running it waits, for at most [`DRAIN_BOUND`], for the unit to finish. This is
 //!   the one blocking wait in the path; it lasts a unit's run, milliseconds, and it replaces
 //!   handing a freed slice to a writer under a running kernel.
-//! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Ready`] event, so the
-//!   model waits for the kernels that filled its input on the device instead of the host waiting
-//!   for them before it asks.
+//! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Handoff`]: the model's stream
+//!   waits for the kernels that filled its input on the device (`cuStreamWaitEvent`) instead of
+//!   the host waiting for them before it asks, and the model leaves the event of its read for the
+//!   writer to gate the slot's reuse on.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -29,7 +30,7 @@ use gpu_runtime::{
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::time::Instant;
 
-use super::job::{Flight, InferJob, InputSpan, Ready, ShapeKey};
+use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey};
 use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
@@ -97,7 +98,20 @@ where
         &self.registry
     }
 
-    /// One call, queued as `queueing`, whose inputs are still being written by `ready`.
+    /// One call, queued as the filling's default, whose input is still being written behind `ready`.
+    ///
+    /// # Errors
+    ///
+    /// As [`ModelCalls::infer`].
+    pub async fn infer_after(
+        &self,
+        call: InferCall<'_>,
+        ready: Option<Arc<Handoff>>,
+    ) -> Result<Vec<OutputTensor>, CallError> {
+        self.infer_with(call, self.queueing, ready).await
+    }
+
+    /// One call, queued as `queueing`, whose inputs are still being written behind `ready`.
     ///
     /// # Errors
     ///
@@ -106,7 +120,7 @@ where
         &self,
         call: InferCall<'_>,
         queueing: Queueing,
-        ready: Option<Arc<dyn Ready>>,
+        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
         let inputs = call
             .inputs
@@ -132,7 +146,7 @@ where
         outputs: Vec<String>,
         deadline: Instant,
         queueing: Queueing,
-        ready: Option<Arc<dyn Ready>>,
+        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
         let bound =
             call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
