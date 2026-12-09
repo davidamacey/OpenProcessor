@@ -184,27 +184,75 @@ impl ProgramSet {
         (batch, per_image): (usize, usize),
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        if batch == 0 || batch > self.max_batch {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {}",
-                self.max_batch
-            )));
-        }
+        let Self {
+            runner,
+            residents,
+            input: staged,
+            max_batch,
+            ..
+        } = self;
+        let resident = resident(residents, *max_batch, key, batch)?;
         if input.len() != batch * per_image {
             return Err(DeviceError::Batch(format!(
                 "{} input bytes for {batch} images of {per_image} bytes",
                 input.len()
             )));
         }
-        let Some(resident) = self.residents.iter_mut().find(|r| r.key == key) else {
-            return Err(DeviceError::Batch(format!("no program of key {key}")));
-        };
-        self.runner.upload_input(input, &mut self.input)?;
-        let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut resident.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        runner.upload_input(input, staged)?;
+        launch(runner, resident, batch, staged)
     }
+
+    /// Runs `batch` rows of token ids (`[batch][len]`) through the program of `key`, which must be
+    /// fed ids, and returns its output buffer. The ids are checked against the program's
+    /// vocabulary before anything is queued.
+    pub(crate) fn run_ids(
+        &mut self,
+        key: usize,
+        batch: usize,
+        ids: &[i32],
+    ) -> Result<Vec<f32>, DeviceError> {
+        let Self {
+            runner,
+            residents,
+            input: staged,
+            max_batch,
+            ..
+        } = self;
+        let resident = resident(residents, *max_batch, key, batch)?;
+        resident.bound[batch - 1].upload_ids(runner, ids, staged)?;
+        launch(runner, resident, batch, staged)
+    }
+}
+
+/// The program of `key`, after the checks every run shares: a batch the set was built for.
+fn resident(
+    residents: &mut [Resident],
+    max_batch: usize,
+    key: usize,
+    batch: usize,
+) -> Result<&mut Resident, DeviceError> {
+    if batch == 0 || batch > max_batch {
+        return Err(DeviceError::Batch(format!(
+            "a batch of {batch} on a session built for 1 to {max_batch}"
+        )));
+    }
+    residents
+        .iter_mut()
+        .find(|r| r.key == key)
+        .ok_or_else(|| DeviceError::Batch(format!("no program of key {key}")))
+}
+
+/// Queues the program of `resident` for `batch` inputs already uploaded and reads its output.
+fn launch(
+    runner: &Runner,
+    resident: &mut Resident,
+    batch: usize,
+    staged: &DeviceInput,
+) -> Result<Vec<f32>, DeviceError> {
+    let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
+    let bound = &mut resident.bound[batch - 1];
+    bound.run(runner, staged, &weights)?;
+    Ok(bound.read_output(runner)?)
 }
 
 /// The model on a card.

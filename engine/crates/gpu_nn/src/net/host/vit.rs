@@ -97,6 +97,7 @@ fn attention(mem: &mut Memory<'_>, a: &Sdpa) {
         heads: a.heads,
         head_dim: a.head_dim,
         scale: a.scale,
+        causal: a.causal,
     };
     let layout = |v: View| -> Layout { mem.layout(v.buf) };
     let (q, k, v) = (mem.read(a.q), mem.read(a.k), mem.read(a.v));

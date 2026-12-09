@@ -15,12 +15,13 @@ use crate::reference::yolo::{
 };
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
+mod clip;
 mod vit;
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError,
-    RowForm, Step, View,
+    ProgramInput, RowForm, Step, View,
 };
 
 /// Why a host run did not start or finish.
@@ -69,6 +70,8 @@ struct Memory<'a> {
     arena: &'a Arena,
     program: &'a Program,
     batch: usize,
+    /// The token ids of a token program, `[batch][len]`; empty for planar input.
+    ids: &'a [i32],
 }
 
 impl Memory<'_> {
@@ -133,6 +136,13 @@ pub struct Feed<'a> {
     pub data: &'a [f32],
 }
 
+/// What a run is fed: the planar `uint8` input or the token ids.
+#[derive(Debug, Clone, Copy)]
+enum Input<'a> {
+    Planes(&'a [u8]),
+    Tokens(&'a [i32]),
+}
+
 /// Runs `program` for `batch` images of planar `uint8` input (`[batch][3][h][w]`) and returns the
 /// output buffer (`[batch][rows][c]`).
 ///
@@ -142,7 +152,8 @@ pub struct Feed<'a> {
 /// # Errors
 ///
 /// [`HostError::Program`] for an invalid program; [`HostError::Operands`] when the weights, the
-/// arena offsets (a buffer outside the arena or unaligned) or the input do not fit it.
+/// arena offsets (a buffer outside the arena or unaligned) or the input do not fit it, or the
+/// program is fed token ids.
 pub fn run(
     program: &Program,
     weights: &[Vec<f32>],
@@ -167,15 +178,47 @@ pub fn run_with(
     input: &[u8],
     feeds: &[Feed<'_>],
 ) -> Result<Vec<f32>, HostError> {
+    execute(program, weights, arena, batch, Input::Planes(input), feeds)
+}
+
+/// Runs a program fed token ids (`[batch][len]`, each in `0..vocab`) and returns the output buffer.
+///
+/// # Errors
+///
+/// As [`run`]; [`HostError::Operands`] for ids of the wrong count or an id outside the
+/// vocabulary (named, with its position).
+pub fn run_tokens(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    ids: &[i32],
+) -> Result<Vec<f32>, HostError> {
+    execute(program, weights, arena, batch, Input::Tokens(ids), &[])
+}
+
+fn execute(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: Input<'_>,
+    feeds: &[Feed<'_>],
+) -> Result<Vec<f32>, HostError> {
     program.validate()?;
     check_operands(program, weights, arena, batch, input)?;
     check_feeds(program, batch, feeds)?;
     let words = usize::try_from(arena.total_bytes / 4).unwrap_or(usize::MAX);
+    let (planes, ids): (&[u8], &[i32]) = match input {
+        Input::Planes(bytes) => (bytes, &[]),
+        Input::Tokens(ids) => (&[], ids),
+    };
     let mut mem = Memory {
         words: vec![0; words],
         arena,
         program,
         batch,
+        ids,
     };
     for feed in feeds {
         let bits: Vec<u32> = feed.data.iter().map(|v| v.to_bits()).collect();
@@ -183,7 +226,7 @@ pub fn run_with(
     }
     for step in &program.steps {
         match step {
-            Step::First(f) => first(&mut mem, weights, f, input),
+            Step::First(f) => first(&mut mem, weights, f, planes),
             Step::Conv(c) => convolve(&mut mem, weights, c),
             Step::MaxPool5(p) => pool(&mut mem, p, false),
             Step::MaxBlur(m) => max_blur_step(&mut mem, weights, m),
@@ -203,6 +246,9 @@ pub fn run_with(
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
+            Step::ChannelScale(c) => clip::scale(&mut mem, c),
+            Step::Gather(g) => clip::gather(&mut mem, weights, g),
+            Step::PoolEot(p) => clip::eot(&mut mem, p),
         }
     }
     let out = program.output;
@@ -234,7 +280,7 @@ fn check_operands(
     weights: &[Vec<f32>],
     arena: &Arena,
     batch: usize,
-    input: &[u8],
+    input: Input<'_>,
 ) -> Result<(), HostError> {
     let bad = |message: String| Err(HostError::Operands(message));
     if weights.len() != program.weights.len() {
@@ -253,13 +299,36 @@ fn check_operands(
             ));
         }
     }
-    let (h, w) = program.input_hw;
-    if input.len() != batch * 3 * h * w {
-        return bad(format!(
-            "input has {} bytes, {} expected",
-            input.len(),
-            batch * 3 * h * w
-        ));
+    match (program.input, input) {
+        (ProgramInput::Planes { .. }, Input::Planes(bytes)) => {
+            if bytes.len() != program.input.bytes(batch) {
+                return bad(format!(
+                    "input has {} bytes, {} expected",
+                    bytes.len(),
+                    program.input.bytes(batch)
+                ));
+            }
+        }
+        (ProgramInput::Tokens { len, vocab }, Input::Tokens(ids)) => {
+            if ids.len() != batch * len {
+                return bad(format!("{} token ids, {} expected", ids.len(), batch * len));
+            }
+            if let Some((at, id)) = ids
+                .iter()
+                .enumerate()
+                .find(|(_, id)| usize::try_from(**id).map_or(true, |row| row >= vocab))
+            {
+                return bad(format!(
+                    "token id {id} at position {at} is outside the vocabulary of {vocab}"
+                ));
+            }
+        }
+        (ProgramInput::Planes { .. }, Input::Tokens(_)) => {
+            return bad("token ids given to a program fed planar pixels".to_owned());
+        }
+        (ProgramInput::Tokens { .. }, Input::Planes(_)) => {
+            return bad("planar pixels given to a program fed token ids".to_owned());
+        }
     }
     if arena.offsets.len() != program.buffers.len() {
         return bad("one arena offset per buffer is required".to_owned());

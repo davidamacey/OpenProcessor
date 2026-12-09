@@ -23,7 +23,7 @@
 //! padding.
 
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
-use gpu_nn::net::{FirstConv, Program, Step, View, WeightId};
+use gpu_nn::net::{FirstConv, Program, ProgramInput, Step, View, WeightId};
 use gpu_nn::shape::Activation;
 
 use super::builder::{self, WeightPlan, channels};
@@ -143,7 +143,7 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
             }
         }
     };
-    let (program, weights) = b.finish((size, size), output.buf);
+    let (program, weights) = b.finish(ProgramInput::Planes { hw: (size, size) }, output.buf);
     Ok(Lowered {
         program,
         weights,
@@ -246,6 +246,7 @@ fn blocks(b: &mut Builder, spec: &PeSpec, bucket: Bucket, x: View, n: usize) {
             heads: spec.heads,
             head_dim: hd,
             scale: (hd as f32).powf(-0.5),
+            causal: false,
         }));
         let weight = b.plain(&format!("{attn}.out_proj.weight"), w * w);
         let bias = b.plain(&format!("{attn}.out_proj.bias"), w);
@@ -351,6 +352,7 @@ fn pool(b: &mut Builder, spec: &PeSpec, bucket: Bucket, tokens: View) -> View {
         heads,
         head_dim: w / heads,
         scale: ((w / heads) as f32).powf(-0.5),
+        causal: false,
     }));
     let weight = b.plain("attn_pool.attn.out_proj.weight", w * w);
     let bias = b.plain("attn_pool.attn.out_proj.bias", w);

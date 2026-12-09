@@ -25,7 +25,9 @@
 //! true `tanh`, so a test of this lowering against it proves the identity.
 
 use gpu_nn::net::vit::{Linear, Rows, Sdpa};
-use gpu_nn::net::{Conv, ConvKind, FirstConv, MaxBlur, Program, Step, View, WeightId};
+use gpu_nn::net::{
+    Conv, ConvKind, FirstConv, MaxBlur, Program, ProgramInput, Step, View, WeightId,
+};
 use gpu_nn::shape::Activation;
 
 use super::spec::CctSpec;
@@ -171,7 +173,12 @@ pub fn lower(spec: &CctSpec, stop: Stop) -> Result<Lowered, SpecError> {
             }
         }
     };
-    let (program, weights) = b.finish((spec.input_height, spec.input_width), output.buf);
+    let (program, weights) = b.finish(
+        ProgramInput::Planes {
+            hw: (spec.input_height, spec.input_width),
+        },
+        output.buf,
+    );
     Ok(Lowered { program, weights })
 }
 
@@ -387,6 +394,7 @@ fn block(b: &mut B, spec: &CctSpec, (prefix, x, rows): (&str, View, usize), s: &
         heads: spec.heads,
         head_dim: hd,
         scale: (hd as f32).powf(-0.5),
+        causal: false,
     }));
     let weight = b.plain(&format!("{prefix}.attn.out.weight"), w * w);
     let bias = b.plain(&format!("{prefix}.attn.out.bias"), w);
@@ -459,6 +467,7 @@ fn reducer(b: &mut B, spec: &CctSpec, x: View) -> View {
         heads: spec.reducer_heads,
         head_dim: hd,
         scale: (hd as f32).powf(-0.5),
+        causal: false,
     }));
     let raw = b.plain("reducer.query", slots * w);
     b.push(Step::SetRows(Rows {

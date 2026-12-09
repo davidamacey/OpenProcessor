@@ -1,7 +1,7 @@
 //! The accumulator of a lowering: buffers, weights and steps, in launch order. Shared by the
 //! families of this crate; `S` is a family's own description of where a weight comes from.
 
-use gpu_nn::net::{BufferDesc, BufferId, Program, Step, View, WeightDesc, WeightId};
+use gpu_nn::net::{BufferDesc, BufferId, Program, ProgramInput, Step, View, WeightDesc, WeightId};
 
 /// One weight of the program: its source and its element count.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,19 +56,26 @@ impl<S> Builder<S> {
         self.steps.push(step);
     }
 
-    /// The program that reads the `u8` planes of `input_hw` and answers `output`, and its weights.
+    /// The steps queued so far.
     #[must_use]
-    pub fn finish(
-        self,
-        input_hw: (usize, usize),
-        output: BufferId,
-    ) -> (Program, Vec<WeightPlan<S>>) {
+    pub fn steps_len(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Drops every step after the first `len`: a program that stops at an earlier stage.
+    pub fn truncate_steps(&mut self, len: usize) {
+        self.steps.truncate(len);
+    }
+
+    /// The program fed `input` that answers `output`, and its weights.
+    #[must_use]
+    pub fn finish(self, input: ProgramInput, output: BufferId) -> (Program, Vec<WeightPlan<S>>) {
         (
             Program {
                 buffers: self.buffers,
                 weights: self.descs,
                 steps: self.steps,
-                input_hw,
+                input,
                 output,
             },
             self.weights,

@@ -286,3 +286,14 @@ class = "exact"
 
 [kernels.obb_rows_topk_f32]
 class = "exact"
+
+# The `clip` area (card P4.4): a product of two FP32 values is rounded once, so it is the correctly
+# rounded product the f64 oracle gives; the gather and the pooling are copies.
+[kernels.clip_scale_f32]
+class = "exact"
+
+[kernels.clip_gather_f32]
+class = "exact"
+
+[kernels.clip_eot_f32]
+class = "exact"

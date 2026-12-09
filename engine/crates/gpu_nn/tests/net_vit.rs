@@ -4,7 +4,9 @@
 
 use gpu_nn::net::host::{Arena, Feed, run_with};
 use gpu_nn::net::vit::{InPlace, Linear, Rope, Rows, Sdpa};
-use gpu_nn::net::{BufferDesc, BufferId, Program, ProgramError, Step, View, WeightDesc, WeightId};
+use gpu_nn::net::{
+    BufferDesc, BufferId, Program, ProgramError, ProgramInput, Step, View, WeightDesc, WeightId,
+};
 use gpu_nn::reference::linear::{LinearOperands, linear};
 use gpu_nn::shape::Layout;
 
@@ -25,7 +27,7 @@ fn program(buffers: &[(usize, usize)], weights: &[usize], steps: Vec<Step>) -> P
             .collect(),
         weights: weights.iter().map(|&len| WeightDesc { len }).collect(),
         steps,
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(0),
     }
 }
@@ -157,6 +159,7 @@ fn attention_refuses_a_head_the_kernel_does_not_take_and_keys_apart_from_values(
             heads: 2,
             head_dim,
             scale: 1.0,
+            causal: false,
         })
     };
     let buffers = |c| [(1, c), (1, c), (1, c)];

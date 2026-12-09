@@ -74,7 +74,7 @@ pub struct Rope {
     pub sin: WeightId,
 }
 
-/// Attention of `lq` queries over `lk` keys per head, no mask.
+/// Attention of `lq` queries over `lk` keys per head, with no mask or the causal one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sdpa {
     /// Queries, `heads * head_dim` channels, `lq` tokens.
@@ -95,6 +95,8 @@ pub struct Sdpa {
     pub head_dim: usize,
     /// The score scale.
     pub scale: f32,
+    /// Query `i` sees the keys `0..=i` only (`is_causal=True`); needs `lq == lk`.
+    pub causal: bool,
 }
 
 /// A table of `rows` tokens, added to or written into the first `rows` tokens of every image.
@@ -166,6 +168,9 @@ impl Program {
                 self.check_view(step, a.out, a.lq)?;
                 if a.lq == 0 || a.lk == 0 || a.heads == 0 {
                     return Err(bad("an attention with no queries, keys or heads"));
+                }
+                if a.causal && a.lq != a.lk {
+                    return Err(bad("a causal attention has as many queries as keys"));
                 }
                 if a.head_dim == 0 || a.head_dim > MAX_HEAD_DIM {
                     return Err(bad("a head width the attention kernel does not take"));

@@ -1,33 +1,46 @@
 //! The MobileCLIP2-S2 image tower and the two text towers as families of the in-process path
-//! (card P4.4): wiring only, refusing until the lowering and the registry wiring exist.
+//! (card P4.4): wiring only, behind the existing [`gpu_runtime::ModelBuilder`] trait.
 //!
-//! [`ClipBuilder`] reads a converted model's manifest, names which tower it is and checks its
-//! spec (`vit_rs::mobileclip::MciSpec`, `vit_rs::text::TextSpec`), then refuses to build with a
-//! typed error naming what is missing. It does not implement [`gpu_runtime::ModelBuilder`] yet:
-//! that trait's `scratch_bytes` is the memory plan of a lowered program, and `vit_rs` has the
-//! reference forward of these towers but not their lowering to a `gpu_nn` program (the steps they
-//! need that `gpu_nn` lacks are listed in `vit_rs/README.md`). The frame engine keeps calling the
-//! model server for `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` and
-//! `pe_text_encoder`; there is no silent fallback to another path.
+//! [`ClipBuilder`] reads a converted model's manifest, names which tower it is, checks its spec
+//! (`vit_rs::mobileclip::MciSpec`, `vit_rs::text::TextSpec`) and lowers it. It answers what the
+//! registry asks before it reads a weight, `scratch_bytes`, from the family's own memory plan of the
+//! lowered program ([`vit_rs::plan::arena`]), and refuses to build: [`vit_rs::clip::DeviceSession`]
+//! exists (its device legs are the wave's), but the registry's scratch slot, governor lease and
+//! weight store reach it only with the engine wiring (card P2.4), so until then no CLIP-family model
+//! is served natively and the frame engine keeps calling the model server for
+//! `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` and `pe_text_encoder`. The refusal is
+//! typed ([`ClipError`]) and names what is missing; there is no silent fallback to another path. The
+//! tensor `ModelInfer` front of the card (the KServe inputs of these three models) is not built.
 
+use std::marker::PhantomData;
+
+use gpu_nn::net::Program;
+use gpu_runtime::{
+    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, PlanError, ScratchSlot,
+};
+use gpu_sched::Batch;
 use vit_rs::SpecError;
 use vit_rs::manifest::Manifest;
-use vit_rs::mobileclip::MciSpec;
-use vit_rs::text::TextSpec;
+use vit_rs::mobileclip::{self, MciSpec};
+use vit_rs::text::{self, TextSpec};
+
+use super::job::{InferJob, Outputs, ShapeKey};
 
 /// Why a CLIP-family model is not served natively.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClipError {
-    /// The manifest or its spec is not a tower this build knows.
+    /// The manifest or its spec is not a tower this build knows, or the tower cannot be lowered.
     #[error("clip manifest: {0}")]
     Spec(#[from] SpecError),
-    /// The tower has a reference forward but no lowering to a device program yet.
+    /// `vit_rs::clip::DeviceSession` exists but the registry does not build it yet: it needs the
+    /// model's scratch slot, the governor lease and the weight store of the engine wiring (P2.4).
     #[error(
-        "the {0} tower is not lowered to a device program yet (vit_rs has its reference forward); \
-         its model stays on the model server"
+        "the CLIP-family device session is not wired into the model registry yet (vit_rs has \
+         `clip::DeviceSession`); `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` \
+         and `pe_text_encoder` stay on the model server"
     )]
-    NotLowered(&'static str),
+    DeviceSessionNotWired,
 }
 
 /// Which tower a manifest describes, with its checked spec.
@@ -39,26 +52,36 @@ pub enum Tower {
     Text(Box<TextSpec>),
 }
 
-/// Reads a CLIP-family manifest; building is refused until the lowering exists.
-#[derive(Debug, Clone, PartialEq)]
+/// Builds one CLIP-family tower.
+#[derive(Debug, Clone)]
 pub struct ClipBuilder {
     tower: Tower,
+    program: Program,
 }
 
 impl ClipBuilder {
-    /// A builder of the tower `manifest` describes.
+    /// A builder of the tower `manifest` describes. A text tower is lowered for its full context
+    /// (the most tokens a row can have, which bounds the scratch of a shorter one).
     ///
     /// # Errors
     ///
     /// [`ClipError::Spec`] when the manifest is neither a MobileCLIP image tower nor a text tower,
-    /// or its spec is one this build does not take.
+    /// its spec is one this build does not take, or the tower cannot be lowered.
     pub fn new(manifest: &Manifest) -> Result<Self, ClipError> {
-        let tower = match manifest.architecture.as_str() {
-            "mobileclip" => Tower::Image(Box::new(MciSpec::from_manifest(manifest)?)),
-            "clip_text" => Tower::Text(Box::new(TextSpec::from_manifest(manifest)?)),
+        let (tower, program) = match manifest.architecture.as_str() {
+            "mobileclip" => {
+                let spec = MciSpec::from_manifest(manifest)?;
+                let lowered = mobileclip::lower(&spec, manifest, &mobileclip::Stop::Embedding)?;
+                (Tower::Image(Box::new(spec)), lowered.program)
+            }
+            "clip_text" => {
+                let spec = TextSpec::from_manifest(manifest)?;
+                let lowered = text::lower(&spec, spec.context_length, text::Stop::Embedding)?;
+                (Tower::Text(Box::new(spec)), lowered.program)
+            }
             other => return Err(SpecError::UnknownArchitecture(other.to_owned()).into()),
         };
-        Ok(Self { tower })
+        Ok(Self { tower, program })
     }
 
     /// The tower and its spec.
@@ -66,17 +89,37 @@ impl ClipBuilder {
     pub fn tower(&self) -> &Tower {
         &self.tower
     }
+}
 
-    /// Builds the model.
-    ///
-    /// # Errors
-    ///
-    /// Always [`ClipError::NotLowered`], naming the tower.
-    pub fn build(&self) -> Result<(), ClipError> {
-        Err(ClipError::NotLowered(match self.tower {
-            Tower::Image(_) => "MobileCLIP image",
-            Tower::Text(_) => "CLIP text",
-        }))
+impl<D: DeviceBackend> ModelBuilder<D> for ClipBuilder {
+    type Model = ClipModel<D>;
+
+    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
+        vit_rs::plan::arena(&self.program, batch_size as usize).map(|arena| arena.total_bytes)
+    }
+
+    fn build(&self, _ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
+        Err(LoadError::Failed(
+            ClipError::DeviceSessionNotWired.to_string(),
+        ))
+    }
+}
+
+/// The model type of the builder; nothing constructs one until the session is wired.
+pub struct ClipModel<D: DeviceBackend> {
+    _device: PhantomData<D>,
+}
+
+impl<D: DeviceBackend> Model<D> for ClipModel<D> {
+    type Job = InferJob;
+    type Key = ShapeKey;
+
+    fn run(
+        &mut self,
+        _scratch: &mut ScratchSlot<D>,
+        _batch: &Batch<InferJob, ShapeKey>,
+    ) -> Result<Vec<Outputs>, Fault> {
+        Err(Fault::Failed(ClipError::DeviceSessionNotWired.to_string()))
     }
 }
 
@@ -92,11 +135,11 @@ mod tests {
     }
 
     #[test]
-    fn each_tower_is_named_and_its_build_is_refused_by_name() {
-        for (folder, is_image, named) in [
-            ("tiny_mci", true, "MobileCLIP image"),
-            ("tiny_mc_text", false, "CLIP text"),
-            ("tiny_pe_text", false, "CLIP text"),
+    fn each_tower_is_named_and_lowered() {
+        for (folder, is_image) in [
+            ("tiny_mci", true),
+            ("tiny_mc_text", false),
+            ("tiny_pe_text", false),
         ] {
             let builder = ClipBuilder::new(&fixture(folder)).expect("a tower");
             assert_eq!(
@@ -104,9 +147,25 @@ mod tests {
                 is_image,
                 "{folder}"
             );
-            let error = builder.build().expect_err("not lowered");
-            assert_eq!(error, ClipError::NotLowered(named));
-            assert!(error.to_string().contains("model server"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_scratch_of_each_tower_is_its_memory_plan_and_grows_with_the_batch() {
+        for folder in ["tiny_mci", "tiny_mc_text", "tiny_pe_text"] {
+            let builder = ClipBuilder::new(&fixture(folder)).expect("a tower");
+            let scratch = |batch: u32| {
+                ModelBuilder::<gpu_runtime::fake::FakeDevice>::scratch_bytes(&builder, batch)
+                    .expect("a plan")
+            };
+            let plan = |batch: usize| {
+                vit_rs::plan::arena(&builder.program, batch)
+                    .expect("a plan")
+                    .total_bytes
+            };
+            assert_eq!(scratch(1), plan(1), "{folder}");
+            assert_eq!(scratch(4), plan(4), "{folder}");
+            assert!(scratch(4) > scratch(1), "{folder}");
         }
     }
 

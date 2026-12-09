@@ -9,8 +9,8 @@ use gpu_nn::net::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, ObbNmsBuffers, Soft
 use gpu_nn::net::host::{Arena, Feed, run_with};
 use gpu_nn::net::vit::Linear;
 use gpu_nn::net::{
-    BufferDesc, BufferId, Decode, DecodeBuffers, Program, ProgramError, RowForm, Step, View,
-    WeightDesc, WeightId,
+    BufferDesc, BufferId, Decode, DecodeBuffers, Program, ProgramError, ProgramInput, RowForm,
+    Step, View, WeightDesc, WeightId,
 };
 use gpu_nn::reference::obb::{decode, rows_nms, rows_topk, suppress};
 use gpu_nn::reference::select::topk;
@@ -94,7 +94,7 @@ fn classify(logit_c: usize) -> Program {
                 rows: 1,
             }),
         ],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(3),
     }
 }
@@ -228,7 +228,7 @@ fn the_dfl_step_equals_the_reference() {
             pixels,
             reg_max,
         })],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(1),
     };
     let src = values(BATCH * pixels * 64, 21, -4.0, 4.0);
@@ -323,7 +323,7 @@ fn obb_nms_program(scratch: usize) -> Program {
                 rows: BufferId(7),
             },
         })],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(7),
     }
 }
@@ -428,7 +428,7 @@ fn the_oriented_decode_step_equals_the_reference_in_both_angle_forms() {
                 levels: levels(),
                 form,
             })],
-            input_hw: (0, 0),
+            input: ProgramInput::Planes { hw: (0, 0) },
             output: BufferId(2),
         };
         let dist = values(BATCH * ANCHORS * 4, 41, 0.2, 6.0);
@@ -492,7 +492,7 @@ fn the_oriented_rows_of_the_one_to_one_head_equal_the_reference() {
             },
             form: RowForm::Oriented,
         })],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(6),
     };
     let (boxes, cls) = crowd(51);

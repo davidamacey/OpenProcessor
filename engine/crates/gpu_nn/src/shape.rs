@@ -23,6 +23,8 @@ pub enum Activation {
     Silu,
     /// `1 / (1 + e^-x)`.
     Sigmoid,
+    /// `max(x, 0)`.
+    Relu,
 }
 
 impl Activation {
@@ -32,6 +34,7 @@ impl Activation {
             Self::None => 0,
             Self::Silu => 1,
             Self::Sigmoid => 2,
+            Self::Relu => 3,
         }
     }
 }
@@ -72,7 +75,8 @@ pub struct ConvShape {
     pub w: usize,
     /// Input channels (the logical count; the weights' channel stride may be larger).
     pub c_in: usize,
-    /// Output channels (for a depthwise convolution, equal to `c_in`).
+    /// Output channels (for a depthwise convolution, a whole multiple of `c_in`: the channel
+    /// multiplier of `PyTorch`'s `groups = c_in`).
     pub c_out: usize,
     /// Kernel height and width.
     pub k: usize,
@@ -353,6 +357,8 @@ pub struct SdpaShape {
     pub head_dim: usize,
     /// The score scale, `head_dim^-0.5` as the model computes it.
     pub scale: f32,
+    /// Query `i` sees the keys `0..=i` only (`is_causal=True`); needs `lq == lk`.
+    pub causal: bool,
 }
 
 /// The shape of a row-table launch: the first `rows` tokens of `batch` images, `c` channels.
@@ -378,4 +384,30 @@ pub struct LinearShape {
     pub k: usize,
     /// Outputs per token.
     pub n: usize,
+}
+
+/// The shape of an embedding-gather launch: `batch` rows of `tokens` ids into `width`-channel
+/// tokens, from a table of `vocab` rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GatherShape {
+    /// Rows of ids in the batch.
+    pub batch: usize,
+    /// Ids per row.
+    pub tokens: usize,
+    /// Channels of an embedding.
+    pub width: usize,
+    /// Rows of the table.
+    pub vocab: usize,
+}
+
+/// The shape of an end-of-text pooling launch: the row at the first largest of `tokens` ids of
+/// each of `batch` images, `c` channels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EotShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Ids (and token rows) per image.
+    pub tokens: usize,
+    /// Channels of a token.
+    pub c: usize,
 }

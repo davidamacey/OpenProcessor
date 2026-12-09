@@ -133,3 +133,79 @@ fn the_device_runner_matches_the_host_runner_on_the_max_blur_pool() -> Result<()
     assert!(worst < 1e-5, "worst relative difference {worst}");
     Ok(())
 }
+
+/// Runs `program` on the device with `upload` filling the input, against the host runner's answer.
+fn device_run(
+    (program, weights): (&gpu_nn::net::Program, &[Vec<f32>]),
+    arena: &gpu_nn::net::host::Arena,
+    batch: usize,
+    feed: impl FnOnce(&Runner, &Bound, &mut gpu_nn::net::cuda::DeviceInput),
+) -> Result<Vec<f32>, cudakit::Error> {
+    let Some(runtime) = open()? else {
+        return Ok(Vec::new());
+    };
+    let runtime = std::sync::Arc::new(runtime);
+    let runner = Runner::load(&runtime)
+        .and_then(Runner::with_transformer)
+        .and_then(Runner::with_clip)
+        .expect("the areas are built and cuBLASLt loads");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, program, arena, batch, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(64).expect("an input buffer");
+    feed(&runner, &bound, &mut staged);
+    let stream = runner.stream();
+    let uploaded: Vec<CudaSlice<u8>> = weights
+        .iter()
+        .map(|w| {
+            let bytes: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stream.clone_htod(&bytes).expect("a weight")
+        })
+        .collect();
+    let refs: Vec<&CudaSlice<u8>> = uploaded.iter().collect();
+    bound.run(&runner, &staged, &refs).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    bound.run(&runner, &staged, &refs).expect("a second run");
+    assert_eq!(bound.read_output(&runner).expect("output"), got);
+    Ok(got)
+}
+
+#[test]
+fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), cudakit::Error> {
+    use crate::clip_programs::{arena_of, token_program};
+    let (program, weights) = token_program(true);
+    let arena = arena_of(&program, BATCH);
+    let ids = [1, 2, 5, 0, 3, 3, 4, 5];
+    let want = host::run_tokens(&program, &weights, &arena, BATCH, &ids).expect("the host run");
+    let got = device_run(
+        (&program, &weights),
+        &arena,
+        BATCH,
+        |runner, bound, staged| {
+            bound.upload_ids(runner, &ids, staged).expect("the ids");
+        },
+    )?;
+    if got.is_empty() {
+        return Ok(());
+    }
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-4, "worst relative difference {worst}");
+    // An id outside the vocabulary is refused before anything is queued.
+    let runtime = std::sync::Arc::new(open()?.expect("a device"));
+    let runner = Runner::load(&runtime)
+        .and_then(Runner::with_transformer)
+        .and_then(Runner::with_clip)
+        .expect("the areas are built");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(64).expect("an input buffer");
+    assert!(
+        bound
+            .upload_ids(&runner, &[1, 2, 6, 0, 3, 3, 4, 5], &mut staged)
+            .is_err()
+    );
+    Ok(())
+}

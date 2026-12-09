@@ -1,4 +1,4 @@
-//! The kernels of `elementwise`, `gelu`, `norm` and `attn` on a real device, through `cudakit::Runtime`:
+//! The kernels of `elementwise`, `gelu`, `norm`, `attn` and `clip` on a real device, through `cudakit::Runtime`:
 //! each result against the f64 oracle under the kernel's row of `engine/kernels/tolerances.toml`
 //! (the device's figure, which with the host emulation's and the oracle's against the framework
 //! sets the limit, plan section 7 rung 2), and against the host emulation (printed).
@@ -9,6 +9,13 @@
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture`
 
 mod attn;
+mod clip;
+#[expect(
+    dead_code,
+    reason = "the device legs run the token program only; the squeeze-excite block is the host tests'"
+)]
+#[path = "../clip_programs/mod.rs"]
+mod clip_programs;
 #[expect(
     dead_code,
     reason = "the device legs plant no defects and need no measuring switch"

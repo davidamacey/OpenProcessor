@@ -18,8 +18,9 @@ on `gpu_nn` and an FP32 host reference of every block. Card P3.2 adds the plate 
 | `reference` | the FP32 forward of every block and of the model as PyTorch states it (interleaved rotary pairs, the checkpoint's layouts), the oracle of the tests |
 | `cct` | the plate reader: `spec`, `tensors`, `graph` (lowering), `weights`, `reference`, `decode` (arg-max and text), `exec` (`HostSession`, `DeviceSession`) |
 | `arch::builder` | the accumulator of a lowering (buffers, weights, steps), shared by both families |
-| `mobileclip` | the MobileCLIP2-S2 image tower (card P4.4): `MciSpec`, the tensor table, and the FP32 reference forward of the converted, folded tower |
-| `text` | the CLIP-style text towers of MobileCLIP2-S2 and PE-Core (card P4.4): `TextSpec`, the tensor table, the FP32 reference forward from token ids |
+| `mobileclip` | the MobileCLIP2-S2 image tower (card P4.4): `MciSpec`, the tensor table, the FP32 reference forward of the converted, folded tower and its lowering (`graph`) |
+| `text` | the CLIP-style text towers of MobileCLIP2-S2 and PE-Core (card P4.4): `TextSpec`, the tensor table, the FP32 reference forward from token ids and its lowering (`graph`) |
+| `clip` | what the two lowered towers share: the weight recipes, `HostSession` and `DeviceSession` |
 
 The crate names no driver and no kernel. `gpu_nn` owns the kernels (areas `attn`, `norm`, `gelu`),
 their launchers and the host runner; this crate owns what is specific to the family.
@@ -134,17 +135,32 @@ tokens, PE's causal and variable up to 32. The tokenizer stays in Python; the to
 weights; goldens are the *unfolded* source model, so agreement proves the folds exact). `clip_refusals.rs` holds
 the typed refusals.
 
-**Not lowered yet.** These towers have no `gpu_nn::net::Program` lowering, so no host or device session and no
-registry builder. The steps `gpu_nn` lacks (all new kernels, in areas the card does not list) are:
+## The CLIP family lowered (card P4.4)
 
-- the squeeze-excite gate: a mean over a map's pixels, a ReLU, and a per-channel multiply of a map by a vector
-  (with the sigmoid already available as a convolution activation);
-- the mean over pixels of the head (before the projection);
-- a depthwise convolution with a channel multiplier of 2 (every downsampling and the head), or a channel-duplicating
-  step in front of the existing depthwise one;
-- for the text towers: an input of token ids (a gather from the embedding table; `Program` input is `uint8` planes
-  only), a causal flag on `Sdpa` (PE), and a pooling of the row at the largest id.
+`mobileclip::graph::lower` and `text::graph::lower` turn the towers into `gpu_nn::net::Program`s (the same flat steps over
+the same buffers as PE's), and `clip` holds what they share: `Lowered` (the program and the recipe of each weight:
+`Recipe::{Plain, DenseTaps, DepthwiseTaps, Transposed, Head, Zeros}` re-lay the checkpoint's tensors), `clip::build`,
+`clip::HostSession` (the host runner on the memory plan's offsets) and `clip::DeviceSession` (the device runner, weights
+through the `WeightStore`, one arena for every batch size; `ImageFiles` and `TextFiles` load a folder).
 
-Everything else is an existing step: the first stem convolution (`First`), dense and depthwise `Conv`, `Linear`
-(1x1 convolutions and attention projections, layer scales folded into them), `Gelu`, `Sdpa` (head width 32 and
-64), `LayerNorm`, `AddRows`, `L2Norm`.
+- **Image tower.** `First` (3x3 stride 2 from the `uint8` planes), the depthwise convolutions (`ConvKind::Depthwise`, with the
+  channel multiplier where a stage doubles its width: output `o` reads input `o / m`), 1x1 convolutions as `Linear`, `Gelu`, the
+  squeeze-excite gate (`GlobalPool`, two 1x1 `Conv` steps carrying the ReLU and the sigmoid, `ChannelScale`), the attention
+  stage (`Linear`, `Sdpa` of heads of 32, `Linear` with the stream as residual) and the head (`GlobalPool`, `Linear` of the
+  transposed projection, `L2Norm`). A depthwise convolution cannot write the buffer it reads, so a stage swaps two stream
+  buffers. `Stop::{Stage(name), Pooled, Embedding}` ends the program at a stage the reference reports.
+- **Text towers.** The program's input is token ids (`ProgramInput::Tokens { len, vocab }`, `i32`): `Gather`, `AddRows` (the
+  first `len` rows of the position table), pre-norm blocks with `Sdpa` (`causal` for PE's tower), `LayerNorm`, `PoolEot` (the
+  row at the first largest id), `Linear` of the transposed projection, `L2Norm`. A fixed-length tower (MobileCLIP's) is lowered
+  for its full context, the variable one for any length up to it; the tokenizer stays in Python.
+- **Refusals.** An id outside the vocabulary is refused before anything runs (`HostError::Operands` on the host,
+  `Bound::upload_ids` on the card, naming the id and its position); the kernel itself only guards memory (zeros).
+
+`tests/clip_lowering.rs` holds the lowered towers to the reference at every stage of the fixtures (host runner, batch
+invariance, the memory plan, refusals), `clip_device_lowering.rs` the device lowering (every view at the host runner's offset,
+every op naming a kernel the launcher tables list), `clip_device_gpu.rs` the card (pending wave run: `--features kernels`,
+`CUDAKIT_REQUIRE_GPU=1`, the `clip` area and the others built in the builder image).
+
+**Not built yet:** the registry wiring (card P2.4; `frame_engine::models::clip::ClipBuilder` reports the memory plan and
+refuses to build until then), the tensor `ModelInfer` front of the card, the GPU gate (cosine bars, top-50 identical, P-clip,
+speed), the FP16 path.

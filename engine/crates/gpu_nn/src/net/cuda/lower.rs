@@ -14,6 +14,7 @@
 //! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
 //! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
 
+use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
@@ -23,8 +24,8 @@ use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::host::Arena;
 use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, RowForm, Step,
-    View, WeightId,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, ProgramInput,
+    RowForm, Step, View, WeightId,
 };
 use crate::shape::{
     Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
@@ -336,6 +337,12 @@ pub enum Op {
     ObbDecode(ObbDecodeOp),
     /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
     ObbNms(ObbNmsOp),
+    /// `clip_scale_f32`.
+    Scale(ScaleOp),
+    /// `clip_gather_f32`.
+    Gather(GatherOp),
+    /// `clip_eot_f32`.
+    Eot(EotOp),
 }
 
 impl Op {
@@ -370,12 +377,18 @@ impl Op {
         )
     }
 
+    /// Whether the op needs the `clip` area [`super::Runner::with_clip`] loads.
+    #[must_use]
+    pub fn needs_clip(&self) -> bool {
+        matches!(self, Self::Scale(_) | Self::Gather(_) | Self::Eot(_))
+    }
+
     /// The kernels this op launches, in launch order, as `(area, entry point)`; every entry is
     /// listed in its area's `ENTRIES` and `ABI` tables, which `tests/kernel_abi.rs` holds to the
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Attn, Conv, Gelu, Norm, Obb, Yolo};
+        use NnKernels::{Attn, Clip, Conv, Gelu, Norm, Obb, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -422,6 +435,9 @@ impl Op {
                 (Norm, "norm_topk_merge"),
                 (Obb, "obb_rows_nms_f32"),
             ],
+            Self::Scale(_) => &[(Clip, "clip_scale_f32")],
+            Self::Gather(_) => &[(Clip, "clip_gather_f32")],
+            Self::Eot(_) => &[(Clip, "clip_eot_f32")],
         }
     }
 }
@@ -460,8 +476,11 @@ pub struct LaunchPlan {
     pub pools: Pools,
     /// The bytes each weight must have (`WeightId` order).
     pub weight_bytes: Vec<usize>,
-    /// The bytes of the `uint8` input, `batch * 3 * h * w`.
+    /// The bytes of the input: `batch * 3 * h * w` of `uint8` planes, or `batch * len` four-byte
+    /// token ids.
     pub input_bytes: usize,
+    /// The vocabulary a token input's ids are below (`None` for planar input).
+    pub vocab: Option<usize>,
     /// The buffer holding the answer, as bytes in the arena.
     pub output: Span,
     /// The arena bytes the plan needs: the end of its highest buffer.
@@ -488,13 +507,16 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
         .enumerate()
         .map(|(index, step)| lower_step(&at, &mut pools, (index, step)))
         .collect::<Result<Vec<_>, _>>()?;
-    let (h, w) = program.input_hw;
     Ok(LaunchPlan {
         batch,
         ops,
         pools,
         weight_bytes: program.weights.iter().map(|w| w.len * 4).collect(),
-        input_bytes: batch * 3 * h * w,
+        input_bytes: program.input.bytes(batch),
+        vocab: match program.input {
+            ProgramInput::Tokens { vocab, .. } => Some(vocab),
+            ProgramInput::Planes { .. } => None,
+        },
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
     })
@@ -502,7 +524,7 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
 
 /// Where each buffer is in the arena for one batch size.
 pub(super) struct Places<'a> {
-    program: &'a Program,
+    pub(super) program: &'a Program,
     plan: &'a Arena,
     pub(super) batch: usize,
     arena_bytes: u64,
@@ -614,6 +636,9 @@ fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
+        Step::ChannelScale(c) => Op::Scale(scale(at, pools, c)),
+        Step::Gather(g) => Op::Gather(gather(at, pools, g)),
+        Step::PoolEot(p) => Op::Eot(eot(at, pools, p)),
     })
 }
 
@@ -754,6 +779,7 @@ fn sdpa(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> SdpaOp {
             heads: a.heads,
             head_dim: a.head_dim,
             scale: a.scale,
+            causal: a.causal,
         },
         q: operand(at, &mut pools.f32_read, a.q),
         k: operand(at, &mut pools.f32_read, a.k),

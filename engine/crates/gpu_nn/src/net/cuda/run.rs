@@ -6,10 +6,11 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
 use cudakit::{Error, KernelArea};
 
+use super::clip::{self, ClipKernels};
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches};
 use super::transformer::{self, Transformer};
-use super::views::{Table, f32_weights};
+use super::views::{Table, f32_weights, i32_ids};
 use crate::kernels::NnRuntime;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
@@ -69,6 +70,9 @@ pub enum CudaRunError {
     /// The program has oriented-box steps and the runner was not given the `obb` area.
     #[error("the program has oriented-box steps; load the runner with `Runner::with_obb`")]
     ObbNotLoaded,
+    /// The program has CLIP-family steps and the runner was not given their launchers.
+    #[error("the program has CLIP-family steps; load the runner with `Runner::with_clip`")]
+    ClipNotLoaded,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -99,6 +103,7 @@ pub struct Runner {
     transformer: Option<Transformer>,
     linear: Option<Linear>,
     obb: Option<Obb>,
+    clip: Option<ClipKernels>,
 }
 
 impl Runner {
@@ -141,6 +146,7 @@ impl Runner {
             transformer: None,
             linear: None,
             obb: None,
+            clip: None,
         })
     }
 
@@ -192,6 +198,27 @@ impl Runner {
         self.with_linear()
     }
 
+    /// [`Self::check_built`] for the area [`Self::with_clip`] adds (`clip`).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it.
+    pub fn check_clip_built() -> Result<(), CudaRunError> {
+        check_areas(&clip::AREAS)
+    }
+
+    /// Adds the launchers of the CLIP family's steps (the `clip` area: pixel mean, gate product,
+    /// embedding gather and end-of-text pooling), so a program with those steps can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for the area; cudakit's error
+    /// when it is not built for this device.
+    pub fn with_clip(mut self) -> Result<Self, CudaRunError> {
+        self.clip = Some(ClipKernels::load(&self.runtime)?);
+        Ok(self)
+    }
+
     /// The linear layers' plan cache: the engine inserts persisted algorithms into it
     /// (cudakit's `MatmulCache::insert`) before the first run.
     ///
@@ -214,6 +241,10 @@ impl Runner {
         self.transformer
             .as_ref()
             .ok_or(CudaRunError::TransformerNotLoaded)
+    }
+
+    pub(super) fn clip(&self) -> Result<&ClipKernels, CudaRunError> {
+        self.clip.as_ref().ok_or(CudaRunError::ClipNotLoaded)
     }
 
     pub(super) fn runtime(&self) -> &NnRuntime {
@@ -255,7 +286,8 @@ impl Runner {
         })
     }
 
-    /// Copies `bytes` (planar `uint8`, `[batch][3][h][w]`) to the front of `input`.
+    /// Copies `bytes` (planar `uint8`, `[batch][3][h][w]`, or token ids as little-endian `i32`
+    /// words, see [`Bound::upload_ids`]) to the front of `input`.
     ///
     /// # Errors
     ///
@@ -339,6 +371,9 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_obb) {
             runner.obb()?;
         }
+        if plan.ops.iter().any(Op::needs_clip) {
+            runner.clip()?;
+        }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(
                 "the plan needs {} arena bytes, the arena has {}",
@@ -360,7 +395,47 @@ impl Bound {
         &self.plan
     }
 
-    /// Queues one forward pass: `input` (already uploaded, `batch * 3 * h * w` bytes) and the
+    /// Uploads `ids` (`[batch][len]`) as the token input of a program fed token ids, after
+    /// checking their count and that every id is inside the vocabulary: the kernels index the
+    /// embedding table with them, so a bad id is refused here, before anything is queued.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a program fed planar pixels, a wrong count or an id outside
+    /// the vocabulary (named, with its position); [`CudaRunError::Driver`] on a failed copy.
+    pub fn upload_ids(
+        &self,
+        runner: &Runner,
+        ids: &[i32],
+        input: &mut DeviceInput,
+    ) -> Result<(), CudaRunError> {
+        let Some(vocab) = self.plan.vocab else {
+            return Err(CudaRunError::Operands(
+                "token ids given to a program fed planar pixels".to_owned(),
+            ));
+        };
+        if ids.len() * 4 != self.plan.input_bytes {
+            return Err(CudaRunError::Operands(format!(
+                "{} token ids, {} expected",
+                ids.len(),
+                self.plan.input_bytes / 4
+            )));
+        }
+        if let Some((at, id)) = ids
+            .iter()
+            .enumerate()
+            .find(|(_, id)| usize::try_from(**id).map_or(true, |row| row >= vocab))
+        {
+            return Err(CudaRunError::Operands(format!(
+                "token id {id} at position {at} is outside the vocabulary of {vocab}"
+            )));
+        }
+        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
+        runner.upload_input(&bytes, input)
+    }
+
+    /// Queues one forward pass: `input` (already uploaded: `batch * 3 * h * w` bytes of planes, or
+    /// the ids of [`Self::upload_ids`]) and the
     /// weights, raw `f32` tensors in [`crate::net::WeightId`] order, as the weight store holds them.
     /// Returns when everything is queued; [`Self::read_output`] waits for it.
     ///
@@ -400,6 +475,12 @@ impl Bound {
                 .ok_or_else(|| CudaRunError::Operands(format!("weight {i} is not f32 data")))?;
             views.push(view);
         }
+        let ids = match plan.vocab {
+            Some(_) => Some(i32_ids(&input.buffer, input.len / 4).ok_or_else(|| {
+                CudaRunError::Operands("the input buffer holds fewer ids than uploaded".into())
+            })?),
+            None => None,
+        };
         let input = input.buffer.slice(0..input.len);
         let table = &mut self.table;
         for op in &plan.ops {
@@ -459,6 +540,12 @@ impl Bound {
                 Op::Dfl(d) => distribution(runner, table, d)?,
                 Op::ObbDecode(d) => obb_decode(runner, table, d)?,
                 Op::ObbNms(n) => obb_nms(runner, table, n)?,
+                Op::Scale(c) => clip::scale(runner, table, c)?,
+                Op::Gather(g) => {
+                    let ids = ids.as_ref().ok_or_else(no_ids)?;
+                    clip::gather(runner, table, g, (ids, &views))?;
+                }
+                Op::Eot(e) => clip::eot(runner, table, e, ids.as_ref().ok_or_else(no_ids)?)?,
             }
         }
         Ok(())
@@ -483,6 +570,10 @@ impl Bound {
             .map(|b| f32::from_le_bytes(*b))
             .collect())
     }
+}
+
+fn no_ids() -> CudaRunError {
+    CudaRunError::Operands("a token step in a program fed planar pixels".to_owned())
 }
 
 fn convolve(

@@ -16,8 +16,8 @@
 use gpu_nn::net::heads::{Dfl, GlobalPool, Softmax};
 use gpu_nn::net::vit::Linear;
 use gpu_nn::net::{
-    Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, Step, View, WeightDesc,
-    WeightId,
+    Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, ProgramInput, Step, View,
+    WeightDesc, WeightId,
 };
 use gpu_nn::shape::Activation;
 
@@ -352,7 +352,7 @@ impl Lowering {
                 buffers: self.buffers,
                 weights: self.descs,
                 steps: self.steps,
-                input_hw: self.input_hw,
+                input: ProgramInput::Planes { hw: self.input_hw },
                 output,
             },
             weights: self.weights,

@@ -3,7 +3,8 @@
 
 use gpu_nn::net::host::{Arena, Feed, run_with};
 use gpu_nn::net::{
-    BufferDesc, BufferId, MaxBlur, Program, ProgramError, Step, View, WeightDesc, WeightId,
+    BufferDesc, BufferId, MaxBlur, Program, ProgramError, ProgramInput, Step, View, WeightDesc,
+    WeightId,
 };
 use gpu_nn::reference::conv::max_blur;
 use gpu_nn::shape::{Layout, MapShape};
@@ -42,7 +43,7 @@ fn program(in_hw: (usize, usize), weight_len: usize) -> Program {
             weight: WeightId(0),
             in_hw,
         })],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(1),
     }
 }

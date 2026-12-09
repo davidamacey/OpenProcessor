@@ -4,8 +4,8 @@
 
 use gpu_nn::net::host::{Arena, Feed, HostError, run_with};
 use gpu_nn::net::{
-    BufferDesc, BufferId, Conv, ConvKind, Pool, Program, ProgramError, Step, View, WeightDesc,
-    WeightId,
+    BufferDesc, BufferId, Conv, ConvKind, Pool, Program, ProgramError, ProgramInput, Step, View,
+    WeightDesc, WeightId,
 };
 use gpu_nn::shape::Activation;
 
@@ -55,7 +55,7 @@ fn chain() -> (Program, Vec<Vec<f32>>) {
             }),
             conv(2, 3, Some(1), 2),
         ],
-        input_hw: (0, 0),
+        input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(3),
     };
     let weights = vec![

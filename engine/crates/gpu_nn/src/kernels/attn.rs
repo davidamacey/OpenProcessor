@@ -37,7 +37,7 @@ pub const ABI: &[(&str, &str)] = &[
     (
         "attn_sdpa",
         "q: &[{T}], k: &[{T}], v: &[{T}], out: DisjointSlice<{T}>, lq: u32, lk: u32, \
-         head_dim: u32, scale: f32, q_pix: u32, q_img: u32, kv_pix: u32, kv_img: u32, o_pix: u32, \
+         head_dim: u32, scale: f32, causal: u32, q_pix: u32, q_img: u32, kv_pix: u32, kv_img: u32, o_pix: u32, \
          o_img: u32",
     ),
     (
@@ -200,9 +200,16 @@ impl Attn {
             heads,
             head_dim,
             scale,
+            causal,
         } = *shape;
         if batch == 0 || lq == 0 || lk == 0 || heads == 0 {
             return Err(unsupported(context, "empty attention shape"));
+        }
+        if causal && lq != lk {
+            return Err(unsupported(
+                context,
+                "a causal attention is self-attention: as many queries as keys",
+            ));
         }
         if head_dim == 0 || head_dim > MAX_HEAD_DIM {
             return Err(unsupported(
@@ -277,12 +284,13 @@ impl Attn {
         for word in &dims {
             launch.arg(word);
         }
-        launch.arg(&scale);
+        let causal = u32::from(causal);
+        launch.arg(&scale).arg(&causal);
         for word in &strides {
             launch.arg(word);
         }
         // SAFETY: the kernels are `attn_sdpa_*` of `ABI`: four slices (pointer, `u64` length),
-        // three `u32` dimensions, the `f32` scale, then six `u32` strides, in the order pushed;
+        // three `u32` dimensions, the `f32` scale, the `u32` causal flag, then six `u32` strides, in the order pushed;
         // every view was checked against the shape; the grid is `(ceil(lq / warps), heads, batch)`
         // blocks of `warps` warps, one warp per query row, each lane writing only its own
         // channels of that row.

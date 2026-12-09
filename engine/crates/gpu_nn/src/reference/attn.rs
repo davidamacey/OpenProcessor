@@ -77,6 +77,11 @@ pub fn set_rows<S: Storage>(shape: &RowsShape, table: &[S]) -> Vec<S> {
         .collect()
 }
 
+/// The keys query `qi` sees: all `lk`, or `0..=qi` under a causal mask.
+fn visible(causal: bool, qi: usize, lk: usize) -> usize {
+    if causal { lk.min(qi + 1) } else { lk }
+}
+
 /// The views of an attention launch: each a slice from the view's first channel and row, with
 /// its layout.
 #[derive(Debug, Clone, Copy)]
@@ -103,6 +108,7 @@ pub fn sdpa_oracle(shape: &SdpaShape, views: &SdpaViews<'_, f64>) -> Vec<f64> {
         heads,
         head_dim,
         scale,
+        causal,
     } = *shape;
     let scale = f64::from(scale);
     let mut out = Vec::with_capacity(batch * lq * heads * head_dim);
@@ -110,7 +116,8 @@ pub fn sdpa_oracle(shape: &SdpaShape, views: &SdpaViews<'_, f64>) -> Vec<f64> {
         for qi in 0..lq {
             for h in 0..heads {
                 let base = h * head_dim;
-                let scores: Vec<f64> = (0..lk)
+                let keys = visible(causal, qi, lk);
+                let scores: Vec<f64> = (0..keys)
                     .map(|j| {
                         scale
                             * (0..head_dim)
@@ -154,6 +161,7 @@ pub fn sdpa_emulate<S: Storage>(shape: &SdpaShape, views: &SdpaViews<'_, S>) -> 
         heads,
         head_dim,
         scale,
+        causal,
     } = *shape;
     assert!(head_dim > 0 && head_dim <= MAX_HEAD_DIM, "sdpa head width");
     let per_lane = head_dim.div_ceil(WARP);
@@ -165,7 +173,7 @@ pub fn sdpa_emulate<S: Storage>(shape: &SdpaShape, views: &SdpaViews<'_, S>) -> 
                 let q = |c: usize| views.q.0[views.q.1.at(n, qi, base + c)].load();
                 let mut acc = vec![0.0f32; head_dim];
                 let (mut running_max, mut running_sum) = (f32::NEG_INFINITY, 0.0f32);
-                for j in 0..lk {
+                for j in 0..visible(causal, qi, lk) {
                     let k = |c: usize| views.k.0[views.k.1.at(n, j, base + c)].load();
                     let mut lanes = [0.0f32; WARP];
                     for (lane, slot) in lanes.iter_mut().enumerate() {
