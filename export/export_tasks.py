@@ -33,6 +33,9 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from celery.signals import worker_init
 
+from src.clients.frame_engine import frame_engine_url
+from src.clients.model_server import ModelFamilyError, ModelServer, server_for
+from src.config.env import env_int
 from src.config.retired_env import reject_retired_env
 from src.config.settings import get_settings
 from src.db.repos import engine_builds, jobs as jobs_repo
@@ -157,8 +160,39 @@ async def _triton_memory_mib(host: str) -> float:
     return engine_facts.total_gpu_memory_mib(response.text)
 
 
+async def _engine_model_mib(name: str) -> int | None:
+    """What the frame engine's ledger holds for ``name`` now (its ``op_frame_engine_model_device_bytes``)."""
+    host = frame_engine_url().rsplit(':', 1)[0]
+    port = env_int('OP_FRAME_ENGINE_METRICS_PORT', 8002, minimum=1, maximum=65535)
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(f'http://{host}:{port}/metrics')
+        response.raise_for_status()
+    return engine_facts.model_device_mib(response.text, name)
+
+
+async def _load_and_measure_on_engine(name: str, *, keep: bool) -> tuple[bool, int | None]:
+    control = TritonControlService()
+    ok, message = await control.load_model(name)
+    if not ok:
+        logger.warning('could not load %s into the frame engine: %s', name, message)
+        return False, None
+    measured = None
+    with contextlib.suppress(httpx.HTTPError):
+        measured = await _engine_model_mib(name)
+    if not keep:
+        await control.unload_model(name)
+    return True, measured
+
+
 async def _load_and_measure(name: str, *, keep: bool) -> tuple[bool, int | None]:
-    """Load ``name`` into Triton once and read what it cost; unload again unless ``keep``."""
+    """Load ``name`` once into the server that serves it and read what it cost; unload again unless
+    ``keep``. Triton's cost is the growth of its used memory; the engine's is the model's own gauge."""
+    try:
+        if server_for(name) is ModelServer.ENGINE:
+            return await _load_and_measure_on_engine(name, keep=keep)
+    except ModelFamilyError as exc:
+        logger.warning('could not tell which server serves %s: %s', name, exc)
+        return False, None
     triton = TritonControlService()
     host = get_settings().triton_host
     try:

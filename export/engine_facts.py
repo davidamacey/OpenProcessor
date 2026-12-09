@@ -6,9 +6,12 @@
   fails the job with ``contract_mismatch`` instead of loading and answering wrongly;
 * the output contract, read from the plan;
 * hashes of the plan and of the ONNX it was built from;
-* the device memory the engine takes, measured by loading it once into Triton and reading
-  Triton's own ``nv_gpu_memory_used_bytes`` before and after
-  (https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/metrics.html).
+* the device memory the engine takes, measured by loading it once and reading the server's own
+  figure: Triton's ``nv_gpu_memory_used_bytes`` before and after
+  (https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/metrics.html),
+  or, for a model of a family the frame engine serves natively, the engine's per-model
+  ``op_frame_engine_model_device_bytes`` (plan section 6.5: the bytes the model holds in the engine's
+  ledger, weights and its share of the scratch arena) read after the load.
 
 Nothing here imports TensorRT at module import; :func:`read_plan` imports it when called.
 """
@@ -170,6 +173,21 @@ def total_gpu_memory_mib(metrics_text: str) -> float:
         if family.name == 'nv_gpu_memory_used_bytes':
             total += sum(sample.value for sample in family.samples)
     return total / (1024 * 1024)
+
+
+def model_device_mib(metrics_text: str, model: str) -> int | None:
+    """The device memory the frame engine's ledger holds for ``model``, in MiB
+    (``op_frame_engine_model_device_bytes{model=...}``); ``None`` when the engine reports none, which
+    is a model that is not loaded."""
+    from prometheus_client.parser import text_string_to_metric_families
+
+    for family in text_string_to_metric_families(metrics_text):
+        if family.name != 'op_frame_engine_model_device_bytes':
+            continue
+        for sample in family.samples:
+            if sample.labels.get('model') == model and sample.value > 0:
+                return round(sample.value / (1024 * 1024))
+    return None
 
 
 def measured_mib(before: float, after: float) -> int | None:
