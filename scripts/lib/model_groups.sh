@@ -14,7 +14,7 @@ MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr identity_text_detect
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 
 # identity_text_detector is in the default list: the plate detector, our own model, whose ONNX is a release
-# asset (scripts/release/publish_onnx_assets.py) that export/export_identity_text_detector.py fetches.
+# asset (scripts/release/publish_onnx_assets.py) that export/install_weights.py fetches.
 # identity_text is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
 # reader) that reads each plate cut beside PP-OCR; the owner accepts its weights as published, and
 # ATTRIBUTION.md states plainly that their licence and training data are not given by the publisher.

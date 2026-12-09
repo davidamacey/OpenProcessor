@@ -167,22 +167,6 @@ def test_no_operator_receives_the_uint8_input_but_the_cast(name: str) -> None:
             continue
 
 
-def _flag(args: list[str], name: str) -> str:
-    """The value after ``name`` in a ``build_pe_engine.py`` argument list."""
-    return args[args.index(name) + 1]
-
-
-def test_the_trtexec_command_builds_the_real_models_batch_range() -> None:
-    args = si.build_args(SPEC['null_detector_640'])
-    assert _flag(args, '--min-shapes') == 'images:1x3x640x640'
-    assert _flag(args, '--opt-shapes') == 'images:16x3x640x640'
-    assert _flag(args, '--max-shapes') == 'images:64x3x640x640'
-    assert _flag(args, '--plan') == '/stand_in/null_detector_640/1/model.plan'
-    assert _flag(args, '--onnx') == '/stand_in/_onnx/null_detector_640.onnx'
-    assert '--workspace-gb' not in args  # export/trt_build_settings.py decides the workspace
-    assert _flag(si.build_args(SPEC['null_encoder_224']), '--max-shapes') == 'images:32x3x224x224'
-
-
 @pytest.fixture
 def pb_utils(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     """The server's ``triton_python_backend_utils``, as far as the capture model uses it."""
@@ -299,33 +283,6 @@ def test_generate_writes_the_six_models_and_the_graphs_only_when_asked(tmp_path:
     assert config.instance_group[0].count == 4
 
 
-def test_plan_commands_print_by_default_and_run_only_when_asked(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert si.main(['plan-commands', '--runner', 'definitely-not-installed-builder']) == 0
-    printed = capsys.readouterr().out.splitlines()
-    assert len(printed) == len(si.SPECS) + len(si.PRODUCT_NULLS) == 7
-    assert all(line.startswith('definitely-not-installed-builder --onnx ') for line in printed)
-    assert si.main(['plan-commands', '--runner', 'definitely-not-installed-builder', '--run']) == 1
-
-
-def test_the_default_plan_command_mounts_the_stand_in_directory_writable(
-    tmp_path: Path,
-) -> None:
-    for command in si.plan_commands(tmp_path):
-        mounts = [command[i + 1] for i, a in enumerate(command) if a == '-v']
-        # Measured 2026-11-15: a `-v` on the serving target `/stand_in` stays read-only (the compose
-        # file's `:ro` mount of that target wins), so the build writes through a target of its own.
-        assert mounts == [f'{tmp_path.resolve()}:/stand_in_build']
-        assert _flag(command, '--plan').startswith('/stand_in_build/')
-        assert _flag(command, '--onnx').startswith('/stand_in_build/')
-        # the plans are built where TensorRT is installed: the export image, never the model server
-        assert 'frame-engine' not in command
-        assert 'trtexec' not in ' '.join(command)
-        assert command.index('-v') < command.index('model-export')
-        assert command.index('model-export') < command.index('/app/export/build_pe_engine.py')
-
-
 def test_names_are_printed_for_the_hold_script(capsys: pytest.CaptureFixture[str]) -> None:
     assert si.main(['names', '--kind', 'null']) == 0
     assert json.loads(capsys.readouterr().out) == [
@@ -427,20 +384,3 @@ def test_no_product_null_operator_receives_the_uint8_input_but_the_cast(name: st
     users = [n for n in graph.node if uint8 & set(n.input)]
     assert [n.op_type for n in users] == ['Cast']
     assert users[0].attribute[0].i == 1, 'cast to FP32'
-
-
-def test_the_product_trtexec_commands_build_the_real_models_input_range() -> None:
-    args = si.product_build_args(PRODUCT['null_ocr_det'])
-    assert _flag(args, '--min-shapes') == 'x:1x3x32x32'
-    assert _flag(args, '--opt-shapes') == 'x:1x3x736x736'
-    assert _flag(args, '--max-shapes') == 'x:1x3x1920x1920'
-    assert _flag(args, '--plan') == '/stand_in/null_ocr_det/1/model.plan'
-    assert _flag(si.product_build_args(PRODUCT['null_ocr_rec']), '--max-shapes') == 'x:16x3x48x2048'
-    assert (
-        _flag(si.product_build_args(PRODUCT['null_scrfd_640']), '--max-shapes')
-        == 'images:64x3x640x640'
-    )
-    assert (
-        _flag(si.product_build_args(PRODUCT['null_arcface_112']), '--max-shapes')
-        == 'images:128x3x112x112'
-    )

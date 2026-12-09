@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from fixtures.export_env import ExportEnv, export_env, plan_facts
+from fixtures.export_env import ExportEnv, export_env
 
 
 @pytest.fixture(autouse=True)
@@ -14,4 +14,4 @@ def _no_gpu_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gpu_app._STATE, 'worker_device', None)
 
 
-__all__ = ['ExportEnv', 'export_env', 'plan_facts']
+__all__ = ['ExportEnv', 'export_env']

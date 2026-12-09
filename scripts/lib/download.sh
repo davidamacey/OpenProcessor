@@ -50,8 +50,8 @@ declare -gA MODEL_SOURCES=(
     # open_clip.pretrained.get_pretrained_cfg('MobileCLIP2-S2', 'dfndr2b') ->
     # hf_hub 'timm/MobileCLIP2-S2-OpenCLIP'). NOT apple/mobileclip-s2, which
     # is the older MobileCLIP v1 checkpoint and is incompatible with the
-    # 'mobileclip2_s2' open_clip model config export_mobileclip_image_encoder.py
-    # / export_mobileclip_text_encoder.py load.
+    # 'mobileclip2_s2' open_clip model config weights/mobileclip.py
+    # and export/clip_loaders.py load.
     ["mobileclip_s2.pt"]="https://huggingface.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/${MOBILECLIP2_S2_REVISION}/open_clip_pytorch_model.bin"
 )
 

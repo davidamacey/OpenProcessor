@@ -25,7 +25,7 @@ if str(EXPORT_DIR) not in sys.path:
 
 scrfd_end2end = importlib.import_module('scrfd_end2end')
 scrfd_constants = importlib.import_module('scrfd_constants')
-ultralytics_export = importlib.import_module('ultralytics_export')
+fused_onnx = importlib.import_module('fused_onnx')
 
 #: Anchors per stride at 640 x 640 with two anchors per centre: 80x80x2, 40x40x2, 20x20x2.
 ANCHORS = {8: 12800, 16: 3200, 32: 800}
@@ -162,7 +162,7 @@ def test_the_declared_output_is_the_fused_head_the_photo_stack_checks(tmp_path: 
     out = tmp_path / 'scrfd_end2end.onnx'
     onnx.save(scrfd_end2end.append_end2end(_source()), str(out))
 
-    assert ultralytics_export.inspect_fused_output(out) == ('output0', [300, 6])
+    assert fused_onnx.inspect_fused_output(out) == ('output0', [300, 6])
     only = onnx.load(str(out)).graph.output
     assert [d.dim_param or d.dim_value for d in only[0].type.tensor_type.shape.dim] == [
         'batch',

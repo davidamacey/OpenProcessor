@@ -76,8 +76,8 @@ MODELS: dict[str, dict[str, Any]] = {
         'output': 'character sequence probabilities',
         'preprocessing': '(x / 255 - 0.5) / 0.5 = x / 127.5 - 1, BGR',
     },
-    # The recogniser's own character_dict. export_paddleocr_rec.py refuses to build when it differs from
-    # the committed dictionary, so a model repo that changes its characters cannot ship unnoticed.
+    # The recogniser's own character_dict. the converter (weights/ppocr.py) refuses a recogniser whose
+    # dictionary differs from the committed one, so a model repo that changes its characters cannot ship unnoticed.
     'ppocrv6_rec_medium_config': {
         'pins': [
             HubFilePin(
@@ -296,8 +296,7 @@ def print_summary(results: dict[str, bool]) -> int:
         for f in OUTPUT_DIR.iterdir():
             print(f'  - {f.name} ({get_file_size_mb(f):.2f} MB)')
         print('\nNext steps:')
-        print('  1. Export detection to TRT: python export/export_paddleocr_det.py')
-        print('  2. Export recognition to TRT: python export/export_paddleocr_rec.py')
+        print('  Convert them to the engine weights: python export/install_weights.py')
         return 0
     print('Some downloads failed. Check network and try again.')
     return 1

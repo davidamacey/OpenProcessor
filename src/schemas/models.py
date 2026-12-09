@@ -14,14 +14,6 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class ExportFormat(str, Enum):  # noqa: UP042  # (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
-    """Available export formats."""
-
-    TRT = 'trt'
-    ONNX = 'onnx'
-    ALL = 'all'
-
-
 class ExportStatus(str, Enum):  # noqa: UP042  # (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
     """Export task status."""
 
@@ -59,8 +51,6 @@ class ExportTaskStatus(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     error: str | None = None
-    formats_completed: list[str] = Field(default_factory=list)
-    formats_pending: list[str] = Field(default_factory=list)
     num_classes: int | None = None
     class_names: list[str] | None = None
     triton_loaded: bool = False

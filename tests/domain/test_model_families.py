@@ -147,9 +147,3 @@ def test_no_other_module_defines_an_architecture_tuple() -> None:
                     if {'yolo11', 'yolo26'} <= names:
                         offenders.append(f'{path.relative_to(REPO_ROOT)}:{node.lineno}')
     assert not offenders, offenders
-
-
-def test_the_export_job_reads_its_head_kinds_from_the_registry() -> None:
-    from src.domain.model_families import HEAD_KINDS
-
-    assert HEAD_KINDS == ('one2one', 'nms')

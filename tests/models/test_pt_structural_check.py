@@ -83,7 +83,7 @@ def test_staging_a_non_structural_upload_raises_and_leaves_nothing(
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', tmp_path)
 
     with pytest.raises(ValueError, match='zip archive'):
-        asyncio.run(stage_uploaded_file(b'x' * 2000, 'car'))
+        asyncio.run(stage_uploaded_file(b'x' * 2000, 'car', '.pt'))
     assert list(tmp_path.iterdir()) == []
 
 
@@ -93,7 +93,7 @@ def test_staging_a_structural_upload_keeps_it_beside_the_final_path(
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', tmp_path)
     content = _checkpoint(tmp_path / 'src.pt').read_bytes()
 
-    staged = asyncio.run(stage_uploaded_file(content, 'car'))
+    staged = asyncio.run(stage_uploaded_file(content, 'car', '.pt'))
 
     assert staged.final_path == tmp_path / 'car.pt'
     assert staged.path.name.startswith('.upload-')

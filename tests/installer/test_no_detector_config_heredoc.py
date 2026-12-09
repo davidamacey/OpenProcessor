@@ -1,4 +1,4 @@
-"""The detector's ``config.pbtxt`` is written by the exporter (``export/ultralytics_export.py``),
+"""The detector's ``config.pbtxt`` is written with the model (``src/domain/fused_detector_config.py``),
 never by an installer heredoc: a shell copy of the tensor list drifts from the engine it describes
 (it still declared the four EfficientNMS outputs after the engine became one ``output0 [300, 6]``).
 """

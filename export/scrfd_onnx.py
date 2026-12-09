@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from hub_pins import ChecksumMismatchError, matches_any, verify_file
-from scrfd_constants import ALL_OUTPUT_NAMES, DOWNLOAD_PINS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
+from scrfd_constants import DOWNLOAD_PINS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
 
 
 if TYPE_CHECKING:
@@ -50,55 +50,6 @@ def download_onnx(output_path: Path, force: bool = False) -> bool:
 
     logger.error('Failed to download from all sources')
     return False
-
-
-def analyze_onnx(onnx_path: Path) -> dict:
-    """Analyze SCRFD ONNX model and return structure info."""
-    import onnx
-
-    logger.info(f'Analyzing ONNX: {onnx_path}')
-    model = onnx.load(str(onnx_path))
-    onnx.checker.check_model(model)
-
-    logger.info(f'  Nodes: {len(model.graph.node)}, Opset: {model.opset_import[0].version}')
-
-    info: dict[str, dict[str, Any]] = {'inputs': {}, 'outputs': {}}
-
-    for inp in model.graph.input:
-        shape: list[int | str] = []
-        for d in inp.type.tensor_type.shape.dim:
-            if d.dim_value > 0:
-                shape.append(d.dim_value)
-            elif d.dim_param:
-                shape.append(d.dim_param)
-            else:
-                shape.append(-1)
-        info['inputs'][inp.name] = shape
-        logger.info(f'  Input: {inp.name} {shape}')
-
-    for out in model.graph.output:
-        shape = []
-        for d in out.type.tensor_type.shape.dim:
-            if d.dim_value > 0:
-                shape.append(d.dim_value)
-            elif d.dim_param:
-                shape.append(d.dim_param)
-            else:
-                shape.append(-1)
-        info['outputs'][out.name] = shape
-        logger.info(f'  Output: {out.name} {shape}')
-
-    # Verify expected outputs
-    output_names = set(info['outputs'].keys())
-    expected = set(ALL_OUTPUT_NAMES)
-    if expected.issubset(output_names):
-        logger.info('  All 9 expected output tensors found')
-    else:
-        missing = expected - output_names
-        logger.warning(f'  Missing outputs: {missing}')
-        logger.info(f'  Available outputs: {output_names}')
-
-    return info
 
 
 def _rename_outputs_semantically(model: Any) -> dict[str, str]:
@@ -294,86 +245,3 @@ def make_batch_dynamic(
     logger.info(f'  Batch-compatible model saved: {output_path}')
 
     return output_path
-
-
-def check_onnx_inference(onnx_path: Path, batch_size: int = 1) -> bool:
-    """Test SCRFD inference with ONNX Runtime."""
-    logger.info(f'Testing ONNX inference (batch={batch_size})...')
-
-    try:
-        import onnxruntime as ort
-
-        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
-        session = ort.InferenceSession(str(onnx_path), providers=providers)
-        active_provider = session.get_providers()[0]
-        logger.info(f'  Provider: {active_provider}')
-
-        # Input info
-        input_info = session.get_inputs()[0]
-        logger.info(f'  Input: {input_info.name} {input_info.shape}')
-
-        # Create test input (normalized)
-        test_input = np.random.randint(0, 256, (batch_size, 3, INPUT_SIZE, INPUT_SIZE))
-        test_input = (test_input.astype(np.float32) - 127.5) / 128.0
-
-        # Run inference
-        start = time.time()
-        outputs = session.run(None, {input_info.name: test_input})
-        inference_time = (time.time() - start) * 1000
-
-        logger.info(f'  Inference time: {inference_time:.2f}ms (batch={batch_size})')
-
-        # Log output shapes
-        output_names = [o.name for o in session.get_outputs()]
-        for name, arr in zip(output_names, outputs, strict=False):
-            logger.info(f'  Output {name}: shape={arr.shape}, dtype={arr.dtype}')
-
-        # Verify 9 outputs for KPS model
-        if len(outputs) == 9:
-            logger.info('  9 output tensors confirmed (scores + boxes + landmarks)')
-        elif len(outputs) == 6:
-            logger.warning('  Only 6 outputs (no landmarks) - wrong model variant?')
-        else:
-            logger.warning(f'  Unexpected {len(outputs)} outputs')
-
-        return True
-
-    except Exception as e:
-        logger.error(f'ONNX inference test failed: {e}')
-        return False
-
-
-def benchmark_onnx(onnx_path: Path, iterations: int = 100) -> None:
-    """Benchmark SCRFD ONNX inference at various batch sizes."""
-    import onnxruntime as ort
-
-    logger.info(f'Benchmarking ONNX ({iterations} iterations per batch size)...')
-
-    providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
-    session = ort.InferenceSession(str(onnx_path), providers=providers)
-    input_name = session.get_inputs()[0].name
-
-    for batch_size in [1, 4, 8, 16, 32]:
-        test_input = np.random.rand(batch_size, 3, INPUT_SIZE, INPUT_SIZE).astype(np.float32)
-        test_input = (test_input - 0.5) * 2  # rough normalize
-
-        # Warmup
-        for _ in range(10):
-            session.run(None, {input_name: test_input})
-
-        # Benchmark
-        latencies = []
-        for _ in range(iterations):
-            start = time.time()
-            session.run(None, {input_name: test_input})
-            latencies.append((time.time() - start) * 1000)
-
-        mean_lat = np.mean(latencies)
-        p95_lat = np.percentile(latencies, 95)
-        per_img = mean_lat / batch_size
-        fps = 1000 * batch_size / mean_lat
-
-        logger.info(
-            f'  Batch {batch_size:2d}: {mean_lat:.2f}ms total, '
-            f'{per_img:.2f}ms/img, {fps:.0f} FPS (p95: {p95_lat:.2f}ms)'
-        )

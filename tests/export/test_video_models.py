@@ -2,8 +2,7 @@
 
 Offline: the Ultralytics model is a stand-in whose ``export`` writes a small ONNX, the real graph
 builds (SCRFD end to end, INT8 Q/DQ) are covered in their own test modules. What is checked is what
-this repository decides: the manifest schema, where the files land, that the photo stack's model
-folder is never written, and that each entry's ``input`` is the preprocessing the photo engine
+this repository decides: the manifest schema, where the files land, and that each entry's ``input`` is the preprocessing the photo engine
 applies to that model.
 """
 
@@ -27,7 +26,7 @@ EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-ultralytics_export = importlib.import_module('ultralytics_export')
+fused_onnx = importlib.import_module('fused_onnx')
 video_models = importlib.import_module('video_models')
 
 
@@ -62,16 +61,12 @@ class FakeYolo:
 
 @pytest.fixture
 def folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    """The photo stack's model folder, the weights and the video folder, all under ``tmp_path``."""
-    photo_models, weights = tmp_path / 'models', tmp_path / 'pytorch_models'
-    photo_models.mkdir()
+    """The weights and the video folder, both under ``tmp_path``."""
+    weights = tmp_path / 'pytorch_models'
     weights.mkdir()
     (weights / 'yolo26s.pt').write_bytes(b'weights')
-    monkeypatch.setattr(ultralytics_export, 'MODELS_DIR', photo_models)
-    monkeypatch.setitem(
-        ultralytics_export.DEFAULT_MODELS['yolo26_small'], 'pt_file', str(weights / 'yolo26s.pt')
-    )
-    return SimpleNamespace(photo_models=photo_models, out=weights / 'video', work=tmp_path)
+    monkeypatch.setattr(fused_onnx, 'YOLO26_SMALL_PT', str(weights / 'yolo26s.pt'))
+    return SimpleNamespace(out=weights / 'video', work=tmp_path)
 
 
 def _entry(out: Path, **overrides: Any) -> dict[str, Any]:
@@ -168,12 +163,11 @@ def test_a_yolo26_export_without_names_is_refused(folders: SimpleNamespace) -> N
         video_models.export_yolo26(folders.out, model=fake)
 
 
-def test_the_yolo26_export_leaves_the_photo_stacks_model_folder_untouched(
+def test_the_yolo26_export_leaves_its_onnx_and_no_staging_folder(
     folders: SimpleNamespace,
 ) -> None:
     video_models.export_yolo26(folders.out, model=FakeYolo(folders.work))
 
-    assert list(folders.photo_models.iterdir()) == []
     onnx_file = folders.out / 'yolo26_small' / 'model.fp32.onnx'
     assert onnx_file.is_file()
     assert not (folders.out / '.export').exists()
@@ -190,17 +184,13 @@ def test_the_yolo26_export_uses_the_one_to_one_head_without_nms(folders: SimpleN
     assert call['imgsz'] == 640
 
 
-def test_export_fused_onnx_writes_under_out_dir_and_defaults_to_models_dir(
-    folders: SimpleNamespace,
-) -> None:
+def test_export_fused_onnx_writes_under_the_folder_it_is_given(folders: SimpleNamespace) -> None:
     fake = FakeYolo(folders.work)
     elsewhere = folders.work / 'elsewhere'
 
-    moved, _, _ = ultralytics_export.export_fused_onnx(fake, 'x', 4, out_dir=elsewhere)
-    default, _, _ = ultralytics_export.export_fused_onnx(fake, 'x', 4)
+    moved, _, _ = fused_onnx.export_fused_onnx(fake, 'x', 4, elsewhere)
 
-    assert moved == elsewhere / 'x_end2end' / '1' / 'model.onnx'
-    assert default == folders.photo_models / 'x_end2end' / '1' / 'model.onnx'
+    assert moved == elsewhere / 'x' / '1' / 'model.onnx'
 
 
 def test_the_export_refuses_a_graph_whose_output_is_not_300_by_6(folders: SimpleNamespace) -> None:
@@ -252,7 +242,7 @@ def test_the_scrfd_export_writes_the_end_to_end_graph_with_a_face_label(
     (entry,) = video_models.export_scrfd(scrfd_folders)
 
     graph = scrfd_folders / 'scrfd_10g' / 'model.fp32.onnx'
-    assert ultralytics_export.inspect_fused_output(graph) == ('output0', [300, 6])
+    assert fused_onnx.inspect_fused_output(graph) == ('output0', [300, 6])
     assert (scrfd_folders / 'scrfd_10g' / 'labels.txt').read_text() == 'face\n'
     assert entry['role'] == 'faces'
     assert entry['sha256'] == video_models.sha256_file(graph)

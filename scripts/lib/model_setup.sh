@@ -59,7 +59,7 @@ classify_failure() {
         echo "permanent:stale_image"
         return 0
     fi
-    # export/export_identity_text_detector.py: no asset set to install from (not a fault of the install).
+    # export/install_weights.py: no asset set to install from (not a fault of the install).
     if grep -q 'ONNX assets unavailable' "$logfile"; then
         echo "permanent:assets_unavailable"
         return 0

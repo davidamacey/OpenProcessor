@@ -153,7 +153,7 @@ def test_the_export_script_expects_what_the_plan_carries() -> None:
     export_dir = str(Path(__file__).resolve().parents[2] / 'export')
     sys.path.insert(0, export_dir)
     try:
-        exp: Any = importlib.import_module('export_identity_text_reader')
+        exp: Any = importlib.import_module('identity_text_source')
     finally:
         sys.path.remove(export_dir)
     spec = engine_inference.line_reader_spec(engine_inference.LINE_READER_MODEL)

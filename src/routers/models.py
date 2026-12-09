@@ -8,11 +8,11 @@ Delegates all business logic to service layer. The routes live in
 route stays here, last.
 
 Endpoints:
-- POST /models/upload - Upload custom YOLO model (.pt file)
-- POST /models/{name}/export - Export uploaded model to TensorRT
+- POST /models/upload - Upload custom YOLO model (.pt or .onnx file)
+- POST /models/{name}/export - Convert an uploaded model again, as a new version
 - GET /models/{name}/status - Get model status (export/load state)
-- POST /models/{name}/load - Load model in Triton
-- POST /models/{name}/unload - Unload model from Triton
+- POST /models/{name}/load - Load model into the frame engine
+- POST /models/{name}/unload - Unload model from the frame engine
 - DELETE /models/{name} - Delete model files
 - GET /models - List all available models
 - POST /models/{name}/test - Test inference on uploaded model
@@ -22,13 +22,15 @@ Endpoints:
 
 import logging
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
+from src.config.model_repo import model_repo_dir
 from src.routers import models_export, models_lifecycle
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
 from src.services.engine_inference import ImageRejectedError
 from src.services.models.model_control import ModelControlService
+from src.services.models.model_repository import resolve_load_dir
 
 
 logger = logging.getLogger(__name__)
@@ -50,17 +52,17 @@ router.include_router(models_lifecycle.router)
 async def test_model_inference(
     model_name: str,
     file: UploadFile = File(..., description='Test image (JPEG or PNG)'),
-    embedded_nms: bool = Form(default=True),
 ) -> TestInferenceResponse:
     """
     Test inference on an uploaded/exported model.
 
     Runs a single inference to verify the model is working correctly.
-    Tests the `{name}_trt_end2end` engine (embedded NMS head) by default, or the `{name}_trt` engine
-    (NMS-free head). Both serve the fused `output0` [300, 6] tensor.
+    Tests the model the name addresses (its own folder in the repository, else the shipped
+    `{name}_trt_end2end` or `{name}_trt` detector). Every detector serves the fused `output0`
+    [300, 6] tensor.
 
     **Requirements:**
-    - Model must be exported and loaded in Triton
+    - Model must be exported and loaded in the frame engine
     - Image must be JPEG or PNG format
 
     **Response includes:**
@@ -86,13 +88,8 @@ async def test_model_inference(
     if len(content) < 100:
         raise HTTPException(status_code=400, detail='Invalid image file')
 
-    # Determine Triton model name
-    if embedded_nms:
-        triton_model_name = f'{model_name}_trt_end2end'
-        track = 'C'
-    else:
-        triton_model_name = f'{model_name}_trt'
-        track = 'B'
+    model_dir = resolve_load_dir(model_repo_dir(), model_name)
+    triton_model_name = model_dir.name if model_dir is not None else model_name
 
     # Verify model exists and is loaded
     triton = ModelControlService()
@@ -109,7 +106,7 @@ async def test_model_inference(
     if not model_found:
         raise HTTPException(
             status_code=404,
-            detail=f'Model {triton_model_name} not found. Export it first via POST /models/{model_name}/export',
+            detail=f'Model {triton_model_name} not found. Upload it first via POST /models/upload',
         )
 
     if not model_ready:
@@ -122,7 +119,7 @@ async def test_model_inference(
     try:
         start_time = time.perf_counter()
 
-        # The engine decodes the photo; the plan's detector is the Triton model under test
+        # The engine decodes the photo; the model under test is the detector it runs
         # (it reads the fused [300, 6] tensor of either engine)
         result = await engine_inference.detect(content, triton_model_name)
 
@@ -130,8 +127,7 @@ async def test_model_inference(
 
         return TestInferenceResponse(
             model_name=triton_model_name,
-            track=track,
-            backend='triton',
+            backend='frame-engine',
             num_detections=result['num_detections'],
             detections=result['detections'],
             image=result['image'],

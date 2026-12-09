@@ -21,9 +21,8 @@ from src.services.models.model_export import StagedUpload
 async def start(name: str, *, new_version: bool = True):
     return await jobs.start_export(
         triton_name=name,
-        pt_file=Path(f'/app/pytorch_models/{name}.pt'),
+        source_file=Path(f'/app/pytorch_models/{name}.pt'),
         max_batch=16,
-        formats=['trt'],
         auto_load=False,
         new_version=new_version,
     )
@@ -51,7 +50,7 @@ class TestStartInTheDatabase:
         )
         rows = sql(pg, "SELECT version, origin, labels FROM models WHERE name = 'onejobonemessage'")
         assert rows == [(1, 'uploaded', [])], 'the labels come from the job'
-        assert result.job.params['formats'] == ['trt']
+        assert 'formats' not in result.job.params
         assert not {'head_kind', 'num_classes', 'class_names'} & set(result.job.params)
 
     @pytest.mark.asyncio
@@ -63,16 +62,15 @@ class TestStartInTheDatabase:
         final = tmp_path / 'anuploadstaged.pt'
         started = await jobs.start_export(
             triton_name='anuploadstaged',
-            pt_file=final,
+            source_file=final,
             max_batch=16,
-            formats=['trt'],
             auto_load=False,
             new_version=True,
             staged=StagedUpload(staged_path, final),
         )
         assert started.job.params['staged_file'] == str(staged_path)
         assert staged_path.is_file()
-        assert not final.exists(), 'the job places it after the restricted load'
+        assert not final.exists(), 'the job places it after the conversion was verified'
 
     @pytest.mark.asyncio
     async def test_a_status_after_the_run_carries_the_labels_the_job_read(self, pg) -> None:
@@ -148,7 +146,6 @@ class TestStartInTheDatabase:
             'thestatusreadsthe',
             None,
         )
-        assert task.formats_pending == ['trt']
         assert str(started.job.id) in [t.task_id for t in await jobs.list_export_tasks()]
         assert await jobs.get_export_task('not-a-uuid') is None
 

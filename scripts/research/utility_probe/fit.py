@@ -667,7 +667,7 @@ def encode_phrases(model_key: str, phrases: Sequence[str], device: str) -> np.nd
     sys.path.insert(0, str(_REPO_ROOT / 'export'))
     with torch.inference_mode():
         if model_key.startswith('pe_core'):
-            from export_pe_text_encoder import load_pe_clip
+            from clip_loaders import load_pe_clip
 
             clip, tokenizer = load_pe_clip(
                 checkpoint_path=Path(os.environ['PE_CHECKPOINT'])
@@ -679,7 +679,7 @@ def encode_phrases(model_key: str, phrases: Sequence[str], device: str) -> np.nd
             out = clip.encode_text(tokens, normalize=True)
         else:
             import open_clip
-            from export_mobileclip_text_encoder import load_mobileclip_model
+            from clip_loaders import load_mobileclip_model
 
             model: Any = load_mobileclip_model(
                 'MobileCLIP2-S2', os.environ['FG_MOBILECLIP_CKPT']

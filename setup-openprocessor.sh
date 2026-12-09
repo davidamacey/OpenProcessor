@@ -1004,8 +1004,7 @@ __op_define() {
     }
 
     # pe_crop_mib SIZE: the planning MiB of one crop encoder instance at PE_CROP_SIZE SIZE (empty is
-    # the default 224); returns 1 for any other size. export/pe_image_constants.py and
-    # scripts/lib/cli_gpu.sh hold the same table (a test keeps them equal).
+    # the default 224); returns 1 for any other size. scripts/lib/cli_gpu.sh holds the same table (a test keeps them equal).
     PE_FRAME_MIB=1536
     pe_crop_mib() {
         case "${1:-224}" in

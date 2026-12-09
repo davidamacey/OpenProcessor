@@ -1,5 +1,4 @@
-"""Names become files, model directories and the export script's ``pt:name:batch`` argument, so
-only a slug passes (the export command itself: tests/export/test_export_worker_command.py)."""
+"""Names become files and model directories, so only a slug passes."""
 
 from __future__ import annotations
 

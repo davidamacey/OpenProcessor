@@ -62,12 +62,6 @@ _EXPORT_ONLY = (
 )
 
 
-def _pinned_trt(path: str) -> str:
-    text = (ROOT / path).read_text(encoding='utf-8')
-    (pin,) = re.findall(r'^tensorrt-cu13==(\S+)', text, re.M)
-    return pin.split('#')[0]
-
-
 def test_runtime_requirements_carry_no_export_toolchain() -> None:
     """The slim runtime image (API + workers) must not install the engine-build toolchain;
     it lives in requirements-export.txt and ships only in the export image."""
@@ -174,11 +168,6 @@ def test_the_trainer_installs_no_second_ultralytics_from_git() -> None:
     assert 'ultralytics.git' not in (ROOT / 'Dockerfile').read_text(encoding='utf-8')
     extras = (ROOT / 'docker' / 'trainer' / 'requirements.txt').read_text(encoding='utf-8')
     assert not re.search(r'^\s*ultralytics', extras, re.M)
-
-
-def test_the_tensorrt_pin_is_one_version_in_every_export_manifest() -> None:
-    version = _pinned_trt('requirements-export.txt')
-    assert _pyproject_specs('export')['tensorrt-cu13'] == f'=={version}'
 
 
 # ---------------------------------------------------------------------------

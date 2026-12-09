@@ -143,11 +143,9 @@ _STAGE_PARENTS = {
     'builder-ml': 'builder',
     'builder-export': 'builder-ml',
     'builder-eval': 'builder-ml',
-    'builder-engine': 'builder',
     'runtime-base': 'base',
     'ml-base': 'runtime-base',
     'export': 'ml-base',
-    'engine-builder': 'runtime-base',
     'ml': 'ml-base',
     'ffmpeg-base': '${FFMPEG_BASE_IMAGE}',
     'restic-fetch': 'builder',
@@ -161,14 +159,12 @@ _STAGE_PARENTS = {
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
 _TARGETS = ['api', 'export', 'ml', 'trainer', 'render']
-# engine-builder is built from the Dockerfile and not published yet (the cloud box's first boot uses it).
-_PUBLISHED_TARGETS = [*_TARGETS, 'engine-builder']
+_PUBLISHED_TARGETS = list(_TARGETS)
 _RUNTIME_STAGES = [
     'base',
     'runtime-base',
     'ml-base',
     'export',
-    'engine-builder',
     'ml',
     'trainer',
     'render',
@@ -277,103 +273,6 @@ def test_api_target_carries_no_export_toolchain_models_or_venv() -> None:
     assert not [1 for k, r in _named_stages()['api'] if '/opt/venv' in r]
 
 
-def test_engine_builder_has_tensorrt_and_no_pytorch_toolchain() -> None:
-    """The target that builds plans from the released ONNX files carries TensorRT and the ONNX tools of
-    ``requirements-export.txt`` and none of the export toolchain: not ``ml-base`` (torch), not
-    ``builder-export`` (ModelOpt, OpenCLIP, perception_models)."""
-    chain = set(_stage_chain('engine-builder'))
-    assert not {'ml-base', 'builder-ml', 'builder-export', 'export'} & chain
-    stage = ' '.join(r for _, r in _named_stages()['engine-builder'])
-    assert '--from=builder-engine' in stage
-    assert '--from=builder-export' not in stage
-    assert 'models/' not in stage.replace('scripts/lib/', '')
-
-
-def test_engine_builder_installs_the_pins_of_requirements_export() -> None:
-    """The engine pins are read from ``requirements-export.txt`` (the one file that names the TensorRT
-    version the Triton image asserts): the grep must name only packages that file pins exactly."""
-    run = ' '.join(r for k, r in _named_stages()['builder-engine'] if k == 'RUN')
-    match = re.search(r"grep -E '\^\(([^)]+)\)==' requirements-export\.txt", run)
-    assert match, 'builder-engine no longer reads its pins from requirements-export.txt'
-    names = match.group(1).split('|')
-    assert 'tensorrt-cu13' in names
-    exported = (REPO_ROOT / 'requirements-export.txt').read_text(encoding='utf-8')
-    for name in names:
-        assert re.search(rf'^{re.escape(name)}==\S+', exported, re.M), f'{name} is not pinned there'
-    assert f'-eq {len(names)}' in run, 'the line-count guard must equal the number of packages'
-    assert not {'torch', 'nvidia-modelopt', 'ultralytics'} & set(names)
-
-
-def _local_import_closure(entry: str) -> tuple[set[str], set[str]]:
-    """(export modules, ``src`` modules) imported, transitively, from ``export/<entry>.py`` at any depth."""
-    seen: set[str] = set()
-    src_modules: set[str] = set()
-    todo = [entry]
-    while todo:
-        name = todo.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        tree = ast.parse((REPO_ROOT / 'export' / f'{name}.py').read_text(encoding='utf-8'))
-        for node in ast.walk(tree):
-            names = (
-                [a.name for a in node.names]
-                if isinstance(node, ast.Import)
-                else [node.module or '']
-                if isinstance(node, ast.ImportFrom) and not node.level
-                else []
-            )
-            for mod in names:
-                if mod.split('.')[0] == 'src':
-                    src_modules.add(mod)
-                elif (REPO_ROOT / 'export' / f'{mod}.py').is_file():
-                    todo.append(mod)
-    return seen, src_modules
-
-
-# The scripts the engine-builder runs on the released ONNX: the plan builders, and the export scripts whose
-# ONNX step is replaced by the asset (SCRFD, ArcFace and PP-OCR run with their download skipped, the plate
-# detector fetches the asset itself).
-ENGINE_BUILDER_ENTRIES = [
-    'yolo_trt_build',
-    'build_pe_engine',
-    'export_identity_text_detector',
-    'export_scrfd',
-    'export_face_recognition',
-    'export_paddleocr_det',
-    'export_paddleocr_rec',
-]
-
-
-def _engine_builder_copied_src_files() -> set[str]:
-    return {
-        w
-        for r in (r for k, r in _named_stages()['engine-builder'] if k == 'COPY')
-        for w in r.split()
-        if w.startswith('src/') and w.endswith('.py')
-    }
-
-
-@pytest.mark.parametrize('entry', ENGINE_BUILDER_ENTRIES)
-def test_engine_builder_copies_the_src_modules_the_plan_builders_import(entry: str) -> None:
-    """Each module a builder imports from ``src`` is copied, with the ``__init__.py`` of every package
-    above it; copying the services package would pull the whole application in (its ``__init__``
-    imports the embedding, inference and Triton services)."""
-    _, src_modules = _local_import_closure(entry)
-    needed = set()
-    for module in src_modules:
-        parts = module.split('.')
-        needed.add('/'.join(parts) + '.py')
-        needed.update('/'.join(parts[:i]) + '/__init__.py' for i in range(2, len(parts)))
-    missing = needed - _engine_builder_copied_src_files()
-    assert not missing, (
-        f'{entry} imports src files the engine-builder does not copy: {sorted(missing)}'
-    )
-    assert not [f for f in _engine_builder_copied_src_files() if f.startswith('src/services/')], (
-        'the engine-builder must not copy src/services (its __init__ imports the application)'
-    )
-
-
 def test_export_target_carries_the_toolchain_and_the_seed() -> None:
     stage = ' '.join(r for _, r in _named_stages()['export'])
     assert '--from=builder-export' in stage
@@ -382,10 +281,9 @@ def test_export_target_carries_the_toolchain_and_the_seed() -> None:
 
 
 def test_export_target_puts_the_cuda_runtime_wheel_on_the_loader_path() -> None:
-    """The PE text-engine parity gate runs the plan through Polygraphy's ``TrtRunner``, which loads the
-    CUDA runtime from ``LD_LIBRARY_PATH`` (``libcudart.so*``; Polygraphy 0.53 ``cuda.py``) or the CUDA 12
-    wheel folder. The CUDA 13 wheels keep ``libcudart.so.13`` in ``site-packages/nvidia/cu13/lib``
-    (NVIDIA CUDA wheels), which neither finds on its own."""
+    """ModelOpt's INT8 calibration (the DeepStream video tier) runs ONNX Runtime's CUDA provider, which loads
+    the CUDA runtime from ``LD_LIBRARY_PATH``. The CUDA 13 wheels keep ``libcudart.so.13`` in
+    ``site-packages/nvidia/cu13/lib`` (NVIDIA CUDA wheels), which the loader does not find on its own."""
     envs = [rest for kind, rest in _named_stages()['export'] if kind == 'ENV']
     paths = [
         value
@@ -904,7 +802,6 @@ def test_every_image_copies_and_installs_the_whole_import_closure_of_the_object_
 # docker/ folders; every other target copies all of src/.
 _PARTIAL_SRC_ENTRY_ROOTS = {
     'trainer': ['docker/trainer'],
-    'engine-builder': ['export/yolo_trt_build.py', 'export/build_pe_engine.py'],
 }
 
 

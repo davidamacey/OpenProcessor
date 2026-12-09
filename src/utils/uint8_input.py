@@ -4,10 +4,9 @@ Sending ``uint8`` pixels to Triton and letting the engine do ``(v / 255 - mean) 
 4x fewer bytes over gRPC than the float tensor the client used to build. The prefix is the same
 arithmetic the client's lookup table used (divide, subtract, divide, in float32), placed in front
 of every consumer of the input, so the rest of the graph, and an FP16 bake that ran before this,
-are untouched. TensorRT fuses the cast and the arithmetic into the first layer.
+are untouched.
 
-Used through the ``export/uint8_input.py`` command-line wrapper by the engine build scripts,
-including the build of a promoted engine (``export/yolo_trt_build.py``).
+Used by the parity oracle scripts (``scripts/native_parity/real_oracle.py``).
 """
 
 from __future__ import annotations

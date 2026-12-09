@@ -751,7 +751,7 @@ _OCR_FIELDS = frozenset(
      'det_antialias', 'thresh', 'box_thresh', 'unclip_ratio', 'taps', 'line_reader'}
 )  # fmt: skip
 DET_LIMITS = ('min', 'max')
-# The limits of the two engines' optimisation profiles (export_paddleocr_rec.py, export_paddleocr_det.py;
+# The limits of the two engines' optimisation profiles (the committed OCR configs under models/;
 # a test pins them): a plan the wire accepts is a call the engines accept.
 OCR_MAX_BATCH = 16
 OCR_MAX_DET_SIDE = 1920

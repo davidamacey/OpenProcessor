@@ -1,11 +1,9 @@
-"""A default build must leave the tree clean: every committed Triton config the exporters write or
-rewrite carries the same tensors (name, datatype, dims), platform and batch size that the
-exporter's renderer produces for a default build, so an install or upgrade dirties nothing."""
+"""The committed model configs: the detectors' match the renderer that writes a promoted model's
+config; the encoders' are hand-maintained files that must stay readable."""
 
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +11,6 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORT_DIR = ROOT / 'export'
-if str(EXPORT_DIR) not in sys.path:
-    sys.path.insert(0, str(EXPORT_DIR))
 
 
 def signature(text: str) -> dict[str, Any]:
@@ -53,39 +48,24 @@ def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> 
     assert committed(model) == rendered
 
 
-def test_pe_image_config_matches_the_renderer() -> None:
-    from pe_image_triton_config import PETritonConfig, render_config
-
-    assert committed('pe_image_encoder') == signature(render_config(PETritonConfig()))
-    assert committed('pe_crop_encoder') == signature(
-        render_config(PETritonConfig(model_name='pe_crop_encoder', image_size=224))
-    )
-
-
 def test_pe_crop_config_plans_the_measured_768_mib() -> None:
-    from pe_image_triton_config import PETritonConfig, render_config
-
-    crop = render_config(PETritonConfig(model_name='pe_crop_encoder', image_size=224))
-    frame = render_config(PETritonConfig())
-    assert 'string_value: "768"' in crop
     assert 'string_value: "768"' in (ROOT / 'models/pe_crop_encoder/config.pbtxt').read_text()
-    assert 'string_value: "1536"' in frame
+    assert 'string_value: "1536"' in (ROOT / 'models/pe_image_encoder/config.pbtxt').read_text()
 
 
-def test_pe_text_config_matches_the_renderer() -> None:
-    from pe_text_triton_config import PETextTritonConfig, render_config
-
-    assert committed('pe_text_encoder') == signature(render_config(PETextTritonConfig()))
-
-
-@pytest.mark.parametrize('model', ['mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'])
-def test_mobileclip_exporters_do_not_write_configs(model: str) -> None:
-    # Their configs are hand-maintained; an exporter that starts writing one needs a renderer test.
-    for script in ('export_mobileclip_image_encoder.py', 'export_mobileclip_text_encoder.py'):
-        assert 'config.pbtxt' not in (EXPORT_DIR / script).read_text().replace(
-            'Create config.pbtxt and restart Triton', ''
-        )
-    assert (ROOT / 'models' / model / 'config.pbtxt').exists()
+@pytest.mark.parametrize(
+    'model',
+    [
+        'pe_image_encoder',
+        'pe_crop_encoder',
+        'pe_text_encoder',
+        'mobileclip2_s2_image_encoder',
+        'mobileclip2_s2_text_encoder',
+    ],
+)
+def test_the_encoder_configs_are_committed_files(model: str) -> None:
+    """No script writes them any more: the committed file is the model's config."""
+    assert committed(model)['tensors']
 
 
 def test_the_mobileclip_image_encoder_takes_uint8_like_every_model_the_engine_calls() -> None:

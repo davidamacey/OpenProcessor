@@ -10,35 +10,16 @@ from __future__ import annotations
 
 import os
 import sys
-import types
 from pathlib import Path
 
 import pytest
 
-
-onnx = pytest.importorskip('onnx')
-pytest.importorskip('onnxconverter_common')
 
 EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
 import onnx_cache
-import trt_utils
-from ocr_graph import add_argmax_outputs
-from uint8_input import add_uint8_input_reusing
-
-
-def _identity_graph(path: Path, *, width: int = 4, rank3: bool = False) -> Path:
-    from onnx import TensorProto, helper
-
-    shape: list[str | int] = ['batch', 5, 7] if rank3 else ['batch', 3, 8, width]
-    inp = helper.make_tensor_value_info('images', TensorProto.FLOAT, shape)
-    out = helper.make_tensor_value_info('out', TensorProto.FLOAT, shape)
-    graph = helper.make_graph([helper.make_node('Relu', ['images'], ['out'])], 'g', [inp], [out])
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
-    onnx.save(model, str(path))
-    return path
 
 
 def _age(path: Path) -> int:
@@ -118,47 +99,3 @@ def test_an_interrupted_build_leaves_no_stamp(tmp_path: Path) -> None:
 
     onnx_cache.reuse_or_build(out, rebuild, params='other')
     assert calls == [1]
-
-
-def test_the_uint8_prefix_file_is_reused(tmp_path: Path) -> None:
-    source = _identity_graph(tmp_path / 'm.onnx')
-    out = tmp_path / 'm.u8.onnx'
-    add_uint8_input_reusing(source, out, mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5))
-    before = _age(out)
-
-    again = add_uint8_input_reusing(source, out, mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5))
-
-    assert again == out
-    assert out.stat().st_mtime_ns == before
-    add_uint8_input_reusing(source, out, mean=(0.1, 0.1, 0.1), std=(0.5, 0.5, 0.5))
-    assert out.stat().st_mtime_ns != before
-
-
-def test_the_argmax_file_is_reused_only_when_asked(tmp_path: Path) -> None:
-    source = _identity_graph(tmp_path / 'rec.onnx', rank3=True)
-    out = tmp_path / 'rec.argmax.onnx'
-    add_argmax_outputs(source, out, reuse=True)
-    before = _age(out)
-
-    add_argmax_outputs(source, out, reuse=True)
-    assert out.stat().st_mtime_ns == before
-
-    add_argmax_outputs(source, out)
-    assert out.stat().st_mtime_ns != before
-
-
-def test_the_fp16_bake_file_is_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # TensorRT 11 has no FP16 builder flag, which is the case that writes the baked file.
-    fake = types.ModuleType('tensorrt')
-    fake.BuilderFlag = types.SimpleNamespace()  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, 'tensorrt', fake)
-    source = _identity_graph(tmp_path / 'm.onnx')
-    out = tmp_path / 'm.fp16.onnx'
-    assert trt_utils.bake_fp16_onnx(source, reuse=True) == out
-    before = _age(out)
-
-    assert trt_utils.bake_fp16_onnx(source, reuse=True) == out
-    assert out.stat().st_mtime_ns == before
-
-    trt_utils.bake_fp16_onnx(source)
-    assert out.stat().st_mtime_ns != before

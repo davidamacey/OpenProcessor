@@ -2,8 +2,8 @@
 Model lifecycle routes: status, load, unload, delete and list.
 
 - GET /models/{name}/status - Get model status (export/load state)
-- POST /models/{name}/load - Load model in Triton
-- POST /models/{name}/unload - Unload model from Triton
+- POST /models/{name}/load - Load model into the frame engine
+- POST /models/{name}/unload - Unload model from the frame engine
 - DELETE /models/{name} - Delete model files
 - GET /models - List all available models
 """
@@ -25,7 +25,7 @@ from src.schemas.models import (
 )
 from src.services.engine_inference import forget_detector_size
 from src.services.models.model_control import ModelControlService
-from src.services.models.model_export import PYTORCH_MODELS_DIR
+from src.services.models.model_export import PYTORCH_MODELS_DIR, SOURCE_SUFFIXES, stored_source
 from src.services.models.model_export_jobs import list_export_tasks
 from src.services.models.model_repository import (
     checked_model_name,
@@ -65,43 +65,35 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
     Get comprehensive status of a model.
 
     Returns information about:
-    - PyTorch model file presence
-    - Triton TRT model status
-    - Triton fused-detector (_trt_end2end) model status
+    - the stored weights file (.pt or .onnx)
+    - whether the frame engine's repository holds the model, and its state
     - Current export status (if exporting)
     - Model metadata (classes, file size)
     """
     _valid_name(model_name)
-    pt_file = PYTORCH_MODELS_DIR / f'{model_name}.pt'
-    has_pytorch = pt_file.exists()
+    source = stored_source(model_name)
+    has_pytorch = source is not None
     file_size_mb = None
     num_classes = None
+    served_dir = resolve_load_dir(TRITON_MODELS_DIR, model_name)
 
-    if has_pytorch:
-        file_size_mb = round(pt_file.stat().st_size / (1024 * 1024), 2)
-        # Try to get class count from labels file
-        labels_file = TRITON_MODELS_DIR / f'{model_name}_trt_end2end' / 'labels.txt'
-        if not labels_file.exists():
-            labels_file = TRITON_MODELS_DIR / f'{model_name}_trt' / 'labels.txt'
+    if source is not None:
+        file_size_mb = round(source.stat().st_size / (1024 * 1024), 2)
+    if served_dir is not None:
+        labels_file = served_dir / 'labels.txt'
         if labels_file.exists():
             num_classes = len(labels_file.read_text().strip().split('\n'))
 
-    # Check Triton models
-    triton = ModelControlService()
-    models = await triton.get_repository_index()
+    engine = ModelControlService()
+    models = await engine.get_repository_index()
 
-    triton_trt = False
-    triton_trt_end2end = False
-    triton_status = None
-
+    served = False
+    engine_state = None
     for m in models:
-        name = m.get('name', '')
-        if name == f'{model_name}_trt':
-            triton_trt = True
-            triton_status = m.get('state', 'UNKNOWN')
-        elif name == f'{model_name}_trt_end2end':
-            triton_trt_end2end = True
-            triton_status = m.get('state', 'UNKNOWN')
+        if served_dir is not None and m.get('name') == served_dir.name:
+            served = True
+            engine_state = m.get('state', 'UNKNOWN')
+            break
 
     # Check for active export task
     export_status = None
@@ -112,15 +104,12 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
             export_task_id = task.task_id
             break
 
-    exists = has_pytorch or triton_trt or triton_trt_end2end
-
     return ModelStatusResponse(
         name=model_name,
-        exists=exists,
+        exists=has_pytorch or served,
         pytorch_model=has_pytorch,
-        triton_trt=triton_trt,
-        triton_trt_end2end=triton_trt_end2end,
-        triton_status=triton_status,
+        served=served,
+        triton_status=engine_state,
         export_status=export_status,
         export_task_id=export_task_id,
         num_classes=num_classes,
@@ -136,13 +125,13 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
 @router.post('/{model_name}/load', response_model=ModelLoadResponse)
 async def load_model(model_name: str) -> ModelLoadResponse:
     """
-    Load a model into Triton server.
+    Load a model into the frame engine.
 
-    The model must exist in the Triton model repository (models/ directory).
+    The model must exist in the model repository (models/ directory).
     Use this to load a model that was previously unloaded or just exported.
 
-    **Note:** Model names include the engine suffix: `{name}_trt` for the NMS-free head
-    (YOLO26, YOLOv10) and `{name}_trt_end2end` for an embedded-NMS head.
+    **Note:** A name loads its own folder in the repository; a bare name with no folder of its
+    own loads the shipped detector `{name}_trt_end2end`, else `{name}_trt`.
     """
     _valid_name(model_name)
     model_dir = resolve_load_dir(TRITON_MODELS_DIR, model_name)
@@ -170,9 +159,8 @@ async def unload_model(
     force: bool = Query(False, description='Also unload a core pipeline model'),
 ) -> ModelLoadResponse:
     """
-    Unload a model from Triton (files stay in the repository, reloadable).
+    Unload a model from the frame engine (files stay in the repository, reloadable).
 
-    Model names include the engine suffix (`{name}_trt`, `{name}_trt_end2end`).
     Same guard as the delete routes: 403 for the configured detector / OCR
     (even with ``force``), 409 for core models without ``force``.
     """
@@ -203,14 +191,14 @@ async def delete_model(
     force: bool = Query(False, description='Also delete a core pipeline model'),
 ) -> ModelDeleteResponse:
     """
-    Delete a model from the repository and unload from Triton.
+    Delete a model from the repository and unload it from the frame engine.
 
     Removes:
-    - PyTorch model file (pytorch_models/{name}.pt)
+    - the stored weights (pytorch_models/{name}.pt or .onnx)
     - the directory named ``name`` and the export family it expands to
       (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)
 
-    Also unloads it from Triton, through the shared unload guard first (403
+    Also unloads it from the engine, through the shared unload guard first (403
     detector / OCR, 409 core without ``force``); nothing is deleted when any is
     refused. A project-promoted model is a 409 ``project_owned_model``.
     """
@@ -235,12 +223,13 @@ async def delete_model(
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
-    # Delete PyTorch model
-    pt_file = PYTORCH_MODELS_DIR / f'{model_name}.pt'
-    if pt_file.exists() and inside_repository(PYTORCH_MODELS_DIR, pt_file):
-        pt_file.unlink()
-        deleted_files.append(f'pytorch_models/{model_name}.pt')
-        logger.info(f'Deleted PyTorch model: {pt_file}')
+    # Delete the stored weights
+    for suffix in SOURCE_SUFFIXES:
+        pt_file = PYTORCH_MODELS_DIR / f'{model_name}{suffix}'
+        if pt_file.exists() and inside_repository(PYTORCH_MODELS_DIR, pt_file):
+            pt_file.unlink()
+            deleted_files.append(f'pytorch_models/{model_name}{suffix}')
+            logger.info(f'Deleted stored weights: {pt_file}')
 
     for model_dir in model_dirs:
         # Unload from Triton first
@@ -278,7 +267,7 @@ async def delete_model(
 @router.get('/', response_model=ModelListResponse)
 async def list_models() -> ModelListResponse:
     """
-    List all models in Triton repository.
+    List all models in the frame engine's repository.
 
     Returns all models including:
     - Pre-configured models (yolov11_small, etc.)

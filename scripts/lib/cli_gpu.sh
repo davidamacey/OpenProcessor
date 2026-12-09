@@ -43,7 +43,7 @@ _compose_service_running() {
 }
 
 # _gpu_crop_floor_mib: the planning figure of the crop encoder at the configured PE_CROP_SIZE (MiB).
-# export/pe_image_constants.py holds the same table (a test keeps them equal). A recorded or
+# setup-openprocessor.sh holds the same table (a test keeps them equal). A recorded or
 # measured figure below it is a reading of the other size's engine and is never used.
 _gpu_crop_floor_mib() {
     case "$(_env_value PE_CROP_SIZE)" in

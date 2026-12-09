@@ -34,6 +34,7 @@ from src.config.model_repo import model_repo_dir
 from src.core.logging import get_logger
 from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
 from src.domain.onnx_head import nms_free_head_problem
+from src.services.models import model_folder
 from src.services.training import model_registry
 from src.services.training.model_load import ModelLoadControl
 from src.services.training.promote_errors import (
@@ -56,13 +57,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-# The model-level files a promote rewrites; a failed re-promote puts the served version's back.
-MODEL_LEVEL_FILES = ('config.pbtxt', 'labels.txt', 'class_remap.json')
 NATIVE_FOLDER = 'native'
-#: The files of a converted model (``export/weights/common.py``): the manifest the engine reads first and
-#: the weights it names.
-MANIFEST_FILE = 'model.json'
-WEIGHTS_FILE = 'model.safetensors'
 
 
 class NativeConverter(Protocol):
@@ -206,7 +201,7 @@ class ModelPromoter(ModelLoadControl):
             raise PromoteError(msg, status_code=422)
 
         model_dir = self.triton_models_dir / triton_name
-        existing_versions = self._existing_version_dirs(model_dir)
+        existing_versions = model_folder.existing_versions(model_dir)
         # Only a served version is protected by ``overwrite``: a folder with no version is the
         # leftover of a failed promote and is replaced.
         if existing_versions and not overwrite:
@@ -219,7 +214,7 @@ class ModelPromoter(ModelLoadControl):
             )
         # The engine serves the highest numbered version, so a
         # re-promote adds a version and never touches the one being served.
-        next_version = (max(existing_versions) + 1) if existing_versions else 1
+        next_version = model_folder.next_version(model_dir)
         version_dir = model_dir / str(next_version)
 
         if on_phase:
@@ -232,15 +227,15 @@ class ModelPromoter(ModelLoadControl):
                 name=triton_name,
                 version=next_version,
             )
-            if not await asyncio.to_thread(_is_native_model, built):
+            if not await asyncio.to_thread(model_folder.is_native_model, built):
                 raise EngineBuildError(
                     f'job {status.job_id}: the conversion of {onnx_src.name} returned but left '
-                    f'no {MANIFEST_FILE} and {WEIGHTS_FILE}'
+                    f'no {model_folder.MANIFEST_FILE} and {model_folder.WEIGHTS_FILE}'
                 )
             if on_phase:
                 await on_phase('loading')
-            saved = await asyncio.to_thread(_read_model_level_files, model_dir)
-            await asyncio.to_thread(_place_native, built, version_dir)
+            saved = await asyncio.to_thread(model_folder.read_model_level_files, model_dir)
+            await asyncio.to_thread(model_folder.place_native, built, version_dir)
 
         # The rows come first: labels.txt and class_remap.json are rendered from what was stored,
         # so the registry, not a side file, says what the model's outputs mean (class identity is
@@ -277,7 +272,11 @@ class ModelPromoter(ModelLoadControl):
             )
             await recorder.withdraw()
             await asyncio.to_thread(
-                _roll_back, model_dir, version_dir, saved, keep_folder=bool(existing_versions)
+                model_folder.roll_back,
+                model_dir,
+                version_dir,
+                saved,
+                keep_folder=bool(existing_versions),
             )
             raise
 
@@ -305,24 +304,6 @@ class ModelPromoter(ModelLoadControl):
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _existing_version_dirs(model_dir: Path) -> list[int]:
-        """Return the numbered version subdirectories already under ``model_dir``.
-
-        The model repository layout numbers version dirs as plain integers
-        (``1``, ``2``, ...); anything else (``config.pbtxt``, non-numeric dirs) is
-        ignored. Empty list means "no version has ever been promoted here"
-        even if the directory itself exists.
-        """
-        if not model_dir.is_dir():
-            return []
-        versions = [
-            int(entry.name)
-            for entry in model_dir.iterdir()
-            if entry.is_dir() and entry.name.isdigit()
-        ]
-        return sorted(versions)
 
     @staticmethod
     def _locate_onnx(status: TrainJobStatus) -> Path:
@@ -390,62 +371,6 @@ class ModelPromoter(ModelLoadControl):
             triton_unloaded=True,
             directory_removed=True,
         )
-
-
-# =============================================================================
-# Repository writes (run on a worker thread)
-# =============================================================================
-
-
-def _read_model_level_files(model_dir: Path) -> dict[str, bytes]:
-    """The model-level files as they are before a promote rewrites them."""
-    return {
-        name: (model_dir / name).read_bytes()
-        for name in MODEL_LEVEL_FILES
-        if (model_dir / name).is_file()
-    }
-
-
-def _is_native_model(folder: Path) -> bool:
-    return all((folder / name).is_file() for name in (MANIFEST_FILE, WEIGHTS_FILE))
-
-
-def _place_native(built: Path, version_dir: Path) -> None:
-    """Make ``version_dir`` hold the converted model; the directory appears complete.
-
-    Each file is copied under a dotted name and renamed, the manifest last: the engine loads the
-    latest numbered version and reads ``model.json`` first, so a half-written version is never one.
-    """
-    version_dir.mkdir(parents=True, exist_ok=False)
-    try:
-        for name in (WEIGHTS_FILE, MANIFEST_FILE):
-            staging = version_dir / f'.{name}.partial'
-            shutil.copyfile(built / name, staging)
-            staging.replace(version_dir / name)
-    except BaseException:
-        shutil.rmtree(version_dir, ignore_errors=True)
-        raise
-
-
-def _roll_back(
-    model_dir: Path, version_dir: Path, saved: Mapping[str, bytes], *, keep_folder: bool
-) -> None:
-    """Undo a promote that placed ``version_dir`` but did not complete.
-
-    With an earlier served version (``keep_folder``) only the new version goes and the
-    model-level files return to what they were. Without one the whole folder goes: a folder
-    holding a config and no version is a model the engine lists but cannot serve.
-    """
-    if not keep_folder:
-        shutil.rmtree(model_dir, ignore_errors=True)
-        return
-    shutil.rmtree(version_dir, ignore_errors=True)
-    for name in MODEL_LEVEL_FILES:
-        path = model_dir / name
-        if name in saved:
-            path.write_bytes(saved[name])
-        else:
-            path.unlink(missing_ok=True)
 
 
 # =============================================================================

@@ -59021,12 +59021,6 @@
             "title": "Force",
             "type": "boolean"
           },
-          "fp16": {
-            "default": true,
-            "description": "Use FP16 precision in the JIT-compiled TensorRT engine.",
-            "title": "Fp16",
-            "type": "boolean"
-          },
           "input_size": {
             "default": 640,
             "description": "Square input dim. Must match the ONNX export.",

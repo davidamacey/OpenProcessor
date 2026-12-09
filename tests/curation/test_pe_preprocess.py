@@ -1,6 +1,6 @@
 """Tests for scripts.bench.pe_preprocess.
 
-The PE engine takes uint8 pixels and normalizes in its graph (``export/uint8_input.py``), so
+The PE engine takes uint8 pixels and normalizes in its graph (``src/utils/uint8_input.py``), so
 preprocessing here is a resize, a pad (crops: the letterbox) and a layout change, with no arithmetic.
 """
 

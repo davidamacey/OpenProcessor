@@ -1,6 +1,6 @@
 """The export job removes the staged uploads no job will place, and only those.
 
-An upload stays under ``.upload-*.pt`` until its job places it. A job cancelled while queued, failed
+An upload stays under ``.upload-*.pt`` (or ``.onnx``) until its job places it. A job cancelled while queued, failed
 or lost leaves that file; the next export job sweeps it. A placed ``{name}.pt`` is never touched.
 """
 
@@ -57,3 +57,9 @@ def test_a_placed_model_file_is_never_touched(tmp_path: Path) -> None:
     assert _sweep(tmp_path, set()) == []
     assert placed.exists()
     assert hidden.exists()
+
+
+def test_a_staged_onnx_upload_is_swept_like_a_pt(tmp_path: Path) -> None:
+    stale = _file(tmp_path, '.upload-abc.onnx', BOUND + 1)
+    assert _sweep(tmp_path, set()) == [stale]
+    assert not stale.exists()
