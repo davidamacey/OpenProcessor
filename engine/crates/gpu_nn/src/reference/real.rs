@@ -39,6 +39,11 @@ pub trait Real:
     /// The square root.
     #[must_use]
     fn sqrt(self) -> Self;
+    /// The largest integer not above the value.
+    #[must_use]
+    fn floor(self) -> Self;
+    /// The value as `f64`.
+    fn to_f64(self) -> f64;
     /// Whether the value is NaN.
     fn is_nan(self) -> bool;
 }
@@ -73,6 +78,14 @@ macro_rules! real {
 
             fn sqrt(self) -> Self {
                 <$t>::sqrt(self)
+            }
+
+            fn floor(self) -> Self {
+                <$t>::floor(self)
+            }
+
+            fn to_f64(self) -> f64 {
+                f64::from(self)
             }
 
             fn is_nan(self) -> bool {
