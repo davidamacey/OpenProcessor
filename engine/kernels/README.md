@@ -64,7 +64,7 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
-| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur}_f32` | `gpu_nn::kernels::conv` |
+| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur,prelu}_f32` | `gpu_nn::kernels::conv` |
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows}_f32` | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
@@ -78,6 +78,9 @@ transformer's (card P3.1): the half-split 2-D rotary embedding in place, attenti
 warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's
 `groups = c_in`), the conv epilogue has a ReLU (`ACT_RELU`), and `attn_sdpa_*` a `causal` flag (query `i` sees keys `0..=i`).
+For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESIDUAL` (`max(sum + bias + residual, 0)`, a
+ResNet block's ReLU after its shortcut), `conv_first_u8_f32` takes `centred` (pixels read as `(v - 127.5) / 255`, so zero
+padding stays mid-grey after a normalisation with a mean of 127.5) and `conv_prelu_f32` is the per-channel PReLU in place.
 All
 areas are `source-only` until the first build in the builder image. Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a

@@ -2,6 +2,7 @@
 //! two channel ranges of one buffer (a concatenation) that the next convolution reads whole, a
 //! pool and an upsample over an offset view, and a decode.
 
+use gpu_nn::net::faces::{MapLinear, Prelu};
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use gpu_nn::net::{
@@ -35,6 +36,7 @@ pub fn concat() -> (Program, Vec<Vec<f32>>, Arena) {
         stride: 1,
         pad: 0,
         act: Activation::Silu,
+        centred: false,
         in_hw: (4, 4),
     };
     let conv = |src: View, dst: View, residual: Option<View>, w: u32, k: usize, wc: usize| {
@@ -122,6 +124,7 @@ pub fn maxblur() -> (Program, Vec<Vec<f32>>, Arena) {
         stride: 1,
         pad: 0,
         act: Activation::None,
+        centred: false,
         in_hw: (6, 9),
     };
     let program = Program {
@@ -156,6 +159,86 @@ pub fn maxblur() -> (Program, Vec<Vec<f32>>, Arena) {
     let arena = Arena {
         offsets: vec![0, 2048],
         total_bytes: 2048 + 512,
+    };
+    (program, weights, arena)
+}
+
+/// The face family's steps in one program: a centred first layer (3 x 3, padded) on a 4 x 4 image,
+/// a convolution whose `ReLU` follows its residual (the first layer's own output), a per-channel
+/// `PReLU` in place, and the classifier over the whole map into 4 outputs.
+pub fn faces() -> (Program, Vec<Vec<f32>>, Arena) {
+    let first = FirstConv {
+        dst: view(0, 0, 8, 0),
+        weight: WeightId(0),
+        bias: WeightId(1),
+        wc: 4,
+        k: 3,
+        stride: 1,
+        pad: 1,
+        act: Activation::Relu,
+        centred: true,
+        in_hw: (4, 4),
+    };
+    let program = Program {
+        buffers: vec![
+            BufferDesc { rows: 16, c: 8 },
+            BufferDesc { rows: 16, c: 8 },
+            BufferDesc { rows: 1, c: 4 },
+        ],
+        weights: vec![
+            WeightDesc { len: 8 * 9 * 4 },
+            WeightDesc { len: 8 },
+            WeightDesc { len: 8 * 9 * 8 },
+            WeightDesc { len: 8 },
+            WeightDesc { len: 8 },
+            WeightDesc { len: 4 * 16 * 8 },
+            WeightDesc { len: 4 },
+        ],
+        steps: vec![
+            Step::First(first),
+            Step::Conv(Conv {
+                kind: ConvKind::Dense,
+                src: view(0, 0, 8, 0),
+                dst: view(1, 0, 8, 0),
+                residual: Some(view(0, 0, 8, 0)),
+                weight: WeightId(2),
+                bias: WeightId(3),
+                wc: 8,
+                k: 3,
+                stride: 1,
+                pad: 1,
+                act: Activation::ReluAfterResidual,
+                in_hw: (4, 4),
+            }),
+            Step::Prelu(Prelu {
+                x: view(1, 0, 8, 0),
+                hw: (4, 4),
+                slope: WeightId(4),
+            }),
+            Step::MapLinear(MapLinear {
+                src: view(1, 0, 8, 0),
+                dst: view(2, 0, 4, 0),
+                hw: (4, 4),
+                weight: WeightId(5),
+                bias: WeightId(6),
+            }),
+        ],
+        input: ProgramInput::Planes { hw: (4, 4) },
+        output: BufferId(2),
+    };
+    let weights = program
+        .weights
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            (0..d.len)
+                .map(|j| (((i * 29 + j * 13) % 17) as f32 - 8.0) / 9.0)
+                .collect()
+        })
+        .collect();
+    let arena = Arena {
+        offsets: vec![0, 1024, 2048],
+        total_bytes: 2048 + 32,
     };
     (program, weights, arena)
 }

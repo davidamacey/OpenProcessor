@@ -22,7 +22,7 @@
 //! advanced the slice to the view's first channel and first row. Weights are `[oc][ky][kx][wc]`
 //! (`wc` the input-channel stride, the channel count rounded up to a multiple of 8, the padding
 //! zero); depthwise weights are `[ky * k + kx][wc]` over the output channels. The activation code
-//! is the host's `Epilogue`: 0 none, 1 SiLU, 2 sigmoid, 3 ReLU. The host reference and emulation are in
+//! is the host's `Epilogue`: 0 none, 1 SiLU, 2 sigmoid, 3 ReLU, 4 ReLU after the residual. The host reference and emulation are in
 //! `gpu_nn::reference::conv`; the launchers in `gpu_nn::kernels::conv`.
 
 use cuda_device::{DisjointSlice, kernel, thread};
@@ -35,6 +35,9 @@ pub const ACT_SILU: u32 = 1;
 pub const ACT_SIGMOID: u32 = 2;
 /// `max(x, 0)`; a NaN stays a NaN, as `torch.relu`.
 pub const ACT_RELU: u32 = 3;
+/// `max(sum + bias + residual, 0)`: the ReLU of a `ResNet` basic block, after the shortcut is added
+/// (the launcher refuses it without a residual).
+pub const ACT_RELU_AFTER_RESIDUAL: u32 = 4;
 
 /// The epilogue after the sum and the bias: the activation, the same expressions as PyTorch's
 /// `SiLU` and `sigmoid` in FP32.
@@ -52,6 +55,22 @@ fn activate(value: f32, act: u32) -> f32 {
         }
         _ => value,
     }
+}
+
+/// The output value of an element: the activation of `sum + bias`, then the residual when
+/// `has_res`; with [`ACT_RELU_AFTER_RESIDUAL`] the residual is added first and the ReLU follows.
+#[inline(always)]
+fn epilogue(sum_bias: f32, act: u32, residual: f32, has_res: bool) -> f32 {
+    if act == ACT_RELU_AFTER_RESIDUAL {
+        let total = if has_res {
+            sum_bias + residual
+        } else {
+            sum_bias
+        };
+        return activate(total, ACT_RELU);
+    }
+    let value = activate(sum_bias, act);
+    if has_res { value + residual } else { value }
 }
 
 /// The input coordinate of output coordinate `o`, tap `t`: `o * stride + t - pad`, negative or
@@ -150,11 +169,13 @@ pub fn conv_nhwc_f32(
         }
         ky += 1;
     }
-    let mut value = activate(acc + bias[o], act);
     let pixel = y * ow + x;
-    if has_res != 0 {
-        value += residual[n * res_img as usize + pixel * res_pix as usize + o];
-    }
+    let res = if has_res != 0 {
+        residual[n * res_img as usize + pixel * res_pix as usize + o]
+    } else {
+        0.0
+    };
+    let value = epilogue(acc + bias[o], act, res, has_res != 0);
     // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns the
     // element `(n, y, x, o)` of the view.
     unsafe {
@@ -167,7 +188,9 @@ pub fn conv_nhwc_f32(
 }
 
 /// The first convolution of a uint8 network: planar NCHW input of 3 channels, each value divided
-/// by 255, then `act(sum + bias)`.
+/// by 255, then `act(sum + bias)`. With `centred` the value is `(v - 127.5) / 255`
+/// (`(2 v - 255) / 510`, one rounded division): a network normalised with a mean of 127.5 folds
+/// its scale into the weights and keeps the zero padding meaning mid-grey.
 ///
 /// `src` is `[batch][3][h][width]` bytes. Launch as [`conv_nhwc_f32`].
 #[kernel]
@@ -193,6 +216,7 @@ pub fn conv_first_u8_f32(
     dst_pix: u32,
     dst_img: u32,
     act: u32,
+    centred: u32,
 ) {
     let i = thread::index_1d().get();
     let (oc, ow, oh) = (oc as usize, ow as usize, oh as usize);
@@ -215,7 +239,13 @@ pub fn conv_first_u8_f32(
                 let wt = base + (ky * k + kx) * wc;
                 let mut c = 0;
                 while c < 3 {
-                    acc += (src[s + c * plane] as f32 / 255.0) * weight[wt + c];
+                    let byte = src[s + c * plane] as f32;
+                    let v = if centred != 0 {
+                        (byte * 2.0 - 255.0) / 510.0
+                    } else {
+                        byte / 255.0
+                    };
+                    acc += v * weight[wt + c];
                     c += 1;
                 }
             }
@@ -296,11 +326,13 @@ pub fn conv_dw_f32(
         }
         ky += 1;
     }
-    let mut value = activate(acc + bias[ch], act);
     let pixel = y * ow + x;
-    if has_res != 0 {
-        value += residual[n * res_img as usize + pixel * res_pix as usize + ch];
-    }
+    let res = if has_res != 0 {
+        residual[n * res_img as usize + pixel * res_pix as usize + ch]
+    } else {
+        0.0
+    };
+    let value = epilogue(acc + bias[ch], act, res, has_res != 0);
     // SAFETY: as in `conv_nhwc_f32`.
     unsafe {
         store(
@@ -385,4 +417,41 @@ pub fn conv_maxblur_f32(
             acc,
         )
     };
+}
+
+/// `PReLU` with one slope per channel, in place: `x` where it is not negative, `x * slope[c]`
+/// where it is (a NaN stays a NaN). `x` is a strided view of an NHWC buffer: element
+/// `(image, pixel, channel)` is at `image * img + pixel * pix + channel`. One thread per element
+/// over a 1-D grid covering `batch * pixels * c` threads.
+#[kernel]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+)]
+pub fn conv_prelu_f32(
+    mut x: DisjointSlice<f32>,
+    slope: &[f32],
+    batch: u32,
+    pixels: u32,
+    c: u32,
+    pix: u32,
+    img: u32,
+) {
+    let i = thread::index_1d().get();
+    let (c, pixels) = (c as usize, pixels as usize);
+    if i >= batch as usize * pixels * c {
+        return;
+    }
+    let (channel, rest) = (i % c, i / c);
+    let (pixel, image) = (rest % pixels, rest / pixels);
+    // SAFETY: the launcher checks `x` covers `batch` images of `pixels` pixels of `c` channels at
+    // these strides; this thread owns the element it reads and writes.
+    unsafe {
+        let slot = x
+            .as_mut_ptr()
+            .add(image * img as usize + pixel * pix as usize + channel);
+        if *slot < 0.0 {
+            *slot *= slope[channel];
+        }
+    }
 }

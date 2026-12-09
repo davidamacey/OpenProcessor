@@ -16,6 +16,7 @@
 
 pub mod clip;
 pub mod cuda;
+pub mod faces;
 pub mod heads;
 pub mod host;
 mod program;

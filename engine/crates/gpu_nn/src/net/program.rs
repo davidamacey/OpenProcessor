@@ -100,6 +100,10 @@ pub struct FirstConv {
     pub pad: usize,
     /// The activation.
     pub act: Activation,
+    /// Read the pixels as `(v - 127.5) / 255` instead of `v / 255` (a network normalised with a
+    /// mean of 127.5: the scale is folded into the weights, and the zero padding then means
+    /// mid-grey as it does after the normalisation).
+    pub centred: bool,
     /// Input height and width.
     pub in_hw: (usize, usize),
 }
@@ -253,6 +257,10 @@ pub enum Step {
     Gather(super::clip::Gather),
     /// The row at the end-of-text token.
     PoolEot(super::clip::PoolEot),
+    /// The per-channel `PReLU` in place.
+    Prelu(super::faces::Prelu),
+    /// A product over a whole feature map.
+    MapLinear(super::faces::MapLinear),
 }
 
 /// Why a program is not runnable.
@@ -442,6 +450,8 @@ impl Program {
             Step::ChannelScale(c) => self.check_scale(step, c),
             Step::Gather(g) => self.check_gather(step, g),
             Step::PoolEot(p) => self.check_eot(step, p),
+            Step::Prelu(p) => self.check_prelu(step, p),
+            Step::MapLinear(l) => self.check_map_linear(step, l),
         }
     }
 
@@ -460,6 +470,12 @@ impl Program {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the first layer reads 3 planes",
+            });
+        }
+        if f.act == Activation::ReluAfterResidual {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the first layer has no residual",
             });
         }
         Ok(())
@@ -498,6 +514,12 @@ impl Program {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the weight stride is below the channels the filters cover",
+            });
+        }
+        if c.act == Activation::ReluAfterResidual && c.residual.is_none() {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "a ReLU after the residual needs a residual",
             });
         }
         self.check_weight(step, c.weight, weights)?;
@@ -724,6 +746,8 @@ impl Step {
             Self::ChannelScale(c) => vec![c.x.buf, c.gate.buf],
             Self::Gather(g) => vec![g.dst.buf],
             Self::PoolEot(p) => vec![p.src.buf, p.dst.buf],
+            Self::Prelu(p) => vec![p.x.buf],
+            Self::MapLinear(l) => vec![l.src.buf, l.dst.buf],
         }
     }
 }

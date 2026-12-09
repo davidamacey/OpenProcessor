@@ -3,12 +3,15 @@
 
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
+use super::face_ops::PreluOp;
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
-use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches};
+use super::lower::{
+    ConvOp, DecodeOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
+};
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights, i32_ids};
 use crate::kernels::NnRuntime;
@@ -485,20 +488,11 @@ impl Bound {
         let table = &mut self.table;
         for op in &plan.ops {
             match op {
-                Op::First(f) => {
-                    let mut dst = table.f32_write[f.dst.slot].view_mut();
-                    runner.conv.conv_first_u8(
-                        &runner.stream,
-                        &f.shape,
-                        &input,
-                        (&views[f.weight.0 as usize], f.wc, &views[f.bias.0 as usize]),
-                        f.act,
-                        (&mut dst, f.dst.layout),
-                    )?;
-                }
+                Op::First(f) => first_layer(runner, table, f, (&input, &views))?,
                 Op::Conv(c) => convolve(runner, table, c, &views)?,
                 Op::Pool(p) => pool(runner, table, p)?,
                 Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
+                Op::Prelu(p) => prelu(runner, table, p, &views)?,
                 Op::Attn(a) => {
                     let qkv = table.f32_read[a.qkv.slot].view();
                     let [ctx, v] = table
@@ -614,6 +608,28 @@ fn convolve(
     Ok(())
 }
 
+fn first_layer(
+    runner: &Runner,
+    table: &mut Table,
+    f: &FirstOp,
+    (input, weights): (&CudaView<'_, u8>, &[CudaView<'_, f32>]),
+) -> Result<(), CudaRunError> {
+    let mut dst = table.f32_write[f.dst.slot].view_mut();
+    runner.conv.conv_first_u8(
+        &runner.stream,
+        &f.shape,
+        input,
+        (
+            &weights[f.weight.0 as usize],
+            f.wc,
+            &weights[f.bias.0 as usize],
+        ),
+        (f.act, f.centred),
+        (&mut dst, f.dst.layout),
+    )?;
+    Ok(())
+}
+
 fn max_blur(
     runner: &Runner,
     table: &mut Table,
@@ -631,6 +647,22 @@ fn max_blur(
         },
         &weights[m.weight.0 as usize],
         (&mut dst, m.dst.layout),
+    )?;
+    Ok(())
+}
+
+fn prelu(
+    runner: &Runner,
+    table: &mut Table,
+    p: &PreluOp,
+    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
+) -> Result<(), CudaRunError> {
+    let mut x = table.f32_write[p.x.slot].view_mut();
+    runner.conv.prelu(
+        &runner.stream,
+        &p.shape,
+        (&mut x, p.x.layout),
+        &weights[p.slope.0 as usize],
     )?;
     Ok(())
 }

@@ -214,6 +214,7 @@ impl Lowering {
             stride,
             pad: k / 2,
             act,
+            centred: false,
             in_hw: self.input_hw,
         }));
     }

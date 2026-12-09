@@ -36,6 +36,7 @@
 
 mod clip;
 mod clip_ops;
+mod face_ops;
 mod heads;
 pub mod lower;
 mod run;
@@ -47,6 +48,7 @@ mod transformer;
 mod views;
 
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
+pub use face_ops::PreluOp;
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,

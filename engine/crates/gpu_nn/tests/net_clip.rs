@@ -228,6 +228,7 @@ fn the_token_steps_are_refused_where_they_do_not_belong() {
         stride: 1,
         pad: 0,
         act: Activation::None,
+        centred: false,
         in_hw: (2, 2),
     });
     let (mut program, _) = token_program(true);
