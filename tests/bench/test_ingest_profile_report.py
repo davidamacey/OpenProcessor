@@ -76,6 +76,40 @@ def test_triton_rows_are_ms_per_request() -> None:
     assert compute == pytest.approx(5.0)
 
 
+def _with_engine_models(report: dict[str, Any]) -> dict[str, Any]:
+    labels = '{model=yolo26_small_trt}'
+    report['metrics']['frame_engine'] = {
+        'histograms': {},
+        'counters': {
+            f'op_frame_engine_model_inference_count_total{labels}': 200.0,
+            f'op_frame_engine_model_queue_seconds_total{labels}': 0.6,
+            f'op_frame_engine_model_compute_seconds_total{labels}': 3.0,
+            'op_frame_engine_model_device_bytes{model=yolo26_small_trt}': 9.0,
+            'op_frame_engine_stage_seconds_total{stage=decode}': 4.0,
+        },
+    }
+    return report
+
+
+def test_engine_model_rows_are_ms_per_request_from_seconds() -> None:
+    ((model, queue, compute),) = ipr.engine_model_rows([_with_engine_models(_report(30.0))])
+    assert model == 'yolo26_small_trt'
+    assert queue == pytest.approx(3.0)  # 0.6 s over 200 requests
+    assert compute == pytest.approx(15.0)
+
+
+def test_a_report_without_engine_models_has_no_engine_table() -> None:
+    assert ipr.engine_model_rows([_report(30.0)]) == []
+    assert 'Frame engine models' not in ipr.render_row('set B', [_report(30.0)])
+    assert 'Frame engine models' in ipr.render_row('set B', [_with_engine_models(_report(30.0))])
+
+
+def test_run_baseline_captures_the_engines_model_series() -> None:
+    from scripts.bench import run_baseline
+
+    assert 'op_frame_engine_model_' in run_baseline.FRAME_ENGINE_METRIC_PREFIXES
+
+
 def test_prep_rows_take_the_median_over_repetitions() -> None:
     rows = {s: (ms, sh) for s, ms, sh in ipr.prep_stage_rows([_report(1), _report(2), _report(3)])}
     assert rows['decode'] == (pytest.approx(60.0), 0.75)  # type: ignore[comparison-overlap]

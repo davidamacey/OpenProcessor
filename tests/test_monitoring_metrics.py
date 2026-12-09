@@ -164,7 +164,28 @@ _API_METRICS = frozenset(
     }
 )
 
-REAL_METRIC_NAMES = _TRITON_METRICS | _DCGM_METRICS | _NODE_EXPORTER_METRICS | _API_METRICS
+ENGINE_METRICS_SOURCE = (
+    REPO_ROOT / 'engine' / 'crates' / 'frame_engine' / 'src' / 'models' / 'metrics.rs'
+)
+
+
+def _engine_model_metrics() -> frozenset[str]:
+    """The series of the models the frame engine runs itself, as its exposition names them: read
+    from where the engine registers them (plan 6.5), because that registration is what they are. The
+    exposition adds ``_total`` to a counter (``ModelMetrics::register``); a gauge keeps its name."""
+    source = ENGINE_METRICS_SOURCE.read_text(encoding='utf-8')
+    counters = {
+        f'op_frame_engine_{name}_total' for name in re.findall(r'\(\s*"(model_\w+)",\s*"', source)
+    }
+    gauges = set(re.findall(r'register\(\s*"(op_frame_engine_\w+)"', source))
+    return frozenset(counters | gauges)
+
+
+_ENGINE_MODEL_METRICS = _engine_model_metrics()
+
+REAL_METRIC_NAMES = (
+    _TRITON_METRICS | _DCGM_METRICS | _NODE_EXPORTER_METRICS | _API_METRICS | _ENGINE_MODEL_METRICS
+)
 
 # PromQL functions/aggregators/keywords that look like bare identifiers in
 # an `expr` string but are never metric names.
@@ -265,6 +286,15 @@ def _grafana_alert_exprs(path: Path) -> list[tuple[str, str]]:
         for query in rule.get('data', [])
         if query.get('model', {}).get('expr')
     ]
+
+
+def test_the_engine_series_the_dashboards_query_are_registered_by_the_engine() -> None:
+    assert {
+        'op_frame_engine_model_inference_count_total',
+        'op_frame_engine_model_queue_seconds_total',
+        'op_frame_engine_model_compute_seconds_total',
+        'op_frame_engine_model_device_bytes',
+    } <= _ENGINE_MODEL_METRICS
 
 
 def test_fixture_is_nonempty_and_disjoint_from_promql_keywords() -> None:
