@@ -38,7 +38,8 @@ OpenTranscribe keeps its own ledger for the avencera crates: `engine/upstream/UP
 
 | ID | Project | Finding | Seen on (pin) | Still on v0.5.0? | Known upstream? | Reproducer | Test | Our workaround (commit) | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| (none yet) | | | | | | | | | |
+| U1 | cuda-oxide | Two `#[device]` generic fns with the same name in different modules, instantiated alike, fail export: "multiple functions ... normalize to `@runmEB4_`" | 918bbde | No: builds on v0.5.0 | No issue found (searched "normalize to", "Export failed multiple functions") | 25-line crates, old and new pin (toolchain lane scratch) | builds on v0.5.0, fails on 918bbde | unique helper names in attn (no longer needed) | Fixed upstream, not submitted (bar item 2) |
+| U2 | cuda-oxide | The hidden unroll marker changed form in v0.5.0: `__unroll_config::<N>()` became `__unroll_config(const { __unroll_factor(N) })`; code that emits the old form fails with compile errors | v0.5.0 | Intended change | Release notes cover the unroll policy change | sam3rs kernels (266 errors before the fix) | sam3rs kernels build after the fix | sam3rs branch `op/oxide-v0.5.0` 1bece65 | Not a bug; recorded for anyone porting kernels |
 
-The first rows will come from the kernel build of wave 1 and from the toolchain move to v0.5.0.
-Both lanes report every generic workaround with its commit.
+The toolchain move to v0.5.0 found no problem that is still present on v0.5.0. The kernel build of wave 1
+adds rows as it reports generic workarounds with their commits.
