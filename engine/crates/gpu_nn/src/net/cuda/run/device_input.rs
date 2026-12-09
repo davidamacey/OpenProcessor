@@ -69,8 +69,11 @@ impl DeviceSource {
 struct Recorded(CudaEvent);
 
 impl Completion for Recorded {
+    /// Asked from any thread, so the context is bound first. An event whose state cannot be read
+    /// (a lost context) counts as complete: nothing there is left to protect, and a slot held
+    /// behind it forever would starve the region.
     fn is_complete(&self) -> bool {
-        self.0.is_complete()
+        self.0.context().bind_to_thread().is_err() || self.0.try_is_complete().unwrap_or(true)
     }
 }
 
