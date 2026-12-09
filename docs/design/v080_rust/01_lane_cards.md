@@ -413,6 +413,18 @@ retried without new evidence.
 - **Library:** prost-reflect 0.16.5 `DynamicMessage::parse_text_format`; Triton "Model management".
 - **Tests (red):** state machine; drain before unload; budget refusal; shared tensor refcounts; a golden
   parse of every tracked `models/*/config.pbtxt`; a set field outside the subset refuses.
+- **Result (lane v8-p51-residency, CPU tiers):** the state machine (`gpu_sched::Residency`), drain before
+  unload, budget refusal by the governor and the content-addressed weight store with its refcounts were
+  merged with P1.2 and already have their tests (`gpu_runtime/tests/registry.rs`, `weights.rs`); this lane added
+  `ModelRegistry::status` (state, last refusal reason, calls holding), `models::ledger` (the frame pool's
+  `DeviceCap` is a lease of the governor, `DeviceCap::backed`), `repository::config` (`config.pbtxt` on
+  prost-reflect text format, subset table, golden table of the 15 tracked configs; a colon is put before a
+  message list because prost-reflect 0.16.5 requires one and Triton's files omit it) and the repository calls
+  on the front (`front/repository.rs`, `repository::NativeRepository`, `ModelReady` for repository models).
+  The series of plan 6.5 already existed (`models/metrics.rs`). Owed: the engine wiring that builds the
+  governor, registry and `NativeRepository` at start and passes `Families` (P2.4, P5.2), the frame pool taken
+  through `lease_frame_pool`, the nvJPEG lane buffers as a second external lease, the GPU tier asserting the
+  ledger against NVML's per-process figure, and `instance_group.count` runners (the registry runs one).
 
 ### P5.2 Switch: engine, compose, installer, release
 - **Inputs:** WG passed for every family; questions 17 answered; deployment-profile lanes that own the same
