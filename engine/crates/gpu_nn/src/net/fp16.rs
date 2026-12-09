@@ -29,6 +29,27 @@ use super::{
 };
 use crate::shape::AttnShape;
 
+/// The precision of the activations a forward pass keeps in the arena.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Precision {
+    /// FP32 everywhere: the reference.
+    Fp32,
+    /// FP16 activations for the steps that have FP16 kernels (the tensor-core convolution, the
+    /// pools, the upsample and the attention); the heads stay FP32 behind casts.
+    Fp16,
+}
+
+impl Precision {
+    /// The name the command line and the plan use.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fp32 => "fp32",
+            Self::Fp16 => "fp16",
+        }
+    }
+}
+
 /// The element format of a buffer or weight on the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {

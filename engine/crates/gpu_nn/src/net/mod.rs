@@ -18,12 +18,14 @@ pub mod clip;
 pub mod cuda;
 pub mod faces;
 pub mod fp16;
+pub mod half;
 pub mod heads;
 pub mod host;
 pub mod nms;
 mod program;
 pub mod segpose;
 pub mod session;
+pub mod tune;
 pub mod vit;
 
 pub use program::{
