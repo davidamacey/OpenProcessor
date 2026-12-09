@@ -2,15 +2,18 @@
 //! card.
 //!
 //! ```text
-//! yolors info  <model-dir> [--input-size HxW] [--batch N]
+//! yolors info  <model-dir> [--batch N] [--precision fp32|fp16]
+//! yolors tune  <model-dir> [--table <file>]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
 //! ```
 //!
-//! `info` prints the architecture, the tensor check and the memory plan; `run` runs planar `uint8`
-//! pixels (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with
-//! the FP32 reference of `yolors::reference` on a stored input. `bench` and `tune` need the
-//! device executor and refuse with a message until it exists.
+//! `info` prints the architecture, the tensor check and the memory plan at a precision (`fp16` also
+//! converts the weights and refuses one FP16 cannot hold); `run` runs planar `uint8` pixels
+//! (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with the FP32
+//! reference of `yolors::reference` on a stored input; `tune` lists the tile every dense
+//! convolution layer takes (a measured table overrides the heuristic). `bench` needs the device
+//! executor and refuses with a message until it exists.
 
 #![forbid(unsafe_code)]
 
@@ -22,7 +25,8 @@ use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::manifest::Manifest;
-use yolors::plan;
+use yolors::plan::tune::{TuneTable, choose, layer_keys};
+use yolors::plan::{self, Precision};
 use yolors::reference::{Weights, forward};
 use yolors::weights;
 
@@ -45,6 +49,9 @@ enum Command {
         /// Batch size of the plan.
         #[arg(long, default_value_t = 1)]
         batch: usize,
+        /// The precision of the activations (and of the dense weights, which `fp16` converts).
+        #[arg(long, value_enum, default_value_t = PrecisionArg::Fp32)]
+        precision: PrecisionArg,
     },
     /// Run planar `uint8` pixels through the host path.
     Run {
@@ -73,8 +80,30 @@ enum Command {
     },
     /// Timing (needs the device executor).
     Bench,
-    /// Convolution tuning (needs the device executor).
-    Tune,
+    /// The tile of every dense convolution layer of a model: the heuristic's, or a measured table's.
+    Tune {
+        /// The model folder.
+        model: PathBuf,
+        /// A tune table (JSON) written by a measured tune; absent, every layer takes the heuristic.
+        #[arg(long)]
+        table: Option<PathBuf>,
+    },
+}
+
+/// The `--precision` values.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum PrecisionArg {
+    Fp32,
+    Fp16,
+}
+
+impl From<PrecisionArg> for Precision {
+    fn from(arg: PrecisionArg) -> Self {
+        match arg {
+            PrecisionArg::Fp32 => Self::Fp32,
+            PrecisionArg::Fp16 => Self::Fp16,
+        }
+    }
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -88,7 +117,7 @@ fn open(folder: &Path) -> Result<(Manifest, Spec, Vec<yolors::arch::WeightPlan>)
     Ok((manifest, spec, plan))
 }
 
-fn info(folder: &Path, batch: usize) -> Result<(), Failure> {
+fn info(folder: &Path, batch: usize, precision: Precision) -> Result<(), Failure> {
     let (manifest, spec, plan_of_tensors) = open(folder)?;
     let hw = manifest.input_hw()?;
     println!(
@@ -106,15 +135,52 @@ fn info(folder: &Path, batch: usize) -> Result<(), Failure> {
         spec.end2end
     );
     let lowered = lower(&spec, hw)?;
-    let arena = plan::arena(&lowered.program, batch)?;
+    let arena = plan::arena(&lowered.program, batch, precision)?;
     println!(
-        "input {}x{}, {} launches, {} buffers, arena {} bytes at batch {batch}",
+        "input {}x{}, {} launches, {} buffers, {} arena {} bytes at batch {batch}",
         hw.0,
         hw.1,
         lowered.program.steps.len(),
         lowered.program.buffers.len(),
+        precision.name(),
         arena.total_bytes
     );
+    if precision == Precision::Fp16 {
+        let host = weights::load(folder, &manifest, &lowered.weights)?;
+        let fp32_bytes: usize = host.iter().map(|w| w.len() * 4).sum();
+        let stored = weights::fp16::to_fp16(&lowered.weights, host)?;
+        let fp16_bytes: usize = stored
+            .iter()
+            .map(|w| match w {
+                weights::fp16::Stored::F16(v) => v.len() * 2,
+                weights::fp16::Stored::F32(v) => v.len() * 4,
+            })
+            .sum();
+        println!(
+            "weights {fp32_bytes} bytes as FP32, {fp16_bytes} bytes with the dense ones as FP16"
+        );
+    }
+    Ok(())
+}
+
+fn tune(folder: &Path, table: Option<&Path>) -> Result<(), Failure> {
+    let (manifest, spec, _) = open(folder)?;
+    let lowered = lower(&spec, manifest.input_hw()?)?;
+    let table = match table {
+        Some(path) => TuneTable::from_json(&std::fs::read_to_string(path)?)?,
+        None => TuneTable::new(),
+    };
+    let keys = layer_keys(&lowered.program);
+    for key in &keys {
+        let tile = table.tile(key);
+        let source = if tile == choose(key) {
+            "heuristic"
+        } else {
+            "measured"
+        };
+        println!("{key:?} -> {} ({source})", tile.entry());
+    }
+    println!("{} distinct dense convolution layer shapes", keys.len());
     Ok(())
 }
 
@@ -285,7 +351,12 @@ fn parity(folder: &Path, golden: &Path, prefix: &str) -> Result<(), Failure> {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match &cli.command {
-        Command::Info { model, batch } => info(model, *batch),
+        Command::Info {
+            model,
+            batch,
+            precision,
+        } => info(model, *batch, (*precision).into()),
+        Command::Tune { model, table } => tune(model, table.as_deref()),
         Command::Run {
             model,
             raw,
@@ -297,9 +368,9 @@ fn main() -> ExitCode {
             golden,
             prefix,
         } => parity(model, golden, prefix),
-        Command::Bench | Command::Tune => {
+        Command::Bench => {
             eprintln!(
-                "yolors: this subcommand needs the device executor (cards P2.3 and P2.4); nothing was run"
+                "yolors: this subcommand needs the device executor (card P2.4); nothing was run"
             );
             return ExitCode::from(2);
         }

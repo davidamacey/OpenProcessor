@@ -359,7 +359,7 @@ fn the_yolo26_programs_lower_on_the_device_with_the_new_kernels() {
     for name in E2E {
         let (_, spec) = task_model(name);
         let lowered = lower(&spec, (64, 64)).expect("lowers");
-        let arena = plan::arena(&lowered.program, 2).expect("a plan");
+        let arena = plan::arena(&lowered.program, 2, plan::Precision::Fp32).expect("a plan");
         let ops = launches(&lowered.program, &arena, 2).expect("the device lowering");
         let entries: Vec<&str> = ops
             .ops

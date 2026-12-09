@@ -31,7 +31,7 @@ is on in a default build while an area is still `source-only`. It runs as the pr
 
 ## Adding an area
 
-1. `engine/kernels/op-nn-kernels/src/<area>.rs` with `#[kernel] pub fn <area>_<name>(..)`, a feature
+1. `engine/kernels/op-nn-kernels/src/<area>.rs` with `#[kernel] pub fn <area>_<name>(..)` (or, for several entries of one signature, a `<kind>_entry!(<area>_<name>, ..)` macro invocation per entry, the first argument naming the kernel: `convmma`'s block tiles), a feature
    `<area> = []` in its `Cargo.toml` and `#[cfg(feature = "<area>")] pub mod <area>;` in `src/lib.rs`.
 2. `Area::new("<area>", &[Tier::Sm75, ..])` in `engine/xtask/src/kernels/projects.rs` (every area ships
    the sm75 baseline).
@@ -69,6 +69,7 @@ LLVM 21 and the CUDA 13.0.88 `ptxas`. cudakit-build 0.3.0 drives it unchanged: i
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks}_f32` | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
+| `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16` | `gpu_nn::kernels::convmma` (card P2.3, K1 and K7: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
 
 `_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
@@ -84,7 +85,8 @@ areas are `source-only` until the first build in the builder image. Each kernel 
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
 the device source on the host (no GPU, no ptxas) with
-`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip`.
+`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip,convmma`
+(add `tier-sm80` to type-check the tensor-core bodies of `convmma`, which the sm_75 variant replaces with a trap).
 `cargo test -p gpu_nn --test numerics` judges the emulations and planted defects against the rows
 (`OP_NUMERICS_MEASURE=1` prints the figures to re-measure a limit); `crates/gpu_nn/tests/gpu/` is the
 device leg (`--features kernels`, `CUDAKIT_REQUIRE_GPU=1`).

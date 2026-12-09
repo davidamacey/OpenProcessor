@@ -42,6 +42,10 @@ obb = []
 attn = []
 # The CLIP family's own kernels (card P4.4): per-channel product of a map (the excite of squeeze-excite), embedding gather from i32 token ids and end-of-text pooling.
 clip = []
+# The FP16 tensor-core kernels of the detection family (card P2.3, K1 and K7): the implicit-GEMM
+# convolution on `mma.m16n8k16`, the two attention forms and the value transpose. sm_80 and newer: the
+# sm_75 variant traps and the host never loads it.
+convmma = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

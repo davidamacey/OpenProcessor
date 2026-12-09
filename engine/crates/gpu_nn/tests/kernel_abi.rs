@@ -3,7 +3,7 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{attn, clip, conv, elementwise, gelu, norm, obb, yolo};
+use gpu_nn::kernels::{attn, clip, conv, convmma, elementwise, gelu, norm, obb, yolo};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -36,12 +36,21 @@ const OBB_DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/de
 const OBB_SUPPRESS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/suppress.rs");
 const OBB_ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/rows.rs");
 
+const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/mod.rs");
+const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
+const CONVMMA_ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/attn_flash.rs");
+const CONVMMA_VTRANS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/vtrans.rs");
+
 const ROPE: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rope.rs");
 const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs");
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 28] = [
+const SOURCES: [&str; 32] = [
+    CONVMMA_MOD,
+    CONVMMA_CONV,
+    CONVMMA_ATTN,
+    CONVMMA_VTRANS,
     ACTIVATION,
     EPILOGUE,
     LAYOUT,
@@ -75,7 +84,12 @@ const SOURCES: [&str; 28] = [
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
 /// comma.
 fn source_signature(name: &str) -> String {
-    let needle = format!("pub fn {name}(");
+    // The five convolution tiles are one `tile_entry!` macro whose `pub fn $name(` is their one signature.
+    let needle = if name.starts_with("convmma_f16_t") {
+        "pub fn $name(".to_owned()
+    } else {
+        format!("pub fn {name}(")
+    };
     let (source, start) = SOURCES
         .iter()
         .find_map(|source| source.find(&needle).map(|at| (*source, at + needle.len())))
@@ -184,6 +198,53 @@ fn the_yolo_launchers_follow_the_device_signatures() {
 #[test]
 fn the_clip_launchers_follow_the_device_signatures() {
     check(clip::ENTRIES, &[plain(clip::ABI)]);
+}
+
+#[test]
+fn the_convmma_launchers_follow_the_device_signatures() {
+    let tiles: Vec<(String, String)> = convmma::Tile::ALL
+        .iter()
+        .map(|t| (t.entry().to_owned(), normalise(convmma::TILE_ABI)))
+        .collect();
+    check(convmma::ENTRIES, &[tiles, plain(convmma::ABI)]);
+}
+
+#[test]
+fn the_convmma_launch_shapes_share_the_device_constants() {
+    assert_eq!(constant(CONVMMA_MOD, "STAGES"), convmma::STAGES);
+    assert_eq!(constant(CONVMMA_MOD, "BK"), convmma::BK);
+    assert_eq!(constant(CONVMMA_ATTN, "ATTN_WARPS"), convmma::ATTN_WARPS);
+    assert_eq!(
+        constant(CONVMMA_ATTN, "ATTN_KEY_DIM"),
+        convmma::ATTN_KEY_DIM
+    );
+    assert_eq!(
+        constant(CONVMMA_ATTN, "ATTN_HEAD_DIM"),
+        convmma::ATTN_HEAD_DIM
+    );
+    assert_eq!(
+        constant(CONVMMA_ATTN, "ATTN_KEY_TILE"),
+        convmma::ATTN_KEY_TILE
+    );
+    // The host's emulation tiles keys by the same number.
+    assert_eq!(gpu_nn::reference::convmma::KEY_TILE, convmma::ATTN_KEY_TILE);
+}
+
+#[test]
+fn every_convmma_tile_fits_its_threads_slots_and_shared_memory() {
+    for tile in convmma::Tile::ALL {
+        // Warps of the grid, MI x NI mma tiles per warp and the A slots of a thread, as the entries'
+        // const generics spell them in the device source.
+        let (warps_m, warps_n) = (2, tile.threads() / 32 / 2);
+        assert_eq!(tile.bm() % (warps_m * 16), 0, "{tile:?}");
+        assert_eq!(
+            (tile.bn() / warps_n) % 16,
+            0,
+            "{tile:?}: ldmatrix.x4 covers two n8 tiles"
+        );
+        assert!(tile.shared_bytes() <= 48 * 1024, "{tile:?}");
+    }
+    assert!(convmma::attn_shared_bytes() <= 48 * 1024);
 }
 
 #[test]

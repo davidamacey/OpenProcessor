@@ -656,6 +656,13 @@ beside them).
   start from the sibling's `ot-nn-kernels/src/common.rs`, `ot-whisper-kernels/src/{wgelu,wenc}.rs`,
   `ot-engine-kernels/src/topk.rs` and `ot-whisper/src/kernels/launch.rs` (Apache-2.0, commit `748d2d78e`); each file's
   header names its source and keeps its SPDX line. The host references and tolerance measurements are this repository's.
+- `engine/kernels/op-nn-kernels/src/convmma/` (the FP16 tensor-core convolution, attention and value transpose) is a Rust
+  port of kernels of **yolo.cu** (https://github.com/Soju06/yolo.cu, Copyright (c) 2026 Soju06), **MIT**, API commit
+  `473b87da395e339ecaf31986c3aa779278e5b0f6` read on 8 Dec 2026: `k_conv_mma` (tile and warp layout, xor swizzle,
+  incremental im2col coordinates, the three-stage `cp.async` pipeline, the epilogue), `k_vtrans` and the attention case of
+  `runOp` (the stride trick). `convmma/attn_flash.rs` follows the sibling's `ot-nn-kernels/src/nattn/flash.rs`
+  (Apache-2.0, commit `748d2d78e`) and keeps its SPDX line. `docker/bench/yolocu/Dockerfile` fetches yolo.cu unchanged at
+  that commit into a scratch measurement image that is never pushed; no yolo.cu source is copied into the repository.
 - **libm 0.2.16** (https://github.com/rust-lang/libm, MIT), the `erf` and `erff` of `gpu_nn::reference`.
 
 ## Datasets used for public sample fetching

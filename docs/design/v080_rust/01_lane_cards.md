@@ -278,6 +278,20 @@ retried without new evidence.
   arm in a scratch builder image.
 - **Tests (red):** tune key never includes batch size (a unit test); graphs captured once per size.
 - **Gate:** wave 2 rung 4 on YOLO26 s, COCO mAP bar; WG timing row and family decision.
+- **Result (CPU tiers, lane v8-p23-fp16):** built and judged on the host: `gpu_nn` area `convmma` (source-only, sm_80 tier;
+  K1 as five block-tile entries `convmma_f16_t*` of one macro, K7 arm A `convmma_vtrans_f16` plus two K1 launches over strided views
+  (`ConvMma::attn_gemm`), K7 arm B `convmma_attn_f16` for key_dim 32 and head_dim 64), their host emulations
+  (`reference::convmma`), launchers, tolerance rows and ABI tests; `yolors::plan::tune` (key = one image's layer shape, never a
+  batch), `weights::fp16` (dense weights FP16 at load, refuses an overflow), `plan::arena(.., Precision)`, CLI `info --precision`
+  and `tune`; `gpu_nn::net::cuda::CapturedSession` (one graph per batch size, captured once at load) under `DeviceSession`;
+  `docker/bench/yolocu/Dockerfile` (yolo.cu at its pinned commit, the measured CUDA C arm). **Not built, owed to a follow-up lane:**
+  the FP16 *lowering* of the device runner (`net::cuda::lower` and `run` are FP32: FP16 pools and views, a `ConvMma` op, FP16
+  variants of the first-layer, depthwise, pool, upsample and decode kernels, the FP16 weight upload). Until then `DeviceSession`
+  runs FP32 and nothing launches `convmma`. **Pending wave run:** build of `convmma` in the builder image (flips the area to
+  `built`); `tests/gpu` legs of the area (device against emulation and oracle, the tolerance rows' device figures, `compute-sanitizer`);
+  graph capture and replay on a card (replay equals the eager pass, BI-1 through graphs); the measured tune (tile per layer shape,
+  persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm timed against TensorRT and `convmma` at 1, 8 and 64
+  (Y-spike decision rule); WG timing.
 
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;
