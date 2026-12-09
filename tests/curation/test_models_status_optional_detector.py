@@ -45,7 +45,7 @@ def _patch_async_client(monkeypatch: pytest.MonkeyPatch, models_mod, handler) ->
             kwargs['transport'] = httpx.MockTransport(handler)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(models_mod.httpx, 'AsyncClient', _FakeAsyncClient)
+    monkeypatch.setattr(httpx, 'AsyncClient', _FakeAsyncClient)
 
 
 @pytest.mark.usefixtures('vlm_env_active')
