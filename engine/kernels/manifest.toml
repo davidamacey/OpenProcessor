@@ -44,7 +44,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "gelu"
-state = "source-only"
+state = "built"
 entry_points = [
     "gelu_erf_f16",
     "gelu_erf_f32",
