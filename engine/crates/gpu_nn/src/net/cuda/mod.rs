@@ -61,5 +61,5 @@ pub use lower::{
     WindowOp, launches,
 };
 pub use nms::{BoxDecodeOp, NmsOp};
-pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
+pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Runner, expect_total};
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};

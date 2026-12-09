@@ -1,6 +1,10 @@
 //! The runner: kernels loaded once, the arena and input buffers, and [`Bound`], a program lowered
 //! for one batch size with its slices made, which launches one forward pass per call.
 
+mod device_input;
+
+pub use device_input::{DeviceSource, expect_total};
+
 use std::sync::Arc;
 
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
