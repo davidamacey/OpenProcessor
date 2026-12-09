@@ -1,4 +1,4 @@
-"""Convert an Ultralytics checkpoint (detect, obb or classify) to verified FP32 safetensors plus ``model.json``.
+"""Convert an Ultralytics checkpoint (detect, segment, pose, obb or classify) to verified FP32 safetensors plus ``model.json``.
 
     cd export && python -m weights.yolo convert yolo26s.pt --out models/yolo26s/1 --name yolo26s --source-url URL
     cd export && python -m weights.yolo verify  models/yolo26s/1 yolo26s.pt
@@ -8,15 +8,16 @@ Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export imag
 The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
 Ultralytics export wrote (the published plate detector asset; detect only). Batch norm is folded, the head the
 product serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's
-NMS; the oriented-box head with its angle branch; the classification head with its softmax), the task is read
-from the head class and recorded in ``model.json``; segment and pose are read and refused,
-and the written folder is verified: structure against the architecture the source defines, then a NumPy
+NMS; the oriented-box head with its angle branch; the segmentation head with its mask-coefficient branch and
+prototypes; the pose head with its keypoint branch; the classification head with its softmax), the task is read
+from the head class and recorded in ``model.json``, and the written folder is verified: structure against the architecture the source defines, then a NumPy
 forward built only from the safetensors against the source framework (PyTorch for a ``.pt``, ONNX Runtime
 for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
 Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
-``ClassificationModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``, ``Classify``), ``utils/nms.py``
+``ClassificationModel``, ``SegmentationModel``, ``PoseModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``,
+``Classify``, ``Segment``, ``Segment26``, ``Pose``, ``Pose26``), ``nn/modules/block.py`` (``Proto``, ``Proto26``), ``utils/ops.py`` (``process_mask``), ``utils/nms.py``
 (``non_max_suppression``, ``TorchNMS.fast_nms``), ``utils/tal.py`` (``dist2rbox``), ``utils/metrics.py``
 (``batch_probiou``), ``engine/exporter.py`` (``NMSModel``); ONNX Runtime 1.30 Python API (``SessionOptions``, ``InferenceSession``).
 """
@@ -36,7 +37,7 @@ import numpy as np
 from safetensors import safe_open
 
 from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU
-from weights import common, reference, yolo_onnx
+from weights import common, reference, yolo_numpy, yolo_onnx
 from weights.yolo_numpy import YoloNumpy, expected_shapes
 
 
@@ -252,8 +253,7 @@ def _torch_reference(model: Any, spec: dict[str, Any], x: np.ndarray) -> dict[st
                     raw['boxes'].numpy(),
                     raw['scores'].numpy(),
                 )
-                if task != 'Detect':
-                    captured['head.angle'] = raw['angle'].numpy()
+                _task_raw(captured, task, raw)
             captured['output'] = _served(model, head, tensor, (task, end2end))
     finally:
         for handle in handles:
@@ -261,17 +261,34 @@ def _torch_reference(model: Any, spec: dict[str, Any], x: np.ndarray) -> dict[st
     return captured
 
 
+def _task_raw(captured: dict[str, np.ndarray], head_type: str, raw: dict[str, Any]) -> None:
+    """The raw outputs a task's branch adds to the box and class predictions."""
+    if head_type in ('OBB', 'OBB26'):
+        captured['head.angle'] = raw['angle'].numpy()
+    elif head_type in ('Segment', 'Segment26'):
+        captured['head.coeffs'] = raw['mask_coefficient'].numpy()
+        captured['head.protos'] = raw['proto'].numpy()
+    elif head_type in ('Pose', 'Pose26'):
+        captured['head.kpts'] = raw['kpts'].numpy()
+
+
+def _rows_of(served: Any) -> np.ndarray:
+    """The rows of an export-mode answer: a segmentation model returns ``(rows, prototypes)``."""
+    return np.asarray((served[0] if isinstance(served, tuple) else served).numpy())
+
+
 def _served(model: Any, head: Any, x: Any, kind: tuple[str, bool]) -> np.ndarray:
-    """The served answer by task: classification probabilities, oriented rows, or detection rows."""
+    """The served answer by task: classification probabilities, oriented rows, or detection rows (which
+    segmentation and pose carry their coefficients and keypoints in)."""
     import torch
 
     task, end2end = kind
     if task == 'Classify':
         with torch.no_grad():
             return np.asarray(model(x)[0].numpy())
-    if task == 'Detect':
-        return _served_rows(model, head, x, end2end)
-    return _served_obb(model, head, x, end2end)
+    if task in ('OBB', 'OBB26'):
+        return _served_obb(model, head, x, end2end)
+    return _served_rows(model, head, x, end2end)
 
 
 def _served_obb(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
@@ -317,12 +334,12 @@ def _served_rows(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
     try:
         with torch.no_grad():
             if end2end:
-                return np.asarray(model(x).numpy())
+                return _rows_of(model(x))
             args = SimpleNamespace(
                 conf=NMS_CONF, iou=NMS_IOU, max_det=MAX_DET, agnostic_nms=True, dynamic=False,
                 batch=x.shape[0], format='onnx', opset=None, quantize=None,
             )  # fmt: skip
-            return np.asarray(NMSModel(model, args)(x).numpy())
+            return _rows_of(NMSModel(model, args)(x))
     finally:
         for key, value in saved.items():
             setattr(head, key, value)
@@ -379,19 +396,66 @@ def _solid_rows(rows: np.ndarray) -> int:
     return n
 
 
-def _output_errors(image: str, ref: np.ndarray, mine: np.ndarray) -> dict[str, float]:
+def _extra_groups(head: dict[str, Any], width: int) -> list[tuple[str, np.ndarray]]:
+    """The columns after ``[box, score, class]`` of a served row, by what they hold: the angle of an oriented box,
+    the mask coefficients of a segmentation, or the keypoints of a pose (position and visibility apart, so the
+    pixel scale of one does not hide an error of the other)."""
+    cols = np.arange(6, width)
+    kind = head['type']
+    if kind in ('OBB', 'OBB26'):
+        return [('angle', cols)]
+    if kind in ('Segment', 'Segment26'):
+        return [('coeffs', cols)]
+    if kind in ('Pose', 'Pose26'):
+        dims = head['attrs']['kpt_shape'][1]
+        if dims == 3:
+            visible = (cols - 6) % 3 == 2
+            return [('kpts', cols[~visible]), ('kpts_visible', cols[visible])]
+        return [('kpts', cols)]
+    return []
+
+
+def _output_errors(
+    image: str, ref: np.ndarray, mine: np.ndarray, head: dict[str, Any]
+) -> dict[str, float]:
     """Errors of the served answer on one image: the probabilities of a classifier, or the leading rows of a
-    detector split by column group (an oriented box adds its angle)."""
+    detector split by column group (an oriented box adds its angle, a segmentation its coefficients, a pose
+    its keypoints)."""
     if ref.ndim == 2:  # classification probabilities [B, nc]
         return {f'{image}.probs': reference.relative_error(ref, mine)}
     n = _solid_rows(ref)
-    groups = [('boxes', slice(0, 4)), ('scores', slice(4, 5)), ('classes', slice(5, 6))]
-    if ref.shape[2] == 7:
-        groups.append(('angle', slice(6, 7)))
+    groups: list[tuple[str, Any]] = [
+        ('boxes', slice(0, 4)),
+        ('scores', slice(4, 5)),
+        ('classes', slice(5, 6)),
+        *_extra_groups(head, ref.shape[2]),
+    ]
     return {
         f'{image}.{part}': reference.relative_error(ref[:, :n, cols], mine[:, :n, cols])
         for part, cols in groups
     }
+
+
+def _mask_errors(
+    image: str, ref: dict[str, np.ndarray], mine: dict[str, np.ndarray], size: tuple[int, int]
+) -> dict[str, float]:
+    """The share of mask pixels on which the file's NumPy assembly (``yolo_numpy.process_masks``) and
+    Ultralytics' ``process_mask(..., upsample=True)`` disagree, over the well-separated leading rows.
+    Each side assembles from its own rows and prototypes, so a wrong coefficient or prototype shows too."""
+    import torch
+    from ultralytics.utils.ops import process_mask
+
+    n = _solid_rows(ref['output'])
+    theirs, ours = ref['output'][0, :n], mine['output'][0, :n]
+    want = process_mask(
+        torch.from_numpy(ref['head.protos'][0]),
+        torch.from_numpy(theirs[:, 6:].copy()),
+        torch.from_numpy(theirs[:, :4].copy()),
+        size,
+        upsample=True,
+    ).numpy()
+    got = yolo_numpy.process_masks(mine['head.protos'][0], ours[:, 6:], ours[:, :4], size)
+    return {f'{image}.masks': float((got != want).mean())}
 
 
 def numeric_checks(
@@ -417,7 +481,10 @@ def numeric_checks(
         errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
         for key, err in errs.items():
             modules[key] = max(modules.get(key, 0.0), err)
-        outputs.update(_output_errors(image, ref['output'], mine['output']))
+        head = src.spec['layers'][-1]
+        outputs.update(_output_errors(image, ref['output'], mine['output'], head))
+        if head['type'] in ('Segment', 'Segment26'):
+            outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
     return modules, outputs
 
 

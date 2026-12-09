@@ -12,7 +12,7 @@ use gpu_nn::net::cuda::{LowerError, Op, Operand, Span, Spans, launches};
 use gpu_nn::net::host::{Arena, word_index};
 use gpu_nn::net::{Program, Step, View};
 use gpu_nn::shape::Layout;
-use net_programs::{BATCH, concat, decode, maxblur, transformer};
+use net_programs::{BATCH, concat, decode, faces, maxblur, transformer};
 
 /// `(view, operand, span)` of every view of `step` in the order `launches` names them.
 fn views_of(program: &Program, step: &Step, op: &Op) -> Vec<(View, Operand, bool)> {
@@ -28,6 +28,10 @@ fn views_of(program: &Program, step: &Step, op: &Op) -> Vec<(View, Operand, bool
         (Step::MaxPool5(p) | Step::Upsample2(p), Op::Pool(o)) => {
             vec![(p.src, o.src, false), (p.dst, o.dst, true)]
         }
+        (Step::Prelu(p), Op::Prelu(o)) => vec![(p.x, o.x, true)],
+        // The classifier reads its map as one row of the whole image: its source strides are the
+        // row's, checked on their own (`net_faces`).
+        (Step::MapLinear(l), Op::Linear(o)) => vec![(l.dst, o.dst, true)],
         _ => dense_and_vit_views(program, step, op),
     }
 }
@@ -167,12 +171,14 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
     let (decode_program, decode_arena) = decode(3, 84, 84, 1 << 12);
     let (vit_program, _, vit_arena) = transformer();
     let (blur_program, _, blur_arena) = maxblur();
+    let (faces_program, _, faces_arena) = faces();
     let mut seen = std::collections::BTreeSet::new();
     for (program, arena) in [
         (&conv_program, &arena),
         (&decode_program, &decode_arena),
         (&vit_program, &vit_arena),
         (&blur_program, &blur_arena),
+        (&faces_program, &faces_arena),
     ] {
         for op in launches(program, arena, BATCH).expect("lowers").ops {
             for (area, entry) in op.entries() {
@@ -189,6 +195,7 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
         "conv_first_u8_f32",
         "conv_nhwc_f32",
         "conv_maxblur_f32",
+        "conv_prelu_f32",
         "yolo_maxpool5_f32",
         "yolo_upsample2_f32",
         "norm_argmax_f32",
@@ -417,4 +424,10 @@ fn the_row_tables_and_the_rotary_embedding_are_written_in_place() {
     assert_eq!(a.k.layout, a.v.layout);
     assert_eq!((a.q.layout.pix, a.out.layout.pix), (96, 32));
     assert_eq!((a.shape.batch, a.shape.lq, a.shape.lk), (BATCH, 4, 4));
+}
+
+#[test]
+fn every_view_of_the_face_steps_starts_where_the_host_runner_puts_it() {
+    let (program, _, arena) = faces();
+    assert!(assert_views_match_host(&program, &arena) > 500);
 }

@@ -1,0 +1,2 @@
+# Lane v8-p41b-segpose (v0.8.0, card P4.1): segment and pose models are converted now, so the test that pinned their refusal is gone.
+tests/export/test_yolo_converter.py::test_a_task_other_than_detect_is_read_then_refused_by_the_converter	gone: segment and pose join detect, obb and classify as converted tasks; test_segment_and_pose_convert_and_verify and test_task_is_read_from_the_head_class pin the new behaviour

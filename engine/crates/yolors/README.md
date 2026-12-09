@@ -10,12 +10,12 @@ reference of every block. Built: YOLO26 **detect**, **classify** and **obb** (or
 | `manifest` | the part of `model.json` this crate reads (architecture, scale, **task**, input shape, class names, tensor table, verification) |
 | `arch::live`, `arch::spec` | `Spec` from the manifest's `spec` (the live graph the P2.1 converter read); the built-in template of the family and task (`templates/{yolo26,yolo11,cls}.json`: the Ultralytics yaml rows plus the task's head row, resolved the way `parse_model` does) only checks it, and a difference is `SpecError::Disagrees`; `Task` is an enum; an unknown module, family, scale or task is a `SpecError` |
 | `arch::graph`, `arch::blocks` | lowering to a `gpu_nn::net::Program`: one launch per convolution, pool, upsample or attention; residuals fused into the convolution, concatenations and splits as channel views |
-| `heads` | `detect_e2e` (the one-to-one head, decode to `[rows, 6]`); `classify` (1x1 `Conv` to 1280, mean, `Linear` padded to a multiple of four classes, softmax); `obb` (`cv2`/`cv3`/`cv4` branches, DFL for YOLO11, `dist2rbox`, then the one-to-one top-k of YOLO26's `OBB26` or the rotated Fast-NMS of YOLO11's `OBB`, rows `[x, y, w, h, score, class, angle]`); `check_task` refuses the tasks without a head |
-| `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256), `OIHW` to `OHWI`, input channels padded to a multiple of 8 |
-| `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
-| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets, answering [`Answer`] per image (detections, oriented detections or class probabilities by the model's task); `DeviceSession`: the same program on a card through `gpu_nn::net::cuda`, weights through the `WeightStore`, one arena allocation per session |
+| `heads` | `detect_e2e` (the one-to-one head, decode to `[rows, 6]`); `detect_dfl` (YOLO11's one-to-many head: DFL, box decode and the greedy NMS of `NMSModel`, K10, rows `[x1, y1, x2, y2, score, class]` zero padded to 300; segment and pose serve the same way for YOLO11); `classify` (1x1 `Conv` to 1280, mean, `Linear` padded to a multiple of four classes, softmax); `obb` (`cv2`/`cv3`/`cv4` branches, DFL for YOLO11, `dist2rbox`, then the one-to-one top-k of YOLO26's `OBB26` or the rotated Fast-NMS of YOLO11's `OBB`, rows `[x, y, w, h, score, class, angle]`); `check_task` refuses the tasks without a head |
+| `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256), `OIHW` to `OHWI`, input channels padded to a multiple of 8; `weights::fp16` makes the dense convolution weights FP16 at load and refuses one FP16 cannot hold |
+| `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`), per precision (`Precision::Fp16` halves the buffers whose steps all have FP16 kernels); `plan::tune`: the tile of each dense convolution layer, keyed by the layer shape of one image (never a batch size), a heuristic from yolo.cu's rule and a measured table that overrides it |
+| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets (`run_at(Precision::Fp16, ..)` runs the FP16 emulations of the kernels and reruns an overflowing batch in FP32, reporting `fell_back`), answering [`Answer`] per image (detections, oriented detections or class probabilities by the model's task); `DeviceSession`: the same program on a card through `gpu_nn::net::cuda`, weights through the `WeightStore`, one arena allocation per session, one CUDA graph per batch size captured at load and replayed by `run(b)` |
 | `reference` | the FP32 NCHW forward of every block and of the whole model, the oracle of the tests |
-| `src/bin/yolors.rs` | `info`, `run`, `parity` (host); `bench` and `tune` refuse until the device legs are measured |
+| `src/bin/yolors.rs` | `info [--precision fp16]`, `run`, `parity`, `tune` (host); `bench` refuses until the device legs are measured |
 
 The crate names no driver and no kernel. `gpu_nn` owns the kernels, their launchers and the host
 runner; this crate owns what is specific to the family.
@@ -46,7 +46,18 @@ PyTorch's output at every layer, one case per block, and decode goldens with del
 `tests/device_gpu.rs` the device session against the host one (pending wave run: `--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).
 
+## Segment and pose (YOLO26)
+
+`heads/segment.rs` and `heads/pose.rs` lower YOLO26's one-to-one heads: the detection branches, a coefficient
+or keypoint branch, the prototype head (`heads/proto.rs`: `Proto26`, the 2x transposed convolution is the
+`ConvT2` step), then `RowsExtra` appends each selected anchor's coefficients or decoded keypoints to the rows
+and `Masks` is `process_mask(upsample=True)`. The answer of a segmentation model is one buffer per image,
+300 rows of `[x1, y1, x2, y2, score, class, coefficients..]` followed by the row's packed 0/1 mask at the
+network input's size ([`Segmentations`](src/detections.rs)); a pose answer is rows with keypoints.
+`tests/segpose_heads.rs` holds the reference, the host runner and the device lowering against Ultralytics'
+goldens (`tests/fixtures/make_task_fixtures.py`, masks from `scripts/native_parity/oracle_yolo_task.py`).
+
 ## Not built yet
 
 The device executor's GPU gate (rungs 2 and 3, batch invariance on the card, sanitizer: the code is
-built, the runs are owed; the same for the classification and oriented-box models in `tests/device_gpu.rs`), the FP16 path and CUDA graphs, `tune.rs`, the pinned output ring, the YOLO11 detect head (DFL, K10 NMS: the DFL step and the rotated NMS exist for OBB), segment and pose. See `docs/design/v080_rust/01_lane_cards.md`, phase 2.
+built, the runs are owed; the same for the classification and oriented-box models in `tests/device_gpu.rs`), the FP16 lowering of the device runner (the `convmma` kernels of `gpu_nn` exist, source-only, with their host emulations; the program steps, buffers and FP16 variants of the depthwise, pool, upsample, first-layer and decode kernels that would run them are not lowered), the measured tune, the pinned output ring, the device runs of K10 (`tests/gpu/`, pending wave run). See `docs/design/v080_rust/01_lane_cards.md`, phase 2.

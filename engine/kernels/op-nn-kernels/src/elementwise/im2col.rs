@@ -9,16 +9,16 @@
 //! The same layout as the sibling transcription project's `wenc_im2col1` ("tap-major"), widened
 //! to two dimensions, strides, padding and dilation.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// One thread per element of `dst`; `oh` and `ow` are the output size the launcher computed.
-#[inline(always)]
 #[expect(
     clippy::too_many_arguments,
     reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
 )]
+#[device]
 fn run<A: Act>(
     src: &[A],
     dst: &mut DisjointSlice<A>,

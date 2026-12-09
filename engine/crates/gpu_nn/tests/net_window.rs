@@ -132,7 +132,7 @@ fn the_hard_sigmoid_epilogue_is_the_exporters_clamp() {
     // The clamps meet the line at +-3, up to the slope's rounding.
     assert!((f(2.9999) - 1.0).abs() < 1e-3);
     assert!(f(-2.9999) >= 0.0);
-    assert_eq!(Activation::HardSigmoid.code(), 4);
+    assert_eq!(Activation::HardSigmoid.code(), 5);
 }
 
 /// A 5 x 6 map in channels 1..4 of a 5-channel buffer, pooled into channels 2..5 of a 6-channel

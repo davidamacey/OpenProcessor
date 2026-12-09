@@ -8,12 +8,12 @@
 //! query, which does not depend on the image). One thread per element; the table is shared by
 //! the images of the batch.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// `x[image][token][ch] (+)= table[token][ch]` for `token < rows`.
-#[inline(always)]
+#[device]
 fn run<A: Act>(
     x: &mut DisjointSlice<A>,
     table: &[A],

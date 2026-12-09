@@ -22,6 +22,7 @@
 //!   queue holds back later small ones, so a large photo is never starved
 //!   (<https://docs.rs/tokio/1.54.1/tokio/sync/struct.Semaphore.html>).
 
+use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -35,6 +36,10 @@ pub struct DeviceCap {
     limit: usize,
     in_use: AtomicUsize,
     peak: AtomicUsize,
+    /// What grants the limit, held for the cap's life: the engine's one ledger leases the limit
+    /// and the lease returns when the cap is dropped (see [`DeviceCap::backed`]).
+    #[expect(dead_code, reason = "held only so its drop returns the lease")]
+    backing: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 /// A charge refused by the cap: the allocation answers out-of-memory (`gpu_memory`).
@@ -67,6 +72,19 @@ impl DeviceCap {
             limit,
             in_use: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
+            backing: None,
+        })
+    }
+
+    /// A cap of `limit` bytes whose limit `backing` was granted: the lease of the engine's one
+    /// VRAM ledger. The cap keeps `backing` alive until the last holder of the returned `Arc` drops,
+    /// so the ledger counts the frame pool's bytes exactly as long as the pool can charge them.
+    pub fn backed(limit: usize, backing: Arc<dyn Any + Send + Sync>) -> Arc<Self> {
+        Arc::new(Self {
+            limit,
+            in_use: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            backing: Some(backing),
         })
     }
 
@@ -388,6 +406,18 @@ mod tests {
             cap.reserve(usize::MAX).is_err(),
             "an overflowing ask is refused"
         );
+    }
+
+    #[test]
+    fn a_backed_cap_keeps_its_backing_until_the_last_holder_drops() {
+        let backing = Arc::new(());
+        let cap = DeviceCap::backed(100, backing.clone());
+        let again = cap.clone();
+        assert_eq!(Arc::strong_count(&backing), 2);
+        drop(cap);
+        assert_eq!(Arc::strong_count(&backing), 2, "a holder is left");
+        drop(again);
+        assert_eq!(Arc::strong_count(&backing), 1);
     }
 
     #[test]

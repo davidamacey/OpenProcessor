@@ -235,3 +235,21 @@ fn an_input_that_is_not_a_bucket_is_refused_and_one_that_is_lowers() {
             .expect("valid");
     }
 }
+
+#[test]
+fn a_host_run_refuses_an_empty_batch_and_an_input_of_the_wrong_size() {
+    use ppocr_rs::exec::{HostSession, RunError};
+
+    let (_, spec, ckpt) = common::tiny_det();
+    let session =
+        HostSession::new(lower_det(&spec, (64, 96)).expect("a bucket"), &ckpt).expect("a session");
+    assert!(matches!(session.run(0, &[]), Err(RunError::EmptyBatch)));
+    let wrong = vec![0_u8; 3 * 64 * 96 - 1];
+    match session.run(1, &wrong) {
+        Err(RunError::InputSize { got, want, .. }) => {
+            assert_eq!((got, want), (3 * 64 * 96 - 1, 3 * 64 * 96));
+        }
+        other => panic!("expected InputSize, got {other:?}"),
+    }
+    assert!(session.run(1, &vec![0_u8; 3 * 64 * 96]).is_ok());
+}

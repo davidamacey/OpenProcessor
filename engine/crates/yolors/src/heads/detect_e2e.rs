@@ -12,7 +12,7 @@
 use gpu_nn::net::RowForm;
 
 use super::MAX_DET;
-use super::branches::{box_branch, cls_branch, decode_step, flat, three_levels};
+use super::branches::{Trunk, decode_step};
 use crate::SpecError;
 use crate::arch::graph::{Lowered, Lowering, Map};
 use crate::arch::spec::{Layer, Spec};
@@ -29,33 +29,24 @@ pub fn lower(
     values: &[Map],
     (index, layer): (usize, &Layer),
 ) -> Result<Lowered, SpecError> {
-    let levels: Vec<Map> = layer.from.iter().map(|f| values[*f]).collect();
-    let geometry = three_levels(&lw, spec, &levels)?;
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
     if spec.reg_max != 1 {
         return Err(SpecError::NotBuilt(
             "a detection head with a DFL (reg_max > 1)".to_owned(),
         ));
     }
-    let nc = spec.class_names.len();
-    let name = format!("model.{index}");
-    let anchors = geometry.anchors();
+    let anchors = trunk.anchors;
     let boxes = lw.buffer(anchors, 4);
-    let cls = lw.buffer(anchors, nc);
-    // Both hidden widths come from the first level's channels, for every level (`Detect.__init__`).
-    let first = geometry.maps[0].view.c;
-    let (c2, c3) = (
-        16.max(first / 4).max(4 * spec.reg_max),
-        first.max(nc.min(100)),
-    );
-    let mut row_off = 0;
-    for (l, x) in levels.iter().enumerate() {
-        let dst = flat(boxes, 4, row_off, x.hw);
-        box_branch(&mut lw, &format!("{name}.one2one_cv2.{l}"), *x, c2, dst);
-        let dst = flat(cls, nc, row_off, x.hw);
-        cls_branch(&mut lw, &format!("{name}.one2one_cv3.{l}"), *x, c3, dst);
-        row_off += geometry.sizes[l];
-    }
+    let cls = lw.buffer(anchors, trunk.nc);
+    trunk.branches(&mut lw, (boxes, cls), |_, _| {});
+    let nc = trunk.nc;
     let k = MAX_DET.min(anchors);
-    let rows = decode_step(&mut lw, (boxes, cls), (nc, k), (&geometry, RowForm::Boxes));
+    let rows = decode_step(
+        &mut lw,
+        (boxes, cls),
+        (nc, k),
+        (&trunk.geometry, RowForm::Boxes),
+    )
+    .rows;
     Ok(lw.finish(rows))
 }

@@ -150,3 +150,392 @@ pub fn cell(
     let local = a - offsets[level];
     (strides[level], local % widths[level], local / widths[level])
 }
+
+/// The epilogue after the sum and the bias: the activation (the codes of `conv::ACT_*`: 1 SiLU, 2
+/// sigmoid, 3 ReLU, 5 hard sigmoid with the exporter's slope, the FP32 value of 0.166_666_7; anything
+/// else none), the same expressions as PyTorch's in FP32. Code 4 is [`epilogue`]'s.
+#[inline(always)]
+pub fn activate(value: f32, act: u32) -> f32 {
+    match act {
+        1 => value / (1.0 + (-value).exp()),
+        2 => 1.0 / (1.0 + (-value).exp()),
+        3 => {
+            if value < 0.0 {
+                0.0
+            } else {
+                value
+            }
+        }
+        5 => {
+            let y = value * 0.166_666_7 + 0.5;
+            if y < 0.0 {
+                0.0
+            } else if y > 1.0 {
+                1.0
+            } else {
+                y
+            }
+        }
+        _ => value,
+    }
+}
+
+/// The value of an element after the sum and the bias: the activation, then the residual when
+/// `has_res`; with act 4 (`conv::ACT_RELU_AFTER_RESIDUAL`) the residual is added first and the ReLU
+/// follows, as the shortcut of a `ResNet` basic block.
+#[inline(always)]
+pub fn epilogue(sum_bias: f32, act: u32, residual: f32, has_res: bool) -> f32 {
+    if act == 4 {
+        let total = if has_res {
+            sum_bias + residual
+        } else {
+            sum_bias
+        };
+        return activate(total, 3);
+    }
+    let value = activate(sum_bias, act);
+    if has_res { value + residual } else { value }
+}
+
+/// The input coordinate of output coordinate `o`, tap `t`: `o * stride + t - pad`, negative or
+/// past `size` when the tap falls outside the image (the caller tests with [`inside`]).
+#[inline(always)]
+pub fn tap(o: usize, t: usize, stride: usize, pad: usize) -> i64 {
+    (o * stride + t) as i64 - pad as i64
+}
+
+/// Whether input coordinate `v` is inside `0..size`.
+#[inline(always)]
+pub fn inside(v: i64, size: usize) -> bool {
+    v >= 0 && (v as usize) < size
+}
+
+/// `(channel, x, y, image)` of output element `i` of `oc`-channel, `ow`-wide, `oh`-high images.
+#[inline(always)]
+pub fn split(i: usize, oc: usize, ow: usize, oh: usize) -> (usize, usize, usize, usize) {
+    let (c, rest) = (i % oc, i / oc);
+    let (x, rest) = (rest % ow, rest / ow);
+    (c, x, rest % oh, rest / oh)
+}
+
+/// The geometry of a convolution's taps: the input size, the weights' channel stride and the
+/// kernel's side, stride and padding.
+#[derive(Clone, Copy)]
+pub struct Taps {
+    /// Input height.
+    pub h: usize,
+    /// Input width.
+    pub width: usize,
+    /// The weights' input-channel stride.
+    pub wc: usize,
+    /// Kernel side.
+    pub k: usize,
+    /// Stride.
+    pub stride: usize,
+    /// Padding.
+    pub pad: usize,
+}
+
+/// The sum of the first layer at output `(y, x)` of image `n`, channel `o`: planar `uint8` input of
+/// 3 channels, each value divided by 255 (one correctly rounded FP32 division; with `centred`,
+/// `(2 v - 255) / 510` = `(v - 127.5) / 255`, also one division), weights
+/// `[oc][ky][kx][wc]` in either storage, FP32 products added in the order kernel row, kernel column,
+/// channel. Shared by `conv_first_u8_f32` and `convmma_first_u8_f16`, so the two cannot drift.
+#[inline(always)]
+pub fn first_u8_sum<W: Act>(
+    src: &[u8],
+    weight: &[W],
+    t: Taps,
+    (o, x, y, n): (usize, usize, usize, usize),
+    centred: bool,
+) -> f32 {
+    let plane = t.h * t.width;
+    let base = o * t.k * t.k * t.wc;
+    let mut acc = 0.0f32;
+    let mut ky = 0;
+    while ky < t.k {
+        let mut kx = 0;
+        while kx < t.k {
+            let (iy, ix) = (tap(y, ky, t.stride, t.pad), tap(x, kx, t.stride, t.pad));
+            if inside(iy, t.h) && inside(ix, t.width) {
+                let s = n * 3 * plane + iy as usize * t.width + ix as usize;
+                let wt = base + (ky * t.k + kx) * t.wc;
+                let mut c = 0;
+                while c < 3 {
+                    let byte = src[s + c * plane] as f32;
+                    let v = if centred {
+                        (byte * 2.0 - 255.0) / 510.0
+                    } else {
+                        byte / 255.0
+                    };
+                    acc += v * weight[wt + c].load();
+                    c += 1;
+                }
+            }
+            kx += 1;
+        }
+        ky += 1;
+    }
+    acc
+}
+
+/// The sum of a depthwise convolution at output `(y, x)` of image `n`, channel `ch` (reading input
+/// channel `ch / mult`): activations in either storage, FP32 weights `[k * k][wc]`, products added in
+/// the order kernel row, kernel column. `pix` and `img` are the input view's strides.
+#[inline(always)]
+pub fn dw_sum<A: Act>(
+    src: &[A],
+    weight: &[f32],
+    t: Taps,
+    (pix, img, mult): (usize, usize, usize),
+    (ch, x, y, n): (usize, usize, usize, usize),
+) -> f32 {
+    let src_ch = ch / mult;
+    let mut acc = 0.0f32;
+    let mut ky = 0;
+    while ky < t.k {
+        let mut kx = 0;
+        while kx < t.k {
+            let (iy, ix) = (tap(y, ky, t.stride, t.pad), tap(x, kx, t.stride, t.pad));
+            if inside(iy, t.h) && inside(ix, t.width) {
+                let s = n * img + (iy as usize * t.width + ix as usize) * pix + src_ch;
+                acc += src[s].load() * weight[(ky * t.k + kx) * t.wc + ch];
+            }
+            kx += 1;
+        }
+        ky += 1;
+    }
+    acc
+}
+
+/// Defines a first-layer kernel (`conv_first_u8_f32`, `convmma_first_u8_f16`): planar `uint8` input
+/// of 3 channels over 1 / 255 (or centred, see [`first_u8_sum`]), weights of storage `$w`, output
+/// of storage `$out`, `act(sum + bias)`.
+/// One signature for both precisions, so they cannot drift; the call site imports `kernel` and
+/// `DisjointSlice`. See [`first_u8_sum`].
+macro_rules! first_u8_entry {
+    ($name:ident, $w:ty, $out:ty) => {
+        /// The first layer from `uint8` planes. Launch: one thread per output element.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[u8],
+            weight: &[$w],
+            bias: &[f32],
+            mut dst: DisjointSlice<$out>,
+            batch: u32,
+            h: u32,
+            width: u32,
+            wc: u32,
+            oh: u32,
+            ow: u32,
+            oc: u32,
+            k: u32,
+            stride: u32,
+            pad: u32,
+            dst_pix: u32,
+            dst_img: u32,
+            act: u32,
+            centred: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (oc, ow, oh) = (oc as usize, ow as usize, oh as usize);
+            if i >= batch as usize * oh * ow * oc {
+                return;
+            }
+            let (o, x, y, n) = $crate::common::split(i, oc, ow, oh);
+            let taps = $crate::common::Taps {
+                h: h as usize,
+                width: width as usize,
+                wc: wc as usize,
+                k: k as usize,
+                stride: stride as usize,
+                pad: pad as usize,
+            };
+            let acc = $crate::common::first_u8_sum(src, weight, taps, (o, x, y, n), centred != 0);
+            let value = $crate::common::activate(acc + bias[o], act);
+            // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns
+            // the element `(n, y, x, o)` of the view.
+            unsafe {
+                *dst.as_mut_ptr()
+                    .add(n * dst_img as usize + (y * ow + x) * dst_pix as usize + o) =
+                    <$out as $crate::common::Act>::store(value);
+            }
+        }
+    };
+}
+pub(crate) use first_u8_entry;
+
+/// Defines a depthwise kernel (`conv_dw_f32`, `convmma_dw_f16`): activations of storage `$a`, FP32
+/// weights and bias, output of storage `$out`, `act(sum + bias) + residual` rounded once on the
+/// store. See [`dw_sum`].
+macro_rules! dw_entry {
+    ($name:ident, $a:ty, $out:ty) => {
+        /// A depthwise convolution of an NHWC view, output channel `ch` reading input channel
+        /// `ch / mult`. Launch: one thread per output element.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[$a],
+            weight: &[f32],
+            bias: &[f32],
+            residual: &[$a],
+            mut dst: DisjointSlice<$out>,
+            batch: u32,
+            h: u32,
+            width: u32,
+            wc: u32,
+            oh: u32,
+            ow: u32,
+            c: u32,
+            mult: u32,
+            k: u32,
+            stride: u32,
+            pad: u32,
+            src_pix: u32,
+            src_img: u32,
+            dst_pix: u32,
+            dst_img: u32,
+            res_pix: u32,
+            res_img: u32,
+            act: u32,
+            has_res: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (c, ow, oh) = (c as usize, ow as usize, oh as usize);
+            if i >= batch as usize * oh * ow * c {
+                return;
+            }
+            let (ch, x, y, n) = $crate::common::split(i, c, ow, oh);
+            let taps = $crate::common::Taps {
+                h: h as usize,
+                width: width as usize,
+                wc: wc as usize,
+                k: k as usize,
+                stride: stride as usize,
+                pad: pad as usize,
+            };
+            let strides = (src_pix as usize, src_img as usize, mult as usize);
+            let acc = $crate::common::dw_sum(src, weight, taps, strides, (ch, x, y, n));
+            let pixel = y * ow + x;
+            let res = if has_res != 0 {
+                <$a as $crate::common::Act>::load(
+                    residual[n * res_img as usize + pixel * res_pix as usize + ch],
+                )
+            } else {
+                0.0
+            };
+            let value = $crate::common::epilogue(acc + bias[ch], act, res, has_res != 0);
+            // SAFETY: as in the first-layer kernel.
+            unsafe {
+                *dst.as_mut_ptr()
+                    .add(n * dst_img as usize + pixel * dst_pix as usize + ch) =
+                    <$out as $crate::common::Act>::store(value);
+            }
+        }
+    };
+}
+pub(crate) use dw_entry;
+
+/// Defines a 5x5 max-pool kernel (`yolo_maxpool5_f32`, `convmma_maxpool5_f16`) over elements of
+/// storage `$e`: `-inf` outside the image, a NaN propagated, the winning element copied.
+macro_rules! maxpool5_entry {
+    ($name:ident, $e:ty) => {
+        /// The 5x5 max pool, stride 1, padding 2. Launch: one thread per output element.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[$e],
+            mut dst: DisjointSlice<$e>,
+            batch: u32,
+            h: u32,
+            width: u32,
+            c: u32,
+            src_pix: u32,
+            src_img: u32,
+            dst_pix: u32,
+            dst_img: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (h, width, c) = (h as usize, width as usize, c as usize);
+            if i >= batch as usize * h * width * c {
+                return;
+            }
+            let (ch, x, y, n) = $crate::common::split(i, c, width, h);
+            let mut best = f32::NEG_INFINITY;
+            let mut winner = <$e as $crate::common::Act>::store(f32::NEG_INFINITY);
+            let mut dy = 0;
+            while dy < 5 {
+                let mut dx = 0;
+                while dx < 5 {
+                    let (iy, ix) = ((y + dy) as i64 - 2, (x + dx) as i64 - 2);
+                    if $crate::common::inside(iy, h) && $crate::common::inside(ix, width) {
+                        let e = src[n * src_img as usize
+                            + (iy as usize * width + ix as usize) * src_pix as usize
+                            + ch];
+                        let v = <$e as $crate::common::Act>::load(e);
+                        if v > best || v.is_nan() {
+                            best = v;
+                            winner = e;
+                        }
+                    }
+                    dx += 1;
+                }
+                dy += 1;
+            }
+            let at = n * dst_img as usize + (y * width + x) * dst_pix as usize + ch;
+            // SAFETY: `i` is below the output count the launcher sized `dst` for, so `at` is in
+            // bounds; this thread owns that element.
+            unsafe { *dst.as_mut_ptr().add(at) = winner };
+        }
+    };
+}
+pub(crate) use maxpool5_entry;
+
+/// Defines the nearest upsample by 2 (`yolo_upsample2_f32`, `convmma_upsample2_f16`) over elements
+/// of storage `$e`; `h` and `width` are the input size.
+macro_rules! upsample2_entry {
+    ($name:ident, $e:ty) => {
+        /// `dst[2y + a][2x + b] = src[y][x]`. Launch: one thread per output element.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[$e],
+            mut dst: DisjointSlice<$e>,
+            batch: u32,
+            h: u32,
+            width: u32,
+            c: u32,
+            src_pix: u32,
+            src_img: u32,
+            dst_pix: u32,
+            dst_img: u32,
+        ) {
+            let i = cuda_device::thread::index_1d().get();
+            let (oh, ow, c) = (2 * h as usize, 2 * width as usize, c as usize);
+            if i >= batch as usize * oh * ow * c {
+                return;
+            }
+            let (ch, x, y, n) = $crate::common::split(i, c, ow, oh);
+            let v = src[n * src_img as usize
+                + ((y / 2) * width as usize + x / 2) * src_pix as usize
+                + ch];
+            let at = n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch;
+            // SAFETY: as in the pool kernel.
+            unsafe { *dst.as_mut_ptr().add(at) = v };
+        }
+    };
+}
+pub(crate) use upsample2_entry;

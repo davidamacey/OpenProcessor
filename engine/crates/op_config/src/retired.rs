@@ -162,6 +162,24 @@ mod tests {
     }
 
     #[test]
+    fn the_python_segmenter_settings_are_retired() {
+        let list = RetiredEnv::embedded().unwrap();
+        for name in [
+            "SEGMENTER_COMPILE",
+            "SEGMENTER_DEVICE",
+            "SEGMENTER_ENABLE_MASKS",
+            "SEGMENTER_INSTANCES",
+            "SEGMENTER_SHARED_WEIGHTS",
+        ] {
+            let env = Env::from_pairs([(name, "1")]);
+            assert!(
+                matches!(list.check(&env), Err(RetiredError::Set(_))),
+                "{name} must be refused"
+            );
+        }
+    }
+
+    #[test]
     fn a_clean_environment_starts() {
         assert_eq!(sample().check(&Env::from_pairs([("OP_A", "1")])), Ok(()));
     }

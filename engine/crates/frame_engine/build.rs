@@ -3,22 +3,35 @@
 //! build needs no `protoc` (<https://docs.rs/protox/0.10.0/protox/fn.compile.html>,
 //! <https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html>).
 //!
-//! The service keeps the five calls the engine answers (protocol version 1). Every other call of
+//! The service keeps the five calls the engine answers (protocol version 1) and the five of the model
+//! repository (`ModelConfig`, `ModelStatistics`, `RepositoryIndex`, `RepositoryModelLoad`,
+//! `RepositoryModelUnload`; plan 6.4). Every other call of
 //! the model server's service is left out of the generated router, so a client that sends one
 //! gets gRPC `UNIMPLEMENTED` from the router, as it does from the Python engine's front. The
 //! client of the same five calls is what `op-frame-engine health` asks the running engine with.
 
-const ANSWERED: [&str; 5] = [
+const ANSWERED: [&str; 10] = [
     "ServerLive",
     "ServerReady",
     "ModelReady",
     "ModelMetadata",
     "ModelInfer",
+    "ModelConfig",
+    "ModelStatistics",
+    "RepositoryIndex",
+    "RepositoryModelLoad",
+    "RepositoryModelUnload",
 ];
+
+use prost::Message;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../gpu_frame/proto");
     let mut files = protox::compile(["grpc_service.proto"], ["../gpu_frame/proto"])?;
+    // The descriptors of every message, services included, for the `config.pbtxt` reader
+    // (`src/repository/config.rs`): prost-reflect parses the text format against them at run time.
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    std::fs::write(out.join("inference.fds"), files.encode_to_vec())?;
     for file in &mut files.file {
         for service in &mut file.service {
             service

@@ -8,6 +8,11 @@ use cudakit::cudarc::driver::{
 };
 use cudakit::{Error, check_len};
 
+mod nms;
+mod task;
+pub use nms::{NMS_THREADS, NmsDims, YoloNms};
+pub use task::{MaskDims, RowsDims, YoloTask};
+
 use super::conv::{Operand, check_holds, scalars_of, view_len};
 use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
@@ -22,6 +27,14 @@ pub const ENTRIES: &[&str] = &[
     "yolo_avgpool_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
+    "yolo_convt2_f32",
+    "yolo_rows_extra_f32",
+    "yolo_kpts_f32",
+    "yolo_mask_logits_f32",
+    "yolo_masks_f32",
+    "yolo_boxes_f32",
+    "yolo_nms_f32",
+    "yolo_rows_nms_f32",
 ];
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
@@ -62,6 +75,50 @@ pub const ABI: &[(&str, &str)] = &[
         "boxes: &[f32], sel1: &[u32], sel2: &[u32], out: DisjointSlice<f32>, batch: u32, \
          anchors: u32, nc: u32, k: u32, width0: u32, width1: u32, width2: u32, offset1: u32, \
          offset2: u32, stride0: f32, stride1: f32, stride2: f32",
+    ),
+    (
+        "yolo_convt2_f32",
+        "src: &[f32], weight: &[f32], bias: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, \
+         width: u32, c_in: u32, c_out: u32, wc: u32, src_pix: u32, src_img: u32, dst_pix: u32, \
+         dst_img: u32",
+    ),
+    (
+        "yolo_rows_extra_f32",
+        "rows6: &[f32], sel1: &[u32], sel2: &[u32], extra: &[f32], out: DisjointSlice<f32>, \
+         batch: u32, anchors: u32, nc: u32, k: u32, e: u32, out_stride: u32",
+    ),
+    (
+        "yolo_kpts_f32",
+        "raw: &[f32], out: DisjointSlice<f32>, batch: u32, anchors: u32, nk: u32, dims: u32, \
+         form: u32, width0: u32, width1: u32, width2: u32, offset1: u32, offset2: u32, \
+         stride0: f32, stride1: f32, stride2: f32",
+    ),
+    (
+        "yolo_mask_logits_f32",
+        "protos: &[f32], rows: &[f32], logits: DisjointSlice<f32>, batch: u32, k: u32, \
+         texels: u32, nm: u32, row_stride: u32, proto_pix: u32, proto_img: u32",
+    ),
+    (
+        "yolo_masks_f32",
+        "logits: &[f32], rows: &[f32], out: DisjointSlice<u32>, batch: u32, k: u32, mh: u32, \
+         mw: u32, out_h: u32, out_w: u32, words: u32, row_stride: u32, word_col: u32",
+    ),
+    (
+        "yolo_boxes_f32",
+        "dist: &[f32], out: DisjointSlice<f32>, batch: u32, anchors: u32, width0: u32, \
+         width1: u32, width2: u32, offset1: u32, offset2: u32, stride0: f32, stride1: f32, \
+         stride2: f32",
+    ),
+    (
+        "yolo_nms_f32",
+        "boxes: &[f32], best: &[f32], class: &[u32], work: DisjointSlice<f32>, \
+         sel: DisjointSlice<u32>, batch: u32, anchors: u32, k: u32, conf: f32, iou: f32, \
+         multiplier: f32, size: f32, agnostic: u32",
+    ),
+    (
+        "yolo_rows_nms_f32",
+        "boxes: &[f32], class: &[u32], extra: &[f32], sel: &[u32], out: DisjointSlice<f32>, \
+         batch: u32, anchors: u32, k: u32, e: u32, out_stride: u32",
     ),
 ];
 

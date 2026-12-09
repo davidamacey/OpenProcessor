@@ -1,10 +1,13 @@
 //! The answers of the heads: detection rows `[x1, y1, x2, y2, score, class]` (boxes in network input
-//! pixels, best score first), oriented rows `[x, y, w, h, score, class, angle]`, and a classifier's
-//! class probabilities. [`Answer`] is what a session returns for one image, by task.
+//! pixels, best score first), oriented rows `[x, y, w, h, score, class, angle]`, rows with the mask
+//! coefficients and the instance mask of each (segmentation) or with the keypoints (pose), and a
+//! classifier's class probabilities. [`Answer`] is what a session returns for one image, by task.
 
+use gpu_nn::net::segpose::Masks;
+use gpu_nn::reference::segpose::unpack;
 use gpu_nn::reference::select::topk;
 
-use crate::arch::Task;
+use crate::arch::{Module, Spec, Task};
 
 /// One detection.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,9 +127,139 @@ impl Classification {
     }
 }
 
+/// One detection with its instance mask.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SegmentedDetection {
+    /// The box, score and class.
+    pub detection: Detection,
+    /// The mask coefficients (`nm` values), before the prototypes.
+    pub coefficients: Vec<f32>,
+    /// The mask at the network input's size, `height * width` values of 0 or 1: what Ultralytics'
+    /// `process_mask(upsample=True)` gives, zero outside the box.
+    pub mask: Vec<u8>,
+}
+
+/// The segmented detections of one image, best first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Segmentations {
+    /// Best first.
+    pub rows: Vec<SegmentedDetection>,
+    /// The height and width of every mask.
+    pub mask_hw: (usize, usize),
+}
+
+/// One keypoint of a pose detection, in network input pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Keypoint {
+    /// Horizontal position.
+    pub x: f32,
+    /// Vertical position.
+    pub y: f32,
+    /// The visibility probability, when the model predicts one (three values per keypoint).
+    pub visible: Option<f32>,
+}
+
+/// One detection with its keypoints.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PosedDetection {
+    /// The box, score and class.
+    pub detection: Detection,
+    /// The keypoints, in the model's order.
+    pub keypoints: Vec<Keypoint>,
+}
+
+/// The pose detections of one image, best first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Poses {
+    /// Best first.
+    pub rows: Vec<PosedDetection>,
+}
+
+/// What an answer's buffer holds per image, from the model's spec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnswerShape {
+    /// The task.
+    pub task: Task,
+    /// Classes.
+    pub classes: usize,
+    /// Columns after the six of a row: mask coefficients or keypoint values.
+    pub extra: usize,
+    /// Values per keypoint (pose).
+    pub kpt_dims: usize,
+    /// The network input's height and width (the masks').
+    pub input_hw: (usize, usize),
+    /// Whether the rows are the NMS recipe's, zero padded to 300 (a row without a score is padding), as
+    /// against the one-to-one head's, which are all real candidates.
+    pub padded: bool,
+}
+
+impl AnswerShape {
+    /// The shape of the answers of `spec` run at `input_hw`.
+    #[must_use]
+    pub fn of(spec: &Spec, input_hw: (usize, usize)) -> Self {
+        let (extra, kpt_dims) = match spec.layers.last().map(|l| &l.module) {
+            Some(Module::Segment { nm, .. }) => (*nm, 0),
+            Some(Module::Pose { kpt, .. }) => (kpt[0] * kpt[1], kpt[1]),
+            _ => (0, 0),
+        };
+        Self {
+            task: spec.task,
+            classes: spec.class_names.len(),
+            extra,
+            kpt_dims,
+            input_hw,
+            padded: !spec.end2end && spec.task != Task::Classify,
+        }
+    }
+
+    fn segmented(&self, image: &[f32]) -> Segmentations {
+        let width = 6 + self.extra + Masks::words(self.input_hw);
+        let pixels = self.input_hw.0 * self.input_hw.1;
+        let rows = image
+            .chunks(width)
+            .filter(|r| r[4] > 0.0)
+            .map(|r| {
+                let words: Vec<u32> = r[6 + self.extra..].iter().map(|v| v.to_bits()).collect();
+                SegmentedDetection {
+                    detection: Detections::from_rows(&r[..6]).rows[0],
+                    coefficients: r[6..6 + self.extra].to_vec(),
+                    mask: unpack(&words, pixels),
+                }
+            })
+            .collect();
+        Segmentations {
+            rows,
+            mask_hw: self.input_hw,
+        }
+    }
+
+    fn posed(&self, image: &[f32]) -> Poses {
+        let rows = image
+            .chunks(6 + self.extra)
+            .filter(|r| r[4] > 0.0)
+            .map(|r| PosedDetection {
+                detection: Detections::from_rows(&r[..6]).rows[0],
+                keypoints: r[6..]
+                    .chunks(self.kpt_dims)
+                    .map(|k| Keypoint {
+                        x: k[0],
+                        y: k[1],
+                        visible: k.get(2).copied(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Poses { rows }
+    }
+}
+
 /// What a session answers for one image.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
+    /// A segmentation model's rows with their masks.
+    Segmented(Segmentations),
+    /// A pose model's rows with their keypoints.
+    Posed(Poses),
     /// A detector's rows.
     Detections(Detections),
     /// An oriented-box detector's rows.
@@ -136,21 +269,46 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// The answers of every image of a `[batch][rows][width]` output buffer of a model of `task`
-    /// with `classes` classes.
+    /// The answers of every image of a `[batch][rows][width]` output buffer of a model of `shape`.
     #[must_use]
-    pub fn split(task: Task, classes: usize, values: &[f32], batch: usize) -> Vec<Self> {
+    pub fn split(shape: &AnswerShape, values: &[f32], batch: usize) -> Vec<Self> {
         let each = values.len() / batch.max(1);
         values
             .chunks(each.max(1))
-            .map(|image| match task {
-                Task::Classify => Self::Classes(Classification::from_padded(image, classes)),
+            .map(|image| match shape.task {
+                Task::Classify => Self::Classes(Classification::from_padded(image, shape.classes)),
                 Task::Obb => Self::Oriented(OrientedDetections::from_rows(image)),
-                Task::Detect | Task::Segment | Task::Pose => {
-                    Self::Detections(Detections::from_rows(image))
-                }
+                Task::Segment => Self::Segmented(shape.segmented(image)),
+                Task::Pose => Self::Posed(shape.posed(image)),
+                Task::Detect if shape.padded => Self::Detections(Detections::from_rows(
+                    &image
+                        .chunks(6)
+                        .filter(|r| r[4] > 0.0)
+                        .flatten()
+                        .copied()
+                        .collect::<Vec<_>>(),
+                )),
+                Task::Detect => Self::Detections(Detections::from_rows(image)),
             })
             .collect()
+    }
+
+    /// The segmented detections, for a segmentation model.
+    #[must_use]
+    pub fn segmented(&self) -> Option<&Segmentations> {
+        match self {
+            Self::Segmented(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The pose detections, for a pose model.
+    #[must_use]
+    pub fn posed(&self) -> Option<&Poses> {
+        match self {
+            Self::Posed(p) => Some(p),
+            _ => None,
+        }
     }
 
     /// The detections, for a detector.
@@ -158,7 +316,7 @@ impl Answer {
     pub fn detections(&self) -> Option<&Detections> {
         match self {
             Self::Detections(d) => Some(d),
-            Self::Oriented(_) | Self::Classes(_) => None,
+            _ => None,
         }
     }
 
@@ -167,7 +325,7 @@ impl Answer {
     pub fn oriented(&self) -> Option<&OrientedDetections> {
         match self {
             Self::Oriented(d) => Some(d),
-            Self::Detections(_) | Self::Classes(_) => None,
+            _ => None,
         }
     }
 
@@ -176,7 +334,7 @@ impl Answer {
     pub fn classes(&self) -> Option<&Classification> {
         match self {
             Self::Classes(c) => Some(c),
-            Self::Detections(_) | Self::Oriented(_) => None,
+            _ => None,
         }
     }
 }

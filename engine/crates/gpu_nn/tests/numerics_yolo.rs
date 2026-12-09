@@ -12,7 +12,9 @@
 mod common;
 
 use common::{cmp32, measuring, passes, round32, tolerance, values, wide32};
-use gpu_nn::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur};
+use gpu_nn::reference::conv::{
+    ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur, prelu,
+};
 use gpu_nn::reference::yolo::{attn_emulate, attn_oracle, dfl, maxpool5, upsample2};
 use gpu_nn::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
@@ -65,6 +67,12 @@ fn cases() -> Vec<Case> {
             name: "3x3 s1 residual",
             shape: s(1, 10, 10, 24, 8, 3, 1, 1),
             act: Activation::Silu,
+            residual: true,
+        },
+        Case {
+            name: "3x3 s1 relu after residual",
+            shape: s(2, 9, 9, 24, 8, 3, 1, 1),
+            act: Activation::ReluAfterResidual,
             residual: true,
         },
         Case {
@@ -210,13 +218,48 @@ fn the_first_layer_as_written_passes_and_a_missing_scale_is_caught() {
     let w = weights(&shape, 8, 302);
     let b = values(8, 303, -1.0, 1.0);
     let want = round32(
-        conv_first_u8(&shape, &bytes, &widen(&w), 8, &widen(&b), Activation::Silu).into_iter(),
+        conv_first_u8(
+            &shape,
+            &bytes,
+            &widen(&w),
+            8,
+            &widen(&b),
+            Activation::Silu,
+            false,
+        )
+        .into_iter(),
     );
-    let got = conv_first_u8(&shape, &bytes, &w, 8, &b, Activation::Silu);
+    let got = conv_first_u8(&shape, &bytes, &w, 8, &b, Activation::Silu, false);
     passes(
         "conv_first_u8_f32",
         "2 x 3 x 15 x 17, 3x3 s2",
         &cmp32(&got, &want),
+    );
+    // The centred layer: (v - 127.5) / 255, judged by the same row.
+    let centred_want = round32(
+        conv_first_u8(
+            &shape,
+            &bytes,
+            &widen(&w),
+            8,
+            &widen(&b),
+            Activation::Relu,
+            true,
+        )
+        .into_iter(),
+    );
+    let centred = conv_first_u8(&shape, &bytes, &w, 8, &b, Activation::Relu, true);
+    passes(
+        "conv_first_u8_f32",
+        "2 x 3 x 15 x 17, 3x3 s2, centred",
+        &cmp32(&centred, &centred_want),
+    );
+    // A centring forgotten: the plain division in its place.
+    let uncentred = conv_first_u8(&shape, &bytes, &w, 8, &b, Activation::Relu, false);
+    caught(
+        "conv_first_u8_f32",
+        "centring forgotten",
+        &cmp32(&uncentred, &centred_want),
     );
     // The bytes fed as raw 0..255 (no division): off by a factor of 255 before the activation.
     let unscaled: Vec<f32> = {
@@ -672,6 +715,62 @@ fn the_max_blur_pool_as_written_passes_and_the_classic_defects_are_caught() {
                 let wrong = max_blur_defective(&shape, &src, &weight, window);
                 caught("conv_maxblur_f32", defect, &cmp32(&wrong, &want));
             }
+        }
+    }
+}
+
+#[test]
+fn conv_prelu_is_exact_and_a_wrong_branch_or_axis_is_caught() {
+    for (shape, seed) in [
+        (
+            MapShape {
+                batch: 2,
+                h: 7,
+                w: 9,
+                c: 5,
+            },
+            341,
+        ),
+        (
+            MapShape {
+                batch: 1,
+                h: 14,
+                w: 14,
+                c: 64,
+            },
+            342,
+        ),
+    ] {
+        let layout = Layout::dense(shape.h, shape.w, shape.c);
+        let x = values(shape.batch * shape.h * shape.w * shape.c, seed, -3.0, 3.0);
+        let slope = values(shape.c, seed + 1, -1.5, 1.5);
+        let want = round32(prelu(&shape, (&widen(&x), layout), &widen(&slope)).into_iter());
+        let label = format!("{} x {} x {} x {}", shape.batch, shape.h, shape.w, shape.c);
+        passes(
+            "conv_prelu_f32",
+            &label,
+            &cmp32(&prelu(&shape, (&x, layout), &slope), &want),
+        );
+        if shape.c == 5 {
+            // The slope read per pixel instead of per channel, and a ReLU where a slope belongs.
+            let by_pixel: Vec<f32> = x
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    if *v < 0.0 {
+                        v * slope[(i / shape.c) % shape.c]
+                    } else {
+                        *v
+                    }
+                })
+                .collect();
+            caught(
+                "conv_prelu_f32",
+                "slope on the wrong axis",
+                &cmp32(&by_pixel, &want),
+            );
+            let relu: Vec<f32> = x.iter().map(|v| v.max(0.0)).collect();
+            caught("conv_prelu_f32", "a plain ReLU", &cmp32(&relu, &want));
         }
     }
 }

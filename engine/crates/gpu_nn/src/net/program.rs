@@ -1,6 +1,8 @@
 //! The types of a [`Program`] and its validation.
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
+use super::nms::{BoxDecode, Nms};
+use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
 use crate::shape::{Activation, Levels, WindowMode, WindowShape};
 
 /// A buffer of a program: an index into [`Program::buffers`].
@@ -100,6 +102,10 @@ pub struct FirstConv {
     pub pad: usize,
     /// The activation.
     pub act: Activation,
+    /// Read the pixels as `(v - 127.5) / 255` instead of `v / 255` (a network normalised with a
+    /// mean of 127.5: the scale is folded into the weights, and the zero padding then means
+    /// mid-grey as it does after the normalisation).
+    pub centred: bool,
     /// Input height and width.
     pub in_hw: (usize, usize),
 }
@@ -285,12 +291,28 @@ pub enum Step {
     ObbDecode(ObbDecode),
     /// Rotated Fast-NMS and its rows.
     ObbNms(ObbNms),
+    /// The box decode of every anchor of an axis-aligned head.
+    BoxDecode(BoxDecode),
+    /// Greedy NMS and its rows.
+    Nms(Nms),
+    /// The prototype head's 2x transposed convolution.
+    ConvT2(ConvT2),
+    /// The end-to-end rows with the extras of their anchors.
+    RowsExtra(RowsExtra),
+    /// The keypoint decode of every anchor.
+    Keypoints(Keypoints),
+    /// Instance masks of the answer's rows.
+    Masks(Masks),
     /// A map times a per-channel gate, in place.
     ChannelScale(super::clip::ChannelScale),
     /// The embedding of every token id.
     Gather(super::clip::Gather),
     /// The row at the end-of-text token.
     PoolEot(super::clip::PoolEot),
+    /// The per-channel `PReLU` in place.
+    Prelu(super::faces::Prelu),
+    /// A product over a whole feature map.
+    MapLinear(super::faces::MapLinear),
 }
 
 /// Why a program is not runnable.
@@ -478,9 +500,17 @@ impl Program {
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_) => self.check_vit(step, s),
+            Step::BoxDecode(d) => self.check_box_decode(step, d),
+            Step::Nms(n) => self.check_nms(step, n),
+            Step::ConvT2(t) => self.check_convt2(step, t),
+            Step::RowsExtra(r) => self.check_rows_extra(step, r),
+            Step::Keypoints(k) => self.check_keypoints(step, k),
+            Step::Masks(m) => self.check_masks(step, m),
             Step::ChannelScale(c) => self.check_scale(step, c),
             Step::Gather(g) => self.check_gather(step, g),
             Step::PoolEot(p) => self.check_eot(step, p),
+            Step::Prelu(p) => self.check_prelu(step, p),
+            Step::MapLinear(l) => self.check_map_linear(step, l),
         }
     }
 
@@ -499,6 +529,12 @@ impl Program {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the first layer reads 3 planes",
+            });
+        }
+        if f.act == Activation::ReluAfterResidual {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the first layer has no residual",
             });
         }
         Ok(())
@@ -537,6 +573,12 @@ impl Program {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the weight stride is below the channels the filters cover",
+            });
+        }
+        if c.act == Activation::ReluAfterResidual && c.residual.is_none() {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "a ReLU after the residual needs a residual",
             });
         }
         self.check_weight(step, c.weight, weights)?;
@@ -776,10 +818,31 @@ impl Step {
                     b.rows,
                 ]
             }
+            Self::BoxDecode(d) => vec![d.dist, d.out],
+            Self::Nms(n) => {
+                let b = &n.buffers;
+                let mut ids = vec![
+                    n.cls,
+                    n.boxes,
+                    b.best,
+                    b.best_index,
+                    b.work,
+                    b.sel,
+                    n.out.buf,
+                ];
+                ids.extend(n.extra);
+                ids
+            }
+            Self::ConvT2(t) => vec![t.src.buf, t.dst.buf],
+            Self::RowsExtra(r) => vec![r.rows6, r.sel1, r.sel2, r.extra, r.out.buf],
+            Self::Keypoints(k) => vec![k.raw, k.out],
+            Self::Masks(m) => vec![m.protos.buf, m.rows.buf, m.logits, m.out.buf],
             Self::AddRows(r) | Self::SetRows(r) => vec![r.x.buf],
             Self::ChannelScale(c) => vec![c.x.buf, c.gate.buf],
             Self::Gather(g) => vec![g.dst.buf],
             Self::PoolEot(p) => vec![p.src.buf, p.dst.buf],
+            Self::Prelu(p) => vec![p.x.buf],
+            Self::MapLinear(l) => vec![l.src.buf, l.dst.buf],
         }
     }
 }

@@ -50,7 +50,7 @@ fn every_view_of_the_tiny_model_starts_where_the_host_runner_puts_it() {
     let program = &lowered.program;
     let mut views = 0;
     for batch in [1, 2] {
-        let arena = plan::arena(program, batch).expect("a plan");
+        let arena = plan::arena(program, batch, plan::Precision::Fp32).expect("a plan");
         let launch = launches(program, &arena, batch).expect("the program lowers to launches");
         assert_eq!(launch.ops.len(), program.steps.len());
         assert!(launch.arena_bytes <= arena.total_bytes);

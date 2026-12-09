@@ -448,3 +448,41 @@ fn a_unit_that_finds_every_scratch_slot_busy_fails_with_a_retryable_answer() {
     let rx = submit_all(&s, &id("m"), &[2]);
     assert_eq!(recv(&rx[0]).unwrap(), 4);
 }
+
+#[test]
+fn the_status_of_a_model_names_its_state_its_calls_and_why_a_load_failed() {
+    let s = stack(10_000, 1);
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(s.registry.status(&id("m")), None, "never seen");
+
+    let (big, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 4000, 1)]);
+    s.registry.load(&id("m"), big, batcher(8, &[])).unwrap_err();
+    let failed = s.registry.status(&id("m")).unwrap();
+    assert_eq!(failed.state, ResidencyState::Absent);
+    assert!(
+        failed.reason.as_deref().is_some_and(|r| r.contains("4000")),
+        "the reason carries the budget arithmetic: {failed:?}"
+    );
+
+    let (small, _) = builder(&s, dir.path(), "small.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), small, batcher(4, &[])).unwrap();
+    let held = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    assert_eq!(
+        s.registry.status(&id("m")).unwrap(),
+        gpu_runtime::ModelStatus {
+            state: ResidencyState::Ready,
+            reason: None,
+            leases: 1
+        },
+        "a load that succeeds clears the reason"
+    );
+    drop(held);
+    s.registry.unload(&id("m"), Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        s.registry.status(&id("m")).unwrap().state,
+        ResidencyState::Unloaded
+    );
+    let all = s.registry.statuses();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].0, id("m"));
+}

@@ -143,6 +143,7 @@ fn the_first_layer_divides_each_byte_by_255_and_reads_planes() {
         3,
         &[0.0],
         Activation::None,
+        false,
     );
     assert!((out[0] - 1.6).abs() < 1e-15);
 }

@@ -56,6 +56,7 @@ impl Low {
             stride: 1,
             pad: 0,
             act: Activation::None,
+            centred: false,
             in_hw: hw,
         }));
         dst

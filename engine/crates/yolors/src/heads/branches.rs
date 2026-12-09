@@ -7,13 +7,16 @@
 //! Ultralytics 8.4.220 `nn/modules/head.py` (`Detect.forward_head`, `OBB.forward_head`).
 
 use gpu_nn::kernels::norm::TOPK_CHUNK;
+use gpu_nn::net::nms::{BoxDecode, Nms, NmsBuffers};
 use gpu_nn::net::{BufferId, Decode, DecodeBuffers, RowForm, Step, View};
-use gpu_nn::shape::{Activation, Levels};
+use gpu_nn::shape::{Activation, Levels, Scaling};
 
 use crate::SpecError;
 use crate::arch::blocks::conv::{conv_new, dwconv_new};
 use crate::arch::graph::{Lowering, Map, Params};
 use crate::arch::spec::Spec;
+
+use super::MAX_DET;
 
 /// The three levels a head reads, from the layers listed in `from`, checked against the strides
 /// the manifest recorded.
@@ -42,6 +45,78 @@ pub(super) fn three_levels(
         )));
     }
     Ok(Geometry::new([p3, p4, p5]))
+}
+
+/// What every head over three levels starts from: its input maps, their geometry, and the names and
+/// widths the checkpoint gives its branches.
+pub(super) struct Trunk {
+    /// The three input maps.
+    pub levels: Vec<Map>,
+    /// Their anchors.
+    pub geometry: Geometry,
+    /// Classes.
+    pub nc: usize,
+    /// Anchors over the three levels.
+    pub anchors: usize,
+    /// The head's tensor name, `model.<index>`.
+    pub name: String,
+    /// `one2one_` for the one-to-one branch, empty for the one-to-many one.
+    pub prefix: &'static str,
+    /// Box channels: `4 * reg_max` bins, or the four distances.
+    pub bins: usize,
+}
+
+impl Trunk {
+    /// The trunk of the head at layer `index` over the maps `from` names.
+    ///
+    /// # Errors
+    ///
+    /// As [`three_levels`].
+    pub(super) fn of(
+        lw: &Lowering,
+        spec: &Spec,
+        values: &[Map],
+        (index, from): (usize, &[usize]),
+    ) -> Result<Self, SpecError> {
+        let levels: Vec<Map> = from.iter().map(|f| values[*f]).collect();
+        let geometry = three_levels(lw, spec, &levels)?;
+        Ok(Self {
+            nc: spec.class_names.len(),
+            anchors: geometry.anchors(),
+            name: format!("model.{index}"),
+            prefix: if spec.end2end { "one2one_" } else { "" },
+            bins: 4 * spec.reg_max,
+            levels,
+            geometry,
+        })
+    }
+
+    /// The branches every head has, per level: the box branch (`cv2`) into `raw` and the class branch
+    /// (`cv3`) into `cls`; `more` adds the head's own (`cv4`) with the level's index, its input map and its
+    /// first row in the flat buffers. The hidden widths come from the first level's channels, for every
+    /// level (`Detect.__init__`).
+    pub(super) fn branches(
+        &self,
+        lw: &mut Lowering,
+        (raw, cls): (BufferId, BufferId),
+        mut more: impl FnMut(&mut Lowering, (usize, Map, usize)),
+    ) {
+        let first = self.geometry.maps[0].view.c;
+        let (c2, c3) = (
+            16.max(first / 4).max(self.bins),
+            first.max(self.nc.min(100)),
+        );
+        let (name, prefix) = (&self.name, self.prefix);
+        let mut row_off = 0;
+        for (l, x) in self.levels.iter().enumerate() {
+            let dst = flat(raw, self.bins, row_off, x.hw);
+            box_branch(lw, &format!("{name}.{prefix}cv2.{l}"), *x, c2, dst);
+            let dst = flat(cls, self.nc, row_off, x.hw);
+            cls_branch(lw, &format!("{name}.{prefix}cv3.{l}"), *x, c3, dst);
+            more(lw, (l, *x, row_off));
+            row_off += self.geometry.sizes[l];
+        }
+    }
 }
 
 /// A map over the rows of a flat anchor buffer starting at `row_off`.
@@ -90,7 +165,7 @@ pub(super) fn cls_branch(lw: &mut Lowering, name: &str, x: Map, hidden: usize, d
 }
 
 /// A plain `nn.Conv2d` 1x1 (no folded batch norm: tensors `<name>.weight` and `<name>.bias`).
-fn plain_1x1(lw: &mut Lowering, name: &str, src: Map, dst: Map, act: Activation) {
+pub(super) fn plain_1x1(lw: &mut Lowering, name: &str, src: Map, dst: Map, act: Activation) {
     lw.conv(&crate::arch::graph::ConvSpec {
         params: Params::Plain(name),
         kind: gpu_nn::net::ConvKind::Dense,
@@ -135,7 +210,7 @@ impl Geometry {
     }
 }
 
-/// The end-to-end decode's buffers and step; returns the rows buffer. `boxes` holds side distances
+/// The end-to-end decode's buffers and step; returns its buffers (`rows` is the answer's first six columns). `boxes` holds side distances
 /// (`[anchors][4]`) for [`RowForm::Boxes`] and decoded oriented boxes (`[anchors][5]`) for
 /// [`RowForm::Oriented`], whose rows have seven channels.
 pub(super) fn decode_step(
@@ -143,7 +218,7 @@ pub(super) fn decode_step(
     (boxes, cls): (BufferId, BufferId),
     (nc, k): (usize, usize),
     (geometry, form): (&Geometry, RowForm),
-) -> BufferId {
+) -> DecodeBuffers {
     let anchors = geometry.anchors();
     let keys = |n: usize| n.div_ceil(TOPK_CHUNK) * k * 2;
     let row_c = match form {
@@ -170,5 +245,78 @@ pub(super) fn decode_step(
         buffers,
         form,
     }));
-    buffers.rows
+    buffers
+}
+
+/// The four side distances: the raw buffer itself when `reg_max` is 1, else the DFL's expectation.
+pub(super) fn distances(
+    lw: &mut Lowering,
+    (raw, anchors): (BufferId, usize),
+    reg_max: usize,
+) -> BufferId {
+    if reg_max == 1 {
+        return raw;
+    }
+    let dist = lw.buffer(anchors, 4);
+    let map = |buf, c| Map {
+        view: View {
+            buf,
+            c_off: 0,
+            c,
+            row_off: 0,
+        },
+        hw: (anchors, 1),
+    };
+    lw.dfl(map(raw, 4 * reg_max), map(dist, 4), reg_max);
+    dist
+}
+
+/// The one-to-many head's selection, kernel K10: the boxes of every anchor from `dist`, the greedy
+/// NMS of `NMSModel` over them and the class probabilities `cls`, and the kept rows
+/// `[x1, y1, x2, y2, score, class, extras..]` (best first, zero padded to 300) written into `out`,
+/// whose first `6 + e` columns they fill. `extra` is the `[anchors][e]` buffer each row carries a copy
+/// of (mask coefficients, decoded keypoints).
+///
+/// # Errors
+///
+/// [`SpecError::NotBuilt`] for a head whose spec records no suppression recipe.
+pub(super) fn nms_rows(
+    lw: &mut Lowering,
+    spec: &Spec,
+    (dist, cls): (BufferId, BufferId),
+    (geometry, extra): (&Geometry, Option<(BufferId, usize)>),
+    out: View,
+) -> Result<(), SpecError> {
+    let rule = spec.nms.ok_or_else(|| {
+        SpecError::NotBuilt("a one-to-many head without its suppression recipe".to_owned())
+    })?;
+    let (anchors, nc) = (geometry.anchors(), spec.class_names.len());
+    let k = MAX_DET.min(anchors);
+    let boxes = lw.buffer(anchors, 4);
+    lw.step(Step::BoxDecode(BoxDecode {
+        dist,
+        out: boxes,
+        anchors,
+        levels: geometry.levels(lw.input_size()),
+    }));
+    let buffers = NmsBuffers {
+        best: lw.buffer(anchors, 1),
+        best_index: lw.buffer(anchors, 1),
+        work: lw.buffer(anchors, 1),
+        sel: lw.buffer(2 * k, 1),
+    };
+    lw.step(Step::Nms(Nms {
+        cls,
+        boxes,
+        extra: extra.map(|(id, _)| id),
+        nc,
+        anchors,
+        k,
+        e: extra.map_or(0, |(_, e)| e),
+        rule,
+        scaling: Scaling::of(nc, lw.input_size()),
+        buffers,
+        out,
+    }));
+    Ok(())
 }

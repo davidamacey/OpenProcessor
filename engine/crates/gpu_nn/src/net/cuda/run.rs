@@ -3,14 +3,18 @@
 
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
+use super::face_ops::PreluOp;
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::{
-    ConvOp, DecodeOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp, launches,
+    AttnOp, ConvOp, DecodeOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp,
+    launches,
 };
+use super::nms::{BoxDecodeOp, NmsOp};
+use super::segpose;
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights, i32_ids};
 use crate::kernels::NnRuntime;
@@ -18,7 +22,7 @@ use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
-use crate::kernels::yolo::{DecodeInputs, Target, Yolo};
+use crate::kernels::yolo::{DecodeInputs, Target, Yolo, YoloNms, YoloTask};
 use crate::kernels::{NnKernels, obb, yolo};
 use crate::net::host::Arena;
 use crate::net::{Program, RowForm};
@@ -101,6 +105,8 @@ pub struct Runner {
     stream: Arc<CudaStream>,
     conv: Conv,
     yolo: Yolo,
+    yolo_task: YoloTask,
+    yolo_nms: YoloNms,
     norm: Norm,
     transformer: Option<Transformer>,
     linear: Option<Linear>,
@@ -144,6 +150,8 @@ impl Runner {
             stream: Arc::clone(runtime.stream()),
             conv: Conv::load(runtime)?,
             yolo: Yolo::load(runtime)?,
+            yolo_task: YoloTask::load(runtime)?,
+            yolo_nms: YoloNms::load(runtime)?,
             norm: Norm::load(runtime)?,
             transformer: None,
             linear: None,
@@ -233,6 +241,10 @@ impl Runner {
 
     pub(super) fn linear(&self) -> Result<&Linear, CudaRunError> {
         self.linear.as_ref().ok_or(CudaRunError::LinearNotLoaded)
+    }
+
+    pub(super) fn yolo_task(&self) -> &YoloTask {
+        &self.yolo_task
     }
 
     fn obb(&self) -> Result<&Obb, CudaRunError> {
@@ -492,34 +504,8 @@ impl Bound {
                 Op::Pool(p) => pool(runner, table, p)?,
                 Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
                 Op::Window(w) => window(runner, table, w)?,
-                Op::Attn(a) => {
-                    let qkv = table.f32_read[a.qkv.slot].view();
-                    let [ctx, v] = table
-                        .f32_write
-                        .get_disjoint_mut([a.ctx.slot, a.v.slot])
-                        .map_err(|_| {
-                            CudaRunError::Operands("attention writes one span twice".to_owned())
-                        })?;
-                    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
-                    runner.yolo.attn(
-                        &runner.stream,
-                        &a.shape,
-                        ConvOperand {
-                            data: &qkv,
-                            layout: a.qkv.layout,
-                        },
-                        (
-                            Target {
-                                data: &mut ctx_view,
-                                layout: a.ctx.layout,
-                            },
-                            Target {
-                                data: &mut v_view,
-                                layout: a.v.layout,
-                            },
-                        ),
-                    )?;
-                }
+                Op::Prelu(p) => prelu(runner, table, p, &views)?,
+                Op::Attn(a) => attention(runner, table, a)?,
                 Op::Decode(d) => decode(runner, table, d)?,
                 Op::Linear(l) => transformer::linear(runner, table, l, &views)?,
                 Op::LayerNorm(n) => transformer::layer_norm(runner, table, n, &views)?,
@@ -533,6 +519,12 @@ impl Bound {
                 Op::Dfl(d) => distribution(runner, table, d)?,
                 Op::ObbDecode(d) => obb_decode(runner, table, d)?,
                 Op::ObbNms(n) => obb_nms(runner, table, n)?,
+                Op::BoxDecode(d) => box_decode(runner, table, d)?,
+                Op::Nms(n) => nms(runner, table, n)?,
+                Op::ConvT2(t) => segpose::run_convt2(runner, table, t, &views)?,
+                Op::RowsExtra(r) => segpose::run_rows_extra(runner, table, r)?,
+                Op::Keypoints(k) => segpose::run_keypoints(runner, table, k)?,
+                Op::Masks(m) => segpose::run_masks(runner, table, m)?,
                 Op::Scale(c) => clip::scale(runner, table, c)?,
                 Op::Gather(g) => {
                     let ids = ids.as_ref().ok_or_else(no_ids)?;
@@ -563,6 +555,34 @@ impl Bound {
             .map(|b| f32::from_le_bytes(*b))
             .collect())
     }
+}
+
+fn attention(runner: &Runner, table: &mut Table, a: &AttnOp) -> Result<(), CudaRunError> {
+    let qkv = table.f32_read[a.qkv.slot].view();
+    let [ctx, v] = table
+        .f32_write
+        .get_disjoint_mut([a.ctx.slot, a.v.slot])
+        .map_err(|_| CudaRunError::Operands("attention writes one span twice".to_owned()))?;
+    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
+    runner.yolo.attn(
+        &runner.stream,
+        &a.shape,
+        ConvOperand {
+            data: &qkv,
+            layout: a.qkv.layout,
+        },
+        (
+            Target {
+                data: &mut ctx_view,
+                layout: a.ctx.layout,
+            },
+            Target {
+                data: &mut v_view,
+                layout: a.v.layout,
+            },
+        ),
+    )?;
+    Ok(())
 }
 
 fn no_ids() -> CudaRunError {
@@ -607,6 +627,28 @@ fn convolve(
     Ok(())
 }
 
+fn first_layer(
+    runner: &Runner,
+    table: &mut Table,
+    f: &FirstOp,
+    (input, weights): (&CudaView<'_, u8>, &[CudaView<'_, f32>]),
+) -> Result<(), CudaRunError> {
+    let mut dst = table.f32_write[f.dst.slot].view_mut();
+    runner.conv.conv_first_u8(
+        &runner.stream,
+        &f.shape,
+        input,
+        (
+            &weights[f.weight.0 as usize],
+            f.wc,
+            &weights[f.bias.0 as usize],
+        ),
+        (f.act, f.centred),
+        (&mut dst, f.dst.layout),
+    )?;
+    Ok(())
+}
+
 fn max_blur(
     runner: &Runner,
     table: &mut Table,
@@ -628,27 +670,6 @@ fn max_blur(
     Ok(())
 }
 
-fn first_layer(
-    runner: &Runner,
-    table: &mut Table,
-    f: &FirstOp,
-    (input, views): (
-        &cudakit::cudarc::driver::CudaView<'_, u8>,
-        &[cudakit::cudarc::driver::CudaView<'_, f32>],
-    ),
-) -> Result<(), CudaRunError> {
-    let mut dst = table.f32_write[f.dst.slot].view_mut();
-    runner.conv.conv_first_u8(
-        &runner.stream,
-        &f.shape,
-        input,
-        (&views[f.weight.0 as usize], f.wc, &views[f.bias.0 as usize]),
-        f.act,
-        (&mut dst, f.dst.layout),
-    )?;
-    Ok(())
-}
-
 fn window(runner: &Runner, table: &mut Table, w: &WindowOp) -> Result<(), CudaRunError> {
     let src = table.f32_read[w.src.slot].view();
     let mut dst = table.f32_write[w.dst.slot].view_mut();
@@ -660,6 +681,22 @@ fn window(runner: &Runner, table: &mut Table, w: &WindowOp) -> Result<(), CudaRu
             layout: w.src.layout,
         },
         (&mut dst, w.dst.layout),
+    )?;
+    Ok(())
+}
+
+fn prelu(
+    runner: &Runner,
+    table: &mut Table,
+    p: &PreluOp,
+    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
+) -> Result<(), CudaRunError> {
+    let mut x = table.f32_write[p.x.slot].view_mut();
+    runner.conv.prelu(
+        &runner.stream,
+        &p.shape,
+        (&mut x, p.x.layout),
+        &weights[p.slope.0 as usize],
     )?;
     Ok(())
 }
@@ -849,5 +886,49 @@ fn obb_nms(runner: &Runner, table: &mut Table, n: &ObbNmsOp) -> Result<(), CudaR
     let sel = table.u32_read[n.sel.read].view();
     let mut rows = table.f32_write[n.rows].view_mut();
     obb.rows_nms(stream, (&boxes, &class, &sel), dims, &mut rows)?;
+    Ok(())
+}
+
+fn box_decode(runner: &Runner, table: &mut Table, d: &BoxDecodeOp) -> Result<(), CudaRunError> {
+    let dist = table.f32_read[d.dist].view();
+    let mut out = table.f32_write[d.out].view_mut();
+    runner
+        .yolo_nms
+        .boxes(&runner.stream, &dist, (d.dims, d.levels), &mut out)?;
+    Ok(())
+}
+
+/// Argmax, greedy suppression and rows, in the order the host runner computes them.
+fn nms(runner: &Runner, table: &mut Table, n: &NmsOp) -> Result<(), CudaRunError> {
+    let (stream, dims) = (&runner.stream, n.dims);
+    {
+        let cls = table.f32_read[n.cls].view();
+        let mut index = table.u32_write[n.best_index.write].view_mut();
+        let mut best = table.f32_write[n.best.write].view_mut();
+        runner
+            .norm
+            .argmax::<f32>(stream, &cls, n.nc, &mut index, &mut best)?;
+    }
+    {
+        let boxes = table.f32_read[n.boxes].view();
+        let best = table.f32_read[n.best.read].view();
+        let class = table.u32_read[n.best_index.read].view();
+        let mut work = table.f32_write[n.work].view_mut();
+        let mut sel = table.u32_write[n.sel.write].view_mut();
+        runner.yolo_nms.suppress(
+            stream,
+            (&boxes, &best, &class),
+            (dims, n.rule, n.scaling),
+            (&mut work, &mut sel),
+        )?;
+    }
+    let boxes = table.f32_read[n.boxes].view();
+    let class = table.u32_read[n.best_index.read].view();
+    let extra = table.f32_read[n.extra].view();
+    let sel = table.u32_read[n.sel.read].view();
+    let mut out = table.f32_write[n.out].view_mut();
+    runner
+        .yolo_nms
+        .rows(stream, (&boxes, &class, &extra, &sel), dims, &mut out)?;
     Ok(())
 }

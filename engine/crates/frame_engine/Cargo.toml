@@ -17,6 +17,8 @@ bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
 crc32fast = { workspace = true }
+# The face detector and recogniser families (`models/faces.rs`).
+faces_rs = { path = "../faces_rs" }
 # The frame kernels' cubins, compiled offline by NVRTC (`cargo xtask kernels frame-cubins`).
 frame_engine_cubins = { path = "../frame_engine_cubins" }
 gpu_frame = { path = "../gpu_frame" }
@@ -63,6 +65,8 @@ op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 op_storage = { path = "../op_storage" }
 prost = { workspace = true }
+# The `config.pbtxt` reader (`repository/config.rs`): text format against the vendored `model_config.proto`.
+prost-reflect = { workspace = true }
 # SVG pictures (`host/svg.rs`), rasterised once (Apache-2.0 OR MIT): no text, no system fonts, no
 # SVGZ; `raster-images` draws an embedded `data:` picture, and the external ones are refused by the
 # engine's own href resolver. Its `usvg` and `tiny_skia` are used through its re-exports.
@@ -101,6 +105,8 @@ object_store = { workspace = true, features = ["fs"] }
 tempfile = { workspace = true }
 
 [build-dependencies]
+# Encodes the descriptor set `build.rs` embeds for the `config.pbtxt` reader.
+prost = { workspace = true }
 protox = { workspace = true }
 tonic-prost-build = { workspace = true }
 

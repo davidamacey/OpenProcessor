@@ -1,0 +1,254 @@
+//! CUDA graphs of the device runner: one graph per batch size, captured once when a session
+//! loads and replayed by every run (card P2.3).
+//!
+//! A graph removes the per-launch cost of a model of many small kernels (CUDA C++ Programming
+//! Guide, "CUDA Graphs"). Stream capture records the launches of one eager pass; the replays
+//! reuse the kernel arguments of that pass, so everything a pass touches (arena, input, weights)
+//! must stay at its captured address for as long as the graph exists. [`CapturedSession`] owns all
+//! of it, declares the graphs first (fields drop in order) and waits for the stream in `Drop`.
+//!
+//! cudakit's [`Gpu::capture_nonempty`](cudakit::Gpu::capture_nonempty) is the one call that can
+//! be made wrong: it is `unsafe` for exactly the buffer contract above, which this module keeps by
+//! ownership. cuBLASLt plans cannot be prepared during a capture (`Error::Capturing`), so every
+//! size runs once eagerly first, which also loads the kernels and fills the plan cache.
+//!
+//! Docs read: cudakit 0.3.0 `Gpu::capture` (safety contract), `Graph::launch`; CUDA C++
+//! Programming Guide, "CUDA Graphs", stream capture. Pattern of sam3rs `src/cuda/gpu.rs` and of
+//! `gpu_runtime::graphs::CapturedGraph`, which needs `&mut Gpu` and so cannot take a shared
+//! runtime.
+
+use std::any::Any;
+use std::sync::Arc;
+
+use cudakit::Graph;
+use cudakit::cudarc::driver::{CudaSlice, CudaStream};
+
+use super::run::{Bound, CudaRunError, DeviceInput, Runner};
+
+/// One value per batch size `1..=max`, made in size order exactly once.
+#[derive(Debug)]
+pub struct PerBatch<G> {
+    items: Vec<G>,
+}
+
+/// A batch size the session was not built for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a batch of {batch} on a session built for 1 to {max}")]
+pub struct BatchOutOfRange {
+    /// The batch asked for.
+    pub batch: usize,
+    /// The largest the session holds.
+    pub max: usize,
+}
+
+impl<G> PerBatch<G> {
+    /// Calls `make(1)`, `make(2)`, ... `make(max)` once each.
+    ///
+    /// # Errors
+    ///
+    /// The first error of `make`.
+    pub fn capture<E>(max: usize, mut make: impl FnMut(usize) -> Result<G, E>) -> Result<Self, E> {
+        let items = (1..=max).map(&mut make).collect::<Result<Vec<_>, E>>()?;
+        Ok(Self { items })
+    }
+
+    /// The largest batch held.
+    #[must_use]
+    pub fn max(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The value of `batch`.
+    ///
+    /// # Errors
+    ///
+    /// [`BatchOutOfRange`] for 0 or a size past the largest.
+    pub fn get(&self, batch: usize) -> Result<&G, BatchOutOfRange> {
+        batch
+            .checked_sub(1)
+            .and_then(|i| self.items.get(i))
+            .ok_or(BatchOutOfRange {
+                batch,
+                max: self.items.len(),
+            })
+    }
+
+    /// The value of `batch`, mutably.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::get`].
+    pub fn get_mut(&mut self, batch: usize) -> Result<&mut G, BatchOutOfRange> {
+        let max = self.items.len();
+        batch
+            .checked_sub(1)
+            .and_then(|i| self.items.get_mut(i))
+            .ok_or(BatchOutOfRange { batch, max })
+    }
+}
+
+/// A session whose forward pass of every batch size is a captured graph.
+pub struct CapturedSession {
+    // Field order is drop order: the graphs go before the buffers they replay on, the runner
+    // (and with it the device) last.
+    graphs: PerBatch<(Graph, Bound)>,
+    input: DeviceInput,
+    _weights: Box<dyn Any + Send>,
+    runner: Runner,
+}
+
+impl std::fmt::Debug for CapturedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CapturedSession")
+            .field("max_batch", &self.graphs.max())
+            .finish_non_exhaustive()
+    }
+}
+
+impl CapturedSession {
+    /// Runs every size of `bounds` (index `batch - 1`) once eagerly, then captures its pass.
+    ///
+    /// `keep` holds whatever owns `weights` (the weight store's tensors), kept alive for the
+    /// graphs' life.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError`] from the eager pass or the capture (including an empty capture).
+    #[expect(
+        unsafe_code,
+        reason = "stream capture is cudakit's unsafe call; the buffer contract is kept by ownership"
+    )]
+    pub fn capture(
+        runner: Runner,
+        bounds: Vec<Bound>,
+        mut input: DeviceInput,
+        weights: (&[&CudaSlice<u8>], Box<dyn Any + Send>),
+    ) -> Result<Self, CudaRunError> {
+        let (views, keep) = weights;
+        let mut bounds = bounds.into_iter();
+        let graphs = PerBatch::capture(bounds.len(), |_| {
+            let mut bound = bounds
+                .next()
+                .ok_or_else(|| CudaRunError::Operands("fewer bound sizes than batches".into()))?;
+            // The input length of this size, as a real upload sets it.
+            runner.upload_input(&vec![0u8; bound.plan().input_bytes], &mut input)?;
+            bound.run(&runner, &input, views)?;
+            runner.stream().synchronize()?;
+            // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured
+            // addresses for every replay, (2) no other thread uses the stream during the capture,
+            // (3) a queued replay finishes before the buffers go. (1): the arena is shared by the
+            // `Bound` stored beside the graph, the input and the weights' owner are fields of the
+            // session, none is ever replaced. (2): the session is built on one thread, the
+            // runner's stream is its own. (3): `Drop` synchronizes the stream, and the graphs
+            // drop before the buffers (field order).
+            let graph = unsafe {
+                runner
+                    .runtime()
+                    .gpu()
+                    .capture_nonempty::<CudaRunError>(|| bound.run(&runner, &input, views))
+            }?;
+            Ok::<_, CudaRunError>((graph, bound))
+        })?;
+        Ok(Self {
+            graphs,
+            input,
+            _weights: keep,
+            runner,
+        })
+    }
+
+    /// The largest batch the session was captured for.
+    #[must_use]
+    pub fn max_batch(&self) -> usize {
+        self.graphs.max()
+    }
+
+    /// Uploads `input` (`batch` images of the program's input), replays the graph of `batch` and
+    /// returns the output rows.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a batch the session was not built for or an input of the
+    /// wrong size; the driver's error for a failed copy, replay or read.
+    pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, CudaRunError> {
+        let (graph, bound) = self
+            .graphs
+            .get(batch)
+            .map_err(|e| CudaRunError::Operands(e.to_string()))?;
+        if input.len() != bound.plan().input_bytes {
+            return Err(CudaRunError::Operands(format!(
+                "{} input bytes for a batch of {batch}, {} expected",
+                input.len(),
+                bound.plan().input_bytes
+            )));
+        }
+        self.runner.upload_input(input, &mut self.input)?;
+        graph.launch()?;
+        bound.read_output(&self.runner)
+    }
+
+    /// The runner the session launches on.
+    #[must_use]
+    pub fn runner(&self) -> &Runner {
+        &self.runner
+    }
+
+    /// The stream every replay is queued on.
+    #[must_use]
+    pub fn stream(&self) -> &Arc<CudaStream> {
+        self.runner.stream()
+    }
+}
+
+impl Drop for CapturedSession {
+    fn drop(&mut self) {
+        // A queued replay would write buffers freed next. A failure here leaves nothing to do.
+        let _ = self.runner.stream().synchronize();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq, thiserror::Error)]
+    #[error("boom")]
+    struct Boom;
+
+    #[test]
+    fn every_size_is_captured_once_in_order_and_replays_capture_nothing() {
+        let mut captured = Vec::new();
+        let per = PerBatch::capture(4, |b| {
+            captured.push(b);
+            Ok::<_, Boom>(b * 10)
+        })
+        .unwrap();
+        assert_eq!(captured, [1, 2, 3, 4]);
+        // A hundred replays look the graph up; none captures.
+        for _ in 0..100 {
+            for b in 1..=4 {
+                assert_eq!(*per.get(b).unwrap(), b * 10);
+            }
+        }
+        assert_eq!(captured.len(), 4);
+        assert_eq!(per.max(), 4);
+    }
+
+    #[test]
+    fn a_size_outside_the_range_is_refused_not_captured_late() {
+        let per = PerBatch::capture(2, Ok::<usize, Boom>).unwrap();
+        assert_eq!(per.get(0), Err(BatchOutOfRange { batch: 0, max: 2 }));
+        assert_eq!(per.get(3), Err(BatchOutOfRange { batch: 3, max: 2 }));
+    }
+
+    #[test]
+    fn a_failed_capture_stops_the_load() {
+        let mut calls = 0;
+        let result = PerBatch::capture(5, |b| {
+            calls += 1;
+            if b == 3 { Err(Boom) } else { Ok(b) }
+        });
+        assert_eq!(result.unwrap_err(), Boom);
+        assert_eq!(calls, 3);
+    }
+}

@@ -13,6 +13,7 @@ call into NVML or the CUDA driver sits behind a trait, and `fake` serves the tes
 | `weights` | `WeightStore`: tensors from a mapped safetensors file, verified against the manifest's SHA-256 (a mismatch names both digests), resident once per content however many models carry them, freed with the last holder. |
 | `planner`, `arena` | The memory planner packs a forward pass's activations by liveness ("greedy by size", as TensorFlow Lite and ONNX Runtime do); `ScratchArena` serves K slots of the planned size and leases them as one block. |
 | `model`, `runner`, `unit`, `registry` | The contract a family implements (`Model`, `ModelBuilder`, `Job`), one OS thread per model behind a `gpu_sched` batcher, the out-of-memory rule (shrink once, retry once in pieces, then fail only that unit), and the registry: explicit load (budget-checked, hash-verified, warmed) and unload by draining leased calls. |
+| `residency` | `ModelStatus`: a model's state, the reason its last load was refused and the calls holding it; the registry's read side for a repository index. The state machine is `gpu_sched`'s. |
 | `plans`, `tune` | `PlanStore`: cuBLASLt plans (one fixed algorithm per product) started from, and saved to, a tune file keyed by library version and card model. |
 | `graphs` | `GraphCache`, `CapturedGraph`: one captured CUDA graph per shape; the graph owns the buffers it was captured on. |
 | `fake` | Test doubles: a device in host memory that counts live bytes and can refuse allocations, NVML, driver identity, memory probes, recorded events. |

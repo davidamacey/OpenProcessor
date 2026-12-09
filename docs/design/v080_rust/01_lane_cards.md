@@ -278,6 +278,32 @@ retried without new evidence.
   arm in a scratch builder image.
 - **Tests (red):** tune key never includes batch size (a unit test); graphs captured once per size.
 - **Gate:** wave 2 rung 4 on YOLO26 s, COCO mAP bar; WG timing row and family decision.
+- **Result (CPU tiers, lane v8-p23-fp16):** built and judged on the host: `gpu_nn` area `convmma` (source-only, sm_80 tier;
+  K1 as five block-tile entries `convmma_f16_t*` of one macro, K7 arm A `convmma_vtrans_f16` plus two K1 launches over strided views
+  (`ConvMma::attn_gemm`), K7 arm B `convmma_attn_f16` for key_dim 32 and head_dim 64), their host emulations
+  (`reference::convmma`), launchers, tolerance rows and ABI tests; `yolors::plan::tune` (key = one image's layer shape, never a
+  batch), `weights::fp16` (dense weights FP16 at load, refuses an overflow), `plan::arena(.., Precision)`, CLI `info --precision`
+  and `tune`; `gpu_nn::net::cuda::CapturedSession` (one graph per batch size, captured once at load) under `DeviceSession`;
+  `docker/bench/yolocu/Dockerfile` (yolo.cu at its pinned commit, the measured CUDA C arm).
+  **Slice 1 (6e98dbceea):** FP16 first-layer, depthwise, max-pool and upsample kernels, FP16/FP32 cast kernels with a device overflow
+  flag (a non-finite stored value sets `flag[0]`), host emulations, tolerance rows. **Slice 2 (ba393ba3e0):** the FP16 host runner
+  (`run_fp16`, `HostSession::run_at` returning `Outcome {answers, precision, fell_back}`): every FP16 step rounds and flags, an
+  overflow is the typed `HostError::Fp16Overflow` and the batch reruns in FP32; the heads (decode, DFL, softmax, NMS, masks) are an
+  FP32 island behind cast kernels (ranking and ties are where FP16 loses; the cost is small); a conv with `c_in % 8 != 0` is refused
+  (no tensor-core form); attention takes arm B at key_dim 32 and head_dim 64, arm A where tokens and key_dim are multiples of 8,
+  else the FP32 kernel with casts. Measured on the `tiny_detect_w8` fixture: FP16 vs FP32 score within 1e-3, box within 3.5e-2.
+  **Not built, owed (slice 3, the device lowering):** `net::cuda::lower` and `run` are FP32 (span byte math assumes 4 bytes per
+  element). Needed: a per-buffer element size in the places and span checks; u16 pools and views; a `ConvMma` op with the tile
+  injected by `yolors` (`gpu_nn` cannot depend on it); ops for the FP16 first/depthwise/pool/upsample/attention steps; f32 island
+  scratch in the arena for the casts; FP16 weight upload from `weights::fp16` (refusals by tensor name); the overflow flag read after
+  a replay and the FP32 rerun through `CapturedSession`; `Precision::Fp16` in `DeviceSession`; red-first tests (device lowering equals
+  the host FP16 emulation per step, spans fit the arena, upload refusals, an overflowing activation yields the typed result).
+  Until then `DeviceSession` runs FP32 and nothing launches `convmma`. **Follow-up:** coalesced FP16 epilogue stores (the speakrs
+  author measured 5.3%). **Pending wave run:** build of `convmma` (area and layers) in the builder image on both cuda-oxide pins
+  (918bbde and v0.5.0), which flips the area to `built`; `tests/gpu` legs of the area (device against emulation and oracle, the
+  tolerance rows' device figures, `compute-sanitizer`); graph capture and replay on a card (replay equals the eager pass, BI-1 through
+  graphs); the measured tune (tile per layer shape, persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm
+  timed against TensorRT and `convmma` at 1, 8 and 64 (Y-spike decision rule); WG timing.
 
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;
@@ -364,8 +390,37 @@ retried without new evidence.
   for YOLO11 and the classification body, and `Answer`. Findings: `regularize_rboxes` is defined and never called
   in 8.4.220 (not applied); `torch.argsort(descending=True)` in `fast_nms` is unstable for ties (engine rule: lower
   index); `fast_nms` is not greedy NMS. Owed: the GPU rows (`tests/gpu/obb.rs`, `tests/device_gpu.rs`), the kernel
-  build and the provisional tolerances. Still to build for segment and pose: heads, mask assembly and keypoint decode (K11),
-  their converter readers, templates and the fixtures.
+  build and the provisional tolerances.
+- **Result (lane v8-p41b-segpose, CPU tiers):** segment and pose for YOLO26 and YOLO11. The converter writes and
+  verifies both (tiny synthetic models at 1e-4 per layer, rows, masks against Ultralytics `process_mask`;
+  `export/weights/yolo*.py`); `scripts/native_parity/oracle_yolo_task.py` is the Ultralytics oracle of masks and
+  keypoints. `gpu_nn` has the K11 kernels in the `yolo` area (`yolo_convt2_f32` for `Proto.upsample`,
+  `yolo_rows_extra_f32`, `yolo_kpts_f32`, `yolo_mask_logits_f32`, `yolo_masks_f32`, source-only), four steps and both
+  runners; `yolors` has `heads/{segment,pose,proto}.rs`, the YOLO26 and YOLO11 templates, the reference forward
+  of all four models (the YOLO11 NMS rows as `NMSModel`, the oracle of K10) and `Answer::{Segmented, Posed}`.
+  Findings: Ultralytics binarizes the mask logits (`gt_(0)`), so the kernel evaluates no sigmoid (`sigmoid(v) > 0.5` is
+  `v > 0`); `Proto26` adds P4 and P5 to P3 (a nearest upsample commutes with the 1x1 convolution, so the lowering
+  upsamples first and adds through the convolution's residual); `Pose26` has a separate `cv4_kpts` and decodes
+  `(raw + anchor) * stride`, `Pose` `(raw * 2 + (anchor - 0.5)) * stride`; segment and pose serve class-agnostic NMS
+  like detect (`export_kwargs`). **Not built:** the YOLO11 heads (detect, segment, pose) parse, agree with their
+  template and run in the reference, but the lowering refuses them naming K10, the axis-aligned suppression, which
+  no lane has built (the card lists it with the YOLO11 head; P4.1a built only the rotated one). Owed: the GPU rows
+  (`tests/gpu/segpose.rs`, `tests/device_gpu.rs`), the kernel build and the provisional tolerances, the mask buffer's
+  size at 640 x 640 (the answer holds 300 masks of input size, 123 MB an image: the engine wiring decides how many
+  rows leave the card).
+
+- **Result (lane v8-k10-nms, CPU tiers):** K10, the axis-aligned NMS, and with it the YOLO11 detect, segment and pose heads. Device
+  source in the `yolo` area (no libdevice call, so no area of its own, unlike the rotated NMS): `yolo_boxes_f32`, `yolo_nms_f32` (one
+  block per image, greedy: the best live candidate is kept and the ones it overlaps above 0.7 are dropped, `k` rounds, lower anchor on
+  equal scores, boxes as `multiplier * (box / size)` with the class shift of class-wise NMS) and `yolo_rows_nms_f32`; `gpu_nn` has the
+  launchers, the steps `BoxDecode` and `Nms`, both runners, `reference::nms` and `shape::Scaling`; `yolors` has `heads/detect_dfl.rs`
+  and the NMS tail of `segment` and `pose` (the spec now records the recipe of every one-to-many head). Findings: `NMSModel` is
+  `torchvision.ops.nms`, which is greedy (the rotated head's `fast_nms` is not); the detect path has no `max_det * 5` top-k
+  (`tests/export/test_yolo_converter.py` `test_nms_export_has_no_top_k_before_nms`, Ultralytics 8.4.220 `engine/exporter.py`); two boxes
+  without area overlap as NaN and suppress nothing; `tiny_detect11` is the new YOLO11 detector fixture (`make_task_fixtures.py --only`).
+  The plate detector is YOLO26 n (one-to-one head) and lowers through the decode alone, pinned by `tests/detect_nms.rs`. Owed (pending
+  wave run): the kernel build in the builder image, the device legs (`tests/gpu/`, `tests/device_gpu.rs`) and the provisional
+  `exact` rows of `tolerances.toml`, which the device leg confirms.
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
@@ -373,6 +428,23 @@ retried without new evidence.
 - **Library:** insightface ONNX graphs (the shipped ones); the frame engine's anchors, NMS, alignment, L2
   norm stay as they are.
 - **Gate (wave 3):** rung 3 (SCRFD scores 1e-4, boxes 1e-3 px; ArcFace cosine 0.99999); face bars plan §9.3.
+- **Result (lane v8-p42-faces, CPU tiers):** `export/weights/{scrfd,arcface}.py` convert the shipped graphs by walking
+  them node by node (`face_onnx.py`; the real files verify at 3.7e-6 and 1.4e-6 against ONNX Runtime) with exact folds
+  only (the box scale, the pixel normalisation as a scale of the first layer, the classifier's two batch norms). The
+  crate `faces_rs` has the manifest, weights, recipes, `lower` and the FP32 reference of each network, `HostSession` and
+  `DeviceSession`; the lowered programs equal the reference and ONNX Runtime on committed tiny fixtures (scores `1e-4`,
+  box and keypoint distances `1e-3` px, cosine `0.99999`) and an image alone is the same bits as in a batch. Reused
+  without a new kernel: the stem's max pool is the max-blur step with a one-tap kernel, a shortcut's average pool plus
+  1 x 1 convolution is one 2 x 2 stride-2 convolution, an ArcFace block batch norm (ahead of a padded convolution, so it
+  cannot fold) is a 1 x 1 depthwise convolution. New in `gpu_nn`: `Activation::ReluAfterResidual` (the ResNet block's
+  ReLU after the shortcut), `FirstConv.centred` (a mean of 127.5 cannot fold into a bias under zero padding),
+  `Step::Prelu` with `conv_prelu_f32`, and `Step::MapLinear` (the classifier over a whole map on cuBLASLt, lowered to
+  the existing product with rows 1); the `conv` area stays source-only. Engine wiring: `models/faces.rs`, a
+  `ModelBuilder` that refuses to build until P2.4. Owed (wave run): the `conv` area build (the epilogue, the centred
+  first layer, `conv_prelu_f32`), `gpu_nn` `tests/gpu/net_cuda.rs` and `faces_rs` `tests/device_gpu.rs` (`--features
+  kernels`), the provisional tolerance of `conv_first_u8_f32` with centring, and the wave-3 gate on LFW, CALFW, CPLFW and
+  WIDER FACE. Not built here: an FP16 plan; the SCRFD anchors, NMS, alignment and the embedding's normalisation stay in
+  `frame_engine`.
 
 ### P4.3 OCR (`ppocr_rs`)
 - **Goal:** PP-OCRv6 medium det (conv stack, dynamic H and W in shape buckets) and rec (conv + SVTR).
@@ -417,9 +489,15 @@ retried without new evidence.
   pooling; source only), the channel multiplier of `conv_dw_f32`, ReLU in the conv epilogue, `causal` on `attn_sdpa_*`, the
   steps `ChannelScale`, `Gather`, `PoolEot` (the pixel mean is the `GlobalPool` of P4.1a), `Program::input` (planar `uint8` or
   token ids with a vocabulary), `run_tokens`, `Runner::with_clip` and `Bound::upload_ids`. `models/clip.rs` is a
-  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the tensor
-  `ModelInfer` front and its contract, the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
+  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
   `tests/gpu/clip.rs` and `net_cuda.rs`, `vit_rs` `tests/clip_device_gpu.rs`), and the wave-3 gate.
+  **Result (lane v8-p44c-front, CPU tiers):** the tensor `ModelInfer` is in the front (`front/tensor.rs`): KServe v2 binary
+  tensors (`raw_input_contents`, little-endian, row-major) for the two text towers, checked against `tensor_models` of
+  `contracts/json/frame_engine_v1.json` (count, names, datatype, shape, batch 1 to `max_batch_size`, byte size; unknown model
+  `NOT_FOUND`, a wrong request `INVALID_ARGUMENT` with the contract's text), `ModelReady` and `ModelMetadata` for them,
+  `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
+  region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
+  the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
 
 ## Phase 5: residency and the switch
 
@@ -431,6 +509,18 @@ retried without new evidence.
 - **Library:** prost-reflect 0.16.5 `DynamicMessage::parse_text_format`; Triton "Model management".
 - **Tests (red):** state machine; drain before unload; budget refusal; shared tensor refcounts; a golden
   parse of every tracked `models/*/config.pbtxt`; a set field outside the subset refuses.
+- **Result (lane v8-p51-residency, CPU tiers):** the state machine (`gpu_sched::Residency`), drain before
+  unload, budget refusal by the governor and the content-addressed weight store with its refcounts were
+  merged with P1.2 and already have their tests (`gpu_runtime/tests/registry.rs`, `weights.rs`); this lane added
+  `ModelRegistry::status` (state, last refusal reason, calls holding), `models::ledger` (the frame pool's
+  `DeviceCap` is a lease of the governor, `DeviceCap::backed`), `repository::config` (`config.pbtxt` on
+  prost-reflect text format, subset table, golden table of the 15 tracked configs; a colon is put before a
+  message list because prost-reflect 0.16.5 requires one and Triton's files omit it) and the repository calls
+  on the front (`front/repository.rs`, `repository::NativeRepository`, `ModelReady` for repository models).
+  The series of plan 6.5 already existed (`models/metrics.rs`). Owed: the engine wiring that builds the
+  governor, registry and `NativeRepository` at start and passes `Families` (P2.4, P5.2), the frame pool taken
+  through `lease_frame_pool`, the nvJPEG lane buffers as a second external lease, the GPU tier asserting the
+  ledger against NVML's per-process figure, and `instance_group.count` runners (the registry runs one).
 
 ### P5.2 Switch: engine, compose, installer, release
 - **Inputs:** WG passed for every family; questions 17 answered; deployment-profile lanes that own the same
@@ -602,6 +692,11 @@ from the Python service instead (ask the owner).
   compose healthcheck `op-segmenter health`, measured `start_period`, model dir read-only, no `HF_TOKEN`;
   installer fetches the three files against our pinned hashes, shows and records the SAM licence; release
   files, security-scan matrix, Trivy allow-list; docs-site segmenter pages; `env.template`.
+- **Retired names (from S2):** S2 already refuses `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,
+  `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS` and `SEGMENTER_DEVICE` at start, but the installer still writes
+  `SEGMENTER_INSTANCES` into `.env`. S5b stops writing them and, on upgrade, removes them from an existing `.env`
+  (test: an upgrade of a 0.7.0 `.env` starts clean). Until S5b merges, no compose stack runs from `int/v080`;
+  Gate 2 runs `op-segmenter` on its own.
 
 ### S6 Docs
 - `docker/segmenter/README.md`, `NOTICE`, `ATTRIBUTION.md` (sam3rs Apache-2.0, weights under the SAM

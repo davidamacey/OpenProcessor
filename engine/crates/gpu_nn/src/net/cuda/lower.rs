@@ -15,8 +15,13 @@
 //! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
 
 use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
+use super::face_ops::{PreluOp, map_linear, prelu};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
+};
+use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
+use super::segpose::{
+    ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
 };
 use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
@@ -98,6 +103,8 @@ pub struct FirstOp {
     pub wc: usize,
     /// The activation.
     pub act: Activation,
+    /// Pixels read as `(v - 127.5) / 255`.
+    pub centred: bool,
     /// The output view.
     pub dst: Operand,
 }
@@ -352,6 +359,20 @@ pub enum Op {
     ObbDecode(ObbDecodeOp),
     /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
     ObbNms(ObbNmsOp),
+    /// `conv_prelu_f32`.
+    Prelu(PreluOp),
+    /// `yolo_boxes_f32`.
+    BoxDecode(BoxDecodeOp),
+    /// Argmax, `yolo_nms_f32` and `yolo_rows_nms_f32`.
+    Nms(NmsOp),
+    /// `yolo_convt2_f32`.
+    ConvT2(ConvT2Op),
+    /// `yolo_rows_extra_f32`.
+    RowsExtra(RowsExtraOp),
+    /// `yolo_kpts_f32`.
+    Keypoints(KeypointsOp),
+    /// `yolo_mask_logits_f32` and `yolo_masks_f32`.
+    Masks(MasksOp),
     /// `clip_scale_f32`.
     Scale(ScaleOp),
     /// `clip_gather_f32`.
@@ -451,6 +472,17 @@ impl Op {
                 (Norm, "norm_topk_merge"),
                 (Obb, "obb_rows_nms_f32"),
             ],
+            Self::Prelu(_) => &[(Conv, "conv_prelu_f32")],
+            Self::BoxDecode(_) => &[(Yolo, "yolo_boxes_f32")],
+            Self::Nms(_) => &[
+                (Norm, "norm_argmax_f32"),
+                (Yolo, "yolo_nms_f32"),
+                (Yolo, "yolo_rows_nms_f32"),
+            ],
+            Self::ConvT2(_) => &[(Yolo, "yolo_convt2_f32")],
+            Self::RowsExtra(_) => &[(Yolo, "yolo_rows_extra_f32")],
+            Self::Keypoints(_) => &[(Yolo, "yolo_kpts_f32")],
+            Self::Masks(_) => &[(Yolo, "yolo_mask_logits_f32"), (Yolo, "yolo_masks_f32")],
             Self::Scale(_) => &[(Clip, "clip_scale_f32")],
             Self::Gather(_) => &[(Clip, "clip_gather_f32")],
             Self::Eot(_) => &[(Clip, "clip_eot_f32")],
@@ -658,6 +690,14 @@ fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
+        Step::Prelu(p) => Op::Prelu(prelu(at, pools, p)),
+        Step::MapLinear(l) => Op::Linear(map_linear(at, pools, index, l)?),
+        Step::BoxDecode(d) => Op::BoxDecode(box_decode(at, pools, d)),
+        Step::Nms(n) => Op::Nms(nms(at, pools, n)),
+        Step::ConvT2(t) => Op::ConvT2(convt2(at, pools, t)),
+        Step::RowsExtra(r) => Op::RowsExtra(rows_extra(at, pools, r)),
+        Step::Keypoints(k) => Op::Keypoints(keypoints(at, pools, k)),
+        Step::Masks(m) => Op::Masks(masks(at, pools, m)),
         Step::ChannelScale(c) => Op::Scale(scale(at, pools, c)),
         Step::Gather(g) => Op::Gather(gather(at, pools, g)),
         Step::PoolEot(p) => Op::Eot(eot(at, pools, p)),
@@ -665,9 +705,9 @@ fn lower_step(
 }
 
 /// The bytes a product's operand addresses must be a multiple of: cudakit's `MATMUL_ALIGNMENT`.
-const MATMUL_ALIGNMENT: u64 = 16;
+pub(super) const MATMUL_ALIGNMENT: u64 = 16;
 
-fn refuse(step: usize, reason: &'static str) -> LowerError {
+pub(super) fn refuse(step: usize, reason: &'static str) -> LowerError {
     LowerError::Unsupported { step, reason }
 }
 
@@ -839,6 +879,7 @@ fn first(at: &Places<'_>, pools: &mut Pools, f: &FirstConv) -> FirstOp {
         bias: f.bias,
         wc: f.wc,
         act: f.act,
+        centred: f.centred,
         dst: operand(at, &mut pools.f32_write, f.dst),
     }
 }

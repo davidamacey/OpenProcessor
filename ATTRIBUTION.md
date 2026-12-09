@@ -643,8 +643,9 @@ beside them).
 - **cudakit and cudakit-build 0.3.0** (https://github.com/avencera/cudakit, Copyright Praveen Perera), **Apache-2.0**.
   `cargo xtask kernels` calls `cudakit-build` to build, hash and check the committed PTX and cubins; the source of
   every generated `engine/crates/gpu_kernels_ptx_*/src/lib.rs` is that crate's template. `gpu_nn` loads the kernels
-  through `cudakit::Runtime`. Neither is vendored.
-- **cuda-oxide** (https://github.com/NVlabs/cuda-oxide, NVIDIA), **Apache-2.0**, at `918bbde`: compiles the Rust kernels
+  through `cudakit::Runtime`. Neither is vendored; `cudakit-build` 0.3.0 drives cuda-oxide v0.5.0 on stable Rust 1.99.1 through
+  the pins `engine/xtask/src/kernels/projects.rs` hands it (its `cuda_oxide_nightly` field is only the `cargo +<toolchain>` string).
+- **cuda-oxide** (https://github.com/NVIDIA/cuda-rust, `cuda-oxide/`, NVIDIA), **Apache-2.0**, at v0.5.0 (`32b93c1`): compiles the Rust kernels
   of `engine/kernels/op-nn-kernels` to PTX inside the builder image; its `cuda-device` crate is a dependency of the
   kernel crate. Not vendored.
 - `docker/kernel-builder/Dockerfile` follows cudakit's `scripts/setup-gpu-box.sh` (Apache-2.0). The CUDA 13.0 base image
@@ -655,6 +656,13 @@ beside them).
   start from the sibling's `ot-nn-kernels/src/common.rs`, `ot-whisper-kernels/src/{wgelu,wenc}.rs`,
   `ot-engine-kernels/src/topk.rs` and `ot-whisper/src/kernels/launch.rs` (Apache-2.0, commit `748d2d78e`); each file's
   header names its source and keeps its SPDX line. The host references and tolerance measurements are this repository's.
+- `engine/kernels/op-nn-kernels/src/convmma/` (the FP16 tensor-core convolution, attention and value transpose) is a Rust
+  port of kernels of **yolo.cu** (https://github.com/Soju06/yolo.cu, Copyright (c) 2026 Soju06), **MIT**, API commit
+  `473b87da395e339ecaf31986c3aa779278e5b0f6` read on 8 Dec 2026: `k_conv_mma` (tile and warp layout, xor swizzle,
+  incremental im2col coordinates, the three-stage `cp.async` pipeline, the epilogue), `k_vtrans` and the attention case of
+  `runOp` (the stride trick). `convmma/attn_flash.rs` follows the sibling's `ot-nn-kernels/src/nattn/flash.rs`
+  (Apache-2.0, commit `748d2d78e`) and keeps its SPDX line. `docker/bench/yolocu/Dockerfile` fetches yolo.cu unchanged at
+  that commit into a scratch measurement image that is never pushed; no yolo.cu source is copied into the repository.
 - **libm 0.2.16** (https://github.com/rust-lang/libm, MIT), the `erf` and `erff` of `gpu_nn::reference`.
 
 ## Datasets used for public sample fetching
@@ -1092,6 +1100,29 @@ built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled
   (runtime): the engine's `/metrics` endpoint.
 - **GoogleTest 1.14.0** (https://github.com/google/googletest, BSD-3-Clause), from the Ubuntu 24.04
   package `libgtest-dev`: the build stage only, not in the runtime image.
+
+---
+
+## Tracker core (`engine/crates/gpu_track`)
+
+The video engine's native tracker (plan `docs/design/v080_rust/00_plan.md` section 6.7) is written from published
+documentation and papers; no DeepStream binary or source is read for it.
+
+- **NVIDIA Gst-nvtracker documentation** (DeepStream 9.2 developer guide, https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html):
+  the behaviour NvSORT and NvDCF are specified by (state estimator, cascaded data association, target management) and
+  the configuration keys `crates/gpu_track/src/config.rs` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
+  NVIDIA's sample file (Apache-2.0, header kept, see "Video engine" above).
+- **SORT** (Bewley, Ge, Ott, Ramos and Upcroft, "Simple Online and Realtime Tracking", ICIP 2016, https://arxiv.org/abs/1602.00763)
+  and **DeepSORT** (Wojke, Bewley and Paulus, "Simple Online and Realtime Tracking with a Deep Association Metric",
+  ICIP 2017, https://arxiv.org/abs/1703.07402): the Kalman recursion and the cascade idea.
+- **trackforge 0.5.1** (https://github.com/onuralpszr/trackforge, MIT, Copyright Onuralp Sezer): the starting-point
+  candidate of the plan. Its `utils/kalman.rs` and `utils/assignment.rs` were read as references (its state is
+  DeepSORT's `{x, y, a, h}` and its matcher takes costs, where the documentation's state is `{x, y, w, h, dx, dy}` and
+  its matcher takes scores); **no trackforge code is copied** into this tree.
+- **ultralytics/inference trackers** (https://github.com/ultralytics/inference, AGPL-3.0): the other candidate of the
+  plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
+- **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
+  vendored.
 
 ---
 

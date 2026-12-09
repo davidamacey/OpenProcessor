@@ -8,7 +8,7 @@
 //! output element; an empty batch launches nothing.
 
 use cudakit::cudarc::driver::{
-    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+    CudaFunction, CudaStream, CudaView, CudaViewMut, DeviceRepr, LaunchConfig, PushKernelArg,
 };
 use cudakit::{Error, check_len};
 
@@ -23,6 +23,7 @@ pub const ENTRIES: &[&str] = &[
     "conv_dw_f32",
     "conv_maxblur_f32",
     "conv_window_f32",
+    "conv_prelu_f32",
 ];
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
@@ -38,7 +39,7 @@ pub const ABI: &[(&str, &str)] = &[
         "conv_first_u8_f32",
         "src: &[u8], weight: &[f32], bias: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, \
          width: u32, wc: u32, oh: u32, ow: u32, oc: u32, k: u32, stride: u32, pad: u32, \
-         dst_pix: u32, dst_img: u32, act: u32",
+         dst_pix: u32, dst_img: u32, act: u32, centred: u32",
     ),
     (
         "conv_dw_f32",
@@ -57,6 +58,11 @@ pub const ABI: &[(&str, &str)] = &[
         "src: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, width: u32, c: u32, kh: u32, \
          kw: u32, sy: u32, sx: u32, oh: u32, ow: u32, mode: u32, src_pix: u32, src_img: u32, \
          dst_pix: u32, dst_img: u32",
+    ),
+    (
+        "conv_prelu_f32",
+        "x: DisjointSlice<f32>, slope: &[f32], batch: u32, pixels: u32, c: u32, pix: u32, \
+         img: u32",
     ),
 ];
 
@@ -84,7 +90,7 @@ pub struct ConvArgs<'a> {
     pub bias: &'a CudaView<'a, f32>,
     /// The activation after the bias.
     pub act: Activation,
-    /// A residual added after the activation.
+    /// A residual added after the activation (before it with `Activation::ReluAfterResidual`).
     pub residual: Option<Operand<'a>>,
 }
 
@@ -108,6 +114,95 @@ pub(super) fn check_holds(context: &'static str, need: usize, have: usize) -> Re
     Ok(())
 }
 
+/// Checks a first-layer launch (`conv_first_u8_f32`, `convmma_first_u8_f16`): 3 planes, and the
+/// source, weights, bias and destination lengths (in that order) against the shape; the output size.
+pub(super) fn check_first_u8(
+    context: &'static str,
+    (shape, wc): (&ConvShape, usize),
+    [src, weight, bias, dst]: [usize; 4],
+    dst_layout: Layout,
+) -> Result<(usize, usize), Error> {
+    let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
+    if shape.c_in != 3 || wc < 3 {
+        return Err(unsupported(
+            context,
+            "the first layer reads 3 planes with wc >= 3",
+        ));
+    }
+    check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
+    check_holds(context, shape.c_out * shape.k * shape.k * wc, weight)?;
+    check_holds(context, shape.c_out, bias)?;
+    check_holds(
+        context,
+        view_len(dst_layout, shape.batch, oh * ow, shape.c_out),
+        dst,
+    )?;
+    Ok((oh, ow))
+}
+
+/// Launches a first-layer kernel (`conv_first_u8_f32` or `convmma_first_u8_f16`): the checks of
+/// [`check_first_u8`], then the four slices and fourteen scalars both kernels share, over weights of
+/// element type `W` and an output of element type `D`.
+pub(super) fn launch_first_u8<W: DeviceRepr, D: DeviceRepr>(
+    (function, context): (&CudaFunction, &'static str),
+    stream: &CudaStream,
+    shape: &ConvShape,
+    src: &CudaView<'_, u8>,
+    weights: (&CudaView<'_, W>, usize, &CudaView<'_, f32>),
+    (act, centred): (Activation, bool),
+    (dst, dst_layout): (&mut CudaViewMut<'_, D>, Layout),
+) -> Result<(), Error> {
+    let (weight, wc, bias) = weights;
+    let (oh, ow) = check_first_u8(
+        context,
+        (shape, wc),
+        [src.len(), weight.len(), bias.len(), dst.len()],
+        dst_layout,
+    )?;
+    let scalars = [
+        shape.batch,
+        shape.h,
+        shape.w,
+        wc,
+        oh,
+        ow,
+        shape.c_out,
+        shape.k,
+        shape.stride,
+        shape.pad,
+        dst_layout.pix,
+        dst_layout.img,
+        act.code() as usize,
+        usize::from(centred),
+    ];
+    let words = scalars_of(context, &scalars)?;
+    let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
+    let lens = [
+        src.len() as u64,
+        weight.len() as u64,
+        bias.len() as u64,
+        dst.len() as u64,
+    ];
+    let mut launch = stream.launch_builder(function);
+    launch
+        .arg(src)
+        .arg(&lens[0])
+        .arg(weight)
+        .arg(&lens[1])
+        .arg(bias)
+        .arg(&lens[2])
+        .arg(&mut *dst)
+        .arg(&lens[3]);
+    for word in &words {
+        launch.arg(word);
+    }
+    // SAFETY: the kernel is a first-layer entry of `ABI`: four slices (pointer, `u64` length) then
+    // fourteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w` bytes and the
+    // other views were checked against the shape; one thread per output element.
+    unsafe { launch.launch(grid) }?;
+    Ok(())
+}
+
 /// The `conv` kernels, loaded for one device.
 #[derive(Debug)]
 pub struct Conv {
@@ -116,6 +211,7 @@ pub struct Conv {
     depthwise: CudaFunction,
     max_blur: CudaFunction,
     window: CudaFunction,
+    prelu: CudaFunction,
 }
 
 impl Conv {
@@ -132,6 +228,7 @@ impl Conv {
             depthwise: kernels.function("conv_dw_f32")?,
             max_blur: kernels.function("conv_maxblur_f32")?,
             window: kernels.function("conv_window_f32")?,
+            prelu: kernels.function("conv_prelu_f32")?,
         })
     }
 
@@ -175,8 +272,8 @@ impl Conv {
         launch_epilogue(&self.dense, stream, (args, views.res), (dst, grid), &words)
     }
 
-    /// The first layer from planar NCHW `uint8` pixels: each value divided by 255, then
-    /// `dst = act(conv + bias)`; `src` holds `batch * 3 * h * w` bytes.
+    /// The first layer from planar NCHW `uint8` pixels: each value divided by 255 (with `centred`,
+    /// `(v - 127.5) / 255`), then `dst = act(conv + bias)`; `src` holds `batch * 3 * h * w` bytes.
     ///
     /// # Errors
     ///
@@ -187,68 +284,18 @@ impl Conv {
         shape: &ConvShape,
         src: &CudaView<'_, u8>,
         weights: (&CudaView<'_, f32>, usize, &CudaView<'_, f32>),
-        act: Activation,
+        (act, centred): (Activation, bool),
         dst: (&mut CudaViewMut<'_, f32>, Layout),
     ) -> Result<(), Error> {
-        let context = "conv_first_u8";
-        let (weight, wc, bias) = weights;
-        let (dst, dst_layout) = dst;
-        let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
-        if shape.c_in != 3 || wc < 3 {
-            return Err(unsupported(
-                context,
-                "the first layer reads 3 planes with wc >= 3",
-            ));
-        }
-        check_len(context, shape.batch * 3 * shape.h * shape.w, src.len())?;
-        check_holds(context, shape.c_out * shape.k * shape.k * wc, weight.len())?;
-        check_holds(context, shape.c_out, bias.len())?;
-        check_holds(
-            context,
-            view_len(dst_layout, shape.batch, oh * ow, shape.c_out),
-            dst.len(),
-        )?;
-        let scalars = [
-            shape.batch,
-            shape.h,
-            shape.w,
-            wc,
-            oh,
-            ow,
-            shape.c_out,
-            shape.k,
-            shape.stride,
-            shape.pad,
-            dst_layout.pix,
-            dst_layout.img,
-            act.code() as usize,
-        ];
-        let words = scalars_of(context, &scalars)?;
-        let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
-        let lens = [
-            src.len() as u64,
-            weight.len() as u64,
-            bias.len() as u64,
-            dst.len() as u64,
-        ];
-        let mut launch = stream.launch_builder(&self.first);
-        launch
-            .arg(src)
-            .arg(&lens[0])
-            .arg(weight)
-            .arg(&lens[1])
-            .arg(bias)
-            .arg(&lens[2])
-            .arg(&mut *dst)
-            .arg(&lens[3]);
-        for word in &words {
-            launch.arg(word);
-        }
-        // SAFETY: the kernel is `conv_first_u8_f32` of `ABI`: four slices (pointer, `u64` length)
-        // then thirteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w`
-        // bytes and the other views were checked against the shape; one thread per output element.
-        unsafe { launch.launch(grid) }?;
-        Ok(())
+        launch_first_u8(
+            (&self.first, "conv_first_u8"),
+            stream,
+            shape,
+            src,
+            weights,
+            (act, centred),
+            dst,
+        )
     }
 
     /// A depthwise convolution, weights `[k * k][wc]` over the output channels: output channel `o`
@@ -306,6 +353,44 @@ impl Conv {
             (dst, grid),
             &words,
         )
+    }
+
+    /// `PReLU` in place: every negative value of `x` times its channel's slope (`slope` holds the
+    /// map's `c` slopes).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map; [`Error::BufferLength`] when the view or the slopes
+    /// do not cover the shape; a launch error.
+    pub fn prelu(
+        &self,
+        stream: &CudaStream,
+        shape: &MapShape,
+        x: (&mut CudaViewMut<'_, f32>, Layout),
+        slope: &CudaView<'_, f32>,
+    ) -> Result<(), Error> {
+        let context = "prelu";
+        let MapShape { batch, h, w, c } = *shape;
+        let pixels = h * w;
+        if batch == 0 || pixels == 0 || c == 0 {
+            return Err(unsupported(context, "empty shape"));
+        }
+        let (x, layout) = x;
+        check_holds(context, view_len(layout, batch, pixels, c), x.len())?;
+        check_holds(context, c, slope.len())?;
+        let words = scalars_of(context, &[batch, pixels, c, layout.pix, layout.img])?;
+        let grid = elements(context, batch * pixels * c)?;
+        let lens = [x.len() as u64, slope.len() as u64];
+        let mut launch = stream.launch_builder(&self.prelu);
+        launch.arg(&mut *x).arg(&lens[0]).arg(slope).arg(&lens[1]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `conv_prelu_f32` of `ABI`: two slices (pointer, `u64` length) then
+        // five `u32` in the order of `words`; the view and the slopes were checked against the
+        // shape; one thread per element, each touching only its own.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
     }
 
     /// The max-blur pool of `shape`'s map: a 2 x 2 max pool and a depthwise 3 x 3 blur at stride 2

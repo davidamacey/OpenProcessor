@@ -1,0 +1,7 @@
+{
+  "classes": 2,
+  "family": "yolo26",
+  "min_rows_with_detections": 84,
+  "scale": "t",
+  "task": "pose"
+}

@@ -1,0 +1,40 @@
+[package]
+name = "op_segmenter"
+description = "The `op-segmenter` binary: `GET /health`, `POST /segment` and `POST /segment/prompts` over SAM 3 (sam3rs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "op_segmenter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "op-segmenter"
+path = "src/main.rs"
+
+[dependencies]
+# https://docs.rs/axum/0.8.9: routing, the Bytes extractor, `serve(..).with_graceful_shutdown(..)`.
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+op_config = { path = "../op_config" }
+op_segment = { path = "../op_segment" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["fmt", "json", "std"] }
+
+[dev-dependencies]
+base64 = { workspace = true }
+http-body-util = { workspace = true }
+image = { workspace = true, features = ["jpeg", "png"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

@@ -12,7 +12,7 @@
 
 mod common;
 
-use common::{assert_close, bytes, task_dir, task_model};
+use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model};
 use gpu_nn::net::cuda::launches;
 use gpu_nn::shape::AngleForm;
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
@@ -118,37 +118,6 @@ fn reference_matches_pytorch(name: &str) -> (yolors::reference::Forward, Spec) {
     (out, spec)
 }
 
-/// Rows `[x, y, w, h, score, class, angle]` as the same set, each matched by class and by values.
-fn same_oriented_rows(what: &str, got: &[Vec<f32>], want: &[Vec<f32>]) -> Result<(), String> {
-    if got.len() != want.len() {
-        return Err(format!("{what}: {} rows against {}", got.len(), want.len()));
-    }
-    let mut free = vec![true; got.len()];
-    for w in want {
-        let at = got.iter().enumerate().position(|(i, g)| {
-            free[i]
-                && (g[5] - w[5]).abs() < 0.5
-                && g.iter()
-                    .zip(w)
-                    .all(|(a, b)| (a - b).abs() <= 2e-3 + 2e-4 * b.abs())
-        });
-        match at {
-            Some(i) => free[i] = false,
-            None => return Err(format!("{what}: no row matches {w:?}")),
-        }
-    }
-    Ok(())
-}
-
-fn detections(rows: &Tensor, image: usize) -> Vec<Vec<f32>> {
-    let k = rows.shape[1];
-    rows.data[image * k * 7..(image + 1) * k * 7]
-        .chunks(7)
-        .filter(|r| r[4] > 0.0)
-        .map(<[f32]>::to_vec)
-        .collect()
-}
-
 #[test]
 fn the_reference_equals_pytorch_for_every_task_and_family() {
     for name in CLS {
@@ -167,10 +136,9 @@ fn the_reference_equals_pytorch_for_every_task_and_family() {
         let want = gold.get("small/rows");
         assert_eq!(out.rows.shape, want.shape, "{name}");
         for image in 0..2 {
-            let (got, want) = (detections(&out.rows, image), detections(want, image));
+            let (got, want) = (served_rows(&out.rows, image), served_rows(want, image));
             assert!(want.len() >= 4, "{name}: a case with detections");
-            same_oriented_rows(&format!("{name} image {image}"), &got, &want)
-                .expect("same keep set");
+            same_rows(&format!("{name} image {image}"), &got, &want).expect("same keep set");
         }
     }
 }
@@ -239,7 +207,7 @@ fn an_oriented_model_keeps_the_boxes_pytorch_keeps_through_the_host_runner() {
                     ]
                 })
                 .collect();
-            same_oriented_rows(&format!("{name} image {i}"), &got, &detections(want, i))
+            same_rows(&format!("{name} image {i}"), &got, &served_rows(want, i))
                 .expect("the keep set of PyTorch");
             assert!(
                 found.rows.windows(2).all(|w| w[0].score >= w[1].score),
@@ -275,9 +243,7 @@ fn the_other_familys_angle_form_and_a_scaled_head_tensor_are_caught() {
     let image = gold.get("small/input");
     let rows = |spec: &Spec, w: &Weights| forward(spec, w, image).rows;
     let check = |rows: &Tensor| {
-        (0..2).try_for_each(|i| {
-            same_oriented_rows("planted", &detections(rows, i), &detections(want, i))
-        })
+        (0..2).try_for_each(|i| same_rows("planted", &served_rows(rows, i), &served_rows(want, i)))
     };
     assert_eq!(check(&rows(&spec, &weights)), Ok(()));
     let mut raw = spec.clone();
@@ -323,7 +289,7 @@ fn the_programs_lower_on_the_device_with_the_logits_padded_for_cublaslt() {
     for name in OBB.into_iter().chain(CLS) {
         let (_, spec) = task_model(name);
         let lowered = lower(&spec, (64, 64)).expect("lowers");
-        let arena = plan::arena(&lowered.program, 2).expect("a plan");
+        let arena = plan::arena(&lowered.program, 2, plan::Precision::Fp32).expect("a plan");
         let ops = launches(&lowered.program, &arena, 2).expect("the device lowering");
         let entries: Vec<&str> = ops
             .ops

@@ -1,0 +1,192 @@
+//! The FP16 forward pass on the host: what the FP16 device path computes, step by step.
+//!
+//! Activations live in the arena as FP32 words that hold FP16 values (every FP16 step rounds its
+//! result once), so the same views, offsets and later FP32 steps serve both precisions. A step with an
+//! FP16 kernel runs the emulation of that kernel ([`crate::reference::convmma`]): the dense
+//! convolution as the tensor-core kernel sums it (16 exact products per `mma`, FP32 accumulate), the
+//! first layer and the depthwise convolution with FP32 sums, the pools and the upsample exact, the
+//! attention as the fused kernel where its shape fits (key dimension 32, value dimension 64), as the
+//! two-product form of the stride trick when tokens and key dimension are multiples of 8, and as the
+//! FP32 kernel with FP16 casts around it otherwise. Everything after the last convolution (decode, DFL,
+//! softmax, the heads of the other tasks) is the FP32 island: it reads the FP16 values exactly.
+//!
+//! Dense convolution weights are rounded to FP16 here (the device holds them as FP16 bits); a
+//! convolution whose input has a channel count that is not a multiple of 8 has no tensor-core kernel and
+//! is refused, as the device lowering refuses it. A step whose FP16 result is not finite sets the
+//! overflow flag, and the run ends with [`HostError::Fp16Overflow`]: the caller reruns the batch in FP32.
+
+use half::f16;
+
+use super::{
+    Attn, ConvKind, ConvShape, FirstConv, HostError, Layout, MapShape, Memory, Pool, Residual,
+    Step, View,
+};
+use crate::net::{Conv, WeightId};
+use crate::reference::convmma;
+use crate::reference::storage::Storage;
+use crate::reference::yolo::attn_emulate;
+use crate::shape::{Activation, AttnShape};
+
+/// Whether a step runs in FP16 (the others are the FP32 island).
+pub(super) fn is_fp16_step(step: &Step) -> bool {
+    matches!(
+        step,
+        Step::First(_) | Step::MaxPool5(_) | Step::Upsample2(_) | Step::Attn(_)
+    ) || matches!(step, Step::Conv(_))
+}
+
+/// The weights `id` as FP16 values.
+fn halves(weights: &[Vec<f32>], id: WeightId) -> Vec<f16> {
+    weights[id.0 as usize]
+        .iter()
+        .map(|w| f16::store(*w))
+        .collect()
+}
+
+/// The values of `view` (and its offset) as FP16.
+fn read(mem: &Memory<'_>, view: View) -> (Vec<f16>, usize) {
+    let (values, base) = mem.read(view);
+    (values.into_iter().map(f16::store).collect(), base)
+}
+
+/// Writes FP16 results into `view` and notes an overflow.
+fn write(mem: &mut Memory<'_>, view: View, pixels: usize, out: &[f16]) {
+    mem.overflow |= out.iter().any(|v| !v.is_finite());
+    let wide: Vec<f32> = out.iter().map(|v| v.to_f32()).collect();
+    mem.write(view, pixels, &wide);
+}
+
+pub(super) fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, input: &[u8]) {
+    let shape = ConvShape {
+        batch: mem.batch,
+        h: f.in_hw.0,
+        w: f.in_hw.1,
+        c_in: 3,
+        c_out: f.dst.c,
+        k: f.k,
+        stride: f.stride,
+        pad: f.pad,
+    };
+    let out = convmma::first_u8(
+        &shape,
+        input,
+        (&halves(weights, f.weight), f.wc),
+        &weights[f.bias.0 as usize],
+        (f.act, f.centred),
+    );
+    let (oh, ow) = shape.out_size().unwrap_or((0, 0));
+    write(mem, f.dst, oh * ow, &out);
+}
+
+pub(super) fn convolve(
+    mem: &mut Memory<'_>,
+    weights: &[Vec<f32>],
+    c: &Conv,
+) -> Result<(), HostError> {
+    let shape = ConvShape {
+        batch: mem.batch,
+        h: c.in_hw.0,
+        w: c.in_hw.1,
+        c_in: c.src.c,
+        c_out: c.dst.c,
+        k: c.k,
+        stride: c.stride,
+        pad: c.pad,
+    };
+    let (src, base) = read(mem, c.src);
+    let src_layout = mem.layout(c.src.buf);
+    let residual = c.residual.map(|r| (read(mem, r), mem.layout(r.buf)));
+    let residual = residual.as_ref().map(|((data, at), layout)| Residual {
+        data: &data[*at..],
+        layout: *layout,
+    });
+    let bias = &weights[c.bias.0 as usize];
+    let out = match c.kind {
+        ConvKind::Dense => {
+            if c.act == Activation::ReluAfterResidual {
+                return Err(HostError::Operands(
+                    "the FP16 tensor-core convolution has no ReLU after the residual; use FP32"
+                        .to_owned(),
+                ));
+            }
+            if !c.src.c.is_multiple_of(8) {
+                return Err(HostError::Operands(format!(
+                    "an FP16 convolution reads a multiple of 8 channels, not {}",
+                    c.src.c
+                )));
+            }
+            convmma::conv(
+                &shape,
+                c.wc,
+                (&src[base..], src_layout),
+                &halves(weights, c.weight),
+                bias,
+                c.act,
+                residual,
+            )
+        }
+        ConvKind::Depthwise => convmma::dw(
+            &shape,
+            (&src[base..], src_layout),
+            (&weights[c.weight.0 as usize], c.wc),
+            bias,
+            c.act,
+            residual,
+        ),
+    };
+    let (oh, ow) = shape.out_size().unwrap_or((0, 0));
+    write(mem, c.dst, oh * ow, &out);
+    Ok(())
+}
+
+pub(super) fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: p.in_hw.0,
+        w: p.in_hw.1,
+        c: p.src.c,
+    };
+    let (src, base) = read(mem, p.src);
+    let layout = mem.layout(p.src.buf);
+    let (out, pixels) = if up {
+        (
+            convmma::upsample2(&shape, &src[base..], layout),
+            4 * shape.h * shape.w,
+        )
+    } else {
+        (
+            convmma::maxpool5(&shape, &src[base..], layout),
+            shape.h * shape.w,
+        )
+    };
+    write(mem, p.dst, pixels, &out);
+}
+
+pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
+    let shape = AttnShape {
+        batch: mem.batch,
+        tokens: a.hw.0 * a.hw.1,
+        heads: a.heads,
+        key_dim: a.key_dim,
+        head_dim: a.head_dim,
+        scale: a.scale,
+    };
+    let (qkv, base) = read(mem, a.qkv);
+    let layout: Layout = mem.layout(a.qkv.buf);
+    let qkv = &qkv[base..];
+    let out = if shape.key_dim == 32 && shape.head_dim == 64 {
+        convmma::attn_flash(&shape, qkv, layout)
+    } else if shape.tokens.is_multiple_of(8) && shape.key_dim.is_multiple_of(8) {
+        convmma::attn_gemm(&shape, qkv, layout)
+    } else {
+        // The FP32 kernel between two casts.
+        let wide: Vec<f32> = qkv.iter().map(|v| v.to_f32()).collect();
+        let island = attn_emulate(&shape, &wide, layout);
+        crate::reference::yolo::AttnOut {
+            ctx: island.ctx.iter().map(|v| f16::store(*v)).collect(),
+            v: island.v.iter().map(|v| f16::store(*v)).collect(),
+        }
+    };
+    write(mem, a.ctx, shape.tokens, &out.ctx);
+    write(mem, a.v_out, shape.tokens, &out.v);
+}

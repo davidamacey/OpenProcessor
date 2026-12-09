@@ -39,10 +39,11 @@ pub struct ConvOperands<'a, R> {
     pub residual: Option<Residual<'a, R>>,
 }
 
-/// The activation of one value, the expressions of the device kernel.
+/// The activation of one value, the expressions of the device kernel. `ReluAfterResidual` acts
+/// after the residual is added (in the convolution's epilogue), so here it leaves the value alone.
 pub fn activate<R: Real>(value: R, act: Activation) -> R {
     match act {
-        Activation::None => value,
+        Activation::None | Activation::ReluAfterResidual => value,
         Activation::Silu => value / (R::ONE + (-value).exp()),
         Activation::Sigmoid => R::ONE / (R::ONE + (-value).exp()),
         Activation::Relu => {
@@ -105,9 +106,13 @@ fn finish<R: Real>(
     o: usize,
 ) -> R {
     let value = activate(acc + bias, op.act);
-    match &op.residual {
-        Some(r) => value + r.data[r.layout.at(n, pixel, o)],
-        None => value,
+    match (&op.residual, op.act) {
+        (Some(r), Activation::ReluAfterResidual) => {
+            activate(value + r.data[r.layout.at(n, pixel, o)], Activation::Relu)
+        }
+        (Some(r), _) => value + r.data[r.layout.at(n, pixel, o)],
+        (None, Activation::ReluAfterResidual) => activate(value, Activation::Relu),
+        (None, _) => value,
     }
 }
 
@@ -137,7 +142,10 @@ pub fn conv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
 }
 
 /// The first layer from planar NCHW `uint8` (`conv_first_u8_f32`): every pixel value divided by
-/// 255 (one division), then the convolution of 3 input channels; no residual.
+/// 255 (one division), then the convolution of 3 input channels; no residual. With `centred` the
+/// value is `(v - 127.5) / 255` (`(2 v - 255) / 510`, one rounded division), the pixel in
+/// `[-0.5, 0.5]`: the zero padding then stands for the mid-grey a network normalised with a mean of
+/// 127.5 sees at its border.
 ///
 /// # Panics
 ///
@@ -149,6 +157,7 @@ pub fn conv_first_u8<R: Real>(
     wc: usize,
     bias: &[R],
     act: Activation,
+    centred: bool,
 ) -> Vec<R> {
     assert_eq!(shape.c_in, 3, "the first layer reads 3 planes");
     let (oh, ow) = shape
@@ -171,8 +180,12 @@ pub fn conv_first_u8<R: Real>(
             for (pixel, tap) in taps(shape, y, x) {
                 let w = (o * shape.k * shape.k + tap) * wc;
                 for c in 0..3 {
-                    let v = R::from_f32(f32::from(src[n * 3 * plane + c * plane + pixel]))
-                        / R::from_f32(255.0);
+                    let byte = R::from_f32(f32::from(src[n * 3 * plane + c * plane + pixel]));
+                    let v = if centred {
+                        (byte * R::from_f32(2.0) - R::from_f32(255.0)) / R::from_f32(510.0)
+                    } else {
+                        byte / R::from_f32(255.0)
+                    };
                     acc = acc + v * weight[w + c];
                 }
             }
@@ -290,6 +303,26 @@ pub fn window<R: Real>(shape: &WindowShape, mode: WindowMode, src: &[R], layout:
                         WindowMode::Mean => sum / R::from_f32(count as f32),
                     });
                 }
+            }
+        }
+    }
+    out
+}
+
+/// `PReLU` with one slope per channel (`conv_prelu_f32`): `x` where it is not negative, `x * slope`
+/// where it is. Dense output `[batch][h * w][c]`; `x` is read through its layout.
+///
+/// # Panics
+///
+/// When a view is shorter than the shape reads.
+pub fn prelu<R: Real>(shape: &MapShape, x: (&[R], Layout), slope: &[R]) -> Vec<R> {
+    let MapShape { batch, h, w, c } = *shape;
+    let mut out = Vec::with_capacity(batch * h * w * c);
+    for n in 0..batch {
+        for p in 0..h * w {
+            for ch in 0..c {
+                let v = x.0[x.1.at(n, p, ch)];
+                out.push(if v < R::ZERO { v * slope[ch] } else { v });
             }
         }
     }

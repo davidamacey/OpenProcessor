@@ -8,9 +8,11 @@
 
 pub mod clip;
 pub mod config;
+pub mod faces;
 pub mod identity_text;
 pub mod in_process;
 pub mod job;
+pub mod ledger;
 pub mod metrics;
 pub mod ocr;
 pub mod pe;

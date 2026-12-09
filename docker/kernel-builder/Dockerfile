@@ -1,11 +1,12 @@
 # The pinned kernel builder: the one place PTX and cubins for engine/kernels/ are produced.
 #
 # Source: the `Dockerfile.kernel-builder` of the sibling transcription project
-# (`release/v0.8.0`, commit `748d2d78e`); the same cuda-oxide, nightly, LLVM and ptxas pins, plus the
-# NVRTC wheel of the frame-engine kernels (below).
+# (`release/v0.8.0`, commit `748d2d78e`), with cuda-oxide moved to v0.5.0 on stable Rust (the sibling
+# image stays on `918bbde` and its nightly); the same LLVM and ptxas pins, plus the NVRTC wheel of the
+# frame-engine kernels (below).
 #
 # It carries exactly the toolchain the xtask kernel project pins (engine/xtask/src/kernels/
-# projects.rs): cuda-oxide at CUDA_OXIDE_REV with the nightly it pins, LLVM 21 for cuda-oxide's
+# projects.rs): cuda-oxide at CUDA_OXIDE_REV with the stable toolchain it pins, LLVM 21 for cuda-oxide's
 # `llc` step, and the CUDA 13.0.88 ptxas. cudakit-build refuses any other ptxas, and every pin is
 # recorded in each area manifest, so a different toolchain shows up as stale artifacts. The steps
 # follow cudakit's setup-gpu-box.sh script (the reference GPU box of speakrs and scriptrs), as a
@@ -16,7 +17,7 @@
 # fetches the crates once with network, and runs every build and check with `--network none` and
 # `cargo --offline --locked`:
 #
-#   docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:918bbde docker/kernel-builder
+#   docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:oxide-v0.5.0 docker/kernel-builder
 #   docker/kernel-builder/run.sh fetch
 #   docker/kernel-builder/run.sh build
 #
@@ -52,8 +53,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 FROM nvidia/cuda:13.0.1-devel-ubuntu24.04@sha256:7d2f6a8c2071d911524f95061a0db363e24d27aa51ec831fcccf9e76eb72bc92
 
 ARG NVRTC_WHEEL
-ARG CUDA_OXIDE_REV=918bbde123671153b29a89542f1781f1c7494c14
-ARG CUDA_OXIDE_NIGHTLY=nightly-2026-08-28
+# cuda-oxide v0.5.0 (tag `cuda-oxide/v0.5.0` of NVIDIA/cuda-rust, 1 Dec 2026), which builds on official
+# stable Rust (since v0.3.0): the toolchain below is the stable release its
+# cuda-oxide/rust-toolchain.toml pins, with the `rustc-dev` component. The build-argument name
+# `CUDA_OXIDE_NIGHTLY` is cudakit-build's pin-field name (`Pins::cuda_oxide_nightly`): it is the
+# `cargo +<toolchain>` string and may be a stable version.
+ARG CUDA_OXIDE_REV=32b93c104dc6e6445a9884f8e16f4862f2da951f
+ARG CUDA_OXIDE_NIGHTLY=1.99.1
 # The stable toolchain runs the xtask; it must equal engine/rust-toolchain.toml.
 ARG RUST_STABLE=1.100.0
 ARG LLVM_MAJOR=21
@@ -96,12 +102,12 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
     && rustup toolchain install "${CUDA_OXIDE_NIGHTLY}" --profile minimal \
        --component rust-src,rustc-dev,llvm-tools,rustfmt,clippy \
     && cargo "+${CUDA_OXIDE_NIGHTLY}" install --locked \
-       --git https://github.com/NVlabs/cuda-oxide.git --rev "${CUDA_OXIDE_REV}" cargo-oxide
+       --git https://github.com/NVIDIA/cuda-rust.git --rev "${CUDA_OXIDE_REV}" cargo-oxide
 
 # cargo-oxide fetches and builds its codegen backend into CARGO_HOME on first use. Build a probe
 # kernel now so the image carries the backend and a missing prerequisite fails here.
 RUN mkdir -p /tmp/probe/src \
-    && printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n[dependencies]\ncuda-device = { git = "https://github.com/NVlabs/cuda-oxide.git", rev = "%s" }\n' \
+    && printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n[dependencies]\ncuda-device = { git = "https://github.com/NVIDIA/cuda-rust.git", rev = "%s" }\n' \
        "${CUDA_OXIDE_REV}" > /tmp/probe/Cargo.toml \
     && printf 'use cuda_device::{DisjointSlice, kernel, thread};\n\n#[kernel]\npub fn probe(mut out: DisjointSlice<f32>) {\n    let idx = thread::index_1d();\n    if let Some(slot) = out.get_mut(idx) {\n        *slot = 1.0;\n    }\n}\n' \
        > /tmp/probe/src/lib.rs
@@ -115,7 +121,7 @@ RUN rm -rf /tmp/probe \
     && { echo "cuda_oxide_rev=${CUDA_OXIDE_REV}"; \
          echo "cuda_oxide_nightly=${CUDA_OXIDE_NIGHTLY}"; \
          echo "rust_stable=$(rustc "+${RUST_STABLE}" --version)"; \
-         echo "rust_nightly=$(rustc "+${CUDA_OXIDE_NIGHTLY}" --version)"; \
+         echo "rust_oxide=$(rustc "+${CUDA_OXIDE_NIGHTLY}" --version)"; \
          echo "llvm=${LLVM_VERSION}"; \
          echo "nvrtc_wheel=${NVRTC_WHEEL}"; \
          echo "ptxas=$("${CUDA13_HOME}/bin/ptxas" --version | tail -n 2 | head -n 1)"; } \

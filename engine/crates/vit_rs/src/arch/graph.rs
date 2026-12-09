@@ -166,6 +166,7 @@ fn embed(b: &mut Builder, spec: &PeSpec, bucket: Bucket) -> View {
         stride: p,
         pad: 0,
         act: Activation::None,
+        centred: false,
         in_hw: (bucket.size, bucket.size),
     }));
     let cls = b.weight(WeightSource::ClsRow, w);

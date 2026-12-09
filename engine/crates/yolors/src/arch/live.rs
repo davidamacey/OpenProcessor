@@ -19,7 +19,7 @@ use super::spec::{CLASSIFY_HIDDEN, Layer, Module, Spec, Task, resolve_from};
 use crate::SpecError;
 use crate::heads::MAX_DET;
 use crate::manifest::Manifest;
-use gpu_nn::shape::{AngleForm, Suppress};
+use gpu_nn::shape::{AngleForm, KeypointForm, Suppress};
 
 /// `spec` of `model.json`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -356,7 +356,7 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
             module: &l.module.kind,
         };
         let (module, c_out) = module_of(&at, &l.module, (c_in, &from, &layers, manifest))?;
-        if matches!(module, Module::Detect | Module::Obb { .. }) {
+        if module.reads_levels() {
             head = Some(detect_attrs(
                 &at,
                 &l.module,
@@ -376,7 +376,7 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
         .ok_or_else(|| SpecError::Live("the model has no layers".to_owned()))?;
     let (reg_max, end2end, strides) = match (&last, head) {
         (Module::Classify, None) => (1, false, Vec::new()),
-        (Module::Detect | Module::Obb { .. }, Some(h)) => (h.reg_max, h.end2end, h.strides),
+        (m, Some(h)) if m.reads_levels() => (h.reg_max, h.end2end, h.strides),
         _ => return live_error("the last layer is not a head of the task".to_owned()),
     };
     let nms = postprocess(&live.postprocess, (&last, end2end))?;
@@ -406,13 +406,17 @@ fn postprocess(
     };
     match (last, post.kind.as_str()) {
         (Module::Classify, "softmax") if post.max_det == 0 && !post.agnostic => Ok(None),
-        (Module::Detect | Module::Obb { .. }, "topk")
-            if end2end && post.max_det == MAX_DET && !post.agnostic =>
+        (
+            Module::Detect | Module::Obb { .. } | Module::Segment { .. } | Module::Pose { .. },
+            "topk",
+        ) if end2end && post.max_det == MAX_DET && !post.agnostic => Ok(None),
+        (
+            Module::Detect | Module::Segment { .. } | Module::Pose { .. } | Module::Obb { .. },
+            "nms",
+        ) if !end2end
+            && post.max_det == MAX_DET
+            && (post.agnostic || matches!(last, Module::Obb { .. })) =>
         {
-            Ok(None)
-        }
-        (Module::Detect, "nms") if !end2end && post.max_det == MAX_DET && post.agnostic => Ok(None),
-        (Module::Obb { .. }, "nms") if !end2end && post.max_det == MAX_DET => {
             let (Some(conf), Some(iou)) = (post.conf, post.iou) else {
                 return Err(SpecError::Live(
                     "an nms recipe without its score floor and overlap threshold".to_owned(),
@@ -455,6 +459,11 @@ fn detect_attrs(
     if matches!(module, Module::Obb { .. }) {
         at.same("the extra values of an oriented box", at.count(m, "ne")?, 1)?;
         branches.push(("angle_branch", format!("{prefix}cv4")));
+    }
+    match module {
+        Module::Segment { .. } => branches.push(("mask_branch", format!("{prefix}cv4"))),
+        Module::Pose { .. } => branches.push(("kpt_branch", format!("{prefix}cv4"))),
+        _ => {}
     }
     for (key, want) in &branches {
         if m.attrs.get(*key).and_then(Value::as_str) != Some(want.as_str()) {
@@ -569,6 +578,8 @@ fn module_of(
         }
         "Detect" => Ok((Module::Detect, manifest.num_classes)),
         "OBB" | "OBB26" => obb_module(at, m, manifest),
+        "Segment" | "Segment26" => segment_module(at, m, manifest),
+        "Pose" | "Pose26" => pose_module(at, m, manifest),
         "Classify" => classify_module(at, m, (c_in, manifest)),
         other => Err(SpecError::UnknownModule {
             layer: at.layer,
@@ -592,6 +603,78 @@ fn obb_module(
         return Err(at.bad(format!("the angle form of a {} is `{name}`", m.kind)));
     }
     Ok((Module::Obb { angle: form }, manifest.num_classes))
+}
+
+/// A `Segment` or `Segment26` head: the prototype head is `Proto` for YOLO11 and `Proto26` (P4 and P5 added to
+/// P3 through two refining convolutions) for YOLO26; the class says which, and the converter's child must agree.
+fn segment_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    manifest: &Manifest,
+) -> Result<(Module, usize), SpecError> {
+    let proto26 = m.kind == "Segment26";
+    let proto = at.child(m, "proto")?;
+    at.expect(
+        proto,
+        if proto26 { "Proto26" } else { "Proto" },
+        "the prototype head",
+    )?;
+    if proto26 {
+        at.same("the refining convolutions", at.count(proto, "refine")?, 2)?;
+    }
+    let (nm, npr) = (at.count(m, "nm")?, at.count(m, "npr")?);
+    Ok((Module::Segment { nm, npr, proto26 }, manifest.num_classes))
+}
+
+/// A `Pose` or `Pose26` head: the decode form and the keypoint branch's tail follow the class (YOLO26's
+/// output convolution is a branch of its own), and the converter's attributes must agree.
+fn pose_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    manifest: &Manifest,
+) -> Result<(Module, usize), SpecError> {
+    let plain = m.kind == "Pose26";
+    let (form_name, form) = if plain {
+        ("plain", KeypointForm::Plain)
+    } else {
+        ("scaled", KeypointForm::Scaled)
+    };
+    if m.attrs.get("kpt_form").and_then(Value::as_str) != Some(form_name) {
+        return Err(at.bad(format!(
+            "the keypoint form of a {} is `{form_name}`",
+            m.kind
+        )));
+    }
+    let prefix = if at.flag(m, "end2end")? {
+        "one2one_"
+    } else {
+        ""
+    };
+    let tail = m.attrs.get("kpt_tail").and_then(Value::as_str);
+    let want_tail = plain.then(|| format!("{prefix}cv4_kpts"));
+    if tail != want_tail.as_deref() {
+        return Err(at.bad(format!(
+            "the keypoint tail is {tail:?}, expected {want_tail:?}"
+        )));
+    }
+    let shape: Vec<usize> = m
+        .attrs
+        .get("kpt_shape")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
+        .collect();
+    match shape[..] {
+        [count, dims @ (2 | 3)] if count > 0 => Ok((
+            Module::Pose {
+                kpt: [count, dims],
+                form,
+            },
+            manifest.num_classes,
+        )),
+        _ => Err(at.bad(format!("kpt_shape {shape:?} is not (keypoints, 2 or 3)"))),
+    }
 }
 
 /// The `Classify` head: a 1x1 `Conv` to [`CLASSIFY_HIDDEN`] channels and a `Linear` to the classes.

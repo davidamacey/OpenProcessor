@@ -1,7 +1,7 @@
 //! `cargo xtask kernels build|build-cubins|frame-cubins|embeds|check`: the engine's kernel toolchain.
 //!
 //! The machinery is cudakit-build's (<https://docs.rs/cudakit-build/0.3.0>): it builds each
-//! area of a cuda-oxide kernel crate to PTX with the pinned cuda-oxide rev and nightly, pins
+//! area of a cuda-oxide kernel crate to PTX with the pinned cuda-oxide rev and toolchain, pins
 //! cubins with the pinned ptxas, writes per-area manifests binding sources, PTX and cubins by
 //! hash, generates the `gpu_kernels_ptx_<tier>` crates, and checks all of it without a GPU. This module
 //! declares the projects (`projects.rs`) and adds what cudakit-build has no notion of:

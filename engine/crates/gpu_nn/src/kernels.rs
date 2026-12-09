@@ -9,7 +9,7 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`] and [`clip`], over the helpers of [`launch`];
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`] and [`convmma`], over the helpers of [`launch`];
 //! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
@@ -38,6 +38,16 @@ pub mod clip;
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
 pub mod conv;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod convmma;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod convmma_layers;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -117,11 +127,13 @@ pub enum NnKernels {
     Obb,
     /// The CLIP family's own kernels: gate product, embedding gather, end-of-text pooling.
     Clip,
+    /// The FP16 tensor-core convolution and attention of the detection family (`sm_80` and newer).
+    Convmma,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
@@ -131,6 +143,7 @@ impl NnKernels {
         Self::Attn,
         Self::Obb,
         Self::Clip,
+        Self::Convmma,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -146,6 +159,7 @@ impl NnKernels {
             Self::Attn => attn::ENTRIES,
             Self::Obb => obb::ENTRIES,
             Self::Clip => clip::ENTRIES,
+            Self::Convmma => convmma::ENTRIES,
         }
     }
 }
@@ -167,6 +181,7 @@ impl KernelArea for NnKernels {
             Self::Attn => "attn",
             Self::Obb => "obb",
             Self::Clip => "clip",
+            Self::Convmma => "convmma",
         }
     }
 
@@ -197,5 +212,6 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Attn => embedded::attn(),
         NnKernels::Obb => embedded::obb(),
         NnKernels::Clip => embedded::clip(),
+        NnKernels::Convmma => embedded::convmma(),
     }
 }

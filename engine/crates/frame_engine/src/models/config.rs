@@ -78,7 +78,7 @@ impl NativeSettings {
 }
 
 /// A model's repository name: letters, digits, `_`, `-` and `.`, not starting with a separator.
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     name.len() <= MAX_NAME_LEN
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name

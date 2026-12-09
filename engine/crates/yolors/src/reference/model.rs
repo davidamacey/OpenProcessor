@@ -2,12 +2,13 @@
 //! output (the cut points the `PyTorch` fixtures record), then the one-to-one head and its decode.
 
 use super::blocks::{Block, BlockKind, C3k2Mode};
-use super::decode::{Level, postprocess};
+use super::decode::Level;
 use super::ops::{Act, concat, conv2d, upsample2};
 use super::oriented;
+use super::tasks;
 use super::tensor::{Tensor, Weights};
 use crate::arch::spec::{Module, Spec};
-use gpu_nn::shape::AngleForm;
+use gpu_nn::shape::{AngleForm, Suppress};
 
 /// A forward pass.
 #[derive(Debug, Clone)]
@@ -23,9 +24,15 @@ pub struct Forward {
     pub rows: Tensor,
     /// The oriented-box head's angles after the head's own transform, `[n, 1, anchors]`.
     pub angle: Option<Tensor>,
+    /// A segmentation head's mask coefficients `[n, nm, anchors]`.
+    pub coeffs: Option<Tensor>,
+    /// A segmentation head's prototypes `[n, nm, 2h, 2w]`.
+    pub protos: Option<Tensor>,
+    /// A pose head's raw keypoints `[n, nk, anchors]`.
+    pub kpts: Option<Tensor>,
 }
 
-fn conv(w: &Weights, name: &str, x: &Tensor, (stride, silu): (usize, bool)) -> Tensor {
+pub(super) fn conv(w: &Weights, name: &str, x: &Tensor, (stride, silu): (usize, bool)) -> Tensor {
     Block {
         kind: BlockKind::Conv { stride, silu },
     }
@@ -33,7 +40,7 @@ fn conv(w: &Weights, name: &str, x: &Tensor, (stride, silu): (usize, bool)) -> T
 }
 
 /// A plain `nn.Conv2d` 1x1 (`<name>.weight`).
-fn plain(w: &Weights, name: &str, x: &Tensor) -> Tensor {
+pub(super) fn plain(w: &Weights, name: &str, x: &Tensor) -> Tensor {
     conv2d(
         x,
         w.get(&format!("{name}.weight")),
@@ -66,7 +73,12 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
         }),
         Module::C2psa { n, .. } => run(BlockKind::C2psa { n: *n }),
         Module::Upsample { .. } => upsample2(x),
-        Module::Concat | Module::Detect | Module::Obb { .. } | Module::Classify => x.clone(),
+        Module::Concat
+        | Module::Detect
+        | Module::Obb { .. }
+        | Module::Segment { .. }
+        | Module::Pose { .. }
+        | Module::Classify => x.clone(),
     }
 }
 
@@ -116,7 +128,7 @@ fn flatten(x: &Tensor) -> Tensor {
 }
 
 /// `torch.cat(parts, -1)` of `[n, c, a_i]` tensors.
-fn join(parts: &[Tensor]) -> Tensor {
+pub(super) fn join(parts: &[Tensor]) -> Tensor {
     let (n, c) = (parts[0].shape[0], parts[0].shape[1]);
     let total: usize = parts.iter().map(|p| p.shape[2]).sum();
     let mut data = Vec::with_capacity(n * c * total);
@@ -159,6 +171,9 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
                 logits: head.logits,
                 rows: head.rows,
                 angle: head.angle,
+                coeffs: head.coeffs,
+                protos: head.protos,
+                kpts: head.kpts,
             };
         }
         let out = match &layer.module {
@@ -176,6 +191,9 @@ struct HeadOut {
     logits: Tensor,
     rows: Tensor,
     angle: Option<Tensor>,
+    coeffs: Option<Tensor>,
+    protos: Option<Tensor>,
+    kpts: Option<Tensor>,
 }
 
 /// `Classify.forward`: the 1x1 `Conv`, the mean over the map, the `Linear`, `softmax(1)`.
@@ -212,6 +230,22 @@ fn classify_head(w: &Weights, name: &str, x: &Tensor) -> HeadOut {
         logits: Tensor::new(vec![n, classes], logits),
         rows: Tensor::new(vec![n, classes], probs),
         angle: None,
+        coeffs: None,
+        protos: None,
+        kpts: None,
+    }
+}
+
+/// The recipe and the network input's side a one-to-many head's NMS runs with; `None` for the one-to-one head.
+///
+/// # Panics
+///
+/// When a one-to-many spec has no recipe (the lowering refuses it before a reference is asked for rows).
+fn suppression(spec: &Spec, net_h: usize) -> Option<(&Suppress, usize)> {
+    match (spec.end2end, spec.nms.as_ref()) {
+        (true, _) => None,
+        (false, Some(rule)) => Some((rule, net_h)),
+        (false, None) => panic!("the spec has no suppression recipe"),
     }
 }
 
@@ -250,14 +284,41 @@ fn levels_head(
             .map(|v| 1.0 / (1.0 + (-v).exp()))
             .collect(),
     );
-    let Module::Obb { angle: form } = module else {
-        let rows = postprocess(&boxes, &probs, &geometry);
+    let plain = |rows: Tensor| HeadOut {
+        boxes: boxes.clone(),
+        logits: logits.clone(),
+        rows,
+        angle: None,
+        coeffs: None,
+        protos: None,
+        kpts: None,
+    };
+    let dist = oriented::distances(&boxes, spec.reg_max);
+    let nms = suppression(spec, net_h);
+    let inputs = (&dist, &probs, &geometry[..]);
+    let (rows, task) = match module {
+        Module::Segment { proto26, .. } => {
+            let (rows, coeffs, protos) =
+                tasks::segment(w, (name, prefix), input, inputs, (*proto26, nms));
+            (rows, Some((Some(coeffs), Some(protos), None)))
+        }
+        Module::Pose { kpt, form } => {
+            let (rows, raw) = tasks::pose(w, (name, prefix), input, inputs, (kpt[1], *form, nms));
+            (rows, Some((None, None, Some(raw))))
+        }
+        Module::Obb { .. } => (Tensor::new(vec![0], Vec::new()), None),
+        _ => return plain(tasks::detect((&dist, &probs), &geometry, nms)),
+    };
+    if let Some((coeffs, protos, kpts)) = task {
         return HeadOut {
-            boxes,
-            logits,
-            rows,
-            angle: None,
+            coeffs,
+            protos,
+            kpts,
+            ..plain(rows)
         };
+    }
+    let Module::Obb { angle: form } = module else {
+        unreachable!("the match above left only the oriented-box head")
     };
     let raw = join(
         &input
@@ -266,7 +327,6 @@ fn levels_head(
             .map(|(l, x)| angle_level(w, (name, prefix), l, x))
             .collect::<Vec<_>>(),
     );
-    let dist = oriented::distances(&boxes, spec.reg_max);
     let decoded = oriented::boxes(&dist, &raw, &geometry, *form);
     let rows = match (spec.end2end, spec.nms) {
         (true, _) => oriented::rows_topk(&decoded, &probs),
@@ -290,5 +350,8 @@ fn levels_head(
         logits,
         rows,
         angle: Some(shifted),
+        coeffs: None,
+        protos: None,
+        kpts: None,
     }
 }
