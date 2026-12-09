@@ -112,7 +112,7 @@ OP_STAGE_A_SEGMENTER_DURATION_SECONDS = Histogram(
 # here; the crop stage uses ``crop`` when it consumes the same gate.
 OP_OPEN_VOCAB_CALL_SECONDS = Histogram(
     'op_open_vocab_call_seconds',
-    'Whole-image segmenter call duration in seconds, by outcome (a miss costs as much as a hit).',
+    'Whole-image segmenter call duration in seconds, by outcome: one call per image carries every prompt of the pass (a miss costs as much as a hit).',
     labelnames=('outcome',),  # hit / miss / error
     buckets=(0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
 )

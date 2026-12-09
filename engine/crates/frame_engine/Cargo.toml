@@ -12,6 +12,11 @@ publish.workspace = true
 name = "op-frame-engine"
 path = "src/main.rs"
 
+[features]
+# The tests that need a card (`tests/video_convert_device.rs`, `tests/video_analyse_device.rs`); a wave runs them.
+# They run the models, so the kernel tiers of `gpu_nn` are built in.
+gpu-tests = ["gpu_nn/kernels"]
+
 [dependencies]
 bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
@@ -26,6 +31,11 @@ gpu_frame = { path = "../gpu_frame" }
 gpu_nn = { path = "../gpu_nn" }
 gpu_runtime = { path = "../gpu_runtime" }
 gpu_sched = { path = "../gpu_sched" }
+# The tracker of the video service (`video/analyser.rs`), its safety-net expiry (`video/sampling.rs`) and the
+# correlation filter's device backend (`video/card.rs`).
+gpu_track = { path = "../gpu_track", features = ["device"] }
+# Video decode and demux of the video service (`video/`).
+gpu_video = { path = "../gpu_video" }
 # The YOLO detector family (`models/yolo.rs`).
 yolors = { path = "../yolors" }
 # The PE image encoder family (`models/pe.rs`).

@@ -70,7 +70,7 @@ use crate::repository::ModelRepository;
 use crate::stub_picture::{self, RenderError, Rendered};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, IMAGE_FAILED};
-use crate::wire::contract::contract;
+use crate::wire::contract::{TensorModel, contract};
 use crate::wire::plan::DetectorSpec;
 use crate::wire::request::RequestError;
 use op_local_file::FileRef;
@@ -672,13 +672,16 @@ impl StubPipeline {
 }
 
 /// The stub's answer to a tensor call: each row of the first input is summed byte by byte, and
-/// the row's embedding is `(sum + column) % 97 / 97` in the output's width. The numbers follow the
-/// bytes the request carried, so a test sees whether the tensor arrived whole and in order.
-fn text_embeddings(call: &TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+/// element `column` of the row's output is `(sum + column) % 97` (an `INT32` output as that
+/// integer, an `FP32` one over 97), in the output's declared shape. A free output dimension (the
+/// OCR maps and recogniser steps) is the first input's dimension in the same place counted from
+/// the end, so a detector's map has the size of its image. The numbers follow the bytes the request
+/// carried, so a test sees whether the tensor arrived whole and in order.
+fn tensor_answer(
+    model: &TensorModel,
+    call: &TensorCall,
+) -> Result<Vec<OutputTensor>, PipelineError> {
     let engine = |why: String| PipelineError::Engine(format!("stub tensor model: {why}"));
-    let model = contract()
-        .tensor_model(&call.model)
-        .ok_or_else(|| engine(format!("{} is not a tensor model", call.model)))?;
     let input = call
         .inputs
         .first()
@@ -696,18 +699,37 @@ fn text_embeddings(call: &TensorCall) -> Result<Vec<OutputTensor>, PipelineError
                 .iter()
                 .find(|d| &d.name == name)
                 .ok_or_else(|| engine(format!("unknown output {name}")))?;
-            let width = usize::try_from(declared.shape.iter().product::<i64>())
+            let mut shape = vec![i64::try_from(rows).map_err(|e| engine(e.to_string()))?];
+            for (at, &dim) in declared.shape.iter().enumerate() {
+                shape.push(if dim >= 0 {
+                    dim
+                } else {
+                    let from_end = declared.shape.len() - at;
+                    input
+                        .shape
+                        .len()
+                        .checked_sub(from_end)
+                        .and_then(|k| input.shape.get(k))
+                        .copied()
+                        .ok_or_else(|| engine(format!("{name}: no input dimension to follow")))?
+                });
+            }
+            let width = usize::try_from(shape[1..].iter().product::<i64>())
                 .map_err(|e| engine(e.to_string()))?;
             let mut data = Vec::with_capacity(rows * width * 4);
             for row in input.data.chunks(row_bytes.max(1)) {
                 let seed: usize = row.iter().map(|b| usize::from(*b)).sum();
                 for column in 0..width {
-                    let value = f32::from(u8::try_from((seed + column) % 97).unwrap_or(0)) / 97.0;
-                    data.extend_from_slice(&value.to_le_bytes());
+                    let value = u8::try_from((seed + column) % 97).unwrap_or(0);
+                    match declared.datatype.as_str() {
+                        "FP32" => data.extend_from_slice(&(f32::from(value) / 97.0).to_le_bytes()),
+                        "INT32" => data.extend_from_slice(&i32::from(value).to_le_bytes()),
+                        other => {
+                            return Err(engine(format!("{name}: no stub answer of {other}")));
+                        }
+                    }
                 }
             }
-            let mut shape = vec![i64::try_from(rows).map_err(|e| engine(e.to_string()))?];
-            shape.extend_from_slice(&declared.shape);
             Ok(OutputTensor {
                 name: name.clone(),
                 datatype: declared.datatype.clone(),
@@ -753,7 +775,11 @@ impl Pipeline for StubPipeline {
     }
 
     fn tensor_model_ready(&self, model: &str) -> bool {
-        contract().tensor_model(model).is_some()
+        let loaded = || self.repository.as_ref().is_some_and(|r| r.is_ready(model));
+        if contract().tensor_model(model).is_none() {
+            return loaded();
+        }
+        self.repository.is_none() || loaded()
     }
 
     async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
@@ -774,7 +800,25 @@ impl Pipeline for StubPipeline {
                 )));
             }
         }
-        text_embeddings(&call)
+        let held;
+        let model = if let Some(shipped) = contract().tensor_model(&call.model) {
+            shipped
+        } else {
+            let from_repository = match &self.repository {
+                Some(repository) => repository.tensor_model(&call.model).await,
+                None => Ok(None),
+            };
+            held = from_repository
+                .map_err(|e| PipelineError::Engine(format!("stub tensor model: {e}")))?
+                .ok_or_else(|| {
+                    PipelineError::Engine(format!(
+                        "stub tensor model: {} is not a tensor model",
+                        call.model
+                    ))
+                })?;
+            &*held
+        };
+        tensor_answer(model, &call)
     }
 
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {

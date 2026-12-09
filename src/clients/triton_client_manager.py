@@ -27,6 +27,7 @@ import tritonclient.grpc as grpcclient
 import tritonclient.grpc.aio as grpcclient_aio
 
 from src.clients.triton_pool_core import GRPC_CHANNEL_OPTIONS
+from src.config.frame_engine import frame_engine_url
 
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def _channel_options(url: str) -> list[tuple[str, Any]]:
     """The gRPC channel arguments for ``url``: the frame engine's own (its ping policy and message
     limits differ from Triton's) when ``url`` is the engine's address, else Triton's."""
     # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports this module.
-    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS, frame_engine_url
+    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS
 
     return list(ENGINE_CHANNEL_OPTIONS if url == frame_engine_url() else GRPC_CHANNEL_OPTIONS)
 

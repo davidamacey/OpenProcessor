@@ -1,5 +1,6 @@
 //! The polygon and rectangularity of masks against what the Python service computed
-//! (`contracts/json/segmenter_wire_cases.json`, written by `scripts/codegen/segmenter_wire_cases.py`).
+//! (`contracts/json/segmenter_wire_cases.json`, written once from the v0.7.0 Python service, which
+//! is deleted: the file is frozen and this test is its guard).
 
 #![expect(
     clippy::unwrap_used,

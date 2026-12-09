@@ -82,7 +82,7 @@ async def project_delete(ctx: JobContext) -> dict[str, Any]:
 async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
     """Run the active open-vocabulary set over every ``pending`` image of the project."""
     from src.services.curation.open_vocab_ingest import drain_pending
-    from src.services.detection.segmenter_http import segment_image_http
+    from src.services.detection.segmenter_http import segment_image_prompts_http
     from src.services.models.model_wait import ModelWaitCancelledError, retry_while_models_load
 
     with await bound_project(ctx):
@@ -94,7 +94,10 @@ async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
         try:
             return await retry_while_models_load(
                 lambda: drain_pending(
-                    service, segment_image_http, should_stop=ctx.cancelled, on_batch=batch_done
+                    service,
+                    segment_image_prompts_http,
+                    should_stop=ctx.cancelled,
+                    on_batch=batch_done,
                 ),
                 ctx,
                 done=0,

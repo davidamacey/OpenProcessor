@@ -9,9 +9,10 @@
 //! [`gpu_runtime::ModelBuilder`] and loads it into the registry, because the builders are generic
 //! over the job type and the repository must not be.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use gpu_runtime::{DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError};
@@ -23,6 +24,7 @@ use super::statistics;
 use crate::models::config::valid_name;
 use crate::models::metrics::ModelMetrics;
 use crate::proto::{ModelConfig, ModelStatistics};
+use crate::wire::contract::TensorModel;
 
 /// The largest `config.pbtxt` the engine reads.
 const MAX_CONFIG_BYTES: u64 = 1 << 20;
@@ -74,6 +76,9 @@ struct Inner<D: DeviceBackend> {
     families: Arc<dyn Families<D>>,
     metrics: ModelMetrics,
     unload_grace: Duration,
+    /// The tensor table of each loaded model, from the config it was loaded with, so a tensor call
+    /// reads no file and a rewritten `config.pbtxt` changes nothing until the model is loaded again.
+    tables: RwLock<BTreeMap<String, Arc<TensorModel>>>,
 }
 
 impl<D: DeviceBackend> NativeRepository<D> {
@@ -92,6 +97,7 @@ impl<D: DeviceBackend> NativeRepository<D> {
             families,
             metrics,
             unload_grace,
+            tables: RwLock::new(BTreeMap::new()),
         }))
     }
 }
@@ -215,7 +221,14 @@ impl<D: DeviceBackend> Inner<D> {
             batcher,
         };
         match self.families.load(&self.registry, request) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                // a config with no tensor table (no input, a string tensor) loads and is simply not
+                // callable as a tensor model
+                if let Ok(table) = parsed.tensor_model() {
+                    self.tables_mut().insert(name.to_owned(), Arc::new(table));
+                }
+                Ok(())
+            }
             Err(FamilyError::NotNative) => Err(RepositoryError::NotNative(format!(
                 "no native family serves {name}"
             ))),
@@ -223,10 +236,19 @@ impl<D: DeviceBackend> Inner<D> {
         }
     }
 
+    fn tables_mut(&self) -> std::sync::RwLockWriteGuard<'_, BTreeMap<String, Arc<TensorModel>>> {
+        self.tables
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn unload_blocking(&self, name: &str) -> Result<(), RepositoryError> {
         let id = ModelId::new(name);
         match self.registry.state(&id) {
-            None | Some(ResidencyState::Absent | ResidencyState::Unloaded) => Ok(()),
+            None | Some(ResidencyState::Absent | ResidencyState::Unloaded) => {
+                self.tables_mut().remove(name);
+                Ok(())
+            }
             Some(ResidencyState::Loading) => Err(RepositoryError::FailedPrecondition(format!(
                 "{name} is loading; unload it when it is ready"
             ))),
@@ -243,7 +265,10 @@ impl<D: DeviceBackend> Inner<D> {
     fn finish_unload(&self, id: &ModelId) -> Result<(), RepositoryError> {
         loop {
             match self.registry.complete_unload(id) {
-                Ok(gpu_runtime::Unload::Done) => return Ok(()),
+                Ok(gpu_runtime::Unload::Done) => {
+                    self.tables_mut().remove(id.as_str());
+                    return Ok(());
+                }
                 Ok(gpu_runtime::Unload::Waiting { .. }) => {
                     std::thread::sleep(Duration::from_millis(2));
                 }
@@ -302,18 +327,20 @@ impl<D: DeviceBackend> Inner<D> {
     }
 }
 
-/// Triton's index states for a model's standing; a model never asked to load has none.
+/// Triton's index states for a model's standing. In explicit model control a model never asked
+/// to load is listed `UNAVAILABLE` with the reason `unloaded`, as one that was unloaded is.
 fn describe(status: Option<&gpu_runtime::ModelStatus>) -> (&'static str, String) {
+    let unloaded = || ("UNAVAILABLE", "unloaded".to_owned());
     let Some(s) = status else {
-        return ("", String::new());
+        return unloaded();
     };
     let reason = s.reason.clone().unwrap_or_default();
     match s.state {
         ResidencyState::Ready => ("READY", String::new()),
         ResidencyState::Loading => ("LOADING", String::new()),
         ResidencyState::Draining => ("UNLOADING", String::new()),
-        ResidencyState::Unloaded => ("UNAVAILABLE", "unloaded".to_owned()),
-        ResidencyState::Absent if reason.is_empty() => ("", String::new()),
+        ResidencyState::Unloaded => unloaded(),
+        ResidencyState::Absent if reason.is_empty() => unloaded(),
         ResidencyState::Absent => ("UNAVAILABLE", reason),
     }
 }
@@ -405,6 +432,30 @@ where
                     statistics::of(&this.metrics, n, &version)
                 })
                 .collect())
+        })
+        .await
+    }
+
+    async fn tensor_model(&self, name: &str) -> Result<Option<Arc<TensorModel>>, RepositoryError> {
+        let held = self
+            .0
+            .tables
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .cloned();
+        if held.is_some() {
+            return Ok(held);
+        }
+        let (this, name) = (Arc::clone(&self.0), name.to_owned());
+        blocking(move || {
+            let Ok(dir) = this.model_dir(&name) else {
+                return Ok(None);
+            };
+            let table = Inner::<D>::read_config(&dir, &name)?
+                .tensor_model()
+                .map_err(|e| RepositoryError::Invalid(format!("{name}: {e}")))?;
+            Ok(Some(Arc::new(table)))
         })
         .await
     }

@@ -1,50 +1,54 @@
 OpenProcessor segmenter — third-party attributions
 ==================================================
 
-The segmenter service in this directory wraps Meta's Segment Anything
-Model 3 (SAM 3) to serve the detection cascade's segmenter leg. See
-../../docs/CURATION.md and ./README.md for how it is used.
+The segmenter service in this directory (`op-segmenter`, Rust) serves
+Meta's Segment Anything Model 3 (SAM 3) to the detection cascade's
+segmenter leg and the open-vocabulary pass. See ../../docs/CURATION.md
+and ./README.md for how it is used.
 
 ------------------------------------------------------------------------
-SAM 3 (the model + Python library)
+sam3rs (the runtime)
 ------------------------------------------------------------------------
-Source:   https://github.com/facebookresearch/sam3
-License:  Both the code (the sam3 Python library) and the pretrained
-          weights are "SAM Materials" under Meta's SAM License (a
-          custom license, not OSI-approved, not Apache-2.0):
+Source:   https://github.com/avencera/sam3rs
+Version:  0.4.0, from crates.io, pinned in engine/Cargo.toml
+License:  Apache-2.0. Copyright 2026 Praveen Perera. The image carries
+          the licence text and the crate's NOTICE at
+          /usr/share/licenses/sam3rs/ (LICENSE and NOTICE), copied from
+          the crate that was built.
+Use:      engine/crates/op_segment calls `sam3rs::Sam3` to run SAM 3 on
+          the GPU; no sam3rs source is vendored into this repository.
+          sam3rs ships its GPU kernels as prebuilt PTX; the image adds
+          NVIDIA's cuBLAS 13 library from the `nvidia-cublas` pip wheel
+          (pinned by version and SHA-256 in ./cuda-pins.txt).
+
+------------------------------------------------------------------------
+SAM 3 weights
+------------------------------------------------------------------------
+Source:   https://huggingface.co/facebook/sam3 (gated); an unchanged
+          mirror at https://huggingface.co/avencera/sam3-safetensors
+License:  The weights are "SAM Materials" under Meta's SAM License (a
+          custom license, not OSI-approved, not Apache-2.0), last
+          updated November 19, 2025:
           https://github.com/facebookresearch/sam3/blob/f1647e8d0c1d280991f4d1b7d974c2704537fe66/LICENSE
           Section 1(b)(i) requires a copy of the license with any
           distributed SAM Materials; the image carries it at
-          /usr/share/licenses/sam3/LICENSE. Section 1(b)(iv) forbids
-          reverse engineering and 1(b)(v) restricts trade-controlled
-          use. Verify current terms at the HuggingFace model card
-          (`facebook/sam3`, gated) before redistributing.
-Use:      The Dockerfile pip-installs SAM 3 into the image; the service
-          imports ``sam3.model_builder.build_sam3_image_model`` and
-          ``sam3.model.sam3_image_processor.Sam3Processor``.
+          /usr/share/licenses/sam3/LICENSE (the file ./LICENSE.SAM,
+          SHA-256 4dea99bfaa016e21bc860d73f344236bd1e5c4977d1a9a8fd32f822b500ae1be).
+          Section 1(b)(iv) forbids reverse engineering and 1(b)(v)
+          restricts trade-controlled use. Terms may change: verify them
+          on the model card before redistributing.
+Files:    model.safetensors, vocab.json and merges.txt of
+          facebook/sam3 revision 3c879f39826c281e95690f02c7821c4de09afae7.
+          model.safetensors is 3,439,938,512 bytes, Git LFS SHA-256
+          6d06f0a5...cc14a. The installer fetches the three files and
+          checks them against SHA-256 values pinned in the repository;
+          the image holds none of them.
 
-The SAM 3 weights are pulled from HuggingFace at first run. The
-HuggingFace token is supplied via the ``HF_TOKEN`` environment variable
-(``HUGGINGFACE_HUB_TOKEN`` and ``HUGGING_TOKEN`` are also accepted), and
-is forwarded into the container by docker-compose.
-
-------------------------------------------------------------------------
-Architectural inspiration: efwfe/Labely
-------------------------------------------------------------------------
-Source:   https://github.com/efwfe/Labely
-License:  README states "MIT License" (no LICENSE file in the repo as of
-          2026-05-09; the README claim is treated as authoritative for
-          attribution purposes).
-Use:      The shape of this service — a FastAPI process that loads
-          ``Sam3Processor`` once on startup and exposes a single
-          text-prompt segmentation endpoint — was informed by reading
-          ``services/sam3_inference/main.py`` in the Labely repository.
-          The implementation here is a clean rewrite (no copied code):
-          async-correct (inference runs in a thread executor behind a
-          per-processor lock), structured logging, HuggingFace-token
-          aware, and matched to this project's request/response shape
-          (``POST /segment`` with ``crop_jpeg_b64`` +
-          ``text_prompt`` returning crop-frame normalized bboxes).
-
-If the Labely project later adds a LICENSE file or changes terms, the
-attribution above should be updated to match.
+Derivative-work note: sam3rs is an independent implementation of SAM 3
+that contains no SAM 3 weights (its own NOTICE says so). Whether a
+runtime written to reproduce SAM 3's published architecture is itself a
+derivative of Meta's SAM Materials is not settled, so we do not rely on
+it either way: the SAM License text travels with the image and the
+service is operated under its terms as if it were SAM Materials
+(attribution, no reverse engineering, trade controls). Our own code here
+is under the repository's licence (AGPL-3.0-or-later).

@@ -10,14 +10,12 @@
 #              probe worker (queue gpu_probe); the command comes from compose
 #   export     the engine-build toolchain: TensorRT, ModelOpt and the model-repo seed.
 #              `openprocessor models install` and `export` run in it.
-#   segmenter  the promptable segmentation service (SAM 3): the ML layer plus SAM 3 and its extras
 #
 #   base ------------------------------> runtime-base --+--> api (+ ffmpeg-base and restic-fetch binaries, + op-print)
 #   builder (runtime set, freeze)                        \--> ml-base (+ /delta/ml, one layer)
 #     \-> builder-ml (requirements-ml.txt) -> /delta/ml
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
-#            \-> builder-segmenter -> /delta/segmenter          \--> segmenter (+ builder-segmenter delta)
 #     \-> restic-fetch (pinned release binary, never an image); ffmpeg-base (the pinned FROM-scratch ffmpeg image)
 #   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
 #
@@ -455,95 +453,6 @@ RUN python -I -c "import bz2, pathlib; pathlib.Path('/out').mkdir(); pathlib.Pat
     && grep -q "^restic ${RESTIC_VERSION} " /tmp/restic.version
 
 # -----------------------------------------------------------------------------
-# builder-segmenter: SAM 3 and its extras on top of the ML set
-# -----------------------------------------------------------------------------
-FROM builder-ml AS builder-segmenter
-
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-
-# Upstream SAM 3 publishes no releases: pinned to a commit, kept out of the runtime image (no git,
-# no history). Pass --build-arg SAM3_SHA=<sha> to move the pin deliberately; a new pin
-# reinstalls only SAM 3, the extras layer below stays cached.
-ARG SAM3_SHA=f1647e8d0c1d280991f4d1b7d974c2704537fe66
-
-COPY docker/segmenter/requirements.txt segmenter-requirements.txt
-
-RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
-    && pip install --user --no-warn-script-location \
-        -c /tmp/ml.freeze \
-        -r segmenter-requirements.txt
-
-RUN git clone https://github.com/facebookresearch/sam3.git /opt/sam3 \
-    && git -C /opt/sam3 checkout "$SAM3_SHA" \
-    && rm -rf /opt/sam3/.git
-
-# SAM 3 declares numpy>=1.26,<2 and ftfy==6.1.1 (pyproject.toml, identical at the pin and at
-# upstream main; no numpy 1.26 wheel exists for Python 3.13), which the ML set's numpy 2.5.5 and
-# ftfy 6.3.1 refuse (docs/research/image_slim_note.md, question 4). Its other requirements are in
-# segmenter-requirements.txt, so the source installs with --no-deps; the segmenter golden of the
-# build wave is the proof that SAM 3 runs on them. The import below breaks the BUILD, not the start,
-# when a slimmed or upgraded package leaves SAM 3 unimportable (setuptools 82 dropped pkg_resources,
-# which sam3/model_builder.py imports; requirements-ml.txt pins setuptools for that).
-RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-script-location --no-deps \
-        -c /tmp/ml.freeze /opt/sam3 \
-    && pip freeze --user | LC_ALL=C sort > /tmp/segmenter.freeze \
-    && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/segmenter.freeze)" \
-    && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
-    && python -c 'import sam3.model_builder' \
-    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
-        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
-        /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
-    && bash /usr/local/share/op-build/site_delta.sh delta /root/.local /tmp/pre.sha /delta/segmenter
-
-# -----------------------------------------------------------------------------
-# segmenter: promptable segmentation service (compose service segmenter, profile segmenter)
-# -----------------------------------------------------------------------------
-# Serves the detection cascade's segmenter leg: the worker (scripts/curation/worker/client.py) POSTs
-# a crop and a text prompt and gets candidate boxes back. See docker/segmenter/README.md for the wire
-# contract and GPU sizing, docker/segmenter/NOTICE for attribution. Needs a GPU and a Hugging Face
-# token for the gated weights. The service files are not part of src/: it imports nothing of it.
-FROM ml-base AS segmenter
-
-# gcc/g++: torch.compile's inductor backend builds C extensions on the first call, so
-# SEGMENTER_COMPILE=1 fails with "Failed to find C compiler" without them.
-# hadolint ignore=DL3008
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc g++ \
-    && rm -rf /var/lib/apt/lists/* \
-    && apt-get clean
-
-COPY --from=builder-segmenter --chown=appuser:appuser /delta/segmenter/ /home/appuser/.local/
-
-COPY --chown=appuser:appuser docker/segmenter/main.py docker/segmenter/sam3_backend.py /app/
-# SAM License 1(b)(i): a copy of the licence travels with the SAM Materials.
-COPY --from=builder-segmenter /opt/sam3/LICENSE /usr/share/licenses/sam3/LICENSE
-
-ENV SEGMENTER_DEVICE=cuda:0 \
-    SEGMENTER_LISTEN_PORT=8000 \
-    SEGMENTER_LOG_LEVEL=info
-
-USER appuser
-
-EXPOSE 8000
-
-# Long start period: the first boot downloads weights and builds the processor pool. /health
-# answers 200 with loaded=false while that runs, so probe the flag, not just the socket.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
-    CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if b'\"loaded\":true' in urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).read() else 1)"]
-
-CMD ["python", "main.py"]
-
-LABEL org.opencontainers.image.title="OpenProcessor Segmenter" \
-      org.opencontainers.image.description="Promptable segmentation (SAM 3) for the detection cascade" \
-      org.opencontainers.image.vendor="OpenProcessor" \
-      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
-# Build identity: see the export target.
-ARG OP_BUILD_SHA=""
-ENV OP_BUILD_SHA=${OP_BUILD_SHA}
-LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
-
-# -----------------------------------------------------------------------------
 # builder-trainer: the trainer's own extras on top of the ML set
 # -----------------------------------------------------------------------------
 FROM builder-ml AS builder-trainer
@@ -606,6 +515,8 @@ COPY --chown=appuser:appuser src/tasks/__init__.py ./src/tasks/__init__.py
 COPY --chown=appuser:appuser src/tasks/runtime/ ./src/tasks/runtime/
 COPY --chown=appuser:appuser src/clients/__init__.py ./src/clients/__init__.py
 COPY --chown=appuser:appuser src/clients/s3_client.py ./src/clients/s3_client.py
+# which server holds a model (incumbent_compare asks it); imports src.config only
+COPY --chown=appuser:appuser src/clients/model_server.py ./src/clients/model_server.py
 COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
 COPY --chown=appuser:appuser src/db/ ./src/db/
 COPY --chown=appuser:appuser src/config/ ./src/config/

@@ -126,6 +126,36 @@ def test_numpy_forward_reproduces_pytorch_per_stage(src: pe.Loaded, tmp_path: Pa
     assert max([*modules.values(), *outputs.values()]) < reference.RTOL
 
 
+def test_the_numeric_check_judges_against_a_float64_reference(
+    src: pe.Loaded, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PyTorch's float32 forward carries about 1e-3 of its own noise at the final norm of the real ViT-L
+    (the check failed the real checkpoint on it), so the reference is the same weights run in float64."""
+    pe.convert(src, tmp_path, 'tiny-pe', 1)
+    seen: list[torch.dtype] = []
+    real = pe._torch_reference
+
+    def spy(model: Any, image: np.ndarray) -> dict[str, np.ndarray]:
+        seen.append(next(model.parameters()).dtype)
+        return real(model, image)
+
+    monkeypatch.setattr(pe, '_torch_reference', spy)
+    pe.numeric_checks(tmp_path, src, _images())
+    assert seen
+    assert set(seen) == {torch.float64}
+    assert next(src.model.parameters()).dtype == torch.float32  # the live model is not converted
+
+
+def test_the_float64_reference_is_a_copy_of_the_same_weights(src: pe.Loaded) -> None:
+    exact = pe.reference_model(src.model)
+    assert exact is not src.model
+    for (name, mine), (_, theirs) in zip(
+        exact.state_dict().items(), src.model.state_dict().items(), strict=True
+    ):
+        if theirs.is_floating_point():
+            assert torch.equal(mine, theirs.double()), name
+
+
 @pytest.mark.parametrize(
     'name',
     [

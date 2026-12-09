@@ -4,7 +4,8 @@
 //   video_engine_batch --list videos.tsv --objects-config objects.txt --tracker-config tracker.yml
 //     [--faces-config faces.txt --face-path P|F] [--mux-config mux.txt] [--slots 16] [--batch N]
 //     [--gpu 0] [--sample-every 1] [--max-stills 3600] [--classes person,car] [--no-faces]
-//     [--out events.jsonl] [--stills-dir DIR] [--record-meta frames.jsonl] [--deadline-s 21600]
+//     [--out events.jsonl] [--stills-dir DIR] [--record-meta frames.jsonl]
+//     [--capture-tracker capture.jsonl] [--deadline-s 21600]
 //   video_engine_batch --build-engines --objects-config ... (builds missing engines, then exits)
 //
 // Instead of --objects-config and --faces-config, the detectors' configs can be rendered from the
@@ -15,8 +16,11 @@
 // The list is TSV: path, clockwise rotation in degrees, start second (the last two optional).
 // Out: one JSON line per AnalyseEvent ({"video", "ref", "event", "still_file"}; the JPEG bytes go
 // to --stills-dir and the line names the file), then one run summary line. --record-meta writes
-// every frame as the core sees it, the form the core's tests replay. Exit 0 when every video
-// ended (done or refused), 1 on a start failure or the deadline, 2 on bad flags.
+// every frame as the core sees it, the form the core's tests replay. --capture-tracker writes the
+// same line with the tracker's input and lists added (core/tracker_capture.hpp); the tracker config
+// must switch on outputTerminatedTracks and outputShadowTracks, and the file is private by the
+// DeepStream licence (artifacts_local/native_runtime/tracker_capture/, never committed). Exit 0
+// when every video ended (done or refused), 1 on a start failure or the deadline, 2 on bad flags.
 #include <google/protobuf/util/json_util.h>
 
 #include <chrono>
@@ -50,6 +54,7 @@ struct Args {
   std::string out = "/dev/stdout";
   std::string stills_dir;
   std::string record_meta;
+  std::string capture_tracker;
   double sample_every_s = 1.0;
   std::uint32_t max_stills = 3600;
   std::vector<std::string> classes;
@@ -70,7 +75,8 @@ void usage() {
   std::cerr << "usage: video_engine_batch --list f.tsv --objects-config f --tracker-config f\n"
                "  [--faces-config f --face-path P|F] [--mux-config f] [--slots K] [--batch N]\n"
                "  [--gpu N] [--sample-every S] [--max-stills N] [--classes a,b] [--no-faces]\n"
-               "  [--out f] [--stills-dir d] [--record-meta f] [--deadline-s S] [--build-engines]\n"
+               "  [--out f] [--stills-dir d] [--record-meta f] [--capture-tracker f]\n"
+               "  [--deadline-s S] [--build-engines]\n"
                "  or, for the detectors' configs: --manifest f --configs-dir d --engine-dir d\n"
                "  --parser-lib f [--precision fp16|int8] [--interval N]\n";
 }
@@ -145,6 +151,8 @@ bool parse(int argc, char** argv, Args* a) {
       a->stills_dir = value();
     } else if (flag == "--record-meta") {
       a->record_meta = value();
+    } else if (flag == "--capture-tracker") {
+      a->capture_tracker = value();
     } else if (flag == "--deadline-s") {
       a->deadline_s = std::stol(value());
     } else if (flag == "--build-engines") {
@@ -317,6 +325,21 @@ int run(Args args) {
     args.pipeline.record_frame = [&](const FrameRecord& r) {
       std::lock_guard<std::mutex> lock(meta_mu);
       *meta_out << to_json_line(r) << '\n';
+    };
+  }
+  std::unique_ptr<std::ofstream> capture_out;
+  std::mutex capture_mu;
+  if (!args.capture_tracker.empty()) {
+    capture_out = std::make_unique<std::ofstream>(args.capture_tracker);
+    args.pipeline.record_capture = [&](const FrameRecord& r, const CaptureExtras& extras) {
+      std::string line;
+      try {
+        line = capture_line(r, extras);
+      } catch (const std::exception& e) {
+        line = nlohmann::json{{"capture_error", e.what()}, {"ref", r.video_ref}}.dump();
+      }
+      std::lock_guard<std::mutex> lock(capture_mu);
+      *capture_out << line << '\n';
     };
   }
   std::vector<std::string> defects;

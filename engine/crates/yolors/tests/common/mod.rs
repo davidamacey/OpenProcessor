@@ -32,6 +32,27 @@ pub fn tiny() -> (Manifest, Spec) {
     (manifest, spec)
 }
 
+/// The one-class tiny YOLO26 model whose class tower keeps the width of a 20-class model (`make_fixtures.py
+/// --wide-cls`): the weights' width is 20, the width `Detect.__init__` builds for one class is 8.
+pub fn wide_cls_dir() -> PathBuf {
+    fixtures().join("tiny_detect_wide_cls")
+}
+
+/// Its manifest and architecture.
+pub fn wide_cls() -> (Manifest, Spec) {
+    let manifest = Manifest::read(&wide_cls_dir()).expect("the fixture's model.json");
+    let template = Template::builtin("yolo26", Task::Detect)
+        .expect("the yolo26 template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+    (manifest, spec)
+}
+
+/// The goldens `PyTorch` wrote for the one-class wide-tower model.
+pub fn wide_cls_golden() -> Weights {
+    Weights::read(&wide_cls_dir().join("golden.safetensors")).expect("golden.safetensors")
+}
+
 /// The tiny YOLO26 model with every channel count a multiple of 8 (width 0.25, depth 0.33, at most 256 channels: the
 /// tensor-core convolution needs it), written by `make_fixtures.py` with `SCALE = [0.33, 0.25, 256]`;
 /// only its manifest and weights are committed (no goldens: the FP16 tests compare against the
@@ -85,6 +106,26 @@ pub fn assert_close(what: &str, got: &[f32], want: &[f32], rtol: f32) {
 /// score. Two scores that `PyTorch`'s f32 and this crate's f64 sums leave equal or a rounding apart may
 /// swap places, which is why the order is not compared.
 pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
+    assert_rows_within(what, got, want, |value, _| 1e-3 + 1e-4 * value.abs());
+}
+
+/// The same set of rows for two FP16 runs (the device's and the host emulation's): a coordinate or
+/// score may differ by one FP16 step of the quantity it was decoded from. The network input is
+/// 64 pixels, so a coordinate's step is `64 * 2^-10`; a score's is `2^-10` (it lies in [0, 1]).
+/// Measured on an RTX A6000: the largest difference of matched rows is 0.027 pixel and 4.9e-4 score.
+pub fn assert_same_fp16_rows(what: &str, got: &[f32], want: &[f32]) {
+    const STEP: f32 = 1.0 / 1024.0;
+    assert_rows_within(what, got, want, |_, column| {
+        if column == 4 { STEP } else { 64.0 * STEP }
+    });
+}
+
+fn assert_rows_within(
+    what: &str,
+    got: &[f32],
+    want: &[f32],
+    tolerance: impl Fn(f32, usize) -> f32,
+) {
     assert_eq!(got.len(), want.len(), "{what}: length");
     let rows = |v: &[f32]| v.chunks(6).map(<[f32]>::to_vec).collect::<Vec<_>>();
     let (got, want) = (rows(got), rows(want));
@@ -100,7 +141,8 @@ pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
                 && g.iter()
                     .zip(w)
                     .take(5)
-                    .all(|(a, b)| (a - b).abs() <= 1e-3 + 1e-4 * b.abs())
+                    .enumerate()
+                    .all(|(column, (a, b))| (a - b).abs() <= tolerance(*b, column))
         });
         let i = at.unwrap_or_else(|| panic!("{what}: no row matches {w:?}"));
         free[i] = false;

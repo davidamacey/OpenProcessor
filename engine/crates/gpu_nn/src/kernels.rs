@@ -9,7 +9,7 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`] and [`convmma`], over the helpers of [`launch`];
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`], [`convmma`] and [`track`], over the helpers of [`launch`];
 //! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
@@ -66,6 +66,11 @@ pub mod norm;
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
 pub mod obb;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod track;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -129,11 +134,13 @@ pub enum NnKernels {
     Clip,
     /// The FP16 tensor-core convolution and attention of the detection family (`sm_80` and newer).
     Convmma,
+    /// The visual tracker: features, 2-D FFT, correlation-filter update and response, peak.
+    Track,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
@@ -144,6 +151,7 @@ impl NnKernels {
         Self::Obb,
         Self::Clip,
         Self::Convmma,
+        Self::Track,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -160,6 +168,7 @@ impl NnKernels {
             Self::Obb => obb::ENTRIES,
             Self::Clip => clip::ENTRIES,
             Self::Convmma => convmma::ENTRIES,
+            Self::Track => track::ENTRIES,
         }
     }
 }
@@ -182,6 +191,7 @@ impl KernelArea for NnKernels {
             Self::Obb => "obb",
             Self::Clip => "clip",
             Self::Convmma => "convmma",
+            Self::Track => "track",
         }
     }
 
@@ -213,5 +223,6 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Obb => embedded::obb(),
         NnKernels::Clip => embedded::clip(),
         NnKernels::Convmma => embedded::convmma(),
+        NnKernels::Track => embedded::track(),
     }
 }

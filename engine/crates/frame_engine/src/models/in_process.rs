@@ -199,7 +199,12 @@ where
             .weight_store_bytes
             .set(to_i64(self.residents.weights.resident_bytes()));
         let snapshot = self.residents.governor.snapshot();
-        for model in models {
+        let loaded = self.registry.statuses();
+        let added = loaded
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .filter(|id| !models.iter().any(|m| m == id));
+        for model in models.iter().map(String::as_str).chain(added) {
             let held: u64 = snapshot
                 .leases
                 .iter()
@@ -209,10 +214,16 @@ where
             metrics
                 .device_bytes
                 .get_or_create(&ByModel {
-                    model: model.clone(),
+                    model: model.to_owned(),
                 })
                 .set(to_i64(held));
         }
+    }
+}
+
+impl<D: gpu_runtime::DeviceBackend> super::Holds for InProcess<D> {
+    fn holds(&self, model: &str) -> bool {
+        self.registry.state(&ModelId::new(model)).is_some()
     }
 }
 

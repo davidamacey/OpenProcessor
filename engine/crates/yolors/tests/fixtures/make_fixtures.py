@@ -17,6 +17,10 @@ Outputs, next to this script by default:
 - ``tiny_detect_w8/model.safetensors`` and ``model.json`` (``--w8``): the same model at scale ``t`` = [0.33, 0.25,
   256], where every convolution reads a multiple of 8 channels; only the manifest and weights are committed (the
   FP16 tests compare against the crate's own FP32 path, not goldens).
+- ``tiny_detect_wide_cls/`` (``--wide-cls``): a one-class YOLO26 detector whose class tower keeps the width of a
+  20-class model, as a model trained from a wider checkpoint and then given one class does (its class convolutions
+  are replaced, the tower in front of them is not): the width ``Detect.__init__`` would build for one class is
+  8, the weights' is 20. Same converter, same goldens as ``tiny_detect``.
 - ``blocks.safetensors`` and ``blocks.json``: one case per block type, weights ``<case>/<name>``, input
   ``<case>/@input`` and output ``<case>/@output``; ``blocks.json`` holds each case's constructor
   arguments.
@@ -57,6 +61,8 @@ NC = 3
 SCALE = [0.5, 0.03125, 1024]
 # `--w8`: every convolution input a multiple of 8 channels, which the tensor-core convolution needs.
 SCALE_W8 = [0.33, 0.25, 256]
+# `--wide-cls`: the class count the class tower is built for (its width is `max(first level, min(nc, 100))`).
+NC_TOWER = 20
 
 
 def randomise(module: nn.Module, gen: torch.Generator) -> None:
@@ -91,22 +97,44 @@ def tensors_of(module: nn.Module, prefix: str = '') -> dict[str, torch.Tensor]:
     }
 
 
-def tiny_model(gen: torch.Generator) -> DetectionModel:
+def tiny_model(gen: torch.Generator, nc: int = NC) -> DetectionModel:
     """The unfused model (random weights, one-to-one head on), as a loaded checkpoint is."""
     path = Path(ultralytics.__file__).parent / 'cfg/models/26/yolo26.yaml'
     with path.open() as handle:
         cfg = yaml.safe_load(handle)
     cfg['scales']['t'] = SCALE
     cfg['scale'] = 't'
-    cfg['nc'] = NC
+    cfg['nc'] = nc
     cfg['yaml_file'] = (
         'yolo26t.yaml'  # what `parse_model`'s loader records; the converter names the family from it
     )
-    model = DetectionModel(copy.deepcopy(cfg), ch=3, nc=NC, verbose=False)
-    model.names = {i: f'class_{i}' for i in range(NC)}
+    model = DetectionModel(copy.deepcopy(cfg), ch=3, nc=nc, verbose=False)
+    model.names = {i: f'class_{i}' for i in range(nc)}
     randomise(model, gen)
     model.model[-1].end2end = True
     return model.train(False)
+
+
+def one_class(model: DetectionModel, gen: torch.Generator) -> DetectionModel:
+    """Gives a model built for ``NC_TOWER`` classes one class, the way a trained model changes its classes: only
+    the last 1x1 convolution of each class branch (both heads) is replaced, so the tower in front of it keeps its
+    width."""
+    head = model.model[-1]
+    for branches in (head.cv3, head.one2one_cv3):
+        for seq in branches:
+            old = seq[-1]
+            seq[-1] = nn.Conv2d(old.in_channels, 1, 1)
+    head.nc = 1
+    head.no = 1 + head.reg_max * 4
+    model.nc = 1
+    model.names = {0: 'class_0'}
+    randomise(model, gen)
+    # A wide logit spread keeps the final rows' scores apart: with one class they would otherwise sit within a
+    # thousandth of each other, which the converter's row comparison refuses.
+    for branches in (head.cv3, head.one2one_cv3):
+        for seq in branches:
+            seq[-1].weight.data *= 2.0
+    return model
 
 
 def fused_copy(model: DetectionModel) -> DetectionModel:
@@ -170,7 +198,7 @@ def write_model(out: Path, model: DetectionModel, fused: DetectionModel) -> None
         'reg_max': head.reg_max,
         'end2end': True,
         'strides': [float(s) for s in head.stride],
-        'nc': NC,
+        'nc': head.nc,
         'tensors': {k: list(v.shape) for k, v in tensors.items()},
         'layers': [type(m).__name__ for m in fused.model],
     }
@@ -438,6 +466,11 @@ def main() -> None:
     )
     ap.add_argument('--out', type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument(
+        '--wide-cls',
+        action='store_true',
+        help='write only tiny_detect_wide_cls (one class, the class tower of a 20-class model)',
+    )
+    ap.add_argument(
         '--w8',
         action='store_true',
         help='write only tiny_detect_w8 (scale t = SCALE_W8: no convolution input narrower than 8 channels)',
@@ -447,6 +480,12 @@ def main() -> None:
     gen = torch.Generator().manual_seed(SEED)
     if args.w8:
         SCALE[:] = SCALE_W8
+    if args.wide_cls:
+        model = tiny_model(gen, NC_TOWER)
+        write_model(
+            args.out / 'tiny_detect_wide_cls', model := one_class(model, gen), fused_copy(model)
+        )
+        return
     model = tiny_model(gen)
     if args.w8:
         write_model(args.out / 'tiny_detect_w8', model, fused_copy(model))

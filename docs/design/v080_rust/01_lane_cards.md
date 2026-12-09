@@ -572,6 +572,42 @@ retried without new evidence.
   `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
   region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
   the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
+  **Result (lane v8-tensor-all, CPU tiers):** the tensor `ModelInfer` serves every tracked model, not only the text towers:
+  `tensor_models` of the contract is now one entry per `models/<name>/config.pbtxt` (15: YOLO11/YOLO26 and the identity-text
+  detector, both SCRFD and both ArcFace, PP-OCR det and rec, PE image and crop, MobileCLIP image and both text towers, the plate
+  reader), read by `scripts/codegen/frame_engine_contract.py` with Triton's own `ModelConfig` message
+  (`tritonclient.grpc.model_config_pb2`), with the same names, datatypes and shapes, batch 1 to `max_batch_size`, byte size and
+  outputs filter as the towers; the contract-drift hook now also fires on a `config.pbtxt` edit. The answer check accepts a free
+  output dimension (`-1`: the OCR map, the recogniser's steps). The inputs reach a model the way the towers' do (`Gpu::infer_host`
+  stages every input in a region slice, the in-process session reads the device range), so no family needed new code. Readiness:
+  a model of an enabled native family is ready only while the repository has it loaded (`GpuPipeline::tensor_model_ready`; the
+  stub does the same over its repository), so `ModelReady` of a detector keeps meaning "loaded". `RepositoryIndex` lists a model
+  never asked to load `UNAVAILABLE` / `unloaded` (the Python normalisation in `triton_control._engine_row` can go). The stub answers
+  every table model from the bytes (`(row byte sum + column) % 97`, `FP32` over 97 or `INT32`; a free output dimension follows the
+  first input's dimension in the same place from the end). Open: a model with no tracked `config.pbtxt` (a promoted or bake-off
+  candidate with another name) is `NOT_FOUND` on the tensor front until the table follows the repository's configs; the float
+  `scrfd_10g_bnkps` and `arcface_w600k_r50` are tabled, and whether their native sessions take a float input is a GPU row (the engine's own calls send `uint8`).
+  **Result (lane v8-tensor-dyn, CPU tiers):** the open item is closed: the tensor front serves every model the repository holds.
+  A shipped model (a name in `tensor_models` of the contract) keeps exactly its pinned table, and the contract's drift test stays.
+  Any other name is tabled by the repository from the model's own `config.pbtxt` (`ModelRepository::tensor_model`,
+  `ServingConfig::tensor_model`), so a promoted model, a bake-off candidate under its own name and `yolov11_small_end2end` are
+  `NOT_FOUND` until their folder exists, `UNAVAILABLE` until loaded, and answer what their config declares once loaded. One
+  source per kind of fact: the config for the serving interface (input and output names, KServe datatypes, shapes, batch limit),
+  because it is the file the shipped table is generated from (a test pins that every tracked config gives exactly the
+  contract's entry), the file `ModelConfig` and the load already read, and the file a promote writes
+  (`src/domain/fused_detector_config.py`); the manifest `model.json` carries the graph and the verification verdict, never the
+  wire interface, and it stays the load-time gate (`Spec::from_manifest` refuses `passed: false`, so the model never becomes
+  ready and a call answers `UNAVAILABLE`; the new test `a_promoted_model_whose_manifest_did_not_verify_is_refused...`). The
+  table of a loaded model is held from the config it loaded with and dropped at unload (no file read per call, a rewritten
+  config changes nothing until the next load); an unloaded model is tabled from disk so a malformed request is still
+  `INVALID_ARGUMENT` before `UNAVAILABLE`, as for a shipped one. A config that cannot be tabled (no input or output, a string
+  tensor, outside the subset, another model's name) is `INVALID_ARGUMENT`. Readiness of a non-shipped model is "loaded in the
+  repository" in `GpuPipeline` and the stub. Also needed for a model added after the start: `Routed::is_native` now also asks the
+  in-process registry (`Holds`), so a promoted native model is called in process instead of going to the model server, and the
+  per-model device-bytes gauge samples every model the registry holds. Tests: `repository/config_tests.rs`,
+  `repository/dynamic_tests.rs`, `models/tests/family.rs`, `tests/native/test_native_tensor_dynamic.py`. Pending wave run: the
+  GPU legs (a converted promoted YOLO26 loaded and called through `Gpu::infer_host` and `Routed` on a card) with the promote
+  path of lane v8-py-cutover.
 
 ## Phase 5: residency and the switch
 
@@ -667,6 +703,31 @@ retried without new evidence.
   tensor `ModelInfer` for the text towers only). `docker/test/fake_triton.py` stays: the engine stub now serves the repository calls (index, load, unload, ready, config; `OP_FRAME_ENGINE_MODEL_DIR`), but its tensor `ModelInfer` is the text towers only and the promote success path (`triton_promote.py`, `triton_http.py`) still speaks Triton's HTTP, so the live harness still needs a model server for the detector, face and OCR tensor calls and the promote load and warm-up; the deletion belongs with the detector tensor routing (the stub serving those models) and the promote re-route, and the harness rows (`tests/live`, `tests/compose/test_fake_triton_*`, `tests/test_triton_keepalive.py`) are pending wave run.
   Live checks owed to the wave: load, unload, ready and statistics against a real engine, text-tower queries, `/ready`
   with `OP_FRAME_ENGINE_NATIVE_FAMILIES` set.
+- **Result (lane v8-py-cutover, CPU tiers; what P5.3 left as "not routed", now routed):**
+  (1) the config home of the engine's address (`src.config.frame_engine.frame_engine_url`, so the trainer image and the
+  bake-off reach the resolver without `src.core`); (2) the `/models` status route (`src/services/models/server_status.py`):
+  each model's index row and counters come from the server that holds it, the engine's `RepositoryIndex` and one
+  all-models `ModelStatistics` call for a native family (counters `inference_count`, `execution_count`,
+  `compute_infer`; the engine counts no failed inferences, so `inference_failed` is 0), Triton's index and `nv_inference_*`
+  otherwise; same response schema, no contract change; (3) detector tensor calls: the bake-off backend (and the cluster
+  sample's PE embed) and the trainer's incumbent comparison use the resolver and the engine's tensor `ModelInfer`,
+  `ModelMetadata` and `ModelReady`; the P5.3 refuse and skip paths are gone; the backend decodes the fused `[300, 6]`
+  rows with the shared `decode_output` (it decoded a raw head before); the trainer image copies
+  `src/clients/model_server.py`; (4) the training promote path: with `yolo` native the promote converts the run's
+  `best.pt` (export image, `weights.yolo convert`, verified) instead of building a plan, places `model.json` and
+  `model.safetensors`, and the engine loads, warms and serves it; unload, the periodic reload and the family cache follow
+  the model's server; a refusal of the model is a 502 with a rollback, an unreachable engine is the soft not-loaded
+  result. Tests: `tests/clients/test_{models_status_servers,detector_tensor_on_engine,incumbent_compare_on_engine,
+  promote_on_engine}.py` against the real gRPC test engine (`tests/clients/_engine_server.py`, now serving the
+  detector, face and PE image tensor models, all-models statistics, `ModelMetadata` and the not-ready refusal; the
+  contract's `tensor_models` of lane v8-tensor-all wins for any name it lists), plus export-worker and trainer-image tests.
+  **Owed:** `docker/test/fake_triton.py` stays (the engine stub binary must serve the detector, face and OCR tensor
+  models first: lane v8-tensor-all; then repoint `docker/test/compose.yml`, `tests/test_triton_keepalive.py` and
+  `tests/compose/test_fake_triton_*`, and delete it last); the trainer compose service needs `OP_FRAME_ENGINE_URL` and
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES` (lane v8-p52-switch owns compose); the converter's verification fetches two public
+  COCO photos once (network, cached under the temp dir), so an offline export worker fails a native promote closed;
+  a live native promote with a real trained run, the real engine's tensor warm-up and the status page against a real
+  engine are pending wave run.
 
 ### P5.4 Docs and licence (Haiku mechanical, Sonnet for architecture)
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `INSTALLATION.md`, `docs/PERFORMANCE.md` (numbers from WG),
@@ -697,17 +758,108 @@ retried without new evidence.
   with `mp4-atom`; VRAM per slot; whether `libnvcuvid` comes from the driver mount. Read the Gst-nvtracker
   page and the DeepStream licence clause on reverse engineering; record both in 02_sources §E.
   Docs: NVIDIA Video Codec SDK "NVDEC Video Decoder API Programming Guide"; the SDK header licence.
+- **Result (lane v8-p7-video, 9 Dec):** NVDEC decodes H.264, HEVC (also 10-bit, as P016) and AV1 through the driver's
+  `libnvcuvid.so.1` opened with `libloading`, into device NV12 on GPU 2: 392 to 1,303 decoded frames per second on a
+  loaded host, 33 MiB per 1080p H.264 slot; `mp4-atom` demuxes 462 of the 468 MP4 and MOV files of set V (the six refusals
+  are ProRes, a missing, a truncated and a damaged `moov`, and two bad sample tables). `libnvcuvid` comes from the
+  driver mount. The Video Codec SDK headers are MIT, so layouts were written from them; the DeepStream licences forbid
+  reverse engineering (container 4.b, SDK 2.1), so `gpu_track` stays documentation-only. All numbers, with the
+  Gst-nvtracker reading, are in 02_sources section E. The spike is kept as the crate's device tests.
 
 ### P7.1 Tracker capture (C++)
 - A capture option in `engine/video_engine/src/cli/batch_main.cpp` writing per frame the detections that
   enter the tracker and its targets (id, box, state, terminated list) as JSONL under
   `artifacts_local/native_runtime/tracker_capture/` (private by the DeepStream licence); C++ test.
+- **Result (lane v8-p7-video, 9 Dec, `f344d5407b`):** `video_engine_batch --capture-tracker FILE`: the
+  `--record-meta` line plus `detections` (read at the nvtracker sink pad), `shadow`, `terminated_info` (the tracker's
+  two lists, with state and age) and each object's `tracker_conf`; the pipeline refuses a capture whose tracker config
+  lacks `outputTerminatedTracks` and `outputShadowTracks`. ctest 127 of 127 in the video-engine build image. One capture
+  of 12 clips (6,358 frames, 228 targets) is in `artifacts_local/native_runtime/tracker_capture/` (`capture.jsonl`,
+  `frames.jsonl`, `events.jsonl`, `list.tsv`, `run_capture.sh`) for P7.3's and P7.4's replay tests.
 
 ### P7.2 `gpu_video` and the engine's video service
 - **Files:** `engine/crates/gpu_video/{src/{lib,ffi,session,demux}.rs}`;
   `engine/crates/frame_engine/src/video/{slots,sampling,stills,service}.rs` serving `op.video_engine.v1` (proto
   unchanged); compose service points at the engine image.
 - **Tests (red):** slot admission, seek-resume, refusal codes, rotation, all with a stub decoder.
+- **Result (lane v8-p7-video, 9 Dec, CPU tiers plus the spike's card runs on GPU 2):** `engine/crates/gpu_video` (`annexb`,
+  `demux`, `ffi`, `session`, `error`): MP4 and MOV sample tables with key-frame seeks, the NAL forms the parser takes, NVDEC
+  through `libnvcuvid` (parser and decoder as owning types, frames mapped as device NV12, P016 for 10-bit, the codec's crop and
+  coded size reported), `PacketSource` and `Decoder` as traits. `engine/crates/frame_engine/src/video/` serves `op.video_engine.v1`
+  from the unchanged proto (`build.rs` compiles `engine/video_engine/proto`): `slots` (the admission rules of the C++ engine, as
+  guards that release on drop), `sampling` (still schedule, container fit and rotation, track book on `gpu_track`'s expiry net,
+  windows; the C++ `core/` tests ported on the same fixtures, copied to `tests/fixtures/video/`), `stills` (quality 95, the 8 MiB
+  skip rule), `service` (request checks, refusal mapping, per-video run on a blocking thread, bounded event queue, drain with
+  the time to resume at, a TCP round trip test), `device` (the MP4 source and the NVDEC decoder factory). Tests: gpu_video 24
+  (annexb 7 seen red on a stub; demux 16 and set V coverage, seek and discontinuity red under mutation), frame_engine video 54
+  (slots 10, sampling 21, service 18, stills 3, device 2; six red under a mutation of the solo hold, the slot test, the window length,
+  the rotation and the cancel check); fmt, clippy `-D warnings`, doc and the layering checks clean. NVDEC device legs
+  (`tests/nvdec_device.rs`, feature `gpu-tests`) ran on GPU 2 for the spike: pending wave run on the merged tree.
+  **Owed, in order:** (1) the real `Analyser` (planes to RGB with crop and rotate kernels on the NV12 or P016 frame, the resident
+  `yolors` and `faces_rs` sessions, `gpu_track` on the boxes, nvJPEG still encode through `gpu_frame`) and the server wiring
+  (settings, listener, `Facts` from the model repository; `main.rs` and compose belong to the switch lane, P7.5); (2) WebM and
+  Matroska (and fragmented MP4) demux: refused with `video_codec` meanwhile, which the prepared copy cures; (3) the video gate's
+  rows. Names of the service's counters: `WindowCounters.decoder` is now `nvdec` (it was `nvv4l2decoder`), `host_frame_bytes` is 0 by
+  construction; the Python worker reads neither.
+- **Result addendum (lane v8-p72b-analyser, 9 Dec, CPU tiers plus short device runs on GPU 2, an RTX A6000; branch
+  `lane/v8-p72b-analyser`):** owed items (1) and (2) are done; (3) is the switch lane's.
+  - *Demux:* `gpu_video` reads WebM and Matroska (`matroska` on `matroska-demuxer` 0.8.1: VP8, VP9, H.264 and HEVC, key-frame
+    seeks, the codec's parameter sets from `avcC` and `hvcC`) and fragmented MP4 (`fragments` on `mp4-atom` 0.17.1: `moof`, `traf`,
+    `tfhd`, `tfdt`, `trun` with the `trex` and `tfhd` defaults, B-frame composition offsets). `demux::open` picks the reader by the
+    file's first bytes. Fixtures in `tests/fixtures` (a few kilobytes each) decode on the card (`nvdec_device`, the five new
+    containers). Tests: gpu_video 26 unit, demux 18, fragments 3, matroska 8; of nine mutations of the new code (seek, base offset,
+    defaults, rotation, matrix, range and others) eight turned a test red, the ninth removed dead code, which was then deleted.
+  - *Colour and 10-bit:* `DecodedFrame.colour` (`ColourSpec`: matrix from the stream's matrix coefficients, else BT.709 from 720
+    rows up and BT.601 below, and the range flag). `kernels/video.cu` (a new file: `planes_to_rgb.cu` and `orient.cu` read the photo
+    path's layouts, not a pitched NV12 with a coded size larger than the crop) turns NV12 or P016 into the shown RGB frame with the
+    crop, the clockwise turn (as `nvvideoconvert` flip-method 3) and bilinear chroma; P016 is scaled by 1/256 onto the 8-bit
+    scale, so both share the coefficients. HDR (PQ, HLG) streams are converted with their own matrix and no tone mapping, as the
+    C++ engine did. The cubins (8 architectures) and their hashes are committed, built by the pinned builder image. Tests:
+    `convert` 12 on the CPU against a host reference of the same arithmetic; device leg (4 tests): the card's output equals the
+    host reference, maximum difference 0, for NV12, P016, rotated and cropped frames.
+  - *Analyser:* `video/analyser.rs` (`VideoAnalyser` over a `Pixels` seam; 16 tests with a stub and, for the visual tracker, the
+    CPU backend), `card.rs` (the card side over the photo engine's context, pool, input region, resample kernels, nvJPEG and
+    `ModelCalls`, so a video frame meets the resident models the way a photo does), `models.rs` (the detectors' manifests from the
+    repository), `settings.rs` (`OP_VIDEO_ENGINE_PORT`, `OP_VIDEO_MEDIA_ROOTS`, `OP_VIDEO_OBJECT_MODEL`, `OP_VIDEO_FACE_MODEL`),
+    `wiring.rs` (`spawn`, called from `main` when the port is set; `Facts` read from the repository each time; the drain at
+    SIGTERM). The detector runs every second frame (thresholds 0.25 and 0.5 as the C++ engine), the tracker is `gpu_track` with
+    `tracker_nvdcf_perf.yml` read in place, detections no target takes are reported as boxes with no track, stills are nvJPEG.
+    frame_engine video tests: 92 (was 54); `models` 4, `settings` 6, `convert` 12, `analyser` 16.
+  - *Visual tracker on the card:* `gpu_track::dcf::device::GpuBackend` (feature `device`; `gpu_track` is now a crate that may name
+    `cudakit`, one line in `check_layering.py`, and keeps `forbid(unsafe_code)` without the feature). It runs the six `track`
+    kernels over the shown RGB frame lent by the card side (`FrameView::from_device` is `unsafe`, with the contract and a SAFETY
+    comment at the one call). With the shipped configuration (`visualTrackerType: 2`) every frame is converted, because each
+    target is localized in each frame; detector frames and skipped frames go through `step_with` and `step_predict_only_with`.
+    Device parity (`tests/device.rs`, 2 tests): response maps, peaks and displacements of the device and the host backend agree to
+    1e-6 over four learn and localize steps on three moving textured targets.
+  - *Device figures of the `track` kernels* (`gpu_nn` `tests/gpu/track.rs`, `OP_NUMERICS_MEASURE=1`, sm_86): features relative L2
+    7.2e-7, max_abs 1.5e-6 (over the emulated limit 1.1e-6); train A 4.2e-7 and 6.1e-5, lambda 6.2e-7; weights 2.6e-7 and 2.6e-8;
+    respond 4.7e-6 and 2.7e-6 (nine times the emulated relative L2: someone should look at the kernel's division and contraction);
+    peak 6.6e-7 and 1.4e-6 on the chained response. `tolerances.toml` now holds twice the larger of the emulated and device figure
+    in each row, with the reason. The fft row has no stage of its own in the leg and stays "device figure pending".
+  - *Pipeline on the card* (debug build, one video at a time, four clips 810x1080 to 1620x1080, HEVC and H.264, one rotated 90,
+    first 400 packets each): 11 to 12 frames/s with the visual tracker on or off (decode, conversion, the detectors on every second
+    frame, stills; not a gate figure, no release build was timed). The rotated and the HDR clip's stills were looked at.
+  - *Against the P7.1 capture* (same clips; the capture's detections differ from ours because its detector, its preprocessing and
+    its confidence handling are not ours, so the figures are not an agreement test; nothing was tuned to it). Boxes carried in the
+    frames both ran, visual tracker on / off (capture): 275 / 132 (150), 859 / 296 (413), 543 / 128 (228), 1329 / 998 (870); boxes
+    matched at IoU 0.5 with the same class: 44 / 38, 371 / 225, 170 / 89, 681 / 650. Mean track length in frames, on / off
+    (capture): 15.2 / 4.0 (11.5), 162.8 / 41.3 (98.6), 126.0 / 52.0 (54.0), 15.7 / 11.3 (13.4). Id switches (one of our tracks
+    spanning several of the capture's ids; a capture track spanning several of ours), on: 16 and 1, 0 and 12, 5 and 7, 142 and 52;
+    off: 17 and 1, 1 and 4, 4 and 3, 136 and 45. The visual tracker keeps targets the detector misses, so on all four clips it
+    carries more boxes and longer tracks than the capture; the fourth clip (a busy street) switches ids a lot with either setting.
+  - *Costs to plan for (P7.5 slots):* with the filter on, every slot holds the shown RGB frame (width x height x 3, 5 MB for
+    1620x1080, 25 MB at 4K) and the filter state of 150 targets (about 5 MB with `featureImgSizeLevel: 2`, a 16-sample side).
+  - *Deviations and notes:* (a) an early device run used the RTX 3080 Ti because `CUDA_DEVICE_ORDER=PCI_BUS_ID` was not set; it
+    was rerun on GPU 2 and nothing reported here comes from it. (b) The commit that adds Matroska says eight record parsers; it
+    is seven. (c) `gpu_track` and `frame_engine` both name the tracker file as `video_engine/configs/tracker_nvdcf_perf.yml`
+    through `include_str!`; when the C++ engine directory goes at the switch, the file moves with a new home for it. (d) The device
+    backend opens its own kernel runtime on card 0 (the in-process runtime's is private to the sessions); both retain the card's
+    primary context. (e) No frame is converted twice: the photo path's resample reads the same RGB buffer the filter reads.
+  - *Owed:* the device legs ran once each on GPU 2 in this lane and are pending the wave run on the merged tree (`gpu_nn` track leg,
+    `gpu_track` device, `gpu_video` `nvdec_device`, `frame_engine` `video_convert_device` and `video_analyse_device`); the video
+    gate's rows; compose, the image and the installer's video service (the gated `OP_VIDEO_ENGINE_PORT` call in `main.rs` is the
+    one place P7.5 replaces); a release-build timing of the pipeline.
 
 ### P7.3 `gpu_track` core and NvSORT-equivalent
 - **Files:** `engine/crates/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from
@@ -721,6 +873,30 @@ retried without new evidence.
 - **Files:** `engine/crates/gpu_track/src/dcf/`, its kernels in area `track` (feature extraction, FFT
   correlation; cuFFT through cudakit only if measured faster).
 - **Tests:** kernel references; replay on captured fixtures (GPU owed). Opus if it fails twice.
+- **Result (CPU tiers, lane v8-p74-nvdcf):** the visual tracker is built and judged on the host. `gpu_track::dcf` (params from
+  the `VisualTracker` keys and `searchRegionPaddingScale`, `Dcf` over a `VisualBackend`, `CpuBackend` on the f32 emulation) plugs
+  into the tracker through `visual::Visual` (`SortTracker::step_with`, `step_predict_only_with`): a missed target stays active
+  while the response peak is at least `minTrackerConfidence` (the P7.3 open point "goes inactive at once" is closed for a
+  tracker with a visual tracker; `step` without one is unchanged), the response map looked up at a detection is the visual
+  similarity of the pair (`matchingScoreWeight4VisualSimilarity`, `minMatchingScore4VisualSimilarity`), the localization is a
+  second Kalman measurement (`measurementNoiseVar4Tracker`), and a filter learns on matched or confidently tracked targets only.
+  Area `track` (`engine/kernels/op-nn-kernels/src/track/`, `track_{features,fft_lines,train,respond,weights,peak}_f32`, no
+  libdevice call) is `built` for sm_75 with cubins for sm_75/80/86/89/90/120; `ptxas -v`: no spills, 38 to 72 registers;
+  `check --rebuild` is byte-identical. The FFT is our own radix-2, one thread per row or column; cuFFT through cudakit was not
+  used (cudakit 0.3.0's `libraries` feature enables cuBLAS, cuBLASLt and cuDNN, not cuFFT, and adding FFI was ruled out).
+  The feature side is the nearest power of two to the documented 12 to 36 (16 for levels 1 and 2, 32 for 3 to 5). Tests, red
+  first: kernel numerics and planted defects (`gpu_nn/tests/numerics_track.rs`), ABI table, config keys, the filter on
+  translated synthetic patches (`gpu_track/tests/dcf.rs`), the tracker against a scripted visual tracker
+  (`tests/visual_seam.rs`), and replay of `crossing.jsonl` and `interval.jsonl` with frames drawn from the records' ground truth
+  (`tests/replay.rs`: no id switch, the dropout bridged, ends on the expected frames). **Owed, pending wave run:** the device leg
+  (`gpu_nn/tests/gpu/track.rs`, `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`; the tolerance rows are provisional until it
+  adds the device's figure); a device `VisualBackend` over `gpu_nn::kernels::track` (it needs the video engine's device-frame
+  hand-off, P7.2, and an RGB conversion of the decoded NV12 frame); replay on real DeepStream captures (lane v8-p7-video) with
+  the black-box comparison of plan section 9.3, including the colour-name table, confidence definition and learning policy
+  listed in the `dcf` module documentation; a measured comparison of the line FFT with a shared-memory block FFT.
+  **Since (lane v8-p72b-analyser, see the P7.2 addendum):** the device leg ran on GPU 2 and the `track_*` rows hold the device
+  figures; the device `VisualBackend` is `gpu_track::dcf::device`; the first replay on the P7.1 capture clips is reported there.
+  The colour-name table, the confidence and the learning policy were not touched by it.
 
 ### P7.5 Video switch
 - After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in
@@ -837,6 +1013,26 @@ from the Python service instead (ask the owner).
 - `docker/segmenter/README.md`, `NOTICE`, `ATTRIBUTION.md` (sam3rs Apache-2.0, weights under the SAM
   License, the hashes, the derivative-work note), `docs/CURATION.md` (floor), numbers into
   `docs/PERFORMANCE.md`, `CHANGELOG.md`.
+- **Result (lane v8-seg-cutover, CPU tiers; S3, S4, S5a, the deletions of S5b and the docs of S6):**
+  - S3: the open-vocabulary pass makes one `POST /segment/prompts` call per image. `segment_prompts_once` and
+    `segment_image_prompts_http` (which fails the whole image when any prompt slot errored) replace
+    `segment_image_http`; `open_vocab_run` times one call per image; `segmenter_latency` is a base plus a per-prompt
+    cost (planning figures 0.10 s and 0.02 s, **Gate 2 replaces them with measured values**); `estimated_calls` is the
+    photo count; the stand-in segmenter serves the route. The region cascade keeps `/segment`.
+  - S5a: `docker/segmenter/Dockerfile` (digest-pinned bases, `nvidia-cublas` 13.11.0.59 by hash, non-root, cache
+    variables, licence texts). Built locally as `op-local/openprocessor-segmenter:v080-dev`: **679,674,356 bytes**
+    unpacked (cuBLAS 564 MB, binary 8.5 MB). CPU run: not_ready with the no-driver reason, `op-segmenter health` exits 1.
+  - Deleted: the Python service, its tests, the root Dockerfile's two stages, the drift hook and generator. The frozen
+    `contracts/json/segmenter_wire_cases.json` stays under `polygon_goldens.rs`.
+  - S4: `scripts/validation/segmenter_gate2.py` (steps `cascade`, `open-vocab`, `parity`) and `segmenter_parity.py`;
+    the arm-B reference file format is `load_reference`'s docstring, to be written by the S0 harness.
+  - **Owed (Gate 2, needs the GPU and the weights):** load of the three weight files in this image on a card;
+    cuBLAS 13.11 against sam3rs (its README tests 13.0.0 to 13.8.2); the three steps of the script; the measured
+    `start_period`, base and per-prompt seconds; the image's unpacked size against a budget row (owned by lane
+    v8-p52-switch). **Owed to lane v8-p52-switch:** `image_keys.sh`, `build_and_publish.sh` (named context),
+    `image_budgets.tsv`, `docker-compose.dev.yml` (`target: segmenter`), compose and installer, security-scan matrix
+    plus the `trivy sbom` of `vendored-c-libraries.cdx.json`, docs-site segmenter pages; until then
+    `tests/compose/test_image_policy.py[segmenter]` and one `test_images_build_and_overlays.py` case are red.
 
 ## Release
 

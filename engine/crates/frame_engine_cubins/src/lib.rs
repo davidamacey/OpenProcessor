@@ -89,3 +89,15 @@ pub static FACES_WARP: &[(u32, &[u8])] = &[
     (120, include_bytes!("../cubins/sm_120/faces_warp.cubin")),
     (121, include_bytes!("../cubins/sm_121/faces_warp.cubin")),
 ];
+
+/// The cubins of `video.cu`.
+pub static VIDEO: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/video.cubin")),
+    (80, include_bytes!("../cubins/sm_80/video.cubin")),
+    (86, include_bytes!("../cubins/sm_86/video.cubin")),
+    (89, include_bytes!("../cubins/sm_89/video.cubin")),
+    (90, include_bytes!("../cubins/sm_90/video.cubin")),
+    (100, include_bytes!("../cubins/sm_100/video.cubin")),
+    (120, include_bytes!("../cubins/sm_120/video.cubin")),
+    (121, include_bytes!("../cubins/sm_121/video.cubin")),
+];

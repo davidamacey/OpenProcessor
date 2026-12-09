@@ -1,20 +1,27 @@
-"""Promote a trained YOLO26 run into the Triton model repo as a TensorRT engine.
+"""Promote a trained YOLO26 run into the model repository, served by the frame engine or by Triton.
 
-The shipped Triton image carries the TensorRT backend only (``Dockerfile.triton``: "Every model of
+The family decides what is placed. With ``yolo`` among ``OP_FRAME_ENGINE_NATIVE_FAMILIES`` the run's
+``best.pt`` is converted to the engine's own format (``model.json`` and ``model.safetensors``,
+``export/weights/yolo.py``, numerically verified against the checkpoint) and the frame engine loads,
+warms and serves it through its repository API (``src/clients/engine_control.py``). Otherwise the
+shipped Triton image carries the TensorRT backend only (``Dockerfile.triton``: "Every model of
 the product is a TensorRT plan, and no engine is built in this container (they are built in the
-export image)"), so a promote builds the engine first and serves the plan:
+export image)"), so the promote builds the engine first and serves the plan.
+
+The steps are the same for both; where they say "engine" read "the plan or the converted model":
 
 1. ``POST {api_prefix}/train/promote/{job_id}`` validates and queues a ``promote`` job on the
    ``gpu_export`` queue; the model-export worker (export image: TensorRT, ModelOpt) runs it.
 2. The run's ``best.onnx`` (next to ``best.pt``) must carry the NMS-free ``[300, 6]`` head.
 3. The injected :class:`EngineBuilder` (``export/promote_tasks.py``: ``export/yolo_trt_build.py``
    in a subprocess) builds the FP16, uint8-input plan into a scratch directory, outside the
-   repository.
-4. Only then is ``models/<triton_name>/<version>/model.plan`` placed, the ``models`` and
+   repository; the injected :class:`NativeConverter` writes the converted model folder there
+   instead.
+4. Only then is ``models/<triton_name>/<version>/model.plan`` (or the converted files) placed, the ``models`` and
    ``promotions`` rows stored, and ``config.pbtxt`` (the fused-detector config,
    ``src/domain/fused_detector_config.py``), ``labels.txt`` and ``class_remap.json`` written from
    the rows.
-5. Triton loads the model, and two warm-up inferences (batch 1 and the max batch) run.
+5. The server that holds the model loads it, and two warm-up inferences (batch 1 and the max batch) run.
 
 A promote that cannot complete leaves the repository as it found it: the rows are withdrawn, the
 new version directory goes, a model with no earlier version loses its whole folder (never a
@@ -31,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from src.clients.model_server import forget_family, native_families
 from src.config.model_repo import model_repo_dir
 from src.core.logging import get_logger
 from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
@@ -61,6 +69,11 @@ logger = get_logger(__name__)
 # The model-level files a promote rewrites; a failed re-promote puts the served version's back.
 MODEL_LEVEL_FILES = ('config.pbtxt', 'labels.txt', 'class_remap.json')
 PLAN_FILE = 'model.plan'
+NATIVE_FOLDER = 'native'
+#: The files of a converted model (``export/weights/common.py``): the manifest the engine reads first and
+#: the weights it names.
+MANIFEST_FILE = 'model.json'
+WEIGHTS_FILE = 'model.safetensors'
 
 
 class EngineBuilder(Protocol):
@@ -72,6 +85,19 @@ class EngineBuilder(Protocol):
 
     async def __call__(
         self, onnx: Path, plan: Path, *, max_batch: int, input_size: int, fp16: bool
+    ) -> None: ...
+
+
+class NativeConverter(Protocol):
+    """Converts the trained checkpoint ``best.pt`` into the engine's model folder at ``out_dir``
+    (``model.json`` and ``model.safetensors``, verified); raises :class:`EngineBuildError`.
+
+    The API image carries no Ultralytics or PyTorch: the production converter is the export image's
+    (``export/promote_tasks.py``), injected by the job handler.
+    """
+
+    async def __call__(
+        self, checkpoint: Path, out_dir: Path, *, name: str, version: int
     ) -> None: ...
 
 
@@ -171,6 +197,7 @@ class TritonPromoter(TritonHttpControl):
         triton_name: str,
         recorder: PromotionRecorder,
         engine_builder: EngineBuilder,
+        native_converter: NativeConverter | None = None,
         max_batch_size: int = DEFAULT_MAX_BATCH,
         input_size: int = DEFAULT_INPUT_SIZE,
         fp16: bool = True,
@@ -190,6 +217,10 @@ class TritonPromoter(TritonHttpControl):
                 ``labels.txt`` is rendered from the stored labels, and the rows are withdrawn if
                 a later step fails.
             engine_builder: Builds the TensorRT plan (the export image's builder).
+            native_converter: Converts the checkpoint for the frame engine (the export image's
+                converter); required while ``yolo`` is a native family, and then used instead of
+                ``engine_builder`` (``fp16`` and the engine's batch profile do not apply: the
+                engine reads FP32 weights and takes its batching from ``config.pbtxt``).
             max_batch_size: The engine's batch profile maximum and Triton's
                 ``max_batch_size``.
             input_size: Square input side of the engine.
@@ -230,21 +261,45 @@ class TritonPromoter(TritonHttpControl):
         next_version = (max(existing_versions) + 1) if existing_versions else 1
         version_dir = model_dir / str(next_version)
 
+        native = 'yolo' in native_families()
+        if native and native_converter is None:
+            raise PromoteError(
+                'yolo is a native family but this worker has no converter for the frame engine',
+                status_code=500,
+            )
         if on_phase:
             await on_phase('building')
         with tempfile.TemporaryDirectory(prefix='op-promote-') as scratch:
-            built = Path(scratch) / PLAN_FILE
-            await engine_builder(
-                onnx_src, built, max_batch=max_batch_size, input_size=input_size, fp16=fp16
-            )
-            if not await asyncio.to_thread(built.is_file):
-                raise EngineBuildError(
-                    f'job {status.job_id}: the build of {onnx_src.name} returned but left no engine'
+            if native:
+                assert native_converter is not None  # checked above
+                built = Path(scratch) / NATIVE_FOLDER
+                await native_converter(
+                    self._locate_checkpoint(status, onnx_src),
+                    built,
+                    name=triton_name,
+                    version=next_version,
                 )
+                if not await asyncio.to_thread(_is_native_model, built):
+                    raise EngineBuildError(
+                        f'job {status.job_id}: the conversion of {onnx_src.name} returned but left '
+                        f'no {MANIFEST_FILE} and {WEIGHTS_FILE}'
+                    )
+                place = _place_native
+            else:
+                built = Path(scratch) / PLAN_FILE
+                await engine_builder(
+                    onnx_src, built, max_batch=max_batch_size, input_size=input_size, fp16=fp16
+                )
+                if not await asyncio.to_thread(built.is_file):
+                    raise EngineBuildError(
+                        f'job {status.job_id}: the build of {onnx_src.name} returned but left no engine'
+                    )
+                place = _place_plan
             if on_phase:
                 await on_phase('loading')
             saved = await asyncio.to_thread(_read_model_level_files, model_dir)
-            await asyncio.to_thread(_place_plan, built, version_dir)
+            await asyncio.to_thread(place, built, version_dir)
+            forget_family(triton_name)
 
         # The rows come first: labels.txt and class_remap.json are rendered from what was stored,
         # so the registry, not a side file, says what the model's outputs mean (class identity is
@@ -283,6 +338,7 @@ class TritonPromoter(TritonHttpControl):
             await asyncio.to_thread(
                 _roll_back, model_dir, version_dir, saved, keep_folder=bool(existing_versions)
             )
+            forget_family(triton_name)
             raise
 
         logger.info(
@@ -348,6 +404,15 @@ class TritonPromoter(TritonHttpControl):
             raise CheckpointNotFoundError(status.job_id, onnx_path)
         return onnx_path
 
+    @staticmethod
+    def _locate_checkpoint(status: TrainJobStatus, onnx_src: Path) -> Path:
+        """The run's ``best.pt`` (next to ``best.onnx``): the converter reads the checkpoint, whose
+        modules define the graph, not the exported ONNX."""
+        checkpoint = onnx_src.with_suffix('.pt')
+        if not checkpoint.is_file():
+            raise CheckpointNotFoundError(status.job_id, checkpoint)
+        return checkpoint
+
     # ------------------------------------------------------------------
     # Unload — the mirror of promote(): reuses the same
     # ``/v2/repository/models/<name>/{load,unload}`` Triton control
@@ -379,6 +444,7 @@ class TritonPromoter(TritonHttpControl):
             )
 
         await asyncio.to_thread(shutil.rmtree, model_dir, ignore_errors=False)
+        forget_family(triton_name)
         logger.info('train_unload_ok', triton_name=triton_name, model_dir=str(model_dir))
 
         return UnloadResult(
@@ -418,6 +484,27 @@ def _place_plan(built: Path, version_dir: Path) -> None:
         raise
 
 
+def _is_native_model(folder: Path) -> bool:
+    return all((folder / name).is_file() for name in (MANIFEST_FILE, WEIGHTS_FILE))
+
+
+def _place_native(built: Path, version_dir: Path) -> None:
+    """Make ``version_dir`` hold the converted model; the directory appears complete.
+
+    Each file is copied under a dotted name and renamed, the manifest last: the engine loads the
+    latest numbered version and reads ``model.json`` first, so a half-written version is never one.
+    """
+    version_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        for name in (WEIGHTS_FILE, MANIFEST_FILE):
+            staging = version_dir / f'.{name}.partial'
+            shutil.copyfile(built / name, staging)
+            staging.replace(version_dir / name)
+    except BaseException:
+        shutil.rmtree(version_dir, ignore_errors=True)
+        raise
+
+
 def _roll_back(
     model_dir: Path, version_dir: Path, saved: Mapping[str, bytes], *, keep_folder: bool
 ) -> None:
@@ -450,6 +537,7 @@ async def promote_yolo26_to_triton(
     triton_name: str,
     recorder: PromotionRecorder,
     engine_builder: EngineBuilder,
+    native_converter: NativeConverter | None = None,
     max_batch_size: int = DEFAULT_MAX_BATCH,
     input_size: int = DEFAULT_INPUT_SIZE,
     fp16: bool = True,
@@ -464,6 +552,7 @@ async def promote_yolo26_to_triton(
         triton_name=triton_name,
         recorder=recorder,
         engine_builder=engine_builder,
+        native_converter=native_converter,
         max_batch_size=max_batch_size,
         input_size=input_size,
         fp16=fp16,

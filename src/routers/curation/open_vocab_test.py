@@ -31,7 +31,7 @@ from src.services.curation.open_vocab_test_run import (
     run_open_vocab_test,
 )
 from src.services.curation.reprocess_targets import photos_for_image_ids
-from src.services.detection.segmenter_http import SegmenterCallError, segment_image_http
+from src.services.detection.segmenter_http import SegmenterCallError, segment_image_prompts_http
 
 
 @router.post('/open_vocab/test', response_model=OpenVocabTestResponse)
@@ -80,7 +80,7 @@ async def test_open_vocab_target(body: OpenVocabTestRequest) -> OpenVocabTestRes
             image_max_side=body.image_max_side,
             dedup_iou=body.dedup_iou,
             gating=body.gating.model_dump(),
-            segment=segment_image_http,
+            segment=segment_image_prompts_http,
             vlm_visible=vlm_visible,
         )
     except SegmenterCallError as exc:

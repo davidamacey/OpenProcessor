@@ -17,6 +17,7 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine, triton_pool_core
 from src.clients.triton_pool_core import AsyncTritonPool
+from src.config import frame_engine as frame_engine_config
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 
@@ -261,9 +262,9 @@ async def test_a_declined_image_carries_its_reason_and_no_outputs() -> None:
 
 def test_the_address_defaults_to_the_compose_service(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_FRAME_ENGINE_URL', raising=False)
-    assert frame_engine.frame_engine_url() == 'frame-engine:8001'
+    assert frame_engine_config.frame_engine_url() == 'frame-engine:8001'
     monkeypatch.setenv('OP_FRAME_ENGINE_URL', 'fe-gpu2:8001')
-    assert frame_engine.frame_engine_url() == 'fe-gpu2:8001'
+    assert frame_engine_config.frame_engine_url() == 'fe-gpu2:8001'
 
 
 def test_the_engine_answers_every_request_before_this_client_gives_up() -> None:

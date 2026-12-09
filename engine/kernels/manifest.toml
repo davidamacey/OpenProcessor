@@ -157,3 +157,16 @@ entry_points = [
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",
 ]
+
+[[area]]
+project = "op-nn"
+name = "track"
+state = "built"
+entry_points = [
+    "track_features_f32",
+    "track_fft_lines_f32",
+    "track_train_f32",
+    "track_respond_f32",
+    "track_weights_f32",
+    "track_peak_f32",
+]

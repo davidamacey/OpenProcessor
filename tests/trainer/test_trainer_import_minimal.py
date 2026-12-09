@@ -133,3 +133,31 @@ def test_a_stale_schema_stops_the_worker_at_init() -> None:
         timeout=120,
     )
     assert result.stdout.strip() == 'refused:schema revision is not the code head'
+
+
+_COMPARE_PROBE = """
+import sys
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import incumbent_compare
+banned = ('fastapi', 'starlette', 'tritonclient', 'torch', 'ultralytics')
+loaded = sorted({m.split('.')[0] for m in sys.modules if m.split('.')[0] in banned})
+layers = sorted(m for m in sys.modules if m.split('.')[:2] in (['src', 'core'], ['src', 'services']))
+print(','.join(loaded) + '|' + ','.join(layers))
+"""
+
+
+def test_the_incumbent_comparison_imports_only_what_the_trainer_image_carries() -> None:
+    """``incumbent_compare`` asks the model resolver which server holds the incumbent; the resolver
+    and the engine's address (``src.config``) must not drag the web stack into the image."""
+    result = subprocess.run(
+        [sys.executable, '-I', '-c', _COMPARE_PROBE, str(REPO_ROOT), str(TRAINER)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    assert result.stdout.strip() == '|'
+
+
+def test_the_trainer_image_carries_the_model_resolver() -> None:
+    assert 'src/clients/model_server.py ./src/clients/model_server.py' in _stage('trainer')

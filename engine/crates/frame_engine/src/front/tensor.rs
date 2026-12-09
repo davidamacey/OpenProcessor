@@ -1,5 +1,6 @@
-//! `ModelInfer` for the tensor models (card P4.4): the two text towers, called as plain tensor
-//! models beside `frame_engine`. A request carries its inputs in `raw_input_contents`, one entry
+//! `ModelInfer` for the tensor models (card P4.4): every model of the native families (the text
+//! towers, detectors, SCRFD, ArcFace, PP-OCR, the image encoders, the plate reader), called as plain
+//! tensor models beside `frame_engine`. A request carries its inputs in `raw_input_contents`, one entry
 //! per input in the order of `inputs`, each the tensor's elements little-endian, row-major, no
 //! padding; the answer carries its outputs the same way in `raw_output_contents`
 //! (Open Inference Protocol, `inference_grpc.md`, "Raw contents"; the models' tensor table is
@@ -13,8 +14,8 @@
 //! answer is checked against the table again, since a model that answers another datatype or shape
 //! than its configuration says is the engine's fault (`INTERNAL`), not the caller's.
 //!
-//! A tensor call takes no slot of the photo cap (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`): a text query
-//! must not be refused because photos fill it. It is bounded by the request deadline and by the
+//! A tensor call takes no slot of the photo cap (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`): a text query or
+//! a probe of a model must not be refused because photos fill it. It is bounded by the request deadline and by the
 //! model's own queue, which answers `RESOURCE_EXHAUSTED` when full.
 
 use std::sync::Arc;
@@ -283,7 +284,8 @@ fn answer(
             .chain(declared.shape.iter().copied())
             .collect();
         let sized = byte_size(&output.datatype, &output.shape) == Some(output.data.len());
-        if output.datatype != declared.datatype || output.shape != want_shape || !sized {
+        let shaped = output.shape.first() == Some(&rows) && shape_fits(declared, &output.shape);
+        if output.datatype != declared.datatype || !shaped || !sized {
             return Err(engine_error(format!(
                 "{}: output {name} is {} {} with {} bytes, the contract says {} {}",
                 model.name,
@@ -305,9 +307,29 @@ fn answer(
     Ok(response)
 }
 
-/// The tensor model `name`, when the contract serves it.
-pub(super) fn model(name: &str) -> Option<&'static TensorModel> {
+/// The tensor model `name`, when the contract pins it (a shipped model).
+pub(super) fn shipped(name: &str) -> Option<&'static TensorModel> {
     contract().tensor_model(name)
+}
+
+/// The table a tensor call is held to: the contract's for a shipped model, the loaded config's for
+/// a model the repository holds that the contract does not pin.
+pub(super) enum Table {
+    /// A shipped model: `tensor_models` of the contract, fixed at build time.
+    Shipped(&'static TensorModel),
+    /// A repository model: the table of its `config.pbtxt`.
+    Held(Arc<TensorModel>),
+}
+
+impl std::ops::Deref for Table {
+    type Target = TensorModel;
+
+    fn deref(&self) -> &TensorModel {
+        match self {
+            Self::Shipped(model) => model,
+            Self::Held(model) => model,
+        }
+    }
 }
 
 /// The metadata inputs or outputs of `tensors`: the batch dimension (`-1`) first, as the model
@@ -317,11 +339,32 @@ pub(super) fn metadata_shape(tensor: &Tensor) -> Vec<i64> {
 }
 
 impl<P: Pipeline> Front<P> {
+    /// The table of tensor model `name`: the contract's when it pins the model (those answers are
+    /// the shipped ones and stay as they are), else the repository's, which reads the model's own
+    /// `config.pbtxt` so a promoted or bake-off model is served beside the shipped ones. `None`
+    /// for a name neither holds; the plan model's name is never a tensor model.
+    ///
+    /// # Errors
+    ///
+    /// The repository's refusal of a config it cannot table (`INVALID_ARGUMENT`).
+    pub(super) async fn tensor_table(&self, name: &str) -> Result<Option<Table>, Status> {
+        if let Some(model) = shipped(name) {
+            return Ok(Some(Table::Shipped(model)));
+        }
+        let Some(repository) = &self.state.repository else {
+            return Ok(None);
+        };
+        if name == contract().model.name {
+            return Ok(None);
+        }
+        Ok(repository.tensor_model(name).await?.map(Table::Held))
+    }
+
     /// One tensor `ModelInfer`: the checks in the contract's `tensor_check_order` (the unknown
     /// model was answered before this), then the call, bounded by the request's deadline.
     pub(super) async fn infer_tensor(
         &self,
-        model: &'static TensorModel,
+        model: &TensorModel,
         request: ModelInferRequest,
         arrived: Instant,
     ) -> Result<ModelInferResponse, Status> {
@@ -364,5 +407,7 @@ impl<P: Pipeline> Front<P> {
     }
 }
 
+#[cfg(test)]
+mod families_tests;
 #[cfg(test)]
 mod tests;

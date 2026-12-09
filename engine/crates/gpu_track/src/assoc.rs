@@ -52,6 +52,10 @@ pub struct ScoreRule {
     pub min_size: f32,
     /// Smallest total score of a valid pair.
     pub min_overall: f32,
+    /// Weight of the visual-similarity term, used for a pair that has one.
+    pub weight_visual: f32,
+    /// Smallest visual similarity of a valid pair that has one.
+    pub min_visual: f32,
 }
 
 impl ScoreRule {
@@ -64,19 +68,35 @@ impl ScoreRule {
             min_iou,
             min_size: 0.0,
             min_overall: 0.0,
+            weight_visual: 0.0,
+            min_visual: 0.0,
         }
     }
 
     /// The total score of a target box and a detection box, or `None` when the pair is not valid:
-    /// no overlap, or any term or the total under its floor.
+    /// no overlap, or any term or the total under its floor. No visual term.
     #[must_use]
     pub fn score(&self, target: &BBox, det: &BBox) -> Option<f32> {
+        self.score_with(target, det, None)
+    }
+
+    /// As [`Self::score`], with the pair's visual similarity (0 to 1) when a visual tracker
+    /// located the target: the term is weighted into the total and has its floor. A pair with no
+    /// visual similarity is scored on overlap and size alone.
+    #[must_use]
+    pub fn score_with(&self, target: &BBox, det: &BBox, visual: Option<f32>) -> Option<f32> {
         let overlap = iou(target, det);
         let size = size_similarity(target, det);
         if overlap <= 0.0 || overlap < self.min_iou || size < self.min_size {
             return None;
         }
-        let total = self.weight_iou * overlap + self.weight_size * size;
+        let mut total = self.weight_iou * overlap + self.weight_size * size;
+        if let Some(similarity) = visual {
+            if similarity < self.min_visual {
+                return None;
+            }
+            total += self.weight_visual * similarity;
+        }
         (total >= self.min_overall).then_some(total)
     }
 }
@@ -140,13 +160,24 @@ pub fn match_boxes(
     cols: &[BBox],
     allowed: impl Fn(usize, usize) -> bool,
 ) -> Matching {
+    match_boxes_visual(rule, rows, cols, allowed, |_, _| None)
+}
+
+/// As [`match_boxes`], with `visual(row, col)` the pair's visual similarity where the row has one.
+pub fn match_boxes_visual(
+    rule: &ScoreRule,
+    rows: &[BBox],
+    cols: &[BBox],
+    allowed: impl Fn(usize, usize) -> bool,
+    visual: impl Fn(usize, usize) -> Option<f32>,
+) -> Matching {
     let mut candidates = Vec::new();
     for (row, target) in rows.iter().enumerate() {
         for (col, det) in cols.iter().enumerate() {
             if !allowed(row, col) {
                 continue;
             }
-            if let Some(score) = rule.score(target, det) {
+            if let Some(score) = rule.score_with(target, det, visual(row, col)) {
                 candidates.push(Candidate { row, col, score });
             }
         }

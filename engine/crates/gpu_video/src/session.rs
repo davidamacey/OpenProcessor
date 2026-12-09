@@ -1,0 +1,522 @@
+//! One video's decode: packets in, device frames out.
+//!
+//! [`Decoder`] is what the engine's video service drives; [`NvdecDecoder`] is the one that talks to
+//! the card, and the engine's tests drive the service with a stub. A frame reaches the
+//! [`FrameSink`] as device NV12 (P016 for a 10-bit stream) mapped from NVDEC's surface for the
+//! length of the call; the sink must have finished reading it, on its stream, before it returns.
+//!
+//! The parser runs its callbacks on the thread of [`Decoder::decode`]. The sink is lent to them
+//! for exactly that call, so the callbacks can map each picture while the parser still holds it
+//! (after the display callback returns, the parser may reuse the surface).
+
+use std::ffi::c_int;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use cudakit::cudarc::driver::CudaContext;
+
+use crate::demux::{Packet, VideoCodec};
+use crate::error::VideoError;
+use crate::ffi::{
+    CHROMA_420, CreateInfo, CudaVideoCodec, Decoder as Nvdec, DispInfo, Nvcuvid, PacketFlags,
+    Parser, ParserEvents, PicRef, SURFACE_NV12, SURFACE_P016, VideoFormat,
+};
+
+/// The unit of the packets' timestamps in the parser.
+const CLOCK_RATE_HZ: u32 = 1_000_000;
+
+/// The layout of a mapped frame's two planes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    /// 8-bit 4:2:0, a plane of Y then a plane of interleaved UV.
+    Nv12,
+    /// 10 or more bits in 16-bit samples, the same two planes (`cudaVideoSurfaceFormat_P016`).
+    P016,
+}
+
+/// The YCbCr matrix a stream's colours are coded with (ITU-T H.273, `matrix_coefficients`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matrix {
+    /// Rec. 601 (H.273 values 5 and 6), the standard-definition default.
+    Bt601,
+    /// Rec. 709 (value 1), the high-definition default.
+    Bt709,
+    /// Rec. 2020 non-constant luminance (value 9), HDR and wide-gamut video.
+    Bt2020,
+}
+
+/// How the planes of a frame turn into RGB: the stream's matrix and whether its samples use the
+/// full range or the studio swing (16 to 235 in 8 bits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColourSpec {
+    /// The matrix.
+    pub matrix: Matrix,
+    /// `video_full_range_flag`.
+    pub full_range: bool,
+}
+
+/// `matrix_coefficients` and the picture height at and above which an unspecified matrix is read
+/// as Rec. 709 (the rule of FFmpeg's swscale and of NVIDIA's converters).
+const HD_HEIGHT: u32 = 720;
+
+impl ColourSpec {
+    /// The spec of a sequence header's `video_signal_description` (`[flags, primaries, transfer,
+    /// matrix]`, the flags byte holding `video_format` in bits 0 to 2 and the full-range flag in
+    /// bit 3). A matrix the stream leaves unspecified, or one this decoder has no name for, is
+    /// chosen by height: 709 from 720 rows up, 601 below.
+    #[must_use]
+    pub fn from_signal(signal: [u8; 4], height: u32) -> Self {
+        let by_height = if height >= HD_HEIGHT {
+            Matrix::Bt709
+        } else {
+            Matrix::Bt601
+        };
+        let matrix = match signal[3] {
+            1 => Matrix::Bt709,
+            5 | 6 => Matrix::Bt601,
+            9 | 10 => Matrix::Bt2020,
+            _ => by_height,
+        };
+        Self {
+            matrix,
+            full_range: signal[0] & 0b1000 != 0,
+        }
+    }
+}
+
+/// The part of the coded frame the stream shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    /// First column shown.
+    pub left: u32,
+    /// First row shown.
+    pub top: u32,
+    /// One past the last column shown.
+    pub right: u32,
+    /// One past the last row shown.
+    pub bottom: u32,
+}
+
+/// One decoded frame in device memory, valid only inside [`FrameSink::frame`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodedFrame {
+    /// Presentation time of the packet it came from, in microseconds.
+    pub pts_us: i64,
+    /// The plane layout.
+    pub format: PixelFormat,
+    /// Width of the coded picture (the surface's columns).
+    pub coded_width: u32,
+    /// Height of the coded picture (the surface's rows of luma).
+    pub coded_height: u32,
+    /// The shown part of it (the codec's own crop).
+    pub display: Rect,
+    /// How its planes turn into RGB.
+    pub colour: ColourSpec,
+    /// The `CUdeviceptr` of the first luma row.
+    pub luma_ptr: u64,
+    /// Bytes from one row to the next, both planes.
+    pub pitch: usize,
+}
+
+impl DecodedFrame {
+    /// Bytes from `luma_ptr` to the first row of the interleaved chroma plane.
+    #[must_use]
+    pub fn chroma_offset(&self) -> usize {
+        self.pitch * self.coded_height as usize
+    }
+}
+
+/// Takes the frames of a decode.
+pub trait FrameSink {
+    /// One frame, in presentation order within the stream's reordering.
+    ///
+    /// # Errors
+    ///
+    /// Any error stops the decode; it comes back from [`Decoder::decode`].
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError>;
+}
+
+/// A video decoder: packets in, frames to a sink.
+pub trait Decoder: Send {
+    /// Decodes one packet; frames reach `sink` before the call returns.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Bitstream`] for a stream the decoder rejects, [`VideoError::Unsupported`] for
+    /// a sequence the card cannot decode, [`VideoError::Driver`] for a fault of the card, and
+    /// whatever the sink returned.
+    fn decode(&mut self, packet: &Packet, sink: &mut dyn FrameSink) -> Result<(), VideoError>;
+
+    /// Ends the stream: pictures the decoder still holds go to `sink`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Decoder::decode`].
+    fn flush(&mut self, sink: &mut dyn FrameSink) -> Result<(), VideoError>;
+
+    /// The decoder's name, reported in the window counters.
+    fn name(&self) -> &'static str;
+}
+
+fn nvdec_codec(codec: VideoCodec) -> CudaVideoCodec {
+    match codec {
+        VideoCodec::H264 => CudaVideoCodec::H264,
+        VideoCodec::Hevc => CudaVideoCodec::Hevc,
+        VideoCodec::Vp9 => CudaVideoCodec::Vp9,
+        VideoCodec::Av1 => CudaVideoCodec::Av1,
+    }
+}
+
+/// The sink lent to the parser's callbacks for one call.
+struct SinkSlot(Option<*mut dyn FrameSink>);
+
+// SAFETY: the pointer is set at the start of `decode` and cleared before it returns, so it is only
+// ever dereferenced by callbacks on the calling thread while the `&mut dyn FrameSink` it came from
+// is borrowed; between calls the slot is `None`.
+unsafe impl Send for SinkSlot {}
+
+struct Core {
+    lib: Arc<Nvcuvid>,
+    sink: SinkSlot,
+    decoder: Option<Nvdec>,
+    /// What the decoder was made for, to tell a new sequence that needs a new decoder.
+    made_for: Option<(c_int, u32, u32, c_int, u8)>,
+    format: Option<(PixelFormat, u32, u32, [i32; 4], ColourSpec)>,
+    error: Option<VideoError>,
+}
+
+impl Core {
+    fn fail(&mut self, error: VideoError) -> c_int {
+        self.error.get_or_insert(error);
+        0
+    }
+
+    fn set_up(&mut self, format: &VideoFormat) -> Result<c_int, VideoError> {
+        if format.chroma_format != CHROMA_420 {
+            return Err(VideoError::Unsupported(format!(
+                "chroma format {} (only 4:2:0 is decoded)",
+                format.chroma_format
+            )));
+        }
+        let depth = format.bit_depth_luma_minus8;
+        if depth > 2 {
+            return Err(VideoError::Unsupported(format!(
+                "{}-bit samples",
+                u32::from(depth) + 8
+            )));
+        }
+        let caps = self
+            .lib
+            .caps(format.codec, format.chroma_format, u32::from(depth))?;
+        if caps.is_supported == 0 {
+            return Err(VideoError::Unsupported(format!(
+                "the card's decoder does not take this stream (codec {}, {}-bit)",
+                format.codec,
+                u32::from(depth) + 8
+            )));
+        }
+        if format.coded_width > caps.max_width
+            || format.coded_height > caps.max_height
+            || format.coded_width < u32::from(caps.min_width)
+            || format.coded_height < u32::from(caps.min_height)
+        {
+            return Err(VideoError::Unsupported(format!(
+                "a {}x{} picture is outside the decoder's {}x{} to {}x{}",
+                format.coded_width,
+                format.coded_height,
+                caps.min_width,
+                caps.min_height,
+                caps.max_width,
+                caps.max_height
+            )));
+        }
+        let (pixel, surface) = if depth == 0 {
+            (PixelFormat::Nv12, SURFACE_NV12)
+        } else {
+            (PixelFormat::P016, SURFACE_P016)
+        };
+        let surfaces = u32::from(format.min_num_decode_surfaces).max(1);
+        let key = (
+            format.codec,
+            format.coded_width,
+            format.coded_height,
+            surface,
+            depth,
+        );
+        if self.made_for != Some(key) {
+            // A new decoder replaces the old one; the old one must be gone first so the card holds one.
+            self.decoder = None;
+            self.decoder = Some(Nvdec::create(
+                &self.lib,
+                &CreateInfo::for_sequence(format, surfaces, surface),
+            )?);
+            self.made_for = Some(key);
+        }
+        self.format = Some((
+            pixel,
+            format.coded_width,
+            format.coded_height,
+            format.display_area,
+            ColourSpec::from_signal(format.video_signal, format.coded_height),
+        ));
+        Ok(c_int::try_from(surfaces).unwrap_or(c_int::MAX))
+    }
+
+    fn show(&self, info: &DispInfo) -> Result<(), VideoError> {
+        let (Some(decoder), Some((pixel, width, height, area, colour))) =
+            (&self.decoder, self.format)
+        else {
+            return Err(VideoError::Bitstream(
+                "a picture came before any sequence".into(),
+            ));
+        };
+        let Some(sink) = self.sink.0 else {
+            return Err(VideoError::Sink(
+                "a picture was shown outside a decode call".into(),
+            ));
+        };
+        let mapped = decoder.map(info.picture_index, info)?;
+        let clamp = |v: i32| u32::try_from(v).unwrap_or(0);
+        let frame = DecodedFrame {
+            pts_us: info.timestamp,
+            format: pixel,
+            coded_width: width,
+            coded_height: height,
+            display: Rect {
+                left: clamp(area[0]),
+                top: clamp(area[1]),
+                right: clamp(area[2]).min(width),
+                bottom: clamp(area[3]).min(height),
+            },
+            colour,
+            luma_ptr: mapped.device_ptr(),
+            pitch: mapped.pitch(),
+        };
+        // SAFETY: see `SinkSlot`: the slot is set only while `decode` holds the `&mut` it came from.
+        unsafe { (*sink).frame(&frame) }
+    }
+}
+
+/// The callbacks, over the state `NvdecDecoder` shares with them.
+struct Events(Arc<Mutex<Core>>);
+
+impl Events {
+    fn core(&self) -> std::sync::MutexGuard<'_, Core> {
+        lock(&self.0)
+    }
+}
+
+impl ParserEvents for Events {
+    fn sequence(&mut self, format: &VideoFormat) -> c_int {
+        let mut core = self.core();
+        match core.set_up(format) {
+            Ok(surfaces) => surfaces,
+            Err(e) => core.fail(e),
+        }
+    }
+
+    fn decode(&mut self, picture: PicRef<'_>) -> c_int {
+        let mut core = self.core();
+        let result = match &core.decoder {
+            Some(decoder) => decoder.decode(&picture),
+            None => Err(VideoError::Bitstream(
+                "a picture came before any sequence".into(),
+            )),
+        };
+        match result {
+            Ok(()) => 1,
+            Err(e) => core.fail(e),
+        }
+    }
+
+    fn display(&mut self, info: &DispInfo) -> c_int {
+        let mut core = self.core();
+        match core.show(info) {
+            Ok(()) => 1,
+            Err(e) => core.fail(e),
+        }
+    }
+}
+
+/// The card's NVDEC: the library and the device's primary context, from which a decoder is made per video.
+#[derive(Clone)]
+pub struct NvdecFactory {
+    lib: Arc<Nvcuvid>,
+    context: Arc<CudaContext>,
+}
+
+impl NvdecFactory {
+    /// Opens `libnvcuvid` and retains the primary context of device `ordinal` (as
+    /// `CUDA_VISIBLE_DEVICES` numbers it), the one the rest of the engine runs in.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::LibraryMissing`] when there is no `libnvcuvid`, [`VideoError::Context`] when the
+    /// context cannot be made.
+    pub fn open(ordinal: usize) -> Result<Self, VideoError> {
+        let lib = Nvcuvid::open()?;
+        let context = CudaContext::new(ordinal).map_err(|e| VideoError::Context(e.to_string()))?;
+        Ok(Self { lib, context })
+    }
+
+    /// A decoder for one video of `codec`.
+    ///
+    /// # Errors
+    ///
+    /// As [`NvdecDecoder::new`].
+    pub fn decoder(&self, codec: VideoCodec) -> Result<NvdecDecoder, VideoError> {
+        NvdecDecoder::new(&self.lib, Arc::clone(&self.context), codec)
+    }
+}
+
+/// NVDEC on one card, for one video.
+pub struct NvdecDecoder {
+    context: Arc<CudaContext>,
+    core: Arc<Mutex<Core>>,
+    parser: Option<Parser>,
+}
+
+impl NvdecDecoder {
+    /// A decoder for `codec` in `context`'s device. One per video; the card's decoder is made
+    /// when the stream's first sequence header arrives.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Context`] when the context cannot be bound, [`VideoError::Driver`] when the
+    /// parser cannot be made.
+    pub fn new(
+        lib: &Arc<Nvcuvid>,
+        context: Arc<CudaContext>,
+        codec: VideoCodec,
+    ) -> Result<Self, VideoError> {
+        bind(&context)?;
+        let core = Arc::new(Mutex::new(Core {
+            lib: Arc::clone(lib),
+            sink: SinkSlot(None),
+            decoder: None,
+            made_for: None,
+            format: None,
+            error: None,
+        }));
+        let parser = Parser::new(
+            lib,
+            nvdec_codec(codec),
+            CLOCK_RATE_HZ,
+            Box::new(Events(Arc::clone(&core))),
+        )?;
+        Ok(Self {
+            context,
+            core,
+            parser: Some(parser),
+        })
+    }
+
+    fn run(
+        &mut self,
+        sink: &mut dyn FrameSink,
+        call: impl FnOnce(&mut Parser) -> Result<(), VideoError>,
+    ) -> Result<(), VideoError> {
+        bind(&self.context)?;
+        let Some(parser) = self.parser.as_mut() else {
+            return Err(VideoError::Bitstream("the decoder is closed".into()));
+        };
+        let borrowed: *mut (dyn FrameSink + '_) = std::ptr::from_mut(sink);
+        #[expect(
+            clippy::transmute_ptr_to_ptr,
+            reason = "a pointer cast cannot extend a trait object's lifetime bound"
+        )]
+        // SAFETY: only the trait object's lifetime bound is widened (a cast cannot do it), so the
+        // pointer can sit in the shared state; the slot is cleared below before `sink`'s borrow
+        // ends (see `SinkSlot`).
+        let erased = unsafe {
+            std::mem::transmute::<*mut (dyn FrameSink + '_), *mut (dyn FrameSink + 'static)>(
+                borrowed,
+            )
+        };
+        lock(&self.core).sink = SinkSlot(Some(erased));
+        let result = call(parser);
+        let mut core = lock(&self.core);
+        core.sink = SinkSlot(None);
+        // A callback's own error is the cause; the parser only says that it stopped.
+        match core.error.take() {
+            Some(e) => Err(e),
+            None => result.map_err(|e| match e {
+                VideoError::Driver { call, code } => {
+                    VideoError::Bitstream(format!("{call} rejected the stream (status {code})"))
+                }
+                other => other,
+            }),
+        }
+    }
+}
+
+fn lock(core: &Mutex<Core>) -> std::sync::MutexGuard<'_, Core> {
+    core.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn bind(context: &CudaContext) -> Result<(), VideoError> {
+    context
+        .bind_to_thread()
+        .map_err(|e| VideoError::Context(e.to_string()))
+}
+
+impl Decoder for NvdecDecoder {
+    fn decode(&mut self, packet: &Packet, sink: &mut dyn FrameSink) -> Result<(), VideoError> {
+        let flags = PacketFlags {
+            discontinuity: packet.discontinuity,
+        };
+        self.run(sink, |parser| {
+            parser.parse(&packet.data, packet.pts_us, flags)
+        })
+    }
+
+    fn flush(&mut self, sink: &mut dyn FrameSink) -> Result<(), VideoError> {
+        self.run(sink, Parser::end_of_stream)
+    }
+
+    fn name(&self) -> &'static str {
+        "nvdec"
+    }
+}
+
+impl Drop for NvdecDecoder {
+    fn drop(&mut self) {
+        // The parser goes first (no callback can run after it), then the card's decoder with the
+        // context bound; a failure to bind leaves the driver to release them with the context.
+        let _ = bind(&self.context);
+        self.parser = None;
+        lock(&self.core).decoder = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_named_matrix_is_taken_as_signalled() {
+        let spec = |m| ColourSpec::from_signal([0, 0, 0, m], 480);
+        assert_eq!(spec(1).matrix, Matrix::Bt709);
+        assert_eq!(spec(5).matrix, Matrix::Bt601);
+        assert_eq!(spec(6).matrix, Matrix::Bt601);
+        assert_eq!(spec(9).matrix, Matrix::Bt2020);
+    }
+
+    #[test]
+    fn an_unspecified_matrix_follows_the_height() {
+        for unnamed in [0, 2, 3] {
+            let at = |h| ColourSpec::from_signal([0, 0, 0, unnamed], h).matrix;
+            assert_eq!(at(719), Matrix::Bt601);
+            assert_eq!(at(720), Matrix::Bt709);
+            assert_eq!(at(2160), Matrix::Bt709);
+        }
+    }
+
+    #[test]
+    fn the_full_range_flag_is_bit_three_of_the_first_byte() {
+        let full = |b| ColourSpec::from_signal([b, 1, 1, 1], 1080).full_range;
+        assert!(full(0b1000));
+        assert!(full(0b1011));
+        assert!(!full(0b0111));
+        assert!(!full(0));
+    }
+}

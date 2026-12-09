@@ -60,11 +60,11 @@ fn config() -> FrontConfig {
     }
 }
 
-fn stub_front() -> Front<StubPipeline> {
+pub(super) fn stub_front() -> Front<StubPipeline> {
     Front::new(Arc::new(StubPipeline::new(None)), Metrics::new(), config()).0
 }
 
-async fn infer<P: Pipeline>(
+pub(super) async fn infer<P: Pipeline>(
     front: &Front<P>,
     r: ModelInferRequest,
 ) -> Result<ModelInferResponse, Status> {
@@ -74,13 +74,13 @@ async fn infer<P: Pipeline>(
         .map(Response::into_inner)
 }
 
-async fn refusal<P: Pipeline>(front: &Front<P>, r: ModelInferRequest) -> String {
+pub(super) async fn refusal<P: Pipeline>(front: &Front<P>, r: ModelInferRequest) -> String {
     let status = infer(front, r).await.expect_err("refused");
     assert_eq!(status.code(), Code::InvalidArgument, "{status:?}");
     status.message().to_owned()
 }
 
-fn floats(raw: &[u8]) -> Vec<f32> {
+pub(super) fn floats(raw: &[u8]) -> Vec<f32> {
     raw.as_chunks::<4>()
         .0
         .iter()

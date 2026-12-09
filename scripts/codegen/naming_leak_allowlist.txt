@@ -51,11 +51,6 @@ src/config/retired_env.py # spells every retired env-var name on purpose (clean-
 contracts/json/retired_env.json # the generated copy of src/config/retired_env.py (scripts/codegen/retired_env_contract.py) that every Rust server role refuses to start from; it spells the same retired names on purpose
 tests/config/test_retired_env.py # exercises every retired env-var name in src/config/retired_env.py
 
-# docker/segmenter run examples use the retired SAM3_URL name nowhere; the
-# Dockerfile/README hits left are the already-corrected OP_SEGMENTER_URL
-# lines matching scan B's SAM3_* pattern only via the surrounding comment
-# text -- none remain as of this commit.
-
 # Guard-test vendor regexes (built as literal regexes rather than by string
 # concatenation -- either is permitted) and other negative/guard assertions
 # that must spell a retired or vendor name to prove it is absent/rejected.

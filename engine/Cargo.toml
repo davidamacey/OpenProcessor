@@ -12,6 +12,7 @@ members = [
     "crates/gpu_runtime",
     "crates/gpu_sched",
     "crates/gpu_track",
+    "crates/gpu_video",
     "crates/frame_engine",
     "crates/frame_engine_cubins",
     "crates/frame_engine_loadgen",
@@ -90,6 +91,8 @@ lopdf = { version = "=0.47.0", default-features = false }
 # Read-only mapping of the weight files of `gpu_runtime` (https://docs.rs/memmap2/0.9.12).
 memmap2 = "=0.9.12"
 mp4-atom = { version = "=0.17.1", default-features = false, features = ["tokio"] }
+# WebM and Matroska demux (Zlib OR MIT OR Apache-2.0), `gpu_video/src/matroska.rs`.
+matroska-demuxer = "=0.8.1"
 murmur3 = "=0.5.2"
 nvml-wrapper = "=0.13.0"
 object_store = { version = "=0.14.2", default-features = false }

@@ -47,6 +47,11 @@ _FAMILIES = tuple(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) =
 _TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
 _ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
 _ROW_GAP = 1e-3  # a row must lead the next by this share of its score to be compared
+# A row scoring under this is no detection: Ultralytics' `non_max_suppression` and `predict` drop it (default
+# `conf` 0.25, the constant of the registry's NMS recipe), so a photo whose best row is below it is an image the
+# model finds nothing on. The rows of an end-to-end head below it are the top-k filler, whose scores (1e-4 to 1e-3 of
+# a one-class plate model on a photo of faces) carry float noise that is large next to them.
+_FOUND_FLOOR = NMS_CONF
 
 
 @dataclass(frozen=True)
@@ -374,9 +379,14 @@ def _solid_rows(rows: np.ndarray) -> int:
 
     Near-equal scores swap places between two correct forwards (the tail of a top-k list is noise), so a row
     counts only while it scores at least ``_ROW_FLOOR`` of the best and leads the next row by more than
-    ``_ROW_GAP`` of itself. None at all means the images give nothing to compare and is an error.
+    ``_ROW_GAP`` of itself. An image the source finds nothing on (a pose or segmentation model on a photo with
+    no person, a plate model on a photo of faces: its best row scores under ``_FOUND_FLOOR``) has no rows: 0, and
+    the other side must find nothing either (``_output_errors``). Rows that are all tied are an error: there is
+    nothing to compare one by one.
     """
     scores = rows[0, :, 4]
+    if scores[0] < _FOUND_FLOOR:
+        return 0
     n = 0
     for i, score in enumerate(scores):
         gap = score - scores[i + 1] if i + 1 < len(scores) else score
@@ -424,6 +434,12 @@ def _output_errors(
         ('classes', slice(5, 6)),
         *_extra_groups(head, ref.shape[2]),
     ]
+    if n == 0:  # nothing found on this image: the file's forward must find nothing either
+        found = mine[mine[..., 4] >= _FOUND_FLOOR]
+        return {
+            f'{image}.{part}': float(np.abs(found[..., cols]).max()) if found.size else 0.0
+            for part, cols in groups
+        }
     return {
         f'{image}.{part}': reference.relative_error(ref[:, :n, cols], mine[:, :n, cols])
         for part, cols in groups
@@ -440,6 +456,8 @@ def _mask_errors(
     from ultralytics.utils.ops import process_mask
 
     n = _solid_rows(ref['output'])
+    if n == 0:
+        return {f'{image}.masks': float((mine['output'][0, :, 4] >= _FOUND_FLOOR).any())}
     theirs, ours = ref['output'][0, :n], mine['output'][0, :n]
     want = process_mask(
         torch.from_numpy(ref['head.protos'][0]),
@@ -464,6 +482,7 @@ def numeric_checks(
     net = YoloNumpy(src.spec, _file_tensors(folder))
     modules: dict[str, float] = {}
     outputs: dict[str, float] = {}
+    compared_rows = 0
     for image, x in images.items():
         mine = net.run(x)
         ref = (
@@ -476,9 +495,15 @@ def numeric_checks(
         for key, err in errs.items():
             modules[key] = max(modules.get(key, 0.0), err)
         head = src.spec['layers'][-1]
+        if ref['output'].ndim == 3:
+            compared_rows += _solid_rows(ref['output'])
         outputs.update(_output_errors(image, ref['output'], mine['output'], head))
         if head['type'] in ('Segment', 'Segment26'):
             outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
+    if images and compared_rows == 0 and src.spec['layers'][-1]['type'] != 'Classify':
+        raise common.ConversionError(
+            'the final rows have no well-separated leading rows to compare on any image'
+        )
     return modules, outputs
 
 

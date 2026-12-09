@@ -25,6 +25,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.env import EnvError, env_str
+from src.config.frame_engine import frame_engine_url
 from src.config.model_repo import model_repo_dir
 
 
@@ -135,6 +136,13 @@ def model_family(name: str) -> str | None:
     return family
 
 
+def forget_family(name: str) -> None:
+    """Drop the cached family of ``name`` in every repository: a model whose ``model.json`` was just
+    placed, replaced or removed is read again, not after :data:`FAMILY_TTL_S`."""
+    for key in [k for k in _family_cache if k[1] == name]:
+        del _family_cache[key]
+
+
 def server_for(model_name: str) -> ModelServer:
     """The server that serves ``model_name`` now: the engine when its family is native, else Triton."""
     families = native_families()
@@ -159,8 +167,4 @@ def engine_url_for(*model_names: str) -> str | None:
             f'models {", ".join(model_names)} are served by different servers; one call goes to one'
         )
         raise ValueError(msg)
-    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the Triton pool,
-    # which imports ``model_residency``, which imports this module.
-    from src.clients.frame_engine import frame_engine_url
-
     return frame_engine_url()

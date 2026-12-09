@@ -64,8 +64,7 @@ def test_comparison_is_skipped_when_no_incumbent_is_configured(
 def test_an_incumbent_not_ready_on_triton_is_skipped_with_the_reason(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A detector the frame engine runs natively is not in Triton's READY list: the comparison is
-    skipped and the log says why, instead of a bare "not loaded"."""
+    """A candidate Triton does not list READY is skipped, and the log names what was tried."""
     import requests
 
     class _Index:
@@ -82,7 +81,7 @@ def test_an_incumbent_not_ready_on_triton_is_skipped_with_the_reason(
     monkeypatch.setattr(requests, 'post', lambda *_a, **_k: _Index())
     with caplog.at_level('INFO', logger='incumbent_compare'):
         assert incumbent_compare.resolve_incumbent_model_name() is None
-    assert 'OP_FRAME_ENGINE_NATIVE_FAMILIES' in caplog.text
+    assert 'no incumbent model is READY' in caplog.text
     assert 'cars_det' in caplog.text
 
 

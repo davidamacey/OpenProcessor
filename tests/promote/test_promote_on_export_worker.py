@@ -143,3 +143,52 @@ async def test_start_promote_refuses_while_no_export_worker_listens(
         await promote_job.start_promote(
             cast('Any', None), uuid.uuid4(), plan, payload, requested_by='t'
         )
+
+
+def test_the_convert_command_runs_the_yolo_converter_on_the_checkpoint(tmp_path: Path) -> None:
+    promote_tasks = _promote_tasks()
+
+    cmd = promote_tasks.convert_command(
+        tmp_path / 'job-1' / 'best.pt', tmp_path / 'out', name='cars_det', version=2
+    )
+
+    assert cmd[:4] == [sys.executable, '-m', 'weights.yolo', 'convert']
+    assert cmd[4:] == [
+        str(tmp_path / 'job-1' / 'best.pt'),
+        '--out',
+        str(tmp_path / 'out'),
+        '--name',
+        'cars_det',
+        '--version',
+        '2',
+        '--source-url',
+        'training-run:job-1',
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_converter_runs_in_export_and_a_failure_raises_with_the_output_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    promote_tasks = _promote_tasks()
+    seen: dict[str, Any] = {}
+
+    def command(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> list[str]:
+        seen['args'] = (checkpoint, out_dir, name, version)
+        script = (
+            'import os, sys; print(os.getcwd()); print("FAILED: worst error above rtol", flush=True);'
+            ' sys.exit(1)'
+        )
+        return [sys.executable, '-c', script]
+
+    monkeypatch.setattr(promote_tasks, 'convert_command', command)
+
+    with pytest.raises(EngineBuildError, match='worst error above rtol') as err:
+        await promote_tasks.convert_native(
+            tmp_path / 'best.pt', tmp_path / 'out', name='m', version=1
+        )
+
+    assert seen['args'] == (tmp_path / 'best.pt', tmp_path / 'out', 'm', 1)
+    assert 'conversion of best.pt failed (exit 1)' in str(err.value)
+    # weights is imported from export/, so the converter runs there
+    assert str(promote_tasks.EXPORT_DIR) in str(err.value)

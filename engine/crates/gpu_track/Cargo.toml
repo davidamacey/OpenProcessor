@@ -1,6 +1,6 @@
 [package]
 name = "gpu_track"
-description = "Multi-object tracker core: bbox Kalman filter, greedy cascaded association, target lifecycle with shadow tracking, and the NvSORT-equivalent tracker"
+description = "Multi-object tracker core: bbox Kalman filter, greedy cascaded association, target lifecycle with shadow tracking, the NvSORT-equivalent tracker and the correlation-filter visual tracker (NvDCF-equivalent)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,27 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The correlation-filter tracker's device backend (`dcf::device`): the `track` kernels over a frame in
+# device memory. Off, the crate is host-only and forbids unsafe code.
+device = ["dep:cudakit"]
+# The tests that need a card (`tests/device.rs`); a wave runs them. They run the kernels, so the tiers of `gpu_nn` are built in.
+gpu-tests = ["device", "gpu_nn/kernels"]
+
 [dependencies]
+# The device backend's context, streams and buffers, reached as `cudakit::cudarc` (never upstream `cudarc`).
+cudakit = { workspace = true, optional = true }
 # Fixed-size matrices for the Kalman filter (https://docs.rs/nalgebra/0.35.0); the pin the engine already uses.
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
+# The host references and emulations of the `track` kernels (`gpu_nn::reference::track`), which the host
+# backend of the visual tracker runs. Loads CUDA at run time only, so this crate builds without a toolkit.
+gpu_nn = { path = "../gpu_nn" }
 thiserror.workspace = true
 
 [dev-dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+
+[[test]]
+name = "device"
+required-features = ["device"]

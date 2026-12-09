@@ -223,31 +223,47 @@ def public_images(sizes: tuple[int, ...]) -> dict[int, dict[str, np.ndarray]]:
     return out
 
 
+def reference_model(model: Any) -> Any:
+    """A float64 copy of the source model, the converter's reference.
+
+    The check holds the NumPy forward (float64) to 1e-4 of each stage's largest value. PyTorch's own float32
+    forward is not an exact reference at that scale: after 24 blocks of a ViT-L its rounding noise reaches
+    1e-3 at the final norm (the residual stream has outlier channels, so the relative figure is large), which
+    failed the real checkpoint although the NumPy forward and the device agree with ONNX Runtime to 5e-6.
+    The same weights run in float64 (``Module.double``, which converts every parameter and buffer) are the
+    exact answer both are judged against. The live model is not touched.
+    """
+    import copy
+
+    return copy.deepcopy(model).double()
+
+
 def _torch_reference(model: Any, image: np.ndarray) -> dict[str, np.ndarray]:
-    """Every stage of the source model on one ``uint8`` image."""
+    """Every stage of the source model (use :func:`reference_model`'s float64 copy) on one ``uint8`` image."""
     import torch
     import torch.nn.functional as torch_f
 
     captured: dict[str, np.ndarray] = {}
 
     def keep(key: str) -> Any:
-        return lambda _m, _i, out: captured.__setitem__(key, out.detach().numpy()[0])
+        return lambda _m, _i, out: captured.__setitem__(key, out.detach().double().numpy()[0])
 
     handles = [
         model.ln_pre.register_forward_hook(keep('embedded')),
         model.ln_post.register_forward_hook(keep('normed')),
         model.attn_pool.register_forward_hook(
-            lambda _m, _i, out: captured.__setitem__('pooled', out.detach().numpy()[0, 0])
+            lambda _m, _i, out: captured.__setitem__('pooled', out.detach().double().numpy()[0, 0])
         ),
         *[
             block.register_forward_hook(keep(f'block.{i}'))
             for i, block in enumerate(model.transformer.resblocks)
         ],
     ]
-    x = torch.from_numpy(((image.astype(np.float32) / 255.0) - 0.5) / 0.5)[None]
+    dtype = next(model.parameters()).dtype
+    x = torch.from_numpy(((image.astype(np.float64) / 255.0) - 0.5) / 0.5).to(dtype)[None]
     try:
         with torch.no_grad():
-            captured['embedding'] = torch_f.normalize(model(x), dim=-1).numpy()[0]
+            captured['embedding'] = torch_f.normalize(model(x), dim=-1).double().numpy()[0]
     finally:
         for handle in handles:
             handle.remove()
@@ -270,10 +286,11 @@ def numeric_checks(
     net = pe_numpy.PeNumpy(src.spec, _file_tensors(folder))
     modules: dict[str, float] = {}
     outputs: dict[str, float] = {}
+    exact = reference_model(src.model)
     for size, by_name in images.items():
         for name, image in by_name.items():
             mine = net.run(image)
-            ref = _torch_reference(src.model, image)
+            ref = _torch_reference(exact, image)
             cuts = {k: v for k, v in ref.items() if k != 'embedding'}
             errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
             for key, err in errs.items():

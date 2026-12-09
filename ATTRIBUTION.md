@@ -150,12 +150,13 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 
 ## Meta SAM 3 (Segment Anything Model 3)
 
-The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to serve the curation detection cascade's segmenter leg.
+The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to the curation detection cascade's segmenter leg and the open-vocabulary pass, from Rust: the `op-segmenter` binary runs the weights with sam3rs.
 
 ### Repository Information
 
-- **Repository:** https://github.com/facebookresearch/sam3
-- **License (code and weights):** the **SAM License** (Meta's custom
+- **Runtime:** [sam3rs](https://github.com/avencera/sam3rs) 0.4.0 from crates.io (Copyright 2026 Praveen Perera), **Apache-2.0**. The segmenter image carries its licence text and NOTICE at `/usr/share/licenses/sam3rs/`. It is an independent implementation of SAM 3 and contains no weights.
+- **Model repository:** https://github.com/facebookresearch/sam3
+- **License (weights):** the **SAM License** (Meta's custom
   license, not OSI-approved, **not Apache-2.0**; last updated November 19,
   2025), pinned text: https://github.com/facebookresearch/sam3/blob/f1647e8d0c1d280991f4d1b7d974c2704537fe66/LICENSE.
   "SAM Materials" covers the model code, inference-enabling code and
@@ -164,13 +165,14 @@ The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to ser
   reverse engineering and 1(b)(v) sets trade-control restrictions. The
   segmenter image carries the text at `/usr/share/licenses/sam3/LICENSE`.
   Weights are gated on HuggingFace (`facebook/sam3`); requires an
-  accepted gate + `HF_TOKEN` to download.
-- **Model weights:** pulled from HuggingFace at first run (gated; requires `HF_TOKEN`)
+  accepted gate to download.
+- **Model weights:** `model.safetensors`, `vocab.json` and `merges.txt` of `facebook/sam3` at revision `3c879f39826c281e95690f02c7821c4de09afae7` (`model.safetensors`: 3,439,938,512 bytes, Git LFS SHA-256 `6d06f0a5...cc14a`). They are not in the image: the installer fetches them and checks them against SHA-256 values pinned in the repository, and the service reads them from a read-only directory.
+- **Derivative-work note:** whether sam3rs, written to reproduce SAM 3's published architecture, is a derivative of the SAM Materials is not settled. We do not rely on either answer: the SAM License text travels with the image and the service is operated under its terms (attribution, no reverse engineering, trade controls). Details in [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE).
 
 ### Usage in This Project
 
-- the `builder-segmenter` stage of the root `Dockerfile` (the `segmenter` target) pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
-- `docker/segmenter/sam3_backend.py` imports `sam3.model_builder.build_sam3_image_model` and `sam3.model.sam3_image_processor.Sam3Processor`
+- `engine/crates/op_segment` calls `sam3rs::Sam3` (default features off: no Hugging Face client) and `engine/crates/op_segmenter` serves it over HTTP; no SAM 3 or sam3rs source is vendored into this repository
+- the image (`docker/segmenter/Dockerfile`) also carries NVIDIA's cuBLAS 13 from the `nvidia-cublas` pip wheel, pinned by version and SHA-256 in `docker/segmenter/cuda-pins.txt` (NVIDIA's CUDA user-space licence applies to that library)
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
 
 ---
@@ -824,7 +826,7 @@ The following repositories were used as **reference only** (no code directly cop
 ### 5. efwfe/Labely
 
 - **URL:** https://github.com/efwfe/Labely
-- **Usage:** Reference for the shape of a SAM 3 inference service (`services/sam3_inference/main.py`); `docker/segmenter/` is a clean rewrite, not a copy
+- **Usage:** Reference for the shape of the v0.7.0 Python SAM 3 inference service (`services/sam3_inference/main.py`); that service was a clean rewrite, not a copy, and is replaced in v0.8.0 by the Rust `op-segmenter` (`docker/segmenter/`)
 - **What We Learned:**
   - Loading `Sam3Processor` once at process start and serving a single text-prompt segmentation endpoint
 - **License:** README states MIT License (no LICENSE file in the repository as of 2026-05-09)
@@ -921,8 +923,8 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | jellyfin-ffmpeg 8.1.3-2 (`ffmpeg` binary of the `openprocessor` and `openprocessor-library-render` images; source <https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2>, build recipe in its `builder/` folder) | GPL-3.0-or-later (portable GPL build); a separate program run as a child process by the media workers, never linked: no ffmpeg binding (PyAV or similar) is in `src/` or the requirements; the licence text is in the image at `/usr/share/doc/media/` | ✓ Yes |
 | PyExifTool 0.5.6 | GPL-3.0-or-later or BSD (dual; the BSD terms are used) | ✓ Yes |
 | nvidia-ml-py (NVML GPU inventory in the export worker, `requirements-export.txt`) | BSD 3-Clause (NVIDIA) | ✓ Yes |
-| Meta SAM 3 (code) | SAM License (custom; not Apache 2.0) | ✓ Yes, with the license attached (this file + `docker/segmenter/NOTICE`) |
-| Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes (this file + `docker/segmenter/NOTICE`) |
+| sam3rs 0.4.0 (SAM 3 runtime of the segmenter, `engine/crates/op_segment`) | Apache-2.0 | ✓ Yes, licence text and NOTICE in the image (this file + `docker/segmenter/NOTICE`) |
+| Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes, with the licence text in the image (this file + `docker/segmenter/NOTICE`); the image holds no weights |
 | Lucide icons (`@lucide/svelte` 1.83.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
 | MapLibre GL JS (`maplibre-gl` 6.20.0, the map of Cropwright's Map page) | BSD-3-Clause | ✓ Yes (this file) |
 | Photo layout and UI helpers (`justified-layout` 4.1.0, `qrcode` 1.5.4, `svelte-dnd-action` 0.9.x, `thumbhash` 0.1.1, `virtua` 0.56.0; Cropwright frontend) | MIT | ✓ Yes (this file) |
@@ -1047,7 +1049,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | PP-OCRv6 det/rec (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
 | Plate detector (`identity_text_detector`, default install group `identity_text_detector`) | Trained by this project on Open Images V7 (images CC BY 2.0, annotations CC BY 4.0); base `yolo26n.pt` | AGPL-3.0, with the training images' `ATTRIBUTION.csv` and a model card released beside the weights | Yes, under AGPL, as a release asset (the ONNX) |
 | Text reader for marked objects (`identity_text_reader`, default install group `identity_text`) | `cct-s-v2-global-model` of fast-plate-ocr 1.1.0 (https://github.com/ankandrew/fast-plate-ocr); weights from the release `arg-plates` of https://github.com/ankandrew/cnn-ocr-lp | Code MIT; the weights' licence and training data are not stated by the publisher (the release page credits a contributed dataset without terms) | Built by the default install from the publisher's weights, which the owner accepts as published (5 Dec 2026); their licence and training data remain unstated by the publisher. The cloud images carry it too |
-| SAM 3 (segmenter) | `facebook/sam3` (HF, gated, needs `HF_TOKEN`) | SAM License | Yes, with the SAM License attached, but gated |
+| SAM 3 (segmenter) | `facebook/sam3` at a pinned revision (HF, gated; an unchanged ungated mirror exists); fetched by the installer against pinned SHA-256 values | SAM License | Yes, with the SAM License attached, but gated |
 | VLM (labeling assist, BYO -- see `OP_VLM_URL`/`OP_VLM_MODEL`) | Whatever OpenAI-compatible model you configure | Depends on your chosen model/quant | Verify the model card you deploy |
 | Local VLM catalog (`examples/vlm/catalog.tsv`, selected with `openprocessor vlm use`) | The catalog's `hf_repo` column | Each row's model card (the catalog marks which rows are tested) | Models are downloaded from their publisher at runtime, never redistributed here; check each model's license before use |
 
@@ -1139,6 +1141,23 @@ documentation and papers; no DeepStream binary or source is read for it.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
 
+### The visual tracker (`gpu_track::dcf`, area `track`)
+
+Written from the published documentation and papers below; no code is copied and no DeepStream binary or source is read.
+
+- **NVIDIA Gst-nvtracker documentation**, "NvDCF Visual Tracker" and "Visual Tracker Configuration Keys" (DeepStream 9.2):
+  the search-region rule, the feature channel counts (10 colour, 18 gradient), the window focus offset, the
+  learning-rate, channel-weight and desired-response keys, and the use of the response map as visual similarity.
+- **MOSSE** (Bolme, Beveridge, Draper and Lui, "Visual Object Tracking using Adaptive Correlation Filters", CVPR 2010):
+  the correlation filter learned in the Fourier domain as moving averages of `Y * conj(X)` and `X * conj(X)`.
+- **Colour attributes** (Danelljan, Shahbaz Khan, Felsberg and van de Weijer, "Adaptive Color Attributes for Real-Time
+  Visual Tracking", CVPR 2014) and **KCF** (Henriques, Caseiro, Martins and Batista, "High-Speed Tracking with Kernelized
+  Correlation Filters", TPAMI 2015): multi-channel correlation filters on colour-name and HOG features. The colour-name
+  lookup table of the first is not used (the tables NVIDIA's tracker uses are not published); ten soft colour
+  memberships on fixed RGB prototypes stand in, and the gradient channels are half-wave rectified directional derivatives.
+- **CSR-DCF** (Lukezic, Vojir, Cehovin Zajc, Matas and Kristan, "Discriminative Correlation Filter with Channel and
+  Spatial Reliability", CVPR 2017): per-channel reliability weights, here the channel's response at the learned patch.
+
 ---
 
 ## JNA (Java Native Access)
@@ -1203,6 +1222,24 @@ The phone apps are released with **fastlane 2.242.0** (https://github.com/fastla
 ### Usage in This Project
 
 - `src/domain/webvtt.py` reads an SRT or WebVTT caption file with `WebVTT.from_buffer` and writes WebVTT; this project adds only the size and cue bounds and the refusals. It is not vendored or modified.
+
+---
+
+## NVDEC bindings (`engine/crates/gpu_video`)
+
+`crates/gpu_video/src/ffi.rs` declares the structs and entry points of `libnvcuvid`, the NVDEC decoder of the NVIDIA
+driver, which the crate opens at run time (`libloading`) and never links or ships.
+
+- **NVIDIA Video Codec SDK 12.1 headers** (`cuviddec.h`, `nvcuvid.h`; https://developer.nvidia.com/video-codec-sdk;
+  copy read from the `nvidia-video-codec-sdk` 0.4.0 crate, MIT, Copyright 2023 Viliam Vadocz, which vendors them): the
+  headers carry the MIT licence, "Copyright (c) 2010-2023 NVIDIA Corporation. Permission is hereby granted, free of
+  charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software ...". The struct layouts and signatures are written out
+  by hand from them (a subset; the codec-specific picture parameters stay opaque); no header file is copied. The
+  struct sizes are pinned by a unit test against the sizes bindgen derived in that crate.
+- **mp4-atom 0.17.1** (https://github.com/kixelated/mp4-atom, MIT OR Apache-2.0): reads the MP4 and MOV sample tables;
+  a dependency, not vendored.
 
 ---
 

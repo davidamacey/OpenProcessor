@@ -1,0 +1,6 @@
+%YAML:1.0
+# A tracker config with the lists the tracker capture reads switched on.
+TargetManagement:
+  maxShadowTrackingAge: 51
+  outputTerminatedTracks: 1
+  outputShadowTracks: 1

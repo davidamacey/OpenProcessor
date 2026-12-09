@@ -6,9 +6,11 @@ Two files under ``contracts/json/``, read by the native engine and by its contra
   plan faults, the outputs of each branch, the decode routes, the request validation rules and the
   ping policy of protocol version 1. It also carries the front's tensor models (``tensor_models``,
   ``tensor_request_rules``, ``tensor_check_order``): the models whose ``ModelInfer`` is one plain
-  tensor call with no plan, the two text towers, tabled from their Triton ``config.pbtxt`` files
-  (pinned by ``tests/test_frame_engine_contract.py``) and answered in the KServe v2 binary layout. Every list that exists as a constant in the Python wire module
-  or the API's channel options is read from there; what exists only in the engine's front (which
+  tensor call with no plan (every model of the native families: the text towers, detectors, SCRFD,
+  ArcFace, PP-OCR, the image encoders, the plate reader), tabled from the tracked Triton
+  ``config.pbtxt`` files (pinned by ``tests/test_frame_engine_contract.py``) and answered in the
+  KServe v2 binary layout. Every list that exists as a constant in the Python wire module or the
+  API's channel options is read from there; what exists only in the engine's front (which
   the layering rule keeps this script from importing: the shapes, the order of its checks, the
   request validation messages, the server's ping interval) is written out here, each pinned to
   the front's behaviour by ``tests/test_frame_engine_contract.py``.
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import json
 import typing
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from frame_engine_plan_cases import plan_cases
@@ -40,6 +43,7 @@ if TYPE_CHECKING:
 
 
 SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
+MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
     'src/domain/frame_engine_detectors.py',
@@ -47,8 +51,7 @@ SOURCES = [
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
     'src/clients/pe_text_backends.py',
-    'models/pe_text_encoder/config.pbtxt',
-    'models/mobileclip2_s2_text_encoder/config.pbtxt',
+    'models/<name>/config.pbtxt',
     'engine/crates/frame_engine/src/front/tensor.rs',
     'engine/crates/frame_engine/src/front/mod.rs',
     'scripts/codegen/frame_engine_plan_cases.py',
@@ -141,7 +144,7 @@ TENSOR_REQUEST_RULES: list[dict[str, str]] = [
 ]  # fmt: skip
 
 #: The checks of a tensor ``ModelInfer``, in the order the front runs them (no in-flight cap: a
-#: text query is not a photo; the model's own bounded queue answers ``RESOURCE_EXHAUSTED``).
+#: tensor call is not a photo; the model's own bounded queue answers ``RESOURCE_EXHAUSTED``).
 TENSOR_CHECK_ORDER: list[dict[str, str]] = [
     {'check': 'unknown_model', 'status': 'NOT_FOUND'},
     {'check': 'request', 'status': 'INVALID_ARGUMENT'},
@@ -149,32 +152,42 @@ TENSOR_CHECK_ORDER: list[dict[str, str]] = [
 ]
 
 
-def tensor_models() -> list[dict[str, Any]]:
-    """The models whose ``ModelInfer`` is one plain tensor call, answered beside ``frame_engine``
-    (card P4.4): the PE text tower and the MobileCLIP text tower. ``shape`` leaves out the batch
-    dimension, as a Triton ``config.pbtxt`` does (``-1`` is a free dimension); a request's first
-    dimension is the batch, from 1 to ``max_batch_size``. Pinned to each model's ``config.pbtxt``
-    by ``tests/test_frame_engine_contract.py``."""
-    from src.clients import pe_text_backends as pe
-    from src.config.settings import TritonModelConfig
-
-    def tensor(name: str, datatype: str, *shape: int) -> dict[str, Any]:
-        return {'name': name, 'datatype': datatype, 'shape': list(shape)}
-
+def _config_tensors(entries: Any, datatypes: Any) -> list[dict[str, Any]]:
     return [
         {
-            'name': pe.PE_TEXT_TRITON_MODEL,
-            'max_batch_size': 32,
-            'inputs': [tensor(pe.PE_TEXT_INPUT, 'INT64', -1)],
-            'outputs': [tensor(pe.PE_TEXT_OUTPUT, 'FP32', 1024)],
-        },
-        {
-            'name': TritonModelConfig.CLIP_TEXT_MODEL,
-            'max_batch_size': 64,
-            'inputs': [tensor('text_tokens', 'INT64', 77)],
-            'outputs': [tensor('text_embeddings', 'FP32', 512)],
-        },
+            'name': entry.name,
+            'datatype': datatypes.Name(entry.data_type).removeprefix('TYPE_'),
+            'shape': list(entry.dims),
+        }
+        for entry in entries
     ]
+
+
+def tensor_models(models_dir: Path = MODELS_DIR) -> list[dict[str, Any]]:
+    """The models whose ``ModelInfer`` is one plain tensor call, answered beside ``frame_engine``
+    (cards P4.4 and the tensor front of every family): one entry for each tracked
+    ``models/<name>/config.pbtxt`` (the two text towers, the detectors, SCRFD, ArcFace, the PP-OCR
+    pair, the PE and MobileCLIP image encoders, the plate reader), read with Triton's own
+    ``ModelConfig`` message (``tritonclient.grpc.model_config_pb2``, the proto the server parses
+    ``config.pbtxt`` with) in name order. ``shape`` leaves out the batch dimension, as a
+    ``config.pbtxt`` does (``-1`` is a free dimension); a request's first dimension is the batch,
+    from 1 to ``max_batch_size``. Pinned to each file by ``tests/test_frame_engine_contract.py``."""
+    from google.protobuf import text_format
+    from tritonclient.grpc import model_config_pb2
+
+    datatypes = model_config_pb2.DataType
+    found: list[dict[str, Any]] = []
+    for path in sorted(models_dir.glob('*/config.pbtxt')):
+        config = text_format.Parse(path.read_text(encoding='utf-8'), model_config_pb2.ModelConfig())
+        found.append(
+            {
+                'name': config.name,
+                'max_batch_size': config.max_batch_size,
+                'inputs': _config_tensors(config.input, datatypes),
+                'outputs': _config_tensors(config.output, datatypes),
+            }
+        )
+    return found
 
 
 #: The request faults of ``parse_request`` (``engine/crates/frame_engine/src/wire/request.rs``). Every one answers

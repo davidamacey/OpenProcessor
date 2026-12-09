@@ -8,9 +8,12 @@
 //! nothing loads unless asked; a loaded model is unloaded before it is loaded again; an unload of
 //! a model that is not loaded is accepted (the Python callers send it before every reload).
 
+use std::sync::Arc;
+
 use tonic::Status;
 
 use crate::proto::{ModelConfig, ModelStatistics};
+use crate::wire::contract::TensorModel;
 
 /// One row of the repository index.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +22,9 @@ pub struct IndexEntry {
     pub name: String,
     /// The version directory this row is about; empty for a model with none.
     pub version: String,
-    /// `READY`, `LOADING`, `UNLOADING`, `UNAVAILABLE`, or empty for a model never asked to load.
+    /// `READY`, `LOADING`, `UNLOADING` or `UNAVAILABLE` (a model never asked to load is
+    /// `UNAVAILABLE` with the reason `unloaded`, as in Triton's explicit mode); empty only for a
+    /// version that is on disk and not the one served.
     pub state: &'static str,
     /// Why the model is in that state, when the engine knows.
     pub reason: String,
@@ -83,6 +88,13 @@ pub trait ModelRepository: Send + Sync + 'static {
 
     /// The statistics of `name` (every model when empty).
     async fn statistics(&self, name: &str) -> Result<Vec<ModelStatistics>, RepositoryError>;
+
+    /// The tensor table of `name` (its inputs, outputs and batch limit), from the config the
+    /// repository holds: the loaded model's own while it is loaded, else the file on disk.
+    /// `None` when the repository has no such model; the front tables a shipped model from the
+    /// contract and asks here only for a model the contract does not pin (a promoted or
+    /// bake-off model).
+    async fn tensor_model(&self, name: &str) -> Result<Option<Arc<TensorModel>>, RepositoryError>;
 
     /// Whether `name` serves calls now.
     fn is_ready(&self, name: &str) -> bool;
