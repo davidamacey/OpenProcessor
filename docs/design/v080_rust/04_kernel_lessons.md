@@ -67,6 +67,9 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - **Host `cargo check`/`clippy` of a kernel crate on stable needs `RUSTC_BOOTSTRAP=1`** (E0554 otherwise);
   `cargo oxide` sets it itself.
 - **The hidden unroll marker changed form** to `__unroll_config(const { __unroll_factor(N) })` (found in sam3rs).
+- **The tensor-core area built unchanged.** `convmma` (mma.sync, cp.async, ldmatrix-free fragments, shared memory above
+  48 KiB for no tile) compiled on v0.5.0 with no source change; `ptxas -v` for sm_80 shows no spills, 61 to 100 registers
+  for the five tile entries, 140 for the fused attention, and local frames of 48 to 160 bytes (fragment arrays).
 - **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
   `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
   (ledger U1).

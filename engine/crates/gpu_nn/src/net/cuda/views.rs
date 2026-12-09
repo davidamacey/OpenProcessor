@@ -53,6 +53,8 @@ pub(super) struct Table {
     pub(super) u32_read: Vec<Alias<u32>>,
     pub(super) u32_write: Vec<Alias<u32>>,
     pub(super) u64_write: Vec<Alias<u64>>,
+    pub(super) u16_read: Vec<Alias<u16>>,
+    pub(super) u16_write: Vec<Alias<u16>>,
 }
 
 impl Table {
@@ -73,6 +75,8 @@ impl Table {
         check::<u32>(&pools.u32_read, bytes)?;
         check::<u32>(&pools.u32_write, bytes)?;
         check::<u64>(&pools.u64_write, bytes)?;
+        check::<u16>(&pools.u16_read, bytes)?;
+        check::<u16>(&pools.u16_write, bytes)?;
         let (base, _guard) = arena.device_ptr(stream);
         Ok(Self {
             f32_read: make(stream, base, &pools.f32_read),
@@ -80,6 +84,8 @@ impl Table {
             u32_read: make(stream, base, &pools.u32_read),
             u32_write: make(stream, base, &pools.u32_write),
             u64_write: make(stream, base, &pools.u64_write),
+            u16_read: make(stream, base, &pools.u16_read),
+            u16_write: make(stream, base, &pools.u16_write),
         })
     }
 }
@@ -111,7 +117,7 @@ fn make<T>(stream: &Arc<CudaStream>, base: u64, spans: &Spans) -> Vec<Alias<T>> 
             // the arena allocation `base` points into and starts aligned for `T`, so the pointer is
             // valid for `len` elements of `T`. The memory is zeroed or written by earlier launches
             // before a kernel reads it (the arena is allocated with `alloc_zeros`) and every `f32`,
-            // `u32` and `u64` bit pattern is valid. The slice is wrapped in an `Alias` at once,
+            // `u32`, `u64` and `u16` bit pattern is valid. The slice is wrapped in an `Alias` at once,
             // which never frees it.
             let slice = unsafe { stream.upgrade_device_ptr::<T>(base + span.byte, span.len) };
             Alias(ManuallyDrop::new(slice))
@@ -126,6 +132,14 @@ pub(super) fn f32_weights(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<
     // store (`transmute` returns `None` if the buffer is shorter than `len` floats); device
     // allocations are 256-byte aligned and every bit pattern is a valid `f32`.
     unsafe { bytes.transmute::<f32>(len) }
+}
+
+/// `bytes` as `len` FP16 values (as `u16` bits): a tensor-core convolution's weights, uploaded as FP16.
+pub(super) fn f16_weights(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<'_, u16>> {
+    // SAFETY: the caller uploaded the tensor as an FP16 tensor of `len` elements (`transmute`
+    // returns `None` if the buffer is shorter than `len` halves); device allocations are 256-byte
+    // aligned and every bit pattern is a valid `u16`.
+    unsafe { bytes.transmute::<u16>(len) }
 }
 
 /// `bytes` as `len` `i32` token ids: the program's token input, uploaded as little-endian words.

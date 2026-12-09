@@ -141,7 +141,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "convmma"
-state = "source-only"
+state = "built"
 entry_points = [
     "convmma_f16_t64x128",
     "convmma_f16_t64x64w8",

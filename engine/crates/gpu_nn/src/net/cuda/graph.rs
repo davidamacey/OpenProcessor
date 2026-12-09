@@ -169,7 +169,9 @@ impl CapturedSession {
     /// # Errors
     ///
     /// [`CudaRunError::Operands`] for a batch the session was not built for or an input of the
-    /// wrong size; the driver's error for a failed copy, replay or read.
+    /// wrong size; [`CudaRunError::Fp16Overflow`] when an FP16 pass flagged a value FP16 cannot hold
+    /// (nothing is returned: the caller reruns the batch in FP32); the driver's error for a failed
+    /// copy, replay or read.
     pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, CudaRunError> {
         let (graph, bound) = self
             .graphs
@@ -184,6 +186,9 @@ impl CapturedSession {
         }
         self.runner.upload_input(input, &mut self.input)?;
         graph.launch()?;
+        if bound.overflowed(&self.runner)? {
+            return Err(CudaRunError::Fp16Overflow);
+        }
         bound.read_output(&self.runner)
     }
 

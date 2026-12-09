@@ -4,13 +4,15 @@
 //! [`gpu_runtime::planner::plan`] places buffers whose steps do not overlap on the same bytes
 //! ("greedy by size", as TensorFlow Lite's and ONNX Runtime's planners do); the arena a model needs
 //! for a batch is exactly [`Arena::total_bytes`], which `ModelBuilder::scratch_bytes` returns.
-//! The FP16 plan (card P2.3) halves the sizes of the buffers an FP16 kernel reads and writes
-//! through the same function.
+//! The FP16 plan packs the buffers of an [`Fp16Program`] (two bytes for what the tensor-core
+//! kernels touch, four for the FP32 island, plus the casts' and the attention's scratch) through the
+//! same function.
 
 pub mod tune;
 
+use gpu_nn::net::Program;
+use gpu_nn::net::fp16::{Fp16Error, Fp16Program};
 use gpu_nn::net::host::Arena;
-use gpu_nn::net::{BufferId, ConvKind, Program, Step};
 use gpu_runtime::{PlanError, TensorLife, planner};
 
 /// The precision of the activations a forward pass keeps in the arena.
@@ -19,7 +21,7 @@ pub enum Precision {
     /// FP32 everywhere: the reference.
     Fp32,
     /// FP16 activations for the steps that have FP16 kernels (the tensor-core convolution, the
-    /// pools, the upsample and the attention); every other step keeps four-byte buffers.
+    /// pools, the upsample and the attention); the heads stay FP32 behind casts.
     Fp16,
 }
 
@@ -34,33 +36,16 @@ impl Precision {
     }
 }
 
-/// Bytes per element of every buffer of `program` at `precision`.
-///
-/// A buffer is two bytes in FP16 when every step that touches it has an FP16 kernel; the
-/// end-to-end decode reads the class and box maps as FP16 but keeps its own buffers (indices,
-/// selections, rows) as four-byte words.
-fn element_bytes(program: &Program, precision: Precision) -> Vec<u64> {
-    let mut half = vec![precision == Precision::Fp16; program.buffers.len()];
-    let mut demote = |id: BufferId| {
-        if let Some(slot) = half.get_mut(id.0 as usize) {
-            *slot = false;
-        }
-    };
-    for step in &program.steps {
-        match step {
-            Step::First(_) | Step::MaxPool5(_) | Step::Upsample2(_) | Step::Attn(_) => {}
-            Step::Conv(c) if c.kind == ConvKind::Dense => {}
-            Step::Decode(d) => {
-                for id in step.buffers() {
-                    if id != d.cls && id != d.boxes {
-                        demote(id);
-                    }
-                }
-            }
-            other => other.buffers().into_iter().for_each(&mut demote),
-        }
-    }
-    half.into_iter().map(|h| if h { 2 } else { 4 }).collect()
+/// Why an arena could not be planned.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ArenaError {
+    /// The packing failed (a size overflows).
+    #[error(transparent)]
+    Plan(#[from] PlanError),
+    /// The program has no FP16 form.
+    #[error(transparent)]
+    Fp16(#[from] Fp16Error),
 }
 
 /// The arena of `program` for `batch` images of activations at `precision`.
@@ -69,28 +54,28 @@ fn element_bytes(program: &Program, precision: Precision) -> Vec<u64> {
 ///
 /// # Errors
 ///
+/// [`ArenaError::Plan`] when a size overflows; [`ArenaError::Fp16`] when `precision` is FP16 and the
+/// program has no FP16 form (the max-blur pool, a convolution input off a multiple of 8 channels).
+pub fn arena(program: &Program, batch: usize, precision: Precision) -> Result<Arena, ArenaError> {
+    match precision {
+        Precision::Fp32 => Ok(pack(&program.buffer_lives(batch))?),
+        Precision::Fp16 => Ok(arena_fp16(&Fp16Program::new(program)?, batch)?),
+    }
+}
+
+/// The arena of an FP16 program for `batch` images.
+///
+/// # Errors
+///
 /// [`PlanError`] when a size overflows.
-pub fn arena(program: &Program, batch: usize, precision: Precision) -> Result<Arena, PlanError> {
-    let bytes = element_bytes(program, precision);
-    let lives: Vec<TensorLife> = program
-        .lifetimes()
+pub fn arena_fp16(fp: &Fp16Program, batch: usize) -> Result<Arena, PlanError> {
+    pack(&fp.buffer_lives(batch))
+}
+
+fn pack(lives: &[(u64, u32, u32)]) -> Result<Arena, PlanError> {
+    let lives: Vec<TensorLife> = lives
         .iter()
-        .enumerate()
-        .map(|(i, span)| match span {
-            Some((first, last)) => {
-                let desc = &program.buffers[i];
-                TensorLife {
-                    bytes: (batch * desc.rows * desc.c) as u64 * bytes[i],
-                    first: *first,
-                    last: *last,
-                }
-            }
-            None => TensorLife {
-                bytes: 0,
-                first: 0,
-                last: 0,
-            },
-        })
+        .map(|&(bytes, first, last)| TensorLife { bytes, first, last })
         .collect();
     let plan = planner::plan(&lives)?;
     Ok(Arena {
@@ -102,8 +87,9 @@ pub fn arena(program: &Program, batch: usize, precision: Precision) -> Result<Ar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpu_nn::net::{BufferDesc, View};
-    use gpu_nn::net::{Conv, ConvKind, ProgramInput, WeightDesc, WeightId};
+    use gpu_nn::net::{
+        BufferDesc, BufferId, Conv, ConvKind, ProgramInput, Step, View, WeightDesc, WeightId,
+    };
     use gpu_nn::shape::Activation;
 
     fn conv(src: u32, dst: u32, kind: ConvKind) -> Step {
@@ -140,29 +126,34 @@ mod tests {
     }
 
     #[test]
-    fn the_fp16_arena_halves_buffers_whose_steps_all_have_fp16_kernels() {
-        let all_dense = program(vec![
+    fn the_fp16_arena_is_no_larger_than_the_fp32_one_for_a_program_of_fp16_steps() {
+        // Two dense convolutions; the answer buffer is the island's, so it stays four bytes and a
+        // twin of two bytes holds what the last convolution writes, alive with it at the cast: for
+        // a program this short the peak is the same (the real model's, in `device_fp16_lowering`,
+        // is smaller).
+        let p = program(vec![
             conv(0, 1, ConvKind::Dense),
             conv(1, 2, ConvKind::Dense),
         ]);
-        let fp32 = arena(&all_dense, 2, Precision::Fp32)
-            .expect("a plan")
-            .total_bytes;
-        let fp16 = arena(&all_dense, 2, Precision::Fp16)
-            .expect("a plan")
-            .total_bytes;
-        // Three buffers, at most two alive at once, 256 bytes aligned: exactly half.
-        assert_eq!((fp32, fp16), (2 * 2 * 16 * 8 * 4, 2 * 2 * 16 * 8 * 2));
+        let fp32 = arena(&p, 2, Precision::Fp32).expect("a plan").total_bytes;
+        let fp16 = arena(&p, 2, Precision::Fp16).expect("a plan").total_bytes;
+        assert!(fp16 <= fp32, "{fp16} against {fp32}");
     }
 
     #[test]
-    fn a_depthwise_step_keeps_its_buffers_four_bytes_wide() {
-        let mixed = program(vec![
-            conv(0, 1, ConvKind::Dense),
-            conv(1, 2, ConvKind::Depthwise),
-        ]);
-        let bytes = element_bytes(&mixed, Precision::Fp16);
-        assert_eq!(bytes, [2, 4, 4]);
-        assert_eq!(element_bytes(&mixed, Precision::Fp32), [4, 4, 4]);
+    fn a_program_with_no_fp16_form_is_refused_by_the_fp16_plan_only() {
+        let mut p = program(vec![conv(0, 1, ConvKind::Dense)]);
+        let Step::Conv(c) = &mut p.steps[0] else {
+            panic!("a convolution")
+        };
+        c.src.c = 12;
+        c.wc = 16;
+        p.buffers[0].c = 12;
+        p.weights[0].len = 8 * 16;
+        assert!(arena(&p, 1, Precision::Fp32).is_ok());
+        assert!(matches!(
+            arena(&p, 1, Precision::Fp16),
+            Err(ArenaError::Fp16(Fp16Error::ConvInput { .. }))
+        ));
     }
 }

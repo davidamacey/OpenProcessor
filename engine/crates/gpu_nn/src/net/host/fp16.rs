@@ -21,6 +21,7 @@ use super::{
     Attn, ConvKind, ConvShape, FirstConv, HostError, Layout, MapShape, Memory, Pool, Residual,
     Step, View,
 };
+use crate::net::fp16::{AttnForm, attention_form};
 use crate::net::{Conv, WeightId};
 use crate::reference::convmma;
 use crate::reference::storage::Storage;
@@ -174,17 +175,17 @@ pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
     let (qkv, base) = read(mem, a.qkv);
     let layout: Layout = mem.layout(a.qkv.buf);
     let qkv = &qkv[base..];
-    let out = if shape.key_dim == 32 && shape.head_dim == 64 {
-        convmma::attn_flash(&shape, qkv, layout)
-    } else if shape.tokens.is_multiple_of(8) && shape.key_dim.is_multiple_of(8) {
-        convmma::attn_gemm(&shape, qkv, layout)
-    } else {
-        // The FP32 kernel between two casts.
-        let wide: Vec<f32> = qkv.iter().map(|v| v.to_f32()).collect();
-        let island = attn_emulate(&shape, &wide, layout);
-        crate::reference::yolo::AttnOut {
-            ctx: island.ctx.iter().map(|v| f16::store(*v)).collect(),
-            v: island.v.iter().map(|v| f16::store(*v)).collect(),
+    let out = match attention_form(&shape) {
+        AttnForm::Flash => convmma::attn_flash(&shape, qkv, layout),
+        AttnForm::Gemm => convmma::attn_gemm(&shape, qkv, layout),
+        AttnForm::Island => {
+            // The FP32 kernel between two casts.
+            let wide: Vec<f32> = qkv.iter().map(|v| v.to_f32()).collect();
+            let island = attn_emulate(&shape, &wide, layout);
+            crate::reference::yolo::AttnOut {
+                ctx: island.ctx.iter().map(|v| f16::store(*v)).collect(),
+                v: island.v.iter().map(|v| f16::store(*v)).collect(),
+            }
         }
     };
     write(mem, a.ctx, shape.tokens, &out.ctx);
