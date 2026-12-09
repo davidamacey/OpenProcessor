@@ -85,6 +85,26 @@ pub fn assert_close(what: &str, got: &[f32], want: &[f32], rtol: f32) {
 /// score. Two scores that `PyTorch`'s f32 and this crate's f64 sums leave equal or a rounding apart may
 /// swap places, which is why the order is not compared.
 pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
+    assert_rows_within(what, got, want, |value, _| 1e-3 + 1e-4 * value.abs());
+}
+
+/// The same set of rows for two FP16 runs (the device's and the host emulation's): a coordinate or
+/// score may differ by one FP16 step of the quantity it was decoded from. The network input is
+/// 64 pixels, so a coordinate's step is `64 * 2^-10`; a score's is `2^-10` (it lies in [0, 1]).
+/// Measured on an RTX A6000: the largest difference of matched rows is 0.027 pixel and 4.9e-4 score.
+pub fn assert_same_fp16_rows(what: &str, got: &[f32], want: &[f32]) {
+    const STEP: f32 = 1.0 / 1024.0;
+    assert_rows_within(what, got, want, |_, column| {
+        if column == 4 { STEP } else { 64.0 * STEP }
+    });
+}
+
+fn assert_rows_within(
+    what: &str,
+    got: &[f32],
+    want: &[f32],
+    tolerance: impl Fn(f32, usize) -> f32,
+) {
     assert_eq!(got.len(), want.len(), "{what}: length");
     let rows = |v: &[f32]| v.chunks(6).map(<[f32]>::to_vec).collect::<Vec<_>>();
     let (got, want) = (rows(got), rows(want));
@@ -100,7 +120,8 @@ pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
                 && g.iter()
                     .zip(w)
                     .take(5)
-                    .all(|(a, b)| (a - b).abs() <= 1e-3 + 1e-4 * b.abs())
+                    .enumerate()
+                    .all(|(column, (a, b))| (a - b).abs() <= tolerance(*b, column))
         });
         let i = at.unwrap_or_else(|| panic!("{what}: no row matches {w:?}"));
         free[i] = false;

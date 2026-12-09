@@ -11,7 +11,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir};
+use common::{
+    assert_same_fp16_rows, assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir,
+};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
@@ -36,7 +38,12 @@ fn card() -> Option<Card> {
         return None;
     }
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
+    // The weight store shares the runtime's context: a graph capture pauses cudarc's event
+    // tracking on that context only.
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
+    );
     let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
     let gov = Arc::new(
         EvictingGovernor::new(
@@ -51,7 +58,6 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
     Some(Card { runtime, store })
 }
 
@@ -294,7 +300,7 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
         .zip(rows(&want.answers))
         .enumerate()
     {
-        assert_same_rows(&format!("image {i}"), g, &w);
+        assert_same_fp16_rows(&format!("image {i}"), g, &w);
     }
     let one = image.len() / 2;
     let alone = device
