@@ -2,7 +2,7 @@
 
 Scheduled every 60 s only under ``OP_TRITON_ON_DEMAND=true`` with ``OP_TRITON_IDLE_UNLOAD_S`` above 0
 (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
-them to Triton's HTTP API and to the marker, ``deployment_settings('triton_model_residency')``
+them to the model servers' control APIs (``src/services/models/triton_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
 

@@ -12,6 +12,7 @@ import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.grpc import InferInput, InferRequestedOutput
 
 from src.clients.model_residency import ensure_loaded
+from src.clients.model_server import engine_url_for
 from src.clients.triton_client_manager import TritonClientManager
 from src.clients.triton_deadline import ainfer_with_deadline
 from src.config import get_settings
@@ -41,9 +42,9 @@ class EmbeddingService:
     async def _get_client(self) -> grpcclient_aio.InferenceServerClient:
         """Get async Triton client (lazy init)."""
         if self._triton_client is None:
-            self._triton_client = await TritonClientManager.get_async_client(
-                self.settings.triton_url
-            )
+            # the text tower of a native family is the frame engine's, not Triton's
+            url = engine_url_for(self.settings.models.CLIP_TEXT_MODEL) or self.settings.triton_url
+            self._triton_client = await TritonClientManager.get_async_client(url)
         return self._triton_client
 
     # =========================================================================

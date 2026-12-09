@@ -1,7 +1,11 @@
 """
-Triton Model Control Service.
+Model control: dynamic loading, unloading and reading of the models of the repository.
 
-Provides interface for dynamic model loading/unloading via Triton's HTTP API.
+Each call goes to the server that serves the model (:mod:`src.clients.model_server`): the frame
+engine's gRPC repository API for a model of a family named in ``OP_FRAME_ENGINE_NATIVE_FAMILIES``
+(:class:`~src.clients.engine_control.EngineControl`), Triton's HTTP API for every other model. The
+repository index is both servers' rows, each model's row from the server that serves it. With no native
+family named, the engine is never asked. The class keeps its name until the switch deletes Triton.
 """
 
 import asyncio
@@ -11,7 +15,10 @@ from typing import Any
 
 import httpx
 
+from src.clients.engine_control import EngineControl
+from src.clients.model_server import ModelFamilyError, ModelServer, native_families, server_for
 from src.config import get_settings
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -83,7 +90,12 @@ class TritonControlService:
         self.timeout = 60.0
 
     async def load_model(self, model_name: str) -> tuple[bool, str]:
-        """Load a model into Triton."""
+        """Load a model into the server that serves it."""
+        try:
+            if server_for(model_name) is ModelServer.ENGINE:
+                return await self._load_on_engine(model_name)
+        except (ModelFamilyError, RetryExhaustedError) as e:
+            return False, f'Load refused: {e}'
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await load_model_safely(client, self.http_url, model_name)
@@ -104,8 +116,25 @@ class TritonControlService:
         except httpx.HTTPError as e:
             return False, f'Load error: {e}'
 
+    async def _load_on_engine(self, model_name: str) -> tuple[bool, str]:
+        """The engine's load, with Triton's rule (``load_model_safely``): a READY model is unloaded
+        first, because the engine refuses a load of a loaded model."""
+        control = EngineControl()
+        if await control.is_ready(model_name):
+            await control.unload(model_name)
+        await control.load(model_name)
+        logger.info(f'Loaded model {model_name} into the frame engine')
+        return True, f'Model {model_name} loaded successfully'
+
     async def unload_model(self, model_name: str) -> tuple[bool, str]:
-        """Unload a model from Triton."""
+        """Unload a model from the server that serves it."""
+        try:
+            if server_for(model_name) is ModelServer.ENGINE:
+                await EngineControl().unload(model_name)
+                logger.info(f'Unloaded model {model_name} from the frame engine')
+                return True, f'Model {model_name} unloaded successfully'
+        except (ModelFamilyError, RetryExhaustedError) as e:
+            return False, f'Unload refused: {e}'
         endpoint = f'{self.http_url}/v2/repository/models/{model_name}/unload'
 
         try:
@@ -122,12 +151,26 @@ class TritonControlService:
             return False, f'Unload error: {e}'
 
     async def get_repository_index(self) -> list[dict[str, Any]]:
-        """Every model in the repository with its state.
+        """Every model in the repository with its state, each model's row from the server that serves it.
 
         Raises:
-            UpstreamError: Triton cannot answer (unreachable, a non-2xx reply or an unreadable
+            UpstreamError: a server cannot answer (unreachable, a non-2xx reply or an unreadable
                 body). An outage is not an empty repository: callers that can degrade catch it.
         """
+        rows = await self._triton_index()
+        if not native_families():
+            return rows
+        try:
+            engine_rows = await EngineControl().index()
+        except RetryExhaustedError as e:
+            logger.warning(f'Failed to get the engine repository index: {e}')
+            raise UpstreamError('frame_engine', 'engine_unavailable') from e
+        return [
+            *(r for r in rows if _served_by(r, ModelServer.TRITON)),
+            *(_engine_row(r) for r in engine_rows if _served_by(r, ModelServer.ENGINE)),
+        ]
+
+    async def _triton_index(self) -> list[dict[str, Any]]:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 response = await client.post(f'{self.http_url}/v2/repository/index')
@@ -142,8 +185,14 @@ class TritonControlService:
         """The statistics extension's answer for ``model_name`` (``GET /v2/models/<name>/stats``).
 
         Raises:
-            UpstreamError: Triton cannot answer (unreachable, a non-2xx reply or an unreadable body).
+            UpstreamError: the server cannot answer (unreachable, a non-2xx reply or an unreadable body).
         """
+        try:
+            if server_for(model_name) is ModelServer.ENGINE:
+                return await EngineControl().statistics(model_name)
+        except (ModelFamilyError, RetryExhaustedError) as e:
+            logger.warning(f'Failed to get statistics of {model_name}: {e}')
+            raise UpstreamError('frame_engine', 'engine_unavailable') from e
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 response = await client.get(f'{self.http_url}/v2/models/{model_name}/stats')
@@ -155,7 +204,13 @@ class TritonControlService:
         return typed
 
     async def get_model_config(self, model_name: str) -> dict[str, Any] | None:
-        """Get model configuration from Triton."""
+        """Get model configuration from the server that serves the model."""
+        try:
+            if server_for(model_name) is ModelServer.ENGINE:
+                return await EngineControl().config(model_name) or None
+        except (ModelFamilyError, RetryExhaustedError) as e:
+            logger.debug('Could not get model config for %s: %s', model_name, e)
+            return None
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 response = await client.get(f'{self.http_url}/v2/models/{model_name}/config')
@@ -175,3 +230,25 @@ class TritonControlService:
                 return response.status_code == 200
         except httpx.HTTPError:
             return False
+
+
+def _served_by(row: dict[str, Any], server: ModelServer) -> bool:
+    try:
+        return server_for(str(row.get('name', ''))) is server
+    except ModelFamilyError:
+        # a model whose model.json cannot be read is the engine's row, reported with the reason
+        return server is ModelServer.ENGINE
+
+
+def _engine_row(row: dict[str, str]) -> dict[str, Any]:
+    """The engine's index row in Triton's words. The engine leaves ``state`` empty for a model never
+    asked to load; Triton's explicit mode lists such a model ``UNAVAILABLE`` with the reason ``unloaded``,
+    which is what :mod:`src.services.models.model_readiness` reads as "loadable". A model whose
+    ``model.json`` cannot be read is ``UNAVAILABLE`` with that reason (it will not load by waiting)."""
+    try:
+        server_for(row['name'])
+    except ModelFamilyError as e:
+        return {**row, 'state': 'UNAVAILABLE', 'reason': str(e)}
+    if row['state']:
+        return dict(row)
+    return {**row, 'state': 'UNAVAILABLE', 'reason': 'unloaded'}

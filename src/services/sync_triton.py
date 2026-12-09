@@ -5,7 +5,7 @@ the uncounted ``TritonRouter.choose`` (the in-flight counts belong to the event 
 The router is the one the API (or job worker) pool already holds, so a serving-profile rebuild
 reaches these callers too; with no pool (a script) or no active profile it is the single default
 server, exactly the behaviour before routing. No ready server for the models refuses the call
-(``NoServerError``).
+(``NoServerError``). Models of a native family are not routed: they are the engine's.
 
 Client reuse: a gRPC ``InferenceServerClient`` wraps one channel, and gRPC channels are
 thread-safe and meant to be shared (https://grpc.io/docs/guides/performance/), so one client per
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from functools import cache
 
+from src.clients.model_server import engine_url_for
 from src.clients.triton_client import TritonClient
 from src.clients.triton_router import TritonRouter
 from src.config import get_settings
@@ -32,8 +33,9 @@ def _process_router() -> TritonRouter:
 
 
 def routed_url(model: str, *with_models: str) -> str:
-    """The gRPC address of a ready server that holds every named model."""
-    return _process_router().choose(model, *with_models).url
+    """The gRPC address of a ready server that holds every named model: the frame engine's for models
+    of a native family (``OP_FRAME_ENGINE_NATIVE_FAMILIES``), else the router's pick of a Triton server."""
+    return engine_url_for(model, *with_models) or _process_router().choose(model, *with_models).url
 
 
 # Per-process wrapper cache, one per server URL (the channel itself is shared by the manager).

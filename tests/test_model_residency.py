@@ -35,10 +35,12 @@ class _SyncClient:
         self.loads: list[str] = []
         self.lock = threading.Lock()
 
-    def is_model_ready(self, name: str) -> bool:
+    def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+        assert client_timeout, 'every sync control call carries a deadline'
         return name in self.ready
 
-    def load_model(self, name: str) -> None:
+    def load_model(self, name: str, client_timeout: float | None = None) -> None:
+        assert client_timeout, 'every sync control call carries a deadline'
         with self.lock:
             self.loads.append(name)
         if self.fail == name:
@@ -101,7 +103,7 @@ def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
 
     class Racing(_SyncClient):
-        def load_model(self, name: str) -> None:
+        def load_model(self, name: str, client_timeout: float | None = None) -> None:
             self.ready.add(name)  # another API worker's load finished first
             raise RuntimeError('model is being loaded')
 
@@ -164,9 +166,9 @@ class _InferringClient(_SyncClient):
         super().__init__()
         self.calls: list[str] = []
 
-    def load_model(self, name: str) -> None:
+    def load_model(self, name: str, client_timeout: float | None = None) -> None:
         self.calls.append(f'load {name}')
-        super().load_model(name)
+        super().load_model(name, client_timeout)
 
     def infer(self, model_name: str, *_a: Any, **_k: Any) -> str:
         assert model_name in self.ready, 'inference reached an unloaded model'

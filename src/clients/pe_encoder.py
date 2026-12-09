@@ -235,19 +235,24 @@ class PEEncoder:
             )
         except Exception as exc:
             raise TextModelNotReady(
-                f'Triton is unreachable, so its text model {self._text_triton_model!r} is not '
+                f'the model server is unreachable, so its text model {self._text_triton_model!r} is not '
                 f'ready: {exc}'
             ) from exc
         if not ready:
-            raise TextModelNotReady(f'Triton text model {self._text_triton_model!r} is not ready')
+            raise TextModelNotReady(f'text model {self._text_triton_model!r} is not ready')
         return TritonTextBackend(self._make_triton_client, self._text_triton_model)
 
     def _make_triton_client(self) -> Any:
         if self._triton_client_factory is not None:
             return self._triton_client_factory()
+        from src.clients.model_server import engine_url_for
         from src.clients.triton_client_manager import TritonClientManager
 
-        if self.triton_pool is not None:
+        engine_url = engine_url_for(self._text_triton_model)
+        if engine_url is not None:
+            # a text tower of a native family is the frame engine's (OP_FRAME_ENGINE_NATIVE_FAMILIES)
+            url = engine_url
+        elif self.triton_pool is not None:
             # The server the pool's router picks now; encode_text runs on worker threads, so the
             # choice is made without counting (the router's counts belong to the event loop).
             url = self.triton_pool.router.choose(self._text_triton_model).url

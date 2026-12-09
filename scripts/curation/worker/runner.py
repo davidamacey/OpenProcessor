@@ -26,6 +26,7 @@ from scripts.curation.worker.pipeline import COMBINED_CHUNK, VISIBLE_CHUNK, Pipe
 from scripts.curation.worker.stage_a import stage_a_consumer, stage_a_vlm_visible
 from scripts.curation.worker.stage_b import stage_b_combined
 from scripts.curation.worker.stage_sam import stage_a_sam_consumer
+from src.clients import model_residency
 from src.clients.frame_engine import open_pool as open_engine_pool
 from src.core.logging import get_logger
 from src.services.curation.worker_liveness import heartbeat_loop
@@ -95,7 +96,7 @@ def _install_stop_signal_handlers() -> asyncio.Event:
 
 async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
     """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder
-    is not ready on the model server."""
+    is not ready on the server that serves it."""
     region_embed_engine = None
     if os.environ.get('OP_REGION_EMBED_ENABLED', 'true').strip().lower() not in (
         '0',
@@ -106,7 +107,7 @@ async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
         from src.clients.pe_encoder import PE_CROP_MODEL
 
         try:
-            model_ready = bool(await pool.is_model_ready(PE_CROP_MODEL))
+            model_ready = await model_residency.is_ready(pool, PE_CROP_MODEL)
         except TRITON_CALL_ERRORS as exc:
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
             model_ready = False
@@ -176,7 +177,7 @@ async def run(args: argparse.Namespace) -> int:
     # doesn't depend solely on the re-index of the box space
     # (the one-off catch-up for items ingested before this stage existed).
     # Gated: disabled entirely by OP_REGION_EMBED_ENABLED=false, or
-    # auto-disabled with a warning if Triton doesn't report pe_image_encoder
+    # auto-disabled with a warning if the model server doesn't report the PE crop encoder
     # READY at startup -- a missing/unloaded model must not spam a failure
     # log every flush.
     # Asked once, at start: the models must be READY first, or the embedder would be switched off

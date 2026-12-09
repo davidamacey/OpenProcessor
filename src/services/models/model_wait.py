@@ -1,6 +1,6 @@
 """A job that meets "the models are still loading" waits for them; it never fails its items.
 
-A fresh install loads its Triton models for minutes (about 31 minutes on a loaded host) after the
+A fresh install loads its models for minutes (about 31 minutes on a loaded host) after the
 containers are up, and a model server that restarts does the same again. The frame engine answers
 ``UNAVAILABLE`` meanwhile, which the code raises as
 :class:`~src.core.exceptions.EngineUnavailableError`. A request refuses that with 503 and
@@ -64,7 +64,7 @@ BACKOFF_CAP_S = 15.0
 
 @dataclass(frozen=True)
 class ModelsState:
-    """What Triton's repository index says about the required models."""
+    """What the repository index (the model servers') says about the required models."""
 
     required: int
     waiting: tuple[Mapping[str, str], ...] = ()
