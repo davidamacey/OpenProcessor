@@ -9,6 +9,10 @@
 //!
 //! Files written: `<out>.fp32.f32` (rows `[n][300][6]`, zero padded, batch of 8), `<out>.fp32b1.f32`
 //! (the first image alone, for batch invariance), and with `OP_REAL_FP16=1` `<out>.fp16.f32`.
+//! A segmentation model also writes `<out>.fp32.masks.u8` (`[n][16][h][w]`, the masks of the first 16
+//! rows, zero padded) and a pose model `<out>.fp32.kpts.f32` (`[n][300][keypoints * dims]`); both
+//! tasks write the same `.fp32b1.*` files for the first image alone. `OP_REAL_BATCH` sets the batch
+//! (default 8).
 
 mod common;
 
@@ -20,37 +24,105 @@ use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
 };
-use yolors::Answer;
 use yolors::arch::Spec;
 use yolors::exec::{DeviceSession, ModelFiles};
 use yolors::manifest::Manifest;
 use yolors::plan::Precision;
 use yolors::plan::tune::TuneTable;
+use yolors::{Answer, AnswerShape};
 
 const MAX_ROWS: usize = 300;
+const MAX_MASKS: usize = 16;
 
-fn flat(answers: &[Answer]) -> Vec<f32> {
-    let mut out = vec![0.0; answers.len() * MAX_ROWS * 6];
-    for (i, a) in answers.iter().enumerate() {
-        for (j, r) in a.detections().expect("a detector").rows.iter().enumerate() {
-            let at = (i * MAX_ROWS + j) * 6;
-            out[at..at + 6].copy_from_slice(&[
-                r.bbox[0],
-                r.bbox[1],
-                r.bbox[2],
-                r.bbox[3],
-                r.score,
-                r.class as f32,
-            ]);
+/// What one run wrote: the rows, and the masks or key points of a segmentation or pose model.
+#[derive(Default)]
+struct Outputs {
+    rows: Vec<f32>,
+    masks: Vec<u8>,
+    keypoints: Vec<f32>,
+}
+
+impl Outputs {
+    fn extend(&mut self, other: Self) {
+        self.rows.extend(other.rows);
+        self.masks.extend(other.masks);
+        self.keypoints.extend(other.keypoints);
+    }
+}
+
+fn put_row(out: &mut [f32], index: usize, d: &yolors::Detection) {
+    let at = index * 6;
+    out[at..at + 6].copy_from_slice(&[
+        d.bbox[0],
+        d.bbox[1],
+        d.bbox[2],
+        d.bbox[3],
+        d.score,
+        d.class as f32,
+    ]);
+}
+
+fn flat(answers: &[Answer], shape: &AnswerShape) -> Outputs {
+    let hw = shape.input_hw;
+    let mut out = Outputs {
+        rows: vec![0.0; answers.len() * MAX_ROWS * 6],
+        ..Outputs::default()
+    };
+    for (i, answer) in answers.iter().enumerate() {
+        let rows = &mut out.rows[i * MAX_ROWS * 6..(i + 1) * MAX_ROWS * 6];
+        match answer {
+            Answer::Detections(d) => {
+                for (j, r) in d.rows.iter().enumerate() {
+                    put_row(rows, j, r);
+                }
+            }
+            Answer::Segmented(s) => {
+                let plane = hw.0 * hw.1;
+                let at = out.masks.len();
+                out.masks.resize(at + MAX_MASKS * plane, 0);
+                for (j, r) in s.rows.iter().enumerate() {
+                    put_row(rows, j, &r.detection);
+                    if j < MAX_MASKS {
+                        out.masks[at + j * plane..at + (j + 1) * plane].copy_from_slice(&r.mask);
+                    }
+                }
+            }
+            Answer::Posed(p) => {
+                let (dims, width) = (shape.kpt_dims, shape.extra / shape.kpt_dims);
+                let at = out.keypoints.len();
+                out.keypoints.resize(at + MAX_ROWS * width * dims, 0.0);
+                for (j, r) in p.rows.iter().enumerate() {
+                    put_row(rows, j, &r.detection);
+                    for (k, kp) in r.keypoints.iter().enumerate() {
+                        let to = at + (j * width + k) * dims;
+                        out.keypoints[to] = kp.x;
+                        out.keypoints[to + 1] = kp.y;
+                        if dims == 3 {
+                            out.keypoints[to + 2] = kp.visible.unwrap_or(0.0);
+                        }
+                    }
+                }
+            }
+            other => panic!("a detector, segmenter or pose model, not {other:?}"),
         }
     }
     out
 }
 
-fn write(path: String, values: &[f32]) {
+fn write(path: &str, values: &[f32]) {
     let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-    std::fs::write(&path, bytes).expect("an output file");
+    std::fs::write(path, bytes).expect("an output file");
     eprintln!("wrote {path}");
+}
+
+fn write_outputs(prefix: &str, outputs: &Outputs) {
+    write(&format!("{prefix}.f32"), &outputs.rows);
+    if !outputs.masks.is_empty() {
+        std::fs::write(format!("{prefix}.masks.u8"), &outputs.masks).expect("the masks");
+    }
+    if !outputs.keypoints.is_empty() {
+        write(&format!("{prefix}.kpts.f32"), &outputs.keypoints);
+    }
 }
 
 #[test]
@@ -72,6 +144,7 @@ fn a_real_model_on_the_card_writes_its_rows() {
     let spec = Spec::from_manifest(&manifest).expect("the architecture");
     let hw = manifest.input_hw().expect("the input size");
     let pixels = 3 * hw.0 * hw.1;
+    let shape = AnswerShape::of(&spec, hw);
     let bytes = std::fs::read(input).expect("the input file");
     assert_eq!(bytes.len() % pixels, 0, "whole images");
     let n = bytes.len() / pixels;
@@ -100,7 +173,10 @@ fn a_real_model_on_the_card_writes_its_rows() {
         manifest: &manifest,
         spec: &spec,
     };
-    let batch = 8usize;
+    let batch: usize = std::env::var("OP_REAL_BATCH")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
     let run = |precision: Precision, name: &str| {
         let mut session = DeviceSession::with_precision(
             &runtime,
@@ -110,26 +186,26 @@ fn a_real_model_on_the_card_writes_its_rows() {
             (precision, &TuneTable::new()),
         )
         .expect("a device session");
-        let mut rows = Vec::new();
+        let mut rows = Outputs::default();
         let mut fell_back = false;
         for chunk in bytes.chunks(batch * pixels) {
             let b = chunk.len() / pixels;
             let outcome = session.run_at(precision, b, chunk).expect("a batch");
             fell_back |= outcome.fell_back;
-            rows.extend(flat(&outcome.answers));
+            rows.extend(flat(&outcome.answers, &shape));
         }
         eprintln!("{name}: {n} images, fell back to FP32: {fell_back}");
         let alone = session
             .run_at(precision, 1, &bytes[..pixels])
             .expect("one image");
-        (rows, flat(&alone.answers))
+        (rows, flat(&alone.answers, &shape))
     };
     let (rows, alone) = run(Precision::Fp32, "real_fp32");
-    write(format!("{out}.fp32.f32"), &rows);
-    write(format!("{out}.fp32b1.f32"), &alone);
+    write_outputs(&format!("{out}.fp32"), &rows);
+    write_outputs(&format!("{out}.fp32b1"), &alone);
     if std::env::var_os("OP_REAL_FP16").is_some_and(|v| v == "1") {
         let (rows16, alone16) = run(Precision::Fp16, "real_fp16");
-        write(format!("{out}.fp16.f32"), &rows16);
-        write(format!("{out}.fp16b1.f32"), &alone16);
+        write_outputs(&format!("{out}.fp16"), &rows16);
+        write_outputs(&format!("{out}.fp16b1"), &alone16);
     }
 }
