@@ -39,7 +39,7 @@ class Detector(Protocol):
 
     Implementations load weights at construction and expose a stable
     ``name`` (used in reports), a ``runtime`` tag (e.g. ``ultralytics``,
-    ``onnxruntime``, ``triton-trt``) so latency can be read in context, and
+    ``onnxruntime``, ``frame-engine``) so latency can be read in context, and
     ``class_names`` (``{model_class_id: name}``, or ``None`` when the
     runtime does not carry names -- such a model needs an explicit class
     map unless the eval split has a single scored class).

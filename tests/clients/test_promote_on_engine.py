@@ -1,5 +1,5 @@
-"""A promoted model of a native family is converted, loaded, warmed, listed and unloaded through the frame
-engine's repository API and tensor front, never Triton's HTTP API: a real gRPC engine
+"""A promoted model is converted, loaded, warmed, listed and unloaded through the frame
+engine's repository API and tensor front: a real gRPC engine
 (``tests/clients/_engine_server.py``) holds each call to the engine's own rules."""
 
 from __future__ import annotations
@@ -10,26 +10,20 @@ from pathlib import Path
 from typing import Any
 
 import grpc
-import httpx
 import pytest
 from clients._engine_server import TENSOR_MODELS, YOLO, Running
-from curation.triton_promote._helpers import (
-    CLASS_MAP,
-    FakeEngineBuilder,
-    FakeRecorder,
-    write_float_image_onnx,
-)
+from curation.model_promote._helpers import CLASS_MAP, FakeRecorder, write_float_image_onnx
 
 from src.config.model_repo import model_repo_dir
-from src.services.training import model_registry, triton_reload
+from src.services.training import model_registry, model_reload
 from src.services.training.job_models import TrainJobStatus
+from src.services.training.model_promote import ModelPromoter
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
     EngineBuildError,
     PromoteError,
     TritonLoadError,
 )
-from src.services.training.triton_promote import TritonPromoter
 
 
 NAME = 'op_native_det'
@@ -64,11 +58,6 @@ def repo(engine: Running, monkeypatch: pytest.MonkeyPatch) -> Path:
     (a promoted detector serves like the shipped fused one)."""
     engine.engine.states[NAME] = ''
     monkeypatch.setitem(TENSOR_MODELS, NAME, {**TENSOR_MODELS[YOLO], 'name': NAME})
-
-    def refuse(*_a: Any, **_k: Any) -> None:
-        pytest.fail('Triton HTTP was called for a native model')
-
-    monkeypatch.setattr(httpx, 'AsyncClient', refuse)
     return model_repo_dir()
 
 
@@ -86,20 +75,15 @@ def status(tmp_path: Path) -> TrainJobStatus:
     )
 
 
-def _promoter(repo: Path) -> TritonPromoter:
-    return TritonPromoter(
-        triton_models_dir=repo, triton_http_url='http://triton-must-not-be-called'
-    )
+def _promoter(repo: Path) -> ModelPromoter:
+    return ModelPromoter(triton_models_dir=repo)
 
 
-async def _promote(
-    repo: Path, status: TrainJobStatus, converter: FakeConverter | None, **kw: Any
-) -> Any:
+async def _promote(repo: Path, status: TrainJobStatus, converter: FakeConverter, **kw: Any) -> Any:
     return await _promoter(repo).promote(
         status=status,
         triton_name=NAME,
         recorder=kw.pop('recorder', FakeRecorder(CLASS_MAP)),
-        engine_builder=FakeEngineBuilder(fail=AssertionError('the TensorRT builder ran')),
         native_converter=converter,
         max_batch_size=4,
         **kw,
@@ -118,7 +102,6 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
     assert (call['checkpoint'].name, call['name'], call['version']) == ('best.pt', NAME, 1)
     version_dir = repo / NAME / '1'
     assert sorted(p.name for p in version_dir.iterdir()) == ['model.json', 'model.safetensors']
-    assert 'model.plan' not in {p.name for p in version_dir.iterdir()}
     assert (repo / NAME / 'config.pbtxt').is_file()
     assert (repo / NAME / 'labels.txt').read_text().split() == ['pickup', 'sedan']
     # loaded on the engine, and warmed at batch 1 and the max batch with blank uint8 pixels
@@ -132,19 +115,6 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
     ]
     assert result.triton_loaded is True
     assert result.cold_start_expected_on_first_inference is False
-    # the resolver now names the engine for it
-    from src.clients.model_server import ModelServer, server_for
-
-    assert server_for(NAME) is ModelServer.ENGINE
-
-
-@pytest.mark.asyncio
-async def test_a_native_promote_without_a_converter_places_nothing(
-    repo: Path, status: TrainJobStatus
-) -> None:
-    with pytest.raises(PromoteError, match='no converter'):
-        await _promote(repo, status, None)
-    assert not (repo / NAME).exists()
 
 
 @pytest.mark.asyncio
@@ -276,8 +246,8 @@ async def test_the_periodic_reload_asks_the_engine_for_a_native_model_and_loads_
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 
-    first = await triton_reload.reload_promoted_models(_promoter(repo))
-    second = await triton_reload.reload_promoted_models(_promoter(repo))
+    first = await model_reload.reload_promoted_models(_promoter(repo))
+    second = await model_reload.reload_promoted_models(_promoter(repo))
 
     assert first == {'status': 'ok', 'reloaded': [NAME], 'failed': []}
     assert second == {'status': 'ok', 'reloaded': [], 'failed': []}  # READY now: left alone
@@ -297,6 +267,6 @@ async def test_the_reload_reports_an_engine_that_cannot_be_asked(
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 
-    result = await triton_reload.reload_promoted_models(_promoter(repo))
+    result = await model_reload.reload_promoted_models(_promoter(repo))
 
     assert result['status'] == 'error'

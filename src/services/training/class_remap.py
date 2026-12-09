@@ -1,6 +1,6 @@
 """Class-remap resolution for promoting a subset-class training run.
 
-Split out of :mod:`src.services.training.triton_promote`. Class identity
+Split out of :mod:`src.services.training.model_promote`. Class identity
 crosses the train/promote boundary by name: this module turns a run's
 ``class_remap`` into the post-training id -> name map for ``labels.txt``.
 """

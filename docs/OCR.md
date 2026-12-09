@@ -398,7 +398,7 @@ scripts/
 
 src/
 ├── services/ocr_service.py       # OCR service wrapper
-└── clients/triton_client.py      # model-server gRPC client
+└── clients/model_client.py       # model-server gRPC client
 ```
 
 ---

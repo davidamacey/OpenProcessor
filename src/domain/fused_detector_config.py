@@ -1,9 +1,9 @@
-"""Triton ``config.pbtxt`` of a fused detector engine: uint8 ``images`` in, one ``[300, 6]`` out.
+"""``config.pbtxt`` of a fused detector: uint8 ``images`` in, one ``[300, 6]`` out.
 
-Every served detector is a TensorRT plan (``Dockerfile.triton`` carries the TensorRT backend
-only), whether the export toolchain built it from a ``.pt`` (``export/ultralytics_export.py``) or
-a promote built it from a trained run's ONNX (``src/services/training/triton_promote.py``). Both
-write this one config, so a promoted model serves exactly like a shipped one.
+The frame engine reads this config from the model repository (``engine/crates/frame_engine/src/repository/``)
+for a shipped detector and for one a promote converted from a trained run
+(``src/services/training/model_promote.py``). Both write this one config, so a promoted model serves
+exactly like a shipped one.
 """
 
 from __future__ import annotations

@@ -43,7 +43,6 @@ TWIN = {
 # Test-only services: no deploy twin.
 HARNESS_ONLY = {
     'arbiter-worker',
-    'fake-triton',
     'fake-vlm',
     'harness-owner-email',
     'verify-data-init',

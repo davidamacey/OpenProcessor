@@ -1,6 +1,6 @@
 """The crop encoder through the frame engine, on the GPU: the engine's letterbox squares against the host copy of the rule.
 
-GPU tier, like ``test_gpu_decode_parity.py``: ``OP_TEST_FRAME_ENGINE_GRPC`` names an engine, ``OP_TEST_TRITON_GRPC`` the
+GPU tier, like ``test_gpu_decode_parity.py``: ``OP_TEST_FRAME_ENGINE_GRPC`` names an engine, ``OP_TEST_MODEL_GRPC`` the
 model server it calls, ``OP_TEST_CROP_MODEL`` the crop encoder's name there (default ``pe_crop_encoder``; the lane
 stack loads it under a lane name) and ``OP_TEST_CROP_SIZE`` its input size (default 224).
 
@@ -57,7 +57,7 @@ def engine() -> Any:
 
 @pytest.fixture(scope='module')
 def triton() -> Any:
-    c = _client('OP_TEST_TRITON_GRPC')
+    c = _client('OP_TEST_MODEL_GRPC')
     assert c.is_model_ready(MODEL), f'{MODEL} is not loaded in the model server'
     return c
 

@@ -276,7 +276,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 [tool.ruff.lint.per-file-ignores]
 # The fake Triton implements Triton's gRPC service, whose method names (ServerLive, ModelInfer, ...)
 # are fixed by its proto.
-"docker/test/fake_triton.py" = ["N802"]
 "tests/clients/_video_engine_fake.py" = ["N802"] # the generated servicer's method names: Analyse, Status, Cancel
 # Entry-point scripts that must run before their imports are valid: the seed scripts put the
 # repo root on sys.path first.

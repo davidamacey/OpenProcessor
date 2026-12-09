@@ -344,7 +344,7 @@ async def ingest_region_drain(
     )
     from src.services.curation.region_drain import observe_drain, pending_region_counts
     from src.services.detection.profile_registry import region_profile_or_neutral
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     try:
         pending_detection, pending_verification = await pending_region_counts(session)
@@ -355,7 +355,7 @@ async def ingest_region_drain(
     total_unfinished = pending_detection + pending_verification
     verdict = await observe_drain(session, total_unfinished)
 
-    control = TritonControlService()
+    control = ModelControlService()
     dependencies = await check_region_dependencies(
         session, control.get_repository_index, region_profile_or_neutral()
     )

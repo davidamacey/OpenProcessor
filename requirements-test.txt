@@ -37,7 +37,7 @@ pydantic-settings==2.16.3
 # tests/test_pe_rearrange_shim.py compares the shim with einops.rearrange (it skips without it)
 einops==0.8.2
 
-# torch import site: src/routers/health.py; ultralytics: src/clients/triton_client.py
+# torch import site: src/routers/health.py; ultralytics: src/clients/model_client.py
 torch==2.15.0
 torchvision==0.29.1
 ultralytics==8.4.220
@@ -62,7 +62,7 @@ requests==2.34.2
 cachetools==7.3.4
 structlog==26.1.0
 
-# src/clients/triton_client.py (gRPC) -- on the src.main import path
+# src/clients/model_client.py (gRPC) -- on the src.main import path
 tritonclient[grpc,http]==2.75.0
 
 # src/core/metrics.py / src/services/curation/metrics.py

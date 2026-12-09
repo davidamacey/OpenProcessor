@@ -32,6 +32,9 @@ RETIRED_REMOVED_ENV=(
     "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
     "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
     "OP_LOAD_PROFILE|OP_MODEL_PRELOAD lists the models the engine loads at start and OP_MODEL_ON_DEMAND=true loads every other model on first use"
+    "OP_TRITON_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
+    "TRITON_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
+    "TRITON_METRICS_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     "OP_TRITON_HTTP_URL|the engine has no HTTP model server; a promoted model is loaded through its repository calls at OP_FRAME_ENGINE_URL"
     "OP_TRITON_IMAGE|there is no Triton image; OP_FRAME_ENGINE_IMAGE names the engine that serves the models"
     "TRITON_HTTP_PORT|there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
@@ -59,6 +62,9 @@ RETIRED_RENAMED_ENV=(
 # The removed names the upgrade deletes from an existing .env: each only configured a part that no
 # longer exists, so no value is lost. Every other removed name stays refused until the person decides.
 RETIRED_STRIPPED_ENV=(
+    OP_TRITON_URL
+    TRITON_URL
+    TRITON_METRICS_URL
     OP_TRITON_HTTP_URL
     OP_TRITON_IMAGE
     TRITON_HTTP_PORT

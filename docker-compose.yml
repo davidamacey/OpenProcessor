@@ -501,8 +501,6 @@ services:
       - MALLOC_TRIM_THRESHOLD_=134217728
       - MALLOC_TOP_PAD_=67108864
       - MALLOC_MMAP_THRESHOLD_=33554432
-      # The engine's gRPC endpoint (Docker service name); src/clients/triton_router.py still reads this name
-      - TRITON_URL=frame-engine:8001
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -968,7 +966,6 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=frame-engine:8001
       # bulk_ingest_run posts its batches to the API.
       - OP_API_LOOPBACK_URL=http://api:8000
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
@@ -1397,7 +1394,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=frame-engine:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1816,7 +1812,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=frame-engine:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -2271,7 +2266,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=frame-engine:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -2427,7 +2421,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - TRITON_URL=frame-engine:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
       - OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}

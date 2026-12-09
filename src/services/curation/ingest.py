@@ -79,8 +79,8 @@ from src.services.near_duplicates.content_key import content_image_id
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
+    from src.clients.model_pool import AsyncModelPool
     from src.clients.pe_encoder import PEEncoder
-    from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.class_registry import ClassRegistryFile
@@ -133,7 +133,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def __init__(
         self,
         *,
-        triton_pool: AsyncTritonPool | Any,
+        triton_pool: AsyncModelPool | Any,
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
@@ -142,7 +142,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         policy: IngestPolicy | None = None,
         location_policy: Callable[[], Awaitable[str]] | None = None,
         class_ensurer: ClassEnsurer | None = None,
-        frame_engine: AsyncTritonPool | Any | None = None,
+        frame_engine: AsyncModelPool | Any | None = None,
         recipe: IngestRecipe | None = None,
     ) -> None:
         self.triton_pool = triton_pool

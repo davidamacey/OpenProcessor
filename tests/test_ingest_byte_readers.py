@@ -84,7 +84,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/library/calendar/secrets.py': 'not_a_picture_read',
     'src/services/library/metadata/scan.py': 'not_a_picture_read',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
-    'src/services/training/triton_promote.py': 'not_a_picture_read',
+    'src/services/training/model_promote.py': 'not_a_picture_read',
     'src/utils/maintenance_state.py': 'not_a_picture_read',
 }
 

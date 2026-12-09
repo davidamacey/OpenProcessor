@@ -3,7 +3,7 @@
 An isolated, disposable Compose stack whose only job is to let the
 `tests/live/` suite exercise the curation **write** endpoints against a real
 PostgreSQL, a real file protocol, and a real OpenAI-compatible chat endpoint —
-without a GPU, without a real Triton, and without being able to touch a production
+without a GPU, without real models, and without being able to touch a production
 deployment.
 
 Until this existed, none of the curation write endpoints had ever been run
@@ -45,7 +45,7 @@ ordinary `pytest tests/` never touches any of this.
 | `api` | — | this repo's API image, `--workers=1`; no host port (the front is the way in) |
 | `front` | 14701 | the Rust front (`op-server api`) in front of `api`: every request of a run crosses the forwarder. It writes the store (`verify-data/store`, the landing folder inside) and reads the sources parent `/data/keys`. Its internal listener (8001, the photo-path calls of Python, `OP_PHOTO_PATH_URL=http://front:8001`) is not published |
 | `fake-vlm` | 14704 | ~200-line stdlib OpenAI-compatible chat endpoint |
-| `fake-triton` | — | answers Triton's liveness and readiness (the API refuses to start without a live Triton), lists its models in the repository index, and serves deterministic models over gRPC (KServe v2 protocol, tensor names and shapes from `models/<name>/config.pbtxt`): the fused detector `yolov11_small_trt_end2end` (one box per picture), `pe_image_encoder` and `pe_crop_encoder` (a vector from the picture's coarse colour layout), `pe_text_encoder` (a vector from the token ids), `scrfd_10g_bnkps` (one face with five landmarks), `arcface_w600k_r50` (a 512-d vector from the aligned crop), their uint8 builds the frame engine's face branch names, `scrfd_10g_bnkps_uint8` and `arcface_w600k_r50_uint8` (same answers; tensors read from the tracked `config.pbtxt`, mounted at `/model-configs`), `mobileclip2_s2_image_encoder` and `mobileclip2_s2_text_encoder` (512-d), and lists the engine's two OCR models (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) with the configuration of their tracked `config.pbtxt` (uint8 input `x`) without serving inference on them. A model a promote wrote under `verify-data/triton_models` (a `model.plan` with a `tensorrt_plan` config; anything else is refused, as the TensorRT-only Triton image does) is listed once loaded and answers like the detector, over gRPC and the HTTP infer call of the promote warm-up. Every other model call is unimplemented (`docker/test/fake_triton.py`) |
+| `frame-engine` | — | the engine's stub pipeline (`engine/crates/frame_engine/src/stub.rs`) on the repository in `verify-data/models`, which `verify-data-init` seeds with the tracked `config.pbtxt` of every model and a promote adds to: it serves the repository calls (index, load, unload, ready, config, statistics) and deterministic tensor answers for every model the tracked configs name (the fused detector `yolov11_small_trt_end2end` with one box per picture, the PE and MobileCLIP encoders with a vector from the picture's colour layout, `scrfd_10g_bnkps` and `arcface_w600k_r50` with one face, and their uint8 builds); a promoted model answers through the dynamic tensor rules of its `config.pbtxt`. The photo calls follow `docs-site/docs/architecture/frame-engine-and-ingest.mdx` |
 | `frame-engine` | — | the native frame engine on its stub pipeline (`op-frame-engine --pipeline stub --stub-decode --stub-mode-file /verify-data/fake_engine_mode`, built from `docker/frame-engine/Dockerfile`), with the API's `OP_FRAME_ENGINE_URL` pointing at it. Its answers follow `engine/crates/frame_engine/src/stub.rs`. A test makes it refuse (`not_ready`, `unavailable`, `overloaded`) and recover with `tests/live/_engine.py` (`engine_refuses`). It proves the protocol, the 503 `engine_unavailable` mapping, the retries and waits of a bulk run, the whole-photo writes, a restart and the write path into PostgreSQL; it does not prove nvJPEG decode, pixels on a GPU, real vectors or the engine's memory budget: those are the GPU tier |
 | `jobs-worker`, `periodic-worker`, `backup-worker`, `jobs-beat` | — | the Celery consumers and the one beat (same image, mounts and environment as the API); scale with `--scale jobs-worker=2` |
 | `backup-verify-db` | — | the scratch Postgres a backup verify restores into (same image and command as `postgres`) |
@@ -110,15 +110,15 @@ artifact prefix and a manifest in `training_runs`. A finished run also gets `bes
 valid `best.onnx` (`fake_onnx.py`, the NMS-free `[N, 300, 6]` head) under `verify-data/fake_runs`,
 so a promote reaches its success path. It never touches a GPU or loads a real model.
 
-## Explicitly NOT verifiable here (needs a GPU / Triton)
+## Explicitly NOT verifiable here (needs a GPU or the real models)
 
 These write endpoints are out of reach of this harness by construction, and
 are the only ones that are:
 
 | Endpoint | Why |
 |---|---|
-| the TensorRT build of `POST {prefix}/train/promote/{job_id}` | needs TensorRT and a GPU; the export worker (`fake_consumers.py`) runs the real promote handler with only the build faked, so placement, rows, config, load and warm-up are exercised in `tests/live/test_live_train_promote.py` |
-| `DELETE {prefix}/models/{model_name}` | unloads a model from a live Triton |
+| the conversion of `POST {prefix}/train/promote/{job_id}` | needs PyTorch and the checkpoint's modules; the export worker (`fake_consumers.py`) runs the real promote handler with only the conversion faked, so placement, rows, config, load and warm-up are exercised in `tests/live/test_live_train_promote.py` |
+| `DELETE {prefix}/models/{model_name}` | unloads a model from a live engine |
 | `POST {prefix}/pipeline/auto_label` and `/auto_label/start` | run the detector cascade, i.e. real inference |
 | the evaluation half of `POST {prefix}/bakeoff/run` | runs a model over an eval dataset |
 
@@ -212,19 +212,18 @@ docker compose -p op-live-built -f docker/test/compose.yml -f docker/test/compos
 
 `tests/gpu/` drives the real frame engine (`engine/crates/frame_engine/`, protocol version 1) from the host venv
 (`tritonclient`) and compares its answers with the CPU ingest path on the same bytes, through the
-same Triton: oriented size, detector letterbox, frame Laplacian variance (the decode check),
+same model endpoint: oriented size, detector letterbox, frame Laplacian variance (the decode check),
 whole-frame PE embedding and detections, each with an explicit tolerance named at the top of
 `tests/gpu/test_gpu_decode_parity.py`. It is the parity guard the nvImageCodec + CV-CUDA rewrite
 (#40) must keep green. The tests carry the `gpu` marker; `tests/gpu/conftest.py` deselects them
-unless `-m gpu` is given, and an unreachable Triton or engine fails them (they never skip).
+unless `-m gpu` is given, and an unreachable model endpoint or engine fails them (they never skip).
 
-Needs a Triton (GPU 0 or 2, never a project name that is live) with `pe_image_encoder`, `pe_crop_encoder` and
-`yolov11_small_trt_end2end` loadable, started with `--allow-client-shm=true`, and a frame engine
-on the same card that reaches it. The engine's gRPC port is internal in compose, so publish it for
+Needs a frame engine (GPU 0 or 2, never a project name that is live) with `pe_image_encoder`, `pe_crop_encoder` and
+`yolov11_small_trt_end2end` loadable, whose tensor front also serves the reference models (`OP_TEST_MODEL_GRPC`). The engine's gRPC port is internal in compose, so publish it for
 the run (or start the engine image by hand with `--init` and a port) and pass its address:
 
 ```bash
-OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<engine port> \
+OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<engine port> \
     .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 ```
 
@@ -233,7 +232,7 @@ The `video` profile (`video-engine-0`) mounts the source weights from
 `docker-compose.yml`, so the harness and the stack share one model cache.
 
 The engine's pure-geometry and pipeline checks (`tests/frame_engine_tests/`) stay in the offline
-suite: they run the engine's code against stand-ins for CuPy, nvJPEG and Triton.
+suite: they run the engine's code against stand-ins for CuPy and nvJPEG.
 
 ## The chapter 13 gate stack (accounts): run order
 
@@ -245,8 +244,8 @@ of the checkout that holds the kit, with the repo venv's binaries called directl
 
 | File | Gives the stack |
 |---|---|
-| `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey, the fake Triton and the stub engine. `harness-owner-email` gives the install owner `OP_TEST_OWNER_EMAIL` (default `owner@harness.test`; pass the same address as `--owner-email`) once the migrations ran |
-| `compose.real-engine.yml` | the real Triton (`op-local/openprocessor-triton:$OP_TEST_IMAGE_TAG`, the models of `OP_TEST_TRITON_MODELS` read-only) and the real frame engine (`--pipeline gpu`) on `OP_TEST_GPU_ID` (default 0), in place of the stand-ins; needs the NVIDIA runtime and the built images, and goes last. It empties `OP_INGEST_SECONDARY_DETECTOR_MODEL`, which `compose.yml` sets to `seeded_classifier`, a model only the fake Triton serves (a real Triton answers every ingest 503 `engine_unavailable`) |
+| `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey, and the stub engine. `harness-owner-email` gives the install owner `OP_TEST_OWNER_EMAIL` (default `owner@harness.test`; pass the same address as `--owner-email`) once the migrations ran |
+| `compose.real-engine.yml` | the real frame engine (`--pipeline gpu`, the models of `OP_TEST_MODELS` read-only) on `OP_TEST_GPU_ID` (default 0), in place of the stub; needs the NVIDIA runtime and the built images, and goes last. It empties `OP_INGEST_SECONDARY_DETECTOR_MODEL`, which `compose.yml` sets to `seeded_classifier`, a model only the stub engine serves (the real engine answers every ingest 503 `engine_unavailable`) |
 | `compose.scale.yml` | two API processes (`sessions` needs them: a revoke on process 1 is refused on process 2) |
 | `compose.mailpit.yml` | Mailpit, the mail server of the sharing email row |
 | `compose.edge.yml` | the Cropwright nginx on HTTPS under `OP_GATE_HOSTNAME` with HSTS and the gateway sub-paths, the front behind it, a second Docker network (`edge_clients`) with `probe-client`, and `OP_PUBLIC_URL` on the hostname |
@@ -278,7 +277,7 @@ pass `--ca-file <ca.pem>` and `--no-hsts`, and the headers row is then not the Q
 
 ```bash
 F="-f docker/test/compose.yml -f docker/test/compose.scale.yml -f docker/test/compose.mailpit.yml -f docker/test/compose.edge.yml"
-# real inference (bootstrap, ingest, analysis rows): also export OP_TEST_IMAGE_TAG and OP_TEST_TRITON_MODELS, and add
+# real inference (bootstrap, ingest, analysis rows): also export OP_TEST_IMAGE_TAG and OP_TEST_MODELS, and add
 # -f docker/test/compose.real-engine.yml to F as its LAST file
 UP="docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc.yml"
 set -a; . $W/dex.env; set +a; export OP_TEST_DEX_DIR=$PWD/$W/dex
@@ -312,7 +311,7 @@ $A --row headers              # HSTS on; add --no-hsts only with a self-signed c
 $A --row passkeys             # Chromium on the host, https origin, a virtual authenticator
 $A --row oidc                 # Dex; the row rewrites $W/dex/config.yaml and restarts dex; no waits needed (sqlite storage keeps the keys)
 $A --row timing               # only when `uptime` shows a load average of 8 or less: the bar is a latency
-$A --row jobs --walk-cmd "<the label-and-train walk command>"   # needs the real engine and Triton, GPU 0 or 2
+$A --row jobs --walk-cmd "<the label-and-train walk command>"   # needs the real engine, GPU 0 or 2
 $A --row zap --zap-target https://$OP_GATE_HOSTNAME:8080 --zap-exceptions <json>   # 8080: the edge's port inside the network ZAP joins; the json adds to the standing exception (10055, `scripts/bench/_accounts_judge_ops.py`), and the scan never touches `dex:5556`
 # swap the provider, then the claims row:
 docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc-claims.yml up -d --wait api fake-oidc

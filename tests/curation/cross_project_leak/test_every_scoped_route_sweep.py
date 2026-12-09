@@ -104,7 +104,7 @@ from curation.cross_project_leak._store_scope import (
     store_files,
 )
 from src.db.repos import embedding_spaces as spaces_repo
-from src.services.models.triton_control import TritonControlService
+from src.services.models.model_control import ModelControlService
 from tests.embedding_spaces._seed import shipped_engines
 
 
@@ -645,7 +645,7 @@ def test_every_library_route_stays_inside_the_library(
         return [{'name': n, 'version': '1', 'state': 'READY'} for n in shipped_engines()]
 
     # the model server is dead in this sweep; choosing the library's encoder asks it which models are built and loaded
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', every_model_ready)
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', every_model_ready)
     # the space registry reads the installed-engine inventory (model_engines rows), which this world never built
     monkeypatch.setattr(spaces_repo, 'ready_engine_contracts', lambda _session: shipped_engines())
     monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)

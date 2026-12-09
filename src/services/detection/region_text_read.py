@@ -125,10 +125,10 @@ async def model_installed(model: str) -> bool:
     """
     now = time.monotonic()
     if now - _installed.at > _INSTALLED_TTL_S:
-        from src.services.models.triton_control import TritonControlService
+        from src.services.models.model_control import ModelControlService
 
         try:
-            index = await TritonControlService().get_repository_index()
+            index = await ModelControlService().get_repository_index()
         except (httpx.HTTPError, OSError, TimeoutError, RuntimeError) as exc:
             raise OcrUnavailableError(f'Triton repository index: {exc}') from exc
         _installed.at, _installed.names = now, installed_models(index)

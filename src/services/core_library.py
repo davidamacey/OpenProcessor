@@ -35,8 +35,8 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Targe
 from src.services.core_encoder import CoreEncoder, install_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import active_core_models, unserved_models
-from src.services.models.triton_control import TritonControlService
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.store import create_with_default_spaces, versions_of_encoder
 from src.utils.upstream_errors import UpstreamError
@@ -166,7 +166,7 @@ async def _require_engines_ready(encoder: CoreEncoder) -> None:
     """
     wanted = active_core_models()
     try:
-        index = await TritonControlService().get_repository_index()
+        index = await ModelControlService().get_repository_index()
     except UpstreamError as exc:
         msg = (
             f'cannot switch core to OP_CORE_ENCODER={encoder.key}: Triton did not answer, so its '

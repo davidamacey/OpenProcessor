@@ -69,12 +69,16 @@ def mc_text() -> clip_text.TextLoaded:
 
 
 @pytest.fixture(scope='module')
-def pe_text_src() -> clip_text.TextLoaded:
+def pe_module() -> Any:
     try:
-        module = pe.import_pe(PERCEPTION)
+        return pe.import_pe(PERCEPTION)
     except ModuleNotFoundError as exc:
         pytest.skip(f'perception_models is not importable ({exc}); set PERCEPTION_MODELS_PATH')
-    return pe_text.from_model(_tiny().tiny_pe_text(module, 0), SOURCE, 'tiny')
+
+
+@pytest.fixture(scope='module')
+def pe_text_src(pe_module: Any) -> clip_text.TextLoaded:
+    return pe_text.from_model(_tiny().tiny_pe_text(pe_module, 0), SOURCE, 'tiny')
 
 
 def _verify_image(src: mobileclip.ImageLoaded, folder: Path) -> common.ModelManifest:
@@ -187,13 +191,13 @@ def test_text_tower_converts_and_verifies(
 
 
 def test_the_text_tower_of_a_full_clip_is_converted_without_the_image_tower(
-    tmp_path: Path,
+    tmp_path: Path, pe_module: Any
 ) -> None:
     """The real PE-Core checkpoint is a ``CLIP`` (the text tower and the image tower in one class): the file
     holds the text tower only, and the check reaches the text forward (``CLIP.forward`` takes an image)."""
     import torch
 
-    module = pe.import_pe(PERCEPTION)
+    module = pe_module
     from core.vision_encoder.config import PEConfig, PETextConfig
 
     text = _tiny().TEXT
@@ -267,12 +271,8 @@ def test_a_causal_mobileclip_text_tower_is_refused() -> None:
         mobileclip.text_from_model(model, SOURCE, 'tiny')
 
 
-def test_pe_text_forms_the_engine_does_not_build_are_refused() -> None:
-    try:
-        module = pe.import_pe(PERCEPTION)
-    except ModuleNotFoundError as exc:
-        pytest.skip(f'perception_models is not importable ({exc}); set PERCEPTION_MODELS_PATH')
-    model = _tiny().tiny_pe_text(module, 0)
+def test_pe_text_forms_the_engine_does_not_build_are_refused(pe_module: Any) -> None:
+    model = _tiny().tiny_pe_text(pe_module, 0)
     model.pool_type = 'first'
     with pytest.raises(common.ConversionError, match='pool type'):
         pe_text.from_model(model, SOURCE, 'tiny')

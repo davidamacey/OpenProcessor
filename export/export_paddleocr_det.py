@@ -361,7 +361,7 @@ def main() -> int:
     if plan_path:
         print('\nNext steps:')
         print('  1. Export recognition: python export/export_paddleocr_rec.py')
-        print('  2. Restart Triton: docker compose restart triton-server')
+        print('  2. Restart the engine: docker compose restart frame-engine')
 
     return 0
 

@@ -1,14 +1,12 @@
 //! The rules of the client against the contract file
 //! (`contracts/json/frame_engine_v1.json`, generated from the Python wire module and front).
 
-use std::time::Duration;
-
 use op_engine_client::retry::{Class, ENGINE_ERROR_PREFIX, classify};
 use op_engine_client::settings::KEEPALIVE_INTERVAL;
 use op_engine_client::{CROP_FILL, DEFAULT_RENDITION_QUALITY, MODEL, ProtocolVersion};
 use tonic::{Code, Status};
 
-use crate::support::{repo_file, repo_json};
+use crate::support::repo_json;
 
 const CONTRACT: &str = "contracts/json/frame_engine_v1.json";
 
@@ -77,7 +75,7 @@ fn each_status_the_engine_answers_is_retried_or_not_as_the_python_client_does() 
 }
 
 #[test]
-fn the_keepalive_pings_stay_inside_what_the_engine_and_the_model_server_accept() {
+fn the_keepalive_pings_stay_inside_what_the_engine_accepts() {
     let contract = repo_json(CONTRACT);
     let policy = &contract["ping_policy"];
     let every = u64::try_from(KEEPALIVE_INTERVAL.as_millis()).unwrap();
@@ -85,16 +83,4 @@ fn the_keepalive_pings_stay_inside_what_the_engine_and_the_model_server_accept()
     assert_eq!(policy["client_pings_without_calls"], true);
     assert_eq!(policy["server_permits_pings_without_calls"], true);
     assert!(policy["server_min_ping_interval_ms"].as_u64().unwrap() <= every);
-    // Triton: pings without calls permitted, and none refused for being under 20 s apart
-    let compose = repo_file("docker-compose.yml");
-    assert!(compose.contains("--grpc-keepalive-permit-without-calls=true"));
-    let limit = compose
-        .lines()
-        .find_map(|l| {
-            l.trim()
-                .strip_prefix("- --grpc-http2-min-recv-ping-interval-without-data=")
-        })
-        .unwrap();
-    let limit = Duration::from_millis(limit.trim().parse().unwrap());
-    assert!(limit <= KEEPALIVE_INTERVAL, "{limit:?}");
 }

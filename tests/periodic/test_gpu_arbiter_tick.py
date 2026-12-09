@@ -70,13 +70,13 @@ def world(pg, monkeypatch):
         sql(pg, f'DELETE FROM {table}')
     sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', state.KEY)
     config = GpuArbiterConfig(
-        containers=('vlm', 'triton-server'),
-        container_gpus=(('vlm', frozenset({2})), ('triton-server', None)),
+        containers=('vlm', 'frame-engine'),
+        container_gpus=(('vlm', frozenset({2})), ('frame-engine', None)),
         bakeoff_host_gpus=None,
     )
     use_gpu_arbiter_config(monkeypatch, config)
     vlm = FakeContainer('vlm', 'running')
-    triton = FakeContainer('triton-server', 'running')
+    triton = FakeContainer('frame-engine', 'running')
     client = FakeClient(vlm, triton)
     monkeypatch.setattr(docker_control, 'docker_client', lambda: client)
     monkeypatch.setattr(docker_control, 'compose_project', lambda _client: 'op')
@@ -128,7 +128,7 @@ def test_a_scoped_claim_stops_its_service_and_is_confirmed(world) -> None:
     result = tick()
 
     assert client.by('vlm').status == 'exited'
-    assert client.by('triton-server').status == 'running'  # unscoped: only a multi-GPU claim
+    assert client.by('frame-engine').status == 'running'  # unscoped: only a multi-GPU claim
     record = section(pg)
     assert record is not None
     assert record['claims'] == [str(job)]
@@ -160,7 +160,7 @@ def test_a_multi_gpu_train_claim_stops_every_service(world) -> None:
 
     assert {c.labels[SERVICE_LABEL]: c.status for c in client.all} == {
         'vlm': 'exited',
-        'triton-server': 'exited',
+        'frame-engine': 'exited',
     }
     assert section(pg)['acknowledged'] == [str(job)]  # type: ignore[index]
 
@@ -183,7 +183,7 @@ def test_a_bakeoff_claims_every_configured_service_without_a_host_scope(world) -
 
 def test_when_the_claim_ends_only_what_the_arbiter_stopped_starts_again(world) -> None:
     pg, project, client = world
-    client.by('triton-server').status = 'exited'  # somebody else stopped it
+    client.by('frame-engine').status = 'exited'  # somebody else stopped it
     job = hold(pg, project, 'bakeoff')
     tick()
     assert section(pg)['stopped'] == ['vlm']  # type: ignore[index]
@@ -192,8 +192,8 @@ def test_when_the_claim_ends_only_what_the_arbiter_stopped_starts_again(world) -
     tick()
 
     assert client.by('vlm').status == 'running'
-    assert client.by('triton-server').calls == []
-    assert client.by('triton-server').status == 'exited'  # never ours to start
+    assert client.by('frame-engine').calls == []
+    assert client.by('frame-engine').status == 'exited'  # never ours to start
     assert section(pg) is None
 
 

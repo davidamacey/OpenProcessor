@@ -1,7 +1,7 @@
 """The API's client of the frame engine (``engine/crates/frame_engine/``, protocol version 1).
 
 One unary KServe v2 ``ModelInfer`` per image to the model ``frame_engine``
-(:mod:`src.domain.frame_engine_wire`), sent through an :class:`AsyncTritonPool` opened on the
+(:mod:`src.domain.frame_engine_wire`), sent through an :class:`AsyncModelPool` opened on the
 engine's address (``OP_FRAME_ENGINE_URL``): the same channels, back-pressure and router as every
 Triton call. The engine answers an overload (its device-memory budget or its shared-memory region
 stayed full for its bounded wait, or too many requests in flight) with gRPC
@@ -48,7 +48,7 @@ from src.utils.retry import TRITON_CALL_ERRORS
 
 
 if TYPE_CHECKING:
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
 
 logger = get_logger(__name__)
@@ -118,11 +118,11 @@ _INTERNAL = str(grpc.StatusCode.INTERNAL)
 _CALL_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
 
 
-async def open_pool(*, pool_size: int, max_concurrent: int) -> AsyncTritonPool:
+async def open_pool(*, pool_size: int, max_concurrent: int) -> AsyncModelPool:
     """An initialized pool on the engine's address (one server: the router's single default)."""
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
-    pool = AsyncTritonPool(
+    pool = AsyncModelPool(
         url=frame_engine_url(),
         pool_size=pool_size,
         max_concurrent=max_concurrent,
@@ -168,7 +168,7 @@ class Readiness:
         return self.outcome in (PROBE_READY, PROBE_RECOVERED)
 
 
-async def probe_ready(pool: AsyncTritonPool, model: str = wire.MODEL_NAME) -> Readiness:
+async def probe_ready(pool: AsyncModelPool, model: str = wire.MODEL_NAME) -> Readiness:
     """Whether the server says ``model`` (the engine by default) is ready, asked until it answers
     or the budget is spent."""
     attempts = 0
@@ -375,7 +375,7 @@ def _retry_again(state: RetryCallState) -> bool:
 
 
 async def process(
-    pool: AsyncTritonPool,
+    pool: AsyncModelPool,
     photo: bytes | PhotoFile,
     plan: wire.EnginePlan,
     boxes: np.ndarray | None = None,

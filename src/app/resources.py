@@ -5,16 +5,16 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients.model_pool import AsyncModelPool
 
 
 class AppResources:
     """Container for shared application resources."""
 
     shared_executor: ThreadPoolExecutor | None = None
-    async_triton_pool: AsyncTritonPool | None = None
+    async_triton_pool: AsyncModelPool | None = None
     #: A pool on the frame engine's address (src/clients/frame_engine.py).
-    frame_engine_pool: AsyncTritonPool | None = None
+    frame_engine_pool: AsyncModelPool | None = None
     project_registry_poll_task: asyncio.Task[None] | None = None
     ops_metrics_task: asyncio.Task[None] | None = None
     config_store_poll_task: asyncio.Task[None] | None = None
@@ -39,7 +39,7 @@ def get_shared_executor() -> ThreadPoolExecutor:
     return AppResources.shared_executor
 
 
-def get_async_triton_pool() -> AsyncTritonPool:
+def get_async_triton_pool() -> AsyncModelPool:
     """
     Get the high-throughput async Triton connection pool.
 
@@ -50,17 +50,17 @@ def get_async_triton_pool() -> AsyncTritonPool:
     - Statistics tracking
 
     Returns:
-        AsyncTritonPool: Shared pool instance
+        AsyncModelPool: Shared pool instance
 
     Raises:
         RuntimeError: If called before lifespan initialization
     """
     if AppResources.async_triton_pool is None:
-        raise RuntimeError('AsyncTritonPool not initialized. Call during lifespan.')
+        raise RuntimeError('AsyncModelPool not initialized. Call during lifespan.')
     return AppResources.async_triton_pool
 
 
-def get_frame_engine_pool() -> AsyncTritonPool:
+def get_frame_engine_pool() -> AsyncModelPool:
     """The pool on the frame engine (GPU decode of photo ingest)."""
     if AppResources.frame_engine_pool is None:
         raise RuntimeError('frame engine pool not initialized. Call during lifespan.')
@@ -68,7 +68,7 @@ def get_frame_engine_pool() -> AsyncTritonPool:
 
 
 @contextmanager
-def job_frame_engine_pool(pool: AsyncTritonPool) -> Iterator[None]:
+def job_frame_engine_pool(pool: AsyncModelPool) -> Iterator[None]:
     """Make ``pool`` (opened by the job for its own event loop) the frame-engine pool of the derived-file
     readers for the body of the job. A Celery job has no lifespan, and a reader that finds no pool opens
     and closes one per call; a job that renders many files holds one for the whole run instead. A job
@@ -81,7 +81,7 @@ def job_frame_engine_pool(pool: AsyncTritonPool) -> Iterator[None]:
 
 
 @contextmanager
-def job_triton_pool(pool: AsyncTritonPool | None) -> Iterator[None]:
+def job_triton_pool(pool: AsyncModelPool | None) -> Iterator[None]:
     """Make ``pool`` (the job's own pool on the Triton server, opened for its event loop) the app's Triton pool
     for the body of the job, where the engine calls load and reload a plan's models (``OP_MODEL_ON_DEMAND``).
     ``None`` leaves things as they are: a job that needs no model loading holds no pool. A job process runs one

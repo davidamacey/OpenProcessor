@@ -195,7 +195,7 @@ def test_promote_endpoint_force_bypasses_gate(
         return fake_status if job_id == 'force-job' else None
 
     async def _fake_promote(**_kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
+        from src.services.training.model_promote import PromoteResult
 
         return PromoteResult(
             job_id='force-job',
@@ -211,7 +211,7 @@ def test_promote_endpoint_force_bypasses_gate(
         _fake_read_status,
     )
     monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton',
+        'src.services.training.model_promote.promote_yolo26',
         _fake_promote,
     )
 

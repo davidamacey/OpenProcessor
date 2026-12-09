@@ -25,7 +25,7 @@ spec:
       {{- end }}
       http:
         paths:
-          # Only Cropwright faces outside. It proxies /curation to the front; the API and Triton are never routed.
+          # Only Cropwright faces outside. It proxies /curation to the front; the API and the frame engine are never routed.
           - path: /
             pathType: Prefix
             backend:

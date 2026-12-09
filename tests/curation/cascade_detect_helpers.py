@@ -64,7 +64,7 @@ def _make_mock_pool(
     raises: BaseException | None = None,
     input_datatype: str = 'UINT8',
 ) -> MagicMock:
-    """Build an :class:`AsyncTritonPool` mock that returns one canned output.
+    """Build an :class:`AsyncModelPool` mock that returns one canned output.
 
     ``input_datatype`` is what the mocked model declares for its ``images`` input.
     """

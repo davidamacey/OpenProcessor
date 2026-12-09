@@ -142,7 +142,7 @@ class FakeRegistry:
 
 @contextmanager
 def curation_app(
-    fake_triton: FakeTritonPool,
+    fake_pool: FakeTritonPool,
     monkeypatch: pytest.MonkeyPatch,
     *,
     registry: Any = None,
@@ -165,7 +165,7 @@ def curation_app(
     monkeypatch.setattr(current_project().record, 'lock_key', 12, raising=False)
     reg = registry if registry is not None else FakeRegistry()
     per_project_registry = registry == 'project'
-    main_module.app.dependency_overrides[get_async_triton] = lambda: fake_triton
+    main_module.app.dependency_overrides[get_async_triton] = lambda: fake_pool
     if not per_project_registry:
         main_module.app.dependency_overrides[_registry_dep] = lambda: reg
 
@@ -192,7 +192,7 @@ def curation_app(
     # app.state.pe_encoder directly (not via FastAPI Depends()), and the
     # lifespan startup below unconditionally (re)builds both -- so these
     # must be patched AFTER entering the TestClient context, not before.
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: fake_triton)
+    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: fake_pool)
     # every photo goes through the frame engine; this one reads each file's size and answers with
     # the PE encoder fake's vector width
     frame_engine = engine or file_engine()

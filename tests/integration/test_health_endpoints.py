@@ -312,7 +312,7 @@ def _triton_index_without_face_models(
     core_models: tuple[str, ...] = ('pe_text_encoder',),
     clip_data_type: str | None = None,
 ) -> None:
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     names = [
         'yolov11_small_trt_end2end',
@@ -330,8 +330,8 @@ def _triton_index_without_face_models(
             image['data_type'] = clip_data_type
         return {'input': [image]}
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', _index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', _config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', _index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', _config)
 
 
 def _patch_infra_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -431,7 +431,7 @@ def test_service_information_names_the_core_encoder(client: TestClient) -> None:
 def test_ready_is_not_ready_when_the_repository_index_is_unreachable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.models import triton_control
+    from src.services.models import model_control
     from src.utils.upstream_errors import UpstreamError
 
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
@@ -440,7 +440,7 @@ def test_ready_is_not_ready_when_the_repository_index_is_unreachable(
     async def _down(_self: object) -> list[dict[str, str]]:
         raise UpstreamError('triton', 'triton_unavailable')
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', _down)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', _down)
     response = client.get('/ready')
     assert response.status_code == 503
     assert 'repository index unreachable' in response.json()['services']['models']['detail']

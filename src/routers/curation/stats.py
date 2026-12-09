@@ -86,13 +86,13 @@ async def dataset_stats(item_filter: ItemFilter, session: AsyncSession) -> dict[
     """Overall dataset balance + label-source + pipeline breakdown over the items
     ``item_filter`` selects; see :func:`~src.services.curation.stats_dataset.build_dataset_stats`
     for the payload."""
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     try:
         return await build_dataset_stats(
             item_filter,
             session,
-            repository_index=TritonControlService().get_repository_index,
+            repository_index=ModelControlService().get_repository_index,
         )
     except (FilterNotMovedError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

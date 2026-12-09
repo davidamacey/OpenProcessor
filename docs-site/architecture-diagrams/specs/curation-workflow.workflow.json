@@ -200,7 +200,7 @@
           "line": 22
         },
         {
-          "path": "src/services/training/triton_promote.py",
+          "path": "src/services/training/model_promote.py",
           "line": 1
         }
       ]

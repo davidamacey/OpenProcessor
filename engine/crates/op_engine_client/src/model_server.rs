@@ -1,5 +1,5 @@
 //! The calls the readiness check makes on the model server (Triton, explicit model control):
-//! `ModelReady` and `RepositoryModelLoad` (`AsyncTritonPool.is_model_ready` and `load_model`).
+//! `ModelReady` and `RepositoryModelLoad` (`AsyncModelPool.is_model_ready` and `load_model`).
 
 use std::error::Error;
 use std::fmt;

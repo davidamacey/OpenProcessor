@@ -212,12 +212,15 @@ def test_api_pool_shares_use_the_autoscaler_ceiling() -> None:
 
 def test_gpu_pods_request_the_device_plugin_resource() -> None:
     docs = render('workers.gpu_probe.enabled=true')
-    triton = pod_spec(named(docs, 'Deployment', f'{FULLNAME}-triton'))
-    assert {c['name'] for c in triton['containers']} == {'triton', 'frame-engine'}
-    for container in triton['containers']:
+    engine = pod_spec(named(docs, 'Deployment', f'{FULLNAME}-frame-engine'))
+    assert {c['name'] for c in engine['containers']} == {'frame-engine'}
+    for container in engine['containers']:
         assert container['resources']['limits']['nvidia.com/gpu'] == 1
-    assert triton['tolerations'][0]['key'] == 'nvidia.com/gpu'
-    assert named(docs, 'Deployment', f'{FULLNAME}-triton')['spec']['strategy']['type'] == 'Recreate'
+    assert engine['tolerations'][0]['key'] == 'nvidia.com/gpu'
+    assert (
+        named(docs, 'Deployment', f'{FULLNAME}-frame-engine')['spec']['strategy']['type']
+        == 'Recreate'
+    )
     for kind in ('media-remux', 'media-transcode', 'gpu-probe'):
         worker = pod_spec(named(docs, 'Deployment', f'{FULLNAME}-worker-{kind}'))['containers'][0]
         assert worker['resources']['limits']['nvidia.com/gpu'] == 1, kind

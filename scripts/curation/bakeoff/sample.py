@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from src.clients.model_server import engine_url_for
+from src.config.frame_engine import frame_engine_url
 from src.config.settings import TritonModelConfig
 
 
@@ -61,12 +61,11 @@ def _list_images(src: Path, split: str) -> list[Path]:
     return sorted(p for p in img_dir.iterdir() if p.suffix.lower() in _IMG_EXTS)
 
 
-def _embed(images: list[Path], triton_url: str, batch: int = 32) -> np.ndarray:
-    """Embed every image with PE-Core on Triton; returns (N, 1024) L2-norm."""
+def _embed(images: list[Path], batch: int = 32) -> np.ndarray:
+    """Embed every image with PE-Core on the frame engine; returns (N, 1024) L2-norm."""
     from tritonclient.grpc import InferenceServerClient, InferInput, InferRequestedOutput
 
-    # the engine's tensor front when pe is a native family, else Triton
-    client = InferenceServerClient(url=engine_url_for(_PE_MODEL) or triton_url)
+    client = InferenceServerClient(url=frame_engine_url())
     out: list[np.ndarray] = []
     for i in range(0, len(images), batch):
         chunk = images[i : i + batch]
@@ -125,14 +124,15 @@ def main() -> None:
     ap.add_argument('--split', default='test')
     ap.add_argument('--n', type=int, default=200, help='target sample size')
     ap.add_argument('--distance-threshold', type=float, default=0.25)
-    ap.add_argument('--triton-url', default='localhost:4601')
     ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args()
 
     src, out = Path(args.src), Path(args.out)
     images = _list_images(src, args.split)
-    print(f'{len(images)} images in {src.name}/{args.split}; embedding via PE on Triton...')
-    emb = _embed(images, args.triton_url)
+    print(
+        f'{len(images)} images in {src.name}/{args.split}; embedding via PE on the frame engine...'
+    )
+    emb = _embed(images)
     labels = _cluster(emb, args.distance_threshold)
     n_clusters = len(np.unique(labels))
     idx = _stratified_sample(labels, args.n, args.seed)

@@ -30,15 +30,11 @@ x-process-env: &process-env
   OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
   OP_QUEUE_URL: redis://valkey:6379/0
   OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
-  # The API refuses to start without a live Triton (no degraded mode), so
-  # fake-triton answers liveness and readiness, and serves the
-  # deterministic models of fake_triton.py; every other inference call stays
-  # unimplemented, so a path that needs another model still fails loudly.
-  TRITON_URL: fake-triton:8001
-  # A training promote writes its model here and asks fake-triton (which mounts the same directory
-  # read-only) to load it, so the promote success path runs without a GPU.
-  OP_MODEL_REPO: /verify-data/triton_models
-  OP_TRITON_HTTP_URL: http://fake-triton:8000
+  # The API refuses to start without a live engine (no degraded mode); the frame-engine service
+  # below is the engine's stub pipeline, which serves the deterministic models of the repository.
+  # A training promote writes its model here and asks the engine (which reads the same directory)
+  # to load it, so the promote success path runs without a GPU.
+  OP_MODEL_REPO: /verify-data/models
   # Serve byte-identical paths to what an existing labeler frontend
   # already calls, so it can be pointed at the harness without a
   # rebuild. Every curation router builds its prefix at module
@@ -74,7 +70,7 @@ x-process-env: &process-env
   # with an active ingest profile takes its secondary from the profile, none in the harness's
   # `harness_detector`, so it takes the engine stage. No secondary model is ever called.
   OP_INGEST_SECONDARY_DETECTOR_MODEL: seeded_classifier
-  # The deployment's primary item proposer (env.template documents this model as the default); the fake Triton serves it.
+  # The deployment's primary item proposer (env.template documents this model as the default); the engine's stub serves it.
   OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
@@ -127,7 +123,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
@@ -138,9 +134,18 @@ services:
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
         chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/*
+        # the tracked config.pbtxt of every model, each with a version folder: the engine's stub serves
+        # them from this repository, beside whatever a promote writes
+        for d in /seed-models/*/; do
+          n=$$(basename "$$d")
+          [ -f "$$d/config.pbtxt" ] || continue
+          mkdir -p "/verify-data/models/$$n/1"
+          cp "$$d/config.pbtxt" "/verify-data/models/$$n/config.pbtxt"
+        done
         chown -R 1000:1000 /verify-data
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ../../models:/seed-models:ro
     restart: "no"
     networks:
       - verify_net
@@ -250,29 +255,7 @@ services:
     networks:
       - verify_net
 
-  fake-triton:
-    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    command: ["python", "-u", "/fake/fake_triton.py"]
-    volumes:
-      - ./fake_triton.py:/fake/fake_triton.py:ro
-      - ${VERIFY_DATA_DIR:-./verify-data}/triton_models:/triton-models:ro
-      # The tracked config.pbtxt of the models whose tensors it reads (fake_triton.py, _CONFIGURED).
-      - ../../models:/model-configs:ro
-    environment:
-      FAKE_TRITON_CONFIG_DIR: /model-configs
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import tritonclient.grpc as g; assert g.InferenceServerClient('localhost:8001').is_server_live()"
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    networks:
-      - verify_net
-
-  # The native frame engine on its stub pipeline (no GPU, no model server): the API's client, the
+  # The native frame engine on its stub pipeline (no GPU): the API's client, the
   # 503 `engine_unavailable` mapping, the bulk run's retries and the whole-photo writes run
   # against the engine's real gRPC front. The stub's answers follow engine/crates/frame_engine/src/stub.rs.
   # A test makes it refuse by writing a mode into verify-data/fake_engine_mode
@@ -290,6 +273,9 @@ services:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-frame-engine:latest
     command: ["--pipeline", "stub", "--stub-decode", "--stub-mode-file", "/verify-data/fake_engine_mode"]
     environment:
+      # The repository the stub serves (the tracked configs, seeded by verify-data-init, and what a
+      # promote writes): index, load, unload, ready, config and the tensor calls of every model.
+      OP_FRAME_ENGINE_MODEL_DIR: /verify-data/models
       OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
       OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
       OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
@@ -388,8 +374,6 @@ services:
       start_period: 30s
     depends_on:
       fake-vlm:
-        condition: service_healthy
-      fake-triton:
         condition: service_healthy
       frame-engine:
         condition: service_healthy
@@ -929,7 +913,7 @@ services:
       - verify_net
 
   # The region cascade (detector leg, text read), as `curation-detection-worker` runs it in a
-  # deployment: it claims items awaiting detection, calls Triton (the fake serves the detector and
+  # deployment: it claims items awaiting detection, calls the engine (the stub serves the detector and
   # OCR) and writes the boxes and their text. Not part of the default stack: it would also work the
   # seeded `default` project's pending items under every other test. A test that needs it starts one
   # bound to its own project (`run -d ... --project <slug>`, tests/live/test_live_region_text.py).

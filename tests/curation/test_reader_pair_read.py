@@ -71,7 +71,7 @@ class _Triton:
 @pytest.fixture
 def triton(monkeypatch: pytest.MonkeyPatch) -> _Triton:
     fake = _Triton()
-    monkeypatch.setattr('src.services.models.triton_control.TritonControlService', lambda: fake)
+    monkeypatch.setattr('src.services.models.model_control.ModelControlService', lambda: fake)
     monkeypatch.setattr(region_text_read, '_installed', region_text_read._InstalledModels())
     return fake
 

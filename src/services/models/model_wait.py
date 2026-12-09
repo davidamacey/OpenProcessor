@@ -41,12 +41,12 @@ from src.clients import model_residency
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import (
     UNLOADED_REASON,
     required_model_names,
     unserved_models,
 )
-from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -156,7 +156,7 @@ async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
     required = required_model_names()
     try:
         index = await asyncio.wait_for(
-            TritonControlService().get_repository_index(), timeout=timeout_s
+            ModelControlService().get_repository_index(), timeout=timeout_s
         )
     except (UpstreamError, TimeoutError) as exc:
         return ModelsState(len(required), unreadable=type(exc).__name__)
@@ -165,13 +165,10 @@ async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
 
 
 async def load_unloaded_models(names: Sequence[str]) -> None:
-    """Load each on-demand model with the same client the engine calls use. A load that fails
-    raises: the work meets a fault, it is not hidden."""
-    from src.app.resources import get_async_triton_pool
-
-    pool = get_async_triton_pool()
+    """Load each on-demand model on the engine. A load that fails raises: the work meets a fault,
+    it is not hidden."""
     for name in names:
-        await model_residency.ensure_loaded(pool, name)
+        await model_residency.ensure_loaded(name)
 
 
 async def retry_while_models_load[T](

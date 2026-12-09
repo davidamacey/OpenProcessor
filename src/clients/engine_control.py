@@ -112,6 +112,14 @@ class EngineControl:
     def __init__(self, url: str | None = None) -> None:
         self._url = url
 
+    async def server_ready(self) -> bool:
+        """Whether the engine answers ``ServerReady`` true; an engine that cannot be asked is not ready."""
+        try:
+            async with _client(self._url) as client:
+                return bool(await client.is_server_ready(client_timeout=READY_TIMEOUT_S))
+        except _failures():
+            return False
+
     async def index(self) -> list[dict[str, str]]:
         """Every model in the engine's repository, one row per version; a model never asked to load is
         ``UNAVAILABLE`` with the reason ``unloaded``, as Triton lists it."""

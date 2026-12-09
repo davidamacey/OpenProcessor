@@ -333,10 +333,10 @@ def test_percentiles_by_nearest_rank() -> None:
 
 
 def test_nvidia_smi_compute_app_rows_are_parsed_per_process() -> None:
-    text = '1234, VLLM::EngineCore, 21500, GPU-aaa\n88, tritonserver, 3100, GPU-aaa\n'
+    text = '1234, VLLM::EngineCore, 21500, GPU-aaa\n88, op-frame-engine, 3100, GPU-aaa\n'
     assert ask.parse_compute_apps(text) == [
         {'pid': 1234, 'name': 'VLLM::EngineCore', 'used_mib': 21500, 'gpu_uuid': 'GPU-aaa'},
-        {'pid': 88, 'name': 'tritonserver', 'used_mib': 3100, 'gpu_uuid': 'GPU-aaa'},
+        {'pid': 88, 'name': 'op-frame-engine', 'used_mib': 3100, 'gpu_uuid': 'GPU-aaa'},
     ]
     assert ask.parse_compute_apps('') == []
     assert ask.compute_apps_command(2)[:2] == [

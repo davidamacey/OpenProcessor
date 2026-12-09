@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.clients.triton_deadline import infer_with_deadline
+from src.clients.model_deadline import infer_with_deadline
 from src.config.settings import TritonModelConfig
 from src.utils.retry import retry_sync
 

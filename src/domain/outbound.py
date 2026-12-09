@@ -240,13 +240,13 @@ INTERNAL: Final[tuple[InternalCall, ...]] = (
     InternalCall('src.services.detection.segmenter_health', f'the segmenter: {_COMPOSE}'),
     InternalCall('src.services.detection.segmenter_http', f'the segmenter: {_COMPOSE}'),
     InternalCall('src.services.models.server_status', f'Triton: {_COMPOSE}'),
-    InternalCall('src.services.models.triton_control', f'Triton: {_COMPOSE}'),
+    InternalCall('src.services.models.model_control', f'Triton: {_COMPOSE}'),
     InternalCall('src.services.periodic.serving_inventory', f'Triton: {_COMPOSE}'),
     InternalCall('src.services.projects.mlflow_cleanup', f'MLflow: {_COMPOSE}'),
     InternalCall('src.services.resource_links', f'the probes of the stack services: {_COMPOSE}'),
     InternalCall('src.services.training.run_retention', f'MLflow: {_COMPOSE}'),
-    InternalCall('src.services.training.triton_http', f'Triton: {_COMPOSE}'),
-    InternalCall('src.services.training.triton_reload', f'Triton: {_COMPOSE}'),
+    InternalCall('src.services.training.model_load', f'Triton: {_COMPOSE}'),
+    InternalCall('src.services.training.model_reload', f'Triton: {_COMPOSE}'),
 )
 
 

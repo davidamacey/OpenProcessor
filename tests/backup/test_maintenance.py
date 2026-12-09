@@ -450,7 +450,7 @@ def ready_client(
         return {'ok': True, 'status': 'ok', 'volumes': {}}
 
     table = {'database': lambda: None, 'queue': lambda: None}
-    monkeypatch.setattr(health, 'startup_probes', lambda _settings: table)
+    monkeypatch.setattr(health, 'startup_probes', lambda: table)
     monkeypatch.setattr(health, '_probe_triton', up_triton)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
     monkeypatch.setattr(health, '_probe_core_library', core_library_ok)

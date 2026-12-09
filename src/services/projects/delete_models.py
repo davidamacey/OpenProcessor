@@ -66,7 +66,7 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
     the full ownership enumeration; NOT :func:`_shared_model_users`,
     which only narrows the ``in_use`` refusal) -- from Triton and remove
     their model repo directories, reusing P2's own unload primitive
-    (``src.services.training.triton_promote.unload_triton_model``, the
+    (``src.services.training.model_promote.unload_promoted_model``, the
     same one ``DELETE /models/{name}`` calls) rather than reimplementing
     Triton model removal here. A project's own models are ALWAYS cleaned
     up on delete; ``force`` only bypasses the upfront ``in_use`` 409 for
@@ -75,13 +75,13 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
     Collects (never swallows) failures so the caller can leave the
     record retryable instead of tombstoning a project some of whose
     models are still live in Triton."""
+    from src.services.training.model_promote import unload_promoted_model
     from src.services.training.promote_errors import ModelNotPromotedError
-    from src.services.training.triton_promote import unload_triton_model
 
     failed: list[str] = []
     for name in await owned_model_names(record.slug):
         try:
-            await unload_triton_model(name)
+            await unload_promoted_model(name)
         except ModelNotPromotedError:
             # Already gone (e.g. a prior finish attempt's unload
             # succeeded before a later step in that same run failed) --

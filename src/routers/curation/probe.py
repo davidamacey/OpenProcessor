@@ -66,7 +66,7 @@ async def _resolve_probe_weights(train_job_id: str) -> Path:
 
     Resolved the same way ``POST /train/promote/{job_id}`` does --
     ``TrainJobStatus.checkpoint_path`` (see
-    ``src/services/training/triton_promote.py``'s promote path) -- so a
+    ``src/services/training/model_promote.py``'s promote path) -- so a
     probe run always uses the exact artifact promote would.
     """
     from src.services.training.jobs import read_status

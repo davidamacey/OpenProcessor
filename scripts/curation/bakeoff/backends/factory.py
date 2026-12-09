@@ -35,10 +35,9 @@ def _ultralytics(args: argparse.Namespace) -> Detector:
 
 
 def _triton(args: argparse.Namespace) -> Detector:
-    from .triton_trt import TritonYoloDetector
+    from .engine_model import EngineYoloDetector
 
-    return TritonYoloDetector(
-        url=args.triton_url,
+    return EngineYoloDetector(
         model=args.triton_model,
         name=args.name,
         input_size=args.imgsz,
@@ -112,10 +111,9 @@ def _two_stage(args: argparse.Namespace) -> Detector:
 
     primary = _primary_detector(args)
     if args.secondary_backend == 'triton':
-        from .triton_trt import TritonYoloDetector
+        from .engine_model import EngineYoloDetector
 
-        secondary: Detector = TritonYoloDetector(
-            url=args.triton_url,
+        secondary: Detector = EngineYoloDetector(
             model=args.triton_model,
             input_size=640,
             conf=args.conf_floor,

@@ -15,8 +15,8 @@ import pytest
 from fake_clock import ManualClock
 from tritonclient.utils import InferenceServerException
 
-from src.clients import frame_engine, triton_pool_core
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients import frame_engine, model_pool
+from src.clients.model_pool import AsyncModelPool
 from src.config import frame_engine as frame_engine_config
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
@@ -90,8 +90,8 @@ class _Client:
         return self.result
 
 
-def _pool(client: _Client) -> AsyncTritonPool:
-    pool = AsyncTritonPool(url='frame-engine:8001', pool_size=1, max_concurrent=8)
+def _pool(client: _Client) -> AsyncModelPool:
+    pool = AsyncModelPool(url='frame-engine:8001', pool_size=1, max_concurrent=8)
     pool._servers = {'frame-engine:8001': [client]}
     pool._indexes = {'frame-engine:8001': 0}
     pool._semaphore = asyncio.Semaphore(8)
@@ -110,8 +110,8 @@ def _no_residency(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', no_wait)
-    monkeypatch.setattr(triton_pool_core, 'ensure_loaded', loaded)
-    monkeypatch.setattr(triton_pool_core.asyncio, 'sleep', no_wait)
+    monkeypatch.setattr(model_pool, 'ensure_loaded', loaded)
+    monkeypatch.setattr(model_pool.asyncio, 'sleep', no_wait)
 
 
 @pytest.mark.asyncio

@@ -33,11 +33,7 @@ if TYPE_CHECKING:
 
     from src.services.training.class_remap import ClassRemapResult
     from src.services.training.job_models import TrainJobStatus
-    from src.services.training.triton_promote import (
-        EngineBuilder,
-        NativeConverter,
-        PromotionRecorder,
-    )
+    from src.services.training.model_promote import NativeConverter, PromotionRecorder
 
 logger = get_logger(__name__)
 
@@ -315,31 +311,27 @@ async def execute_promote(
     plan: PromotePlan,
     payload: PromoteRequest,
     recorder: PromotionRecorder,
-    engine_builder: EngineBuilder,
+    native_converter: NativeConverter,
     on_phase: Callable[[str], Awaitable[None]] | None = None,
-    *,
-    native_converter: NativeConverter | None = None,
 ) -> PromoteResponse:
-    """Build the engine for ``plan`` (a TensorRT plan, or the frame engine's converted model), serve
-    it, and stamp the run's lineage."""
+    """Convert the run for ``plan`` (the frame engine's model folder), serve it, and stamp the
+    run's lineage."""
+    from src.services.training.model_promote import promote_yolo26
     from src.services.training.promote_errors import (
         CheckpointNotFoundError,
         ModelNameConflictError,
         PromoteError,
         TritonLoadError,
     )
-    from src.services.training.triton_promote import promote_yolo26_to_triton
 
     try:
-        result = await promote_yolo26_to_triton(
+        result = await promote_yolo26(
             status=plan.job_status,
             triton_name=plan.triton_name,
             recorder=recorder,
-            engine_builder=engine_builder,
             native_converter=native_converter,
             max_batch_size=payload.max_batch_size,
             input_size=payload.input_size,
-            fp16=payload.fp16,
             overwrite=payload.overwrite,
             on_phase=on_phase,
         )

@@ -531,7 +531,7 @@ def main() -> int:
     if not args.skip_trt:
         print(f'  TensorRT: {args.plan}')
     print('\nNext steps:')
-    print('  1. Restart Triton: docker compose restart triton-server')
+    print('  1. Restart the engine: docker compose restart frame-engine')
     print('  2. Test inference via API')
 
     return 0

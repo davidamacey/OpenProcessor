@@ -63,7 +63,7 @@ class PromoteResponse(BaseModel):
     lineage_stamped: bool = False
     class_remap_source: str = 'none'
     # Truthful static hint, not a live measurement: see
-    # TritonPromoter.PromoteResult.cold_start_expected_on_first_inference.
+    # ModelPromoter.PromoteResult.cold_start_expected_on_first_inference.
     cold_start_expected_on_first_inference: bool = True
 
 

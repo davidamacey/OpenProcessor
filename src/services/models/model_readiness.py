@@ -3,7 +3,7 @@
 ``/health`` and ``/ready`` use this so an install whose startup model failed to
 load (an empty ``models/<name>/1/``, a missing engine) reports not ready and
 names the model, instead of looking healthy because the Triton process is live. The index it reads is both servers' rows, each
-model's from the server that serves it (``src/services/models/triton_control.py``).
+model's from the server that serves it (``src/services/models/model_control.py``).
 """
 
 from __future__ import annotations

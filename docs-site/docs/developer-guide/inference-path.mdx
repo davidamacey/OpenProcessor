@@ -69,11 +69,11 @@ promoted model is written under a project prefix into the model repository and l
 
 ## Model-server client behavior
 
-- **Pool.** `src/clients/triton_pool_core.py`: an async gRPC pool, round-robin over a few gRPC channels per process
+- **Pool.** `src/clients/model_pool.py`: an async gRPC pool, round-robin over a few gRPC channels per process
   (`triton_channels()` and `triton_inflight()` in `src/config/api_pools.py`), a semaphore as backpressure, one deadline on every call
-  (`src/clients/triton_deadline.py`), retry only on retryable errors (`src/utils/retry.py`).
+  (`src/clients/model_deadline.py`), retry only on retryable errors (`src/utils/retry.py`).
   Exhausted retries answer 503 with `Retry-After` (`triton_unavailable_response` in `src/core/error_handlers.py`); a deadline has its own handler.
-- **Router.** `src/clients/triton_router.py` picks, per call, the server with the fewest outstanding
+- **Router.** `src/clients/model_router.py` picks, per call, the server with the fewest outstanding
   requests in this process among those whose `serving_reports` say the model is ready. The servers come
   from the active **serving profile**; none ready is `NoServerError` and the call fails closed.
 - **Residency.** `src/clients/model_residency.py` loads a model on first use when the frame engine preloads only
@@ -87,7 +87,7 @@ promoted model is written under a project prefix into the model repository and l
 `POST /models/upload` checks the structure of a `.pt` file with the standard library
 (`src/services/models/model_export.py`, `checkpoint_inspect.py`) and queues a `model_export` job on the
 `gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the model build. The API image carries no torch or Ultralytics. A promoted project model takes the same
-path through `src/services/training/triton_promote.py`.
+path through `src/services/training/model_promote.py`.
 
 ## Tests
 

@@ -46,7 +46,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         return []
 
     monkeypatch.setattr(
-        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        'src.services.models.model_control.ModelControlService.get_repository_index',
         empty_repository_index,
     )
     app = FastAPI()

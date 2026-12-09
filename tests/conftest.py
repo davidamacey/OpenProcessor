@@ -111,7 +111,7 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     again with its own probes."""
     from src.app import startup_gate
 
-    monkeypatch.setattr(startup_gate, 'startup_probes', lambda _settings: {})
+    monkeypatch.setattr(startup_gate, 'startup_probes', dict)
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
 
 
@@ -560,7 +560,7 @@ def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
     models. A test of the unusable case passes ``get_model_config`` to ``validate_profile``.
     The config carries the ``max_batch_size`` of the committed configs (128): the engine plan's
     batches are cut to it (``engine_inference.fit_batches``)."""
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def _config(_self: object, _model: str) -> dict[str, object]:
         return {
@@ -569,7 +569,7 @@ def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
             'input': [{'name': 'x', 'data_type': 'TYPE_UINT8', 'dims': ['3', '-1', '-1']}],
         }
 
-    monkeypatch.setattr(TritonControlService, 'get_model_config', _config)
+    monkeypatch.setattr(ModelControlService, 'get_model_config', _config)
 
 
 @pytest.fixture(autouse=True)

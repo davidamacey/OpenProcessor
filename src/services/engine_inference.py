@@ -50,7 +50,7 @@ from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, 
 from src.domain.quality_signals import face_sharpness
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
 from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
-from src.services.models.triton_control import TritonControlService
+from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
 from src.utils.upstream_errors import UpstreamError
@@ -59,7 +59,7 @@ from src.utils.upstream_errors import UpstreamError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
 logger = logging.getLogger(__name__)
 
@@ -305,22 +305,16 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-async def detector_spec(
-    model_name: str, *, pool: AsyncTritonPool | None = None
-) -> wire.DetectorSpec:
-    """``model_name`` at the square input size it was exported at (read from Triton, kept for
+async def detector_spec(model_name: str) -> wire.DetectorSpec:
+    """``model_name`` at the square input size it was exported at (read from the engine, kept for
     :data:`DETECTOR_SIZE_TTL_S`; a dynamic or absent shape is :data:`DEFAULT_DETECTOR_SIZE`).
 
     Raises:
-        UpstreamError: Triton cannot say what the model's input is.
+        UpstreamError: the engine cannot say what the model's input is.
     """
     served = _kept(model_name)
     if served is None:
-        if pool is None:
-            from src.app.resources import get_async_triton_pool
-
-            pool = get_async_triton_pool()
-        await ensure_loaded(pool, model_name)
+        await ensure_loaded(model_name)
         served = await _read_served(model_name)
     return wire.DetectorSpec(model_name, served.input_size, DETECTOR_FILL)
 
@@ -331,10 +325,10 @@ def _kept(model_name: str) -> _Served | None:
 
 
 async def _read_served(model_name: str) -> _Served:
-    """Read ``model_name``'s config from Triton and keep it for :data:`DETECTOR_SIZE_TTL_S`."""
-    config = await TritonControlService().get_model_config(model_name)
+    """Read ``model_name``'s config from the engine and keep it for :data:`DETECTOR_SIZE_TTL_S`."""
+    config = await ModelControlService().get_model_config(model_name)
     if config is None:
-        raise UpstreamError('triton', 'model_config_unavailable')
+        raise UpstreamError('frame_engine', 'model_config_unavailable')
     size = DEFAULT_DETECTOR_SIZE
     for tensor in config.get('input', []):
         if tensor.get('name') == 'images':
@@ -359,7 +353,7 @@ async def model_max_batch(model_name: str) -> int:
     tuned to. Kept for :data:`DETECTOR_SIZE_TTL_S`.
 
     Raises:
-        UpstreamError: Triton cannot say what the model's limit is.
+        UpstreamError: the engine cannot say what the model's limit is.
     """
     served = _kept(model_name) or await _read_served(model_name)
     return served.max_batch
@@ -375,7 +369,7 @@ async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
     shrinks the calls; everything still goes out.
 
     Raises:
-        UpstreamError: Triton cannot say what a model's limit is.
+        UpstreamError: the engine cannot say what a model's limit is.
     """
     changes: dict[str, Any] = {}
     if (faces := plan.faces) is not None:
@@ -395,14 +389,6 @@ async def default_detector() -> wire.DetectorSpec:
 
 
 # --- the call ----------------------------------------------------------------------------------
-
-
-def triton_pool() -> AsyncTritonPool:
-    """The pool on the Triton server, where the models load and unload (the frame-engine pool
-    answers for its own model only)."""
-    from src.app.resources import get_async_triton_pool
-
-    return get_async_triton_pool()
 
 
 def _engine_outage(exc: Exception) -> bool:
@@ -426,7 +412,7 @@ def _call_failed(outcome: Any) -> bool:
 
 
 async def process_reloading(
-    pool: AsyncTritonPool,
+    pool: AsyncModelPool,
     photo: Photo,
     plan: wire.EnginePlan,
     boxes: np.ndarray | None = None,
@@ -443,7 +429,6 @@ async def process_reloading(
     """
     extra = () if derived is None else (derived,)
     return await call_reloading(
-        triton_pool,
         plan_models(plan),
         lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
         errors=(frame_engine.EngineCallError,),
@@ -461,7 +446,7 @@ async def run(
     plan: wire.EnginePlan,
     boxes: np.ndarray | None = None,
     *,
-    pool: AsyncTritonPool | None = None,
+    pool: AsyncModelPool | None = None,
     deadline_s: float = frame_engine.DEADLINE_SECONDS,
 ) -> Engine:
     """One engine call for ``photo`` (the client's bytes, or a file the engine reads by its key).
@@ -480,7 +465,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await load_unloaded(triton_pool, plan_models(plan))
+    await load_unloaded(plan_models(plan))
     plan = await fit_batches(plan)
     try:
         photo = await decode_input(photo)

@@ -12,7 +12,7 @@ import pytest
 
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
-from src.services.training import triton_promote
+from src.services.training import model_promote
 
 from . import _promoted_seed as promoted_seed
 from .conftest import seed_default_project
@@ -88,16 +88,16 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
 
     async def _fake_unload(triton_name: str, *, promoter=None):
         unload_calls.append(triton_name)
-        return triton_promote.UnloadResult(
+        return model_promote.UnloadResult(
             triton_name=triton_name, triton_unloaded=True, directory_removed=True
         )
 
-    # _unload_owned_models does `from ...triton_promote import
-    # unload_triton_model` inside its own function body (a local import,
+    # _unload_owned_models does `from ...model_promote import
+    # unload_promoted_model` inside its own function body (a local import,
     # re-resolved on every call), so the fake must replace the name in
     # its DEFINING module, not delete_models.py's (which never binds it at
     # module scope).
-    monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
+    monkeypatch.setattr(model_promote, 'unload_promoted_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
@@ -128,11 +128,11 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
 
     async def _fake_unload(triton_name: str, *, promoter=None):
         unload_calls.append(triton_name)
-        return triton_promote.UnloadResult(
+        return model_promote.UnloadResult(
             triton_name=triton_name, triton_unloaded=True, directory_removed=True
         )
 
-    monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
+    monkeypatch.setattr(model_promote, 'unload_promoted_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
         set_project_registry(ProjectRegistry())

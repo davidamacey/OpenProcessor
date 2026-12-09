@@ -3,7 +3,7 @@
 With no active region profile, every region data/write route 409s with a
 clear detail ("no region profile is configured") instead of silently
 operating on a region concept that cannot exist yet. Reuses the
-``app_client``/``fake_opensearch``/``fake_triton_pool`` fixtures from
+``app_client``/``fake_opensearch``/``fake_model_pool`` fixtures from
 ``test_router_wireup.py`` via the shared ``conftest.py`` fixture
 directory convention -- redefined locally here since pytest fixtures
 aren't shared across modules without a conftest.
@@ -45,8 +45,8 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
     from src.core.dependencies import get_async_triton
     from src.routers.curation import router as curation_router
 
-    fake_triton_pool = AsyncMock()
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool = AsyncMock()
+    fake_model_pool.health_check = AsyncMock(return_value=True)
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
@@ -55,7 +55,7 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None
-    app.dependency_overrides[get_async_triton] = lambda: fake_triton_pool
+    app.dependency_overrides[get_async_triton] = lambda: fake_model_pool
     with TestClient(app) as client:
         yield client
 

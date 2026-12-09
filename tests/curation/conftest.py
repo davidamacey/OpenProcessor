@@ -180,7 +180,7 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
         return []
 
     monkeypatch.setattr(
-        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        'src.services.models.model_control.ModelControlService.get_repository_index',
         empty_repository_index,
     )
 

@@ -1,4 +1,4 @@
-"""On-demand loading (``OP_MODEL_ON_DEMAND=true``): a model Triton did not preload loads on first use."""
+"""On-demand loading (``OP_MODEL_ON_DEMAND=true``): a model the engine did not preload loads on first use."""
 
 from __future__ import annotations
 
@@ -8,19 +8,27 @@ from typing import Any
 
 import pytest
 
-from src.clients import model_residency as residency
+from src.clients import engine_control, model_residency as residency
 
 
-class _AioClient:
-    def __init__(self, ready: set[str] | None = None, fail: str | None = None) -> None:
+class _Engine:
+    """The engine's repository calls, installed in place of ``EngineControl``."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        ready: set[str] | None = None,
+        fail: str | None = None,
+    ) -> None:
         self.ready = set(ready or ())
         self.fail = fail
         self.loads: list[str] = []
+        monkeypatch.setattr(engine_control, 'EngineControl', lambda *_a, **_k: self)
 
-    async def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+    async def is_ready(self, name: str) -> bool:
         return name in self.ready
 
-    async def load_model(self, name: str, client_timeout: float | None = None) -> None:
+    async def load(self, name: str) -> None:
         await asyncio.sleep(0.01)
         self.loads.append(name)
         if self.fail == name:
@@ -125,31 +133,34 @@ def test_a_model_unloaded_after_it_was_ready_is_loaded_again(
 @pytest.mark.asyncio
 async def test_the_async_path_loads_again_after_an_unload(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
-    client = _AioClient()
-    await residency.ensure_loaded(client, 'paddleocr_det_trt_uint8')
+    client = _Engine(monkeypatch)
+    await residency.ensure_loaded('paddleocr_det_trt_uint8')
     client.ready.clear()
-    await residency.ensure_loaded(client, 'paddleocr_det_trt_uint8')
+    await residency.ensure_loaded('paddleocr_det_trt_uint8')
     assert client.loads == ['paddleocr_det_trt_uint8', 'paddleocr_det_trt_uint8']
 
 
 @pytest.mark.asyncio
 async def test_the_pool_loads_before_it_infers(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
-    pool = AsyncTritonPool(url='unused:1', pool_size=1, max_concurrent=2)
-    aio = _AioClient()
+    pool = AsyncModelPool(url='unused:1', pool_size=1, max_concurrent=2)
+    engine = _Engine(monkeypatch)
     order: list[str] = []
 
-    class Client(_AioClient):
-        async def load_model(self, name: str, client_timeout: float | None = None) -> None:
-            order.append('load')
-            await super().load_model(name, client_timeout)
-
+    class Client:
         async def infer(self, *_a: Any, **_k: Any) -> str:
             order.append('infer')
             return 'result'
 
+    original = engine.load
+
+    async def load(name: str) -> None:
+        order.append('load')
+        await original(name)
+
+    monkeypatch.setattr(engine, 'load', load)
     client = Client()
     pool._clients = [client]
     pool._semaphore = asyncio.Semaphore(2)
@@ -158,7 +169,7 @@ async def test_the_pool_loads_before_it_infers(monkeypatch: pytest.MonkeyPatch) 
     pool._initialized = True
     assert await pool.infer('scrfd_10g_bnkps', [], []) == 'result'
     assert order == ['load', 'infer']
-    assert aio.loads == []
+    assert engine.loads == ['scrfd_10g_bnkps']
 
 
 class _InferringClient(_SyncClient):
@@ -177,10 +188,10 @@ class _InferringClient(_SyncClient):
 
 
 def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.clients.triton_client import TritonClient
+    from src.clients.model_client import ModelClient
 
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
-    tc = object.__new__(TritonClient)
+    tc = object.__new__(ModelClient)
     tc.client = _InferringClient()
     tc.max_retries, tc.retry_base_delay, tc.retry_max_delay = 0, 0.0, 0.0
     assert tc._infer_with_retry('mobileclip2_s2_image_encoder', [], []) == 'result'
@@ -236,10 +247,11 @@ def test_an_inactive_model_that_was_never_built_fails_the_call_instead_of_hangin
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('pe_core')
-async def test_load_unloaded_loads_only_the_inactive_family_without_the_switch() -> None:
-    client = _AioClient(ready={'pe_image_encoder'})
+async def test_load_unloaded_loads_only_the_inactive_family_without_the_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _Engine(monkeypatch, ready={'pe_image_encoder'})
     loaded = await residency.load_unloaded(
-        lambda: client,
         ['pe_image_encoder', 'mobileclip2_s2_image_encoder', 'yolov11_small_trt_end2end'],
     )
     assert loaded == ['mobileclip2_s2_image_encoder']
@@ -248,8 +260,9 @@ async def test_load_unloaded_loads_only_the_inactive_family_without_the_switch()
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('pe_core')
-async def test_load_unloaded_does_not_ask_for_a_client_when_nothing_loads_on_demand() -> None:
-    def no_client() -> Any:
-        raise AssertionError('the client was asked for')
-
-    assert await residency.load_unloaded(no_client, ['pe_image_encoder']) == []
+async def test_load_unloaded_does_not_ask_the_engine_when_nothing_loads_on_demand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _Engine(monkeypatch)
+    assert await residency.load_unloaded(['pe_image_encoder']) == []
+    assert client.loads == []

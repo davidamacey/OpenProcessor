@@ -33,14 +33,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from celery.signals import worker_init
 
-from src.clients.model_server import ModelFamilyError, ModelServer, server_for
 from src.config.env import env_int
 from src.config.frame_engine import frame_engine_url
 from src.config.retired_env import reject_retired_env
-from src.config.settings import get_settings
 from src.db.repos import engine_builds, jobs as jobs_repo
 from src.domain.job_failure import JobFailedError
-from src.services.models.triton_control import TritonControlService
+from src.services.models.model_control import ModelControlService
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.log_context import install_log_context
 from src.tasks.runtime.register import register_job
@@ -75,7 +73,6 @@ MODELS_DIR = Path('/app/models')
 READ_LIMIT = 16 * 1024 * 1024  # a build prints progress bars as one very long "line"
 POLL_S = 2.0
 TAIL_LINES = 20
-METRICS_PORT = 8002
 _PROGRESS = {'validating': 5, 'exporting': 20, 'loading': 90}
 
 
@@ -153,13 +150,6 @@ async def _run_build(ctx: JobContext, cmd: list[str], step_times: dict[str, floa
     return True
 
 
-async def _triton_memory_mib(host: str) -> float:
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(f'http://{host}:{METRICS_PORT}/metrics')
-        response.raise_for_status()
-    return engine_facts.total_gpu_memory_mib(response.text)
-
-
 async def _engine_model_mib(name: str) -> int | None:
     """What the frame engine's ledger holds for ``name`` now (its ``op_frame_engine_model_device_bytes``)."""
     host = frame_engine_url().rsplit(':', 1)[0]
@@ -170,8 +160,10 @@ async def _engine_model_mib(name: str) -> int | None:
     return engine_facts.model_device_mib(response.text, name)
 
 
-async def _load_and_measure_on_engine(name: str, *, keep: bool) -> tuple[bool, int | None]:
-    control = TritonControlService()
+async def _load_and_measure(name: str, *, keep: bool) -> tuple[bool, int | None]:
+    """Load ``name`` once into the engine and read what it cost (the model's own gauge); unload
+    again unless ``keep``."""
+    control = ModelControlService()
     ok, message = await control.load_model(name)
     if not ok:
         logger.warning('could not load %s into the frame engine: %s', name, message)
@@ -181,35 +173,6 @@ async def _load_and_measure_on_engine(name: str, *, keep: bool) -> tuple[bool, i
         measured = await _engine_model_mib(name)
     if not keep:
         await control.unload_model(name)
-    return True, measured
-
-
-async def _load_and_measure(name: str, *, keep: bool) -> tuple[bool, int | None]:
-    """Load ``name`` once into the server that serves it and read what it cost; unload again unless
-    ``keep``. Triton's cost is the growth of its used memory; the engine's is the model's own gauge."""
-    try:
-        if server_for(name) is ModelServer.ENGINE:
-            return await _load_and_measure_on_engine(name, keep=keep)
-    except ModelFamilyError as exc:
-        logger.warning('could not tell which server serves %s: %s', name, exc)
-        return False, None
-    triton = TritonControlService()
-    host = get_settings().triton_host
-    try:
-        before = await _triton_memory_mib(host)
-    except httpx.HTTPError:
-        logger.warning('no Triton metrics at %s: %s is loaded without a cost measure', host, name)
-        before = None
-    ok, message = await triton.load_model(name)
-    if not ok:
-        logger.warning('could not load %s into Triton: %s', name, message)
-        return False, None
-    measured = None
-    if before is not None:
-        with contextlib.suppress(httpx.HTTPError):
-            measured = engine_facts.measured_mib(before, await _triton_memory_mib(host))
-    if not keep:
-        await triton.unload_model(name)
     return True, measured
 
 

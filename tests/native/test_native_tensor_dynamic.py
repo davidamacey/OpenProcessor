@@ -1,6 +1,6 @@
 """A model the contract does not pin, added to the repository while the engine runs, on the wire.
 
-A promote (``src/services/training/triton_promote.py``) writes ``<name>/config.pbtxt`` beside
+A promote (``src/services/training/model_promote.py``) writes ``<name>/config.pbtxt`` beside
 ``<name>/<version>/model.json`` and ``model.safetensors``; a bake-off candidate is placed the same way.
 The tensor front tables such a model from its own ``config.pbtxt`` (the file the contract's table of
 the shipped models is generated from), so ``tritonclient`` can load it, ask for its metadata and infer

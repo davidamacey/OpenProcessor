@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from src.services.embedding_spaces.catalog import sync_catalog
-from src.services.models import triton_control
+from src.services.models import model_control
 from tests.embedding_spaces._seed import shipped_engines
 
 
@@ -22,7 +22,7 @@ def triton_serves_every_shipped_model(monkeypatch: pytest.MonkeyPatch) -> None:
     async def index(_self: object) -> list[dict[str, str]]:
         return [{'name': n, 'version': '1', 'state': 'READY'} for n in shipped_engines()]
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
 
 
 __all__ = ['catalog']

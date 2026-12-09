@@ -91,12 +91,12 @@ def test_full_lifecycle(app_client: TestClient) -> None:
 
 
 def _declare_head(monkeypatch: pytest.MonkeyPatch, dims: list[str]) -> None:
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def config(_self: object, _model: str) -> dict[str, object]:
         return {'output': [{'name': 'output0', 'dims': dims}]}
 
-    monkeypatch.setattr(TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(ModelControlService, 'get_model_config', config)
 
 
 def test_saving_a_profile_on_a_raw_head_model_is_a_422_naming_the_head(
@@ -197,7 +197,7 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(segmenter_health, '_segmenter_health', _health)
     # The example reads plates with the shipped detector and line reader (the identity_text group), so a
     # clone of it validates only on a deployment that installed them.
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def _plate_repo_index() -> list[dict]:
         return [
@@ -211,7 +211,7 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         ]
 
     monkeypatch.setattr(
-        TritonControlService, 'get_repository_index', lambda _self: _plate_repo_index()
+        ModelControlService, 'get_repository_index', lambda _self: _plate_repo_index()
     )
     r = app_client.post(
         f'{PREFIX}/license_plate/clone', json={'new_name': 'my_plates', 'source': 'template'}

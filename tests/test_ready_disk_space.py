@@ -55,7 +55,7 @@ def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         return True, 'ok', []
 
     table: dict[str, Callable[[], None]] = {'database': lambda: None, 'queue': lambda: None}
-    monkeypatch.setattr(health, 'startup_probes', lambda _settings: table)
+    monkeypatch.setattr(health, 'startup_probes', lambda: table)
     monkeypatch.setattr(health, '_probe_triton', up_triton)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
     app = FastAPI()

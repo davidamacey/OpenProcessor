@@ -8,13 +8,13 @@ import errno
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 
-from src.services.training import triton_http
-from src.services.training.triton_promote import TritonPromoter
-from src.services.training.triton_reload import reload_promoted_models
-from src.services.training.triton_repo import UNLOADED_MARKER, set_explicitly_unloaded
+from curation.model_promote._helpers import FakeEngineControl
+from src.services.training import model_load
+from src.services.training.model_promote import ModelPromoter
+from src.services.training.model_reload import reload_promoted_models
+from src.services.training.unload_marker import UNLOADED_MARKER, set_explicitly_unloaded
 
 
 if TYPE_CHECKING:
@@ -31,28 +31,12 @@ def repo(tmp_path: Path, model_registry_fake) -> Path:
 
 @pytest.fixture
 def loads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Triton reports nothing READY; every ``/load`` is recorded and succeeds."""
-    posted: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith('/repository/index'):
-            return httpx.Response(200, json=[])
-        if request.url.path.endswith('/ready'):
-            return httpx.Response(400)  # not loaded: the safe load goes straight to the load
-        posted.append(request.url.path)
-        return httpx.Response(200)
-
-    real = httpx.AsyncClient
-    monkeypatch.setattr(
-        triton_http.httpx,
-        'AsyncClient',
-        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
-    )
-    return posted
+    """The engine reports nothing READY; every load is recorded and succeeds."""
+    return FakeEngineControl().install(monkeypatch).load_calls
 
 
-def _promoter(repo: Path) -> TritonPromoter:
-    return TritonPromoter(triton_models_dir=repo, triton_http_url='http://triton')
+def _promoter(repo: Path) -> ModelPromoter:
+    return ModelPromoter(triton_models_dir=repo)
 
 
 @pytest.mark.asyncio
@@ -68,7 +52,7 @@ async def test_an_unloaded_model_is_not_reloaded_by_the_tick(repo: Path, loads: 
 async def test_a_model_never_unloaded_is_reloaded(repo: Path, loads: list[str]) -> None:
     result = await reload_promoted_models(_promoter(repo))
     assert result['reloaded'] == ['cars__det']
-    assert loads == ['/v2/repository/models/cars__det/load']
+    assert loads == ['cars__det']
 
 
 @pytest.mark.asyncio
@@ -93,10 +77,10 @@ async def test_the_tick_reloads_from_a_read_only_model_repo(
     def read_only(_model_dir: Path, _unloaded: bool) -> None:
         raise OSError(errno.EROFS, 'Read-only file system')
 
-    monkeypatch.setattr(triton_http, 'set_explicitly_unloaded', read_only)
+    monkeypatch.setattr(model_load, 'set_explicitly_unloaded', read_only)
     result = await reload_promoted_models(_promoter(repo))
     assert result == {'status': 'ok', 'reloaded': ['cars__det'], 'failed': []}
-    assert loads == ['/v2/repository/models/cars__det/load']
+    assert loads == ['cars__det']
 
 
 @pytest.mark.asyncio
@@ -124,7 +108,7 @@ def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.Mon
         async def load_model(self, name: str) -> tuple[bool, str]:
             return True, f'{name} loaded'
 
-    monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
     from src.main import app
 
     client = TestClient(app)

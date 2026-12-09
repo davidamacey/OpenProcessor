@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.triton_router import NoServerError
+from src.clients.model_router import NoServerError
 from src.services import serving_router
 
 
@@ -25,9 +25,9 @@ async def test_no_active_profile_is_the_single_default_server(
         return None
 
     monkeypatch.setattr(serving_router, 'active_serving_profile', none)
-    router = await serving_router.build_router('triton-server:8001')
+    router = await serving_router.build_router('frame-engine:8001')
     with router.route('any') as route:
-        assert route.url == 'triton-server:8001'
+        assert route.url == 'frame-engine:8001'
 
 
 @pytest.mark.asyncio
@@ -55,8 +55,8 @@ async def test_the_poll_loop_runs_the_router_refresh_each_tick(
 ) -> None:
     import contextlib
 
-    from src.clients.triton_pool_core import AsyncTritonPool
-    from src.clients.triton_router import TritonRouter
+    from src.clients.model_pool import AsyncModelPool
+    from src.clients.model_router import ModelRouter
     from src.services.config_store.store_poll import _poll_all_active_projects
 
     async def no_moves(known: dict[str, int | None]) -> dict[str, int | None]:
@@ -75,8 +75,8 @@ async def test_the_poll_loop_runs_the_router_refresh_each_tick(
     monkeypatch.setattr('src.services.config_store.store_poll.poll_config_epochs', no_moves)
     monkeypatch.setattr(serving_router, 'ready_models', ready)
     monkeypatch.setattr(serving_router, 'active_serving_profile', active)
-    router = TritonRouter({'a': 'a:8001'}, profile_revision=1)
-    pool = AsyncTritonPool(url='a:8001', pool_size=1, router=router)
+    router = ModelRouter({'a': 'a:8001'}, profile_revision=1)
+    pool = AsyncModelPool(url='a:8001', pool_size=1, router=router)
     tick = serving_router.refresh_tick(pool)
     task = asyncio.get_event_loop().create_task(_poll_all_active_projects(0.01, tick))
     await asyncio.sleep(0.1)
@@ -113,10 +113,10 @@ class _Profiles:
 
 
 async def _pool_for(profiles: _Profiles) -> Any:
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
     router = await serving_router.build_router('a:8001')
-    pool = AsyncTritonPool(url='a:8001', pool_size=1, router=router)
+    pool = AsyncModelPool(url='a:8001', pool_size=1, router=router)
     await pool.initialize()
     return pool
 
@@ -170,7 +170,7 @@ async def test_an_activated_then_deactivated_profile_moves_the_router_each_way(
 async def test_calls_are_refused_while_the_router_is_being_rebuilt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.clients.triton_router import NoServerError
+    from src.clients.model_router import NoServerError
 
     profiles = _Profiles(monkeypatch)
     profiles.activate(1, ('a', 'a:8001'))
@@ -194,7 +194,7 @@ async def test_a_failed_rebuild_keeps_refusing_and_the_next_tick_recovers(
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
-    from src.clients.triton_router import NoServerError
+    from src.clients.model_router import NoServerError
 
     profiles = _Profiles(monkeypatch)
     profiles.activate(1, ('a', 'a:8001'))

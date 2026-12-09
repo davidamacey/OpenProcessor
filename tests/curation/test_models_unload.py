@@ -8,9 +8,9 @@ unloads with no flag needed.
 
 We mount just the shared curation router (models.py registers its
 routes onto `src.routers.curation._common.router`) and monkeypatch
-`unload_triton_model` at the point models.py imported it, so no real
+`unload_promoted_model` at the point models.py imported it, so no real
 Triton HTTP call or filesystem mutation happens here — that's covered
-by `tests/curation/triton_promote/`'s disposable-tmp_path unit tests instead.
+by `tests/curation/model_promote/`'s disposable-tmp_path unit tests instead.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from src.services.models.model_unload_guard import (
     external_service_model_names,
     is_region_protected_model,
 )
+from src.services.training.model_promote import UnloadResult
 from src.services.training.promote_errors import ModelNotPromotedError
-from src.services.training.triton_promote import UnloadResult
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
@@ -81,7 +81,7 @@ def _mock_unload(monkeypatch: pytest.MonkeyPatch, **overrides) -> AsyncMock:
         directory_removed=True,
     )
     mock = AsyncMock(return_value=result)
-    monkeypatch.setattr('src.routers.curation.models.unload_triton_model', mock)
+    monkeypatch.setattr('src.routers.curation.models.unload_promoted_model', mock)
     return mock
 
 
@@ -189,7 +189,7 @@ def test_unload_happy_path_no_force_needed_for_throwaway_model(app_client, monke
 
 def test_unload_propagates_not_promoted_as_404(app_client, monkeypatch):
     monkeypatch.setattr(
-        'src.routers.curation.models.unload_triton_model',
+        'src.routers.curation.models.unload_promoted_model',
         AsyncMock(side_effect=ModelNotPromotedError('never_promoted')),
     )
     resp = app_client.delete('/curation/projects/default/models/never_promoted')

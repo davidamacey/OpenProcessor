@@ -85,8 +85,6 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
     # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
     'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
-    # docker/trainer/incumbent_compare.py (lane v8-py-cutover's file) still reads it; that lane removes it.
-    'OP_TRITON_HTTP_URL': 'removed by v8-py-cutover',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in

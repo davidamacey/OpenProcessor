@@ -90,8 +90,11 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    // Services log to stderr, as `op_server` and `op_segmenter` do; `fmt()` writes to stdout unless told
+    // otherwise (https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/index.html).
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::stderr)
         .init();
     let settings = match Settings::from_env() {
         Ok(settings) => settings,

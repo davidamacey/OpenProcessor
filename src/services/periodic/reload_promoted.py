@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.services.training.triton_reload import reload_promoted_models
+from src.services.training.model_reload import reload_promoted_models
 
 
 async def tick() -> dict[str, Any]:

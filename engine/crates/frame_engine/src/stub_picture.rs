@@ -1,7 +1,7 @@
 //! What the decoding stub (`--stub-decode`, see [`crate::stub`]) answers for a real picture: the
 //! live harness's stand-in for the model server's answers, made from the pixels.
 //!
-//! The rules are those of the harness's former Python engine (`docker/test/fake_triton.py`):
+//! The rules are those of the harness's former Python stand-in for the model server (deleted):
 //! one detection over the middle of the letterboxed canvas, and a vector that is an 8x8 grid of
 //! mean colours (centred on mid-grey, tiled to the vector width, unit length). So a picture is
 //! its own nearest neighbour and pictures of other colours differ. The numbers are not the
@@ -22,7 +22,7 @@ use crate::wire::plan::DetectorSpec;
 
 /// Cells per side of the colour grid.
 const GRID: usize = 8;
-/// The one detection, as a fraction of the letterboxed canvas (`fake_triton._detect`).
+/// The one detection, as a fraction of the letterboxed canvas (the former stand-in's detection).
 const DETECTION: [f64; 4] = [0.2, 0.2, 0.8, 0.8];
 const DETECTION_SCORE: f32 = 0.9;
 /// The quality of the crop files (the former Python engine's `JPEG_QUALITY`).
@@ -149,7 +149,7 @@ pub fn render(
     })
 }
 
-/// The one box of `fake_triton._detect`, in the canvas pixels of the detector's input.
+/// The one box of the former stand-in's detection, in the canvas pixels of the detector's input.
 fn one_detection(spec: &DetectorSpec, (w, h): (u32, u32)) -> Result<Detections, String> {
     let lb = letterbox_geometry(i64::from(w), i64::from(h), i64::from(spec.input_size))
         .map_err(|e| format!("stub letterbox: {e}"))?;
@@ -262,7 +262,7 @@ fn letterboxed(
     Ok(canvas)
 }
 
-/// `fake_triton._image_embeddings` for one `side` x `side` RGB picture: the means of an 8x8 grid
+/// The former stand-in's image embedding for one `side` x `side` RGB picture: the means of an 8x8 grid
 /// of cells, channel by channel, minus 128, tiled to `dim` and scaled to unit length.
 fn grid_vector(square: &[u8], side: u32, dim: usize) -> Vec<f32> {
     let side = side as usize;

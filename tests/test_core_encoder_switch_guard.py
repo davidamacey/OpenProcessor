@@ -10,7 +10,7 @@ import pytest
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services import core_library
-from src.services.models.triton_control import TritonControlService
+from src.services.models.model_control import ModelControlService
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -20,10 +20,10 @@ MOBILECLIP = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
 
 
 def _index(monkeypatch: pytest.MonkeyPatch, entries: list[dict[str, str]]) -> None:
-    async def index(_self: TritonControlService) -> list[dict[str, str]]:
+    async def index(_self: ModelControlService) -> list[dict[str, str]]:
         return entries
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', index)
 
 
 @pytest.fixture(autouse=True)
@@ -47,10 +47,10 @@ async def test_engines_with_no_loadable_version_refuse_and_name_the_install_comm
 
 
 async def test_an_unreachable_triton_refuses_the_switch(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def down(_self: TritonControlService) -> Any:
+    async def down(_self: ModelControlService) -> Any:
         raise UpstreamError('triton', 'triton_unavailable')
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', down)
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', down)
     with pytest.raises(EmbeddingSpaceError, match='Triton did not answer'):
         await core_library._require_engines_ready(core_library.install_encoder())
 

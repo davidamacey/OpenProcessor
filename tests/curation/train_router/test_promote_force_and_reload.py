@@ -38,7 +38,7 @@ def test_force_promote_returns_gate_report(
         return fake_status if job_id == 'force-report-job' else None
 
     async def _fake_promote(**_kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
+        from src.services.training.model_promote import PromoteResult
 
         return PromoteResult(
             job_id='force-report-job',
@@ -50,9 +50,7 @@ def test_force_promote_returns_gate_report(
         )
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
-    monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton', _fake_promote
-    )
+    monkeypatch.setattr('src.services.training.model_promote.promote_yolo26', _fake_promote)
 
     captured: dict[str, Any] = {}
     install_start_fake(monkeypatch, captured)
@@ -90,7 +88,7 @@ def test_force_promote_records_force_used_in_manifest(
         return fake_status if jid == job_id else None
 
     async def _fake_promote(**_kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
+        from src.services.training.model_promote import PromoteResult
 
         return PromoteResult(
             job_id=job_id,
@@ -102,9 +100,7 @@ def test_force_promote_records_force_used_in_manifest(
         )
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
-    monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton', _fake_promote
-    )
+    monkeypatch.setattr('src.services.training.model_promote.promote_yolo26', _fake_promote)
 
     captured: dict[str, Any] = {}
     install_start_fake(monkeypatch, captured)
@@ -164,7 +160,7 @@ def test_stamp_failure_is_not_swallowed(
         return fake_status if jid == job_id else None
 
     async def _fake_promote(**_kwargs: Any) -> Any:
-        from src.services.training.triton_promote import PromoteResult
+        from src.services.training.model_promote import PromoteResult
 
         return PromoteResult(
             job_id=job_id,
@@ -180,9 +176,7 @@ def test_stamp_failure_is_not_swallowed(
         raise OSError(msg)
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
-    monkeypatch.setattr(
-        'src.services.training.triton_promote.promote_yolo26_to_triton', _fake_promote
-    )
+    monkeypatch.setattr('src.services.training.model_promote.promote_yolo26', _fake_promote)
     monkeypatch.setattr('src.services.training.job_manifest.stamp_manifest_promotion', _fake_stamp)
 
     captured: dict[str, Any] = {}
@@ -220,7 +214,7 @@ def test_reload_promoted_route_returns_the_result_shape(
     fake_reload = AsyncMock(
         return_value={'status': 'ok', 'reloaded': ['op_v2'], 'failed': ['op_v3']}
     )
-    monkeypatch.setattr('src.services.training.triton_reload.reload_promoted_models', fake_reload)
+    monkeypatch.setattr('src.services.training.model_reload.reload_promoted_models', fake_reload)
 
     r = app_client.post('/curation/projects/default/train/reload_promoted')
 
@@ -234,7 +228,7 @@ def test_reload_promoted_route_defaults_to_empty_lists(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_reload = AsyncMock(return_value={'status': 'ok'})
-    monkeypatch.setattr('src.services.training.triton_reload.reload_promoted_models', fake_reload)
+    monkeypatch.setattr('src.services.training.model_reload.reload_promoted_models', fake_reload)
 
     r = app_client.post('/curation/projects/default/train/reload_promoted')
 

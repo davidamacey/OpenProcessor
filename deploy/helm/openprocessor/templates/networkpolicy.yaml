@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 # Everything in the release may talk to everything in the release; from outside only Cropwright
-# is reachable (from the ingress controller's namespace). The API, Triton, Postgres and Valkey ports
+# is reachable (from the ingress controller's namespace). The API, the frame engine, Postgres and Valkey ports
 # are never published (SECURITY.md).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

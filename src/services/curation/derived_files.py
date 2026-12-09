@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
     from pathlib import Path
 
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
 #: The engine refuses a ``derived`` input with more cuts than this (``INTERFACE.md`` section 9):
 #: a photo with more missing cuts is sent in several calls.
@@ -226,7 +226,7 @@ async def photos_with_content(photos: Sequence[DerivedPhoto]) -> list[DerivedPho
 
 
 @asynccontextmanager
-async def _engine_pool() -> AsyncIterator[AsyncTritonPool]:
+async def _engine_pool() -> AsyncIterator[AsyncModelPool]:
     """The pool a render calls the engine on: the API's, opened by its lifespan; in a Celery job
     (no lifespan) one opened for this render and closed after it. Each job runs in an event loop
     of its own and a gRPC aio channel belongs to the loop that made it, so a pool opened once per

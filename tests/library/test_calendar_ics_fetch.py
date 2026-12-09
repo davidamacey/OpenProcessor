@@ -115,7 +115,7 @@ def test_a_webcal_link_is_fetched_over_https(
         'https://user:pw@cal.example.org/a.ics',
         'https://cal.example.org/a b.ics',
         'https://cal.example.org/a.ics\r\nHost: evil',
-        'https://triton-server/a.ics',
+        'https://frame-engine/a.ics',
         'https://api-py:4603/a.ics',
         'https://postgres/a.ics',
         'https://localhost/a.ics',
@@ -160,7 +160,7 @@ def test_a_redirect_to_an_internal_address_is_refused_on_the_second_hop(
 
 
 @pytest.mark.parametrize(
-    'target', ['http://other.example.org/a.ics', 'https://triton-server/a.ics', '//10.0.0.5/a.ics']
+    'target', ['http://other.example.org/a.ics', 'https://frame-engine/a.ics', '//10.0.0.5/a.ics']
 )
 def test_a_redirect_to_plain_http_or_a_service_is_refused(
     monkeypatch: pytest.MonkeyPatch, target: str

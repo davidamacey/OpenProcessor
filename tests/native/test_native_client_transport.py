@@ -22,7 +22,7 @@ import pytest_asyncio
 from tritonclient.grpc import service_pb2_grpc
 
 from src.clients import frame_engine
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients.model_pool import AsyncModelPool
 from src.domain import frame_engine_wire as wire
 
 from .engines import PHOTO
@@ -75,15 +75,15 @@ class _Relay(service_pb2_grpc.GRPCInferenceServiceServicer):
 async def relay_pool() -> AsyncIterator[Any]:
     """``await relay_pool(relay)``: the API's pool on a server that serves ``relay``."""
     servers: list[Any] = []
-    pools: list[AsyncTritonPool] = []
+    pools: list[AsyncModelPool] = []
 
-    async def open_(relay: _Relay) -> AsyncTritonPool:
+    async def open_(relay: _Relay) -> AsyncModelPool:
         server = grpc.aio.server()
         service_pb2_grpc.add_GRPCInferenceServiceServicer_to_server(relay, server)
         port = server.add_insecure_port('127.0.0.1:0')
         await server.start()
         servers.append(server)
-        pool = AsyncTritonPool(url=f'127.0.0.1:{port}', pool_size=3, max_concurrent=4)
+        pool = AsyncModelPool(url=f'127.0.0.1:{port}', pool_size=3, max_concurrent=4)
         await pool.initialize()
         pools.append(pool)
         return pool

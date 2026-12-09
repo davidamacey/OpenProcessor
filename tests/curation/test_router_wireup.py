@@ -41,14 +41,14 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active', 'label_ops_state')
 
 
 @pytest.fixture
-def fake_triton_pool() -> AsyncMock:
+def fake_model_pool() -> AsyncMock:
     fake = AsyncMock()
     fake.health_check = AsyncMock(return_value=True)
     return fake
 
 
 @pytest.fixture
-def app_client(fake_triton_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
+def app_client(fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     """Build a minimal FastAPI app with just the curation router + DI overrides."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -64,7 +64,7 @@ def app_client(fake_triton_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[get_async_triton] = lambda: fake_triton_pool
+    app.dependency_overrides[get_async_triton] = lambda: fake_model_pool
     # The near-duplicate freshness gate is covered in tests/records; these tests are about the
     # freeze route's own refusals.
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
@@ -175,11 +175,9 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
 # =============================================================================
 
 
-def test_health_reports_degraded_when_vlm_down(
-    app_client: Any, fake_triton_pool: AsyncMock
-) -> None:
+def test_health_reports_degraded_when_vlm_down(app_client: Any, fake_model_pool: AsyncMock) -> None:
     """When the database + Triton are up but the VLM is down -> 'degraded'."""
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
 
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
@@ -198,12 +196,12 @@ def test_health_reports_degraded_when_vlm_down(
 
 
 def test_health_reports_down_when_the_database_is_unreachable(
-    app_client: Any, fake_triton_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    app_client: Any, fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         'src.routers.curation.health.database_reachable', AsyncMock(return_value=False)
     )
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
     fake_vlm.health = AsyncMock(return_value=MagicMock(reachable=False, model='x'))
@@ -216,7 +214,7 @@ def test_health_reports_down_when_the_database_is_unreachable(
 
 def test_health_mlflow_public_url_is_null_when_unset(
     app_client: Any,
-    fake_triton_pool: AsyncMock,
+    fake_model_pool: AsyncMock,
     monkeypatch: Any,
 ) -> None:
     """T1: GET /curation/health serves the configured public MLflow base
@@ -226,7 +224,7 @@ def test_health_mlflow_public_url_is_null_when_unset(
 
     config = curation_config_mod.CurationConfig(mlflow_public_url=None)
     monkeypatch.setattr(curation_accessors_mod, 'base_curation_config', lambda: config)
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
     fake_vlm.health = AsyncMock(return_value=MagicMock(reachable=True, model='x'))
@@ -238,7 +236,7 @@ def test_health_mlflow_public_url_is_null_when_unset(
 
 def test_health_mlflow_public_url_reflects_config(
     app_client: Any,
-    fake_triton_pool: AsyncMock,
+    fake_model_pool: AsyncMock,
     monkeypatch: Any,
 ) -> None:
     import src.config.curation as curation_config_mod
@@ -246,7 +244,7 @@ def test_health_mlflow_public_url_reflects_config(
 
     config = curation_config_mod.CurationConfig(mlflow_public_url='http://mlflow.example.com:4731')
     monkeypatch.setattr(curation_accessors_mod, 'base_curation_config', lambda: config)
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
     fake_vlm.health = AsyncMock(return_value=MagicMock(reachable=True, model='x'))
@@ -257,9 +255,9 @@ def test_health_mlflow_public_url_reflects_config(
 
 
 def test_health_region_profile_is_null_without_an_active_profile(
-    app_client: Any, fake_triton_pool: AsyncMock
+    app_client: Any, fake_model_pool: AsyncMock
 ) -> None:
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
     fake_vlm.health = AsyncMock(return_value=MagicMock(reachable=True, model='x'))
@@ -271,10 +269,10 @@ def test_health_region_profile_is_null_without_an_active_profile(
 
 def test_health_region_profile_reflects_the_active_profile(
     app_client: Any,
-    fake_triton_pool: AsyncMock,
+    fake_model_pool: AsyncMock,
     reference_region_profile: None,
 ) -> None:
-    fake_triton_pool.health_check = AsyncMock(return_value=True)
+    fake_model_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
     fake_vlm.health = AsyncMock(return_value=MagicMock(reachable=True, model='x'))

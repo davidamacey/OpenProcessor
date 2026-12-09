@@ -13,7 +13,6 @@ from fake_clock import ManualClock
 from fastapi import FastAPI
 
 from src.app import lifespan as lifespan_module, startup_gate
-from src.config import get_settings
 from src.db.schema_check import DependencyUnavailableError, ProbeFailed, SchemaNotCurrentError
 
 
@@ -33,12 +32,12 @@ def _probes(down: str | None) -> dict:
 def test_each_unreachable_dependency_refuses_the_start_naming_it(
     monkeypatch: pytest.MonkeyPatch, down: str
 ) -> None:
-    monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: _probes(down))
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: _probes(down))
     fake = ManualClock()
     with pytest.raises(
         DependencyUnavailableError, match=f'dependency_unavailable: {down}'
     ) as caught:
-        asyncio.run(startup_gate.require_control_plane(get_settings(), fake.clock()))
+        asyncio.run(startup_gate.require_control_plane(fake.clock()))
     assert caught.value.names == [down]
     assert 'ConnectError' in str(caught.value)
     assert sum(fake.slept) >= 60  # the whole budget was spent before refusing
@@ -46,9 +45,9 @@ def test_each_unreachable_dependency_refuses_the_start_naming_it(
 
 def test_several_unreachable_dependencies_are_all_named(monkeypatch: pytest.MonkeyPatch) -> None:
     probes = {'database': _down, 'queue': _down, 'opensearch': _up, 'triton': _up}
-    monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: probes)
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: probes)
     with pytest.raises(DependencyUnavailableError, match='database, queue'):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))
 
 
 def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
@@ -61,12 +60,10 @@ def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
         if calls['n'] < 4:
             raise ProbeFailed('starting')
 
-    monkeypatch.setattr(
-        startup_gate, 'startup_probes', lambda _s: {**_probes(None), 'queue': flaky}
-    )
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: {**_probes(None), 'queue': flaky})
     seen: list[str] = []
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: seen.append('checked'))
-    asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
+    asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))
     assert calls['n'] == 4
     assert seen == ['checked']
 
@@ -74,29 +71,29 @@ def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
 def test_the_schema_is_checked_only_after_every_dependency_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: _probes('database'))
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: _probes('database'))
     monkeypatch.setattr(
         startup_gate, 'check_control_plane', lambda: pytest.fail('checked with the database down')
     )
     with pytest.raises(DependencyUnavailableError):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))
 
 
 def test_a_stale_schema_refuses_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(startup_gate, 'startup_probes', lambda _s: _probes(None))
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: _probes(None))
 
     def stale() -> None:
         raise SchemaNotCurrentError('0000_old', '0001_control_plane')
 
     monkeypatch.setattr(startup_gate, 'check_control_plane', stale)
     with pytest.raises(SchemaNotCurrentError, match=r'0000_old.*0001_control_plane'):
-        asyncio.run(startup_gate.require_control_plane(get_settings(), ManualClock().clock()))
+        asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))
 
 
 def test_the_lifespan_refuses_before_any_other_startup_step(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def refuse(_settings: object, _clock: object = None) -> None:
+    async def refuse(_clock: object = None) -> None:
         raise DependencyUnavailableError(['database'], 'refused')
 
     def started(*_a: object, **_k: object) -> None:

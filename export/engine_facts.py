@@ -164,17 +164,6 @@ def build_stamp(max_batch: int, opt_batch: int, size: int, flags: str, dtype: st
     return f'min1/opt{opt_batch}/max{max_batch} {size}x{size} {flags} strongly-typed input={dtype}'
 
 
-def total_gpu_memory_mib(metrics_text: str) -> float:
-    """Sum of Triton's ``nv_gpu_memory_used_bytes`` over its cards, in MiB."""
-    from prometheus_client.parser import text_string_to_metric_families
-
-    total = 0.0
-    for family in text_string_to_metric_families(metrics_text):
-        if family.name == 'nv_gpu_memory_used_bytes':
-            total += sum(sample.value for sample in family.samples)
-    return total / (1024 * 1024)
-
-
 def model_device_mib(metrics_text: str, model: str) -> int | None:
     """The device memory the frame engine's ledger holds for ``model``, in MiB
     (``op_frame_engine_model_device_bytes{model=...}``); ``None`` when the engine reports none, which
@@ -188,12 +177,6 @@ def model_device_mib(metrics_text: str, model: str) -> int | None:
             if sample.labels.get('model') == model and sample.value > 0:
                 return round(sample.value / (1024 * 1024))
     return None
-
-
-def measured_mib(before: float, after: float) -> int | None:
-    """The memory one load added; ``None`` when it did not grow (already resident)."""
-    delta = after - before
-    return round(delta) if delta > 0 else None
 
 
 def contracts_for(plan: PlanFacts) -> tuple[dict[str, Any], dict[str, Any], int]:

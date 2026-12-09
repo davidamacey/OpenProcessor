@@ -76,10 +76,9 @@ def _build_detector(args: argparse.Namespace) -> Any:
             coords_normalized=args.coords_normalized,
         )
     if args.backend == 'triton':
-        from .backends.triton_trt import TritonYoloDetector
+        from .backends.engine_model import EngineYoloDetector
 
-        return TritonYoloDetector(
-            url=args.triton_url,
+        return EngineYoloDetector(
             model=args.triton_model,
             input_size=args.imgsz,
             conf=args.conf,
@@ -130,7 +129,6 @@ def main() -> int:
     p.add_argument('--ort-providers', default='CUDAExecutionProvider,CPUExecutionProvider')
     p.add_argument('--coreml-compute-units', default='ALL')
     p.add_argument('--coords-normalized', action=argparse.BooleanOptionalAction, default=False)
-    p.add_argument('--triton-url', default='localhost:4601')
     p.add_argument('--triton-model', help='Triton model name (required for --backend triton)')
     p.add_argument('--n-images', type=int, default=200, help='Frames pre-loaded into memory')
     p.add_argument('--warmup', type=int, default=30, help='Untimed warmup detect() calls')

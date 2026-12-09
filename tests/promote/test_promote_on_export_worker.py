@@ -1,9 +1,8 @@
-"""The `promote` job runs where TensorRT is: the export image's ``gpu_export`` consumer.
+"""The `promote` job runs where PyTorch is: the export image's ``gpu_export`` consumer.
 
-The shipped Triton image serves TensorRT plans only (``Dockerfile.triton``), so a promote builds
-the engine of the trained ONNX; only the export image carries TensorRT. These tests pin the
-routing, the export image's registration and its engine builder (a stub build script stands in
-for ``yolo_trt_build.py``), and the refusal while no export worker listens.
+Only the export image carries PyTorch and Ultralytics, so a promote converts the trained checkpoint
+there. These tests pin the routing, the export image's registration and its converter (a stub script
+stands in for ``weights.yolo convert``), and the refusal while no export worker listens.
 """
 
 from __future__ import annotations
@@ -44,84 +43,74 @@ def test_the_export_image_registers_the_promote_task() -> None:
     assert 'op.promote.run' in export_tasks.app.tasks
 
 
-def test_the_build_command_runs_the_engine_build_script(tmp_path: Path) -> None:
+def test_the_convert_command_runs_the_yolo_converter(tmp_path: Path) -> None:
     promote_tasks = _promote_tasks()
 
-    cmd = promote_tasks.build_command(
-        tmp_path / 'a.onnx', tmp_path / 'a.plan', max_batch=8, input_size=640, fp16=True
+    cmd = promote_tasks.convert_command(
+        tmp_path / 'run' / 'best.pt', tmp_path / 'out', name='op_det', version=3
     )
-    assert cmd[:2] == [sys.executable, str(promote_tasks.BUILD_SCRIPT)]
-    assert promote_tasks.BUILD_SCRIPT.name == 'yolo_trt_build.py'
-    assert cmd[2:] == [
-        '--onnx',
-        str(tmp_path / 'a.onnx'),
-        '--plan',
-        str(tmp_path / 'a.plan'),
-        '--max-batch',
-        '8',
-        '--input-size',
-        '640',
+    assert cmd[:4] == [sys.executable, '-m', 'weights.yolo', 'convert']
+    assert cmd[4:] == [
+        str(tmp_path / 'run' / 'best.pt'),
+        '--out',
+        str(tmp_path / 'out'),
+        '--name',
+        'op_det',
+        '--version',
+        '3',
+        '--source-url',
+        'training-run:run',
     ]
-    fp32 = promote_tasks.build_command(
-        tmp_path / 'a.onnx', tmp_path / 'a.plan', max_batch=8, input_size=640, fp16=False
-    )
-    assert fp32[-1] == '--fp32'
 
 
 STUB = textwrap.dedent(
     """
     import pathlib, sys
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-    print("Building TensorRT engine", flush=True)
-    if pathlib.Path(args["--onnx"]).read_bytes() != b"trained-onnx":
-        sys.exit(3)
-    if args["--max-batch"] == "13":
+    print("Converting", flush=True)
+    if args["--version"] == "13":
         print("parse error: unsupported node", flush=True)
         sys.exit(1)
-    pathlib.Path(args["--plan"]).write_bytes(b"plan-bytes")
+    out = pathlib.Path(args["--out"])
+    out.mkdir()
+    (out / "model.json").write_text("{}")
     """
 )
 
 
 @pytest.fixture
-def stub_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+def stub_convert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     promote_tasks = _promote_tasks()
 
-    script = tmp_path / 'stub_build.py'
+    script = tmp_path / 'stub_convert.py'
     script.write_text(STUB)
-    monkeypatch.setattr(promote_tasks, 'BUILD_SCRIPT', script)
-    run_dir = tmp_path / 'run'
-    run_dir.mkdir()
-    onnx = run_dir / 'best.onnx'
-    onnx.write_bytes(b'trained-onnx')
-    scratch = tmp_path / 'scratch'
-    scratch.mkdir()
-    return promote_tasks, onnx, scratch
+
+    def command(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> list[str]:
+        return [sys.executable, str(script), '--out', str(out_dir), '--version', str(version)]
+
+    monkeypatch.setattr(promote_tasks, 'convert_command', command)
+    return promote_tasks
 
 
 @pytest.mark.asyncio
-async def test_the_builder_builds_from_a_copy_beside_the_plan(stub_build: Any) -> None:
-    promote_tasks, onnx, scratch = stub_build
-    plan = scratch / 'model.plan'
+async def test_the_converter_runs_the_command_and_leaves_the_model_folder(
+    stub_convert: Any, tmp_path: Path
+) -> None:
+    await stub_convert.convert_native(tmp_path / 'best.pt', tmp_path / 'out', name='m', version=1)
 
-    await promote_tasks.build_engine(onnx, plan, max_batch=8, input_size=640, fp16=True)
-
-    assert plan.read_bytes() == b'plan-bytes'
-    # The run directory is mounted read-only and the FP16 bake writes beside its input.
-    assert (scratch / 'model.onnx').read_bytes() == b'trained-onnx'
-    assert sorted(p.name for p in onnx.parent.iterdir()) == ['best.onnx']
+    assert (tmp_path / 'out' / 'model.json').is_file()
 
 
 @pytest.mark.asyncio
-async def test_a_failed_build_raises_with_the_output_tail(stub_build: Any) -> None:
-    promote_tasks, onnx, scratch = stub_build
-
+async def test_a_failed_conversion_raises_with_the_output_tail(
+    stub_convert: Any, tmp_path: Path
+) -> None:
     with pytest.raises(EngineBuildError, match='unsupported node') as err:
-        await promote_tasks.build_engine(
-            onnx, scratch / 'model.plan', max_batch=13, input_size=640, fp16=True
+        await stub_convert.convert_native(
+            tmp_path / 'best.pt', tmp_path / 'out', name='m', version=13
         )
     assert 'exit 1' in str(err.value)
-    assert not (scratch / 'model.plan').exists()
+    assert not (tmp_path / 'out').exists()
 
 
 @pytest.mark.asyncio
