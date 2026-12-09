@@ -24,7 +24,7 @@
 # OpenAPI contract (contracts/openapi/curation.json) is generated from them and
 # schema naming/shape changes between releases; bump together with
 # `make contracts`.
-fastapi==0.165.0
+fastapi==0.165.2
 pydantic==2.14.4
 # fastapi only floors starlette (>=1.6.0); contracts/json/cors_cases.json records what this exact
 # release answers and the Rust front is held to it, so the generator's release is pinned.
@@ -32,18 +32,18 @@ starlette==1.10.0
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 orjson==3.13.0
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4
 
 # tests/test_pe_rearrange_shim.py compares the shim with einops.rearrange (it skips without it)
 einops==0.8.2
 
 # torch import site: src/routers/health.py; ultralytics: src/clients/triton_client.py
 torch==2.15.0
-torchvision==0.29.1
+torchvision==0.29.2
 ultralytics==8.4.220
 
 # transformers import site: src/utils/cache.py (CLIP tokenizer)
-transformers==5.24.1
+transformers==5.26.0
 # ftfy import site: src/utils/cache.py (PE text cleaning before the tokenizer); `import src.main` needs it
 ftfy==6.3.1
 
@@ -61,11 +61,11 @@ pi-heif==1.4.0
 numpy==2.5.5
 scipy==1.18.1
 pyyaml==6.0.4
-rapidfuzz==3.14.6
+rapidfuzz==3.14.7
 requests==2.34.2
 
 # src/core/logging.py (imported by src/main.py)
-cachetools==7.3.4
+cachetools==8.0.5
 structlog==26.1.0
 
 # src/clients/triton_client.py (gRPC) -- on the src.main import path
@@ -80,8 +80,8 @@ httpx==0.29.0
 httpcore==1.0.9
 
 # src/services/curation/bulk_ingest/object_store.py (S3 and S3-compatible ingest sources)
-boto3==1.44.13
-botocore==1.44.13
+boto3==1.44.19
+botocore==1.44.19
 
 # tests/curation/test_mistakenness.py imports sklearn.metrics directly (not
 # marked live) -- this is the one non-lazy scikit-learn use in the base suite
@@ -94,7 +94,7 @@ pytest-asyncio==1.5.0
 pytest-timeout==2.4.0
 pytest-xdist==3.8.0
 pytest-split==0.11.0
-coverage[toml]==7.17.5
+coverage[toml]==7.18.0
 
 # Static checks. The mypy hook runs from this environment so numpy, fastapi and pydantic
 # types are real; ruff and vulture are the versions scripts/codegen/check_ruff_ratchet.py
@@ -105,11 +105,11 @@ vulture==2.16
 types-PyYAML==6.0.12.20261122
 types-requests==2.33.0.20261030
 types-tabulate==0.10.0.20261006
-types-tqdm==4.70.0.20261122
+types-tqdm==4.70.0.20261204
 
 # scripts/codegen/video_engine_stubs.py: the generator of src/clients/_video_engine_pb/. grpcio-tools 1.82 is
 # yanked and 1.83+ need protobuf 7 (onnx and onnxruntime need 6): 1.81.0 is the newest that resolves.
-grpcio-tools==1.81.0
+grpcio-tools==1.86.0
 mypy-protobuf==5.1.0
 types-protobuf==7.35.1.20261122
 
@@ -119,7 +119,7 @@ onnx==1.21.0
 onnxconverter-common==1.16.0
 
 # Lazy-imported by src/, but exercised by tests that are not marked live.
-faiss-cpu==1.16.0
+faiss-cpu==1.16.1
 umap-learn==0.6.0
 hdbscan==0.8.44
 joblib==1.6.0
@@ -132,7 +132,7 @@ docker==7.2.0
 
 # Control plane (docs/design/v070_rebuild/01_package_pins.md section 4): PostgreSQL through
 # SQLAlchemy and Alembic, Celery on Valkey, the request id carried into every log line.
-SQLAlchemy[asyncio]==2.1.9
+SQLAlchemy[asyncio]==2.1.10
 alembic==1.20.1
 psycopg[binary]==3.3.9  # same version as the image; the binary wheel needs no system libpq
 celery[redis]==5.7.0
@@ -144,7 +144,7 @@ asgi-correlation-id==5.0.1
 # Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
 # Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
 argon2-cffi==25.1.0  # src/services/accounts/passwords.py
-anyio==4.15.1  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
+anyio==4.16.0  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
 limits==5.8.0  # src/services/accounts/rate_limits.py
 ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
 ua-parser-builtins==202610  # the precompiled rules ua-parser needs
@@ -153,18 +153,18 @@ webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration 
 # Single sign-on (chapter 13, OpenID Connect): Authlib 1.9.10's httpx client makes the authorization URL (PKCE S256)
 # and the token call; joserfc 1.8.0 checks the ID token. Authlib's client imports httpx2 (not httpx), which needs
 # httpcore2, truststore and idna (RN13, docs/research/accounts_libraries.md section 4).
-authlib==1.9.10  # src/services/accounts/oidc_provider.py
+authlib==1.9.11  # src/services/accounts/oidc_provider.py
 joserfc==1.8.0  # src/services/accounts/oidc_provider.py
-httpx2==2.13.1  # the client Authlib 1.9.10 builds on
-httpcore2==2.13.1  # httpx2's transport
-truststore==0.10.4  # httpx2 reads the system certificate store through it
-idna==3.20  # httpx2
+httpx2==2.18.0  # the client Authlib 1.9.10 builds on
+httpcore2==2.18.0  # httpx2's transport
+truststore==0.10.5  # httpx2 reads the system certificate store through it
+idna==3.21  # httpx2
 
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
 # Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.
-cryptography==50.0.2
-google-auth==2.63.1
+cryptography==51.0.1
+google-auth==2.63.3
 google-auth-oauthlib==1.5.0
 oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
 
@@ -172,7 +172,7 @@ oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth
 # reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
 # tzdata), holidays knows the public holidays per country and pycountry names its countries and
 # regions (ISO 3166) for the settings picker.
-holidays==0.109
+holidays==0.110
 icalendar==7.3.2
 pycountry==26.2.16
 recurring-ical-events==3.8.2
@@ -197,18 +197,18 @@ pytz==2026.6
 tzlocal==5.4.5
 
 # CalDAV accounts: the niquests-free alpha of caldav 3.7.0 and its requirements; the reason is in requirements.txt.
-caldav==3.7.0a0
+caldav==3.7.0
 calendaring-config==0.5.0
 dnspython==2.9.2
 icalendar-searcher==1.3.0
-lxml==6.2.0
+lxml==6.2.1
 
 # The `db` tier (pytest -m db): one throwaway PostgreSQL (and Valkey) per session; needs Docker
 testcontainers[postgres,redis]==4.15.0
 
 # tests/differential/: the OpenAPI-driven differential runner generates its requests with the
 # Schemathesis Python API (pytest -m differential; never part of the offline suite)
-schemathesis==4.34.4
+schemathesis==4.35.0
 
 # scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
 # (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
@@ -218,7 +218,7 @@ pgvector==0.5.1
 # the dictionaries and runs qpdf's check (MPL-2.0, https://pikepdf.readthedocs.io/en/latest/); pypdfium2 renders
 # pages and extracts their text (Apache-2.0 or BSD-3-Clause, https://pypdfium2.readthedocs.io/en/stable/).
 # Test only: never in the API image.
-pikepdf==10.18.3
+pikepdf==10.18.4
 pypdfium2==5.15.2
 # scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
 # 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
@@ -230,6 +230,6 @@ tuspy==1.1.0
 tinydb==4.9.0
 # scripts/bench/accounts_eval.py (the accounts gate's single sign-on overlay): Dex reads its static users'
 # passwords as bcrypt hashes, which the kit makes from random passwords at run time.
-bcrypt==5.0.0
+bcrypt==5.1.0
 # scripts/research/video/trackers_eval.py (run RV6) scores tracks with the CLEAR MOT and identity measures; pandas 3.1.1 arrives with it.
 motmetrics==1.4.0
