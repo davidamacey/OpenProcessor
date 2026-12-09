@@ -24,6 +24,10 @@ const ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/attn.rs
 const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs");
 const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decode.rs");
 const AVGPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/avgpool.rs");
+const CONVT: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/convt.rs");
+const ROWS_EXTRA: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/rows_extra.rs");
+const KPTS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/kpts.rs");
+const MASKS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/masks.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
 
 const CLIP_PIXELS: &str = include_str!("../../../kernels/op-nn-kernels/src/clip/pixels.rs");
@@ -42,7 +46,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 28] = [
+const SOURCES: [&str; 32] = [
     CONVMMA_MOD,
     CONVMMA_CONV,
     CONVMMA_ATTN,
@@ -62,6 +66,10 @@ const SOURCES: [&str; 28] = [
     DFL,
     DECODE,
     AVGPOOL,
+    CONVT,
+    ROWS_EXTRA,
+    KPTS,
+    MASKS,
     CLIP_PIXELS,
     CLIP_TOKENS,
     OBB_DECODE,
@@ -272,6 +280,24 @@ fn the_angle_form_codes_are_the_device_constants() {
 fn the_obb_class_offset_is_the_reference_constant() {
     // `non_max_suppression`'s `max_wh`; the launcher passes the reference's number to the kernel.
     assert!((gpu_nn::reference::obb::CLASS_OFFSET - 7680.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn the_keypoint_form_codes_are_the_device_constants() {
+    use gpu_nn::shape::KeypointForm;
+    let code = |name: &str| {
+        let needle = format!("pub const {name}: u32 = ");
+        let at = KPTS.find(&needle).unwrap_or_else(|| panic!("no `{name}`")) + needle.len();
+        KPTS[at..]
+            .chars()
+            .take_while(|c| *c != ';')
+            .collect::<String>()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or_else(|_| panic!("`{name}` is not a literal"))
+    };
+    assert_eq!(code("FORM_SCALED"), KeypointForm::Scaled.code());
+    assert_eq!(code("FORM_PLAIN"), KeypointForm::Plain.code());
 }
 
 #[test]

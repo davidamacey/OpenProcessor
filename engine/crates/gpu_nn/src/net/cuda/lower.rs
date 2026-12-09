@@ -18,6 +18,9 @@ use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
+use super::segpose::{
+    ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
+};
 use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
@@ -337,6 +340,14 @@ pub enum Op {
     ObbDecode(ObbDecodeOp),
     /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
     ObbNms(ObbNmsOp),
+    /// `yolo_convt2_f32`.
+    ConvT2(ConvT2Op),
+    /// `yolo_rows_extra_f32`.
+    RowsExtra(RowsExtraOp),
+    /// `yolo_kpts_f32`.
+    Keypoints(KeypointsOp),
+    /// `yolo_mask_logits_f32` and `yolo_masks_f32`.
+    Masks(MasksOp),
     /// `clip_scale_f32`.
     Scale(ScaleOp),
     /// `clip_gather_f32`.
@@ -435,6 +446,10 @@ impl Op {
                 (Norm, "norm_topk_merge"),
                 (Obb, "obb_rows_nms_f32"),
             ],
+            Self::ConvT2(_) => &[(Yolo, "yolo_convt2_f32")],
+            Self::RowsExtra(_) => &[(Yolo, "yolo_rows_extra_f32")],
+            Self::Keypoints(_) => &[(Yolo, "yolo_kpts_f32")],
+            Self::Masks(_) => &[(Yolo, "yolo_mask_logits_f32"), (Yolo, "yolo_masks_f32")],
             Self::Scale(_) => &[(Clip, "clip_scale_f32")],
             Self::Gather(_) => &[(Clip, "clip_gather_f32")],
             Self::Eot(_) => &[(Clip, "clip_eot_f32")],
@@ -636,6 +651,10 @@ fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
+        Step::ConvT2(t) => Op::ConvT2(convt2(at, pools, t)),
+        Step::RowsExtra(r) => Op::RowsExtra(rows_extra(at, pools, r)),
+        Step::Keypoints(k) => Op::Keypoints(keypoints(at, pools, k)),
+        Step::Masks(m) => Op::Masks(masks(at, pools, m)),
         Step::ChannelScale(c) => Op::Scale(scale(at, pools, c)),
         Step::Gather(g) => Op::Gather(gather(at, pools, g)),
         Step::PoolEot(p) => Op::Eot(eot(at, pools, p)),

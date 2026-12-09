@@ -217,6 +217,28 @@ fn run(folder: &Path, raw: &Path, batch: usize, top: usize) -> Result<(), Failur
                     );
                 }
             }
+            Answer::Segmented(found) => {
+                for d in found.rows.iter().take(top) {
+                    let pixels = d.mask.iter().filter(|v| **v != 0).count();
+                    println!(
+                        "{i} {} {:.4} {:?} mask {pixels} pixels",
+                        name_of(d.detection.class),
+                        d.detection.score,
+                        d.detection.bbox
+                    );
+                }
+            }
+            Answer::Posed(found) => {
+                for d in found.rows.iter().take(top) {
+                    println!(
+                        "{i} {} {:.4} {:?} {} keypoints",
+                        name_of(d.detection.class),
+                        d.detection.score,
+                        d.detection.bbox,
+                        d.keypoints.len()
+                    );
+                }
+            }
             Answer::Classes(found) => {
                 for (class, p) in found.top_k(top) {
                     println!("{i} {} {p:.4}", name_of(class));
@@ -257,6 +279,44 @@ fn flatten(answer: &Answer) -> Vec<f32> {
                     d.class as f32,
                     d.angle,
                 ]
+            })
+            .collect(),
+        Answer::Segmented(found) => found
+            .rows
+            .iter()
+            .flat_map(|d| {
+                let b = d.detection.bbox;
+                [
+                    b[0],
+                    b[1],
+                    b[2],
+                    b[3],
+                    d.detection.score,
+                    d.detection.class as f32,
+                ]
+                .into_iter()
+                .chain(d.coefficients.iter().copied())
+            })
+            .collect(),
+        Answer::Posed(found) => found
+            .rows
+            .iter()
+            .flat_map(|d| {
+                let b = d.detection.bbox;
+                [
+                    b[0],
+                    b[1],
+                    b[2],
+                    b[3],
+                    d.detection.score,
+                    d.detection.class as f32,
+                ]
+                .into_iter()
+                .chain(
+                    d.keypoints
+                        .iter()
+                        .flat_map(|k| [k.x, k.y].into_iter().chain(k.visible)),
+                )
             })
             .collect(),
         Answer::Classes(found) => found.probs.clone(),

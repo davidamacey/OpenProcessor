@@ -8,7 +8,10 @@ use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
-use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches};
+use super::lower::{
+    AttnOp, ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
+};
+use super::segpose;
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights, i32_ids};
 use crate::kernels::NnRuntime;
@@ -16,7 +19,7 @@ use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
-use crate::kernels::yolo::{DecodeInputs, Target, Yolo};
+use crate::kernels::yolo::{DecodeInputs, Target, Yolo, YoloTask};
 use crate::kernels::{NnKernels, obb, yolo};
 use crate::net::host::Arena;
 use crate::net::{Program, RowForm};
@@ -99,6 +102,7 @@ pub struct Runner {
     stream: Arc<CudaStream>,
     conv: Conv,
     yolo: Yolo,
+    yolo_task: YoloTask,
     norm: Norm,
     transformer: Option<Transformer>,
     linear: Option<Linear>,
@@ -142,6 +146,7 @@ impl Runner {
             stream: Arc::clone(runtime.stream()),
             conv: Conv::load(runtime)?,
             yolo: Yolo::load(runtime)?,
+            yolo_task: YoloTask::load(runtime)?,
             norm: Norm::load(runtime)?,
             transformer: None,
             linear: None,
@@ -231,6 +236,10 @@ impl Runner {
 
     pub(super) fn linear(&self) -> Result<&Linear, CudaRunError> {
         self.linear.as_ref().ok_or(CudaRunError::LinearNotLoaded)
+    }
+
+    pub(super) fn yolo_task(&self) -> &YoloTask {
+        &self.yolo_task
     }
 
     fn obb(&self) -> Result<&Obb, CudaRunError> {
@@ -499,34 +508,7 @@ impl Bound {
                 Op::Conv(c) => convolve(runner, table, c, &views)?,
                 Op::Pool(p) => pool(runner, table, p)?,
                 Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
-                Op::Attn(a) => {
-                    let qkv = table.f32_read[a.qkv.slot].view();
-                    let [ctx, v] = table
-                        .f32_write
-                        .get_disjoint_mut([a.ctx.slot, a.v.slot])
-                        .map_err(|_| {
-                            CudaRunError::Operands("attention writes one span twice".to_owned())
-                        })?;
-                    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
-                    runner.yolo.attn(
-                        &runner.stream,
-                        &a.shape,
-                        ConvOperand {
-                            data: &qkv,
-                            layout: a.qkv.layout,
-                        },
-                        (
-                            Target {
-                                data: &mut ctx_view,
-                                layout: a.ctx.layout,
-                            },
-                            Target {
-                                data: &mut v_view,
-                                layout: a.v.layout,
-                            },
-                        ),
-                    )?;
-                }
+                Op::Attn(a) => attention(runner, table, a)?,
                 Op::Decode(d) => decode(runner, table, d)?,
                 Op::Linear(l) => transformer::linear(runner, table, l, &views)?,
                 Op::LayerNorm(n) => transformer::layer_norm(runner, table, n, &views)?,
@@ -540,6 +522,10 @@ impl Bound {
                 Op::Dfl(d) => distribution(runner, table, d)?,
                 Op::ObbDecode(d) => obb_decode(runner, table, d)?,
                 Op::ObbNms(n) => obb_nms(runner, table, n)?,
+                Op::ConvT2(t) => segpose::run_convt2(runner, table, t, &views)?,
+                Op::RowsExtra(r) => segpose::run_rows_extra(runner, table, r)?,
+                Op::Keypoints(k) => segpose::run_keypoints(runner, table, k)?,
+                Op::Masks(m) => segpose::run_masks(runner, table, m)?,
                 Op::Scale(c) => clip::scale(runner, table, c)?,
                 Op::Gather(g) => {
                     let ids = ids.as_ref().ok_or_else(no_ids)?;
@@ -570,6 +556,34 @@ impl Bound {
             .map(|b| f32::from_le_bytes(*b))
             .collect())
     }
+}
+
+fn attention(runner: &Runner, table: &mut Table, a: &AttnOp) -> Result<(), CudaRunError> {
+    let qkv = table.f32_read[a.qkv.slot].view();
+    let [ctx, v] = table
+        .f32_write
+        .get_disjoint_mut([a.ctx.slot, a.v.slot])
+        .map_err(|_| CudaRunError::Operands("attention writes one span twice".to_owned()))?;
+    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
+    runner.yolo.attn(
+        &runner.stream,
+        &a.shape,
+        ConvOperand {
+            data: &qkv,
+            layout: a.qkv.layout,
+        },
+        (
+            Target {
+                data: &mut ctx_view,
+                layout: a.ctx.layout,
+            },
+            Target {
+                data: &mut v_view,
+                layout: a.v.layout,
+            },
+        ),
+    )?;
+    Ok(())
 }
 
 fn no_ids() -> CudaRunError {

@@ -22,10 +22,10 @@ use gpu_nn::net::host::Arena;
 use gpu_nn::net::{Program, RowForm, Step};
 use gpu_runtime::{CudaDevice, ModelId, WeightError, WeightStore};
 
-use crate::arch::{Spec, Task, lower};
+use crate::arch::{Spec, lower};
 use crate::manifest::Manifest;
 use crate::weights::{self, LoadError};
-use crate::{Answer, SpecError, plan};
+use crate::{Answer, AnswerShape, SpecError, plan};
 
 /// Why a device session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -57,8 +57,7 @@ pub struct DeviceSession {
     program: Program,
     arena_bytes: usize,
     input_hw: (usize, usize),
-    task: Task,
-    classes: usize,
+    shape: AnswerShape,
 }
 
 impl std::fmt::Debug for DeviceSession {
@@ -133,8 +132,7 @@ impl DeviceSession {
             program: lowered.program,
             arena_bytes: arena.bytes(),
             input_hw,
-            task: model.spec.task,
-            classes: model.spec.class_names.len(),
+            shape: AnswerShape::of(model.spec, input_hw),
         })
     }
 
@@ -172,7 +170,7 @@ impl DeviceSession {
             )));
         }
         let rows = self.captured.run(batch, input)?;
-        Ok(Answer::split(self.task, self.classes, &rows, batch))
+        Ok(Answer::split(&self.shape, &rows, batch))
     }
 }
 

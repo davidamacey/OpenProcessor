@@ -14,6 +14,7 @@
 //! [`Lowered::weights`].
 
 use gpu_nn::net::heads::{Dfl, GlobalPool, Softmax};
+use gpu_nn::net::segpose::ConvT2;
 use gpu_nn::net::vit::Linear;
 use gpu_nn::net::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, ProgramInput, Step, View,
@@ -46,6 +47,12 @@ pub enum WeightLayout {
     Linear {
         /// The padded output count.
         n_pad: usize,
+    },
+    /// A `ConvTranspose2d` with kernel and stride 2, `[ic][oc][2][2]` to `[tap][oc][wc]` with
+    /// `tap = a * 2 + b`, `wc` the input channels rounded up to 8, zero padded.
+    Transposed2 {
+        /// The input-channel stride.
+        wc: usize,
     },
     /// The bias of a padded linear layer: `[n]` extended to `n_pad` with minus infinity, so the
     /// padded logits are minus infinity and the softmax gives them probability zero.
@@ -285,6 +292,33 @@ impl Lowering {
             weight,
             bias,
             rows: 1,
+        }));
+    }
+
+    /// Emits the 2x transposed convolution `<name>.weight` `[c_in][c_out][2][2]` and `<name>.bias` from
+    /// `src` into `dst`, twice its size (the prototype head's `upsample`).
+    pub fn convt2(&mut self, name: &str, src: Map, dst: Map) {
+        let (c_in, c_out) = (src.view.c, dst.view.c);
+        let wc = c_in.next_multiple_of(8);
+        let weight = self.weight(
+            format!("{name}.weight"),
+            vec![c_in, c_out, 2, 2],
+            WeightLayout::Transposed2 { wc },
+            4 * c_out * wc,
+        );
+        let bias = self.weight(
+            format!("{name}.bias"),
+            vec![c_out],
+            WeightLayout::Bias,
+            c_out,
+        );
+        self.steps.push(Step::ConvT2(ConvT2 {
+            src: src.view,
+            dst: dst.view,
+            weight,
+            bias,
+            wc,
+            in_hw: src.hw,
         }));
     }
 
