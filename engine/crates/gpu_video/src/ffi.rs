@@ -213,7 +213,9 @@ pub struct CreateInfo {
 
 impl CreateInfo {
     /// The decoder of a sequence: output at the coded size (no scaling, the consumer crops to
-    /// the display area), `surfaces` decode surfaces, two output surfaces mapped at a time.
+    /// the display area), `surfaces` decode surfaces and one output surface: a picture is
+    /// unmapped before the next is mapped (`NvdecDecoder` shows one at a time and the sink has
+    /// finished with it when it returns), so a second would be a surface held for nothing.
     #[must_use]
     pub fn for_sequence(format: &VideoFormat, surfaces: u32, output_format: c_int) -> Self {
         let wide = |v: c_uint| c_ulong::from(v);
@@ -234,7 +236,7 @@ impl CreateInfo {
             deinterlace_mode: DEINTERLACE_WEAVE,
             target_width: wide(format.coded_width),
             target_height: wide(format.coded_height),
-            num_output_surfaces: 2,
+            num_output_surfaces: 1,
             vid_lock: ptr::null_mut(),
             target_rect: [0; 4],
             enable_histogram: 0,
