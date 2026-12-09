@@ -536,6 +536,21 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 | `jpeg2k` (https://github.com/Neopallium/jpeg2k) over `openjp2` (a Rust port of OpenJPEG) | 0.11.0, 0.7.2 | MIT/Apache-2.0; BSD-2-Clause | JPEG 2000 (`jp2.rs`) |
 | `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
 
+### Rust crates of the native model engine (`engine/`)
+
+Pinned exactly in `engine/Cargo.toml` (`[workspace.dependencies]`); `cargo deny` checks their licences.
+
+| Crate | Version | License | Use |
+|---|---|---|---|
+| `half` (Rust) | 2.7.1 | MIT OR Apache-2.0 | FP16 and BF16 values of the weights and the kernel inputs (https://github.com/VoidStarKat/half-rs) |
+| `safetensors` (Rust) | 0.8.0 | Apache-2.0 | reads the converted model weights (https://github.com/huggingface/safetensors) |
+| `memmap2` (Rust) | 0.9.12 | MIT OR Apache-2.0 | maps a weight file without a copy (https://github.com/RazrFalcon/memmap2-rs) |
+| `imageproc` (Rust) | 0.27.0 | MIT | contour tracing of a segment mask in `op_segment` (https://github.com/image-rs/imageproc) |
+| `prost-reflect` (Rust) | 0.16.5 | MIT OR Apache-2.0 | reads the model repository's text-format config by descriptor (https://github.com/andrewhickman/prost-reflect) |
+| `sam3rs` (Rust) | 0.4.0 | Apache-2.0 | SAM 3 inference in Rust, in `op_segment` behind `op_segmenter` (https://github.com/avencera/sam3rs) |
+| `cargo_metadata` (Rust) | 0.23.1 | MIT | the build tool reads the workspace graph (https://github.com/oli-obk/cargo_metadata) |
+| `toml_edit` (Rust) | 0.25.21 | MIT OR Apache-2.0 | the build tool edits TOML files and keeps their comments (https://github.com/toml-rs/toml) |
+
 ### Little CMS (colour step of `engine/crates/frame_engine`)
 
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
