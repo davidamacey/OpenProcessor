@@ -11,6 +11,13 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- The native Rust workspace pins serde 1.0.230: 1.0.229 was yanked from crates.io after the 0.7.0 release, and the dependency
+  check refuses yanked crates.
+- The iOS screen-walk waits for the app in the foreground and warms the simulator's screenshot service before its first
+  screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights

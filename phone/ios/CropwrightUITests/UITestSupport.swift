@@ -58,4 +58,39 @@ class ScreenshotUITestCase: CropwrightUITestCase {
     try await super.setUp()
     executionTimeAllowance = 1800
   }
+
+  /// The first screenshot request of a cold simulator can time out inside XCTest's own screenshot service ("Timed out
+  /// while requesting screenshot"), before any assertion of ours. Warm the service once per process, after the app is
+  /// in the foreground, and expect only that one infrastructure issue on the warm-up; every other issue still fails.
+  /// https://developer.apple.com/documentation/xctest/xcuiapplication/wait(for:timeout:)
+  /// https://developer.apple.com/documentation/xctest/xctexpectfailure(_:options:failingblock:)
+  private static var screenshotServiceWarm = false
+
+  override func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
+    let app = super.launch(arguments, reset: reset)
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "the app in the foreground")
+    if !Self.screenshotServiceWarm {
+      Self.screenshotServiceWarm = true
+      let options = XCTExpectedFailure.Options()
+      options.isStrict = false
+      options.issueMatcher = { $0.compactDescription.contains("Timed out while requesting screenshot") }
+      XCTExpectFailure("the first screenshot request of a cold simulator may time out", options: options) {
+        _ = app.screenshot()
+      }
+    }
+    return app
+  }
+
+  /// Attaches the screenshot to the result and, when `OP_SHOT_DIR` is set, writes it there as `<name>.png`.
+  func save(_ app: XCUIApplication, _ name: String) {
+    let screenshot = app.screenshot()
+    let attachment = XCTAttachment(screenshot: screenshot)
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
+    let url = URL(fileURLWithPath: folder, isDirectory: true)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
+  }
 }

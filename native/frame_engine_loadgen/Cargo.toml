@@ -21,7 +21,7 @@ nvml-wrapper = { workspace = true }
 op_engine_client = { path = "../op_engine_client" }
 op_local_file = { path = "../op_local_file" }
 prost = { workspace = true }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
