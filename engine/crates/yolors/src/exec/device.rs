@@ -112,7 +112,7 @@ impl DeviceSession {
             resident.push(store.load_f32(owner, &plan.name, values)?);
         }
         let plans: Vec<Arena> = (1..=max_batch)
-            .map(|b| plan::arena(&lowered.program, b))
+            .map(|b| plan::arena(&lowered.program, b, plan::Precision::Fp32))
             .collect::<Result<_, _>>()?;
         let arena_bytes = plans.iter().map(|p| p.total_bytes).max().unwrap_or(0);
         let arena = runner.alloc_arena(arena_bytes)?;

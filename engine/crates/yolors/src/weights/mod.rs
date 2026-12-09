@@ -8,6 +8,7 @@
 //! kernels with the input channels padded to a multiple of 8, and bias vectors stay as they are.
 //! One file serves every precision: FP16 is made from these at load.
 
+pub mod fp16;
 pub mod layout;
 
 use std::path::Path;

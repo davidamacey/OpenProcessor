@@ -80,7 +80,7 @@ impl HostSession {
         if batch == 0 {
             return Err(RunError::EmptyBatch);
         }
-        let arena = plan::arena(&self.program, batch)?;
+        let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
         let rows = host::run(&self.program, &self.weights, &arena, batch, input)?;
         Ok(Answer::split(self.task, self.classes, &rows, batch))
     }

@@ -16,9 +16,10 @@
 //! rule); the measured rejections of the card's phase-2 preamble (64x256 tiles, `cp.async.ca`,
 //! two-pass im2col) are not offered as candidates.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use gpu_nn::net::{Conv, ConvKind};
+use gpu_nn::kernels::convmma::Tile;
+use gpu_nn::net::{Conv, ConvKind, Program, Step};
 use serde::{Deserialize, Serialize};
 
 /// The shape of one convolution layer for one image: what a tile is chosen by. It has no batch
@@ -67,71 +68,17 @@ impl ConvKey {
     }
 }
 
-/// A block tile of the K1 kernel: the entry point it launches and its geometry. Every tile walks
-/// `K` in steps of 32 through a three-stage `cp.async` pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Tile {
-    /// 64 x 128, a 2 x 4 warp grid.
-    T64x128,
-    /// 64 x 64, a 2 x 4 warp grid.
-    T64x64W8,
-    /// 64 x 64, a 2 x 2 warp grid.
-    T64x64W4,
-    /// 64 x 32, a 2 x 2 warp grid.
-    T64x32,
-    /// 32 x 32, a 2 x 2 warp grid.
-    T32x32,
-}
-
-impl Tile {
-    /// Every candidate, the set a measured tune tries per layer.
-    pub const ALL: [Self; 5] = [
-        Self::T64x128,
-        Self::T64x64W8,
-        Self::T64x64W4,
-        Self::T64x32,
-        Self::T32x32,
-    ];
-
-    /// Output pixels per block.
-    #[must_use]
-    pub const fn bm(self) -> usize {
-        match self {
-            Self::T64x128 | Self::T64x64W8 | Self::T64x64W4 | Self::T64x32 => 64,
-            Self::T32x32 => 32,
-        }
-    }
-
-    /// Output channels per block.
-    #[must_use]
-    pub const fn bn(self) -> usize {
-        match self {
-            Self::T64x128 => 128,
-            Self::T64x64W8 | Self::T64x64W4 => 64,
-            Self::T64x32 | Self::T32x32 => 32,
-        }
-    }
-
-    /// Threads per block: the warp grid times 32.
-    #[must_use]
-    pub const fn threads(self) -> usize {
-        match self {
-            Self::T64x128 | Self::T64x64W8 => 8 * 32,
-            Self::T64x64W4 | Self::T64x32 | Self::T32x32 => 4 * 32,
-        }
-    }
-
-    /// The entry point of the `convmma` kernel area this tile launches.
-    #[must_use]
-    pub const fn entry(self) -> &'static str {
-        match self {
-            Self::T64x128 => "convmma_f16_t64x128",
-            Self::T64x64W8 => "convmma_f16_t64x64w8",
-            Self::T64x64W4 => "convmma_f16_t64x64w4",
-            Self::T64x32 => "convmma_f16_t64x32",
-            Self::T32x32 => "convmma_f16_t32x32",
-        }
-    }
+/// The distinct dense-convolution layer shapes of `program`, sorted: what a tune walks.
+#[must_use]
+pub fn layer_keys(program: &Program) -> BTreeSet<ConvKey> {
+    program
+        .steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Conv(conv) => ConvKey::of(conv),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The tile the heuristic picks for `key`: yolo.cu's rule on the per-image output size.
@@ -154,12 +101,18 @@ pub fn choose(key: &ConvKey) -> Tile {
     }
 }
 
-/// Measured choices that override the heuristic, one per layer shape, kept as a sorted list so
-/// the same choices give the same file bytes.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// One measured choice: the layer shape and the entry point of the tile that won.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Measured {
+    key: ConvKey,
+    tile: String,
+}
+
+/// Measured choices that override the heuristic, one per layer shape, kept sorted by shape so the
+/// same choices give the same file bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TuneTable {
-    chosen: BTreeMap<String, Tile>,
-    keys: BTreeMap<String, ConvKey>,
+    chosen: BTreeMap<ConvKey, Measured>,
 }
 
 /// Why a tune file could not be read.
@@ -169,9 +122,14 @@ pub enum TuneFileError {
     /// The text is not a tune table.
     #[error("not a tune table: {0}")]
     Parse(String),
-    /// An entry's key holds a batch size or does not match its tile slot.
-    #[error("entry `{0}` is not keyed by its layer shape")]
-    BadKey(String),
+    /// An entry names a tile this build has no kernel for, or sits under another layer's key.
+    #[error("entry for {key:?}: {reason}")]
+    BadEntry {
+        /// The entry's key.
+        key: ConvKey,
+        /// What is wrong.
+        reason: String,
+    },
 }
 
 impl TuneTable {
@@ -183,17 +141,21 @@ impl TuneTable {
 
     /// Records that `tile` measured fastest for `key`.
     pub fn record(&mut self, key: ConvKey, tile: Tile) {
-        let name = Self::name(&key);
-        self.chosen.insert(name.clone(), tile);
-        self.keys.insert(name, key);
+        self.chosen.insert(
+            key,
+            Measured {
+                key,
+                tile: tile.entry().to_owned(),
+            },
+        );
     }
 
     /// The tile for `key`: the measured one, else the heuristic's.
     #[must_use]
     pub fn tile(&self, key: &ConvKey) -> Tile {
         self.chosen
-            .get(&Self::name(key))
-            .copied()
+            .get(key)
+            .and_then(|m| Tile::from_entry(&m.tile))
             .unwrap_or_else(|| choose(key))
     }
 
@@ -209,46 +171,40 @@ impl TuneTable {
         self.chosen.is_empty()
     }
 
-    /// The table as JSON text.
+    /// The table as JSON text: a list of `{key, tile}` sorted by key.
     ///
     /// # Errors
     ///
     /// [`TuneFileError::Parse`] if serialisation fails (it does not for these types).
     pub fn to_json(&self) -> Result<String, TuneFileError> {
-        serde_json::to_string_pretty(self).map_err(|e| TuneFileError::Parse(e.to_string()))
+        let list: Vec<&Measured> = self.chosen.values().collect();
+        serde_json::to_string_pretty(&list).map_err(|e| TuneFileError::Parse(e.to_string()))
     }
 
     /// Reads a table written by [`Self::to_json`].
     ///
     /// # Errors
     ///
-    /// [`TuneFileError`] for text that is not a table, or an entry whose name is not its key's.
+    /// [`TuneFileError`] for text that is not a table or an entry naming a tile this build lacks.
     pub fn from_json(text: &str) -> Result<Self, TuneFileError> {
-        let table: Self =
+        let list: Vec<Measured> =
             serde_json::from_str(text).map_err(|e| TuneFileError::Parse(e.to_string()))?;
-        for (name, key) in &table.keys {
-            if *name != Self::name(key) || !table.chosen.contains_key(name) {
-                return Err(TuneFileError::BadKey(name.clone()));
+        let mut chosen = BTreeMap::new();
+        for entry in list {
+            if Tile::from_entry(&entry.tile).is_none() {
+                return Err(TuneFileError::BadEntry {
+                    key: entry.key,
+                    reason: format!("no tile `{}`", entry.tile),
+                });
+            }
+            if chosen.insert(entry.key, entry.clone()).is_some() {
+                return Err(TuneFileError::BadEntry {
+                    key: entry.key,
+                    reason: "the shape is listed twice".to_owned(),
+                });
             }
         }
-        if table.chosen.len() != table.keys.len() {
-            return Err(TuneFileError::Parse("tiles and keys differ".into()));
-        }
-        Ok(table)
-    }
-
-    fn name(key: &ConvKey) -> String {
-        format!(
-            "ci{}-co{}-k{}-s{}-p{}-{}x{}-r{}",
-            key.c_in,
-            key.c_out,
-            key.k,
-            key.stride,
-            key.pad,
-            key.out_hw.0,
-            key.out_hw.1,
-            u8::from(key.residual)
-        )
+        Ok(Self { chosen })
     }
 }
 
@@ -308,25 +264,22 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_under_another_key_is_refused() {
+    fn a_tile_this_build_lacks_and_a_repeated_shape_are_refused() {
         let mut table = TuneTable::new();
         table.record(key(64, 128, 3, 80), Tile::T32x32);
-        let text = table
-            .to_json()
-            .expect("json")
-            .replace("ci64-co128", "ci64-co129");
+        let text = table.to_json().expect("json");
+        let renamed = text.replace("convmma_f16_t32x32", "convmma_f16_t96x96");
         assert!(matches!(
-            TuneTable::from_json(&text),
-            Err(TuneFileError::BadKey(_) | TuneFileError::Parse(_))
+            TuneTable::from_json(&renamed),
+            Err(TuneFileError::BadEntry { .. })
         ));
-    }
-
-    #[test]
-    fn every_tile_names_an_entry_and_a_geometry() {
-        for tile in Tile::ALL {
-            assert!(tile.entry().starts_with("convmma_f16_t"));
-            assert_eq!((tile.bm() % 16, tile.bn() % 16), (0, 0));
-            assert_eq!(tile.threads() % 32, 0);
-        }
+        let twice = format!(
+            "[{0}, {0}]",
+            text.trim().trim_start_matches('[').trim_end_matches(']')
+        );
+        assert!(matches!(
+            TuneTable::from_json(&twice),
+            Err(TuneFileError::BadEntry { .. })
+        ));
     }
 }
