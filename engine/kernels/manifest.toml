@@ -81,7 +81,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "yolo"
-state = "source-only"
+state = "built"
 entry_points = [
     "yolo_maxpool5_f32",
     "yolo_upsample2_f32",
