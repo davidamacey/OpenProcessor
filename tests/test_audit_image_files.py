@@ -181,9 +181,7 @@ def test_every_checked_in_allowlist_entry_has_its_reason_on_the_line_above() -> 
     allowlist = REPO_ROOT / 'scripts' / 'release' / 'image_audit_allowlist.txt'
     lines = allowlist.read_text().splitlines()
     entries = audit.load_allowlist(allowlist)
-    assert entries == [
-        '/opt/hpcx/nccl_spectrum-x_plugin/share/tuner-models/nccl_ml_tuner_v9.2.onnx'
-    ]
+    assert entries == []
     for entry in entries:
         above = lines[lines.index(entry) - 1]
         assert above.startswith('# '), entry
