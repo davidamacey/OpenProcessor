@@ -15,3 +15,7 @@ workspace = true
 # Fixed-size matrices for the Kalman filter (https://docs.rs/nalgebra/0.35.0); the pin the engine already uses.
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
 thiserror.workspace = true
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
