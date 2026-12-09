@@ -52,7 +52,8 @@ class TritonLoadError(PromoteError):
 
 
 class EngineBuildError(PromoteError):
-    """The TensorRT engine of the trained ONNX could not be built; nothing was placed."""
+    """The TensorRT engine of the trained ONNX (or, for a native family, the converted model of its
+    checkpoint) could not be built; nothing was placed."""
 
 
 class ModelNotPromotedError(PromoteError):

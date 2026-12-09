@@ -136,6 +136,13 @@ def model_family(name: str) -> str | None:
     return family
 
 
+def forget_family(name: str) -> None:
+    """Drop the cached family of ``name`` in every repository: a model whose ``model.json`` was just
+    placed, replaced or removed is read again, not after :data:`FAMILY_TTL_S`."""
+    for key in [k for k in _family_cache if k[1] == name]:
+        del _family_cache[key]
+
+
 def server_for(model_name: str) -> ModelServer:
     """The server that serves ``model_name`` now: the engine when its family is native, else Triton."""
     families = native_families()

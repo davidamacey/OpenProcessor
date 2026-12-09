@@ -25,7 +25,9 @@ from src.utils.retry import RetryExhaustedError
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping, Sequence
+
+    import numpy as np
 
 #: ``client_timeout`` of a readiness read, of the index, config and statistics reads, of an unload
 #: (the engine waits for the calls that hold the model, bounded by its own grace) and of a load.
@@ -33,12 +35,35 @@ READY_TIMEOUT_S: Final = 5.0
 READ_TIMEOUT_S: Final = 10.0
 UNLOAD_TIMEOUT_S: Final = 60.0
 LOAD_TIMEOUT_S: Final = 120.0
+#: One tensor call: the first inference of a loaded model builds its first-run state.
+INFER_TIMEOUT_S: Final = 120.0
+
+
+#: The gRPC statuses with which the engine refuses a model or a request (an invalid or unknown model, a
+#: model in the wrong state, a load over the card's budget); any other status is the engine being
+#: unreachable or busy and is worth asking again.
+REFUSAL_STATUSES: Final = frozenset(
+    {'INVALID_ARGUMENT', 'NOT_FOUND', 'FAILED_PRECONDITION', 'RESOURCE_EXHAUSTED'}
+)
 
 
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
-    (``src/core/error_handlers.py``) and the callers that catch ``TRITON_CALL_ERRORS`` catch it."""
+    (``src/core/error_handlers.py``) and the callers that catch ``TRITON_CALL_ERRORS`` catch it.
+
+    ``status`` is the gRPC status (``StatusCode.INVALID_ARGUMENT``) or the exception's type name;
+    :attr:`refused` tells an answer of the engine from a failure to reach it."""
+
+    def __init__(
+        self, message: str, last_error: Exception | None = None, *, status: str = ''
+    ) -> None:
+        super().__init__(message, last_error)
+        self.status = status
+
+    @property
+    def refused(self) -> bool:
+        return any(code in self.status for code in REFUSAL_STATUSES)
 
 
 def _failures() -> tuple[type[Exception], ...]:
@@ -54,7 +79,7 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
 
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
-    return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc)
+    return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
 
 
 @asynccontextmanager
@@ -147,3 +172,31 @@ class EngineControl:
         except _failures() as exc:
             raise _fail('statistics', name, exc) from exc
         return answer if isinstance(answer, dict) else {}
+
+    async def infer(
+        self, name: str, inputs: Mapping[str, np.ndarray], outputs: Sequence[str]
+    ) -> dict[str, np.ndarray]:
+        """One tensor ``ModelInfer`` (KServe v2, raw tensor contents): the named ``outputs`` as arrays.
+
+        The engine refuses a model that is not READY with ``UNAVAILABLE`` and a request outside the
+        model's declared tensors with ``INVALID_ARGUMENT``; both raise :class:`EngineControlError`.
+        """
+        import tritonclient.grpc as grpcclient
+        from tritonclient.utils import np_to_triton_dtype
+
+        tensors = []
+        for tensor_name, array in inputs.items():
+            tensor = grpcclient.InferInput(
+                tensor_name, list(array.shape), np_to_triton_dtype(array.dtype)
+            )
+            tensor.set_data_from_numpy(array)
+            tensors.append(tensor)
+        requested = [grpcclient.InferRequestedOutput(o) for o in outputs]
+        try:
+            async with _client(self._url) as client:
+                result = await client.infer(
+                    name, tensors, outputs=requested, client_timeout=INFER_TIMEOUT_S
+                )
+        except _failures() as exc:
+            raise _fail('infer', name, exc) from exc
+        return {o: result.as_numpy(o) for o in outputs}

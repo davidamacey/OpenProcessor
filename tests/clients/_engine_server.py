@@ -275,7 +275,11 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
 class Running:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
-        self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+        # the engine's own receive limit (OP_FRAME_ENGINE_MAX_MESSAGE_MIB, default 256): a warm-up batch is tens of MiB
+        self.server = grpc.server(
+            futures.ThreadPoolExecutor(max_workers=8),
+            options=[('grpc.max_receive_message_length', 256 * 1024 * 1024)],
+        )
         service_pb2_grpc.add_GRPCInferenceServiceServicer_to_server(engine, self.server)
         self.port = self.server.add_insecure_port('127.0.0.1:0')
         self.server.start()
