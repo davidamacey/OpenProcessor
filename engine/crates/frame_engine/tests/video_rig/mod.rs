@@ -3,7 +3,8 @@
 //!
 //! Environment (read by the tests that use this module):
 //! `OP_VIDEO_TEST_MODELS` (the model repository with `yolo26_small_trt` and `scrfd_10g_bnkps_uint8`),
-//! `OP_VIDEO_TEST_CLIPS` (a TSV of path and rotation), `OP_VIDEO_TEST_FP16` (FP16 sessions).
+//! `OP_VIDEO_TEST_CLIPS` (a TSV of path and rotation), `OP_VIDEO_TEST_FP16` (FP16 sessions),
+//! `OP_GATE_SLOTS` (the videos at once the frame pool and the input arena are sized for).
 #![cfg(feature = "gpu-tests")]
 #![allow(
     dead_code,
@@ -17,7 +18,6 @@ use std::time::Duration;
 use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use frame_engine::metrics::Metrics;
 use frame_engine::models::device::CudaSessions;
-use frame_engine::models::families::Family;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::settings::VideoSettings;
@@ -61,7 +61,27 @@ pub struct Rig {
     pub parts: CardParts,
 }
 
+/// Input arena bytes per slot: one detector input in flight per video (a slot's model calls are
+/// one at a time), `3 x 640 x 640` bytes, with room for a larger square input.
+const ARENA_PER_SLOT: usize = 4 << 20;
+
+/// Frame pool bytes per slot: the shown frame (25 MiB for 4K RGB), the resample scratch and the
+/// weight sets of one video, with room to spare.
+const POOL_PER_SLOT: u64 = 128 * MIB;
+
+/// The rig of `OP_GATE_SLOTS` videos (one when unset): the input arena holds what that many
+/// videos have in flight, not the photo engine's default.
 pub fn rig(models: &Path) -> Rig {
+    let slots = std::env::var("OP_GATE_SLOTS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(1)
+        .max(1);
+    rig_for(models, slots)
+}
+
+/// The rig for `slots` videos at once.
+pub fn rig_for(models: &Path, slots: usize) -> Rig {
     let metrics = Metrics::new();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the card"));
@@ -77,10 +97,9 @@ pub fn rig(models: &Path) -> Rig {
         metrics.models.clone(),
     ));
     let cfg = NativeConfig {
-        pool_bytes: 2048 * MIB,
+        pool_bytes: (slots as u64 * POOL_PER_SLOT).max(512 * MIB),
         reserve_bytes: 1024 * MIB,
         model_dir: models.to_path_buf(),
-        families: vec![Family::Yolo, Family::Faces],
         call_timeout: Duration::from_secs(30),
         ocr_shapes: default_ocr_shapes(),
         preload: Vec::new(),
@@ -102,7 +121,7 @@ pub fn rig(models: &Path) -> Rig {
     .expect("nvJPEG");
     let parts = CardParts {
         encoders: lanes.encoders(),
-        region: InputArena::new(&ctx, 256 * MIB as usize).expect("arena"),
+        region: InputArena::new(&ctx, slots * ARENA_PER_SLOT).expect("arena"),
         frames,
         ctx,
     };
