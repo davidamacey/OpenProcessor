@@ -282,7 +282,8 @@ pub struct Spec {
     /// The head's stride per level; empty for a spec built from a template alone, which knows no
     /// input size.
     pub strides: Vec<usize>,
-    /// The suppression of a head that needs one (the one-to-many oriented-box head); `None` for
+    /// The suppression of a head that needs one (every one-to-many head: YOLO11's detect, segment, pose and
+    /// oriented-box heads); `None` for
     /// the NMS-free heads and a template alone, which does not know the recipe.
     pub nms: Option<Suppress>,
     /// The layers, backbone then head.

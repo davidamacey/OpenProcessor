@@ -115,7 +115,8 @@ fn a_detectors_head_under_a_segment_or_pose_task_is_a_typed_refusal_not_a_detect
 }
 
 #[test]
-fn every_family_has_a_template_for_every_task_and_no_yolo11_detect_is_lowered() {
+fn every_family_has_a_template_for_every_task_and_a_one_to_many_head_without_its_recipe_is_refused()
+{
     for task in [Task::Detect, Task::Segment, Task::Pose, Task::Obb] {
         for family in ["yolo26", "yolo11"] {
             assert!(Template::builtin(family, task).is_ok(), "{family} {task:?}");
@@ -125,14 +126,15 @@ fn every_family_has_a_template_for_every_task_and_no_yolo11_detect_is_lowered() 
         Template::builtin("yolo99", Task::Obb).expect_err("no such family"),
         SpecError::UnknownArchitecture("yolo99".to_owned())
     );
-    // The one-to-many detect head has its template (the YOLO11 yaml) but no decode and no NMS yet.
+    // The one-to-many detect head lowers through the NMS only when the spec records the recipe (the
+    // manifest's postprocess); a template alone does not.
     let (manifest, mut spec) = tiny();
     spec.family = "yolo11".to_owned();
     spec.end2end = false;
     spec.reg_max = 16;
     assert!(matches!(
         lower(&spec, (64, 64)).expect_err("not built"),
-        SpecError::NotBuilt(m) if m.contains("one-to-one")
+        SpecError::NotBuilt(m) if m.contains("suppression recipe")
     ));
     assert_eq!(manifest.architecture, "yolo26");
 }

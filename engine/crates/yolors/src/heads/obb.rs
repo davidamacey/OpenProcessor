@@ -19,7 +19,7 @@ use gpu_nn::net::{RowForm, Step};
 use gpu_nn::shape::Suppress;
 
 use super::MAX_DET;
-use super::branches::{Geometry, box_branch, cls_branch, decode_step, flat, three_levels};
+use super::branches::{Geometry, Trunk, box_branch, decode_step, distances, flat};
 use crate::SpecError;
 use crate::arch::graph::{Lowered, Lowering, Map};
 use crate::arch::spec::{Layer, Module, Spec};
@@ -43,53 +43,20 @@ pub fn lower(
             "an oriented-box lowering of another head".to_owned(),
         ));
     };
-    let levels: Vec<Map> = layer.from.iter().map(|f| values[*f]).collect();
-    let geometry = three_levels(&lw, spec, &levels)?;
-    let (nc, anchors, name) = (
-        spec.class_names.len(),
-        geometry.anchors(),
-        format!("model.{index}"),
-    );
-    let prefix = if spec.end2end { "one2one_" } else { "" };
-    let bins = 4 * spec.reg_max;
-    let raw = lw.buffer(anchors, bins);
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
+    let (nc, anchors) = (trunk.nc, trunk.anchors);
+    let raw = lw.buffer(anchors, trunk.bins);
     let cls = lw.buffer(anchors, nc);
     let theta = lw.buffer(anchors, 1);
-    // Hidden widths from the first level's channels (`Detect.__init__`, `OBB.__init__`).
-    let first = geometry.maps[0].view.c;
-    let (c2, c3, c4) = (
-        16.max(first / 4).max(bins),
-        first.max(nc.min(100)),
-        (first / 4).max(1),
-    );
-    let mut row_off = 0;
-    for (l, x) in levels.iter().enumerate() {
-        box_branch(
-            &mut lw,
-            &format!("{name}.{prefix}cv2.{l}"),
-            *x,
-            c2,
-            flat(raw, bins, row_off, x.hw),
-        );
-        cls_branch(
-            &mut lw,
-            &format!("{name}.{prefix}cv3.{l}"),
-            *x,
-            c3,
-            flat(cls, nc, row_off, x.hw),
-        );
-        box_branch(
-            &mut lw,
-            &format!("{name}.{prefix}cv4.{l}"),
-            *x,
-            c4,
-            flat(theta, 1, row_off, x.hw),
-        );
-        row_off += geometry.sizes[l];
-    }
+    // The angle branch's hidden width from the first level's channels (`OBB.__init__`).
+    let c4 = (trunk.geometry.maps[0].view.c / 4).max(1);
+    trunk.branches(&mut lw, (raw, cls), |lw, (l, x, row_off)| {
+        let name = format!("{}.{}cv4.{l}", trunk.name, trunk.prefix);
+        box_branch(lw, &name, x, c4, flat(theta, 1, row_off, x.hw));
+    });
     let dist = distances(&mut lw, (raw, anchors), spec.reg_max);
     let boxes = lw.buffer(anchors, 5);
-    let levels = geometry.levels(lw.input_size());
+    let levels = trunk.geometry.levels(lw.input_size());
     lw.step(Step::ObbDecode(ObbDecode {
         dist,
         angle: theta,
@@ -104,7 +71,7 @@ pub fn lower(
             &mut lw,
             (boxes, cls),
             (nc, k),
-            (&geometry, RowForm::Oriented),
+            (&trunk.geometry, RowForm::Oriented),
         )
         .rows
     } else {
@@ -113,32 +80,9 @@ pub fn lower(
                 "an oriented-box head with bins and no suppression recipe".to_owned(),
             )
         })?;
-        nms_step(&mut lw, (boxes, cls), (nc, k, &geometry), rule)
+        nms_step(&mut lw, (boxes, cls), (nc, k, &trunk.geometry), rule)
     };
     Ok(lw.finish(rows))
-}
-
-/// The four side distances: the raw buffer itself when `reg_max` is 1, else the DFL's expectation.
-fn distances(
-    lw: &mut Lowering,
-    (raw, anchors): (gpu_nn::net::BufferId, usize),
-    reg_max: usize,
-) -> gpu_nn::net::BufferId {
-    if reg_max == 1 {
-        return raw;
-    }
-    let dist = lw.buffer(anchors, 4);
-    let map = |buf, c| Map {
-        view: gpu_nn::net::View {
-            buf,
-            c_off: 0,
-            c,
-            row_off: 0,
-        },
-        hw: (anchors, 1),
-    };
-    lw.dfl(map(raw, 4 * reg_max), map(dist, 4), reg_max);
-    dist
 }
 
 /// The suppression step and its buffers; returns the rows buffer.

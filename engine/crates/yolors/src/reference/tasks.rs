@@ -3,8 +3,9 @@
 //! `utils/ops.py` `process_mask`): the same layers as the lowering, but NCHW, with no fused epilogue and no
 //! re-laid weight, the keypoints decoded in `f64` and the masks assembled by the oracle of the mask kernels.
 
+use gpu_nn::reference::nms::{rows as nms_rows_of, select};
 use gpu_nn::reference::segpose::{mask_logits, masks as assemble, unpack};
-use gpu_nn::shape::{KeypointForm, Layout};
+use gpu_nn::shape::{KeypointForm, Layout, Scaling, Suppress};
 
 use super::decode::{Level, selection};
 use super::model::{conv, join, plain};
@@ -168,11 +169,6 @@ pub fn masks_of(
     out
 }
 
-/// The serving recipe of the one-to-many heads: `non_max_suppression`'s defaults of the product
-/// (`src/domain/model_families.py`: score above 0.25, `IoU` above 0.7, class-agnostic, 300 rows).
-const NMS_CONF: f32 = 0.25;
-const NMS_IOU: f32 = 0.7;
-
 /// `[x1, y1, x2, y2]` of every anchor of every image (`dist2bbox` times the stride, anchors at cell centres).
 fn xyxy(dist: &Tensor, levels: &[Level]) -> Vec<Vec<[f32; 4]>> {
     let (n, anchors) = (dist.shape[0], dist.shape[2]);
@@ -202,67 +198,80 @@ fn xyxy(dist: &Tensor, levels: &[Level]) -> Vec<Vec<[f32; 4]>> {
         .collect()
 }
 
-/// `NMSModel` of Ultralytics 8.4.220 `engine/exporter.py` as the export recipe sets it: candidates above the
-/// floor, boxes scaled by `1 / (classes * size)`, greedy suppression above the `IoU` threshold in score order
-/// (equal scores to the lower anchor), the first `k` rows kept with their extras, zero padded to
-/// `k = min(300, anchors)`. This is the oracle of kernel K10.
+/// `NMSModel` of Ultralytics 8.4.220 `engine/exporter.py` as the spec's recipe sets it: candidates above the
+/// score floor, boxes scaled by `multiplier * (box / size)` (class-wise NMS shifts them by
+/// `class * multiplier`), greedy suppression above the `IoU` threshold in score order (equal scores to the
+/// lower anchor), the first `k` rows kept with their extras, zero padded to `k = min(300, anchors)`. The
+/// selection is [`gpu_nn::reference::nms::select`] in `f64`, the oracle of kernel K10, which the
+/// `PyTorch` goldens of the tiny YOLO11 models hold to Ultralytics' own output.
 fn rows_nms(
     (dist, probs, extra): (&Tensor, &Tensor, &Tensor),
     levels: &[Level],
-    size: usize,
+    (rule, size): (&Suppress, usize),
 ) -> Tensor {
     let (n, nc, anchors) = (probs.shape[0], probs.shape[1], probs.shape[2]);
     let (e, k) = (extra.shape[1], 300.min(anchors));
-    let boxes = xyxy(dist, levels);
-    let scale = 1.0 / nc.max(1) as f32 / size as f32;
-    let mut out = vec![0.0f32; n * k * (6 + e)];
+    let boxes: Vec<f32> = xyxy(dist, levels).into_iter().flatten().flatten().collect();
+    let (mut best, mut class) = (
+        Vec::with_capacity(n * anchors),
+        Vec::with_capacity(n * anchors),
+    );
     for image in 0..n {
-        let p = |c: usize, a: usize| probs.data[(image * nc + c) * anchors + a];
-        let best = |a: usize| {
-            (0..nc).fold((0usize, f32::NEG_INFINITY), |acc, c| {
-                if p(c, a) > acc.1 { (c, p(c, a)) } else { acc }
-            })
-        };
-        let mut candidates: Vec<(usize, usize, f32)> = (0..anchors)
-            .map(|a| (a, best(a)))
-            .filter(|(_, (_, s))| *s > NMS_CONF)
-            .map(|(a, (c, s))| (a, c, s))
-            .collect();
-        candidates.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)));
-        let scaled = |a: usize| boxes[image][a].map(|v| v * scale);
-        let iou = |a: [f32; 4], b: [f32; 4]| {
-            let inter = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0)
-                * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
-            inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
-        };
-        let mut kept: Vec<(usize, usize, f32)> = Vec::new();
-        for c in &candidates {
-            if kept
-                .iter()
-                .all(|q| iou(scaled(q.0), scaled(c.0)) <= NMS_IOU)
-            {
-                kept.push(*c);
-            }
-        }
-        for (slot, (a, class, score)) in kept.into_iter().take(k).enumerate() {
-            let at = (image * k + slot) * (6 + e);
-            out[at..at + 4].copy_from_slice(&boxes[image][a]);
-            out[at + 4] = score;
-            out[at + 5] = class as f32;
-            for j in 0..e {
-                out[at + 6 + j] = extra.data[(image * e + j) * anchors + a];
-            }
+        for a in 0..anchors {
+            let (c, s) = (0..nc).fold((0usize, f32::NEG_INFINITY), |acc, c| {
+                let p = probs.data[(image * nc + c) * anchors + a];
+                if p > acc.1 { (c, p) } else { acc }
+            });
+            best.push(s);
+            class.push(c as u32);
         }
     }
-    Tensor::new(vec![n, k, 6 + e], out)
+    // `[n][anchor][e]` from the extras' `[n][e][anchor]`.
+    let extras: Vec<f32> = (0..n)
+        .flat_map(|image| {
+            (0..anchors).flat_map(move |a| (0..e).map(move |j| (image * e + j) * anchors + a))
+        })
+        .map(|at| extra.data[at])
+        .collect();
+    let wide = |v: &[f32]| v.iter().map(|x| f64::from(*x)).collect::<Vec<f64>>();
+    let sel = select(
+        (&wide(&boxes), &wide(&best), &class),
+        (n, anchors, k),
+        rule,
+        Scaling::of(nc, (size, size)),
+    );
+    Tensor::new(
+        vec![n, k, 6 + e],
+        nms_rows_of((&boxes, &class, &extras), (anchors, e), &sel),
+    )
 }
 
 /// The rows of a head over `(distances, probabilities, extras)`: the one-to-one selection, or with `nms`
 /// (the network input's side) the one-to-many head's suppression.
-fn rows(inputs: (&Tensor, &Tensor, &Tensor), levels: &[Level], nms: Option<usize>) -> Tensor {
+fn rows(
+    inputs: (&Tensor, &Tensor, &Tensor),
+    levels: &[Level],
+    nms: Option<(&Suppress, usize)>,
+) -> Tensor {
     match nms {
         None => rows_with(inputs, levels),
-        Some(size) => rows_nms(inputs, levels, size),
+        Some(recipe) => rows_nms(inputs, levels, recipe),
+    }
+}
+
+/// The detection head's rows `[n, k, 6]`: the one-to-one selection (YOLO26), or with `nms` (the recipe and the
+/// network input's side) YOLO11's one-to-many head with the export's NMS.
+pub(super) fn detect(
+    (dist, probs): (&Tensor, &Tensor),
+    levels: &[Level],
+    nms: Option<(&Suppress, usize)>,
+) -> Tensor {
+    match nms {
+        None => super::decode::postprocess(dist, probs, levels),
+        Some(recipe) => {
+            let none = Tensor::new(vec![probs.shape[0], 0, probs.shape[2]], Vec::new());
+            rows_nms((dist, probs, &none), levels, recipe)
+        }
     }
 }
 
@@ -273,7 +282,7 @@ pub(super) fn segment(
     (name, prefix): (&str, &str),
     levels: &[&Tensor],
     (boxes, probs, geometry): (&Tensor, &Tensor, &[Level]),
-    (proto26, nms): (bool, Option<usize>),
+    (proto26, nms): (bool, Option<(&Suppress, usize)>),
 ) -> (Tensor, Tensor, Tensor) {
     let parts: Vec<Tensor> = levels
         .iter()
@@ -291,7 +300,7 @@ pub(super) fn pose(
     (name, prefix): (&str, &str),
     levels: &[&Tensor],
     (boxes, probs, geometry): (&Tensor, &Tensor, &[Level]),
-    (dims, form, nms): (usize, KeypointForm, Option<usize>),
+    (dims, form, nms): (usize, KeypointForm, Option<(&Suppress, usize)>),
 ) -> (Tensor, Tensor) {
     let parts: Vec<Tensor> = levels
         .iter()
