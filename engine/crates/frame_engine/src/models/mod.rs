@@ -31,4 +31,4 @@ pub use metrics::{Metered, ModelEvents, ModelMetrics};
 pub use routed::{Held, Routed};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

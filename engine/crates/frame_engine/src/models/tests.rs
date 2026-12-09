@@ -674,4 +674,4 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
-mod family;
+pub(crate) mod family;

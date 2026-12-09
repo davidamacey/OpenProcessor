@@ -1,33 +1,38 @@
 //! The settings of the in-process models (plan sections 6.3 and 6.5), read with the engine's other
-//! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: which models run in this process
-//! while the families are gated, where their files are, how much card memory stays out of the
-//! ledger and how many scratch slots the arena serves.
+//! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: which model families run in this
+//! process while the families are gated, where their files are, the precision of the YOLO
+//! detectors, how much card memory stays out of the ledger and how many scratch slots the arena
+//! serves.
 //!
 //! A value that is set but malformed or out of range refuses the start, as every other setting.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use super::families::Family;
 use crate::pyfmt::repr_str;
 use crate::settings::{Env, SettingsError, refuse};
 
-const NATIVE_MODELS: &str = "OP_FRAME_ENGINE_NATIVE_MODELS";
+const NATIVE_FAMILIES: &str = "OP_FRAME_ENGINE_NATIVE_FAMILIES";
+const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
 const SCRATCH_SLOTS: &str = "OP_FRAME_ENGINE_SCRATCH_SLOTS";
 
-/// The most models the list may name (the repository is a few dozen at most).
-const MAX_MODELS: usize = 64;
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
 
 /// What an unset variable means and what a set one may be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeSettings {
-    /// `OP_FRAME_ENGINE_NATIVE_MODELS`: the models the in-process runtime serves; every other
-    /// model goes to the model server ([`crate::models::Routed`]). Only while the families are
-    /// gated: the switch retires the setting. Sorted, no duplicates.
-    pub models: Vec<String>,
+    /// `OP_FRAME_ENGINE_NATIVE_FAMILIES`: the families the in-process runtime serves (`yolo`, `pe`,
+    /// `clip`, `plate`, `faces`, `ocr`); every model of another family goes to the model server
+    /// ([`crate::models::Routed`]). Only while the families are gated: the switch retires the
+    /// setting. In the order of [`Family::ALL`], no duplicates.
+    pub families: Vec<Family>,
+    /// `OP_FRAME_ENGINE_YOLO_PRECISION`: `fp32` (the default) or `fp16`; an FP16 batch that
+    /// overflows is rerun in FP32 and counted.
+    pub yolo_fp16: bool,
     /// `OP_FRAME_ENGINE_MODEL_DIR`: the repository the in-process models load
     /// `<name>/<version>/model.safetensors` and `model.json` from. Absolute.
     pub model_dir: Option<PathBuf>,
@@ -42,7 +47,8 @@ pub struct NativeSettings {
 impl Default for NativeSettings {
     fn default() -> Self {
         Self {
-            models: Vec::new(),
+            families: Vec::new(),
+            yolo_fp16: false,
             model_dir: None,
             vram_reserve_mib: 1024,
             scratch_slots: 2,
@@ -51,25 +57,26 @@ impl Default for NativeSettings {
 }
 
 impl NativeSettings {
-    /// The four settings of `env`.
+    /// The settings of `env`.
     ///
     /// # Errors
     ///
-    /// A value is malformed or out of range, or models are named without a directory to load them
-    /// from.
+    /// A value is malformed or out of range, a family is unknown, or families are named without a
+    /// directory to load their models from.
     pub(crate) fn read(env: &Env<'_>) -> Result<Self, SettingsError> {
         let d = Self::default();
-        let models = read_models(env)?;
+        let families = read_families(env)?;
         let model_dir = read_model_dir(env)?;
-        if !models.is_empty() && model_dir.is_none() {
+        if !families.is_empty() && model_dir.is_none() {
             return refuse(format!(
-                "{NATIVE_MODELS} names {} model(s) but {MODEL_DIR} is not set: the engine would \
-                 have no files to load them from",
-                models.len()
+                "{NATIVE_FAMILIES} names {} family(ies) but {MODEL_DIR} is not set: the engine \
+                 would have no files to load their models from",
+                families.len()
             ));
         }
         Ok(Self {
-            models,
+            families,
+            yolo_fp16: read_precision(env)?,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
             scratch_slots: env.int(SCRATCH_SLOTS, d.scratch_slots, 1, 16)?,
@@ -86,40 +93,47 @@ pub(crate) fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn read_models(env: &Env<'_>) -> Result<Vec<String>, SettingsError> {
-    let Some(raw) = env.raw(NATIVE_MODELS) else {
+fn read_families(env: &Env<'_>) -> Result<Vec<Family>, SettingsError> {
+    let Some(raw) = env.raw(NATIVE_FAMILIES) else {
         return Ok(Vec::new());
     };
-    let mut names = BTreeSet::new();
+    let known = || Family::ALL.map(Family::name).join(", ");
+    let mut chosen = BTreeSet::new();
     for part in raw.split(',') {
         let name = part.trim();
         if name.is_empty() {
             return refuse(format!(
-                "{NATIVE_MODELS}={}: an empty entry; a comma-separated list of model names",
-                repr_str(&raw)
+                "{NATIVE_FAMILIES}={}: an empty entry; a comma-separated list of families ({})",
+                repr_str(&raw),
+                known()
             ));
         }
-        if !valid_name(name) {
+        let Some(family) = Family::parse(name) else {
             return refuse(format!(
-                "{NATIVE_MODELS}: {}: not a model name (letters, digits, `_`, `-` and `.`, at most \
-                 {MAX_NAME_LEN} characters)",
-                repr_str(name)
+                "{NATIVE_FAMILIES}: {}: not a family of the in-process runtime ({})",
+                repr_str(name),
+                known()
             ));
-        }
-        if !names.insert(name.to_owned()) {
+        };
+        if !chosen.insert(family) {
             return refuse(format!(
-                "{NATIVE_MODELS}: {} is listed twice",
+                "{NATIVE_FAMILIES}: {} is listed twice",
                 repr_str(name)
             ));
         }
     }
-    if names.len() > MAX_MODELS {
-        return refuse(format!(
-            "{NATIVE_MODELS}: {} models; at most {MAX_MODELS}",
-            names.len()
-        ));
+    Ok(chosen.into_iter().collect())
+}
+
+fn read_precision(env: &Env<'_>) -> Result<bool, SettingsError> {
+    match env.raw(YOLO_PRECISION).as_deref().map(str::trim) {
+        None | Some("fp32") => Ok(false),
+        Some("fp16") => Ok(true),
+        Some(other) => refuse(format!(
+            "{YOLO_PRECISION}={}: `fp32` or `fp16`",
+            repr_str(other)
+        )),
     }
-    Ok(names.into_iter().collect())
 }
 
 fn read_model_dir(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
@@ -152,51 +166,56 @@ mod tests {
     }
 
     #[test]
-    fn unset_means_no_native_models_and_the_defaults() {
+    fn unset_means_no_native_families_and_the_defaults() {
         let s = read(&[]).expect("defaults");
         assert_eq!(s, NativeSettings::default());
         assert_eq!(
-            (s.models.len(), s.vram_reserve_mib, s.scratch_slots),
-            (0, 1024, 2)
+            (
+                s.families.len(),
+                s.yolo_fp16,
+                s.vram_reserve_mib,
+                s.scratch_slots
+            ),
+            (0, false, 1024, 2)
         );
     }
 
     #[test]
-    fn the_model_list_is_trimmed_sorted_and_needs_its_directory() {
-        let s = read(&[
-            (NATIVE_MODELS, " yolo11n_end2end , pe_core.336,a-b "),
-            (MODEL_DIR, "/models"),
-        ])
-        .expect("reads");
-        assert_eq!(s.models, ["a-b", "pe_core.336", "yolo11n_end2end"]);
+    fn the_family_list_is_trimmed_ordered_and_needs_its_directory() {
+        let s =
+            read(&[(NATIVE_FAMILIES, " ocr , pe,yolo "), (MODEL_DIR, "/models")]).expect("reads");
+        assert_eq!(s.families, [Family::Yolo, Family::Pe, Family::Ocr]);
         assert_eq!(s.model_dir, Some(PathBuf::from("/models")));
-        let why = read(&[(NATIVE_MODELS, "det")]).expect_err("no directory");
+        let why = read(&[(NATIVE_FAMILIES, "pe")]).expect_err("no directory");
         assert!(why.contains(MODEL_DIR), "{why}");
     }
 
     #[test]
-    fn a_bad_list_is_refused_naming_the_variable() {
+    fn an_unknown_or_repeated_family_is_refused_naming_the_variable_and_the_known_ones() {
         let dir = (MODEL_DIR, "/models");
         for (list, want) in [
-            ("a,,b", "an empty entry"),
-            ("a,", "an empty entry"),
-            ("a b", "not a model name"),
-            ("../x", "not a model name"),
-            ("-x", "not a model name"),
-            ("a/b", "not a model name"),
-            ("a,b,a", "listed twice"),
+            ("pe,,faces", "an empty entry"),
+            ("pe,", "an empty entry"),
+            ("triton", "not a family"),
+            ("yolo26", "not a family"),
+            ("pe,faces,pe", "listed twice"),
         ] {
-            let why = read(&[(NATIVE_MODELS, list), dir]).expect_err(list);
+            let why = read(&[(NATIVE_FAMILIES, list), dir]).expect_err(list);
             assert!(
-                why.contains(NATIVE_MODELS) && why.contains(want),
+                why.contains(NATIVE_FAMILIES) && why.contains(want),
                 "{list}: {why}"
             );
         }
-        let long = "x".repeat(MAX_NAME_LEN + 1);
-        assert!(read(&[(NATIVE_MODELS, &long), dir]).is_err());
-        let many: Vec<String> = (0..=MAX_MODELS).map(|i| format!("m{i}")).collect();
-        let why = read(&[(NATIVE_MODELS, &many.join(",")), dir]).expect_err("too many");
-        assert!(why.contains("at most 64"), "{why}");
+        let why = read(&[(NATIVE_FAMILIES, "triton"), dir]).expect_err("unknown");
+        assert!(why.contains("yolo, pe, clip, plate, faces, ocr"), "{why}");
+    }
+
+    #[test]
+    fn the_yolo_precision_is_fp32_or_fp16() {
+        assert!(!read(&[(YOLO_PRECISION, "fp32")]).expect("reads").yolo_fp16);
+        assert!(read(&[(YOLO_PRECISION, "fp16")]).expect("reads").yolo_fp16);
+        let why = read(&[(YOLO_PRECISION, "int8")]).expect_err("refused");
+        assert!(why.contains(YOLO_PRECISION), "{why}");
     }
 
     #[test]

@@ -188,7 +188,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 - **Files:** `engine/crates/frame_engine/src/models/**`, `src/settings.rs`, `src/health.rs`, `src/metrics.rs`;
   `CallError::Overload` in `engine/crates/gpu_frame/src/model_calls.rs`; `env.template`; `src/config/` env
   surface tests if they list engine variables.
-- **Settings:** `OP_FRAME_ENGINE_NATIVE_MODELS`, `OP_FRAME_ENGINE_MODEL_DIR`,
+- **Settings:** `OP_FRAME_ENGINE_NATIVE_FAMILIES`, `OP_FRAME_ENGINE_MODEL_DIR`,
   `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`.
 - **Library:** the existing stub pattern (`engine/crates/frame_engine/src/stub*.rs`); tonic 0.14 docs.
 - **Tests (red):** the same answers through `Routed` and the old filling on the stub; settings refusals;
@@ -545,7 +545,7 @@ retried without new evidence.
   `contracts/json/retired_env.json`, `engine/crates/op_config/src/retired.rs`.
 - **Delete:** `Dockerfile.triton`, `docker/triton/`, `engine/crates/gpu_frame/src/model_server.rs` and
   `model_server/`, `region.rs` and `slab.rs` IPC export (if L0 found no other user), `Routed`,
-  `OP_FRAME_ENGINE_NATIVE_MODELS`, the `.plan` build path and TensorRT build settings for every native
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES`, the `.plan` build path and TensorRT build settings for every native
   family.
 - **Tests (red):** `tests/test_no_triton.py` (`git grep` finds no Triton server path outside
   `CHANGELOG.md` and `docs/design/`); compose, installer, release and retired-env tests.

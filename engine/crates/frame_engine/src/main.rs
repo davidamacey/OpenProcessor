@@ -201,7 +201,15 @@ async fn run<P: Pipeline>(
         max_in_flight: settings.max_in_flight,
         request_deadline_seconds: settings.request_deadline_seconds,
     };
-    let (front, handle) = Front::new(Arc::clone(&pipeline), Arc::clone(&metrics), config);
+    let (front, handle) = match pipeline.repository() {
+        Some(repository) => Front::with_repository(
+            Arc::clone(&pipeline),
+            Arc::clone(&metrics),
+            config,
+            repository,
+        ),
+        None => Front::new(Arc::clone(&pipeline), Arc::clone(&metrics), config),
+    };
     // the health tick and the signals both end the serving: one stop for the front
     let (stop, stopped) = tokio::sync::oneshot::channel::<bool>();
     let tick = tokio::spawn({

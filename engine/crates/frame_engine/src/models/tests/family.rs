@@ -39,12 +39,12 @@ fn config_of(model: &str, edit: &[(&str, &str)]) -> crate::repository::ServingCo
 }
 
 /// Sessions that answer by position (module docs), recording what was opened.
-struct FakeSessions {
-    opened: Mutex<Vec<String>>,
+pub(crate) struct FakeSessions {
+    pub(crate) opened: Mutex<Vec<String>>,
 }
 
 impl FakeSessions {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             opened: Mutex::new(Vec::new()),
         })
