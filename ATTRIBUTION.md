@@ -700,11 +700,10 @@ beside them).
 
 ### COCO 2017 converter check photos
 
-- **What:** two val2017 photos (ids 1584 and 11051) committed unchanged in `export/weights/public_photos/` and copied into
+- **What:** two val2017 photos (ids 206487 and 286553) committed unchanged in `export/weights/public_photos/` and copied into
   the export image, the inputs of the converters' numerical reference checks (`export/weights/public_images.py`).
   They are bundled so a promote or a conversion needs no network.
-- **Images:** Flickr uploads, each under its own Creative Commons licence: id 1584 CC BY-NC-ND 2.0, id 11051 CC BY-ND 2.0
-  (Jeffrey Smith, https://www.flickr.com/photos/jmsmith000/3281278459/); kept unchanged. The per-image licence, Flickr
+- **Images:** Flickr uploads, both CC BY 2.0 (COCO license id 4; uploader not recorded by COCO); kept unchanged. The per-image licence, Flickr
   URL and author are in the notice that travels with them, `export/weights/public_photos/README.md`.
 - **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
 
