@@ -30,13 +30,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.native_parity._common import (
-    GateInputError,
-    load_npz,
-    save_npz,
-    sha256_file,
-    write_json,
-)
+from scripts.native_parity._common import GateInputError, load_npz, save_npz, write_json
+from src.utils.http_download import sha256_file
 
 
 def make_session_options() -> Any:

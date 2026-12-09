@@ -26,7 +26,6 @@ MANIFEST_PATH = REPO / 'tests' / 'native' / 'reference_manifest.json'
 NATIVE_PROFILE = 'native'
 MANIFEST_SCHEMA = 1
 _FIXED_STAMP = (1980, 1, 1, 0, 0, 0)
-_BLOCK = 1 << 20
 
 
 class GateInputError(ValueError):
@@ -34,14 +33,6 @@ class GateInputError(ValueError):
 
     Always an error exit, never a pass.
     """
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(_BLOCK), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def sha256_array(array: np.ndarray) -> str:
