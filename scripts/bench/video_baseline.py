@@ -130,8 +130,7 @@ def loadgen_argv(
     warmup_s: float = 5.0,
     window_s: float = 20.0,
 ) -> list[str]:
-    """The ``op-fe-loadgen engine`` row of the ledger's ingest-plan rows (flags as in
-    ``scripts/bench/frame_engine_hold.sh``'s ``engine_row``)."""
+    """The ``op-fe-loadgen engine`` row of the ledger's ingest-plan rows."""
     return [
         loadgen, 'engine', '--url', url, '--list', str(list_file), '--plan-file', str(plan_file),
         '--in-flight', str(IN_FLIGHT), '--warmup-s', str(warmup_s), '--window-s', str(window_s),

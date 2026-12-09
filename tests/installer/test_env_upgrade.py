@@ -43,6 +43,14 @@ SEGMENTER_COMPILE=0
 SEGMENTER_ENABLE_MASKS=1
 SEGMENTER_DEVICE=cuda:0
 SEGMENTER_GPU_ID=0
+OP_FRAME_ENGINE_REGION_MIB=512
+OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS=20
+OP_FRAME_ENGINE_TRITON_URL=triton-server:8001
+OP_FRAME_ENGINE_TRITON_CHANNELS=4
+OP_FRAME_ENGINE_TRITON_DEVICE_ID=0
+OP_FRAME_ENGINE_TRANSPORT=cuda
+OP_FRAME_ENGINE_INSTANCE=fe0
+OP_FRAME_ENGINE_NATIVE_FAMILIES=yolo,pe,clip,plate,faces,ocr
 # OP_TRITON_PRELOAD=a-comment-is-left-alone
 """
 
@@ -53,6 +61,8 @@ RENAMED = {
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
+    'OP_FRAME_ENGINE_REGION_MIB': 'OP_FRAME_ENGINE_INPUT_MIB',
+    'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': 'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS',
 }
 STRIPPED = (
     'OP_TRITON_IMAGE',
@@ -65,6 +75,12 @@ STRIPPED = (
     'SEGMENTER_COMPILE',
     'SEGMENTER_ENABLE_MASKS',
     'SEGMENTER_DEVICE',
+    'OP_FRAME_ENGINE_TRITON_URL',
+    'OP_FRAME_ENGINE_TRITON_CHANNELS',
+    'OP_FRAME_ENGINE_TRITON_DEVICE_ID',
+    'OP_FRAME_ENGINE_TRANSPORT',
+    'OP_FRAME_ENGINE_INSTANCE',
+    'OP_FRAME_ENGINE_NATIVE_FAMILIES',
 )
 
 
@@ -103,6 +119,21 @@ def test_a_v070_env_is_refused_before_and_clean_after_the_migration(tmp_path: Pa
         assert gone not in keys
     assert keys['SEGMENTER_GPU_ID'] == '0'
     assert '# OP_TRITON_PRELOAD=a-comment-is-left-alone' in env.read_text()
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_a_stale_engine_size_is_carried_to_its_new_name_not_dropped(tmp_path: Path) -> None:
+    """The input region and the call timeout keep the value the person chose (v0.8.0 renames)."""
+    env = tmp_path / '.env'
+    env.write_text('OP_FRAME_ENGINE_REGION_MIB=512\nOP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS=20\n')
+    refused = _sh('refuse_retired_env "$1"', str(env))
+    assert refused.returncode == 2
+    assert 'OP_FRAME_ENGINE_REGION_MIB was renamed to OP_FRAME_ENGINE_INPUT_MIB' in refused.stderr
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _keys(env) == {
+        'OP_FRAME_ENGINE_INPUT_MIB': '512',
+        'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS': '20',
+    }
     assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
 
 

@@ -1,11 +1,9 @@
 # =============================================================================
 # OpenProcessor frame engine (Rust): decode each photo once on the GPU, cut every model
-# input from that frame, call the TensorRT models in the model server as a client (engine/,
-# docs/design/v070_rebuild/17_native_engine_plan.md). Protocol version 1.
+# input from that frame and run every model in its own process (engine/,
+# docs/design/v080_rust/00_plan.md). Protocol version 1.
 # =============================================================================
 # Build (from the repository root; BuildKit, for the cache mounts):
-#   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml build engine-native
-# or, without compose:
 #   docker build -f docker/frame-engine/Dockerfile --build-context contracts_json=contracts/json .
 #
 # Three stages, each on a base pinned by digest (read from Docker Hub on 2026-11-15; a deliberate

@@ -110,7 +110,7 @@ _gpu_plan_decode() {
     local decode_mib region pool lanes
     profile="$(_env_value GPU_PROFILE)"
     profile="${profile:-standard}"
-    region="$(_env_value OP_FRAME_ENGINE_REGION_MIB)"
+    region="$(_env_value OP_FRAME_ENGINE_INPUT_MIB)"
     pool="$(_env_value OP_FRAME_ENGINE_POOL_MIB)"
     lanes="$(_env_value OP_FRAME_ENGINE_LANES)"
     decode_mib=$((FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} + ${lanes:-0} * FRAME_ENGINE_LANE_MIB))

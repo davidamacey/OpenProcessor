@@ -13,7 +13,7 @@
 //! | `status=NAME` | the photo is not decoded: that status, route `none`, every branch `image_failed` |
 //!
 //! Readiness follows a file: while the file named by `--stub-not-ready-file` exists the pipeline
-//! is not ready. The health tick reads it, as it probes the model server in the real pipeline.
+//! is not ready. The health tick reads it, as it probes the context in the real pipeline.
 //!
 //! With `--stub-decode` a photo that is not `stub:` text is decoded and answered from its pixels
 //! ([`crate::stub_picture`]): its real size, one detection, vectors that follow its colours, real

@@ -1,7 +1,6 @@
-//! The model call, behind one interface (plan 17 sections 1.5 and 2.0): inputs are slices of the
-//! registered region, the answer is the named output tensors or a typed error. The model server
-//! over CUDA shared memory is the filling here (`model_server.rs`); the in-process runtime is the
-//! other (`frame_engine::models`, v0.8.0 plan section 6.1), and the server's is deleted at the switch.
+//! The model call, behind one interface (plan 17 sections 1.5 and 2.0): inputs are slots of the
+//! input arena, the answer is the named output tensors or a typed error. The engine's in-process
+//! runtime is the filling (`frame_engine::models`, v0.8.0 plan section 6.1).
 //!
 //! A call's future owns nothing but borrows: the slices it reads stay with the caller, who
 //! releases them only after the future completed or was dropped (dropping it cancels the call).
@@ -13,9 +12,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use tokio::time::Instant;
 
-use crate::region::Slice;
+use crate::input_arena::InputSlot;
 
-/// One input tensor read from a region slice.
+/// One input tensor read from an arena slot.
 #[derive(Debug)]
 pub struct InputTensor<'a> {
     /// The input's name in the model's configuration.
@@ -24,17 +23,17 @@ pub struct InputTensor<'a> {
     pub datatype: &'a str,
     /// The shape, batch first.
     pub shape: &'a [i64],
-    /// The region bytes sent as this input; the slice stays borrowed for the call.
-    pub slice: &'a Slice,
-    /// The slice's bytes copied to the host, sent in the request body when the inputs travel in
-    /// the body ([`crate::model_server::InputMode::Body`]); `None` over shared memory.
+    /// The arena bytes read as this input; the slot stays borrowed for the call.
+    pub slice: &'a InputSlot,
+    /// The same bytes on the host when the caller holds them (a tensor call's request bytes), for
+    /// a model that reads its input on the host (the text towers' token ids); `None` otherwise.
     pub body: Option<&'a Bytes>,
 }
 
 /// One model call.
 #[derive(Debug)]
 pub struct InferCall<'a> {
-    /// The model's name on the server.
+    /// The model's name in the repository.
     pub model: &'a str,
     /// The input tensors, in the model's input order.
     pub inputs: &'a [InputTensor<'a>],
@@ -45,7 +44,7 @@ pub struct InferCall<'a> {
     pub deadline: Instant,
 }
 
-/// One output tensor: its raw little-endian bytes as the server sent them.
+/// One output tensor: its raw little-endian bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputTensor {
     /// The output's name in the model's configuration.
@@ -61,22 +60,19 @@ pub struct OutputTensor {
 /// Why a call gave no outputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
-    /// The server or the channel is gone, or the call was cancelled by the channel: retryable.
+    /// The model is not loaded or its runner is gone: retryable.
     Unavailable(String),
     /// No answer within the call's bound.
     Deadline,
-    /// The server answered the call with an error: the branch fails.
+    /// The model refused the call: the branch fails.
     Model {
-        /// The server's error code.
+        /// The error code.
         code: String,
-        /// The server's error message.
+        /// The error message.
         message: String,
     },
-    /// The server does not know the region and it could not be registered again.
-    RegionUnknown(String),
     /// The model's queue is full or the card is out of memory for the call: the engine is busy,
-    /// not broken, and the call may be retried after the hint (`RESOURCE_EXHAUSTED`). Only the
-    /// in-process filling answers it.
+    /// not broken, and the call may be retried after the hint (`RESOURCE_EXHAUSTED`).
     Overload {
         /// When a retry may succeed.
         retry_after: Duration,
@@ -86,8 +82,8 @@ pub enum CallError {
 }
 
 impl CallError {
-    /// Whether the server may be gone, so readiness should be probed now (a deadline or an
-    /// unavailable channel is evidence about that call only; the probe decides).
+    /// Whether the engine may be failing, so readiness should be probed now (a deadline or an
+    /// unavailable model is evidence about that call only; the probe decides).
     pub fn suspects_server(&self) -> bool {
         matches!(self, Self::Unavailable(_) | Self::Deadline)
     }
@@ -99,7 +95,6 @@ impl fmt::Display for CallError {
             Self::Unavailable(m) => write!(f, "model server unavailable: {m}"),
             Self::Deadline => write!(f, "no answer within the call's deadline"),
             Self::Model { code, message } => write!(f, "model error {code}: {message}"),
-            Self::RegionUnknown(m) => write!(f, "region unknown to the model server: {m}"),
             Self::Overload {
                 retry_after,
                 detail,
@@ -152,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_gone_server_or_a_deadline_asks_for_a_probe() {
+    fn only_an_unavailable_model_or_a_deadline_asks_for_a_probe() {
         assert!(CallError::Deadline.suspects_server());
         assert!(CallError::Unavailable("reset".into()).suspects_server());
         assert!(
@@ -162,7 +157,6 @@ mod tests {
             }
             .suspects_server()
         );
-        assert!(!CallError::RegionUnknown("x".into()).suspects_server());
         let busy = CallError::Overload {
             retry_after: Duration::from_millis(40),
             detail: "queue full".into(),
@@ -174,7 +168,7 @@ mod tests {
         );
     }
 
-    /// A filling without a server, standing in for the model server in engine tests.
+    /// A filling without a card, standing in for the runtime in engine tests.
     struct Echo;
 
     impl ModelCalls for Echo {

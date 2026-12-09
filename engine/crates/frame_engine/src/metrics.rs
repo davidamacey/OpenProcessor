@@ -46,7 +46,7 @@ pub struct ByOutcome {
 /// Label set of a series split by cause.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByCause {
-    /// What caused the event, for example the overload cause or the registration cause.
+    /// What caused the event, for example the overload cause.
     pub cause: String,
 }
 
@@ -96,7 +96,7 @@ pub struct Metrics {
     pub stage_observations: Family<ByStage, Counter>,
     /// Requests admitted and not yet answered.
     pub in_flight: Gauge,
-    /// Bytes of the shared-memory region handed out.
+    /// Bytes of the input region handed out.
     pub slab_in_use: Gauge,
     /// Most bytes of the region handed out so far.
     pub slab_peak: Gauge,
@@ -110,8 +110,6 @@ pub struct Metrics {
     pub host_decode_in_use: Gauge,
     /// Photos decoded reduced because they were larger than the frame cap, by container.
     pub reduced_decodes: Family<ByContainer, Counter>,
-    /// Shared-memory region registrations with the model server, by cause.
-    pub registrations: Family<ByCause, Counter>,
     /// Failed model-server calls, by model, gRPC status and reason.
     pub triton_errors: Family<ByModelCall, Counter>,
     /// Requests answered `DEADLINE_EXCEEDED`, by the stage they were last in.
@@ -211,14 +209,8 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
     );
 }
 
-/// The series of the requests and their failures: the model server, deadlines, outcomes, overloads, colour.
+/// The series of the requests and their failures: model calls, deadlines, outcomes, overloads, colour.
 fn register_request_series(registry: &mut Registry, m: &Metrics) {
-    register(
-        registry,
-        "op_frame_engine_region_registrations",
-        "Shared-memory region registrations with the model server, by cause.",
-        m.registrations.clone(),
-    );
     register(
         registry,
         "op_frame_engine_triton_call_errors",
@@ -296,7 +288,6 @@ impl Metrics {
             budget_waits: Family::default(),
             host_decode_in_use: Gauge::default(),
             reduced_decodes: Family::default(),
-            registrations: Family::default(),
             triton_errors: Family::default(),
             deadlines: Family::default(),
             outcomes: Family::default(),
@@ -580,11 +571,6 @@ mod tests {
         m.budget_waits
             .get_or_create(&ByOutcome {
                 outcome: "admitted".into(),
-            })
-            .inc();
-        m.registrations
-            .get_or_create(&ByCause {
-                cause: "start".into(),
             })
             .inc();
         m.triton_errors

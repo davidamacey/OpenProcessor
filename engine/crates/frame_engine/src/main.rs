@@ -33,9 +33,9 @@ const NETWORK_THREADS: usize = 4;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum PipelineChoice {
-    /// Answers every branch with deterministic tensors; no CUDA, no model server.
+    /// Answers every branch with deterministic tensors; no CUDA, no model.
     Stub,
-    /// Decodes on the card and calls the models over CUDA shared memory.
+    /// Decodes on the card and runs the models in process.
     Gpu,
 }
 
@@ -46,7 +46,7 @@ enum Command {
         #[arg(long, default_value_t = 2.0)]
         timeout_seconds: f64,
     },
-    /// Start the GPU pipeline against the model server at `OP_FRAME_ENGINE_TRITON_URL` and run one
+    /// Start the GPU pipeline, load the plans' models from `OP_FRAME_ENGINE_MODEL_DIR` and run one
     /// photo through plan F and plan C, one line per stage; exit 1 on any failure.
     SelfCheck {
         /// A JPEG to use instead of the built-in pattern (which has no objects to crop).
@@ -58,7 +58,7 @@ enum Command {
         frame_encoder: String,
         #[arg(long, default_value = "pe_crop_encoder")]
         crop_encoder: String,
-        /// Seconds to wait for the model server and the region's registration.
+        /// Seconds each of the plans' models may take to load.
         #[arg(long, default_value_t = 30.0)]
         ready_seconds: f64,
     },

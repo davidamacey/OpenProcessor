@@ -326,13 +326,6 @@ def test_the_default_plan_command_mounts_the_stand_in_directory_writable(
         assert command.index('model-export') < command.index('/app/export/build_pe_engine.py')
 
 
-def test_serving_still_mounts_the_stand_in_directory_read_only() -> None:
-    compose = (REPO / 'docker' / 'frame-engine' / 'compose.n0.yml').read_text()
-    lines = [ln.strip() for ln in compose.splitlines() if ':/stand_in' in ln and 'N0_STAND' in ln]
-    assert lines
-    assert all(ln.endswith(':/stand_in:ro') for ln in lines)
-
-
 def test_names_are_printed_for_the_hold_script(capsys: pytest.CaptureFixture[str]) -> None:
     assert si.main(['names', '--kind', 'null']) == 0
     assert json.loads(capsys.readouterr().out) == [

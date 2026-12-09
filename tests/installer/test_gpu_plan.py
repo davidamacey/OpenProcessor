@@ -438,7 +438,7 @@ def _planned_triton_mib(kv: dict[str, str]) -> int:
     """Models plus the frame engine at the sizes the plan writes, on the Triton card (#373)."""
     profile = kv['GPU_PROFILE']
     models = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}[profile]
-    region = int(kv['OP_FRAME_ENGINE_REGION_MIB'])
+    region = int(kv['OP_FRAME_ENGINE_INPUT_MIB'])
     return models + _engine_mib(
         region, int(kv['OP_FRAME_ENGINE_POOL_MIB']), int(kv['OP_FRAME_ENGINE_LANES'])
     )
@@ -499,7 +499,7 @@ def test_the_full_threshold_is_the_models_plus_the_working_engine() -> None:
     floor_mib = int(done.stdout.strip()) * 1024
     full = _profile_json('full')
     need = 17408 + _engine_mib(
-        full['frame_engine_region_mib'],
+        full['frame_engine_input_mib'],
         full['frame_engine_pool_mib'],
         full['frame_engine_lanes'],
     )
@@ -739,4 +739,4 @@ def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -
     rc, kv, _ = plan([(0, gb(24), 0), (1, 49140, 0)], 'core curation')
     assert rc == 0
     assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '0'
-    assert kv['OP_FRAME_ENGINE_REGION_MIB'] == '64'
+    assert kv['OP_FRAME_ENGINE_INPUT_MIB'] == '64'

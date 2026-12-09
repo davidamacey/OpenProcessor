@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::slab::Slab;
+use gpu_frame::input_arena::free_list::Slab;
 use gpu_frame::{
     CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError, WorkerPool,
 };

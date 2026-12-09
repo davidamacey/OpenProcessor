@@ -110,29 +110,12 @@ pub struct ModelServerEvidence {
     pub error: Option<String>,
 }
 
-/// What the models-alone mode replayed.
-#[derive(Debug, Serialize)]
-pub struct ZEvidence {
-    /// Path of the crop-count file; null when the plan embeds no crops.
-    pub crop_counts_path: Option<String>,
-    /// SHA-256 of the list the crop counts were recorded for; null with `crop_counts_path`.
-    pub crop_counts_list_sha256: Option<String>,
-    /// Size of the CUDA input region, in MiB.
-    pub region_mib: usize,
-    /// Name the region was registered under on the model server.
-    pub region_name: String,
-    /// Model calls per photo on average (detector + frame encoder + crop chunks).
-    pub mean_calls_per_photo: f64,
-    /// Crops per photo on average across the list.
-    pub mean_crops_per_photo: f64,
-}
-
 /// One result row: one JSON line per measured run.
 #[derive(Debug, Serialize)]
 pub struct Row {
     /// The row's schema name, `SCHEMA`.
     pub schema: &'static str,
-    /// `engine` for a measured engine, `z` for the models alone.
+    /// `engine`: a measured engine.
     pub mode: &'static str,
     /// The arm's name from `--label`; empty when not given.
     pub label: String,
@@ -154,10 +137,8 @@ pub struct Row {
     pub list: ListEvidence,
     /// The plan every photo carried.
     pub plan: PlanEvidence,
-    /// The engine reached; null in `z` mode.
+    /// The engine reached.
     pub engine: Option<EngineEvidence>,
-    /// The models-alone replay; null in `engine` mode.
-    pub z: Option<ZEvidence>,
     /// Photos outstanding at all times.
     pub in_flight: usize,
     /// Seconds of unmeasured warm-up asked for.

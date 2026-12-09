@@ -57,10 +57,11 @@ def test_the_binary_wants_a_pipeline(binary: Path) -> None:
 @pytest.mark.parametrize(
     ('name', 'value', 'text'),
     [
-        ('OP_FRAME_ENGINE_SWITCH_INTERVAL_MS', '0.1', 'means nothing to the native engine'),
+        ('OP_FRAME_ENGINE_SWITCH_INTERVAL_MS', '0.1', 'has no interpreter lock to tune'),
         ('OP_FRAME_ENGINE_WORKERS', '0', "OP_FRAME_ENGINE_WORKERS='0': outside [1, 256]"),
         ('OP_FRAME_ENGINE_WORKERS', 'many', 'not a number'),
-        ('OP_FRAME_ENGINE_TRANSPORT', 'system', 'one of cuda, body'),
+        ('OP_FRAME_ENGINE_TRANSPORT', 'cuda', 'OP_FRAME_ENGINE_TRANSPORT was removed'),
+        ('OP_FRAME_ENGINE_REGION_MIB', '512', 'renamed to OP_FRAME_ENGINE_INPUT_MIB'),
         ('OP_FRAME_ENGINE_BUDGET_MIB', '8192', 'exceeds OP_FRAME_ENGINE_POOL_MIB'),
     ],
 )

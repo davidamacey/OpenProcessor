@@ -621,11 +621,7 @@ async fn each_encoder_fails_alone() {
 
 #[tokio::test]
 async fn a_gone_model_server_fails_the_photo_and_asks_for_a_probe() {
-    for e in [
-        CallError::Unavailable("reset".into()),
-        CallError::Deadline,
-        CallError::RegionUnknown("gone".into()),
-    ] {
+    for e in [CallError::Unavailable("reset".into()), CallError::Deadline] {
         let b = bed();
         let probe = e.suspects_server();
         b.fake.set(|s| {

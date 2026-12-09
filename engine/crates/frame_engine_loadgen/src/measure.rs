@@ -20,7 +20,7 @@ use crate::list::PhotoList;
 use crate::plan::PlanFile;
 use crate::row::{
     CpuEvidence, EngineEvidence, GpuEvidence, HostEvidence, ListEvidence, Loadgen,
-    ModelServerEvidence, PlanEvidence, Row, SCHEMA, ZEvidence,
+    ModelServerEvidence, PlanEvidence, Row, SCHEMA,
 };
 use crate::statistics;
 
@@ -34,7 +34,7 @@ pub struct Gpu {
 
 /// Everything a row is made of besides the loop's result.
 pub struct Setup {
-    /// The row's mode: `engine` or `z`.
+    /// The row's mode: `engine`.
     pub mode: &'static str,
     /// The arm's name, recorded in the row.
     pub label: String,
@@ -52,16 +52,14 @@ pub struct Setup {
     pub warmup: Duration,
     /// Length of the measured window.
     pub window: Duration,
-    /// The cgroup of the measured process: the engine, or in `z` mode the model server.
+    /// The cgroup of the measured process: the engine.
     pub cgroup: Option<Cgroup>,
     /// The model server's address and a channel to it, for the statistics deltas.
     pub stats: Option<(String, Client)>,
     /// The sampled card, when GPU evidence is wanted.
     pub gpu: Option<Gpu>,
-    /// Engine evidence for an `engine` row; `None` in `z` mode.
+    /// Engine evidence for an `engine` row.
     pub engine: Option<EngineEvidence>,
-    /// Models-alone evidence for a `z` row; `None` in `engine` mode.
-    pub z: Option<ZEvidence>,
 }
 
 const STATS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -201,17 +199,6 @@ fn engine_evidence(e: &EngineEvidence) -> EngineEvidence {
     }
 }
 
-fn z_evidence(z: &ZEvidence) -> ZEvidence {
-    ZEvidence {
-        crop_counts_path: z.crop_counts_path.clone(),
-        crop_counts_list_sha256: z.crop_counts_list_sha256.clone(),
-        region_mib: z.region_mib,
-        region_name: z.region_name.clone(),
-        mean_calls_per_photo: z.mean_calls_per_photo,
-        mean_crops_per_photo: z.mean_crops_per_photo,
-    }
-}
-
 fn build_row(
     setup: &Setup,
     result: &LoopResult,
@@ -257,7 +244,6 @@ fn build_row(
         list: list_evidence(setup),
         plan: plan_evidence(setup),
         engine: setup.engine.as_ref().map(engine_evidence),
-        z: setup.z.as_ref().map(z_evidence),
         in_flight: setup.in_flight,
         warmup_s: setup.warmup.as_secs_f64(),
         window_s: setup.window.as_secs_f64(),
@@ -369,7 +355,6 @@ mod tests {
                 channels: 4,
                 timeout_s: 120.0,
             }),
-            z: None,
         }
     }
 
@@ -449,7 +434,6 @@ mod tests {
             "cpu",
             "gpu",
             "model_server",
-            "z",
         ] {
             assert!(v.get(key).is_some(), "the row lacks {key}");
         }

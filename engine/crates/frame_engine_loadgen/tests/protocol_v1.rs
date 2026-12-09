@@ -318,18 +318,6 @@ async fn readiness_is_server_and_the_named_model() {
 }
 
 #[tokio::test]
-async fn the_regions_the_server_holds_are_listed_by_name() {
-    let address = serve(Arc::new(FakeEngine::default())).await;
-    let mut clients = client::connect(&address, 1, Duration::from_secs(5))
-        .await
-        .unwrap();
-    let names = client::cuda_regions(&mut clients[0], Duration::from_secs(5))
-        .await
-        .unwrap();
-    assert_eq!(names, ["op-fe-1234", "other-region"]);
-}
-
-#[tokio::test]
 async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
     let engine = Arc::new(FakeEngine::default());
     let address = serve(engine.clone()).await;
@@ -366,7 +354,6 @@ async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
             channels: 2,
             timeout_s: 5.0,
         }),
-        z: None,
         list,
     };
     let row = measure(setup, c).await;

@@ -312,7 +312,7 @@ generate_env_file() {
     env_generate "$PROJECT_DIR/env.template" "$env_file" > /dev/null || return 1
     env_set_key "$env_file" GPU_PROFILE "$profile" \
         && env_set_key "$env_file" GPU_ID "$gpu_id" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_REGION_MIB "$PROFILE_FRAME_ENGINE_REGION_MIB" \
+        && env_set_key "$env_file" OP_FRAME_ENGINE_INPUT_MIB "$PROFILE_FRAME_ENGINE_INPUT_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
@@ -344,11 +344,11 @@ apply_profile_to_env() {
     }
 
     local key value
-    for key in GPU_PROFILE OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB \
+    for key in GPU_PROFILE OP_FRAME_ENGINE_INPUT_MIB OP_FRAME_ENGINE_POOL_MIB \
         OP_FRAME_ENGINE_BUDGET_MIB OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
         case "$key" in
             GPU_PROFILE) value="$profile" ;;
-            OP_FRAME_ENGINE_REGION_MIB) value="$PROFILE_FRAME_ENGINE_REGION_MIB" ;;
+            OP_FRAME_ENGINE_INPUT_MIB) value="$PROFILE_FRAME_ENGINE_INPUT_MIB" ;;
             OP_FRAME_ENGINE_POOL_MIB) value="$PROFILE_FRAME_ENGINE_POOL_MIB" ;;
             OP_FRAME_ENGINE_BUDGET_MIB) value="$PROFILE_FRAME_ENGINE_BUDGET_MIB" ;;
             OP_FRAME_ENGINE_LANES) value="$PROFILE_FRAME_ENGINE_LANES" ;;

@@ -221,12 +221,6 @@ where
     }
 }
 
-impl<D: gpu_runtime::DeviceBackend> super::Holds for InProcess<D> {
-    fn holds(&self, model: &str) -> bool {
-        self.registry.state(&ModelId::new(model)).is_some()
-    }
-}
-
 impl<D> ModelCalls for InProcess<D>
 where
     D: gpu_runtime::DeviceBackend,

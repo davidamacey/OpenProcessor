@@ -26,8 +26,8 @@ impl MemoryProbe for Declared {
     }
 }
 
-/// Start the in-process runtime on device 0: the families `s.native` names, the frame pool of
-/// `s.pool_mib` leased from the card's ledger.
+/// Start the in-process runtime on device 0: every family, the frame pool of `s.pool_mib` leased
+/// from the card's ledger.
 ///
 /// # Errors
 ///
@@ -65,8 +65,7 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         pool_bytes: u64::from(s.pool_mib) * MIB,
         reserve_bytes: u64::from(s.native.vram_reserve_mib) * MIB,
         model_dir,
-        families: s.native.families.clone(),
-        call_timeout: Duration::from_secs_f64(s.triton_timeout_seconds),
+        call_timeout: Duration::from_secs_f64(s.call_timeout_seconds),
         ocr_shapes: default_ocr_shapes(),
         preload: s.native.preload.clone(),
     };

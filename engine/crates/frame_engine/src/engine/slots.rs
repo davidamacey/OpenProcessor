@@ -71,10 +71,6 @@ impl EventHandle for Event {
     fn raw_handle(&self) -> usize {
         self.as_usize()
     }
-
-    fn wait_host(&self) -> Result<(), String> {
-        self.synchronize().map_err(|e| e.to_string())
-    }
 }
 
 impl DeviceRange for Frame {
@@ -119,11 +115,9 @@ impl Drop for WaitOnDrop {
     }
 }
 
-/// One model input: its slice of the region and, with the body transport, the slice's bytes
-/// copied to the host by the job that wrote it, after that job's stream wait (`with_body`).
+/// One model input: its slot of the input arena.
 pub struct Input {
-    pub(super) slice: gpu_frame::Slice,
-    pub(super) body: Option<bytes::Bytes>,
+    pub(super) slice: gpu_frame::InputSlot,
     /// Set when the job that wrote the slice handed its work off by event instead of waiting for
     /// its stream: the model's stream waits for it, and the slot goes back to the region only
     /// once the model's read of it is done.
@@ -131,13 +125,9 @@ pub struct Input {
 }
 
 impl Input {
-    /// A slot of the region, not written by a job that handed off by event.
-    pub(super) fn new(slice: gpu_frame::Slice) -> Self {
-        Self {
-            slice,
-            body: None,
-            ready: None,
-        }
+    /// A slot of the arena, not written by a job that handed off by event.
+    pub(super) fn new(slice: gpu_frame::InputSlot) -> Self {
+        Self { slice, ready: None }
     }
 }
 

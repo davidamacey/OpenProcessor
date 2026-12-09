@@ -23,10 +23,7 @@ use crate::exchange::{Exchange, Outcome};
 use crate::list::sha256_hex;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use crate::proto::model_infer_request::InferInputTensor;
-use crate::proto::{
-    CudaSharedMemoryStatusRequest, ModelInferRequest, ModelInferResponse, ModelReadyRequest,
-    ServerReadyRequest,
-};
+use crate::proto::{ModelInferRequest, ModelInferResponse, ModelReadyRequest, ServerReadyRequest};
 
 /// A gRPC client of one HTTP/2 connection to the engine or the model server; cloning it shares the connection.
 pub type Client = GrpcInferenceServiceClient<Channel>;
@@ -303,25 +300,6 @@ pub async fn is_ready(client: &mut Client, model: &str, timeout: Duration) -> Re
         .into_inner()
         .ready;
     Ok(server && model)
-}
-
-/// The names of the CUDA shared-memory regions the model server holds, from its status call
-/// (the shared-memory extension: an empty name asks for every region).
-///
-/// # Errors
-///
-/// Returns `Err` when the `CudaSharedMemoryStatus` call fails.
-pub async fn cuda_regions(client: &mut Client, timeout: Duration) -> Result<Vec<String>, String> {
-    let mut request = tonic::Request::new(CudaSharedMemoryStatusRequest::default());
-    request.set_timeout(timeout);
-    let response = client
-        .cuda_shared_memory_status(request)
-        .await
-        .map_err(|e| format!("CudaSharedMemoryStatus: {e}"))?
-        .into_inner();
-    let mut names: Vec<String> = response.regions.into_keys().collect();
-    names.sort();
-    Ok(names)
 }
 
 #[cfg(test)]

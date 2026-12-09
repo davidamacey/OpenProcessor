@@ -140,7 +140,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
         }
     ),
     'frame_engine_cubins': frozenset(),
-    'frame_engine_loadgen': frozenset({'gpu_frame', 'op_engine_client', 'op_local_file'}),
+    'frame_engine_loadgen': frozenset({'op_engine_client', 'op_local_file'}),
     'op_config': frozenset(),
     # The key rule, the canonical-prefix resolve and the content claim the server and the engine
     # share (plan 17 N2): no dependency on a server crate, so the engine can use it.
@@ -363,18 +363,7 @@ _EXTERN_C = re.compile(r'\bextern\s+"C"')
 
 # ``(crate, dependency)`` -> reason, for a dependency the plan removes in a named lane. An entry
 # whose dependency is gone fails as stale, so the lane that removes it deletes the entry.
-EXTERNAL_EXCEPTIONS: dict[tuple[str, str], str] = {
-    ('gpu_frame', 'prost'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
-    ('gpu_frame', 'tonic'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
-    (
-        'gpu_frame',
-        'tonic-prost',
-    ): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
-    (
-        'gpu_frame',
-        'tonic-prost-build',
-    ): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
-}
+EXTERNAL_EXCEPTIONS: dict[tuple[str, str], str] = {}
 
 
 def _named(name: str, prefixes: tuple[str, ...]) -> bool:

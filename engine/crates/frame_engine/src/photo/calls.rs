@@ -2,7 +2,7 @@
 //! the region, its calls in flight, its window.
 //!
 //! The window bounds the region bytes one photo holds while it has calls in flight
-//! (`OP_FRAME_ENGINE_REGION_MIB / OP_FRAME_ENGINE_WORKERS`): staging a slice that would pass it
+//! (`OP_FRAME_ENGINE_INPUT_MIB / OP_FRAME_ENGINE_WORKERS`): staging a slice that would pass it
 //! first collects the photo's oldest call (its answer is kept for [`PhotoCalls::result`]). A slice
 //! is always given when no call is in flight, so the bound is `max(window, one call)`.
 //!
@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_frame::slab::aligned;
+use gpu_frame::input_arena::free_list::aligned;
 use gpu_frame::{CallError, OutputTensor, SlabState, SliceError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -359,7 +359,6 @@ impl<D: Device> PhotoCalls<D> {
                     CallError::Model { code, .. } => (status_code(code), "rejected"),
                     CallError::Deadline => ("StatusCode.DEADLINE_EXCEEDED".into(), "deadline"),
                     CallError::Unavailable(_) => ("StatusCode.UNAVAILABLE".into(), "unavailable"),
-                    CallError::RegionUnknown(_) => ("StatusCode.NOT_FOUND".into(), "unavailable"),
                     CallError::Overload { .. } => {
                         ("StatusCode.RESOURCE_EXHAUSTED".into(), "overload")
                     }
