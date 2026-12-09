@@ -51,6 +51,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
+use gpu_frame::OutputTensor;
 use tokio::sync::Notify;
 
 use crate::admission::Overload;
@@ -62,7 +63,9 @@ use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_lett
 use crate::photo::cut::plain_boxes;
 use crate::photo::derived_files::{DerivedRequest, DerivedStore, WriteError};
 use crate::photo::read::KeyedRoots;
-use crate::pipeline::{ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor};
+use crate::pipeline::{
+    ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor, TensorCall,
+};
 use crate::stub_picture::{self, RenderError, Rendered};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, IMAGE_FAILED};
@@ -657,6 +660,53 @@ impl StubPipeline {
     }
 }
 
+/// The stub's answer to a tensor call: each row of the first input is summed byte by byte, and
+/// the row's embedding is `(sum + column) % 97 / 97` in the output's width. The numbers follow the
+/// bytes the request carried, so a test sees whether the tensor arrived whole and in order.
+fn text_embeddings(call: &TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+    let engine = |why: String| PipelineError::Engine(format!("stub tensor model: {why}"));
+    let model = contract()
+        .tensor_model(&call.model)
+        .ok_or_else(|| engine(format!("{} is not a tensor model", call.model)))?;
+    let input = call
+        .inputs
+        .first()
+        .ok_or_else(|| engine("no input".into()))?;
+    let rows = usize::try_from(input.shape.first().copied().unwrap_or(0))
+        .ok()
+        .filter(|rows| *rows > 0)
+        .ok_or_else(|| engine("no rows".into()))?;
+    let row_bytes = input.data.len() / rows;
+    call.outputs
+        .iter()
+        .map(|name| {
+            let declared = model
+                .outputs
+                .iter()
+                .find(|d| &d.name == name)
+                .ok_or_else(|| engine(format!("unknown output {name}")))?;
+            let width = usize::try_from(declared.shape.iter().product::<i64>())
+                .map_err(|e| engine(e.to_string()))?;
+            let mut data = Vec::with_capacity(rows * width * 4);
+            for row in input.data.chunks(row_bytes.max(1)) {
+                let seed: usize = row.iter().map(|b| usize::from(*b)).sum();
+                for column in 0..width {
+                    let value = f32::from(u8::try_from((seed + column) % 97).unwrap_or(0)) / 97.0;
+                    data.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+            let mut shape = vec![i64::try_from(rows).map_err(|e| engine(e.to_string()))?];
+            shape.extend_from_slice(&declared.shape);
+            Ok(OutputTensor {
+                name: name.clone(),
+                datatype: declared.datatype.clone(),
+                shape,
+                data: Bytes::from(data),
+            })
+        })
+        .collect()
+}
+
 impl Pipeline for StubPipeline {
     fn ready(&self) -> bool {
         self.ready.load(Ordering::Acquire) && !matches!(self.mode(), Ok(Mode::NotReady) | Err(_))
@@ -685,6 +735,31 @@ impl Pipeline for StubPipeline {
             .as_ref()
             .map(|_| ())
             .ok_or_else(RequestError::missing_store)
+    }
+
+    fn tensor_model_ready(&self, model: &str) -> bool {
+        contract().tensor_model(model).is_some()
+    }
+
+    async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+        match self.mode().map_err(PipelineError::Engine)? {
+            Mode::Normal | Mode::NotReady => {}
+            Mode::Unavailable => {
+                return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
+            }
+            Mode::Overloaded => {
+                return Err(PipelineError::Overload(Overload {
+                    cause: "model".into(),
+                    detail: "stub: mode".into(),
+                }));
+            }
+            Mode::Unknown(word) => {
+                return Err(PipelineError::Engine(format!(
+                    "stub mode file: unknown word {word:?}"
+                )));
+            }
+        }
+        text_embeddings(&call)
     }
 
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {

@@ -10,7 +10,9 @@
 //! is served natively and the frame engine keeps calling the model server for
 //! `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` and `pe_text_encoder`. The refusal is
 //! typed ([`ClipError`]) and names what is missing; there is no silent fallback to another path. The
-//! tensor `ModelInfer` front of the card (the KServe inputs of these three models) is not built.
+//! front already answers the two text towers as tensor calls (`crate::front`, `tensor_models` of the
+//! contract) and hands them to the pipeline, which calls whatever fills [`gpu_frame::ModelCalls`];
+//! the image tower's input is the photo path's region slice, never a request tensor.
 
 use std::marker::PhantomData;
 
