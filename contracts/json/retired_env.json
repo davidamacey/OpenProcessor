@@ -136,6 +136,26 @@
     {
       "name": "OP_TRITON_URL",
       "was": "renamed to TRITON_URL"
+    },
+    {
+      "name": "SEGMENTER_COMPILE",
+      "was": "removed: the segmenter is native Rust; there is no torch.compile"
+    },
+    {
+      "name": "SEGMENTER_DEVICE",
+      "was": "removed: the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it"
+    },
+    {
+      "name": "SEGMENTER_ENABLE_MASKS",
+      "was": "removed: the segmenter always produces masks"
+    },
+    {
+      "name": "SEGMENTER_INSTANCES",
+      "was": "removed: the segmenter runs one model behind a bounded queue; there is no instance pool"
+    },
+    {
+      "name": "SEGMENTER_SHARED_WEIGHTS",
+      "was": "removed: the segmenter runs one model behind a bounded queue; there is no instance pool"
     }
   ],
   "source": "src/config/retired_env.py"
