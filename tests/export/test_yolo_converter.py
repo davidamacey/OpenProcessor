@@ -613,6 +613,28 @@ def test_an_image_the_source_finds_nothing_on_is_compared_as_empty_not_refused()
     assert found['street.scores'] > 0.5
 
 
+def test_rows_under_the_detection_floor_are_not_compared_one_by_one() -> None:
+    """A one-class plate model on a photo of faces: the top-k filler scores 1e-4 to 1e-3 and the float noise of the
+    NumPy forward is 1.2e-4 of those scores. They are no detections, so the image is compared as empty (the real
+    ``identity_text_detector`` stopped the whole conversion at ``faces.scores`` 1.24e-4 against 1e-4)."""
+    head = {'type': 'Detect', 'attrs': {}}
+    filler = [4.2e-4, 3.9e-4, 3.4e-4, 3.0e-4, 2.9e-4]
+    noisy = [v * 1.000124 for v in filler]
+    assert yolo._solid_rows(_served(filler)) == 0
+    errors = yolo._output_errors('faces', _served(filler), _served(noisy), head)
+    assert set(errors.values()) == {0.0}
+    found = yolo._output_errors('faces', _served(filler), _served([0.6, *noisy[1:]]), head)
+    assert found['faces.scores'] > 0.5
+
+
+def test_a_detection_over_the_floor_is_still_compared_row_by_row() -> None:
+    head = {'type': 'Detect', 'attrs': {}}
+    ref = _served([0.80, 7.6e-4, 3.3e-4, 1.8e-4])
+    assert yolo._solid_rows(ref) == 1
+    off = _served([0.81, 7.6e-4, 3.3e-4, 1.8e-4])
+    assert yolo._output_errors('street', ref, off, head)['street.scores'] > 1e-2
+
+
 def test_rows_that_are_all_tied_are_still_refused() -> None:
     with pytest.raises(common.ConversionError, match='well-separated'):
         yolo._solid_rows(_served([0.9, 0.9, 0.9]))
