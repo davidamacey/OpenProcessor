@@ -73,7 +73,7 @@ rustls = { version = "=0.23.46", default-features = false }
 rustls-platform-verifier = "=0.7.1"
 rustybuzz = "=0.20.1"
 schemars = { version = "=1.2.3", default-features = false }
-serde = "=1.0.229"
+serde = "=1.0.230"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
 # other crates' wire models read); `op_config/tests/workspace_features.rs` guards both.
