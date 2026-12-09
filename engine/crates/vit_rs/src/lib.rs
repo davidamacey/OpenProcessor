@@ -5,13 +5,16 @@
 //! lowering and of the kernels.
 //!
 //! Module layout (card phase 3): [`arch`] (`spec`, `tensors`, `graph`), [`weights`] (`layout`,
-//! `tables`), [`plan`], [`exec`], [`mod@reference`]. The plate reader (card P3.2) joins this crate
+//! `tables`), [`plan`], [`exec`], [`mod@reference`]; the CLIP family (card P4.4): [`mobileclip`], [`text`]
+//! and [`clip`] (their sessions). The plate reader (card P3.2) joins this crate
 //! later. The crate names no driver and no kernel: it lowers to a `gpu_nn::net::Program` and
 //! `gpu_nn` runs it (plan section 4.2).
 
 #![forbid(unsafe_code)]
 
 pub mod arch;
+mod builder;
+pub mod clip;
 mod error;
 pub mod exec;
 pub mod manifest;

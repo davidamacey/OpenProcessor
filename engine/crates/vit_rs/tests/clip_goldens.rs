@@ -9,34 +9,22 @@ mod common;
 
 use common::{Golden, assert_close, fixture};
 use vit_rs::arch::tensors::check_manifest;
-use vit_rs::manifest::Manifest;
 use vit_rs::mobileclip::{self, MciSpec};
 use vit_rs::text::{self, TextSpec};
-use vit_rs::weights::{self, Checkpoint};
+use vit_rs::weights::Checkpoint;
 
 const TOL: f32 = 1e-4;
 
 fn image_tower() -> (MciSpec, Checkpoint) {
-    let dir = fixture("tiny_mci");
-    let manifest = Manifest::read(&dir).expect("model.json");
-    let spec = MciSpec::from_manifest(&manifest).expect("spec");
+    let (manifest, spec, ckpt) = common::image_tower();
     let plan = mobileclip::expected_tensors(&spec, &manifest).expect("tensors");
     check_manifest(&manifest, &plan).expect("the manifest holds exactly the tensors");
-    (
-        spec,
-        weights::read(&dir, &manifest, &plan).expect("weights"),
-    )
+    (spec, ckpt)
 }
 
 fn text_tower(folder: &str) -> (TextSpec, Checkpoint) {
-    let dir = fixture(folder);
-    let manifest = Manifest::read(&dir).expect("model.json");
-    let spec = TextSpec::from_manifest(&manifest).expect("spec");
-    let plan = text::expected_tensors(&spec);
-    (
-        spec,
-        weights::read(&dir, &manifest, &plan).expect("weights"),
-    )
+    let (_, spec, ckpt) = common::text_tower(folder);
+    (spec, ckpt)
 }
 
 #[test]

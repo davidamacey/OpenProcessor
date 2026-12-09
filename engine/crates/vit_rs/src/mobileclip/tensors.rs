@@ -18,7 +18,7 @@ fn squeeze_excite(prefix: &str, c: usize, rd: usize) -> [TensorPlan; 4] {
 }
 
 /// The squeeze width of the block `prefix`, from the manifest's own shape of its reduce weight.
-fn squeeze_width(manifest: &Manifest, prefix: &str) -> Result<usize, SpecError> {
+pub(super) fn squeeze_width(manifest: &Manifest, prefix: &str) -> Result<usize, SpecError> {
     let name = format!("{prefix}.reduce.weight");
     manifest
         .tensors
