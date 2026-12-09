@@ -80,9 +80,11 @@ curl -s -X POST "$API/curation/projects/cars/reprocess" -H 'Content-Type: applic
 
 `detail` has `enabled_targets`, `estimated_calls`, `segmenter_instances`,
 `segmenter_reachable`, `estimated_minutes`; `locked_skipped` counts locked items. The estimate
-is calls times the measured per-call time (0.36 s until this API process has made a call)
-divided by the calls in flight: the smaller of the segmenter's instance count and
-`OP_OPEN_VOCAB_CONCURRENCY` (default 4) times the enabled targets. Over `OP_REPROCESS_SYNC_MAX`
+is calls times the per-call time divided by the calls in flight: the smaller of the segmenter's
+instance count and `OP_OPEN_VOCAB_CONCURRENCY` (default 4). A pass makes one segmenter call per
+image, carrying every enabled prompt of the set (the segmenter encodes the image once), so
+`estimated_calls` is the number of images; a call's time is a base plus a cost per prompt, scaled
+by what this API process has measured of the segmenter so far. Over `OP_REPROCESS_SYNC_MAX`
 images it is a background job whose `images_done` advances after every image.
 
 **At ingest.** Set `run_on_ingest: true` in the active set. New images are stamped
@@ -125,7 +127,8 @@ are counted in the run's `detail` (`skipped_gate_tier<N>_<reason>`) and in Prome
 
 ## Cost and quality
 
-A miss costs as much as a hit. Levers, in order: the gate, `image_max_side` (smaller is faster
-but small objects suffer), fewer targets, more segmenter instances where VRAM allows. False
+A miss costs as much as a hit. An image costs one segmenter call whatever the number of targets, the
+encoding being the larger share; each extra prompt adds a little. Levers, in order: the gate,
+`image_max_side` (smaller is faster but small objects suffer), fewer targets. False
 positives become items, so keep `min_score` meaningful and use the `open_vocab_set` and
 `source_prompt` filters on `GET /crops` to review or remove one prompt's output.

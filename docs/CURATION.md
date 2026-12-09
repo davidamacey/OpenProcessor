@@ -867,7 +867,8 @@ filter. Dry run by default, and it reports what the lock rule skips.
 
 ## Open-vocabulary detection
 
-Text prompts run through SAM 3 over the whole image. Needs the segmenter.
+Text prompts run through SAM 3 over the whole image: one segmenter call per image carries every prompt
+of the set, so the image is encoded once. Needs the segmenter.
 [Open-vocabulary detection](../docs-site/docs/guides/open-vocabulary.mdx).
 
 ## Combine projects

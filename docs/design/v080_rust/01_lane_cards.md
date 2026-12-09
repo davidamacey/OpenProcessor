@@ -801,6 +801,26 @@ from the Python service instead (ask the owner).
 - `docker/segmenter/README.md`, `NOTICE`, `ATTRIBUTION.md` (sam3rs Apache-2.0, weights under the SAM
   License, the hashes, the derivative-work note), `docs/CURATION.md` (floor), numbers into
   `docs/PERFORMANCE.md`, `CHANGELOG.md`.
+- **Result (lane v8-seg-cutover, CPU tiers; S3, S4, S5a, the deletions of S5b and the docs of S6):**
+  - S3: the open-vocabulary pass makes one `POST /segment/prompts` call per image. `segment_prompts_once` and
+    `segment_image_prompts_http` (which fails the whole image when any prompt slot errored) replace
+    `segment_image_http`; `open_vocab_run` times one call per image; `segmenter_latency` is a base plus a per-prompt
+    cost (planning figures 0.10 s and 0.02 s, **Gate 2 replaces them with measured values**); `estimated_calls` is the
+    photo count; the stand-in segmenter serves the route. The region cascade keeps `/segment`.
+  - S5a: `docker/segmenter/Dockerfile` (digest-pinned bases, `nvidia-cublas` 13.11.0.59 by hash, non-root, cache
+    variables, licence texts). Built locally as `op-local/openprocessor-segmenter:v080-dev`: **679,674,356 bytes**
+    unpacked (cuBLAS 564 MB, binary 8.5 MB). CPU run: not_ready with the no-driver reason, `op-segmenter health` exits 1.
+  - Deleted: the Python service, its tests, the root Dockerfile's two stages, the drift hook and generator. The frozen
+    `contracts/json/segmenter_wire_cases.json` stays under `polygon_goldens.rs`.
+  - S4: `scripts/validation/segmenter_gate2.py` (steps `cascade`, `open-vocab`, `parity`) and `segmenter_parity.py`;
+    the arm-B reference file format is `load_reference`'s docstring, to be written by the S0 harness.
+  - **Owed (Gate 2, needs the GPU and the weights):** load of the three weight files in this image on a card;
+    cuBLAS 13.11 against sam3rs (its README tests 13.0.0 to 13.8.2); the three steps of the script; the measured
+    `start_period`, base and per-prompt seconds; the image's unpacked size against a budget row (owned by lane
+    v8-p52-switch). **Owed to lane v8-p52-switch:** `image_keys.sh`, `build_and_publish.sh` (named context),
+    `image_budgets.tsv`, `docker-compose.dev.yml` (`target: segmenter`), compose and installer, security-scan matrix
+    plus the `trivy sbom` of `vendored-c-libraries.cdx.json`, docs-site segmenter pages; until then
+    `tests/compose/test_image_policy.py[segmenter]` and one `test_images_build_and_overlays.py` case are red.
 
 ## Release
 

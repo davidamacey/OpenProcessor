@@ -14,6 +14,12 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 ### Changed
 
 - The Rust workspace moved from `native/` to `engine/`: workspace files in `engine/`, every crate in `engine/crates/<crate>/`, the C++ video engine in `engine/video_engine/`. Crate names, the `native` CI job and the `native` pytest marker are unchanged; build output is `engine/target/`.
+- The segmenter is the Rust `op-segmenter` (`engine/crates/op_segmenter`, SAM 3 through sam3rs 0.4.0): it needs no PyTorch and no Hugging Face token, runs as a non-root user from a `debian:trixie-slim` image (about 680 MB unpacked) with cuBLAS 13 from a hash-pinned wheel, and reads its weights from a read-only directory. `POST /segment` and `GET /health` keep their bodies; the `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`, `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS` and `SEGMENTER_DEVICE` settings are retired and refused at start.
+- The open-vocabulary pass asks the segmenter once per image, with every prompt of the set, through the new `POST /segment/prompts` (the image is encoded once, up to 32 prompts, a prompt that fails alone is reported in its slot and fails that image, never reading as "no hit"). The dry run's `estimated_calls` is the number of images, not images times targets, and `op_open_vocab_call_seconds` times the whole image call.
+
+### Removed
+
+- The Python segmenter: `docker/segmenter/{main.py,sam3_backend.py,requirements.txt}`, the `builder-segmenter` and `segmenter` stages of the root `Dockerfile`, the unused `POST /segment/batch` route, and the `segmenter-wire-cases-drift` hook with its generator (`contracts/json/segmenter_wire_cases.json` stays, frozen and guarded by the Rust tests).
 
 ## [0.7.0] - 2026-12-08
 
