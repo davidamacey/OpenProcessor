@@ -64,7 +64,7 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
-| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw}_f32` | `gpu_nn::kernels::conv` |
+| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur}_f32` | `gpu_nn::kernels::conv` |
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows}_f32` | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
@@ -74,7 +74,7 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 read and write strided views of NHWC buffers. `norm_topk_*` takes `k` up to 512 for the detector's 300
 rows. `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
-warp per query row, heads of 32 to 128; the tensor-core form is the owed speed arm) and row tables for the class
+warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. All seven
 areas are `source-only` until the first build in the builder image. Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arch;
+pub mod cct;
 mod error;
 pub mod exec;
 pub mod manifest;

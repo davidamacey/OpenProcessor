@@ -10,6 +10,7 @@
 //! element.
 
 use super::{Program, ProgramError, View, WeightId};
+use crate::kernels::attn::MAX_HEAD_DIM;
 
 /// `dst = src * weight^T (+ residual) + bias` over `rows` tokens: a `cuBLASLt` product with a
 /// fused bias epilogue and `beta = 1` for the residual.
@@ -90,7 +91,7 @@ pub struct Sdpa {
     pub lk: usize,
     /// Heads.
     pub heads: usize,
-    /// Channels per head: 32, 64, 96 or 128.
+    /// Channels per head, 1 to 128.
     pub head_dim: usize,
     /// The score scale.
     pub scale: f32,
@@ -119,9 +120,6 @@ pub struct L2Norm {
     /// The floor of the norm.
     pub eps: f32,
 }
-
-/// The widest attention head the kernel takes (`attn::MAX_HEAD_DIM`).
-const MAX_HEAD_DIM: usize = 128;
 
 impl Program {
     /// Checks one vision-transformer step; `step` is its index.
@@ -169,7 +167,7 @@ impl Program {
                 if a.lq == 0 || a.lk == 0 || a.heads == 0 {
                     return Err(bad("an attention with no queries, keys or heads"));
                 }
-                if a.head_dim == 0 || a.head_dim > MAX_HEAD_DIM || !a.head_dim.is_multiple_of(32) {
+                if a.head_dim == 0 || a.head_dim > MAX_HEAD_DIM {
                     return Err(bad("a head width the attention kernel does not take"));
                 }
                 if [a.q.c, a.k.c, a.v.c, a.out.c] != [c; 4] {

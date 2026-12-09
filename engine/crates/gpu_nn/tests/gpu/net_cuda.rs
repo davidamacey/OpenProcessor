@@ -14,7 +14,7 @@ use gpu_nn::net::host;
 
 use crate::device::open;
 
-use crate::net_programs::{BATCH, concat, transformer};
+use crate::net_programs::{BATCH, concat, maxblur, transformer};
 
 #[test]
 fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), cudakit::Error> {
@@ -94,5 +94,42 @@ fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<
     assert!(worst < 1e-3, "worst relative difference {worst}");
     bound.run(&runner, &staged, &refs).expect("a second run");
     assert_eq!(bound.read_output(&runner).expect("output"), got);
+    Ok(())
+}
+
+#[test]
+fn the_device_runner_matches_the_host_runner_on_the_max_blur_pool() -> Result<(), cudakit::Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let (program, weights, arena) = maxblur();
+    let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
+    let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
+    let runtime = std::sync::Arc::new(runtime);
+    let runner = Runner::load(&runtime).expect("the areas are built");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(input.len()).expect("an input buffer");
+    runner.upload_input(&input, &mut staged).expect("upload");
+    let stream = runner.stream();
+    let uploaded: Vec<CudaSlice<u8>> = weights
+        .iter()
+        .map(|w| {
+            let bytes: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stream.clone_htod(&bytes).expect("a weight")
+        })
+        .collect();
+    let refs: Vec<&CudaSlice<u8>> = uploaded.iter().collect();
+    bound.run(&runner, &staged, &refs).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    assert_eq!(got.len(), want.len());
+    // The pool is a comparison and the blur nine FP32 terms in the host's order: the figure of
+    // `conv_maxblur_f32` in tolerances.toml bounds the difference.
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-5, "worst relative difference {worst}");
     Ok(())
 }

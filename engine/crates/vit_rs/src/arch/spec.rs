@@ -7,11 +7,10 @@
 
 use serde::Deserialize;
 
+use gpu_nn::kernels::attn::MAX_HEAD_DIM;
+
 use crate::SpecError;
 use crate::manifest::Manifest;
-
-/// The widest attention head `gpu_nn`'s attention kernel takes.
-const MAX_HEAD_DIM: usize = 128;
 
 /// The attributes of a PE vision transformer.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -186,7 +185,7 @@ impl PeSpec {
     }
 }
 
-/// Whether the attention kernel takes a head of `width` channels (32, 64, 96 or 128).
+/// Whether the attention kernel takes a head of `width` channels (1 to its widest).
 pub(crate) fn attention_head(width: usize) -> bool {
-    width > 0 && width <= MAX_HEAD_DIM && width.is_multiple_of(32)
+    width > 0 && width <= MAX_HEAD_DIM
 }

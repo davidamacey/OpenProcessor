@@ -254,9 +254,8 @@ struct SdpaCase {
     seed: u32,
 }
 
-#[test]
-fn sdpa_as_written_passes_and_the_classic_defects_are_caught() {
-    let cases = [
+fn sdpa_cases() -> [SdpaCase; 5] {
+    [
         // The vision blocks of PE-Core in miniature: 16 heads of 64 over a few hundred tokens.
         SdpaCase {
             name: "self attention 2 images, 41 queries over 41 keys, 3 heads of 64",
@@ -274,7 +273,24 @@ fn sdpa_as_written_passes_and_the_classic_defects_are_caught() {
             dims: (1, 7, 53, 2, 32),
             seed: 83,
         },
-    ];
+        // The plate reader (card P3.2): heads of 56 (lanes 24 to 31 hold one channel fewer) and
+        // of 28 (lanes 28 to 31 hold none); the token reducer reads 512 keys with 10 queries.
+        SdpaCase {
+            name: "plate reader blocks, 2 heads of 56 over 64 tokens",
+            dims: (2, 64, 64, 2, 56),
+            seed: 84,
+        },
+        SdpaCase {
+            name: "token reducer, 10 queries over 512 keys, 4 heads of 28",
+            dims: (2, 10, 512, 4, 28),
+            seed: 85,
+        },
+    ]
+}
+
+#[test]
+fn sdpa_as_written_passes_and_the_classic_defects_are_caught() {
+    let cases = sdpa_cases();
     for (index, case) in cases.iter().enumerate() {
         let (batch, lq, lk, heads, head_dim) = case.dims;
         let c = heads * head_dim;

@@ -322,6 +322,22 @@ retried without new evidence.
 - **Files:** `engine/crates/vit_rs/src/cct/`, `export/weights/identity_text.py`, engine wiring.
 - **Library:** `export/export_identity_text_reader.py` (the shipped graph); the PE blocks of P3.1.
 - **Gate (wave 3):** decoded text identical on every golden input (rung 3); identical reads at least 0.99.
+- **Result (CPU tiers, lane v8-p32-plate):** `vit_rs::cct` (spec, tensors, lowering, weights, FP32 reference, arg-max decode and text,
+  `HostSession`, `DeviceSession`), `export/weights/identity_text.py` (+ `identity_text_numpy.py`), `models/identity_text.rs`
+  (refuses until the registry wiring, card P2.4). The source graph is not the PE block: it uses dynamic tanh (`gamma * tanh(alpha x) + beta`)
+  instead of layer norm, SiLU instead of GELU, 2 heads of 56 (4 of 28 in the token reducer), a max-blur stem and a token reducer of ten
+  learned queries, so the lane reuses `Linear`, `Sdpa`, `AddRows`, `SetRows` and `Conv` and adds only what nothing did: attention heads of any
+  width up to 128 (the lane layout covered 32/64/96/128; device source, emulation, launcher and validation changed together) and the `MaxBlur` step
+  (`conv_maxblur_f32`, a 2x2 pool and a 3x3 stride-2 blur padded at the end only). A dense layer with SiLU is a 1x1 `Conv` (its epilogue is
+  `act(sum + bias) + residual`); dynamic tanh is two depthwise 1x1 `Conv` steps, `tanh(z) = 2 sigmoid(2z) - 1`, weights made at load. The converter
+  folds the source's one-hot patch unfolding and dense layer into one 2x2 stride-2 convolution (checked one-hot first). Verified against ONNX Runtime
+  on the real released graph: worst relative error 3.7e-6 at the stem, every block, the reducer and the probabilities; decoded text identical on
+  six synthetic crops. Rust: the reference matches ONNX Runtime stage by stage on a tiny synthetic fixture (random weights, `tests/fixtures/tiny_cct`),
+  the lowered program matches the reference, decoded classes and text equal the source graph's, an image alone or in a batch gives the same bits.
+  Owed (pending wave run): the device legs (`tests/gpu/attn.rs` heads of 56 and 28, `tests/gpu/net_cuda.rs` max blur), the build of the `conv`
+  and `attn` areas in the builder image (`conv_maxblur_f32`, the changed `attn_sdpa_*`), the numerics rows' device figures, the card's rung 3 on the
+  real reader (`DeviceSession` against the model server on the golden crops) and the 0.99 identical-reads share on real plate photos (public data), the
+  speed row of the reader.
 
 ## Phase 4: remaining families (parallel lanes)
 

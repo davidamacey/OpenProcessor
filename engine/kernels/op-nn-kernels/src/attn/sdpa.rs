@@ -13,9 +13,11 @@
 //! ```
 //!
 //! so no score matrix is kept and any key count fits. The lane `l` of the warp owns the channels
-//! `l, l + 32, l + 64, l + 96` of the head, so a head width is 32, 64, 96 or 128 ([`MAX_HEAD_DIM`]);
-//! a score is the lanes' partial dot products added by an xor butterfly over the warp, so every
-//! lane holds the same score and the same running state. The query, key and value rows are read
+//! `l, l + 32, l + 64, l + 96` of the head that lie below `head_dim`, so a head is 1 to
+//! [`MAX_HEAD_DIM`] channels wide (a lane past the end of a 56-wide head holds one channel fewer,
+//! past a 28-wide head none, and adds 0 to the dot product); a score is the lanes' partial dot
+//! products added by an xor butterfly over the warp, so every lane holds the same score and the
+//! same running state. The query, key and value rows are read
 //! through a view each (`pix`, `img` strides, the head's first channel `head * head_dim`); the
 //! keys and values share one layout, because they always come from one fused product (the `qkv`
 //! buffer of a block, the key and value product of the pooling head). A query row's result depends on that row only: batch
@@ -51,12 +53,14 @@ fn run<A: Act>(
         return;
     }
     let (keys, hd) = (lk as usize, head_dim as usize);
-    let per_lane = hd / 32;
+    let per_lane = hd.div_ceil(32);
     let q_at = image * q_img + query * q_pix + head * hd + lane;
     let mut qv = [0.0f32; MAX_PER_LANE];
     let mut t = 0;
     while t < per_lane {
-        qv[t] = q[q_at + 32 * t].load();
+        if lane + 32 * t < hd {
+            qv[t] = q[q_at + 32 * t].load();
+        }
         t += 1;
     }
     let kv_first = image * kv_img + head * hd + lane;
@@ -68,7 +72,9 @@ fn run<A: Act>(
         let mut dot = 0.0f32;
         let mut t = 0;
         while t < per_lane {
-            dot += qv[t] * k[k_row + 32 * t].load();
+            if lane + 32 * t < hd {
+                dot += qv[t] * k[k_row + 32 * t].load();
+            }
             t += 1;
         }
         let mut offset = 16u32;
@@ -84,7 +90,9 @@ fn run<A: Act>(
         let v_row = kv_first + j * kv_pix;
         let mut t = 0;
         while t < per_lane {
-            acc[t] = acc[t] * correction + weight * v[v_row + 32 * t].load();
+            if lane + 32 * t < hd {
+                acc[t] = acc[t] * correction + weight * v[v_row + 32 * t].load();
+            }
             t += 1;
         }
         running_max = new_max;
@@ -93,16 +101,18 @@ fn run<A: Act>(
     let o_at = image * o_img + query * o_pix + head * hd + lane;
     let mut t = 0;
     while t < per_lane {
-        // SAFETY: the launcher checks `out` covers `batch` images of `lq` rows of at least
-        // `heads * head_dim` channels at these strides; this lane owns channel `lane + 32 * t`
-        // of this query's head.
-        unsafe { *out.as_mut_ptr().add(o_at + 32 * t) = A::store(acc[t] / running_sum) };
+        if lane + 32 * t < hd {
+            // SAFETY: the launcher checks `out` covers `batch` images of `lq` rows of at least
+            // `heads * head_dim` channels at these strides; this lane owns channel
+            // `lane + 32 * t` of this query's head, which is inside it.
+            unsafe { *out.as_mut_ptr().add(o_at + 32 * t) = A::store(acc[t] / running_sum) };
+        }
         t += 1;
     }
 }
 
 /// Attention over FP16 values. Grid `(ceil(lq / SDPA_WARPS), heads, batch)` of `32 * SDPA_WARPS`
-/// threads. The launcher checks `lk >= 1`, `head_dim` a multiple of 32 up to [`MAX_HEAD_DIM`] and
+/// threads. The launcher checks `lk >= 1`, `head_dim` from 1 to [`MAX_HEAD_DIM`] and
 /// every view against its strides.
 #[kernel]
 #[expect(

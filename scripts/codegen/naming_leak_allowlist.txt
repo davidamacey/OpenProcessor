@@ -188,3 +188,8 @@ scripts/datasets/manifests/commons_events.json:Plate_with_the_Alexander_III_mono
 scripts/datasets/manifests/commons_events.json:Harley_Davidson_Bike_an_der_Strandprommenade # public Wikimedia Commons file name and URL of a motorcycle photo; not private vocabulary
 scripts/datasets/manifests/commons_events.json:Harley Davidson Bike an der Strandprommenade # public Wikimedia Commons photo title of a motorcycle photo; not private vocabulary
 models/identity_text_detector/labels.txt:license_plate # the plate detector's one class name, written into the ONNX by its training run (names metadata); export_identity_text_detector.py refuses an ONNX whose class differs from this file
+
+# The released text line reader's own graph node names (the public fast-plate-ocr model's Keras export,
+# MIT code): the converter reads its layers by them and the tiny test graph reproduces them.
+export/weights/identity_text.py:plate_1/dense_20_1 # the public reader graph's node names (fast-plate-ocr cct-s-v2-global export), read by name; not the private plate_ vocabulary
+tests/export/identity_text_tiny.py:plate_1/dense_20_1 # the same public node names, reproduced by the tiny synthetic stand-in graph

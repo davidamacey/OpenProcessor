@@ -14,10 +14,15 @@ use cudakit::{Error, check_len};
 
 use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
-use crate::shape::{Activation, ConvShape, Layout};
+use crate::shape::{Activation, ConvShape, Layout, MapShape};
 
 /// The entry points the host looks up in this area.
-pub const ENTRIES: &[&str] = &["conv_nhwc_f32", "conv_first_u8_f32", "conv_dw_f32"];
+pub const ENTRIES: &[&str] = &[
+    "conv_nhwc_f32",
+    "conv_first_u8_f32",
+    "conv_dw_f32",
+    "conv_maxblur_f32",
+];
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
 pub const ABI: &[(&str, &str)] = &[
@@ -40,6 +45,11 @@ pub const ABI: &[(&str, &str)] = &[
          batch: u32, h: u32, width: u32, wc: u32, oh: u32, ow: u32, c: u32, k: u32, stride: u32, \
          pad: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, res_pix: u32, \
          res_img: u32, act: u32, has_res: u32",
+    ),
+    (
+        "conv_maxblur_f32",
+        "src: &[f32], weight: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, width: u32, \
+         c: u32, oh: u32, ow: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
     ),
 ];
 
@@ -97,6 +107,7 @@ pub struct Conv {
     dense: CudaFunction,
     first: CudaFunction,
     depthwise: CudaFunction,
+    max_blur: CudaFunction,
 }
 
 impl Conv {
@@ -111,6 +122,7 @@ impl Conv {
             dense: kernels.function("conv_nhwc_f32")?,
             first: kernels.function("conv_first_u8_f32")?,
             depthwise: kernels.function("conv_dw_f32")?,
+            max_blur: kernels.function("conv_maxblur_f32")?,
         })
     }
 
@@ -273,6 +285,68 @@ impl Conv {
             (dst, grid),
             &words,
         )
+    }
+
+    /// The max-blur pool of `shape`'s map: a 2 x 2 max pool and a depthwise 3 x 3 blur at stride 2
+    /// with `weight` `[9][c]`, both padded at the end, written through `dst_layout`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map or one under two pixels a side;
+    /// [`Error::BufferLength`] when a view or the weights do not cover what the shape touches; a
+    /// launch error.
+    pub fn max_blur(
+        &self,
+        stream: &CudaStream,
+        shape: &MapShape,
+        src: Operand<'_>,
+        weight: &CudaView<'_, f32>,
+        (dst, dst_layout): (&mut CudaViewMut<'_, f32>, Layout),
+    ) -> Result<(), Error> {
+        let context = "max_blur";
+        let (oh, ow) = shape.max_blur_size().map_err(|e| unsupported(context, e))?;
+        let MapShape { batch, h, w, c } = *shape;
+        check_holds(
+            context,
+            view_len(src.layout, batch, h * w, c),
+            src.data.len(),
+        )?;
+        check_holds(context, 9 * c, weight.len())?;
+        check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
+        let words = scalars_of(
+            context,
+            &[
+                batch,
+                h,
+                w,
+                c,
+                oh,
+                ow,
+                src.layout.pix,
+                src.layout.img,
+                dst_layout.pix,
+                dst_layout.img,
+            ],
+        )?;
+        let grid = elements(context, batch * oh * ow * c)?;
+        let lens = [src.data.len() as u64, weight.len() as u64, dst.len() as u64];
+        let mut launch = stream.launch_builder(&self.max_blur);
+        launch
+            .arg(src.data)
+            .arg(&lens[0])
+            .arg(weight)
+            .arg(&lens[1])
+            .arg(&mut *dst)
+            .arg(&lens[2]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `conv_maxblur_f32` of `ABI`: three slices (pointer, `u64` length)
+        // then ten `u32` in the order of `words`; the source, the weights (`9 * c`) and the
+        // destination were checked against the shape; one thread per output element, each writing
+        // only its own.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
     }
 }
 

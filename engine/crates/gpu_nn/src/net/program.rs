@@ -114,6 +114,21 @@ pub struct Pool {
     pub in_hw: (usize, usize),
 }
 
+/// The max-blur pool of an anti-aliased stem (`conv_maxblur_f32`): a 2 x 2 max pool at stride 1
+/// and a depthwise 3 x 3 convolution at stride 2, no bias, both padded by one at the end. The
+/// output is `(h - 2) / 2 + 1` by `(w - 2) / 2 + 1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaxBlur {
+    /// The input, `in_hw` pixels.
+    pub src: View,
+    /// The output, the same channels.
+    pub dst: View,
+    /// The blur weights `[ky * 3 + kx][c]`.
+    pub weight: WeightId,
+    /// Input height and width.
+    pub in_hw: (usize, usize),
+}
+
 /// Attention over the tokens of a map (`yolo_attn_f32`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Attn {
@@ -197,6 +212,8 @@ pub enum Step {
     Conv(Conv),
     /// The 5x5 max pool.
     MaxPool5(Pool),
+    /// The max-blur pool.
+    MaxBlur(MaxBlur),
     /// The upsample by 2.
     Upsample2(Pool),
     /// Attention.
@@ -371,6 +388,7 @@ impl Program {
                 let up = matches!(s, Step::Upsample2(_));
                 self.check_pool(step, p, up)
             }
+            Step::MaxBlur(m) => self.check_max_blur(step, m),
             Step::Attn(a) => self.check_attn(step, a),
             Step::Decode(d) => self.check_decode(step, d),
             Step::GlobalPool(p) => self.check_global_pool(step, p),
@@ -450,6 +468,25 @@ impl Program {
             });
         }
         Ok(())
+    }
+
+    fn check_max_blur(&self, step: usize, m: &MaxBlur) -> Result<(), ProgramError> {
+        let (h, w) = m.in_hw;
+        if h < 2 || w < 2 {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the max-blur pool needs a map of at least 2 by 2",
+            });
+        }
+        self.check_view(step, m.src, h * w)?;
+        self.check_view(step, m.dst, ((h - 2) / 2 + 1) * ((w - 2) / 2 + 1))?;
+        if m.src.c != m.dst.c {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "a pool keeps its channels",
+            });
+        }
+        self.check_weight(step, m.weight, 9 * m.src.c)
     }
 
     fn check_attn(&self, step: usize, a: &Attn) -> Result<(), ProgramError> {
@@ -593,6 +630,7 @@ impl Step {
                 .flatten()
                 .collect(),
             Self::MaxPool5(p) | Self::Upsample2(p) => vec![p.src.buf, p.dst.buf],
+            Self::MaxBlur(m) => vec![m.src.buf, m.dst.buf],
             Self::Attn(a) => vec![a.qkv.buf, a.ctx.buf, a.v_out.buf],
             Self::Decode(d) => {
                 let b = &d.buffers;
