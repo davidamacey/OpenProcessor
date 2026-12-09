@@ -96,7 +96,7 @@ rows. `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
 warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's
-`groups = c_in`), the conv epilogue has a ReLU (`ACT_RELU`), and `attn_sdpa_*` a `causal` flag (query `i` sees keys `0..=i`).
+`groups = c_in`), the conv epilogue has a ReLU (`conv::ACT_RELU`), and `attn_sdpa_*` a `causal` flag (query `i` sees keys `0..=i`).
 For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESIDUAL` (`max(sum + bias + residual, 0)`, a
 ResNet block's ReLU after its shortcut), `conv_first_u8_f32` takes `centred` (pixels read as `(v - 127.5) / 255`, so zero
 padding stays mid-grey after a normalisation with a mean of 127.5) and `conv_prelu_f32` is the per-channel PReLU in place.

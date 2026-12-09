@@ -116,6 +116,10 @@ _TEST_ENV_FILES = (
     'tests/fixtures/postgres.py',
     'tests/fixtures/postgres_events.py',
     'tests/gpu/test_gpu_decode_parity.py',
+    # The Rust engine's GPU and numerics tiers: CUDAKIT_REQUIRE_GPU and OP_NUMERICS_MEASURE are read by
+    # their test harnesses, which the engine READMEs name as the way to run them.
+    'engine/crates/yolors/tests/device_gpu.rs',
+    'engine/crates/gpu_nn/tests/common/mod.rs',
 )
 
 _STATE: dict[str, list[Path] | None] = {'only': None}

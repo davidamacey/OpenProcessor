@@ -22,7 +22,7 @@
 # and `convmma` rows; the decision rule is the card's: within 1.5x of TensorRT network time at
 # batch 8 means the port is the FP16 path, otherwise detection speed is decided at WG.
 ARG CUDA_TAG=13.0.0-devel-ubuntu24.04
-FROM nvidia/cuda:${CUDA_TAG}
+FROM nvidia/cuda:${CUDA_TAG}@sha256:1e8ac7a54c184a1af8ef2167f28fa98281892a835c981ebcddb1fad04bdd452d
 
 # 8.6: the two RTX A6000 and the RTX 3080 Ti of the host; pass another `-arch` for another card.
 ARG ARCH=-arch=sm_86

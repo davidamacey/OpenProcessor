@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from scripts.native_parity import _common, capture_inputs, compare, oracle_ort, oracle_torch
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -196,7 +197,7 @@ def test_npz_files_are_byte_deterministic(tmp_path: Path) -> None:
     }
     _common.save_npz(tmp_path / '1.npz', arrays)
     _common.save_npz(tmp_path / '2.npz', dict(reversed(list(arrays.items()))))
-    assert _common.sha256_file(tmp_path / '1.npz') == _common.sha256_file(tmp_path / '2.npz')
+    assert sha256_file(tmp_path / '1.npz') == sha256_file(tmp_path / '2.npz')
     back = _common.load_npz(tmp_path / '1.npz')
     assert np.array_equal(back['b'], arrays['b'])
 
@@ -285,7 +286,7 @@ def test_ort_oracle_policy_and_reproducible_bytes(tmp_path: Path) -> None:
         ]
         assert oracle_ort.main(argv) == 0
         outs.append(out)
-    assert _common.sha256_file(outs[0]) == _common.sha256_file(outs[1])
+    assert sha256_file(outs[0]) == sha256_file(outs[1])
     got = _common.load_npz(outs[0])
     assert set(got) == {'y', 'mm'}
     assert np.allclose(got['y'], np.maximum(got['mm'], 0))

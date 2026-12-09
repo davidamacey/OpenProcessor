@@ -36,11 +36,10 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
-from weights import common, pe_numpy, reference
+from weights import common, pe_numpy, public_images as public_images_module, reference
 
 
 _TOOLS = ('torch', 'numpy', 'safetensors', 'einops')
-_PUBLIC_IMAGES = ('bus.jpg', 'zidane.jpg')
 _ROPE_THETA = 10000.0  # RotaryEmbedding's default, which Rope2D uses
 _CROP_SIZE = 224  # the crop encoder's input (pe_image_constants.CROP_IMAGE_SIZES)
 _CHECKPOINT_URL = (
@@ -212,22 +211,15 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 
 
 def public_images(sizes: tuple[int, ...]) -> dict[int, dict[str, np.ndarray]]:
-    """Ultralytics' two bundled public sample photos at each size: ``uint8`` ``[3, S, S]`` RGB, resized whole
+    """The two public COCO photos at each size: ``uint8`` ``[3, S, S]`` RGB, resized whole
     (the comparison needs two inputs, not a preprocessing recipe)."""
     import cv2
-    import ultralytics
 
-    assets = Path(ultralytics.__file__).parent / 'assets'
     out: dict[int, dict[str, np.ndarray]] = {size: {} for size in sizes}
-    for file in _PUBLIC_IMAGES:
-        bgr = cv2.imread(str(assets / file))
-        if bgr is None:
-            raise common.ConversionError(f'public image {assets / file} is missing')
+    for key, bgr in public_images_module.load_bgr().items():
         for size in sizes:
             small = cv2.resize(bgr, (size, size), interpolation=cv2.INTER_AREA)
-            out[size][file.split('.')[0]] = np.ascontiguousarray(
-                small[:, :, ::-1].transpose(2, 0, 1)
-            )
+            out[size][key] = np.ascontiguousarray(small[:, :, ::-1].transpose(2, 0, 1))
     return out
 
 

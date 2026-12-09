@@ -36,13 +36,8 @@ for _dir in (_REPO_ROOT, _REPO_ROOT / 'export'):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 
-from scripts.native_parity._common import (
-    GateInputError,
-    load_npz,
-    save_npz,
-    sha256_file,
-    write_json,
-)
+from scripts.native_parity._common import GateInputError, load_npz, save_npz, write_json
+from src.utils.http_download import sha256_file
 
 
 def task_arrays(

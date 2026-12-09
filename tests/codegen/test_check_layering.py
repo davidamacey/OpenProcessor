@@ -458,7 +458,7 @@ def _planned_metadata(crate: str, dependency: str) -> dict:
         ('faces_rs', 'ppocr_rs'),
         ('vit_rs', 'yolors'),
         ('gpu_sched', 'gpu_runtime'),
-        ('gpu_nn', 'gpu_runtime'),
+        ('gpu_nn', 'gpu_sched'),
         ('gpu_runtime', 'gpu_nn'),
         ('gpu_parity', 'gpu_sched'),
         ('yolors', 'gpu_trt'),
@@ -476,6 +476,7 @@ def test_the_allowed_edges_between_the_new_crates_pass() -> None:
         ('vit_rs', 'gpu_nn'),
         ('gpu_runtime', 'gpu_sched'),
         ('gpu_nn', 'gpu_kernels_ptx_sm80'),
+        ('gpu_nn', 'gpu_runtime'),
         ('frame_engine', 'yolors'),
     ]:
         problems = guard.crate_violations(_planned_metadata(crate, dependency))
