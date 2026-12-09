@@ -341,7 +341,9 @@ def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
 # tool that does: its offline NVRTC step (``cargo xtask kernels frame-cubins``) loads ``libnvrtc``
 # through ``cudakit::cudarc`` in its own process, never a driver or a context, so it shares no process
 # with the engine's CUDA copy.
-_CUDAKIT_CRATES = frozenset({'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video', 'xtask'})
+_CUDAKIT_CRATES = frozenset(
+    {'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video', 'gpu_track', 'xtask'}
+)
 # ``cudakit-build`` is the offline kernel toolchain (hashes, manifests, ptxas calls): it loads no CUDA
 # library, and only the xtask that runs it names it.
 _KERNEL_TOOLCHAIN = 'cudakit-build'

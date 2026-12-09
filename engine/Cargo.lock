@@ -1842,6 +1842,7 @@ dependencies = [
 name = "gpu_track"
 version = "0.7.0"
 dependencies = [
+ "cudakit",
  "gpu_nn",
  "nalgebra",
  "serde",
