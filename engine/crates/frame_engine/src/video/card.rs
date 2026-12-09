@@ -14,10 +14,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use gpu_frame::{
-    Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputTensor,
-    ModelCalls, OutputTensor, Region, Stream,
+    Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena,
+    InputSlot, InputTensor, ModelCalls, OutputTensor, Stream,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -47,12 +46,10 @@ pub struct CardParts {
     pub ctx: Arc<Context>,
     /// The pool every frame is allocated from, and its cap.
     pub frames: FramePool,
-    /// The region whose slices carry model inputs.
-    pub region: Region,
+    /// The arena whose slots carry model inputs.
+    pub region: InputArena,
     /// What makes an nvJPEG encoder.
     pub encoders: Encoders,
-    /// The inputs travel in the request body (`OP_FRAME_ENGINE_TRANSPORT=body`).
-    pub body: bool,
 }
 
 /// The shown frame on the card.
@@ -163,7 +160,7 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
         &mut self,
         frame: &Rgb,
         call: &DeviceCall<'_>,
-        slice: &gpu_frame::Slice,
+        slice: &InputSlot,
     ) -> Result<(), GpuFault> {
         let card = &self.card;
         let sets = call
@@ -274,19 +271,12 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
             .slice_blocking(call.input.bytes(), SLOT_WAIT)
             .map_err(fault)?;
         self.write_input(frame, call, &slice).map_err(fault)?;
-        let body = if card.parts.body {
-            Some(Bytes::from(
-                self.stream.read_to_host(&slice).map_err(fault)?,
-            ))
-        } else {
-            None
-        };
         let inputs = [InputTensor {
             name,
             datatype: InputSpec::DATATYPE,
             shape,
             slice: &slice,
-            body: body.as_ref(),
+            body: None,
         }];
         card.runtime
             .block_on(card.calls.infer(InferCall {

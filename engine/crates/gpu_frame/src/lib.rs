@@ -40,5 +40,3 @@ pub use nvjpeg::{
     Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
 };
 pub use pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
-// The video service's names until its card side takes the new ones (the next commit).
-pub use input_arena::{InputArena as Region, InputSlot as Slice};
