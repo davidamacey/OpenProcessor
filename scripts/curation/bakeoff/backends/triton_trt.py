@@ -1,5 +1,10 @@
 """Triton gRPC backend — scores the actually-deployed TRT engine.
 
+The detector is called as a tensor model (``images`` in, ``output0`` out) on Triton. The frame
+engine serves tensor calls to its two text towers only, so a detector of a family it runs natively
+(``OP_FRAME_ENGINE_NATIVE_FAMILIES``) is not READY on Triton and the backend refuses it at
+construction with that reason, rather than failing on the first image.
+
 This measures the production path (any YOLOv11 TensorRT
 model served by Triton), so its accuracy vs the same weights run through
 Ultralytics is a real "deployment parity" datapoint, and its latency
@@ -19,6 +24,15 @@ if TYPE_CHECKING:
     import numpy as np
 
     from .base import Detection
+
+
+#: Seconds a readiness read and one inference may take (tritonclient ``client_timeout``).
+READY_TIMEOUT_S = 10.0
+INFER_TIMEOUT_S = 60.0
+
+
+class ModelNotServedError(RuntimeError):
+    """The model is not READY on the Triton server this backend scores."""
 
 
 class TritonYoloDetector:
@@ -46,6 +60,13 @@ class TritonYoloDetector:
 
         self._grpc = grpcclient
         self._client = grpcclient.InferenceServerClient(url=url)
+        if not self._client.is_model_ready(model, client_timeout=READY_TIMEOUT_S):
+            msg = (
+                f'{model} is not READY on the Triton server at {url}; a detector of a family the frame '
+                'engine runs natively (OP_FRAME_ENGINE_NATIVE_FAMILIES) has no tensor endpoint there, '
+                'so it cannot be scored by this backend'
+            )
+            raise ModelNotServedError(msg)
         self.model = model
         self.name = name or model
         self.input_name = input_name
@@ -61,7 +82,9 @@ class TritonYoloDetector:
         infer_input = self._grpc.InferInput(self.input_name, list(tensor.shape), 'FP32')
         infer_input.set_data_from_numpy(tensor)
         requested = self._grpc.InferRequestedOutput(self.output_name)
-        resp = self._client.infer(self.model, [infer_input], outputs=[requested])
+        resp = self._client.infer(
+            self.model, [infer_input], outputs=[requested], client_timeout=INFER_TIMEOUT_S
+        )
         output = resp.as_numpy(self.output_name)
         boxes, scores, class_ids = decode_yolo_v11(
             output,
