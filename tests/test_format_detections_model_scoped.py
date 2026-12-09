@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def _clear_cache(monkeypatch: pytest.MonkeyPatch):
     cn.clear_class_name_cache()
-    monkeypatch.delenv('OP_TRITON_MODEL_REPO', raising=False)
+    monkeypatch.delenv('OP_MODEL_REPO', raising=False)
     yield
     cn.clear_class_name_cache()
 
@@ -50,7 +50,7 @@ class TestFormatDetectionsFromTriton:
     def test_model_name_resolves_from_that_models_own_labels(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+        monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
         model_dir = tmp_path / 'vehicle_detector_v1'
         model_dir.mkdir()
         (model_dir / 'labels.txt').write_text('car\ntruck\nbus\n')
@@ -64,7 +64,7 @@ class TestFormatDetectionsFromTriton:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The exact regression: bus/train/truck mislabeling."""
-        monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+        monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
         model_dir = tmp_path / 'vehicle_detector_v1'
         model_dir.mkdir()
         # class 5 is 'bus' in COCO -- this model's class 5 is something else.

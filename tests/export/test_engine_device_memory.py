@@ -64,7 +64,7 @@ def engine_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Control:
     folder = tmp_path / 'yolo26_small_trt' / '1'
     folder.mkdir(parents=True)
     (folder / 'model.json').write_text('{"architecture": "yolo26"}', encoding='utf-8')
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setenv(model_server.NATIVE_FAMILIES_ENV, 'yolo')
     model_server._family_cache.clear()
     control = _Control()
@@ -112,7 +112,7 @@ async def test_a_model_whose_manifest_cannot_be_read_is_not_loaded(
 async def test_a_model_of_another_family_is_measured_on_triton(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setenv(model_server.NATIVE_FAMILIES_ENV, 'clip')
     model_server._family_cache.clear()
     control = _Control()

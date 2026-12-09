@@ -32,7 +32,7 @@ RETRY_AFTER_S = 15
 
 async def require_loaded(names: Sequence[str]) -> None:
     """Raise unless every Triton model in ``names`` is READY right now, or, under
-    ``OP_TRITON_ON_DEMAND``, loadable: a model Triton holds unloaded is loaded here (the same
+    ``OP_MODEL_ON_DEMAND``, loadable: a model Triton holds unloaded is loaded here (the same
     rule as ``/ready``, ``src.services.models.model_readiness.unserved_models``).
 
     Raises:

@@ -16,7 +16,7 @@
 # model-export image, which holds TensorRT: Triton only serves engines. With Docker
 # available this script runs `docker compose run --rm --no-deps -T model-export python
 # /app/export/build_pe_engine.py` with API_GPU_ID set to the card Triton serves from
-# (the first id of TRITON_GPU_ID, default 0): a plan is built for the card that runs it.
+# (the first id of FRAME_ENGINE_GPU_ID, default 0): a plan is built for the card that runs it.
 # Set PE_BUILD to run another command that takes build_pe_engine.py's flags instead.
 #
 # Environment:
@@ -34,7 +34,7 @@
 #                    <repo>/.venv/bin/python if present, else python3)
 #   PE_BUILD         plan builder override: a command that takes build_pe_engine.py's flags
 #                    (default: docker compose run in model-export)
-#   TRITON_GPU_ID    the card the plan is built on and Triton serves from (default 0; the first
+#   FRAME_ENGINE_GPU_ID    the card the plan is built on and Triton serves from (default 0; the first
 #                    id of a list); make passes it from .env
 #
 # Usage:
@@ -148,7 +148,7 @@ fi
 # -----------------------------------------------------------------------------
 # Resolve how to run the plan builder
 # -----------------------------------------------------------------------------
-PE_CARD="${TRITON_GPU_ID:-0}"
+PE_CARD="${FRAME_ENGINE_GPU_ID:-0}"
 PE_CARD="${PE_CARD%%,*}"
 if [ -n "${PE_BUILD:-}" ]; then
     BUILD_CMD=("$PE_BUILD")

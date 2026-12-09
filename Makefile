@@ -44,12 +44,12 @@ SCRIPTS_DIR := scripts
 -include .env
 
 # Faces off (OP_FACES_ENABLED=false): Triton does not preload the face models. Compose reads the
-# shell's OP_TRITON_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
+# shell's OP_MODEL_PRELOAD before .env, so the list scripts/lib/compose_files.sh derives is exported
 # unless .env or the command line already sets one (the CLI and the installer do the same).
-ifndef OP_TRITON_PRELOAD
-OP_TRITON_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_triton_preload .' 2>/dev/null)
+ifndef OP_MODEL_PRELOAD
+OP_MODEL_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_triton_preload .' 2>/dev/null)
 endif
-export OP_TRITON_PRELOAD
+export OP_MODEL_PRELOAD
 
 # Port configurations (G-01/G-03: override via .env or `make API_PORT=...`)
 API_PORT ?= 4603
@@ -68,9 +68,9 @@ SEGMENTER_PORT ?= 4611
 # Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
 # own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
 PE_CROP_SIZE ?=
-# The PE plans are built on the card Triton serves from: the build script reads TRITON_GPU_ID, which
+# The PE plans are built on the card Triton serves from: the build script reads FRAME_ENGINE_GPU_ID, which
 # lives in .env, so the targets pass it on.
-PE_BUILD_ENV = $(if $(TRITON_GPU_ID),TRITON_GPU_ID=$(TRITON_GPU_ID))
+PE_BUILD_ENV = $(if $(FRAME_ENGINE_GPU_ID),FRAME_ENGINE_GPU_ID=$(FRAME_ENGINE_GPU_ID))
 
 # Default target
 .DEFAULT_GOAL := help

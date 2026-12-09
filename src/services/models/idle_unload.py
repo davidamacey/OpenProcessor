@@ -1,9 +1,9 @@
 """Idle unload: free the GPU memory of a base model nobody has called for a while.
 
-Under ``OP_TRITON_ON_DEMAND=true`` a model Triton did not preload loads when a client is about to call
+Under ``OP_MODEL_ON_DEMAND=true`` a model Triton did not preload loads when a client is about to call
 it (``src/clients/model_residency.py``), so a footprint with a small card can keep fewer models resident.
 This is the other half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for the model server: a model
-that has been idle for ``OP_TRITON_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it
+that has been idle for ``OP_MODEL_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it
 (Triton ``POST /v2/repository/models/<name>/unload``, "Model Management" in Triton's user guide; the frame engine's
 ``RepositoryModelUnload`` for a native family, ``src/clients/model_server.py``), and the next
 call loads it again.
@@ -11,7 +11,7 @@ call loads it again.
 **It acts only on an explicit allow-list** (:data:`BASE_MODELS`, the models the installer exports), never on
 "every model that is READY and not preloaded". A promoted project model and a region-detector model that a
 person trained are not on it, so they are never unloaded here, whatever their state; the models of
-``OP_TRITON_PRELOAD`` are never unloaded either.
+``OP_MODEL_PRELOAD`` are never unloaded either.
 
 **Idle has two clocks.** Triton's statistics extension reports ``last_inference`` per model, but a model that
 was loaded and never called reports none. So a "loaded since" marker is kept: the first pass that sees an

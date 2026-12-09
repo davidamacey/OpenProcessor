@@ -84,7 +84,7 @@ def storage_root_paths() -> StorageRootPaths:
     return StorageRootPaths(
         source_roots=source_root_folders(cfg),
         projects=projects_data_root(),
-        models=env_path('OP_TRITON_MODEL_REPO', '/app/models'),
+        models=env_path('OP_MODEL_REPO', '/app/models'),
         staging=staging_dir(cfg),
         upgrade=cfg.state_dir / 'upgrade',
         bakeoff_results=cfg.state_dir / 'projects',

@@ -1,0 +1,77 @@
+"""The Triton-era setting names are refused at start (v0.8.0: the frame engine serves the models).
+
+Every name below was read by the Triton stack. Each is a clean break with no alias: the Python guard,
+the shell list the installer sources and the contract the Rust server embeds all carry them, and a
+test keeps the three equal.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from src.config.retired_env import RETIRED_ENV, reject_retired_env
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+RENAMED = {
+    'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
+    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
+    'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
+    'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
+    'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
+    'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
+}
+REMOVED = (
+    'OP_TRITON_HTTP_URL',
+    'OP_TRITON_IMAGE',
+    'TRITON_HTTP_PORT',
+    'TRITON_GRPC_PORT',
+    'TRITON_METRICS_PORT',
+)
+
+
+@pytest.mark.parametrize(('old', 'new'), sorted(RENAMED.items()))
+def test_a_renamed_name_is_refused_naming_its_replacement(
+    old: str, new: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert RETIRED_ENV[old] == new
+    monkeypatch.setenv(old, 'x')
+    with pytest.raises(RuntimeError, match=f'{old} was renamed to {new}'):
+        reject_retired_env()
+
+
+@pytest.mark.parametrize('old', REMOVED)
+def test_a_removed_name_is_refused_and_says_what_replaces_it(
+    old: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert RETIRED_ENV[old].startswith('removed:')
+    monkeypatch.setenv(old, 'x')
+    with pytest.raises(RuntimeError, match=f'{old} was removed'):
+        reject_retired_env()
+
+
+def test_the_contract_the_rust_server_reads_lists_them() -> None:
+    listed = {
+        r['name']: r['was']
+        for r in json.loads((ROOT / 'contracts/json/retired_env.json').read_text())['retired']
+    }
+    for name in (*RENAMED, *REMOVED):
+        assert name in listed
+
+
+def test_the_installer_list_is_the_same_set() -> None:
+    script = (
+        f'source {ROOT}/scripts/lib/retired_env.sh; '
+        'for e in "${RETIRED_RENAMED_ENV[@]}" "${RETIRED_REMOVED_ENV[@]}"; do echo "${e%%|*}"; done'
+    )
+    done = subprocess.run(
+        ['bash', '-c', script], capture_output=True, text=True, check=True, timeout=30
+    )
+    names = set(done.stdout.split())
+    for name in (*RENAMED, *REMOVED):
+        assert name in names, name

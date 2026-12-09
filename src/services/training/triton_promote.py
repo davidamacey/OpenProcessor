@@ -147,7 +147,7 @@ class TritonPromoter(TritonHttpControl):
         # is unchanged.
         http_timeout: float = 300.0,
     ) -> None:
-        # Resolved from OP_TRITON_MODEL_REPO / OP_TRITON_HTTP_URL at
+        # Resolved from OP_MODEL_REPO / OP_TRITON_HTTP_URL at
         # construction time (not import time), so a caller that doesn't
         # pass these explicitly still gets whatever this container's env
         # actually says, and tests can monkeypatch os.environ per-test.

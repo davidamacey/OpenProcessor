@@ -1,4 +1,4 @@
-"""One setting, ``OP_TRITON_PRELOAD``, names the models Triton loads at start.
+"""One setting, ``OP_MODEL_PRELOAD``, names the models Triton loads at start.
 
 docker-compose.yml passes ``/opt/openprocessor/start.sh`` plus every flag that is not
 ``--load-model``; the script turns the list into ``--load-model`` flags and execs ``tritonserver``
@@ -38,7 +38,7 @@ def _run_start(
     stub.chmod(0o755)
     env = {'PATH': f'{tmp_path}:/usr/bin:/bin'}
     if preload is not None:
-        env['OP_TRITON_PRELOAD'] = preload
+        env['OP_MODEL_PRELOAD'] = preload
     return subprocess.run(
         ['bash', str(START), *flags],
         capture_output=True,

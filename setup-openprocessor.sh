@@ -1160,7 +1160,7 @@ __op_define() {
             n=$((n + 1))
         done <<< "$gpus"
 
-        local tri="" vlm="" seg="" trn="" vid="" profile="" inst=1 single=0 tri_explicit=0
+        local tri="" vlm="" seg="" trn="" vid="" profile="" single=0 tri_explicit=0
         local -a pe_extra=()
         local -a usable=()
         for ((i = 0; i < n; i++)); do
@@ -1201,7 +1201,6 @@ __op_define() {
             profile=standard
             ((f < 16)) && profile=small
             ((f < 12)) && profile=minimal
-            ((f >= 24)) && inst=2
         elif ((k == 2)); then
             a=${usable[0]}
             b=${usable[1]}
@@ -1215,12 +1214,10 @@ __op_define() {
                 seg=$a
                 trn=$a
                 vlm=$b
-                inst=2
             else
                 tri=$a
                 vlm=$b
                 seg=$b
-                ((free[b] >= 24)) && inst=2
                 if ((free[a] - $(_triton_need_gb standard) - 2 >= 16)); then
                     trn=$a
                 else
@@ -1254,7 +1251,6 @@ __op_define() {
                 if [[ -z "$seg" ]] || ((free[i] > free[seg])); then seg=$i; fi
             done
             trn=$seg
-            ((free[seg] >= 24)) && inst=2
             profile=$(_profile_for_free_gb "${free[tri]}")
         fi
 
@@ -1318,7 +1314,7 @@ __op_define() {
                 warns+=("the ${foot} footprint has no profile for a card with ${fp_gb} GB free; --force uses GPU_PROFILE=minimal")
             else
                 echo "gpu_count=${n}"
-                echo "TRITON_GPU_ID=${ids[tri]}"
+                echo "FRAME_ENGINE_GPU_ID=${ids[tri]}"
                 echo "refuse=the ${foot} footprint has no GPU profile for a card with ${fp_gb} GB free (use --force to try anyway)"
                 for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                 return 1
@@ -1334,7 +1330,7 @@ __op_define() {
 
         # A plan refused after the placement still says which card and profile it refused.
         _plan_placed_keys() {
-            echo "TRITON_GPU_ID=${ids[tri]}"
+            echo "FRAME_ENGINE_GPU_ID=${ids[tri]}"
             echo "GPU_PROFILE=${profile}"
         }
 
@@ -1360,13 +1356,13 @@ __op_define() {
             ((x == seg)) && warns+=("GPU ${ids[x]} also runs a PE encoder instance (about ${pe_need} GB) next to the segmenter")
         done
 
-        # _avail_on_vlm INST -> free VRAM left on the VLM card for the VLM
+        # free VRAM left on the VLM card for the VLM (the segmenter holds one model, 2 GB)
         local vlm_avail
         _plan_vlm_avail() {
-            local s=$1 x=${free[vlm]}
+            local x=${free[vlm]}
             ((tri == vlm)) && x=$((x - tn - pe_need))
             ((pe_shared_vlm == 1)) && x=$((x - pe_need))
-            ((seg == vlm)) && x=$((x - 2 * s))
+            ((seg == vlm)) && x=$((x - 2))
             echo "$x"
         }
 
@@ -1379,7 +1375,6 @@ __op_define() {
             why[segmenter]="needs a card with at least 12 GB free (has ${free[seg]} GB)"
         else
             allowed[segmenter]=1
-            ((single == 1 && free[seg] < 16)) && inst=1
         fi
         if ((single == 1 && free[trn] < 16)); then
             why[trainer]="needs at least 16 GB free for a training run"
@@ -1403,7 +1398,7 @@ __op_define() {
 
         local vlm_pick="" vlm_status="none" line
         if ((wants_vlm == 1)); then
-            vlm_avail=$(_plan_vlm_avail "$inst")
+            vlm_avail=$(_plan_vlm_avail)
             if [[ -n "$vlm_id" ]]; then
                 local need st
                 if ! need="$(vlm_catalog_field "$vlm_id" vram_gb)"; then
@@ -1420,11 +1415,7 @@ __op_define() {
                     [[ "$st" != tested ]] && warns+=("VLM ${vlm_id} is unverified/experimental (not tested with the prompt contract; prefer a tested catalog entry); run 'openprocessor vlm probe' after install and check the pairing warnings")
                 fi
             else
-                if ! line="$(pick_vlm "$vlm_avail")" && ((inst == 2 && seg == vlm)); then
-                    inst=1
-                    vlm_avail=$(_plan_vlm_avail "$inst")
-                    line="$(pick_vlm "$vlm_avail")" || line=""
-                fi
+                line="$(pick_vlm "$vlm_avail")" || line=""
                 if [[ -n "${line:-}" ]]; then
                     allowed[vlm]=1
                     vlm_pick="${line%%$'\t'*}"
@@ -1434,7 +1425,7 @@ __op_define() {
                 fi
             fi
         else
-            vlm_avail=$(_plan_vlm_avail "$inst")
+            vlm_avail=$(_plan_vlm_avail)
         fi
 
         local rec="core"
@@ -1510,7 +1501,7 @@ __op_define() {
             fi
         fi
 
-        # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID == TRITON_GPU_ID).
+        # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID == FRAME_ENGINE_GPU_ID).
         # Triton loads existing engines first, so on a card with little free VRAM the builder hits CUDA
         # out-of-memory (#111). The floor is the biggest build among the groups this plan installs
         # (export_need_gb). An explicit --gpu-plan onto a card below it is refused unless --force; the
@@ -1560,7 +1551,7 @@ __op_define() {
                 for x in "${pe_extra[@]}"; do echo "${ids[x]}"; done
             } | sort -n | paste -sd, -)"
         fi
-        echo "TRITON_GPU_ID=${triton_ids}"
+        echo "FRAME_ENGINE_GPU_ID=${triton_ids}"
         echo "API_GPU_ID=${ids[tri]}"
         echo "SEGMENTER_GPU_ID=${ids[seg]}"
         echo "VLM_GPU_ID=${ids[vlm]}"
@@ -1582,7 +1573,6 @@ __op_define() {
         echo "OP_FRAME_ENGINE_BUDGET_MIB=${fe_budget}"
         echo "OP_FRAME_ENGINE_LANES=${fe_lanes}"
         echo "OP_FRAME_ENGINE_WORKERS=${fe_workers}"
-        echo "SEGMENTER_INSTANCES=${inst}"
         echo "vlm_available_gb=${vlm_avail}"
         echo "VLM_GPU_TOTAL_MIB=${total_mib}"
         echo "VLM_CATALOG_ID=${vlm_pick}"
@@ -2126,7 +2116,7 @@ __op_define() {
         local line key cell
         env_set OP_FOOTPRINT "$FOOTPRINT"
         if [[ "$FOOTPRINT" == standard ]]; then
-            for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_TRITON_PRELOAD; do
+            for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
                 [[ -n "$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)" ]] || continue
                 cell="$(footprint_value standard "$key" 2> /dev/null || true)"
                 env_set_default "$key" "$cell"
@@ -2151,7 +2141,7 @@ __op_define() {
                 printf '  FOOT %s: home layout (worker %s + fast %s), API %s workers, Triton preload %s models, idle unload %s s\n' \
                     "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
                     "$workers" "$(footprint_preload "$name" "$(plan_get "$plan" footprint_free_gb)" | tr ',' '\n' | grep -c .)" \
-                    "$(footprint_value "$name" OP_TRITON_IDLE_UNLOAD_S)"
+                    "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
                 ;;
         esac
     }
@@ -4035,7 +4025,7 @@ EOF
         local SELECTED_TIERS
         SELECTED_TIERS="$(plan_get "$plan" tiers)"
         SELECTED_TIERS="${SELECTED_TIERS//,/ }"
-        for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER VIDEO_ENGINE_0_GPU_ID GPU_PROFILE SEGMENTER_INSTANCES VLM_CATALOG_ID vlm_available_gb; do
+        for key in FRAME_ENGINE_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER VIDEO_ENGINE_0_GPU_ID GPU_PROFILE VLM_CATALOG_ID vlm_available_gb; do
             # A service whose tier is off is not placed: the plan names it on the OFF line only.
             case "$key" in
                 SEGMENTER_*) _has_tier segmenter || continue ;;
@@ -4076,7 +4066,7 @@ EOF
         local plan="$1" profile primary pe_gb vlm_id vlm_gpu sets
         profile="$(plan_get "$plan" GPU_PROFILE)"
         [[ -n "$profile" ]] || return 0
-        primary="$(plan_get "$plan" TRITON_GPU_ID)"
+        primary="$(plan_get "$plan" FRAME_ENGINE_GPU_ID)"
         primary="${primary%%,*}"
         sets="$(plan_get "$plan" ENCODER_SETS)"
         printf '  MEM  Triton models: %s GB on GPU %s (profile %s)\n' "$(_triton_need_gb "$profile")" "$primary" "$profile"
@@ -4427,7 +4417,18 @@ EOF
         if [[ -n "$TRANSCRIBE_URL_FLAG" ]]; then
             TRANSCRIBE_URL_FLAG="$(transcribe_normalize_url "$TRANSCRIBE_URL_FLAG")" || exit "$EXIT_USAGE"
         fi
-        refuse_retired_env "$ENV_FILE"
+        # A 0.7.0 .env is upgraded in place (renamed and removed names, old file kept) before the
+        # refusal, which then only stops what has no safe migration.
+        if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+            migrate_retired_env "$ENV_FILE" --dry-run
+        else
+            migrate_retired_env "$ENV_FILE"
+        fi
+        if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+            refuse_retired_env "$ENV_FILE" --migratable-ok
+        else
+            refuse_retired_env "$ENV_FILE"
+        fi
 
         _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
         [[ -z "$_env_msg" ]] || log_info "$_env_msg"
@@ -4449,7 +4450,7 @@ EOF
         # Likewise the installed GPU placement (also for tiers now off: managed.env records what the plan set): re-planning from free VRAM would move services on an unchanged re-run.
         if ((existing)) && [[ -z "$OP_GPU_PLAN" ]]; then
             local kept_plan="" kv_id spec
-            for spec in triton:TRITON_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
+            for spec in triton:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
                 kv_id="$(read_env_var "$ENV_FILE" "${spec#*:}" || true)"
                 [[ "${spec%%:*}" == trainer ]] && kv_id="${kv_id%%,*}"
                 [[ -z "$kv_id" || ("${spec%%:*}" == vlm && -n "$OP_VLM_URL") ]] && continue
@@ -4553,10 +4554,10 @@ EOF
         video_licence_gate
         VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
         local key val
-        for key in TRITON_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
+        for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
             OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
-            OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS SEGMENTER_INSTANCES; do
+            OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
             val="$(plan_get "$plan" "$key")"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)
             if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! ("$FOOTPRINT_CHANGED" == 1 && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
@@ -4593,7 +4594,7 @@ EOF
         env_set OP_GPU_LABELS "$(printf '%s\n' "$raw_gpus" | gpu_labels)"
         env_set OP_REQUIRED_MODELS "$(model_setup_required_models "$SELECTED_TIERS")"
         GPU_PROFILE="$(read_env_var "$ENV_FILE" GPU_PROFILE)"
-        GPU_PLAN_SUMMARY="triton=$(read_env_var "$ENV_FILE" TRITON_GPU_ID),segmenter=$(read_env_var "$ENV_FILE" SEGMENTER_GPU_ID),vlm=$(read_env_var "$ENV_FILE" VLM_GPU_ID),trainer=$(read_env_var "$ENV_FILE" OP_TRAIN_GPU_ORDER),profile=${GPU_PROFILE}"
+        GPU_PLAN_SUMMARY="triton=$(read_env_var "$ENV_FILE" FRAME_ENGINE_GPU_ID),segmenter=$(read_env_var "$ENV_FILE" SEGMENTER_GPU_ID),vlm=$(read_env_var "$ENV_FILE" VLM_GPU_ID),trainer=$(read_env_var "$ENV_FILE" OP_TRAIN_GPU_ORDER),profile=${GPU_PROFILE}"
         if _has_tier vlm; then
             [[ -n "$VLM_PICK" ]] || die "the vlm tier was selected but no catalog entry was chosen" "$EXIT_GPU"
             local maxi ctx
@@ -4745,7 +4746,7 @@ EOF
         build_video_engine_image
         state_write
         local ids=()
-        mapfile -t ids < <(for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER $(_has_tier video && echo VIDEO_ENGINE_0_GPU_ID); do
+        mapfile -t ids < <(for key in FRAME_ENGINE_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER $(_has_tier video && echo VIDEO_ENGINE_0_GPU_ID); do
             read_env_var "$ENV_FILE" "$key"
         done | tr ',' '\n' | sort -u)
         gpu_container_probe "${ids[@]}"

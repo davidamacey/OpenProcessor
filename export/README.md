@@ -21,7 +21,7 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 | `export_mobileclip_text_encoder.py` | MobileCLIP text encoder | TensorRT engine |
 | `download_pe_weights.py` | Pinned, SHA-256-verified PE-Core-L14-336 checkpoint (both PE exporters) | HF cache |
 | `export_pe_image_encoder.py` | PE-Core-L14-336 image encoder (curation `pe_embedding`); `--crop`: the crop encoder at 224 | ONNX + `config.pbtxt` |
-| `build_pe_trt.sh` | PE-Core ONNX → TensorRT engine, through `build_pe_engine.py` in this image (Polygraphy), on the card Triton serves from (`TRITON_GPU_ID`) | TensorRT engine |
+| `build_pe_trt.sh` | PE-Core ONNX → TensorRT engine, through `build_pe_engine.py` in this image (Polygraphy), on the card Triton serves from (`FRAME_ENGINE_GPU_ID`) | TensorRT engine |
 | `build_pe_engine.py` | One dynamic-shape plan from an ONNX with min, opt and max shapes and a workspace (the installer's PE steps and the bench stand-in tool call it) | TensorRT engine |
 | `export_pe_text_encoder.py` | PE-Core-L14-336 text encoder (semantic-search queries), parity-gated | ONNX, then the TensorRT FP16 plan |
 | `export_paddleocr_det.py` | PP-OCRv6 text detection; builds `paddleocr_det_trt_uint8` for the frame engine | TensorRT engine |
@@ -153,8 +153,8 @@ make pe-build-crop-trt  # 2c. -> models/pe_crop_encoder/1/model.plan
 make pe-export-text-triton  # 3. text tower -> pytorch_models/pe_text_encoder.onnx
                              #    + builds, gates and installs models/pe_text_encoder/1/model.plan + config.pbtxt
 # 4. load both models in Triton (explicit model control): both are in the
-#    default OP_TRITON_PRELOAD list of docker-compose.yml already (a shorter
-#    OP_TRITON_PRELOAD in .env must name them), then
+#    default OP_MODEL_PRELOAD list of docker-compose.yml already (a shorter
+#    OP_MODEL_PRELOAD in .env must name them), then
 make restart-triton
 make pe-text-status     # expect "backend": "triton"
 ```
@@ -180,7 +180,7 @@ offline. The API's PyTorch fallback loads through `perception_models`' own
 
 The ONNX export and the TensorRT build both run in the model-export image (TensorRT and Polygraphy are
 installed there; Triton only serves the plan). `build_pe_trt.sh` runs `build_pe_engine.py` through
-`docker compose run ... model-export` on the card named by `TRITON_GPU_ID` (the plan is built for the
+`docker compose run ... model-export` on the card named by `FRAME_ENGINE_GPU_ID` (the plan is built for the
 card that serves it); `PE_BUILD` replaces that command:
 
 ```bash
@@ -287,7 +287,7 @@ These are engine-side figures; the gRPC hop and tokenization come on top in a re
 ```bash
 docker compose run --rm model-export python /app/export/export_pe_text_encoder.py \
     --install-triton --models-dir /app/models      # = make pe-export-text-triton
-# pe_text_encoder is already in the default OP_TRITON_PRELOAD list of docker-compose.yml
+# pe_text_encoder is already in the default OP_MODEL_PRELOAD list of docker-compose.yml
 ```
 
 `models/pe_text_encoder/config.pbtxt` (committed) is the rendered default

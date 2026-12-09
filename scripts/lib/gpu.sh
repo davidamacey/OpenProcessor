@@ -255,11 +255,11 @@ wait_for_gpu_memory() {
 }
 
 # =============================================================================
-# PE encoder placement (TRITON_GPU_ID may list several GPUs)
+# PE encoder placement (FRAME_ENGINE_GPU_ID may list several GPUs)
 # =============================================================================
 
 # gpu_pe_placement IDS PE_MIB TABLE [TRITON_RUNNING] [PRIMARY_MIB]
-#   IDS     TRITON_GPU_ID as written in .env: "1" or "0,2" (host indexes)
+#   IDS     FRAME_ENGINE_GPU_ID as written in .env: "1" or "0,2" (host indexes)
 #   PE_MIB  GPU memory of one instance of each PE encoder (frame + crop)
 #   TABLE   one GPU per line: index|name|total_mib|used_mib|compute_cap
 #   TRITON_RUNNING=1: this stack's Triton already holds its memory, so a
@@ -288,16 +288,16 @@ gpu_pe_placement() {
     done <<< "$table"
 
     if [[ -z "$ids_csv" ]]; then
-        problems+=("TRITON_GPU_ID is empty")
+        problems+=("FRAME_ENGINE_GPU_ID is empty")
     else
         IFS=',' read -ra want <<< "$ids_csv"
     fi
     for id in "${want[@]}"; do
         id="${id// /}"
         if [[ ! "$id" =~ ^[0-9]+$ ]]; then
-            problems+=("TRITON_GPU_ID entry '${id}' is not a GPU index")
+            problems+=("FRAME_ENGINE_GPU_ID entry '${id}' is not a GPU index")
         elif [[ "$seen" == *" ${id} "* ]]; then
-            problems+=("GPU ${id} is listed twice in TRITON_GPU_ID")
+            problems+=("GPU ${id} is listed twice in FRAME_ENGINE_GPU_ID")
         elif [[ -z "${total[$id]+x}" ]]; then
             problems+=("GPU ${id} is not present on this host (it has: $(
                 IFS=,
@@ -407,7 +407,7 @@ gpu_topo_cpusets() {
 }
 
 # gpu_triton_cards_overlay IDS TOPO_TEXT
-#   IDS  TRITON_GPU_ID as written in .env ("0,2": host indexes, two or more cards)
+#   IDS  FRAME_ENGINE_GPU_ID as written in .env ("0,2": host indexes, two or more cards)
 # Prints docker-compose.triton-cards.yml: `triton-server` keeps the lowest listed card (the
 # primary, where every Triton model runs) and every other card gets `triton-server-<slot>`,
 # an extension of it with no published ports; each is pinned (cpuset) to the CPUs of the
@@ -441,7 +441,7 @@ gpu_triton_cards_overlay() {
     }
     mapfile -t sorted < <(printf '%s\n' "${sorted[@]}" | sort -n)
     primary="${sorted[0]}"
-    echo "# Written by the installer from TRITON_GPU_ID and \`nvidia-smi topo -m\`; do not edit."
+    echo "# Written by the installer from FRAME_ENGINE_GPU_ID and \`nvidia-smi topo -m\`; do not edit."
     echo "services:"
     for id in "${sorted[@]}"; do
         if [[ "$id" == "$primary" ]]; then

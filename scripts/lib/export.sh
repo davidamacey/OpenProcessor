@@ -47,7 +47,7 @@ declare -gA EXPORT_TIMES=(
     ["identity_text_reader"]="3"
     ["identity_text_detector"]="3"
     # G-07: pe_image_encoder is now in docker-compose.yml's default
-    # OP_TRITON_PRELOAD list (required, not curation-only -- see
+    # OP_MODEL_PRELOAD list (required, not curation-only -- see
     # docs/CURATION.md "Models you must supply"), so it must be built
     # before Triton's first start, same as every other model above.
     ["pe_image_encoder"]="12"

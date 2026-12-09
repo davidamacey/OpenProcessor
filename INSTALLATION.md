@@ -784,11 +784,11 @@ upgrade to another release.
 The PE image encoder is about 99 percent of the GPU work of `/ingest`, and one
 card is bound by it (rates: [Measured performance](docs-site/docs/reference/performance.mdx)). A second (or third)
 card runs a second (third) copy of the encoder: list the cards in
-`TRITON_GPU_ID`.
+`FRAME_ENGINE_GPU_ID`.
 
 ```bash
 # .env: the PE encoder on GPU 0 and GPU 2; everything else stays on GPU 0
-TRITON_GPU_ID=0,2
+FRAME_ENGINE_GPU_ID=0,2
 API_GPU_ID=0
 # or at install time
 ./setup-openprocessor.sh --gpu-plan triton=0+2,vlm=1
@@ -816,7 +816,7 @@ Rules, all enforced:
   overrides the free-memory check) and a container asked for a missing device
   does not start. A card shared with the VLM or the segmenter is planned with the
   encoder's memory subtracted from theirs.
-- `docker-compose.yml` passes `TRITON_GPU_ID` through unsplit (the NVIDIA runtime
+- `docker-compose.yml` passes `FRAME_ENGINE_GPU_ID` through unsplit (the NVIDIA runtime
   reads `0,2` as two devices), so no compose edit is needed.
 
 Measured scaling is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md#multi-gpu-pe-encoding-228).

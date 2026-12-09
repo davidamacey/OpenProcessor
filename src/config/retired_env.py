@@ -104,8 +104,27 @@ RETIRED_ENV: dict[str, str] = {
     ),
     # One preload list and one on-demand switch replace the ingest profile and its two overlay files.
     'OP_LOAD_PROFILE': (
-        f'{_REMOVED} OP_TRITON_PRELOAD lists the models Triton loads at start and '
-        'OP_TRITON_ON_DEMAND=true loads every other model on first use'
+        f'{_REMOVED} OP_MODEL_PRELOAD lists the models the engine loads at start and '
+        'OP_MODEL_ON_DEMAND=true loads every other model on first use'
+    ),
+    # The native frame engine serves the models: Triton, its image, its ports and its settings are gone.
+    'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
+    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
+    'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
+    'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
+    'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
+    'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
+    'OP_TRITON_HTTP_URL': (
+        f'{_REMOVED} the engine has no HTTP model server; a promoted model is loaded through its '
+        'repository calls at OP_FRAME_ENGINE_URL'
+    ),
+    'OP_TRITON_IMAGE': (
+        f'{_REMOVED} there is no Triton image; OP_FRAME_ENGINE_IMAGE names the engine that serves the models'
+    ),
+    **dict.fromkeys(
+        ('TRITON_HTTP_PORT', 'TRITON_GRPC_PORT', 'TRITON_METRICS_PORT'),
+        f'{_REMOVED} there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the '
+        "engine's metrics",
     ),
     # The segmenter is the Rust op-segmenter on sam3rs: one model on one GPU, always with masks.
     **dict.fromkeys(

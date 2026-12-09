@@ -419,7 +419,8 @@ main() {
 
     # Only here: dc() often runs inside a command substitution, where an exit is swallowed.
     case "$command" in
-        help | --help | -h | version) ;;
+        # upgrade and repair run the installer, which migrates a 0.7.0 .env before it refuses anything.
+        help | --help | -h | version | upgrade | repair) ;;
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 

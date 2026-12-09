@@ -58,7 +58,7 @@ _class_name_cache: dict[str, tuple[tuple[int, int], dict[int, str]]] = {}
 
 
 def _triton_models_dir() -> Path:
-    return env_path('OP_TRITON_MODEL_REPO', _DEFAULT_TRITON_MODELS_DIR)
+    return env_path('OP_MODEL_REPO', _DEFAULT_TRITON_MODELS_DIR)
 
 
 def confine_labels_path(path: str) -> Path:

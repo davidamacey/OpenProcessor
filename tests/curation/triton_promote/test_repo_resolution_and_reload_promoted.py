@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 # =============================================================================
-# OP_TRITON_MODEL_REPO / OP_TRITON_HTTP_URL resolved at construction
+# OP_MODEL_REPO / OP_TRITON_HTTP_URL resolved at construction
 # time, not baked in as an import-time constant. A deployment overlay that
 # mounts the Triton model repo somewhere other than /app/models (the
 # private deployment mounts it at /models) previously had promote() write
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 def test_default_promoter_uses_app_models_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_TRITON_MODEL_REPO', raising=False)
+    monkeypatch.delenv('OP_MODEL_REPO', raising=False)
     monkeypatch.delenv('OP_TRITON_HTTP_URL', raising=False)
     monkeypatch.delenv('TRITON_HTTP_URL', raising=False)
 
@@ -46,12 +46,12 @@ def test_default_promoter_uses_app_models_when_env_unset(monkeypatch: pytest.Mon
 def test_promoter_honors_op_triton_model_repo_env_at_construction(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """This is the exact bug: a deployment sets OP_TRITON_MODEL_REPO=/models
+    """This is the exact bug: a deployment sets OP_MODEL_REPO=/models
     (matching where the repo is actually mounted), but a promoter built
     with no explicit `triton_models_dir` used to always resolve to the
     hard-coded /app/models constant, regardless of the env var."""
     override = tmp_path / 'models'
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(override))
+    monkeypatch.setenv('OP_MODEL_REPO', str(override))
 
     promoter = TritonPromoter()
 
@@ -72,7 +72,7 @@ def test_promoter_honors_op_triton_http_url_env_at_construction(
 def test_explicit_constructor_args_still_win_over_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', '/should-not-be-used')
+    monkeypatch.setenv('OP_MODEL_REPO', '/should-not-be-used')
     explicit = tmp_path / 'explicit'
 
     promoter = TritonPromoter(triton_models_dir=explicit, triton_http_url='http://explicit:1')
@@ -97,7 +97,7 @@ def test_resolve_triton_http_url_falls_back_to_legacy_env_name(
 def test_resolve_triton_models_dir_matches_promoter_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv('OP_TRITON_MODEL_REPO', raising=False)
+    monkeypatch.delenv('OP_MODEL_REPO', raising=False)
     assert resolve_triton_models_dir() == DEFAULT_TRITON_MODELS_DIR
 
 

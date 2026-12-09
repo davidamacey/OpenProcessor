@@ -1,4 +1,4 @@
-"""Idle unload (``OP_TRITON_IDLE_UNLOAD_S``): which models a pass unloads, with a fake Triton.
+"""Idle unload (``OP_MODEL_IDLE_UNLOAD_S``): which models a pass unloads, with a fake Triton.
 
 Rules under test: only the explicit allow-list of base models is ever unloaded; a preloaded model and a
 promoted project model are kept; a model that was never called is kept until the limit has passed since it

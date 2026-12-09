@@ -40,7 +40,7 @@ OVERLAYS = (
 CASES = {
     'none': ([], (), []),
     'data-dir': (['OP_DATA_DIR=/srv/opdata'], ('data-dir',), ['data-dir']),
-    # faces off changes OP_TRITON_PRELOAD (compose_triton_preload), never the file list
+    # faces off changes OP_MODEL_PRELOAD (compose_triton_preload), never the file list
     'faces-off': (['OP_FACES_ENABLED=false'], (), []),
     'local': ([], ('local',), ['local']),
     'source-roots': ([], ('source-roots',), ['source-roots']),

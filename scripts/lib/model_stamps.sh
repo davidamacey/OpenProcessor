@@ -90,14 +90,14 @@ _ms_pe_flags() {
 }
 
 # _ms_build_gpu_id MODEL: the card MODEL's engine is built on. A PE plan is built on the card
-# Triton serves from (TRITON_GPU_ID; _ms_pe_build_plan reserves it for the model-export
+# Triton serves from (FRAME_ENGINE_GPU_ID; _ms_pe_build_plan reserves it for the model-export
 # one-shot); every other engine is built on API_GPU_ID. Two cards of different architectures must not share one stamp value.
 _ms_build_gpu_id() {
     local id
     if _ms_is_pe_engine "${1:-}"; then
-        id="${TRITON_GPU_ID:-0}"
+        id="${FRAME_ENGINE_GPU_ID:-0}"
     else
-        id="${API_GPU_ID:-${TRITON_GPU_ID:-0}}"
+        id="${API_GPU_ID:-${FRAME_ENGINE_GPU_ID:-0}}"
     fi
     printf '%s' "${id%%,*}"
 }

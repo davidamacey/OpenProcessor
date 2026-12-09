@@ -30,7 +30,7 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
     'OP_HOME_BULK_MEM_LIMIT': ('1536m', '3g', ''),
     'OP_HOME_FAST_MEM_LIMIT': ('1g', '1g', ''),
     'OP_HOME_API_MEM_LIMIT': ('1g', '1536m', ''),
-    'OP_HOME_TRITON_MEM_RESERVATION': ('1g', '1536m', ''),
+    'OP_HOME_ENGINE_MEM_RESERVATION': ('1g', '1536m', ''),
     'OP_PG_SHARED_BUFFERS': ('256MB', '512MB', '1GB'),
     'OP_PG_MAX_CONNECTIONS': ('60', '100', '400'),
     'OP_PG_MEM_LIMIT': ('1g', '2g', '4g'),
@@ -40,8 +40,8 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
     'OP_VALKEY_MAXMEMORY': ('128mb', '256mb', '1gb'),
     'OP_VALKEY_MEM_LIMIT': ('256m', '512m', '2g'),
     'OP_DB_API_CONNECTIONS_TOTAL': ('16', '16', '128'),
-    'OP_TRITON_ON_DEMAND': ('true', 'true', 'false'),
-    'OP_TRITON_IDLE_UNLOAD_S': ('300', '300', '0'),
+    'OP_MODEL_ON_DEMAND': ('true', 'true', 'false'),
+    'OP_MODEL_IDLE_UNLOAD_S': ('300', '300', '0'),
     'OP_STAGED_INGEST': ('true', 'false', 'false'),
     'OP_DEFAULT_TIERS': ('core,cropwright', 'core,cropwright', ''),
     'MIN_RAM_MIB': ('7168', '14336', '28672'),
@@ -64,9 +64,9 @@ def value(name: str, key: str) -> str:
 
 
 def triton_on_demand() -> bool:
-    """``OP_TRITON_ON_DEMAND``: Triton loads a model that is not preloaded when a client is about to call it. Unset,
+    """``OP_MODEL_ON_DEMAND``: Triton loads a model that is not preloaded when a client is about to call it. Unset,
     the compose default is ``false``; the installer writes the footprint's cell into ``.env``. A value that is not a boolean raises ``EnvError``."""
-    return env_bool('OP_TRITON_ON_DEMAND', False)
+    return env_bool('OP_MODEL_ON_DEMAND', False)
 
 
 def sequencer_enabled() -> bool:

@@ -5,10 +5,10 @@ a family named in ``OP_FRAME_ENGINE_NATIVE_FAMILIES`` (repository calls through
 :class:`~src.clients.engine_control.EngineControl`), Triton for every other model. The rules below hold
 for both.
 
-``OP_TRITON_PRELOAD`` names the models Triton loads at start (``docker/triton/start.sh`` turns the
+``OP_MODEL_PRELOAD`` names the models Triton loads at start (``docker/triton/start.sh`` turns the
 list into ``--load-model`` flags; Triton's explicit model control mode loads only those, see
 https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md).
-With ``OP_TRITON_ON_DEMAND=true`` every other model of the repository loads when a client is about to
+With ``OP_MODEL_ON_DEMAND=true`` every other model of the repository loads when a client is about to
 call it, which frees the GPU memory of the models a footprint does not use (the models of the embedding family
 ``OP_CORE_ENCODER`` does not name load this way whatever the switch says: :func:`inactive_encoder_models`). Every endpoint still
 answers: the client first makes sure the model is READY and asks Triton (the model control API,
@@ -22,7 +22,7 @@ model unloaded by hand or lost to a Triton restart is loaded again; Triton seria
 model the engine is still loading is waited for (:func:`_ready_after_failed_load`), so concurrent callers need no
 lock here.
 
-Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_TRITON_IDLE_UNLOAD_S``,
+Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_MODEL_IDLE_UNLOAD_S``,
 ``src/services/models/idle_unload.py``). Triton's documentation says nothing about calls in flight
 while a model is unloaded under explicit control, so a call that fails because its model went away is
 run once more after the model is loaded again (:func:`call_reloading`); a second failure fails the call.
@@ -60,7 +60,7 @@ class _SyncClient(Protocol):
 
 
 def on_demand() -> bool:
-    """``OP_TRITON_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
+    """``OP_MODEL_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
     return triton_on_demand()
 
 
@@ -69,7 +69,7 @@ def inactive_encoder_models() -> frozenset[str]:
 
     A default install preloads only the active family (``scripts/lib/compose_files.sh``), so the models of
     the other one, which a library may still choose, sit unloaded until a call needs them. They load on
-    demand whatever ``OP_TRITON_ON_DEMAND`` says; every other model keeps the rule of that switch. A model
+    demand whatever ``OP_MODEL_ON_DEMAND`` says; every other model keeps the rule of that switch. A model
     that was never built fails to load and the call fails with Triton's answer, never silently.
     """
     models = TritonModelConfig
@@ -80,24 +80,24 @@ def inactive_encoder_models() -> frozenset[str]:
 
 def loads_on_demand(model_name: str) -> bool:
     """Whether a call to ``model_name`` first makes sure Triton has it loaded: every model under
-    ``OP_TRITON_ON_DEMAND``, the models of the inactive embedding family always."""
+    ``OP_MODEL_ON_DEMAND``, the models of the inactive embedding family always."""
     return on_demand() or model_name in inactive_encoder_models()
 
 
-#: ``OP_TRITON_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).
+#: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).
 DEFAULT_IDLE_UNLOAD_S = 300
 
 
 def idle_unload_s() -> int:
-    """``OP_TRITON_IDLE_UNLOAD_S``: seconds a base model may sit unused before it is unloaded; 0 turns the
+    """``OP_MODEL_IDLE_UNLOAD_S``: seconds a base model may sit unused before it is unloaded; 0 turns the
     tick off. A value that is not a whole number of at least 0 is refused, never read as the default."""
-    return env_int('OP_TRITON_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
+    return env_int('OP_MODEL_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
 
 
 def preloaded_models() -> frozenset[str] | None:
-    """The models of ``OP_TRITON_PRELOAD``, or ``None`` when it is unset (the compose default, every
+    """The models of ``OP_MODEL_PRELOAD``, or ``None`` when it is unset (the compose default, every
     model of the stock list, applies and the API cannot tell which models were left out)."""
-    names = [n.strip() for n in env_str('OP_TRITON_PRELOAD').split(',') if n.strip()]
+    names = [n.strip() for n in env_str('OP_MODEL_PRELOAD').split(',') if n.strip()]
     return frozenset(names) if names else None
 
 

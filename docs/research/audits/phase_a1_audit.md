@@ -51,7 +51,7 @@ The audit was read-only on source. It used offline pytest only, with no Docker a
 **H1. The installer picks the `full` profile (two `gpu_image_prep` instances) for a 24 GB Triton card.** Filed as #373.
 
 - Where: `setup-openprocessor.sh:821` and `:851` (`free[tri] >= 24` gives `profile=full`); `config_templates/profiles/full.json` (`gpu_image_prep_instances: 2`, `ingest_gpu_decode: true`); `_triton_need_gb` at `setup-openprocessor.sh:719`, which leaves the decode out.
-- Scenario: on a host with 2 x 24 GB cards, `recommend_plan` prints `GPU_PROFILE=full`, `OP_INGEST_GPU_DECODE=1` and `TRITON_GPU_ID=0` (also `API_GPU_ID=0`), with no warning. That needs about 17 GB of models plus 2 x 8.5 GB of decode, roughly 34 GB on a 24 GB card. Reproduced offline with the command in #373.
+- Scenario: on a host with 2 x 24 GB cards, `recommend_plan` prints `GPU_PROFILE=full`, `OP_INGEST_GPU_DECODE=1` and `FRAME_ENGINE_GPU_ID=0` (also `API_GPU_ID=0`), with no warning. That needs about 17 GB of models plus 2 x 8.5 GB of decode, roughly 34 GB on a 24 GB card. Reproduced offline with the command in #373.
 - Why the tests miss it: `tests/test_gpu_image_prep_instances.py` assumes a 48 GB floor for `full`, while the installer's real threshold is 24 GB. Before #268 the overflow was about 1.5 GB; now it is about 10 GB.
 - Fix: choose the profile, or at least the instance count and decode flag, from free VRAM including count x 8,704 MiB. Add the decode to the placement arithmetic. Test the planner output, not the profile file alone.
 

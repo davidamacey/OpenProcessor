@@ -108,7 +108,7 @@ async def test_the_plan_names_the_profile_detector_the_pe_encoder_and_inline_cro
 @pytest.fixture
 def _labels(tmp_path, monkeypatch) -> None:
     (tmp_path / 'labels.txt').write_text('gadget\nwidget\ngizmo\n')
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
 
 
 @pytest.mark.parametrize(

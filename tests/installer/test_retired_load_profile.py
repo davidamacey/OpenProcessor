@@ -41,11 +41,11 @@ def test_a_set_load_profile_is_refused_naming_both_new_settings(tmp_path: Path, 
     done = _refuse(env)
     assert done.returncode == 2
     assert 'OP_LOAD_PROFILE was removed' in done.stderr
-    assert 'OP_TRITON_PRELOAD' in done.stderr
-    assert 'OP_TRITON_ON_DEMAND' in done.stderr
+    assert 'OP_MODEL_PRELOAD' in done.stderr
+    assert 'OP_MODEL_ON_DEMAND' in done.stderr
 
 
 def test_a_commented_out_load_profile_is_not_refused(tmp_path: Path) -> None:
     env = tmp_path / '.env'
-    env.write_text('# OP_LOAD_PROFILE=ingest\nOP_TRITON_ON_DEMAND=true\n')
+    env.write_text('# OP_LOAD_PROFILE=ingest\nOP_MODEL_ON_DEMAND=true\n')
     assert _refuse(env).returncode == 0

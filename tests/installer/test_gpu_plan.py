@@ -130,7 +130,7 @@ def test_14gb_offers_one_segmenter_instance_but_does_not_recommend_it() -> None:
     assert 'segmenter' not in kv['recommended_tiers']
     rc, kv, _ = plan([(0, gb(14), 0)], 'core curation segmenter')
     assert rc == 0
-    assert kv['SEGMENTER_INSTANCES'] == '1'
+    assert 'SEGMENTER_INSTANCES' not in kv
 
 
 def test_24gb_single_card_gets_no_unverified_vlm_automatically() -> None:
@@ -175,7 +175,7 @@ def test_48gb_single_card_picks_the_tested_vlm_after_triton_and_segmenter() -> N
     assert rc == 0
     assert kv['VLM_CATALOG_ID'] == 'gemma-4-e4b'
     assert kv['vlm_status'] == 'tested'
-    assert kv['vlm_available_gb'] == str(47 - 12 - 2 - 4)
+    assert kv['vlm_available_gb'] == str(47 - 12 - 2 - 2)
     assert kv['VLM_GPU_MEMORY_UTILIZATION'] == '0.42'
     assert kv['recommended_tiers'] == 'core,curation,segmenter,vlm'
     assert any('shares GPU 0' in w for w in warns)
@@ -197,7 +197,7 @@ def test_used_vram_is_subtracted_and_reported() -> None:
 def test_two_gpus_12_and_48() -> None:
     rc, kv, warns = plan([(0, gb(12), 0), (1, 49140, 0)], 'core curation segmenter vlm trainer')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '0'
+    assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '0'
     assert kv['VLM_GPU_ID'] == kv['SEGMENTER_GPU_ID'] == '1'
     assert kv['OP_TRAIN_GPU_ORDER'] == kv['EVALUATOR_GPU_ID'] == kv['MEDIA_GPU_ID'] == '1'
     assert kv['VLM_CATALOG_ID'] == 'gemma-4-e4b'
@@ -208,7 +208,7 @@ def test_two_gpus_both_48() -> None:
     rc, kv, _ = plan([(0, 49140, 0), (1, 49140, 0)], 'core curation segmenter vlm trainer')
     assert rc == 0
     assert (
-        kv['TRITON_GPU_ID'],
+        kv['FRAME_ENGINE_GPU_ID'],
         kv['SEGMENTER_GPU_ID'],
         kv['OP_TRAIN_GPU_ORDER'],
         kv['VLM_GPU_ID'],
@@ -222,7 +222,7 @@ def test_three_gpus_shaped_like_this_host() -> None:
         [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)], 'core curation segmenter vlm trainer'
     )
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '1'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '1'
     assert kv['VLM_GPU_ID'] == '0'
     assert kv['SEGMENTER_GPU_ID'] == kv['OP_TRAIN_GPU_ORDER'] == kv['EVALUATOR_GPU_ID'] == '2'
     assert kv['MEDIA_GPU_ID'] == '2'
@@ -245,7 +245,7 @@ def test_gpu_plan_override_and_its_validation() -> None:
         'gpu_plan=triton=2,vlm=0',
     )
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '2'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '2'
     assert kv['VLM_GPU_ID'] == '0'
     rc, kv, _ = plan([(0, 49140, 0)], '', 'gpu_plan=triton=5')
     assert rc == 1
@@ -264,7 +264,7 @@ def test_explicit_triton_on_a_small_card_is_refused_unless_forced() -> None:
     assert '--force' in kv['refuse']
     rc, kv, warns = plan(gpus, 'core curation', 'gpu_plan=triton=1', 'force=1')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '1'
+    assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '1'
     assert any('share GPU 1' in w for w in warns)
 
 
@@ -273,7 +273,7 @@ def test_the_library_only_plan_builds_on_a_12gb_card_without_force() -> None:
     gpus = [(0, 49140, 0), (1, 12288, 577), (2, 49140, 0)]
     rc, kv, warns = plan(gpus, 'core cropwright render', 'gpu_plan=triton=1', 'encoder=mobileclip')
     assert rc == 0, kv
-    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '1'
+    assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '1'
     assert not any('engine exports' in w for w in warns)
 
 
@@ -355,7 +355,7 @@ def test_the_gate_card_builds_ocr_on_the_minimal_profile_without_force() -> None
         'encoder=mobileclip',
     )
     assert rc == 0, kv
-    assert (kv['GPU_PROFILE'], kv['TRITON_GPU_ID']) == ('minimal', '1')
+    assert (kv['GPU_PROFILE'], kv['FRAME_ENGINE_GPU_ID']) == ('minimal', '1')
     assert not any('engine exports' in w for w in warns)
     groups = subprocess.run(
         [
@@ -392,7 +392,7 @@ def test_a_refused_plan_still_prints_the_profile_and_the_card() -> None:
         timeout=30,
     )
     assert re.search(r'^  GPU_PROFILE +standard$', done.stdout, re.MULTILINE), done.stdout
-    assert re.search(r'^  TRITON_GPU_ID +0$', done.stdout, re.MULTILINE), done.stdout
+    assert re.search(r'^  FRAME_ENGINE_GPU_ID +0$', done.stdout, re.MULTILINE), done.stdout
 
 
 def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
@@ -406,7 +406,7 @@ def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
 def test_automatic_plan_on_a_small_triton_card_only_warns() -> None:
     rc, kv, warns = plan([(0, 49140, 0), (1, gb(12), gb(3)), (2, 49140, 0)], 'core curation')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '1'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '1'
     assert any('engine exports' in w and '--gpu-plan' in w for w in warns)
 
 
@@ -450,14 +450,14 @@ THREE_GPUS = [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)]
 def test_triton_plan_may_list_several_gpus_for_the_pe_encoder() -> None:
     rc, kv, _ = plan(THREE_GPUS, 'core curation', 'gpu_plan=triton=2+0')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '0,2'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '0,2'
     assert kv['API_GPU_ID'] == '0'
 
 
 def test_the_lowest_listed_gpu_is_the_primary_card() -> None:
     rc, kv, _ = plan(THREE_GPUS, 'core curation', 'gpu_plan=triton=2+1+0')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '0,1,2'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '0,1,2'
     assert kv['API_GPU_ID'] == '0'
 
 
@@ -481,7 +481,7 @@ def test_a_pe_gpu_without_room_for_an_encoder_is_refused_unless_forced() -> None
     assert 'PE encoder' in kv['refuse']
     rc, kv, warns = plan(busy, 'core curation', 'gpu_plan=triton=0+1', 'force=1')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == '0,1'
+    assert kv['FRAME_ENGINE_GPU_ID'] == '0,1'
     assert any('PE encoder' in w for w in warns)
 
 
@@ -496,7 +496,7 @@ def test_a_vlm_on_a_pe_gpu_has_the_encoder_subtracted_from_its_budget() -> None:
 def test_one_gpu_stays_a_plain_id() -> None:
     rc, kv, _ = plan(THREE_GPUS, 'core curation', 'gpu_plan=triton=2')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '2'
+    assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '2'
 
 
 def _cli_gpu_mib(name: str) -> int:
@@ -548,7 +548,7 @@ HOSTS = {
 def test_the_planned_triton_footprint_fits_the_triton_card(host: str) -> None:
     rc, kv, _ = plan(HOSTS[host])
     assert rc == 0
-    tri = int(kv['TRITON_GPU_ID'])
+    tri = int(kv['FRAME_ENGINE_GPU_ID'])
     free_mib = next(t - u for i, t, u in HOSTS[host] if i == tri)
     assert _planned_triton_mib(kv) <= free_mib, kv['GPU_PROFILE']
 
@@ -699,7 +699,6 @@ def test_the_off_line_names_what_core_cropwright_leaves_out(
 
 PROJECT_SERVICE_KEYS = (
     'SEGMENTER_GPU_ID',
-    'SEGMENTER_INSTANCES',
     'VLM_GPU_ID',
     'VLM_CATALOG_ID',
     'vlm_available_gb',
@@ -714,7 +713,7 @@ def test_the_printed_plan_for_core_cropwright_render_has_no_project_service_line
     printed = printed_plan([(0, gb(card_gb), 0)], 'core cropwright render', 'force=1')
     for key in PROJECT_SERVICE_KEYS:
         assert key not in printed, (key, printed)
-    assert 'TRITON_GPU_ID' in printed
+    assert 'FRAME_ENGINE_GPU_ID' in printed
     assert 'GPU_PROFILE' in printed
 
 
@@ -824,5 +823,5 @@ def test_a_dry_run_prints_the_off_line_and_mutates_nothing(shimmed: Shimmed) -> 
 def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -> None:
     rc, kv, _ = plan([(0, gb(24), 0), (1, 49140, 0)], 'core curation')
     assert rc == 0
-    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '0'
+    assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '0'
     assert kv['OP_FRAME_ENGINE_REGION_MIB'] == '64'

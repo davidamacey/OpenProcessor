@@ -1,5 +1,5 @@
 #!/bin/bash
-# start.sh - start tritonserver with the models of OP_TRITON_PRELOAD loaded at start.
+# start.sh - start tritonserver with the models of OP_MODEL_PRELOAD loaded at start.
 #
 # Triton's explicit model control mode loads only the models named with --load-model; every other
 # model of the repository stays unloaded until the model control API loads it (Triton user guide,
@@ -18,13 +18,13 @@
 set -euo pipefail
 
 load=()
-IFS=',' read -ra names <<< "${OP_TRITON_PRELOAD:-}"
+IFS=',' read -ra names <<< "${OP_MODEL_PRELOAD:-}"
 for name in "${names[@]}"; do
     name="${name#"${name%%[![:space:]]*}"}"
     name="${name%"${name##*[![:space:]]}"}"
     [[ -n "$name" ]] || continue
     if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
-        echo "start.sh: OP_TRITON_PRELOAD holds '${name}', which is not a model name" >&2
+        echo "start.sh: OP_MODEL_PRELOAD holds '${name}', which is not a model name" >&2
         exit 64
     fi
     load+=("--load-model=${name}")

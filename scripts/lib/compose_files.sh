@@ -23,7 +23,7 @@ compose_env_value() {
 }
 
 # compose_inactive_encoder_models DIR: the Triton models of the embedding family OP_CORE_ENCODER does not name, as a
-# space separated list, for an install that has no OP_TRITON_PRELOAD of its own. With encoder pe (the default) they
+# space separated list, for an install that has no OP_MODEL_PRELOAD of its own. With encoder pe (the default) they
 # are the MobileCLIP models; with mobileclip they are the PE models, which stay when workspaces need them (the
 # curation tier is installed, or the install has no recorded tiers, as in src/services/models/model_readiness.py).
 # An OP_CORE_ENCODER that is neither prints nothing (the API refuses to start with it).
@@ -39,7 +39,7 @@ compose_inactive_encoder_models() {
     esac
 }
 
-# compose_triton_preload DIR: the OP_TRITON_PRELOAD value an install needs when neither its .env nor the
+# compose_triton_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
 # shell sets one: docker-compose.yml's default list without the models the install never calls. Those are the
 # face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
 # does not name (compose_inactive_encoder_models): the active family stays resident and the other loads through
@@ -51,13 +51,13 @@ compose_inactive_encoder_models() {
 compose_triton_preload() {
     local dir="$1" env_file="$1/.env" list left_out="" name
     local -a names=() kept=()
-    [[ -z "${OP_TRITON_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_TRITON_PRELOAD)" ]] || return 0
+    [[ -z "${OP_MODEL_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_MODEL_PRELOAD)" ]] || return 0
     case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
         0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
         *) ;;
     esac
     left_out+=" $(compose_inactive_encoder_models "$dir")"
-    list="$(sed -n -E 's/^ *- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
+    list="$(sed -n -E 's/^ *- OP_MODEL_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
     [[ -n "$list" ]] || return 0
     left_out+=" "
     IFS=',' read -ra names <<< "$list"
@@ -101,7 +101,7 @@ compose_home_curation_queues() {
 # at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the home
 # layout on a tiny or small footprint, then the overlays that DIR/.env switches on, then the user's own
 # docker-compose.local.yml last so it wins.
-# It also exports OP_TRITON_PRELOAD when compose_triton_preload has a value (the shell wins over .env
+# It also exports OP_MODEL_PRELOAD when compose_triton_preload has a value (the shell wins over .env
 # in Compose's interpolation, which is why a value no overlay carries can reach the Triton service), and
 # OP_HOME_CURATION_QUEUES the same way on the home layout.
 compose_file_args() {
@@ -111,12 +111,12 @@ compose_file_args() {
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.dev.yml")
     fi
     # A value this function exported earlier is not the user's: drop it, so a changed .env is read afresh.
-    if [[ -n "${_COMPOSE_PRELOAD_DERIVED:-}" && "${OP_TRITON_PRELOAD:-}" == "$_COMPOSE_PRELOAD_DERIVED" ]]; then
-        unset OP_TRITON_PRELOAD _COMPOSE_PRELOAD_DERIVED
+    if [[ -n "${_COMPOSE_PRELOAD_DERIVED:-}" && "${OP_MODEL_PRELOAD:-}" == "$_COMPOSE_PRELOAD_DERIVED" ]]; then
+        unset OP_MODEL_PRELOAD _COMPOSE_PRELOAD_DERIVED
     fi
     preload="$(compose_triton_preload "$dir")"
     if [[ -n "$preload" ]]; then
-        export OP_TRITON_PRELOAD="$preload"
+        export OP_MODEL_PRELOAD="$preload"
         _COMPOSE_PRELOAD_DERIVED="$preload"
     fi
     # The home layout: two merged Celery workers instead of one container per queue.
@@ -147,7 +147,7 @@ compose_file_args() {
             COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-backup-nas.yml")
         fi
     fi
-    # One Triton server per card, written by the installer for a TRITON_GPU_ID that lists several.
+    # One Triton server per card, written by the installer for a FRAME_ENGINE_GPU_ID that lists several.
     if [[ -f "$dir/docker-compose.triton-cards.yml" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.triton-cards.yml")
     fi

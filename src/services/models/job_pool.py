@@ -1,6 +1,6 @@
 """A worker's pool on the Triton server, so an engine call can load and reload a model on demand.
 
-With ``OP_TRITON_ON_DEMAND=true`` (and for the models of the inactive embedding family on any install) the engine
+With ``OP_MODEL_ON_DEMAND=true`` (and for the models of the inactive embedding family on any install) the engine
 calls (``src/services/engine_inference.py``) ask Triton to load the models of a plan and, after an idle unload took
 one, to load it again and run the call once more (``src/clients/model_residency.py``). They read the Triton pool from ``AppResources``, which the API fills in its
 lifespan and the ingest workers fill themselves (``WorkerIngest``). A job that only holds a frame-engine pool

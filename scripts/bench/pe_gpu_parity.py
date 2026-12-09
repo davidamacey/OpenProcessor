@@ -6,7 +6,7 @@
 
 ``capture`` encodes the first ``--count`` pinned images (resize, centre crop, uint8, exactly the
 ingest preprocessing) through ``pe_image_encoder`` in batches of 32 and stores the vectors. Run
-it once per card against a Triton that sees only that card (``TRITON_GPU_ID=<n>``), from a
+it once per card against a Triton that sees only that card (``FRAME_ENGINE_GPU_ID=<n>``), from a
 container on the Triton network that has ``tritonclient`` (the API image). ``compare`` prints,
 for every pair, the cosine between the two vectors of the same crop and how many are bit-identical.
 """

@@ -105,7 +105,7 @@ def test_one_detector_gives_today_plan_and_three_give_two_later_entries(tmp_path
 def test_a_later_entry_carries_its_own_class_ids_for_the_policy_class_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     (tmp_path / 'main.txt').write_text('gadget\nwidget\ngizmo\n')
     (tmp_path / 'later.txt').write_text('gizmo\nthing\nwidget\n')
     svc, *_ = engine_service(

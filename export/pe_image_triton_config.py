@@ -45,7 +45,7 @@ class PETritonConfig:
     output_name: str = OUTPUT_TENSOR
     instance_count: int = 1
     # None: no `gpus` list, so Triton runs an instance on every GPU the container sees
-    # (TRITON_GPU_ID in .env decides how many). A tuple pins the instances to those cards.
+    # (FRAME_ENGINE_GPU_ID in .env decides how many). A tuple pins the instances to those cards.
     gpu_ids: tuple[int, ...] | None = None
     max_queue_delay_us: int = 2000
 
@@ -154,7 +154,7 @@ dynamic_batching {{
 }}
 
 # No `gpus` list: Triton places `count` instances on every GPU the container
-# sees, so TRITON_GPU_ID in .env decides how many cards encode in parallel
+# sees, so FRAME_ENGINE_GPU_ID in .env decides how many cards encode in parallel
 # (one card by default; "0,2" runs two). One dynamic-batcher queue feeds all
 # instances. Every other model stays pinned to `gpus: [ 0 ]`, the lowest
 # listed card. See INSTALLATION.md, "Spreading the PE encoder over GPUs".

@@ -42,7 +42,7 @@ _api_ready_pending() {
 }
 
 # _api_ready_loadable BODY -- how many models `services.models.loadable` names: the on-demand models
-# (OP_TRITON_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
+# (OP_MODEL_ON_DEMAND=true) that only have to be loadable. They are not waited for, so they are left
 # out of "n of m". 0 for a body that has no such list.
 _api_ready_loadable() {
     local list

@@ -139,7 +139,7 @@ _models_load_env() {
     OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
     OP_HEALTH_HOST=127.0.0.1
     GPU_PROFILE="$(_env_value GPU_PROFILE)"
-    TRITON_GPU_ID="$(_env_value TRITON_GPU_ID)"
+    FRAME_ENGINE_GPU_ID="$(_env_value FRAME_ENGINE_GPU_ID)"
     API_GPU_ID="$(_env_value API_GPU_ID)"
     # A flag beats .env; .env (what the model-export-worker also reads) beats the profile.
     OP_TRT_BUILD_TARGET="${OP_TRT_BUILD_TARGET:-$(_env_value OP_TRT_BUILD_TARGET)}"
@@ -151,7 +151,7 @@ _models_load_env() {
             && MODEL_SETUP_BOTH_ENCODERS=1
     fi
     export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
-        TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+        FRAME_ENGINE_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
 }
 
 # One implementation with the installer: scripts/lib/model_setup.sh.
@@ -769,7 +769,7 @@ cmd_config() {
     esac
 }
 
-# Explain where the PE image encoder runs and refuse a TRITON_GPU_ID that this
+# Explain where the PE image encoder runs and refuse a FRAME_ENGINE_GPU_ID that this
 # host cannot honour (missing card, mixed architectures, no room).
 # One code path: lifecycle commands run this install's own verified
 # setup-openprocessor.sh against this directory.

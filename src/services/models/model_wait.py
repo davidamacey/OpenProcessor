@@ -17,7 +17,7 @@ attempts and have to move the row back to ``queued`` first, while the wait here 
 for ``retry_backoff`` (exponential, capped); ``src.tasks.runtime.gpu_claim`` waits for the GPU
 arbiter the same way.
 
-A model the server was not told to preload (``OP_TRITON_ON_DEMAND=true`` and ``OP_TRITON_PRELOAD``,
+A model the server was not told to preload (``OP_MODEL_ON_DEMAND=true`` and ``OP_MODEL_PRELOAD``,
 ``src.clients.model_residency``) is not waited for either: it is loaded and the work runs again at once.
 Readiness counts it as loadable (``src.services.models.model_readiness``), so an idle unload never
 looks like a model that is still loading.

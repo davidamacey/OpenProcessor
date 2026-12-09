@@ -66,7 +66,7 @@ def test_no_triton_model_uses_the_python_backend() -> None:
 
 def test_the_engine_shares_tritons_card_unless_told_otherwise() -> None:
     devices = _engine()['deploy']['resources']['reservations']['devices']
-    assert devices[0]['device_ids'] == ['${FRAME_ENGINE_GPU_ID:-${TRITON_GPU_ID:-0}}']
+    assert devices[0]['device_ids'] == ['${FRAME_ENGINE_GPU_ID:-0}']
 
 
 def test_triton_accepts_client_shared_memory() -> None:

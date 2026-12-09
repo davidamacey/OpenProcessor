@@ -48,7 +48,7 @@ def _assert_strict(text: str, plan: wire.EnginePlan, *, has_boxes: bool) -> None
 def labels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / 'labels.txt'
     path.write_text('gadget\nwidget\ngizmo\n')
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     return path
 
 

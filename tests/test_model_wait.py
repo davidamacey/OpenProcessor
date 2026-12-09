@@ -354,8 +354,8 @@ async def test_models_still_loading_are_waited_for_before_anything_is_loaded() -
 async def test_the_state_lists_the_on_demand_models_that_are_not_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
-    monkeypatch.setenv('OP_TRITON_PRELOAD', 'a')
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'a')
     monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a', 'b', 'c'])
     index = [
         {'name': 'a', 'state': 'READY', 'reason': ''},

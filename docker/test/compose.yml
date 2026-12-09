@@ -37,7 +37,7 @@ x-process-env: &process-env
   TRITON_URL: fake-triton:8001
   # A training promote writes its model here and asks fake-triton (which mounts the same directory
   # read-only) to load it, so the promote success path runs without a GPU.
-  OP_TRITON_MODEL_REPO: /verify-data/triton_models
+  OP_MODEL_REPO: /verify-data/triton_models
   OP_TRITON_HTTP_URL: http://fake-triton:8000
   # Serve byte-identical paths to what an existing labeler frontend
   # already calls, so it can be pointed at the harness without a
@@ -672,7 +672,7 @@ services:
 
   # The `backup` queue's one consumer, the twin of `backup-worker` in docker-compose.yml: the owner role dumps, the
   # superuser restores, restic is in the image. The deploy mounts are mapped to the harness's: the store, the state
-  # and the models are folders of /verify-data (OP_STORAGE_URL, OP_STATE_DIR, OP_TRITON_MODEL_REPO), the default
+  # and the models are folders of /verify-data (OP_STORAGE_URL, OP_STATE_DIR, OP_MODEL_REPO), the default
   # target's repository is /backup/local, and /pgdata is a folder standing in for the cluster's (the harness
   # Postgres keeps an anonymous volume). Compose merge and anchors:
   # https://docs.docker.com/reference/compose-file/merge/ and https://docs.docker.com/reference/compose-file/fragments/

@@ -26,11 +26,11 @@ def test_one_card_render_defaults_to_card_zero() -> None:
 
 
 def test_the_card_comes_from_triton_gpu_id() -> None:
-    assert _device_ids({'TRITON_GPU_ID': '2'}) == ['2']
+    assert _device_ids({'FRAME_ENGINE_GPU_ID': '2'}) == ['2']
 
 
 def test_a_card_list_is_one_device_entry() -> None:
-    assert _device_ids({'TRITON_GPU_ID': '0,2'}) == ['0,2']
+    assert _device_ids({'FRAME_ENGINE_GPU_ID': '0,2'}) == ['0,2']
 
 
 def test_triton_server_has_no_container_name() -> None:
@@ -105,8 +105,8 @@ def test_the_generated_overlay_renders_with_the_base_file(tmp_path: Path) -> Non
     # extends carries the preload list and the start script's flags to every per-card server
     assert second['command'][0] == '/opt/openprocessor/start.sh'
     assert (
-        second['environment']['OP_TRITON_PRELOAD']
-        == services['triton-server']['environment']['OP_TRITON_PRELOAD']
+        second['environment']['OP_MODEL_PRELOAD']
+        == services['triton-server']['environment']['OP_MODEL_PRELOAD']
     )
     assert second['deploy']['resources']['reservations']['devices'][0]['device_ids'] == ['2']
 

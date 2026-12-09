@@ -65,7 +65,7 @@ spec:
             - --backend-config=default-max-batch-size=128
             - --strict-model-config=false
             {{- if $t.preload }}
-            - OP_TRITON_PRELOAD={{ $t.preload }}
+            - OP_MODEL_PRELOAD={{ $t.preload }}
             {{- end }}
           ports:
             - {name: http, containerPort: 8000}

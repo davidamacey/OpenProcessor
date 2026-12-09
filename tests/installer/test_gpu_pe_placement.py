@@ -1,4 +1,4 @@
-"""gpu_pe_placement: what `openprocessor gpu plan` says about TRITON_GPU_ID lists.
+"""gpu_pe_placement: what `openprocessor gpu plan` says about FRAME_ENGINE_GPU_ID lists.
 
 The table rows are ``index|name|total_mib|used_mib|compute_cap``.
 """

@@ -77,7 +77,7 @@ model_setup_groups_for_tiers() {
 # no engine. Its proof is the manifest under the weights folder (OP_MODEL_CACHE_DIR/pytorch_models).
 
 # model_setup_group_models NAME -> Triton models loaded after the group (and so the models the group's
-# health wait and OP_REQUIRED_MODELS name: each one is in docker-compose.yml's OP_TRITON_PRELOAD default, or
+# health wait and OP_REQUIRED_MODELS name: each one is in docker-compose.yml's OP_MODEL_PRELOAD default, or
 # a restart of Triton would leave it unloaded; the CLI leaves the family OP_CORE_ENCODER does not name out of
 # that default, and its models load on demand). The faces group builds the FP32 pair too, but nothing calls
 # it (the frame engine runs the uint8 builds), so only the uint8 pair is loaded; the FP32 pair loads on

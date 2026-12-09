@@ -163,7 +163,7 @@ gpu:
 triton:
   replicas: 1
   gpuCount: 1
-  # OP_TRITON_PRELOAD: the models loaded at start. Empty keeps the image's default list.
+  # OP_MODEL_PRELOAD: the models loaded at start. Empty keeps the image's default list.
   preload: ""
   resources:
     requests: {cpu: "2", memory: 4Gi}

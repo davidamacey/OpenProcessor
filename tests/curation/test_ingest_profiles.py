@@ -27,7 +27,7 @@ from src.services.detection import profile_registry
 
 @pytest.fixture(autouse=True)
 def _labels_inside_the_model_repository(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
 
 
 if TYPE_CHECKING:
@@ -189,7 +189,7 @@ def test_default_primary_does_not_assign_class(tmp_path: Any) -> None:
 def test_assigning_primary_labels_with_the_registry_class_of_the_same_name(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     labels = tmp_path / 'labels.txt'
     labels.write_text('person\nbicycle\ncar\n')
     profile = DetectionProfile(name='item', assigns_class=True, labels_path=str(labels))

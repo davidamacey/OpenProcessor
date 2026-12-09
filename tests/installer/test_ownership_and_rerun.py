@@ -431,11 +431,11 @@ def test_rerun_without_gpu_plan_keeps_the_installed_placement(shimmed: Shimmed) 
     first = install(shimmed, '--no-start', '--gpu-plan', 'triton=1', tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '1'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '1'
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'keeping the installed GPU placement' in again.stdout
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '1'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '1'
 
 
 def test_rerun_keeps_a_triton_gpu_list_and_probes_each_card(shimmed: Shimmed) -> None:
@@ -444,12 +444,12 @@ def test_rerun_keeps_a_triton_gpu_list_and_probes_each_card(shimmed: Shimmed) ->
     first = install(shimmed, '--no-start', '--gpu-plan', 'triton=0+1', tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0,1'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0,1'
     assert env_value(inst / '.env', 'API_GPU_ID') == '0'
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'keeping the installed GPU placement: triton=0+1' in again.stdout
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0,1'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0,1'
 
 
 def test_rerun_without_the_segmenter_tier_keeps_its_gpu_assignment(shimmed: Shimmed) -> None:
@@ -632,7 +632,7 @@ def test_no_start_rerun_with_an_explicit_plan_counts_its_own_vram_as_free(
     again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'GPU plan refused' not in again.stderr
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0'
 
 
 def test_no_start_rerun_still_refuses_when_another_project_holds_the_card(
@@ -663,7 +663,7 @@ def test_rerun_that_restarts_stops_its_own_services_before_it_plans_the_gpus(
     assert 'GPU plan refused' not in again.stderr, again.stderr[-1500:]
     assert len(_stops(shimmed)) == 1, shimmed.mutating_docker_calls()
     assert f'-p {PROJECT} ' in _stops(shimmed)[0]
-    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == '0'
     assert again.returncode == 0, again.stderr[-1500:]
 
 

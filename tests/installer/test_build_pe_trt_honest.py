@@ -189,7 +189,7 @@ def _docker_run(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess
 
 
 def test_the_default_build_runs_in_the_export_image_on_the_triton_card(tmp_path: Path) -> None:
-    done, calls = _docker_run(tmp_path, TRITON_GPU_ID='1,2')
+    done, calls = _docker_run(tmp_path, FRAME_ENGINE_GPU_ID='1,2')
     assert done.returncode == 0, done.stderr
     line = next(c for c in calls.splitlines() if 'docker' in c)
     assert line.startswith('API_GPU_ID=1 docker compose run --rm --no-deps -T model-export ')
@@ -205,7 +205,7 @@ def test_the_default_build_runs_in_the_export_image_on_the_triton_card(tmp_path:
 
 
 def test_the_default_build_uses_card_zero_without_a_triton_card_setting(tmp_path: Path) -> None:
-    done, calls = _docker_run(tmp_path, TRITON_GPU_ID='')
+    done, calls = _docker_run(tmp_path, FRAME_ENGINE_GPU_ID='')
     assert done.returncode == 0, done.stderr
     assert 'API_GPU_ID=0 docker compose run' in calls
 
@@ -213,14 +213,14 @@ def test_the_default_build_uses_card_zero_without_a_triton_card_setting(tmp_path
 @pytest.mark.parametrize('target', ['pe-build-trt', 'pe-build-crop-trt'])
 def test_the_make_targets_pass_the_triton_card_and_name_no_triton_build(target: str) -> None:
     done = subprocess.run(
-        ['make', '-n', target, 'TRITON_GPU_ID=1,2'],
+        ['make', '-n', target, 'FRAME_ENGINE_GPU_ID=1,2'],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    assert 'TRITON_GPU_ID=1,2' in done.stdout
+    assert 'FRAME_ENGINE_GPU_ID=1,2' in done.stdout
     assert 'bash export/build_pe_trt.sh' in done.stdout
     assert 'trtexec' not in done.stdout
     assert 'triton-server' not in done.stdout

@@ -38,7 +38,7 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 
 @pytest.fixture(autouse=True)
 def _labels_inside_the_model_repository(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
 
 
 @dataclass

@@ -22,7 +22,7 @@ IN_ORDER = (_Entry(0, 'alpha'), _Entry(1, 'bravo'), _Entry(2, 'delta'))
 
 def write_model_labels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """The model's labels file, inside the (patched) model repository."""
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     path = tmp_path / 'labels.txt'
     path.write_text('\n'.join(MODEL_NAMES) + '\n')
     return str(path)

@@ -79,7 +79,7 @@ def source_env(
         store_dir=store_local_dir(),
         bucket=store_is_bucket() if bucket is None else bucket,
         state_dir=get_curation_config().state_dir,
-        models_dir=env_path('OP_TRITON_MODEL_REPO', '/app/models'),
+        models_dir=env_path('OP_MODEL_REPO', '/app/models'),
         install_dir=INSTALL_DIR,
         promoted_models=tuple(promoted_models),
         folder_sources=dict(folder_sources),

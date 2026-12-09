@@ -128,7 +128,7 @@ services:
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
-      OP_TRITON_MODEL_REPO: /models
+      OP_MODEL_REPO: /models
       TRITON_URL: triton-server:8001
       # The front's internal listener (never published) and bulk_ingest_run's batches.
       OP_PHOTO_PATH_URL: http://api:8001
@@ -247,7 +247,7 @@ services:
       OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
-      OP_TRITON_MODEL_REPO: /models
+      OP_MODEL_REPO: /models
       OP_TRITON_HTTP_URL: http://triton-server:8000
       OP_PHOTO_PATH_URL: http://api:8001
       OP_VIDEO_ANALYSE: ${OP_VIDEO_ANALYSE:-}
@@ -322,7 +322,7 @@ services:
     deploy:
       resources:
         reservations:
-          memory: ${OP_HOME_TRITON_MEM_RESERVATION:-1g}
+          memory: ${OP_HOME_ENGINE_MEM_RESERVATION:-1g}
   frame-engine:
     deploy:
       resources:

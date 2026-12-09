@@ -30,7 +30,7 @@ def _reset_caches():
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any):
     registry = InMemoryRegistry()
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'env_model')
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', Pool)

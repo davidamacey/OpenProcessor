@@ -148,8 +148,8 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
 
 
 def on_demand_model_names(required: list[str]) -> list[str]:
-    """The required models that only have to be loadable: under ``OP_TRITON_ON_DEMAND=true`` the
-    ones ``OP_TRITON_PRELOAD`` leaves out. Triton loads the preload list at start, every other model
+    """The required models that only have to be loadable: under ``OP_MODEL_ON_DEMAND=true`` the
+    ones ``OP_MODEL_PRELOAD`` leaves out. Triton loads the preload list at start, every other model
     loads on its first call and may be unloaded again, so it need not be READY for the stack to be
     ready. Without the switch, or when the preload list is not set (Triton then loads the stock
     list, which holds every default required model), every required model must be READY."""

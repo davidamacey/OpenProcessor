@@ -1,6 +1,6 @@
 """``plan_models`` names every Triton model a plan calls, the region detector included.
 
-The on-demand load (``OP_TRITON_ON_DEMAND``) loads exactly what ``plan_models`` returns, so a model it
+The on-demand load (``OP_MODEL_ON_DEMAND``) loads exactly what ``plan_models`` returns, so a model it
 leaves out is never loaded by a pass and the engine call fails on a model that is not resident (plate
 reading plan, section 2.8).
 """

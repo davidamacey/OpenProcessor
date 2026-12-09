@@ -259,9 +259,9 @@ def test_the_oom_hint_names_the_small_target(bash) -> None:
 
 
 def test_the_stamp_reads_the_card_that_built_the_engine(bash, tmp_path: Path) -> None:
-    """Python engines build on API_GPU_ID, the PE plans on TRITON_GPU_ID (J6)."""
+    """Python engines build on API_GPU_ID, the PE plans on FRAME_ENGINE_GPU_ID (J6)."""
     out = bash(
-        f'source {LIB}; OP_DIR="{tmp_path}"; TRITON_GPU_ID=1,2; API_GPU_ID=0; '
+        f'source {LIB}; OP_DIR="{tmp_path}"; FRAME_ENGINE_GPU_ID=1,2; API_GPU_ID=0; '
         'nvidia-smi() { echo "$*" >> "$OP_DIR/smi"; echo 8.6; }; '
         f'_ms_compute_cap {MODEL} >/dev/null; _ms_compute_cap pe_image_encoder >/dev/null; '
         f'cat "$OP_DIR/smi"'
@@ -341,14 +341,14 @@ def _plan_build_calls(bash, tmp_path: Path, env: str, model: str) -> str:
 
 def test_a_pe_plan_is_built_on_the_card_triton_serves_from(bash, tmp_path: Path) -> None:
     for model in ('pe_image_encoder', 'pe_crop_encoder'):
-        out = _plan_build_calls(bash, tmp_path, 'TRITON_GPU_ID=1,2; API_GPU_ID=0', model)
+        out = _plan_build_calls(bash, tmp_path, 'FRAME_ENGINE_GPU_ID=1,2; API_GPU_ID=0', model)
         assert out.startswith('API_GPU_ID=1 run --rm --no-deps -T -w /app'), out
         assert ' model-export python /app/export/build_pe_engine.py ' in out
 
 
 def test_the_pe_card_variable_does_not_leak_into_the_next_export_step(bash, tmp_path: Path) -> None:
     out = bash(
-        f'source {LIB}; OP_DIR="{tmp_path}"; TRITON_GPU_ID=1; API_GPU_ID=0; '
+        f'source {LIB}; OP_DIR="{tmp_path}"; FRAME_ENGINE_GPU_ID=1; API_GPU_ID=0; '
         'dc() { echo "API_GPU_ID=${API_GPU_ID-unset} $*"; }; '
         '_ms_pe_build_plan pe_image_encoder x.onnx >/dev/null; _ms_export python y.py'
     ).stdout
@@ -358,5 +358,7 @@ def test_the_pe_card_variable_does_not_leak_into_the_next_export_step(bash, tmp_
 def test_a_pe_build_on_a_host_without_a_triton_card_setting_uses_card_zero(
     bash, tmp_path: Path
 ) -> None:
-    out = _plan_build_calls(bash, tmp_path, 'unset TRITON_GPU_ID; API_GPU_ID=3', 'pe_image_encoder')
+    out = _plan_build_calls(
+        bash, tmp_path, 'unset FRAME_ENGINE_GPU_ID; API_GPU_ID=3', 'pe_image_encoder'
+    )
     assert out.startswith('API_GPU_ID=0 ')

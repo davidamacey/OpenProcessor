@@ -74,7 +74,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
 | `models/` | Triton model repository (`config.pbtxt` per model; `.plan` engines are built, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
-| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image and copies `docker/triton/start.sh`, which turns `OP_TRITON_PRELOAD` into `--load-model` flags; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
+| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image and copies `docker/triton/start.sh`, which turns `OP_MODEL_PRELOAD` into `--load-model` flags; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
@@ -123,7 +123,7 @@ downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (
 `./cache`); engines (`./models`) and data stay per install. See "Library, projects, or both" in
 [INSTALLATION.md](INSTALLATION.md#library-projects-or-both).
 
-GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`,
+GPU placement comes from `.env` (`FRAME_ENGINE_GPU_ID`, `API_GPU_ID`,
 `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`, `VLM_GPU_ID`); the compose files pin no
 GPU. The compose project name is `COMPOSE_PROJECT_NAME` (default
 `openprocessor`). From a git worktree always pass `-p <name>` so you do not

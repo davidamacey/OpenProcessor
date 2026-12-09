@@ -23,7 +23,7 @@ list is empty, which is the default):
     should see.
 ``OP_TRITON_HTTP_URL``
     Triton HTTP endpoint. Default ``http://triton-server:8000``.
-``OP_TRITON_MODEL_REPO``
+``OP_MODEL_REPO``
     Triton model repository, if it is mounted into the trainer container. Used
     only to read the incumbent's ``labels.txt`` so per-class rows carry names
     instead of bare ids. Default ``/models``; a missing dir is not an error.
@@ -52,7 +52,7 @@ def _env_models() -> tuple[str, ...]:
 
 
 TRITON_HTTP_URL = os.environ.get('OP_TRITON_HTTP_URL', 'http://triton-server:8000')
-TRITON_MODEL_REPO = Path(os.environ.get('OP_TRITON_MODEL_REPO', '/models'))
+TRITON_MODEL_REPO = Path(os.environ.get('OP_MODEL_REPO', '/models'))
 COMPARE_MAX_IMAGES = int(os.environ.get('OP_TRAIN_COMPARE_MAX_IMAGES', '200'))
 COMPARE_INPUT_SIZE = int(os.environ.get('OP_TRAIN_COMPARE_INPUT_SIZE', '640'))
 
@@ -266,7 +266,7 @@ def fetch_incumbent_class_names(
     """Read the incumbent's ``labels.txt`` from the Triton model repository.
 
     Triton's HTTP API does not serve ``labels.txt``, so this only works when the
-    model repo is mounted into the trainer container (``OP_TRITON_MODEL_REPO``).
+    model repo is mounted into the trainer container (``OP_MODEL_REPO``).
     Returns ``{}`` when it isn't -- per-class rows then carry numeric ids, which
     is a cosmetic degradation, not an error.
     """

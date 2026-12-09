@@ -163,7 +163,7 @@ def test_footprint_is_read_from_the_environment_and_unknown_is_refused(
 
 def test_the_home_footprints_stage_only_where_the_plan_says() -> None:
     assert [fp.value(f, 'OP_STAGED_INGEST') for f in fp.FOOTPRINTS] == ['true', 'false', 'false']
-    assert [fp.value(f, 'OP_TRITON_ON_DEMAND') for f in fp.FOOTPRINTS] == ['true', 'true', 'false']
+    assert [fp.value(f, 'OP_MODEL_ON_DEMAND') for f in fp.FOOTPRINTS] == ['true', 'true', 'false']
 
 
 def test_floors_rise_with_the_footprint() -> None:

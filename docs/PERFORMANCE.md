@@ -2102,7 +2102,7 @@ and logs stay in the scratch directory of the run; the commands are `scripts/ben
 
 **Design chosen.** One Triton, `pe_image_encoder` with `instance_group { count: 1, kind: KIND_GPU }`
 and no `gpus` list, so Triton starts one instance on every card the container sees and one
-dynamic-batcher queue feeds them all. `TRITON_GPU_ID` takes a comma list (`0,2`); every other model
+dynamic-batcher queue feeds them all. `FRAME_ENGINE_GPU_ID` takes a comma list (`0,2`); every other model
 stays pinned to `gpus: [ 0 ]`, the lowest listed card (`CUDA_DEVICE_ORDER=PCI_BUS_ID` makes that
 true; see the finding below). No client change, no second service, and a card that is free takes the
 next batch, so unequal cards share the work by speed. The alternative, one Triton per card behind a
@@ -2199,7 +2199,7 @@ the detector and encoder alone do (5.1 GB). So a 12 GB card is a good secondary 
 
 #### Finding: CUDA numbers cards fastest first
 
-Without `CUDA_DEVICE_ORDER=PCI_BUS_ID`, a Triton container given `TRITON_GPU_ID=1,2` put every
+Without `CUDA_DEVICE_ORDER=PCI_BUS_ID`, a Triton container given `FRAME_ENGINE_GPU_ID=1,2` put every
 `gpus: [ 0 ]` model on the RTX A6000 (host index 2) and the encoder second on the RTX 3080 Ti,
 because CUDA's default order is fastest first. The compose file now sets PCI order, so the pinned
 models follow the lowest listed host index on any mix of cards.
@@ -3358,7 +3358,7 @@ Instance count (#268, one RTX A6000, 3,275 photos of about 18 MP, three runs eac
 `gpu_image_prep` instance 31.8 images/s, two 48.0 (+51 percent; GPU utilization 70-75 to 78-87
 percent, Triton CPU 610 to 865 percent), three adds 0.6 percent over two for another 6 to 7 GB. The
 single instance is one Python process: its worker threads share one GIL. `gpu_image_prep_instances`
-in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with the ingest preload list: `OP_TRITON_PRELOAD` of the detector and the PE models and `OP_TRITON_ON_DEMAND=true`), the
+in `config_templates/profiles/*.json` sets the count (1 in every profile; 2 with the ingest preload list: `OP_MODEL_PRELOAD` of the detector and the PE models and `OP_MODEL_ON_DEMAND=true`), the
 installer writes it into `models/gpu_image_prep/config.pbtxt`, and `openprocessor gpu plan` sizes the
 GPU decode as count times 8,704 MiB. The committed config carries 1, the `full` value. Two instances fit a 48 GB card only with the ingest load profile (set the count by hand in `models/gpu_image_prep/config.pbtxt`).
 
@@ -3953,7 +3953,7 @@ session age. Two ways out, both measured on one RTX A6000 with a private set of 
 |---|---|---|---|---|
 | Default load list | 2 | 35.9 img/s, GPU 72 % | 23.5 img/s (older config) | 0.6 to 23 % |
 | Default load list | 1 | 38.9 img/s, GPU 83 % | 38.6 img/s | 0 |
-| Ingest load profile (`OP_TRITON_PRELOAD` of the detector and the PE models, `OP_TRITON_ON_DEMAND=true`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
+| Ingest load profile (`OP_MODEL_PRELOAD` of the detector and the PE models, `OP_MODEL_ON_DEMAND=true`) | 2 | 48.3 img/s, GPU 94 % | 48.3 img/s | 0 |
 | Ingest load profile, card limited to 24 GiB | 1 | 38.1 img/s, GPU 84 % | | 0 |
 
 The profile preloads only the detector and the PE encoders and frees 27.7 GB; the other models load on their first call. Per-model memory and

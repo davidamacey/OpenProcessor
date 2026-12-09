@@ -118,7 +118,7 @@ the card through a 48 MiB table per profile, built when the first such photo arr
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
 **Measured on an RTX A6000, Triton holds 36.5 GB with the default load list, not 17.4 GB**; set
-`OP_TRITON_PRELOAD` to the models ingest calls (and `OP_TRITON_ON_DEMAND=true`) to preload only those and free 27.7 GB
+`OP_MODEL_PRELOAD` to the models ingest calls (and `OP_MODEL_ON_DEMAND=true`) to preload only those and free 27.7 GB
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
 
@@ -178,8 +178,8 @@ What a profile changes, and what it does not:
   in `git status`. The PE encoders are not touched. Triton reads them when it starts.
 - **It writes `GPU_PROFILE` and the frame engine's sizes to `.env`**: the installer and
   `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup,.
-- **It does not change the model list.** The Triton load list is the default of `OP_TRITON_PRELOAD` in
-  `docker-compose.yml`; setting `OP_TRITON_PRELOAD` in `.env` replaces it, see above. A model that was never exported stays unloaded and the server
+- **It does not change the model list.** The Triton load list is the default of `OP_MODEL_PRELOAD` in
+  `docker-compose.yml`; setting `OP_MODEL_PRELOAD` in `.env` replaces it, see above. A model that was never exported stays unloaded and the server
   keeps running (`--exit-on-error=false`). `scripts/setup.sh --profile=minimal` exports the
   essential models only, with no OCR.
 - **It does not set the API worker count or `shm_size`.** The API runs 32 uvicorn workers and
@@ -221,7 +221,7 @@ models, bringing the core loadout to roughly **16-17 GB**.
 | `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | 1 | plans 9.1 MiB and 84.1 MiB | The frame engine's uint8 builds of the two face models, the only face models Triton loads at start and the installer loads and requires; the FP32 pair is built but loads on demand (`make load-face-models`), and faces off drops the uint8 pair too |
 | `mobileclip2_s2_text_encoder` | 1 | 0.7 GB | |
 | YOLO11 / PE / OCR (remaining core models) | as shipped | ~11.65 GB combined | No per-model breakdown measured yet |
-| `pe_crop_encoder` | 1 per listed card | about 0.75 GB (750 MiB measured on the model server, planned at 768 MiB; with `PE_CROP_SIZE=336` it is planned at 1,024 MiB, an upper estimate; see plan 13b sections 7 and 9) | The crop vectors; part of the "PE" share above on the primary card, and planned beside the frame encoder on every other `TRITON_GPU_ID` card |
+| `pe_crop_encoder` | 1 per listed card | about 0.75 GB (750 MiB measured on the model server, planned at 768 MiB; with `PE_CROP_SIZE=336` it is planned at 1,024 MiB, an upper estimate; see plan 13b sections 7 and 9) | The crop vectors; part of the "PE" share above on the primary card, and planned beside the frame encoder on every other `FRAME_ENGINE_GPU_ID` card |
 | `pe_text_encoder` | 1, `KIND_CPU` | 0 GB | Host RAM only |
 
 Raise instance counts in `config.pbtxt` (or re-export) on a card with
@@ -301,7 +301,7 @@ spread the load:
 
 | Variable | Service |
 |---|---|
-| `TRITON_GPU_ID` | `triton-server` |
+| `FRAME_ENGINE_GPU_ID` | `triton-server` |
 | `FRAME_ENGINE_GPU_ID` | `frame-engine` (unset: Triton's card; it must share Triton's card, its inputs reach Triton through CUDA shared memory) |
 | `API_GPU_ID` | `api` |
 | `EVALUATOR_GPU_ID` | `curation-evaluator` |
@@ -327,7 +327,7 @@ The optional render service (`library-render`, compose profile `render`) turns a
 video. It encodes with NVENC on the media card when its own start-up test proved the card can, and with
 libx264 on the CPU otherwise; it runs one render at a time.
 
-All default to `0` except `FRAME_ENGINE_GPU_ID`, which follows `TRITON_GPU_ID`. Set each explicitly: `.env` values are not
+All default to `0` except `FRAME_ENGINE_GPU_ID`, which follows `FRAME_ENGINE_GPU_ID`. Set each explicitly: `.env` values are not
 shell-expanded, so one can't reference another. The trainer accepts a
 single id from the variable; a multi-GPU trainer (`OP_TRAIN_GPU_ORDER=0,2`)
 also needs a `docker-compose.local.yml` listing the same `device_ids` in the
@@ -336,7 +336,7 @@ same order.
 Example layout on a three-GPU host (one card per heavy tenant):
 
 ```bash
-TRITON_GPU_ID=1
+FRAME_ENGINE_GPU_ID=1
 API_GPU_ID=1
 SEGMENTER_GPU_ID=0
 EVALUATOR_GPU_ID=0

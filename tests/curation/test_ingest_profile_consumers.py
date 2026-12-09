@@ -30,7 +30,7 @@ def _reset_caches():
 
 @pytest.fixture
 def labels(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     path = tmp_path / 'labels.txt'
     path.write_text('bird\nboat\n')
     return str(path)

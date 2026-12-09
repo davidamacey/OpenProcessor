@@ -1,7 +1,7 @@
 """Faces off and the encoder choice keep the models an install never calls out of Triton's preload list,
 without an overlay file.
 
-``compose_triton_preload`` (scripts/lib/compose_files.sh) derives the value of ``OP_TRITON_PRELOAD``
+``compose_triton_preload`` (scripts/lib/compose_files.sh) derives the value of ``OP_MODEL_PRELOAD``
 for an install whose ``.env`` has none: the compose default without the face models (faces off) and without
 the embedding family ``OP_CORE_ENCODER`` does not name, which loads on demand
 (``src/clients/model_residency.py``). ``compose_file_args`` exports it, so the CLI, the installer and
@@ -110,10 +110,10 @@ def test_the_other_family_is_the_only_thing_dropped_besides_the_face_models(tmp_
 
 
 def test_an_explicit_list_in_env_or_in_the_shell_wins_over_faces_off(tmp_path: Path) -> None:
-    in_env = _install(tmp_path, ['OP_FACES_ENABLED=false', 'OP_TRITON_PRELOAD=a,b'])
+    in_env = _install(tmp_path, ['OP_FACES_ENABLED=false', 'OP_MODEL_PRELOAD=a,b'])
     assert _bash('compose_triton_preload "$1"', str(in_env)).stdout == ''
     in_shell = _install(tmp_path, ['OP_FACES_ENABLED=false'])
-    done = _bash('compose_triton_preload "$1"', str(in_shell), env={'OP_TRITON_PRELOAD': 'c'})
+    done = _bash('compose_triton_preload "$1"', str(in_shell), env={'OP_MODEL_PRELOAD': 'c'})
     assert done.stdout == ''
 
 
@@ -126,7 +126,7 @@ def test_a_compose_file_without_the_default_prints_nothing(tmp_path: Path) -> No
 def test_compose_file_args_exports_the_list_and_adds_no_overlay_file(tmp_path: Path) -> None:
     inst = _install(tmp_path, ['OP_FACES_ENABLED=false'])
     done = _bash(
-        'compose_file_args "$1"; echo "$OP_TRITON_PRELOAD"; echo "${COMPOSE_FILE_ARGS[*]}"',
+        'compose_file_args "$1"; echo "$OP_MODEL_PRELOAD"; echo "${COMPOSE_FILE_ARGS[*]}"',
         str(inst),
     )
     assert done.returncode == 0, done.stderr
@@ -141,7 +141,7 @@ def test_a_value_it_exported_earlier_is_dropped_when_nothing_is_left_out_any_mor
     inst = _install(tmp_path, ['OP_FACES_ENABLED=false', 'OP_CORE_ENCODER=mobileclip'])
     script = (
         'compose_file_args "$1"; sed -i "s/=false/=true/" "$1/.env"; compose_file_args "$1"; '
-        'echo "[${OP_TRITON_PRELOAD:-}]"'
+        'echo "[${OP_MODEL_PRELOAD:-}]"'
     )
     assert _bash(script, str(inst)).stdout.strip() == '[]'
 
@@ -149,4 +149,4 @@ def test_a_value_it_exported_earlier_is_dropped_when_nothing_is_left_out_any_mor
 def test_the_compose_default_is_parsed_from_the_service_environment() -> None:
     with (REPO_ROOT / 'docker-compose.yml').open() as fh:
         env = yaml.load(fh, Loader=ComposeLoader)['services']['triton-server']['environment']
-    assert sum(e.startswith('OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-') for e in env) == 1
+    assert sum(e.startswith('OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-') for e in env) == 1

@@ -45,7 +45,7 @@ def test_evaluator_gets_the_same_mlflow_tracking_url_as_the_trainer() -> None:
 def test_api_evaluator_segmenter_gpu_ids_are_env_driven_not_hardcoded() -> None:
     """api, curation-evaluator
     and segmenter used to hardcode device_ids: ['0'] regardless of
-    TRITON_GPU_ID/VLM_GPU_ID, so a host whose free GPU wasn't 0 needed a
+    FRAME_ENGINE_GPU_ID/VLM_GPU_ID, so a host whose free GPU wasn't 0 needed a
     compose edit to run them at all."""
     services = _services()
     expectations = {
@@ -226,7 +226,7 @@ def test_http_client_only_curation_services_stay_lightweight() -> None:
 
 def test_pe_image_encoder_in_default_triton_preload_list() -> None:
     """G-07: docs/CURATION.md calls pe_image_encoder required, not
-    optional -- it must be in the default OP_TRITON_PRELOAD list, not left for
+    optional -- it must be in the default OP_MODEL_PRELOAD list, not left for
     every deployment to add by hand."""
     from compose._helpers import default_triton_preload
 

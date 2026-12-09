@@ -7,7 +7,7 @@ serving inventory (``serving_reports``, which holds what each Triton server repo
 (``gpu_devices``).
 
 A model counts as built when a server reports it ``ready``, ``loading`` or ``unloading``, or, when
-Triton loads models on demand (``OP_TRITON_ON_DEMAND``), when it reports ``unavailable``: an idle
+Triton loads models on demand (``OP_MODEL_ON_DEMAND``), when it reports ``unavailable``: an idle
 unload leaves exactly that state, and the readiness rule of plan section 6.6 reads it the same way.
 """
 
@@ -354,13 +354,13 @@ def built_models(states: set[tuple[str, str]], *, on_demand: bool) -> frozenset[
 
 
 def _triton_position() -> int:
-    raw = env_optional_str('TRITON_GPU_ID')
+    raw = env_optional_str('FRAME_ENGINE_GPU_ID')
     first = (raw or '0').split(',')[0].strip()
     return int(first) if first.isdigit() else 0
 
 
 def _on_demand(name: str) -> bool:
-    return env_bool('OP_TRITON_ON_DEMAND', value(name, 'OP_TRITON_ON_DEMAND') == 'true')
+    return env_bool('OP_MODEL_ON_DEMAND', value(name, 'OP_MODEL_ON_DEMAND') == 'true')
 
 
 async def identity_text_status() -> IdentityTextStatus:

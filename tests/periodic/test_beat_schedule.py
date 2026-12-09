@@ -199,7 +199,7 @@ def test_the_transcript_sweep_ticks_every_two_minutes_and_once_a_day_at_twenty_t
 
 def _home(monkeypatch: pytest.MonkeyPatch, footprint: str, on_demand: str = 'true') -> None:
     monkeypatch.setenv('OP_FOOTPRINT', footprint)
-    monkeypatch.setenv('OP_TRITON_ON_DEMAND', on_demand)
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
     monkeypatch.delenv('OP_GPU_ARBITER_CONTAINERS', raising=False)
 
 
@@ -208,7 +208,7 @@ def test_a_home_footprint_runs_the_claim_tick_at_the_arbiters_pace(
     monkeypatch: pytest.MonkeyPatch, footprint: str
 ) -> None:
     _home(monkeypatch, footprint)
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '0')  # claims are served even with no idle clock
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '0')  # claims are served even with no idle clock
     entry = build_schedule()['model_idle_unload']
     assert entry['schedule'] == 15.0
     assert entry['options'] == {'expires': 15.0}
@@ -219,9 +219,9 @@ def test_the_idle_tick_keeps_its_minute_off_the_home_footprints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _home(monkeypatch, 'standard')
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '300')
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     assert build_schedule()['model_idle_unload']['schedule'] == 60.0
-    monkeypatch.setenv('OP_TRITON_IDLE_UNLOAD_S', '0')
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '0')
     assert 'model_idle_unload' not in build_schedule()
 
 

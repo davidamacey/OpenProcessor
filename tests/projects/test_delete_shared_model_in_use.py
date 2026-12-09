@@ -31,7 +31,7 @@ def _env(tmp_path, monkeypatch):
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path / 'triton_models'))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path / 'triton_models'))
     curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
     yield

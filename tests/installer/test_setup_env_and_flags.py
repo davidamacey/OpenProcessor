@@ -111,7 +111,7 @@ def test_host_shaped_three_gpus_write_the_placement(shimmed: Shimmed, tmp_path: 
     result = configure(shimmed, tiers='segmenter,vlm,trainer', HF_TOKEN_FILE=str(tok))
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
-    assert env['TRITON_GPU_ID'] == env['API_GPU_ID'] == '1'
+    assert env['FRAME_ENGINE_GPU_ID'] == env['API_GPU_ID'] == '1'
     assert env['VLM_GPU_ID'] == '0'
     assert env['SEGMENTER_GPU_ID'] == env['OP_TRAIN_GPU_ORDER'] == env['EVALUATOR_GPU_ID'] == '2'
     assert env['MEDIA_GPU_ID'] == '2'

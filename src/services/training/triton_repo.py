@@ -18,7 +18,7 @@ from src.config.env import env_optional_str, env_path, env_str
 # deployment overlays mount it at /models) silently wrote
 # promoted models into a directory Triton never sees, with no error —
 # the copy + config-write both "succeed" against a path in the
-# container's writable layer. Resolving OP_TRITON_MODEL_REPO here, at
+# container's writable layer. Resolving OP_MODEL_REPO here, at
 # construction time rather than import time, means the env var set for
 # this container is always honored, and tests can still monkeypatch
 # os.environ before constructing a TritonPromoter.
@@ -26,8 +26,8 @@ DEFAULT_TRITON_MODELS_DIR = Path('/app/models')
 
 
 def resolve_triton_models_dir() -> Path:
-    """``OP_TRITON_MODEL_REPO``, falling back to :data:`DEFAULT_TRITON_MODELS_DIR`."""
-    return env_path('OP_TRITON_MODEL_REPO', DEFAULT_TRITON_MODELS_DIR)
+    """``OP_MODEL_REPO``, falling back to :data:`DEFAULT_TRITON_MODELS_DIR`."""
+    return env_path('OP_MODEL_REPO', DEFAULT_TRITON_MODELS_DIR)
 
 
 # Triton's HTTP control endpoint. The api container shares the

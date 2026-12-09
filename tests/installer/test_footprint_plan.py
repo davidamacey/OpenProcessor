@@ -149,9 +149,9 @@ def test_tiny_on_a_4gb_card_installs_the_home_values(shimmed: Shimmed) -> None:
     assert env['GPU_PROFILE'] == 'micro'
     assert env['API_WORKERS'] == '1'
     assert env['OP_PG_SHARED_BUFFERS'] == fp.value('tiny', 'OP_PG_SHARED_BUFFERS')
-    assert env['OP_TRITON_ON_DEMAND'] == 'true'
+    assert env['OP_MODEL_ON_DEMAND'] == 'true'
     assert env['OP_STAGED_INGEST'] == 'true'
-    assert env['OP_TRITON_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
+    assert env['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
     assert env['OP_TIERS'] == 'core,cropwright'
     assert _state(shimmed)['footprint'] == 'tiny'
     assert '  FOOT tiny' in done.stdout
@@ -279,14 +279,14 @@ def test_a_different_footprint_rewrites_the_values_of_the_old_one(shimmed: Shimm
         configure(shimmed, '--footprint', 'small', tiers='core', OP_HOST_MEM_MB=RAM_64G).returncode
         == 0
     )
-    assert env_file(shimmed)['OP_TRITON_ON_DEMAND'] == 'true'
+    assert env_file(shimmed)['OP_MODEL_ON_DEMAND'] == 'true'
     done = configure(shimmed, '--footprint', 'standard', tiers='core', OP_HOST_MEM_MB=RAM_64G)
     assert done.returncode == 0, done.stdout + done.stderr
     env = env_file(shimmed)
     assert env['OP_FOOTPRINT'] == 'standard'
-    assert env['OP_TRITON_ON_DEMAND'] == 'false'
+    assert env['OP_MODEL_ON_DEMAND'] == 'false'
     assert env['OP_STAGED_INGEST'] == 'false'
-    assert env['OP_TRITON_PRELOAD'] == ''
+    assert env['OP_MODEL_PRELOAD'] == ''
     assert env['OP_PG_MEM_LIMIT'] != fp.value('small', 'OP_PG_MEM_LIMIT')
     assert env['GPU_PROFILE'] in {'standard', 'full'}
 
