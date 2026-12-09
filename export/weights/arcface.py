@@ -46,7 +46,13 @@ import onnx
 from google.protobuf.message import DecodeError
 from safetensors import safe_open
 
-from weights import arcface_numpy, common, face_onnx, reference
+from weights import (
+    arcface_numpy,
+    common,
+    face_onnx,
+    public_images as public_images_module,
+    reference,
+)
 from weights.face_onnx import Net, attribute
 
 
@@ -267,20 +273,16 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 
 
 def public_faces(size: int) -> dict[str, np.ndarray]:
-    """Two aligned-face-sized crops of a public photo (Ultralytics' bundled ``zidane.jpg``: the two faces,
+    """Two aligned-face-sized crops of a public COCO photo (val2017 000000011051: the two faces,
     cut by hand-set boxes and resized to ``size``): ``uint8`` ``[1, 3, size, size]`` RGB. The network needs
     inputs with face statistics, not a benchmark."""
     import cv2
-    import ultralytics
 
-    path = Path(ultralytics.__file__).parent / 'assets' / 'zidane.jpg'
-    bgr = cv2.imread(str(path))
-    if bgr is None:
-        raise common.ConversionError(f'public image {path} is missing')
+    bgr = public_images_module.load_bgr()['faces']
     out = {}
     for key, (x0, y0, x1, y1) in {
-        'left': (730, 120, 1000, 450),
-        'right': (270, 160, 520, 470),
+        'left': (110, 10, 290, 225),
+        'right': (455, 80, 625, 260),
     }.items():
         crop = cv2.resize(bgr[y0:y1, x0:x1], (size, size), interpolation=cv2.INTER_AREA)
         out[key] = np.ascontiguousarray(crop[:, :, ::-1].transpose(2, 0, 1))[None]

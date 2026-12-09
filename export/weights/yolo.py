@@ -36,17 +36,17 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
-from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU
-from weights import common, reference, yolo_numpy, yolo_onnx
+from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, PROBE_ARCHITECTURES, probe_decoder
+from weights import common, public_images as public_images_module, reference, yolo_numpy, yolo_onnx
 from weights.yolo_numpy import YoloNumpy, expected_shapes
 
 
 _SCALES = 'nsmlx'
-_FAMILIES = ('yolo26', 'yolo11')  # the families the converter has verified end to end
+# the registry's fused-head probe architectures, newest first: the families the converter verified
+_FAMILIES = tuple(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused')
 _TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
 _ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
 _ROW_GAP = 1e-3  # a row must lead the next by this share of its score to be compared
-_PUBLIC_IMAGES = ('bus.jpg', 'zidane.jpg')
 
 
 @dataclass(frozen=True)
@@ -207,20 +207,14 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 
 
 def public_images(size: int) -> dict[str, np.ndarray]:
-    """Ultralytics' two bundled public sample photos, letterboxed to ``size``: float32 ``[1, 3, S, S]`` RGB."""
-    import cv2
-    import ultralytics
+    """The two public COCO photos, letterboxed to ``size``: float32 ``[1, 3, S, S]`` RGB."""
     from ultralytics.data.augment import LetterBox
 
-    assets = Path(ultralytics.__file__).parent / 'assets'
     out = {}
-    for file in _PUBLIC_IMAGES:
-        bgr = cv2.imread(str(assets / file))
-        if bgr is None:
-            raise common.ConversionError(f'public image {assets / file} is missing')
+    for key, bgr in public_images_module.load_bgr().items():
         boxed: Any = LetterBox((size, size), auto=False)(image=bgr)
         rgb = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
-        out[file.split('.')[0]] = rgb[None]
+        out[key] = rgb[None]
     return out
 
 

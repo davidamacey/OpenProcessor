@@ -46,7 +46,7 @@ import scrfd_constants
 from google.protobuf.message import DecodeError
 from safetensors import safe_open
 
-from weights import common, face_onnx, reference, scrfd_numpy
+from weights import common, face_onnx, public_images as public_images_module, reference, scrfd_numpy
 from weights.face_onnx import Net, attribute
 
 
@@ -365,20 +365,13 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 
 
 def public_images(size: int) -> dict[str, np.ndarray]:
-    """Two public sample photos (Ultralytics' bundled ``zidane.jpg`` and ``bus.jpg``, faces among them),
-    letterboxed to ``size`` x ``size``: ``uint8`` ``[1, 3, size, size]`` RGB."""
-    import cv2
-    import ultralytics
+    """The two public COCO photos (one with faces), letterboxed to ``size`` x ``size``: ``uint8`` ``[1, 3, size, size]`` RGB."""
     from ultralytics.data.augment import LetterBox
 
-    assets = Path(ultralytics.__file__).parent / 'assets'
     out = {}
-    for file in ('zidane.jpg', 'bus.jpg'):
-        bgr = cv2.imread(str(assets / file))
-        if bgr is None:
-            raise common.ConversionError(f'public image {assets / file} is missing')
+    for key, bgr in public_images_module.load_bgr().items():
         boxed: Any = LetterBox((size, size), auto=False)(image=bgr)
-        out[file.split('.')[0]] = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1))[None]
+        out[key] = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1))[None]
     return out
 
 
