@@ -19,6 +19,7 @@ mod clip_programs;
 #[path = "../common/mod.rs"]
 mod common;
 mod conv;
+mod conv_speed;
 mod convmma;
 mod device;
 mod elementwise;
