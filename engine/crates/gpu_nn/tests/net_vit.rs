@@ -163,7 +163,7 @@ fn attention_refuses_a_head_the_kernel_does_not_take_and_keys_apart_from_values(
         })
     };
     let buffers = |c| [(1, c), (1, c), (1, c)];
-    for head_dim in [48, 160] {
+    for head_dim in [129, 160] {
         let p = program(&buffers(2 * head_dim), &[], vec![attention(head_dim, 1)]);
         assert!(
             matches!(error(&p), ProgramError::Geometry { .. }),
@@ -172,7 +172,10 @@ fn attention_refuses_a_head_the_kernel_does_not_take_and_keys_apart_from_values(
     }
     let p = program(&buffers(128), &[], vec![attention(64, 2)]);
     assert!(matches!(error(&p), ProgramError::Geometry { .. }));
-    program(&buffers(128), &[], vec![attention(64, 1)])
-        .validate()
-        .expect("a head of 64");
+    // The lane layout covers any width up to 128 (the plate reader's heads are 56 and 28 wide).
+    for head_dim in [28, 48, 56, 64, 128] {
+        program(&buffers(2 * head_dim), &[], vec![attention(head_dim, 1)])
+            .validate()
+            .unwrap_or_else(|e| panic!("a head of {head_dim}: {e}"));
+    }
 }

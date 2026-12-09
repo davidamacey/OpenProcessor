@@ -14,13 +14,13 @@
 //! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
 //! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
 
+use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
 use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
-use crate::net::clip::{ChannelScale, Gather, PoolEot};
 use crate::net::host::Arena;
 use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
@@ -28,8 +28,8 @@ use crate::net::{
     RowForm, Step, View, WeightId,
 };
 use crate::shape::{
-    Activation, AttnShape, ConvShape, EotShape, GatherShape, Layout, Levels, LinearShape, MapShape,
-    RopeShape, RowsShape, SdpaShape,
+    Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
+    SdpaShape,
 };
 
 /// A run of arena memory, in elements of the type a launcher reads it as.
@@ -134,6 +134,19 @@ pub struct PoolOp {
     pub shape: MapShape,
     /// The input view.
     pub src: Operand,
+    /// The output view.
+    pub dst: Operand,
+}
+
+/// The max-blur pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaxBlurOp {
+    /// The input map.
+    pub shape: MapShape,
+    /// The input view.
+    pub src: Operand,
+    /// The blur weights `[9][c]`.
+    pub weight: WeightId,
     /// The output view.
     pub dst: Operand,
 }
@@ -244,39 +257,6 @@ pub struct RowsOp {
     pub table: WeightId,
 }
 
-/// A map times a per-channel gate, in place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScaleOp {
-    /// The map.
-    pub shape: MapShape,
-    /// The map, in place (`f32` write pool).
-    pub x: Operand,
-    /// The one-row gate (`f32` read pool).
-    pub gate: Operand,
-}
-
-/// The embedding of every token id of the program's input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GatherOp {
-    /// Rows of ids, tokens, width and vocabulary.
-    pub shape: GatherShape,
-    /// The table `[vocab][width]`.
-    pub table: WeightId,
-    /// The tokens written.
-    pub dst: Operand,
-}
-
-/// The token row at the end-of-text id of each image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EotOp {
-    /// Images, tokens and channels.
-    pub shape: EotShape,
-    /// The tokens.
-    pub src: Operand,
-    /// The one-row result.
-    pub dst: Operand,
-}
-
 /// A span a launch writes and a later launch reads: its index in the write and the read pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rw {
@@ -327,6 +307,8 @@ pub enum Op {
     Conv(ConvOp),
     /// `yolo_maxpool5_f32` or `yolo_upsample2_f32`.
     Pool(PoolOp),
+    /// `conv_maxblur_f32`.
+    MaxBlur(MaxBlurOp),
     /// `yolo_attn_f32`.
     Attn(AttnOp),
     /// Argmax, two top-k, gather and rows.
@@ -413,6 +395,7 @@ impl Op {
             Self::Conv(_) => &[(Conv, "conv_nhwc_f32")],
             Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
             Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
+            Self::MaxBlur(_) => &[(Conv, "conv_maxblur_f32")],
             Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
             Self::Decode(d) if d.form == RowForm::Oriented => &[
                 (Norm, "norm_argmax_f32"),
@@ -541,7 +524,7 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
 
 /// Where each buffer is in the arena for one batch size.
 pub(super) struct Places<'a> {
-    program: &'a Program,
+    pub(super) program: &'a Program,
     plan: &'a Arena,
     pub(super) batch: usize,
     arena_bytes: u64,
@@ -627,6 +610,17 @@ fn lower_step(
         Step::Conv(c) => Op::Conv(conv_op(at, pools, c)),
         Step::MaxPool5(p) => Op::Pool(pool_op(at, pools, p, false)),
         Step::Upsample2(p) => Op::Pool(pool_op(at, pools, p, true)),
+        Step::MaxBlur(m) => Op::MaxBlur(MaxBlurOp {
+            shape: MapShape {
+                batch: at.batch,
+                h: m.in_hw.0,
+                w: m.in_hw.1,
+                c: m.src.c,
+            },
+            src: operand(at, &mut pools.f32_read, m.src),
+            weight: m.weight,
+            dst: operand(at, &mut pools.f32_write, m.dst),
+        }),
         Step::Attn(a) => Op::Attn(attn(at, pools, a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
         Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),
@@ -804,52 +798,6 @@ fn rows(at: &Places<'_>, pools: &mut Pools, r: &Rows, add: bool) -> RowsOp {
         },
         x: operand(at, &mut pools.f32_write, r.x),
         table: r.table,
-    }
-}
-
-fn map_shape(at: &Places<'_>, hw: (usize, usize), c: usize) -> MapShape {
-    MapShape {
-        batch: at.batch,
-        h: hw.0,
-        w: hw.1,
-        c,
-    }
-}
-
-fn scale(at: &Places<'_>, pools: &mut Pools, c: &ChannelScale) -> ScaleOp {
-    ScaleOp {
-        shape: map_shape(at, c.hw, c.x.c),
-        x: operand(at, &mut pools.f32_write, c.x),
-        gate: operand(at, &mut pools.f32_read, c.gate),
-    }
-}
-
-fn gather(at: &Places<'_>, pools: &mut Pools, g: &Gather) -> GatherOp {
-    let vocab = match at.program.input {
-        ProgramInput::Tokens { vocab, .. } => vocab,
-        ProgramInput::Planes { .. } => 0,
-    };
-    GatherOp {
-        shape: GatherShape {
-            batch: at.batch,
-            tokens: g.tokens,
-            width: g.dst.c,
-            vocab,
-        },
-        table: g.table,
-        dst: operand(at, &mut pools.f32_write, g.dst),
-    }
-}
-
-fn eot(at: &Places<'_>, pools: &mut Pools, p: &PoolEot) -> EotOp {
-    EotOp {
-        shape: EotShape {
-            batch: at.batch,
-            tokens: p.tokens,
-            c: p.src.c,
-        },
-        src: operand(at, &mut pools.f32_read, p.src),
-        dst: operand(at, &mut pools.f32_write, p.dst),
     }
 }
 

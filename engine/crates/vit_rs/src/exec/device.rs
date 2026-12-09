@@ -52,48 +52,233 @@ pub enum DeviceError {
     /// The architecture could not be lowered at a bucket, or `run` was asked for another size.
     #[error(transparent)]
     Spec(#[from] SpecError),
+    /// The answer could not be decoded.
+    #[error(transparent)]
+    Decode(#[from] crate::cct::DecodeError),
 }
 
-/// One shape bucket on the card.
+/// Refuses a session built for no images.
+///
+/// # Errors
+///
+/// [`DeviceError::Batch`] for `max_batch == 0`.
+pub(crate) fn check_batch(max_batch: usize) -> Result<(), DeviceError> {
+    if max_batch == 0 {
+        return Err(DeviceError::Batch(
+            "a session serves at least one image".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// One program on the card: its weights resident and one bound launch list per batch size.
 struct Resident {
-    size: usize,
+    key: usize,
     program: Program,
     weights: Vec<Arc<ResidentTensor<CudaDevice>>>,
-    // One per batch size, `bound[b - 1]`; they alias the session's arena, which they keep alive.
+    // One per batch size, `bound[b - 1]`; they alias the set's arena, which they keep alive.
     bound: Vec<Bound>,
 }
 
-/// The model on a card.
-pub struct DeviceSession {
+/// A program to load: its key (a bucket's side), the program and its weights by name and values.
+pub(crate) struct Item {
+    /// What `run` selects it by.
+    pub key: usize,
+    /// The launches.
+    pub program: Program,
+    /// The program's weights in [`gpu_nn::net::WeightId`] order, with a label for errors and metrics.
+    pub weights: Vec<(String, Vec<f32>)>,
+}
+
+/// Programs on a card, each for batches of up to `max_batch` crops, in one arena allocation made
+/// when the set loads and sized for the largest plan, and one input buffer. The runner needs the
+/// areas of its programs and, for the transformer steps, cuBLASLt ([`Runner::with_transformer`]).
+pub(crate) struct ProgramSet {
     runner: Runner,
-    buckets: Vec<Resident>,
+    residents: Vec<Resident>,
     input: DeviceInput,
     arena: DeviceArena,
     max_batch: usize,
 }
 
+impl ProgramSet {
+    /// Uploads every item's weights through the store (which keys a tensor by the digest and shape
+    /// of the bytes it holds, so a tensor two programs share is resident once), plans every program
+    /// at every batch size and binds it.
+    pub(crate) fn load(
+        runner: Runner,
+        (store, owner): (&WeightStore<CudaDevice>, &ModelId),
+        items: Vec<Item>,
+        (max_batch, max_input_bytes): (usize, usize),
+    ) -> Result<Self, DeviceError> {
+        let mut lowered = Vec::with_capacity(items.len());
+        for item in items {
+            let mut resident = Vec::with_capacity(item.weights.len());
+            for (name, values) in &item.weights {
+                resident.push(store.load_f32(owner, name, values)?);
+            }
+            lowered.push((item.key, item.program, resident));
+        }
+        let mut plans: Vec<Vec<Arena>> = Vec::with_capacity(lowered.len());
+        for (_, program, _) in &lowered {
+            plans.push(
+                (1..=max_batch)
+                    .map(|b| plan::arena(program, b))
+                    .collect::<Result<_, _>>()?,
+            );
+        }
+        let arena_bytes = plans
+            .iter()
+            .flatten()
+            .map(|p| p.total_bytes)
+            .max()
+            .unwrap_or(0);
+        let arena = runner.alloc_arena(arena_bytes)?;
+        let input = runner.alloc_input(max_batch * max_input_bytes)?;
+        let mut residents = Vec::with_capacity(lowered.len());
+        for ((key, program, weights), plans) in lowered.into_iter().zip(&plans) {
+            let bound = plans
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Bound::new(&runner, &program, p, i + 1, &arena))
+                .collect::<Result<Vec<_>, _>>()?;
+            residents.push(Resident {
+                key,
+                program,
+                weights,
+                bound,
+            });
+        }
+        Ok(Self {
+            runner,
+            residents,
+            input,
+            arena,
+            max_batch,
+        })
+    }
+
+    /// The keys the set serves.
+    pub(crate) fn keys(&self) -> Vec<usize> {
+        self.residents.iter().map(|r| r.key).collect()
+    }
+
+    /// The program of `key`.
+    pub(crate) fn program(&self, key: usize) -> Option<&Program> {
+        self.residents
+            .iter()
+            .find(|r| r.key == key)
+            .map(|r| &r.program)
+    }
+
+    /// The bytes of the one arena allocation.
+    pub(crate) fn arena_bytes(&self) -> usize {
+        self.arena.bytes()
+    }
+
+    /// Runs `batch` inputs of `per_image` bytes each through the program of `key` and returns its
+    /// output buffer, `[batch][rows][c]`.
+    pub(crate) fn run(
+        &mut self,
+        key: usize,
+        (batch, per_image): (usize, usize),
+        input: &[u8],
+    ) -> Result<Vec<f32>, DeviceError> {
+        let Self {
+            runner,
+            residents,
+            input: staged,
+            max_batch,
+            ..
+        } = self;
+        let resident = resident(residents, *max_batch, key, batch)?;
+        if input.len() != batch * per_image {
+            return Err(DeviceError::Batch(format!(
+                "{} input bytes for {batch} images of {per_image} bytes",
+                input.len()
+            )));
+        }
+        runner.upload_input(input, staged)?;
+        launch(runner, resident, batch, staged)
+    }
+
+    /// Runs `batch` rows of token ids (`[batch][len]`) through the program of `key`, which must be
+    /// fed ids, and returns its output buffer. The ids are checked against the program's
+    /// vocabulary before anything is queued.
+    pub(crate) fn run_ids(
+        &mut self,
+        key: usize,
+        batch: usize,
+        ids: &[i32],
+    ) -> Result<Vec<f32>, DeviceError> {
+        let Self {
+            runner,
+            residents,
+            input: staged,
+            max_batch,
+            ..
+        } = self;
+        let resident = resident(residents, *max_batch, key, batch)?;
+        resident.bound[batch - 1].upload_ids(runner, ids, staged)?;
+        launch(runner, resident, batch, staged)
+    }
+}
+
+/// The program of `key`, after the checks every run shares: a batch the set was built for.
+fn resident(
+    residents: &mut [Resident],
+    max_batch: usize,
+    key: usize,
+    batch: usize,
+) -> Result<&mut Resident, DeviceError> {
+    if batch == 0 || batch > max_batch {
+        return Err(DeviceError::Batch(format!(
+            "a batch of {batch} on a session built for 1 to {max_batch}"
+        )));
+    }
+    residents
+        .iter_mut()
+        .find(|r| r.key == key)
+        .ok_or_else(|| DeviceError::Batch(format!("no program of key {key}")))
+}
+
+/// Queues the program of `resident` for `batch` inputs already uploaded and reads its output.
+fn launch(
+    runner: &Runner,
+    resident: &mut Resident,
+    batch: usize,
+    staged: &DeviceInput,
+) -> Result<Vec<f32>, DeviceError> {
+    let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
+    let bound = &mut resident.bound[batch - 1];
+    bound.run(runner, staged, &weights)?;
+    Ok(bound.read_output(runner)?)
+}
+
+/// The model on a card.
+pub struct DeviceSession {
+    set: ProgramSet,
+}
+
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
-            .field(
-                "buckets",
-                &self.buckets.iter().map(|b| b.size).collect::<Vec<_>>(),
-            )
-            .field("max_batch", &self.max_batch)
-            .field("arena_bytes", &self.arena.bytes())
+            .field("buckets", &self.set.keys())
+            .field("max_batch", &self.set.max_batch)
+            .field("arena_bytes", &self.set.arena_bytes())
             .finish_non_exhaustive()
     }
 }
 
-/// The model to load: its folder, manifest and architecture.
+/// The model to load: its folder, manifest and architecture (`S`, a family's spec).
 #[derive(Debug, Clone, Copy)]
-pub struct ModelFiles<'a> {
+pub struct ModelFiles<'a, S> {
     /// The folder holding the weight file the manifest names.
     pub folder: &'a Path,
     /// Its manifest.
     pub manifest: &'a Manifest,
     /// Its architecture.
-    pub spec: &'a PeSpec,
+    pub spec: &'a S,
 }
 
 /// A label for a program weight in errors and metrics; a bucket's tables carry the bucket.
@@ -116,89 +301,49 @@ impl DeviceSession {
     /// refused; [`DeviceError::Batch`] for `max_batch == 0`.
     pub fn new(
         runtime: &Arc<NnRuntime>,
-        (store, owner): (&WeightStore<CudaDevice>, &ModelId),
-        model: ModelFiles<'_>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_, PeSpec>,
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        if max_batch == 0 {
-            return Err(DeviceError::Batch(
-                "a session serves at least one image".into(),
-            ));
-        }
+        check_batch(max_batch)?;
         let runner = Runner::load(runtime)?.with_transformer()?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
-        let mut lowered = Vec::new();
+        let mut items = Vec::new();
         for &size in &model.spec.buckets {
             let one = lower(model.spec, size, Stop::Embedding)?;
             let host = weights::build(&one.weights, &ckpt, model.spec, one.bucket)?;
-            let mut resident = Vec::with_capacity(host.len());
-            for (plan, values) in one.weights.iter().zip(&host) {
-                let name = weight_name(&plan.source, size);
-                // The checkpoint's tensors were checked against the manifest's digests; the store
-                // keys what it holds, the kernel layout.
-                resident.push(store.load_f32(owner, &name, values)?);
-            }
-            lowered.push((size, one.program, resident));
-        }
-        let mut plans: Vec<Vec<Arena>> = Vec::with_capacity(lowered.len());
-        for (_, program, _) in &lowered {
-            plans.push(
-                (1..=max_batch)
-                    .map(|b| plan::arena(program, b))
-                    .collect::<Result<_, _>>()?,
-            );
-        }
-        let arena_bytes = plans
-            .iter()
-            .flatten()
-            .map(|p| p.total_bytes)
-            .max()
-            .unwrap_or(0);
-        let arena = runner.alloc_arena(arena_bytes)?;
-        let widest = model.spec.buckets.iter().max().copied().unwrap_or(0);
-        let input = runner.alloc_input(max_batch * 3 * widest * widest)?;
-        let mut buckets = Vec::with_capacity(lowered.len());
-        for ((size, program, weights), plans) in lowered.into_iter().zip(&plans) {
-            let bound = plans
-                .iter()
-                .enumerate()
-                .map(|(i, p)| Bound::new(&runner, &program, p, i + 1, &arena))
-                .collect::<Result<Vec<_>, _>>()?;
-            buckets.push(Resident {
-                size,
-                program,
-                weights,
-                bound,
+            items.push(Item {
+                key: size,
+                program: one.program,
+                weights: one
+                    .weights
+                    .iter()
+                    .zip(host)
+                    .map(|(plan, values)| (weight_name(&plan.source, size), values))
+                    .collect(),
             });
         }
-        Ok(Self {
-            runner,
-            buckets,
-            input,
-            arena,
-            max_batch,
-        })
+        let widest = model.spec.buckets.iter().max().copied().unwrap_or(0);
+        let set = ProgramSet::load(runner, owner, items, (max_batch, 3 * widest * widest))?;
+        Ok(Self { set })
     }
 
     /// The input sides this session serves.
     #[must_use]
     pub fn buckets(&self) -> Vec<usize> {
-        self.buckets.iter().map(|b| b.size).collect()
+        self.set.keys()
     }
 
     /// The program of the bucket of side `size`.
     #[must_use]
     pub fn program(&self, size: usize) -> Option<&Program> {
-        self.buckets
-            .iter()
-            .find(|b| b.size == size)
-            .map(|b| &b.program)
+        self.set.program(size)
     }
 
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        self.arena.bytes()
+        self.set.arena_bytes()
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][size][size]`) at the bucket of
@@ -215,29 +360,13 @@ impl DeviceSession {
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        let Some(bucket) = self.buckets.iter_mut().find(|b| b.size == size) else {
+        if self.set.program(size).is_none() {
             return Err(SpecError::UnsupportedBucket {
                 size,
-                buckets: self.buckets.iter().map(|b| b.size).collect(),
+                buckets: self.set.keys(),
             }
             .into());
-        };
-        if batch == 0 || batch > self.max_batch {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {}",
-                self.max_batch
-            )));
         }
-        if input.len() != batch * 3 * size * size {
-            return Err(DeviceError::Batch(format!(
-                "{} input bytes for {batch} images of 3x{size}x{size}",
-                input.len()
-            )));
-        }
-        self.runner.upload_input(input, &mut self.input)?;
-        let weights: Vec<_> = bucket.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut bucket.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        self.set.run(size, (batch, 3 * size * size), input)
     }
 }

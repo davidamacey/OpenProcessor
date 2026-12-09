@@ -12,7 +12,7 @@ use gpu_nn::net::cuda::{LowerError, Op, Operand, Span, Spans, launches};
 use gpu_nn::net::host::{Arena, word_index};
 use gpu_nn::net::{Program, Step, View};
 use gpu_nn::shape::Layout;
-use net_programs::{BATCH, concat, decode, transformer};
+use net_programs::{BATCH, concat, decode, maxblur, transformer};
 
 /// `(view, operand, span)` of every view of `step` in the order `launches` names them.
 fn views_of(program: &Program, step: &Step, op: &Op) -> Vec<(View, Operand, bool)> {
@@ -166,11 +166,13 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
     let (conv_program, _, arena) = concat();
     let (decode_program, decode_arena) = decode(3, 84, 84, 1 << 12);
     let (vit_program, _, vit_arena) = transformer();
+    let (blur_program, _, blur_arena) = maxblur();
     let mut seen = std::collections::BTreeSet::new();
     for (program, arena) in [
         (&conv_program, &arena),
         (&decode_program, &decode_arena),
         (&vit_program, &vit_arena),
+        (&blur_program, &blur_arena),
     ] {
         for op in launches(program, arena, BATCH).expect("lowers").ops {
             for (area, entry) in op.entries() {
@@ -186,6 +188,7 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
     for entry in [
         "conv_first_u8_f32",
         "conv_nhwc_f32",
+        "conv_maxblur_f32",
         "yolo_maxpool5_f32",
         "yolo_upsample2_f32",
         "norm_argmax_f32",

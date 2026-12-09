@@ -7,7 +7,7 @@
 
 use cudakit::cudarc::driver::CudaView;
 
-use super::lower::{EotOp, GatherOp, ScaleOp};
+use super::clip_ops::{EotOp, GatherOp, ScaleOp};
 use super::run::{CudaRunError, Runner, check_areas};
 use super::views::Table;
 use crate::kernels::NnKernels;

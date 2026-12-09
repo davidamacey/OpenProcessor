@@ -9,7 +9,7 @@
 //! `[batch][oh][ow][oc]`.
 
 use super::real::Real;
-use crate::shape::{Activation, ConvShape, Layout};
+use crate::shape::{Activation, ConvShape, Layout, MapShape};
 
 /// A residual input: a view and its layout, added after the activation.
 #[derive(Debug, Clone, Copy)]
@@ -195,4 +195,47 @@ pub fn dwconv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
             finish(acc, op.bias[ch], op, n, y * ow + x, ch)
         })
         .collect()
+}
+
+/// The max-blur pool (`conv_maxblur_f32`): a 2 x 2 max pool at stride 1 and a depthwise 3 x 3
+/// convolution at stride 2 of the pooled map with `weight` `[9][c]`, both padded by one at the end,
+/// no bias; a NaN is kept by the pool. Dense output `[batch][oh][ow][c]`.
+///
+/// # Panics
+///
+/// On a degenerate shape or operands shorter than the shape reads (the launcher checks both).
+pub fn max_blur<R: Real>(shape: &MapShape, src: &[R], layout: Layout, weight: &[R]) -> Vec<R> {
+    let MapShape { batch, h, w, c } = *shape;
+    let (oh, ow) = shape
+        .max_blur_size()
+        .unwrap_or_else(|e| panic!("max blur shape: {e}"));
+    let mut out = Vec::with_capacity(batch * oh * ow * c);
+    for n in 0..batch {
+        for y in 0..oh {
+            for x in 0..ow {
+                for ch in 0..c {
+                    let mut acc = R::ZERO;
+                    for ky in 0..3 {
+                        for kx in 0..3 {
+                            let (py, px) = (2 * y + ky, 2 * x + kx);
+                            if py < h && px < w {
+                                let mut best = R::NEG_INFINITY;
+                                for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                                    if py + dy < h && px + dx < w {
+                                        let v = src[layout.at(n, (py + dy) * w + px + dx, ch)];
+                                        if v > best || v.is_nan() {
+                                            best = v;
+                                        }
+                                    }
+                                }
+                                acc = acc + best * weight[(ky * 3 + kx) * c + ch];
+                            }
+                        }
+                    }
+                    out.push(acc);
+                }
+            }
+        }
+    }
+    out
 }

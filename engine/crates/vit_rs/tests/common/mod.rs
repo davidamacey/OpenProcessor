@@ -5,7 +5,7 @@
     reason = "each integration test uses a different subset of the helpers"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpu_nn::net::cuda::{Op, launches};
 use gpu_nn::net::host::word_index;
@@ -54,8 +54,22 @@ impl Golden {
     }
 
     /// Reads `golden.safetensors` of the fixture folder `dir`.
-    pub fn open(dir: &std::path::Path) -> Self {
+    pub fn open(dir: &Path) -> Self {
         Self(std::fs::read(dir.join("golden.safetensors")).expect("golden.safetensors"))
+    }
+
+    /// The `i32` values of `name`.
+    pub fn i32s(&self, name: &str) -> Vec<i32> {
+        let store = SafeTensors::deserialize(&self.0).expect("a safetensors file");
+        store
+            .tensor(name)
+            .unwrap_or_else(|_| panic!("{name}"))
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| i32::from_le_bytes(*b))
+            .collect()
     }
 
     /// The values of the `int64` tensor `name`.

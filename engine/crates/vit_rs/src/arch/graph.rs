@@ -23,12 +23,12 @@
 //! padding.
 
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
-use gpu_nn::net::{FirstConv, Program, ProgramInput, Step, View};
+use gpu_nn::net::{FirstConv, Program, ProgramInput, Step, View, WeightId};
 use gpu_nn::shape::Activation;
 
+use super::builder::{self, WeightPlan, channels};
 use super::spec::{Bucket, PeSpec};
 use crate::SpecError;
-use crate::builder::channels;
 
 /// Where a weight of the program comes from: a tensor of the checkpoint, verbatim or re-laid, or
 /// a table made at load from tensors and the bucket.
@@ -64,21 +64,6 @@ pub enum WeightSource {
     Zeros,
 }
 
-impl From<String> for WeightSource {
-    fn from(name: String) -> Self {
-        Self::Plain(name)
-    }
-}
-
-/// One weight of the program: its source and its element count.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeightPlan {
-    /// Where it comes from.
-    pub source: WeightSource,
-    /// Elements, which the program declares for validation.
-    pub len: usize,
-}
-
 /// Where a lowering stops, for the tests that compare an intermediate stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -99,13 +84,27 @@ pub enum Stop {
 pub struct Lowered {
     /// The launches.
     pub program: Program,
-    /// The weights the program reads, in [`gpu_nn::net::WeightId`] order.
-    pub weights: Vec<WeightPlan>,
+    /// The weights the program reads, in [`WeightId`] order.
+    pub weights: Vec<WeightPlan<WeightSource>>,
     /// The bucket lowered.
     pub bucket: Bucket,
 }
 
-type Builder = crate::builder::Builder<WeightSource>;
+type Builder = builder::Builder<WeightSource>;
+
+impl Builder {
+    fn plain(&mut self, name: &str, len: usize) -> WeightId {
+        self.weight(WeightSource::Plain(name.to_owned()), len)
+    }
+
+    /// The gain and bias of the layer norm `prefix`.
+    fn norm_params(&mut self, prefix: &str, width: usize) -> (WeightId, WeightId) {
+        (
+            self.plain(&format!("{prefix}.weight"), width),
+            self.plain(&format!("{prefix}.bias"), width),
+        )
+    }
+}
 
 /// Lowers `spec` at `size` (one of its buckets) and stops where asked.
 ///
@@ -144,19 +143,10 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
             }
         }
     };
+    let (program, weights) = b.finish(ProgramInput::Planes { hw: (size, size) }, output.buf);
     Ok(Lowered {
-        program: Program {
-            buffers: b.buffers,
-            weights: b.descs,
-            steps: b.steps,
-            input: ProgramInput::Planes { hw: (size, size) },
-            output: output.buf,
-        },
-        weights: b
-            .weights
-            .into_iter()
-            .map(|(source, len)| WeightPlan { source, len })
-            .collect(),
+        program,
+        weights,
         bucket,
     })
 }

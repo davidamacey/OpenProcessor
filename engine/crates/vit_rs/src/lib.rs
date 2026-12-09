@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arch;
-mod builder;
+pub mod cct;
 pub mod clip;
 mod error;
 pub mod exec;

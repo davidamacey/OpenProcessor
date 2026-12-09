@@ -11,6 +11,7 @@
 use super::emulate::{WARP, butterfly};
 use super::real::Real;
 use super::storage::Storage;
+use crate::kernels::attn::MAX_HEAD_DIM;
 use crate::shape::{Layout, RopeShape, RowsShape, SdpaShape};
 
 /// The half-split rotary embedding (`attn_rope_*`): per token and head, `out[j] = x[j] cos[j] -
@@ -144,13 +145,14 @@ pub fn sdpa_oracle(shape: &SdpaShape, views: &SdpaViews<'_, f64>) -> Vec<f64> {
 }
 
 /// Attention as `attn_sdpa_*` writes it: one warp per query row, lane `l` holding the channels
-/// `l + 32 t`; a score is the lanes' partial dot products (`t` ascending) added by an xor
-/// butterfly, then the online-softmax recurrence in FP32, the output divided by the running sum
-/// and rounded once. Dense output `[batch][lq][heads * head_dim]`.
+/// `l + 32 t` below `head_dim` (a lane past the end of the head holds none and adds 0); a score is
+/// the lanes' partial dot products (`t` ascending) added by an xor butterfly, then the
+/// online-softmax recurrence in FP32, the output divided by the running sum and rounded once.
+/// Dense output `[batch][lq][heads * head_dim]`.
 ///
 /// # Panics
 ///
-/// When a view is shorter than the shape reads or `head_dim` is not a multiple of 32.
+/// When a view is shorter than the shape reads or `head_dim` is 0 or above 128.
 pub fn sdpa_emulate<S: Storage>(shape: &SdpaShape, views: &SdpaViews<'_, S>) -> Vec<S> {
     let SdpaShape {
         batch,
@@ -161,11 +163,8 @@ pub fn sdpa_emulate<S: Storage>(shape: &SdpaShape, views: &SdpaViews<'_, S>) -> 
         scale,
         causal,
     } = *shape;
-    assert!(
-        head_dim > 0 && head_dim.is_multiple_of(WARP),
-        "sdpa head width"
-    );
-    let per_lane = head_dim / WARP;
+    assert!(head_dim > 0 && head_dim <= MAX_HEAD_DIM, "sdpa head width");
+    let per_lane = head_dim.div_ceil(WARP);
     let mut out = Vec::with_capacity(batch * lq * heads * head_dim);
     for n in 0..batch {
         for qi in 0..lq {
@@ -178,7 +177,7 @@ pub fn sdpa_emulate<S: Storage>(shape: &SdpaShape, views: &SdpaViews<'_, S>) -> 
                     let k = |c: usize| views.k.0[views.k.1.at(n, j, base + c)].load();
                     let mut lanes = [0.0f32; WARP];
                     for (lane, slot) in lanes.iter_mut().enumerate() {
-                        for t in 0..per_lane {
+                        for t in (0..per_lane).filter(|t| lane + WARP * t < head_dim) {
                             *slot += q(lane + WARP * t) * k(lane + WARP * t);
                         }
                     }

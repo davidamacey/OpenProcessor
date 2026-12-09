@@ -4,9 +4,10 @@
 //! names the one tensor and the re-layout the program's step reads: the identity, a convolution's
 //! taps moved to the kernels' layouts, a matrix transposed, the leading rows of a table, or zeros.
 
-use gpu_nn::net::Program;
+use gpu_nn::net::vit::{LayerNorm, Linear};
+use gpu_nn::net::{BufferId, Program, ProgramInput, Step, View, WeightId};
 
-use crate::builder::Builder;
+use crate::arch::builder::{Builder, WeightPlan};
 use crate::weights::{Checkpoint, LoadError};
 
 /// How a weight of the program is made.
@@ -57,51 +58,72 @@ pub enum Recipe {
     Zeros,
 }
 
-impl From<String> for Recipe {
-    fn from(name: String) -> Self {
-        Self::Plain(name)
-    }
-}
-
-/// One weight of the program: its recipe and its element count (which the program declares).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeightPlan {
-    /// How it is made.
-    pub source: Recipe,
-    /// Elements.
-    pub len: usize,
-}
-
 /// A lowered tower: the launches and the recipe of each weight, in [`gpu_nn::net::WeightId`] order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lowered {
     /// The launches.
     pub program: Program,
     /// The weights the program reads.
-    pub weights: Vec<WeightPlan>,
+    pub weights: Vec<WeightPlan<Recipe>>,
 }
 
-impl Lowered {
-    /// The program of a finished builder and its output buffer.
-    pub(crate) fn of(
-        b: Builder<Recipe>,
-        input: gpu_nn::net::ProgramInput,
-        output: gpu_nn::net::BufferId,
-    ) -> Self {
-        Self {
-            program: Program {
-                buffers: b.buffers,
-                weights: b.descs,
-                steps: b.steps,
-                input,
-                output,
-            },
-            weights: b
-                .weights
-                .into_iter()
-                .map(|(source, len)| WeightPlan { source, len })
-                .collect(),
-        }
+/// The conveniences of the CLIP-family lowerings over the shared builder.
+impl Builder<Recipe> {
+    /// A checkpoint tensor as it is.
+    pub(crate) fn plain(&mut self, name: &str, len: usize) -> WeightId {
+        self.weight(Recipe::Plain(name.to_owned()), len)
+    }
+
+    /// The gain and bias of the layer norm `prefix`.
+    pub(crate) fn norm_params(&mut self, prefix: &str, width: usize) -> (WeightId, WeightId) {
+        (
+            self.plain(&format!("{prefix}.weight"), width),
+            self.plain(&format!("{prefix}.bias"), width),
+        )
+    }
+
+    /// `dst = src * W^T + b` with the tensors `{name}.weight` and `{name}.bias`.
+    pub(crate) fn linear(
+        &mut self,
+        name: &str,
+        (src, dst, residual): (View, View, Option<View>),
+        rows: usize,
+    ) {
+        let weight = self.plain(&format!("{name}.weight"), dst.c * src.c);
+        let bias = self.plain(&format!("{name}.bias"), dst.c);
+        self.push(Step::Linear(Linear {
+            src,
+            dst,
+            residual,
+            weight,
+            bias,
+            rows,
+        }));
+    }
+
+    /// A layer norm with the tensors of `prefix`.
+    pub(crate) fn layer_norm(
+        &mut self,
+        prefix: &str,
+        (src, dst): (View, View),
+        rows: usize,
+        eps: f32,
+    ) {
+        let (weight, bias) = self.norm_params(prefix, src.c);
+        self.push(Step::LayerNorm(LayerNorm {
+            src,
+            dst,
+            weight,
+            bias,
+            rows,
+            eps,
+        }));
+    }
+
+    /// The program fed `input` that answers `output`, and its weights.
+    pub(crate) fn lowered(self, input: ProgramInput, output: BufferId) -> Lowered {
+        let (program, weights) = self.finish(input, output);
+        Lowered { program, weights }
     }
 }
 
@@ -177,7 +199,7 @@ fn make(recipe: &Recipe, len: usize, ckpt: &Checkpoint) -> Result<Vec<f32>, Load
 /// [`LoadError::Tensor`] for a tensor the program needs that the checkpoint lacks, a tensor of
 /// another size than the recipe reads, or a built weight whose length is not the one the program
 /// declared.
-pub fn build(plan: &[WeightPlan], ckpt: &Checkpoint) -> Result<Vec<Vec<f32>>, LoadError> {
+pub fn build(plan: &[WeightPlan<Recipe>], ckpt: &Checkpoint) -> Result<Vec<Vec<f32>>, LoadError> {
     plan.iter()
         .map(|weight| {
             let values = make(&weight.source, weight.len, ckpt)?;

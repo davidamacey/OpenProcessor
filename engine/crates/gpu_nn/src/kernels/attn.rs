@@ -183,7 +183,7 @@ impl Attn {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for an empty shape, a head width that is not 32, 64, 96 or 128, or keys
+    /// [`Error::Unsupported`] for an empty shape, a head width of 0 or above 128, or keys
     /// and values of different layouts;
     /// [`Error::BufferLength`] when a view does not cover the shape; a launch error.
     pub fn sdpa<T: Element>(
@@ -211,10 +211,10 @@ impl Attn {
                 "a causal attention is self-attention: as many queries as keys",
             ));
         }
-        if head_dim == 0 || head_dim > MAX_HEAD_DIM || !head_dim.is_multiple_of(32) {
+        if head_dim == 0 || head_dim > MAX_HEAD_DIM {
             return Err(unsupported(
                 context,
-                format!("head width {head_dim} is not 32, 64, 96 or {MAX_HEAD_DIM}"),
+                format!("head width {head_dim} is not 1 to {MAX_HEAD_DIM}"),
             ));
         }
         let c = heads * head_dim;

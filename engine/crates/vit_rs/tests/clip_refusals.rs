@@ -120,8 +120,17 @@ fn an_inconsistent_image_spec_is_refused() {
 fn forms_and_geometries_of_the_text_tower_that_are_not_built_are_refused() {
     let error = text_with(|s| s["pool_type"] = "first".into()).expect_err("pool");
     assert!(matches!(error, SpecError::NotBuilt(_)), "{error}");
+    // The attention kernel takes a head of 1 to 128 channels; 160 is past it.
+    let error = text_with(|s| {
+        s["width"] = 160.into();
+        s["heads"] = 1.into();
+    })
+    .expect_err("a head of 160 channels");
+    assert!(
+        matches!(&error, SpecError::Spec(m) if m.contains("head width")),
+        "{error}"
+    );
     for (what, edit) in [
-        ("a head of 48 channels", ("heads", serde_json::json!(4))),
         ("no layers", ("layers", serde_json::json!(0))),
         ("a fractional MLP", ("mlp_ratio", serde_json::json!(2.3))),
     ] {

@@ -310,3 +310,79 @@ pub fn conv_dw_f32(
         )
     };
 }
+
+/// The max-blur pool of an anti-aliased stem (`MaxBlurPooling2D`): a 2 x 2 max pool at stride 1
+/// padded by one at the end (padding is minus infinity; a NaN is kept), then a depthwise 3 x 3
+/// convolution at stride 2 of the pooled map, padded by one at the end (zeros), no bias and no
+/// activation. The pooled value of a tap is computed where the tap reads it, so no intermediate
+/// map exists; the sum is in the order of [`conv_dw_f32`] (kernel row, kernel column).
+///
+/// `weight` is `[9][c]` (`[ky * 3 + kx][c]`). The output is `oh = (h - 2) / 2 + 1` by
+/// `ow = (width - 2) / 2 + 1`. Launch as [`conv_nhwc_f32`] with `c` threads per output pixel.
+#[kernel]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+)]
+pub fn conv_maxblur_f32(
+    src: &[f32],
+    weight: &[f32],
+    mut dst: DisjointSlice<f32>,
+    batch: u32,
+    h: u32,
+    width: u32,
+    c: u32,
+    oh: u32,
+    ow: u32,
+    src_pix: u32,
+    src_img: u32,
+    dst_pix: u32,
+    dst_img: u32,
+) {
+    let i = thread::index_1d().get();
+    let (c, ow, oh) = (c as usize, ow as usize, oh as usize);
+    if i >= batch as usize * oh * ow * c {
+        return;
+    }
+    let (ch, x, y, n) = split(i, c, ow, oh);
+    let (h, width) = (h as usize, width as usize);
+    let mut acc = 0.0f32;
+    let mut ky = 0;
+    while ky < 3 {
+        let mut kx = 0;
+        while kx < 3 {
+            let (py, px) = (2 * y + ky, 2 * x + kx);
+            if py < h && px < width {
+                let mut best = f32::NEG_INFINITY;
+                let mut dy = 0;
+                while dy < 2 {
+                    let mut dx = 0;
+                    while dx < 2 {
+                        if py + dy < h && px + dx < width {
+                            let v = src[n * src_img as usize
+                                + ((py + dy) * width + px + dx) * src_pix as usize
+                                + ch];
+                            if v > best || v.is_nan() {
+                                best = v;
+                            }
+                        }
+                        dx += 1;
+                    }
+                    dy += 1;
+                }
+                acc += best * weight[(ky * 3 + kx) * c + ch];
+            }
+            kx += 1;
+        }
+        ky += 1;
+    }
+    // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns the
+    // element `(n, y, x, ch)` of the view.
+    unsafe {
+        store(
+            &mut dst,
+            n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch,
+            acc,
+        )
+    };
+}

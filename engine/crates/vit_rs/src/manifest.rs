@@ -11,23 +11,27 @@ use serde::Deserialize;
 
 use crate::SpecError;
 
-/// The families this crate builds: the PE image tower, the MobileCLIP image tower and the CLIP-style
-/// text towers. Each family's own spec reader refuses the others' manifests.
-const ARCHITECTURES: [&str; 3] = ["pe", "mobileclip", "clip_text"];
+/// The families this crate builds: the PE image tower, the MobileCLIP image tower, the CLIP-style
+/// text towers and the plate reader. Each family's own spec reader refuses the others' manifests.
+const ARCHITECTURES: [&str; 4] = ["pe", "mobileclip", "clip_text", "cct"];
 
 /// `model.json`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Manifest {
     /// The model's name.
     pub name: String,
-    /// The family: `pe`, `mobileclip` or `clip_text`.
+    /// The family: `pe`, `mobileclip`, `clip_text` or `cct`.
     pub architecture: String,
     /// The variant, `core-l14-336`.
     pub scale: String,
     /// `[3, height, width]` of the checkpoint's own input size.
     pub input_shape: Vec<usize>,
-    /// The family's own graph attributes (`arch::PeSpec`).
+    /// The family's own graph attributes (`arch::PeSpec`, `cct::CctSpec`).
     pub spec: serde_json::Value,
+    /// The classes of a model that classifies, by name (the reader's alphabet, a character each);
+    /// empty for one that does not.
+    #[serde(default)]
+    pub class_names: Vec<String>,
     /// The weight file.
     pub file: FileEntry,
     /// Every tensor of the weight file.

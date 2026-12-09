@@ -22,6 +22,6 @@ mod program;
 pub mod vit;
 
 pub use program::{
-    Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program,
-    ProgramError, ProgramInput, RowForm, Step, View, WeightDesc, WeightId,
+    Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, MaxBlur, Pool,
+    Program, ProgramError, ProgramInput, RowForm, Step, View, WeightDesc, WeightId,
 };

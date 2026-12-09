@@ -35,6 +35,7 @@
 //! place.
 
 mod clip;
+mod clip_ops;
 mod heads;
 pub mod lower;
 mod run;
@@ -45,10 +46,11 @@ mod transformer;
 )]
 mod views;
 
+pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
-    AttnOp, ConvOp, DecodeOp, EotOp, FirstOp, GatherOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp,
-    LinearOp, LowerError, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, ScaleOp, SdpaOp, Span,
-    Spans, launches,
+    AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
+    LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
+    launches,
 };
 pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};

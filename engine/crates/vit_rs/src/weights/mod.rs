@@ -16,7 +16,7 @@ use std::path::Path;
 use gpu_runtime::{Dtype, Sha256Digest, WeightError, WeightFile};
 
 use crate::SpecError;
-use crate::arch::{Bucket, PeSpec, TensorPlan, WeightPlan, check_manifest};
+use crate::arch::{Bucket, PeSpec, TensorPlan, WeightPlan, WeightSource, check_manifest};
 use crate::manifest::Manifest;
 
 /// Why a model's weights were refused.
@@ -131,7 +131,7 @@ pub fn read(
 /// [`LoadError::Tensor`] for a tensor the program needs that the checkpoint lacks, or a built
 /// weight whose length is not the one the program declared.
 pub fn build(
-    plan: &[WeightPlan],
+    plan: &[WeightPlan<WeightSource>],
     ckpt: &Checkpoint,
     spec: &PeSpec,
     bucket: Bucket,

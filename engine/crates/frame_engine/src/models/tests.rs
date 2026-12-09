@@ -17,6 +17,7 @@ use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
 
 use super::clip::ClipBuilder;
+use super::identity_text::{IdentityTextBuilder, IdentityTextError};
 use super::in_process::{Queueing, job_refusal};
 use super::job::{InferJob, InputSpan, Outputs, Ready, ShapeKey, rows};
 use super::pe::{PeBuilder, PeError};
@@ -770,4 +771,65 @@ fn loading_a_clip_tower_is_refused_until_the_device_session_is_wired() {
             "{folder}: {text}"
         );
     }
+}
+
+fn reader_manifest(architecture: &str) -> vit_rs::manifest::Manifest {
+    let alphabet: Vec<String> = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+        .chars()
+        .map(String::from)
+        .collect();
+    vit_rs::manifest::Manifest::parse(
+        &serde_json::json!({
+            "name": "identity_text_reader",
+            "architecture": architecture,
+            "scale": "cct-s-v2-global",
+            "input_shape": [3, 64, 128],
+            "class_names": alphabet,
+            "file": {"name": "model.safetensors", "sha256": "0".repeat(64)},
+            "tensors": {},
+            "verification": {"passed": true},
+            "spec": {
+                "family": "cct", "input_channels": 3, "input_height": 64, "input_width": 128,
+                "stem_channels": [48, 80, 96, 112], "patch": 2, "grid_height": 16,
+                "grid_width": 32, "tokens": 512, "width": 112, "heads": 2, "mlp_ratio": 1.0,
+                "layers": 5, "post_layers": 3, "reducer_heads": 4, "slots": 10, "classes": 37,
+                "pad_char": "_",
+            },
+        })
+        .to_string(),
+    )
+    .expect("a reader manifest")
+}
+
+#[test]
+fn the_identity_text_builder_reports_the_scratch_of_its_plan_and_a_batch_needs_more() {
+    let builder = IdentityTextBuilder::new(&reader_manifest("cct")).expect("a reader");
+    let scratch =
+        |batch: u32| ModelBuilder::<FakeDevice>::scratch_bytes(&builder, batch).expect("a plan");
+    assert!(scratch(1) > 0);
+    assert!(scratch(8) > scratch(1), "a batch needs more than one crop");
+}
+
+#[test]
+fn a_manifest_that_is_not_the_reader_is_refused_at_construction() {
+    let error = IdentityTextBuilder::new(&reader_manifest("pe")).expect_err("not a reader");
+    assert!(matches!(
+        error,
+        IdentityTextError::Spec(vit_rs::SpecError::UnknownArchitecture(_))
+    ));
+}
+
+#[test]
+fn loading_the_reader_is_refused_until_the_device_session_is_wired() {
+    let c = card();
+    let builder = IdentityTextBuilder::new(&reader_manifest("cct")).expect("a reader");
+    let error = c
+        .registry
+        .load(&ModelId::new("identity_text_reader"), builder, batcher(8))
+        .expect_err("no wired device session");
+    let text = error.to_string();
+    assert!(
+        text.contains("device session is not wired") && text.contains("model server"),
+        "{text}"
+    );
 }

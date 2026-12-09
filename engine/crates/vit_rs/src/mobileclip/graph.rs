@@ -29,7 +29,7 @@ use gpu_nn::shape::Activation;
 use super::spec::{MciSpec, Mixer, out_side};
 use super::tensors::squeeze_width;
 use crate::SpecError;
-use crate::builder::{Builder, channels};
+use crate::arch::builder::{Builder, channels};
 use crate::clip::{Lowered, Recipe};
 use crate::manifest::Manifest;
 
@@ -54,7 +54,7 @@ struct Tower<'a> {
 
 impl Tower<'_> {
     fn mark(&mut self, name: impl Into<String>, map: View) {
-        self.marks.push((name.into(), map, self.b.steps.len()));
+        self.marks.push((name.into(), map, self.b.steps_len()));
     }
 
     fn gelu(&mut self, x: View, rows: usize) {
@@ -305,7 +305,7 @@ impl Tower<'_> {
             dst: pooled,
             in_hw: hw,
         }));
-        let pooled_end = self.b.steps.len();
+        let pooled_end = self.b.steps_len();
         let projected = self.b.buffer(1, spec.output_dim);
         let weight = self.b.weight(
             Recipe::Transposed {
@@ -364,7 +364,7 @@ pub fn lower(spec: &MciSpec, manifest: &Manifest, stop: &Stop) -> Result<Lowered
         eps: 1e-12,
     }));
     let (steps, output) = match stop {
-        Stop::Embedding => (t.b.steps.len(), embedding),
+        Stop::Embedding => (t.b.steps_len(), embedding),
         Stop::Pooled => (pooled_steps, pooled),
         Stop::Stage(name) => {
             let (_, map, steps) = t
@@ -375,9 +375,8 @@ pub fn lower(spec: &MciSpec, manifest: &Manifest, stop: &Stop) -> Result<Lowered
             (*steps, *map)
         }
     };
-    t.b.steps.truncate(steps);
-    Ok(Lowered::of(
-        t.b,
+    t.b.truncate_steps(steps);
+    Ok(t.b.lowered(
         ProgramInput::Planes {
             hw: (spec.size(), spec.size()),
         },

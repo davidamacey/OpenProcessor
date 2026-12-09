@@ -20,7 +20,7 @@ use gpu_nn::net::{ProgramInput, Step, View};
 
 use super::spec::TextSpec;
 use crate::SpecError;
-use crate::builder::{Builder, channels};
+use crate::arch::builder::{Builder, channels};
 use crate::clip::{Lowered, Recipe};
 
 /// Where a lowering stops, for the tests that compare an intermediate stage.
@@ -88,8 +88,7 @@ pub fn lower(spec: &TextSpec, tokens: usize, stop: Stop) -> Result<Lowered, Spec
             }
         }
     };
-    Ok(Lowered::of(
-        b,
+    Ok(b.lowered(
         ProgramInput::Tokens {
             len: tokens,
             vocab: spec.vocab_size,

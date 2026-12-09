@@ -7,6 +7,6 @@ mod device;
 mod host;
 mod recipe;
 
-pub use device::{ClipInput, DeviceError, DeviceSession, ImageFiles, TextFiles};
+pub use device::DeviceSession;
 pub use host::HostSession;
-pub use recipe::{Lowered, Recipe, WeightPlan, build};
+pub use recipe::{Lowered, Recipe, build};
