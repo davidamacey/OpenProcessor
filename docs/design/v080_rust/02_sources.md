@@ -287,14 +287,14 @@ on the graph each engine is built from, with the same in-graph `uint8` prefix, f
 | YOLO11 s segment | 64 photos | 498 of 498 rows; box 7.6e-4 px; score 4.1e-6; mask IoU min 0.99997, differing pixels at most 2.4e-6 of a mask | box and score as detect; mask: none in the profile | pass; mask figures proposed below |
 | YOLO11 s pose | 64 photos | 127 of 127 rows; box 1.5e-4 px; score 1.5e-6; key points 5.6e-4 px; visibility 4.1e-6 | box and score as detect; key points: none | pass |
 | YOLO26 s pose | 64 photos | 120 rows at 0.25, 175 at 0.05, all found; box 4.3e-4 px; score 3.9e-5; key points 5.8e-4 px; visibility 8.9e-6 | as above | pass |
-| YOLO26 s segment | 64 photos | 483 rows at 0.25, 1,092 at 0.05, all found, none extra; box 8.6e-4 px at 0.25 but 2.2e-3 px at 0.05; score 1.18e-4; mask IoU min 0.99808, differing pixels at most 6.3e-5 | 1e-3 px; 1e-4 | **miss, below** (box at 0.05 and score) |
+| YOLO26 s segment | 64 photos | 483 rows at 0.25, 1,092 at 0.05, all found, none extra; box 8.6e-4 px at 0.25 but 2.2e-3 px at 0.05; score 1.18e-4; mask IoU min 0.99808, differing pixels at most 6.3e-5 | 1e-3 px; 1e-4 | **miss, below**; re-measured in wave 1c |
 | MobileCLIP2 S2 image | 32 photos at 256 | cosine min 1.0000000 (0.99999999995), max abs 1.6e-6 | cosine 0.99999 | pass |
 | MobileCLIP2 S2 text | 20 prompts, 77 ids | cosine min 1.0000000, max abs 3.0e-7 | cosine 0.99999 | pass |
 | PE-Core text | 20 prompts, 32 ids | cosine min 1.0000000, max abs 2.4e-7 | cosine 0.99999 | pass |
 | PP-OCRv6 recogniser | 32 word crops at two widths | probabilities max abs 9.5e-6 (width 160), 2.6e-5 (320); greedy reading identical on every line | 1e-4; identical text | pass |
 | Plate reader | 64 plate crops | probabilities max abs 9.2e-6; reading identical on every crop | 1e-4; identical text | pass |
 | PP-OCRv6 detector | 16 + 16 photos at 640 x 640 and 736 x 960 | probability map max abs 1.8e-4 and 5.1e-4 (145 of 6.6 million pixels above 1e-4 over 16 photos at 640 x 640, 1,107 of 11.3 million at 736 x 960, all where the map is between 0.3 and 0.65); no pixel on the other side of the 0.3 cut | 1e-4 | **miss, below** |
-| Plate detector | none | not run: yolors refuses the file, below | 1e-3 px; 1e-4 | **blocked, below** |
+| Plate detector | none | not run: yolors refuses the file, below | 1e-3 px; 1e-4 | **blocked; fixed and run in wave 1c, below** |
 | BI-1 (batch of 8 against alone) | every family above | bit-identical (first image of the 8 for YOLO) | identical | pass |
 | PE-Core converter check | real L14 checkpoint | worst relative error 6.8e-6 against a float64 reference, `verification.passed` true | 1e-4 | fixed, below |
 
@@ -323,7 +323,7 @@ and not model dependent; here the detector is judged on its map and on the pixel
   against float64 6.8e-5 and 3.4e-4 px (12 photos, rows at 0.25). Two FP32 implementations of this network cannot be told apart to better than the sum, so the bars are tighter than an FP32 against FP32
   comparison can resolve on this head; the YOLO11 segment, YOLO11 and YOLO26 pose heads and the YOLO26 s detector of
   wave 1 are inside them. Mask IoU of 0.998 on 483 rows has no bar yet.
-- *Plate detector blocked.* The published plate detector (`identity_text_detector`, YOLO26 n, one class) keeps the class
+- *Plate detector blocked (fixed and run in wave 1c, below).* The published plate detector (`identity_text_detector`, YOLO26 n, one class) keeps the class
   tower of the 80-class model it was trained from: `model.23.one2one_cv3.0.0.1.conv.weight` is `[80, 64, 1, 1]`.
   Ultralytics sets the width at construction (`c3 = max(ch[0], min(nc, 100))` of the class count it was built with);
   the converter handles it (`_skeleton(.., tower_nc)`) and the folder converted on 8 Dec records the real widths in its
@@ -387,6 +387,57 @@ stub in the container: the script only reads a commit id), `video_stages` and `v
 **GPU memory.** Sampled every 0.5 s: the sam3rs parity run reached 6,391 MiB on the card (1,570 MiB of that was other
 processes), so about 4.8 GiB for the lane; the model-crate runs peaked at about 1.8 GiB (a sample of 3,089 MiB during YOLO26 s
 segment, 1,305 MiB of it another process's video engine). The 40 GB cap was never approached.
+
+### Wave 1c: plate detector fixed and run, YOLO26 s segment noise floor (9 Dec 2026, lane v8-g1c-fixes)
+
+Same card, inputs, references and judge as wave 1b (RTX A6000, GPU 0, FP32, batch of 8, `real_compare.py`); the plate
+detector was converted on the host with `python -m weights.yolo convert` (ONNX Runtime 1.30 CPU FP32 reference, the engine
+file is built from the same ONNX), and its reference rows are the wave 1b ONNX Runtime run on 64 Open Images plate photos
+letterboxed to 640.
+
+| Family | Inputs | Measured | Bar | Verdict |
+|---|---|---|---|---|
+| Plate detector (`identity_text_detector`, YOLO26 n, one class) | 64 Open Images photos with plates | 77 of 77 rows at 0.25 and 107 of 107 at 0.05 found, none missing, none extra; min IoU 0.999996; box max abs 6.1e-5 px; score max abs 8.3e-6; batch of 8 equals the image alone bit for bit | 1e-3 px; 1e-4; identical keep set | pass |
+| Converter check of the same file | the converter's street and faces photos | `verified, worst relative error 1.0e-5` (it stopped at `faces.scores` 1.24e-4 before) | 1e-4 | fixed |
+
+**Plate detector, two defects, both fixed.**
+
+- *`yolors` took the class tower width from the class count.* The ONNX of the plate detector keeps the 80-class tower
+  (`one2one_cv3.0.0.1.conv.weight` `[80, 64, 1, 1]`, one class), and `c3 = max(ch[0], min(nc, 100))` is what Ultralytics
+  8.4.220 `Detect.__init__` builds at construction; a model that is given other classes keeps its tower and has only
+  its last convolution replaced. The width is now read from the converter's description of the head's class branch
+  (`Spec::class_hidden`); the three levels must agree and the output convolution must read it and write the classes, or the
+  manifest is refused. Test `wide_class_tower.rs` on a synthetic one-class model with a 20-class tower: it failed first with the
+  real file's message (`has shape [20, 8, 1, 1], the architecture needs [8, 8, 1, 1]`).
+- *The converter compared noise.* On the faces photo the model finds nothing; its end-to-end head still returns 300 top-k rows
+  of scores 1e-4 to 1e-3, whose float noise (1.2e-4 relative) is large next to them. An image whose best reference row is under
+  0.25 (Ultralytics' `conf`, the registry's `NMS_CONF`) is now compared as empty: the file must find no row at or over it
+  either. An image with a detection is compared row by row as before (the street photo has the bus plate at 0.81); the
+  raw head and every layer are still compared on every image.
+
+**YOLO26 s segment: the noise floor of FP32 against FP32, 64 photos.** Rows matched to the float64 forward of the same
+`.pt` (the truth), by class and IoU 0.9, no row missing or extra in any pairing (483 rows at 0.25, 1,092 at 0.05):
+
+| Pair | box max abs px at 0.25 | box at 0.05 | score max abs |
+|---|---|---|---|
+| PyTorch FP32 against float64 (the reference's own noise) | 4.0e-4 | 9.5e-4 | 6.6e-5 |
+| engine against float64 | 9.9e-4 | 2.5e-3 | 6.8e-5 |
+| engine against PyTorch FP32 (what the gate judges) | 8.6e-4 | 2.2e-3 | 1.18e-4 |
+
+The bar of an FP32 implementation against FP32 is twice the reference's own noise: **score 1.3e-4, box 8.1e-4 px at 0.25 and
+1.9e-3 px at 0.05** (the 1e-4 and 1e-3 of the plan were set before any measurement). The engine meets the score bar, and meets
+the box bar except on a tail: 6 % over at 0.25 and 14 % over at 0.05. The distribution of the engine's box errors is the same as
+PyTorch's (median 1.9e-5 px for both, 90th percentile 6.7e-5 against 6.2e-5, 99th 2.9e-4 against 2.6e-4, over 1,092 rows); the
+excess is three rows of 1,092 above 9e-4 px (2.5e-3, 1.5e-3, 9.9e-4), where PyTorch is at 3.5e-4, 1.9e-4 and 1.3e-4 on the same rows;
+PyTorch with other conv algorithms (oneDNN off, one thread) stays at or under 8e-4 on them.
+
+*Root cause.* The same as the PP-OCRv6 detector's miss, the order of the sums in `conv_nhwc_f32`: the host emulation of the kernels
+(sequential FP32 sums) reproduces the worst row (photo 11, a car at score 0.106: 3.1e-3 px, the device 2.5e-3) and nothing
+else of that photo is above 8e-5; accumulating the dense convolutions of the host runner in float64 and rounding once (a
+throwaway experiment, not committed) takes that row to 6e-4, inside PyTorch's spread. So it is not a layout, weight or
+decode defect, and the score and every other row are fine; the remaining miss is a few anchors whose box distance is steep
+in the P5 level. Whether to change the kernel (blocked or pairwise accumulation) or to set the box bar at the
+measured 2.2e-3 px at 0.05 is the owner's decision, the same one as for the PP-OCRv6 detector; the bar is not widened here.
 
 ### Window WG and family decisions
 
