@@ -3,7 +3,9 @@
 //! with equal scores and the end-to-end decode's coordinates.
 
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv};
-use gpu_nn::reference::yolo::{attn_oracle, decode_rows, dfl, gather_scores, maxpool5, upsample2};
+use gpu_nn::reference::yolo::{
+    attn_oracle, avgpool, decode_rows, dfl, gather_scores, maxpool5, upsample2,
+};
 use gpu_nn::shape::{Activation, AttnShape, ConvShape, Layout, Levels, MapShape};
 
 fn shape(
@@ -93,6 +95,39 @@ fn the_dense_sum_adds_sixteen_block_sums_to_a_group_sum_first() {
         src[16 * block] = 1.0;
     }
     assert_eq!(unit_sum_f32(&src), 16_777_220.0);
+}
+
+/// The global mean of a one-channel map of one row of `src.len()` pixels, in the kernel's FP32 order.
+fn mean_f32(src: &[f32]) -> f32 {
+    let shape = MapShape {
+        batch: 1,
+        h: 1,
+        w: src.len(),
+        c: 1,
+    };
+    avgpool(&shape, src, Layout::dense(1, src.len(), 1))[0]
+}
+
+#[test]
+fn the_global_mean_adds_sixteen_pixels_to_a_block_sum_first() {
+    // 2^24 followed by 39 ones: the blocks of 16 give 2^24, 16 and 8, the sum 16 777 240, the mean
+    // 419 431 (a sequential sum keeps 2^24 and gives 419 430.4).
+    let mut src = vec![1.0f32; 40];
+    src[0] = 16_777_216.0;
+    assert_eq!(mean_f32(&src), 419_431.0);
+}
+
+#[test]
+fn the_global_mean_adds_sixteen_block_sums_to_a_group_sum_first() {
+    // 2^24 and a one at the start of each of the 19 blocks after it, 320 pixels: the first group of
+    // 256 pixels loses its 15 ones next to 2^24, the second keeps its 4, the sum is 2^24 + 4 and the
+    // mean 52 428.8125 (sequentially 2^24 / 320 = 52 428.8).
+    let mut src = vec![0.0f32; 320];
+    src[0] = 16_777_216.0;
+    for block in 1..20 {
+        src[16 * block] = 1.0;
+    }
+    assert_eq!(mean_f32(&src), 16_777_220.0 / 320.0);
 }
 
 #[test]

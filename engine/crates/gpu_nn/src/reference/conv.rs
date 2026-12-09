@@ -125,7 +125,7 @@ pub const ACC_BLOCK: usize = 16;
 /// `ACC_GROUP`.
 pub const ACC_GROUP: usize = 16;
 
-/// The blocked sum of the dense convolution: block sums (of [`ACC_BLOCK`]
+/// The blocked sum of the dense convolution and the global mean: block sums (of [`ACC_BLOCK`]
 /// terms; in the convolution the last block of a tap is shorter) add into a group sum,
 /// [`ACC_GROUP`] block sums to a group, and the group sums add into the total. The rounding error
 /// of n terms then grows as `ACC_BLOCK + ACC_GROUP + n / (ACC_BLOCK * ACC_GROUP)` where one
@@ -166,6 +166,26 @@ impl<R: Real> BlockedSum<R> {
     #[must_use]
     pub fn total(self) -> R {
         self.total + self.group
+    }
+
+    /// The sum of `terms` in blocks of [`ACC_BLOCK`]: the order of `yolo_avgpool_f32`.
+    pub fn of(terms: impl Iterator<Item = R>) -> R {
+        let mut sums = Self::new();
+        let mut block = R::ZERO;
+        let mut in_block = 0;
+        for term in terms {
+            block = block + term;
+            in_block += 1;
+            if in_block == ACC_BLOCK {
+                sums.add_block(block);
+                block = R::ZERO;
+                in_block = 0;
+            }
+        }
+        if in_block > 0 {
+            sums.add_block(block);
+        }
+        sums.total()
     }
 }
 

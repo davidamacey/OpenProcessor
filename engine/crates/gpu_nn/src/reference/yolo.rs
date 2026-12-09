@@ -5,6 +5,7 @@
 //! kernel as written. Selection (the two top-ks and the per-anchor maximum) is the `norm` area's
 //! and is judged against [`super::select`]; [`decode_rows`] and [`gather_scores`] are exact.
 
+use super::conv::BlockedSum;
 use super::emulate::{block_sum, strided_sums};
 use super::real::Real;
 use crate::shape::{AttnShape, Layout, Levels, MapShape};
@@ -96,14 +97,14 @@ fn expectation<R: Real>(bins: &[R]) -> R {
 }
 
 /// The mean of each image's pixels per channel (`yolo_avgpool_f32`); dense output `[batch][c]`: the
-/// pixels are summed in order and divided once by their count.
+/// pixels are summed in blocks (see [`BlockedSum`]) and divided once by their count.
 pub fn avgpool<R: Real>(shape: &MapShape, src: &[R], layout: Layout) -> Vec<R> {
     let MapShape { batch, h, w, c } = *shape;
     let count = R::from_f32((h * w) as f32);
     let mut out = Vec::with_capacity(batch * c);
     for n in 0..batch {
         for ch in 0..c {
-            let sum = (0..h * w).fold(R::ZERO, |a, p| a + src[layout.at(n, p, ch)]);
+            let sum = BlockedSum::of((0..h * w).map(|p| src[layout.at(n, p, ch)]));
             out.push(sum / count);
         }
     }

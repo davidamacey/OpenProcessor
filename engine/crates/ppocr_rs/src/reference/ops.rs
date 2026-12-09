@@ -1,6 +1,6 @@
 //! The layers of both networks as a straightforward FP32 NCHW forward of one image: direct loops in
 //! the order kernel row, kernel column, input channel (the order of the device kernels; the dense
-//! convolutions sum in blocks, as they do), no batching, no tiling. The oracle of the lowering; judged against ONNX Runtime by the tests.
+//! convolutions and the global mean sum in blocks, as they do), no batching, no tiling. The oracle of the lowering; judged against ONNX Runtime by the tests.
 
 use gpu_nn::reference::conv::{ACC_BLOCK, BlockedSum};
 
@@ -242,12 +242,7 @@ pub fn global_mean(x: &Chw) -> Chw {
         h: 1,
         w: 1,
         data: (0..x.c)
-            .map(|c| {
-                x.data[c * x.h * x.w..(c + 1) * x.h * x.w]
-                    .iter()
-                    .sum::<f32>()
-                    / n
-            })
+            .map(|c| BlockedSum::of(x.data[c * x.h * x.w..(c + 1) * x.h * x.w].iter().copied()) / n)
             .collect(),
     }
 }
