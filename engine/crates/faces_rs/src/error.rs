@@ -35,8 +35,4 @@ pub enum SpecError {
     Unverified,
 }
 
-impl From<gpu_runtime::manifest::TableError> for SpecError {
-    fn from(error: gpu_runtime::manifest::TableError) -> Self {
-        Self::Tensors(error.to_string())
-    }
-}
+gpu_runtime::spec_error_from_manifest!(SpecError, Spec);

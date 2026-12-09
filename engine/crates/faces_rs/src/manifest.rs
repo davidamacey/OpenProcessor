@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use crate::SpecError;
 
+use gpu_runtime::manifest;
 pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
 /// The families this crate builds.
@@ -47,10 +48,7 @@ impl Manifest {
     /// [`SpecError::Manifest`] when the file is missing or malformed; [`SpecError::Unverified`] when
     /// its verification did not pass.
     pub fn read(folder: &Path) -> Result<Self, SpecError> {
-        let path = folder.join("model.json");
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| SpecError::Manifest(format!("{}: {e}", path.display())))?;
-        Self::parse(&text)
+        Self::parse(&manifest::read_text(folder)?)
     }
 
     /// Parses and checks manifest text.
@@ -60,15 +58,10 @@ impl Manifest {
     /// As [`Self::read`]; also [`SpecError::UnknownArchitecture`] for a family this crate does not
     /// build.
     pub fn parse(text: &str) -> Result<Self, SpecError> {
-        let manifest =
-            serde_json::from_str::<Self>(text).map_err(|e| SpecError::Manifest(e.to_string()))?;
-        match manifest {
-            m if !m.verification.passed => Err(SpecError::Unverified),
-            m if !ARCHITECTURES.contains(&m.architecture.as_str()) => {
-                Err(SpecError::UnknownArchitecture(m.architecture))
-            }
-            m => Ok(m),
-        }
+        let manifest: Self = manifest::parse_json(text)?;
+        manifest::ensure_built(&manifest.architecture, &ARCHITECTURES)?;
+        manifest::ensure_verified(manifest.verification.passed)?;
+        Ok(manifest)
     }
 
     /// The family's own `spec` as `T`, after checking that this manifest is of `architecture`.
@@ -78,10 +71,6 @@ impl Manifest {
     /// [`SpecError::UnknownArchitecture`] for another family; [`SpecError::Spec`] for a `spec` that
     /// is not a `T`.
     pub fn spec_of<T: serde::de::DeserializeOwned>(&self, family: &str) -> Result<T, SpecError> {
-        if self.architecture == family {
-            T::deserialize(&self.spec).map_err(|e| SpecError::Spec(e.to_string()))
-        } else {
-            Err(SpecError::UnknownArchitecture(self.architecture.clone()))
-        }
+        Ok(manifest::spec_of(&self.architecture, family, &self.spec)?)
     }
 }

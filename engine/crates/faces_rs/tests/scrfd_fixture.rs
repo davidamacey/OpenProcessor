@@ -190,6 +190,25 @@ fn a_damaged_weight_file_a_missing_or_an_extra_tensor_and_an_unverified_manifest
     );
 }
 
+/// A manifest of a model the crate does not build and whose verification also failed is refused as
+/// the unknown model: the architecture is read before the verdict, as in every family.
+#[test]
+fn an_unknown_model_is_refused_before_its_verification_verdict_is_read() {
+    let text = std::fs::read_to_string(fixture("tiny_scrfd").join("model.json")).expect("text");
+    let both = text
+        .replacen("\"passed\": true", "\"passed\": false", 1)
+        .replacen(
+            "\"architecture\": \"scrfd\"",
+            "\"architecture\": \"yolo\"",
+            1,
+        );
+    assert_ne!(both, text, "the fixture's manifest changed shape");
+    assert_eq!(
+        Manifest::parse(&both).unwrap_err(),
+        SpecError::UnknownArchitecture("yolo".to_owned())
+    );
+}
+
 #[test]
 fn another_family_and_a_form_the_crate_does_not_build_are_refused_by_name() {
     let (manifest, spec, _) = tiny();
