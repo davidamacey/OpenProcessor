@@ -9,13 +9,9 @@ import httpx
 import pytest
 
 from curation.triton_promote._helpers import _make_promoted_model_dir, _promoter
+from src.config.model_repo import DEFAULT_MODEL_REPO, model_repo_dir
 from src.services.training.triton_promote import TritonPromoter
-from src.services.training.triton_repo import (
-    DEFAULT_TRITON_HTTP_URL,
-    DEFAULT_TRITON_MODELS_DIR,
-    resolve_triton_http_url,
-    resolve_triton_models_dir,
-)
+from src.services.training.triton_repo import DEFAULT_TRITON_HTTP_URL
 
 
 if TYPE_CHECKING:
@@ -34,12 +30,10 @@ if TYPE_CHECKING:
 
 def test_default_promoter_uses_app_models_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_MODEL_REPO', raising=False)
-    monkeypatch.delenv('OP_TRITON_HTTP_URL', raising=False)
-    monkeypatch.delenv('TRITON_HTTP_URL', raising=False)
 
     promoter = TritonPromoter()
 
-    assert promoter.triton_models_dir == DEFAULT_TRITON_MODELS_DIR
+    assert promoter.triton_models_dir == DEFAULT_MODEL_REPO
     assert promoter.triton_http_url == DEFAULT_TRITON_HTTP_URL
 
 
@@ -56,17 +50,7 @@ def test_promoter_honors_op_triton_model_repo_env_at_construction(
     promoter = TritonPromoter()
 
     assert promoter.triton_models_dir == override
-    assert promoter.triton_models_dir != DEFAULT_TRITON_MODELS_DIR
-
-
-def test_promoter_honors_op_triton_http_url_env_at_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv('OP_TRITON_HTTP_URL', 'http://custom-triton:9000')
-
-    promoter = TritonPromoter()
-
-    assert promoter.triton_http_url == 'http://custom-triton:9000'
+    assert promoter.triton_models_dir != DEFAULT_MODEL_REPO
 
 
 def test_explicit_constructor_args_still_win_over_env(
@@ -81,24 +65,11 @@ def test_explicit_constructor_args_still_win_over_env(
     assert promoter.triton_http_url == 'http://explicit:1'
 
 
-def test_resolve_triton_http_url_falls_back_to_legacy_env_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """src/routers/curation/models.py previously read the unprefixed
-    TRITON_HTTP_URL directly while the trainer and env.template document
-    OP_TRITON_HTTP_URL -- the two names diverged. resolve_triton_http_url
-    is now the one place both routers and the promoter go through."""
-    monkeypatch.delenv('OP_TRITON_HTTP_URL', raising=False)
-    monkeypatch.setenv('TRITON_HTTP_URL', 'http://legacy-name:8000')
-
-    assert resolve_triton_http_url() == 'http://legacy-name:8000'
-
-
-def test_resolve_triton_models_dir_matches_promoter_default(
+def test_model_repo_dir_matches_promoter_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv('OP_MODEL_REPO', raising=False)
-    assert resolve_triton_models_dir() == DEFAULT_TRITON_MODELS_DIR
+    assert model_repo_dir() == DEFAULT_MODEL_REPO
 
 
 # =============================================================================

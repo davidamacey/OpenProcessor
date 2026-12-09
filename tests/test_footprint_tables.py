@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from compose._helpers import default_triton_preload
+from compose._helpers import default_model_preload
 
 from src.config import footprint as fp
 from src.config.env import EnvError
@@ -98,7 +98,7 @@ def test_preload_lists_grow_with_the_footprint_and_standard_keeps_the_compose_li
     assert set(tiny) < set(small8) < set(small12)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(small12) - set(small8)
     assert _shell('footprint_preload standard 24').stdout.strip() == ''
-    default = default_triton_preload()
+    default = default_model_preload()
     for model in small12:
         assert model in default
 

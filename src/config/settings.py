@@ -83,7 +83,8 @@ class Settings(BaseSettings):
     # Triton Configuration
     # ==========================================================================
     triton_url: str = Field(
-        default='triton-server:8001', description='Triton Inference Server gRPC endpoint'
+        default='frame-engine:8001',
+        description='the frame engine gRPC endpoint that serves the models',
     )
 
     triton_grpc_timeout: float = Field(default=30.0, description='gRPC timeout in seconds')

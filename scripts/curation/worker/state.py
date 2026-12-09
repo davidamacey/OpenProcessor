@@ -42,7 +42,7 @@ logger = get_logger('curation_worker')
 
 # The standalone detection worker takes its Triton address from `--triton` (compose passes
 # TRITON_URL) as the default server; the pool's router follows the active serving profile.
-DEFAULT_TRITON = os.environ.get('TRITON_URL', 'triton-server:8001')
+DEFAULT_TRITON = os.environ.get('TRITON_URL', 'frame-engine:8001')
 DEFAULT_SEGMENTER_URL = os.environ.get('OP_SEGMENTER_URL', 'http://sam3:8000')
 # Dual-GPU SAM3: OP_SEGMENTER_URLS=http://sam3-gpu0:8000,http://sam3-gpu1:8000
 # When set, the worker round-robins requests across all listed URLs so

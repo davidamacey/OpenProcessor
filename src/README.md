@@ -62,7 +62,7 @@ variables are rejected at startup (`src/config/retired_env.py`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TRITON_URL` | `triton-server:8001` | Triton gRPC address |
+| `TRITON_URL` | `frame-engine:8001` | Triton gRPC address |
 | `MAX_FILE_SIZE_MB` | `50` | Maximum size of each uploaded file |
 | `SLOW_REQUEST_THRESHOLD_MS` | `100` | Log slow requests |
 

@@ -82,9 +82,7 @@ def test_project_stats_reads_real_holdout_models_and_class_registry(
     ):
         (models / name).mkdir(parents=True)
         promoted_seed.stage(name, project=owner)
-    monkeypatch.setattr(
-        'src.services.training.triton_repo.resolve_triton_models_dir', lambda: models
-    )
+    monkeypatch.setenv('OP_MODEL_REPO', str(models))
 
     registry = ProjectRegistry()
     set_project_registry(registry)

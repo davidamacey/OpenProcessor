@@ -1,48 +1,29 @@
-"""Triton model-repo location and the explicit-unload marker.
+"""The explicit-unload marker and the HTTP promote path's address.
 
 Split out of :mod:`src.services.training.triton_promote`.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from src.config.env import env_optional_str, env_path, env_str
+from typing import TYPE_CHECKING
 
 
-# Same default as src/routers/models_lifecycle.py — the Triton model repo mounted
-# into the API container. Override at construction time for tests.
-#
-# This used to be a plain module-level constant, so a deployment
-# that mounts the Triton repo somewhere other than /app/models (some
-# deployment overlays mount it at /models) silently wrote
-# promoted models into a directory Triton never sees, with no error —
-# the copy + config-write both "succeed" against a path in the
-# container's writable layer. Resolving OP_MODEL_REPO here, at
-# construction time rather than import time, means the env var set for
-# this container is always honored, and tests can still monkeypatch
-# os.environ before constructing a TritonPromoter.
-DEFAULT_TRITON_MODELS_DIR = Path('/app/models')
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-def resolve_triton_models_dir() -> Path:
-    """``OP_MODEL_REPO``, falling back to :data:`DEFAULT_TRITON_MODELS_DIR`."""
-    return env_path('OP_MODEL_REPO', DEFAULT_TRITON_MODELS_DIR)
+# The model repository is src/config/model_repo.py (``OP_MODEL_REPO``), read at construction time so
+# a deployment overlay that mounts it elsewhere (some mount it at /models) is honoured.
 
-
-# Triton's HTTP control endpoint. The api container shares the
-# triton_net network so this resolves through Docker DNS.
-DEFAULT_TRITON_HTTP_URL = 'http://triton-server:8000'
+# The engine has no HTTP model server: promoted models are loaded through its repository calls. This
+# address is what the HTTP promote path of lane v8-py-cutover still dials until that path is deleted; no
+# setting names it any more.
+DEFAULT_TRITON_HTTP_URL = 'http://frame-engine:8000'
 
 
 def resolve_triton_http_url() -> str:
-    """``OP_TRITON_HTTP_URL`` (falling back to the legacy ``TRITON_HTTP_URL``
-    name if that's the only one set anywhere in this deployment), else
-    :data:`DEFAULT_TRITON_HTTP_URL`.
-    """
-    return env_optional_str('OP_TRITON_HTTP_URL') or env_str(
-        'TRITON_HTTP_URL', DEFAULT_TRITON_HTTP_URL
-    )
+    """The address the HTTP promote path dials (:data:`DEFAULT_TRITON_HTTP_URL`)."""
+    return DEFAULT_TRITON_HTTP_URL
 
 
 #: Dropped in a promoted model's repo directory by ``POST /models/{name}/unload``
