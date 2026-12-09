@@ -572,6 +572,21 @@ retried without new evidence.
   `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
   region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
   the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
+  **Result (lane v8-tensor-all, CPU tiers):** the tensor `ModelInfer` serves every tracked model, not only the text towers:
+  `tensor_models` of the contract is now one entry per `models/<name>/config.pbtxt` (15: YOLO11/YOLO26 and the identity-text
+  detector, both SCRFD and both ArcFace, PP-OCR det and rec, PE image and crop, MobileCLIP image and both text towers, the plate
+  reader), read by `scripts/codegen/frame_engine_contract.py` with Triton's own `ModelConfig` message
+  (`tritonclient.grpc.model_config_pb2`), with the same names, datatypes and shapes, batch 1 to `max_batch_size`, byte size and
+  outputs filter as the towers; the contract-drift hook now also fires on a `config.pbtxt` edit. The answer check accepts a free
+  output dimension (`-1`: the OCR map, the recogniser's steps). The inputs reach a model the way the towers' do (`Gpu::infer_host`
+  stages every input in a region slice, the in-process session reads the device range), so no family needed new code. Readiness:
+  a model of an enabled native family is ready only while the repository has it loaded (`GpuPipeline::tensor_model_ready`; the
+  stub does the same over its repository), so `ModelReady` of a detector keeps meaning "loaded". `RepositoryIndex` lists a model
+  never asked to load `UNAVAILABLE` / `unloaded` (the Python normalisation in `triton_control._engine_row` can go). The stub answers
+  every table model from the bytes (`(row byte sum + column) % 97`, `FP32` over 97 or `INT32`; a free output dimension follows the
+  first input's dimension in the same place from the end). Open: a model with no tracked `config.pbtxt` (a promoted or bake-off
+  candidate with another name) is `NOT_FOUND` on the tensor front until the table follows the repository's configs; the float
+  `scrfd_10g_bnkps` and `arcface_w600k_r50` are tabled, and whether their native sessions take a float input is a GPU row (the engine's own calls send `uint8`).
 
 ## Phase 5: residency and the switch
 
