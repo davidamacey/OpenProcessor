@@ -20,6 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -27,8 +29,6 @@ use gpu_runtime::{
 use yolors::arch::Spec;
 use yolors::exec::{DeviceSession, ModelFiles};
 use yolors::manifest::Manifest;
-use yolors::plan::Precision;
-use yolors::plan::tune::TuneTable;
 use yolors::{Answer, AnswerShape};
 
 const MAX_ROWS: usize = 300;

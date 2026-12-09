@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{Feed, run_with};
 use safetensors::SafeTensors;
 
@@ -267,7 +268,7 @@ fn the_lowering_of_every_block_matches_the_reference() {
             })
             .collect();
         lowered.program.validate().expect("a valid program");
-        let arena = plan::arena(&lowered.program, batch, plan::Precision::Fp32).expect("a plan");
+        let arena = plan::arena(&lowered.program, batch, Precision::Fp32).expect("a plan");
         let feed = to_nhwc(input);
         let got = run_with(
             &lowered.program,

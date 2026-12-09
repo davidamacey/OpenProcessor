@@ -9,11 +9,11 @@ use common::{Golden, fixture};
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::exec::HostSession;
 use faces_rs::manifest::Manifest;
-use faces_rs::plan::Precision;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
 use faces_rs::{Lowered, recipe};
 use gpu_nn::net::Step;
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::fp16::{Format, Fp16Program};
 use gpu_nn::net::half::{HalfError, for_program};
 

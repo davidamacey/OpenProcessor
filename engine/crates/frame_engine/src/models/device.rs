@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::cuda::PrecisionError;
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
 use prometheus_client::metrics::counter::Counter;
-use yolors::plan::Precision;
-use yolors::plan::tune::TuneTable;
 
 use super::config::FacesPrecision;
 use yolors::{Answer, exec::Outcome};

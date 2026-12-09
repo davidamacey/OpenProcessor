@@ -15,9 +15,9 @@ use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
 use crate::Lowered;
-use crate::plan::Precision;
 use crate::recipe::build;
 use crate::weights::{Checkpoint, LoadError};
+use gpu_nn::net::fp16::Precision;
 
 /// Why a session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]

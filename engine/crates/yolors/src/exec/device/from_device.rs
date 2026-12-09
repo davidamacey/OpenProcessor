@@ -3,10 +3,10 @@
 //! replayed as a captured graph, at the requested precision with the FP32 rerun on an overflow.
 
 use gpu_nn::net::cuda::DeviceSource;
+use gpu_nn::net::fp16::Precision;
 
 use super::{DeviceError, DeviceSession};
 use crate::exec::Outcome;
-use crate::plan;
 
 impl DeviceSession {
     /// [`Self::run_at`] with the `batch` images read from `parts` (planar `uint8`,
@@ -17,7 +17,7 @@ impl DeviceSession {
     /// As [`Self::run_at`]; parts of another total size are [`DeviceError::Session`].
     pub fn run_from_device_at(
         &mut self,
-        precision: plan::Precision,
+        precision: Precision,
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Outcome, DeviceError> {

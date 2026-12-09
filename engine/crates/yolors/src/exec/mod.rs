@@ -11,6 +11,7 @@ pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Attempt, at_precision};
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
@@ -60,7 +61,7 @@ pub struct Outcome {
     /// Each image's answer.
     pub answers: Vec<Answer>,
     /// The precision the answers were computed in.
-    pub precision: plan::Precision,
+    pub precision: Precision,
     /// Whether an FP16 run overflowed and the batch was rerun in FP32 (then `precision` is FP32).
     pub fell_back: bool,
 }
@@ -112,7 +113,7 @@ impl HostSession {
     /// (a convolution input that is not a multiple of 8 channels, the max-blur pool).
     pub fn run_at(
         &self,
-        precision: plan::Precision,
+        precision: Precision,
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, RunError> {

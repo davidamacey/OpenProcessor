@@ -8,13 +8,14 @@ mod common;
 
 use common::tiny_w8;
 use gpu_nn::net::cuda::{LaunchPlan, Op, Spans, launches_fp16};
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::fp16::{Format, Fp16Program};
 use gpu_nn::net::host::Arena;
+use gpu_nn::net::tune::{ConvKey, Tiles, TuneTable};
 use gpu_nn::net::{ConvKind, Step};
 use gpu_nn::shape::ConvShape;
 use yolors::arch::{WeightPlan, lower};
-use yolors::plan::tune::{ConvKey, Tiles, TuneTable};
-use yolors::plan::{self, Precision};
+use yolors::plan;
 use yolors::weights::fp16::{HalfError, Stored, for_program};
 use yolors::weights::{self};
 

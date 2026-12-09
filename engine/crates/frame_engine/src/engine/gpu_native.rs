@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
-use yolors::plan::Precision;
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use crate::metrics::Metrics;

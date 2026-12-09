@@ -26,14 +26,15 @@ use std::sync::Arc;
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Model, PrecisionError, PrecisionSessions};
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use super::Outcome;
 use crate::arch::{Spec, lower};
 use crate::manifest::Manifest;
-use crate::plan::tune::{Tiles, TuneTable};
 use crate::weights::{self, LoadError};
-use crate::{Answer, AnswerShape, SpecError, plan};
+use crate::{Answer, AnswerShape, SpecError};
+use gpu_nn::net::tune::{Tiles, TuneTable};
 
 /// Why a device session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -58,7 +59,7 @@ pub struct DeviceSession {
     program: Program,
     input_hw: (usize, usize),
     shape: AnswerShape,
-    precision: plan::Precision,
+    precision: Precision,
 }
 
 impl std::fmt::Debug for DeviceSession {
@@ -102,7 +103,7 @@ impl DeviceSession {
             weights,
             model,
             size,
-            (plan::Precision::Fp32, &TuneTable::new()),
+            (Precision::Fp32, &TuneTable::new()),
         )
     }
 
@@ -122,7 +123,7 @@ impl DeviceSession {
         weights: (&WeightStore<CudaDevice>, &ModelId),
         model: ModelFiles<'_>,
         (input_hw, max_batch): ((usize, usize), usize),
-        (precision, tiles): (plan::Precision, &TuneTable),
+        (precision, tiles): (Precision, &TuneTable),
     ) -> Result<Self, DeviceError> {
         if max_batch == 0 {
             return Err(PrecisionError::Batch("a session serves at least one image".into()).into());
@@ -137,7 +138,7 @@ impl DeviceSession {
                 labels: lowered.weights.iter().map(|w| w.name.as_str()).collect(),
                 weights: host,
             },
-            (max_batch, precision == plan::Precision::Fp16, &Tiles(tiles)),
+            (max_batch, precision == Precision::Fp16, &Tiles(tiles)),
         )?;
         Ok(Self {
             sessions,
@@ -162,7 +163,7 @@ impl DeviceSession {
 
     /// The precision [`Self::run`] serves.
     #[must_use]
-    pub fn precision(&self) -> plan::Precision {
+    pub fn precision(&self) -> Precision {
         self.precision
     }
 
@@ -187,7 +188,7 @@ impl DeviceSession {
     /// replay fails.
     pub fn run_at(
         &mut self,
-        precision: plan::Precision,
+        precision: Precision,
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, DeviceError> {

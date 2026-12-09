@@ -12,9 +12,9 @@ use common::{Golden, card, fixture, relative};
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::exec::{DeviceSession, HostSession};
 use faces_rs::manifest::Manifest;
-use faces_rs::plan::Precision;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::ModelId;
 

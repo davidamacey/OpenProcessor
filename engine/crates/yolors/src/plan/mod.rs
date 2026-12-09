@@ -9,12 +9,8 @@
 //! four for the FP32 island, plus the casts' and the attention's scratch) through the same
 //! function.
 
-pub use gpu_nn::net::fp16::Precision;
-/// The tile choice of the tensor-core convolution, shared with the face networks.
-pub use gpu_nn::net::tune;
-
 use gpu_nn::net::Program;
-use gpu_nn::net::fp16::{Fp16Error, Fp16Program};
+use gpu_nn::net::fp16::{Fp16Error, Fp16Program, Precision};
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::session;
 pub use gpu_nn::net::session::arena_fp16;
