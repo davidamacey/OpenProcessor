@@ -20,6 +20,8 @@ import pytest_asyncio
 from tritonclient.grpc import aio
 from tritonclient.utils import InferenceServerException
 
+from .test_native_process import run_once
+
 
 if TYPE_CHECKING:
     from .conftest import StartEngine
@@ -76,3 +78,28 @@ async def test_a_model_is_listed_loaded_ready_configured_and_unloaded(client: An
 async def test_an_unknown_model_is_not_found(client: Any) -> None:
     with pytest.raises(InferenceServerException, match='unknown model'):
         await client.load_model('no_such_model')
+
+
+async def test_the_preload_list_loads_at_start_and_a_refused_model_refuses_the_start(
+    start: StartEngine, binary: Path, tmp_path: Path
+) -> None:
+    folder = repository_of(tmp_path / 'models', DETECTOR, ENCODER)
+    engine = await start(
+        {'OP_FRAME_ENGINE_MODEL_DIR': str(folder), 'OP_FRAME_ENGINE_PRELOAD': ENCODER}
+    )
+    opened = aio.InferenceServerClient(engine.target)
+    try:
+        assert await states(opened) == {DETECTOR: '', ENCODER: 'READY'}
+    finally:
+        await opened.close()
+
+    refused = run_once(
+        binary,
+        ['--pipeline', 'stub'],
+        {
+            'OP_FRAME_ENGINE_MODEL_DIR': str(folder),
+            'OP_FRAME_ENGINE_PRELOAD': 'no_such_model',
+        },
+    )
+    assert refused.returncode != 0
+    assert 'preload no_such_model' in refused.stderr

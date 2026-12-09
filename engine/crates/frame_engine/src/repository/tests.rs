@@ -15,7 +15,7 @@ use tonic::{Code, Request};
 use super::{
     Families, FamilyError, LoadRequest, ModelRepository, NativeRepository, RepositoryError,
 };
-use crate::engine::native::stub_repository;
+use crate::engine::native::{StartError, stub_repository};
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
 use crate::models::ModelEvents;
@@ -390,9 +390,9 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
 }
 
 /// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
-fn stub_front(dir: &std::path::Path) -> Front<StubPipeline> {
+fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
     let metrics = Metrics::new();
-    let repository = stub_repository(dir, &metrics.models).expect("a stub repository");
+    let repository = stub_repository(dir, preload, &metrics.models).expect("a stub repository");
     let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));
     let repository = pipeline.repository().expect("the stub serves one");
     Front::with_repository(
@@ -410,7 +410,7 @@ fn stub_front(dir: &std::path::Path) -> Front<StubPipeline> {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as_the_real_one() {
     let c = card(8 * MIB, &["stub_a", "other"]);
-    let front = stub_front(c.dir.path());
+    let front = stub_front(c.dir.path(), &[]);
     let ready = |name: &str| ModelReadyRequest {
         name: name.into(),
         version: String::new(),
@@ -500,6 +500,46 @@ async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as
         .await
         .expect_err("unknown");
     assert_eq!(missing.code(), Code::NotFound);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stub_engines_preload_list_is_loaded_before_it_serves_and_an_unknown_model_refuses_it()
+{
+    let c = card(8 * MIB, &["stub_a", "stub_b"]);
+    let front = stub_front(c.dir.path(), &["stub_b".to_owned()]);
+    let ready = |name: &str| ModelReadyRequest {
+        name: name.into(),
+        version: String::new(),
+    };
+    assert!(
+        front
+            .model_ready(Request::new(ready("stub_b")))
+            .await
+            .unwrap()
+            .into_inner()
+            .ready
+    );
+    assert!(
+        !front
+            .model_ready(Request::new(ready("stub_a")))
+            .await
+            .unwrap()
+            .into_inner()
+            .ready,
+        "only the listed model"
+    );
+    let refused = stub_repository(
+        c.dir.path(),
+        &["missing".to_owned()],
+        &Metrics::new().models,
+    )
+    .err()
+    .expect("refused");
+    assert!(
+        matches!(&refused, StartError::Preload(p) if p.model == "missing"),
+        "{refused}"
+    );
+    assert!(refused.to_string().contains("preload missing"), "{refused}");
 }
 
 #[tokio::test]

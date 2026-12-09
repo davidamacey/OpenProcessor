@@ -30,7 +30,7 @@ use crate::models::families::{Family, NativeFamilies, Sessions};
 use crate::models::ledger::{FramePool, lease_frame_pool};
 use crate::models::stub::StubFamilies;
 use crate::models::{InProcess, ModelEvents, ModelMetrics, Queueing, Residents};
-use crate::repository::NativeRepository;
+use crate::repository::{NativeRepository, PreloadError};
 
 /// Bytes of each pinned staging block the weight upload goes through.
 const STAGING_BLOCK_BYTES: usize = 4 << 20;
@@ -59,6 +59,8 @@ pub struct NativeConfig {
     pub call_timeout: Duration,
     /// The OCR shape buckets the detector and recogniser are lowered at.
     pub ocr_shapes: Vec<Shape>,
+    /// The models loaded before the engine serves, in order.
+    pub preload: Vec<String>,
 }
 
 /// What reads the card's memory: the ledger's view of other processes, and the frame pool's own
@@ -88,6 +90,9 @@ pub enum StartError {
     /// Pinned staging could not be allocated.
     #[error("pinned staging: {0}")]
     Staging(GpuError),
+    /// A model of the start list was refused.
+    #[error(transparent)]
+    Preload(PreloadError),
     /// The model repository cannot be read.
     #[error("model repository {path}: {why}")]
     Repository {
@@ -162,6 +167,9 @@ where
             metrics.clone(),
             UNLOAD_GRACE,
         );
+        repository
+            .preload(&cfg.preload)
+            .map_err(StartError::Preload)?;
         let process = Arc::new(InProcess::new(
             registry,
             Residents { governor, weights },
@@ -207,14 +215,15 @@ pub(crate) fn ledger_of<D: DeviceBackend>(
 
 /// The repository a stub engine serves: a fake card of 1 GiB, the stub family over it
 /// ([`StubFamilies`]) and the same [`NativeRepository`] as the real engine, over `dir`, with
-/// nothing loaded. A model loads and unloads, lists and answers `ModelReady` and `ModelConfig`
+/// `preload` loaded. A model loads and unloads, lists and answers `ModelReady` and `ModelConfig`
 /// from its `config.pbtxt` alone; no card, kernel or weight file is involved.
 ///
 /// # Errors
 ///
-/// [`StartError`]: the card's ledger cannot be built.
+/// [`StartError`]: the card's ledger, or a model of `preload` was refused.
 pub fn stub_repository(
     dir: &Path,
+    preload: &[String],
     metrics: &ModelMetrics,
 ) -> Result<NativeRepository<FakeDevice>, StartError> {
     let dev = Arc::new(FakeDevice::new(STUB_CARD_BYTES, STUB_CARD_BYTES));
@@ -228,6 +237,7 @@ pub fn stub_repository(
         metrics.clone(),
         UNLOAD_GRACE,
     );
+    repository.preload(preload).map_err(StartError::Preload)?;
     Ok(repository)
 }
 
@@ -387,6 +397,7 @@ mod tests {
             families: families.to_vec(),
             call_timeout: Duration::from_secs(10),
             ocr_shapes: default_ocr_shapes(),
+            preload: Vec::new(),
         }
     }
 
@@ -429,6 +440,74 @@ mod tests {
                 Err(crate::repository::RepositoryError::NotNative(_))
             ),
             "{refused:?}"
+        );
+    }
+
+    fn preloading(dir: &Path, models: &[&str]) -> NativeConfig {
+        NativeConfig {
+            preload: models.iter().map(|m| (*m).to_owned()).collect(),
+            ..config(dir, 16, &[Family::Pe])
+        }
+    }
+
+    #[tokio::test]
+    async fn the_models_of_the_preload_list_are_loaded_when_the_start_returns() {
+        use crate::repository::ModelRepository;
+        let dir = repository(false);
+        let native = start(&preloading(dir.path(), &["pe_crop_encoder"]), 64).expect("starts");
+        assert!(native.repository.is_ready("pe_crop_encoder"));
+        let unlisted = start(&config(dir.path(), 16, &[Family::Pe]), 64).expect("starts");
+        assert!(
+            !unlisted.repository.is_ready("pe_crop_encoder"),
+            "nothing loads unasked"
+        );
+    }
+
+    #[test]
+    fn a_preloaded_model_that_is_unknown_or_no_enabled_familys_refuses_the_start_with_the_reason() {
+        let dir = repository(false);
+        let unknown = start(&preloading(dir.path(), &["missing"]), 64)
+            .err()
+            .expect("refused");
+        let StartError::Preload(p) = &unknown else {
+            panic!("a preload refusal: {unknown}");
+        };
+        assert_eq!(p.model, "missing");
+        assert!(
+            matches!(p.reason, crate::repository::RepositoryError::NotFound(_)),
+            "{unknown}"
+        );
+        let other = start(&preloading(dir.path(), &["yolov11_small_trt_end2end"]), 64)
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(&other, StartError::Preload(p)
+                if matches!(p.reason, crate::repository::RepositoryError::NotNative(_))),
+            "{other}"
+        );
+        assert!(
+            other.to_string().contains("yolov11_small_trt_end2end"),
+            "{other}"
+        );
+    }
+
+    #[test]
+    fn a_preloaded_model_over_the_ledger_refuses_the_start_with_the_arithmetic() {
+        let dir = repository(false);
+        // 64 MiB card, 48 MiB left out, a 16 MiB pool: nothing is left for the model's arena
+        let cfg = NativeConfig {
+            reserve_bytes: 48 * MIB,
+            ..preloading(dir.path(), &["pe_crop_encoder"])
+        };
+        let refused = start(&cfg, 64).err().expect("refused");
+        assert!(
+            matches!(&refused, StartError::Preload(p)
+                if matches!(p.reason, crate::repository::RepositoryError::OverBudget(_))),
+            "{refused}"
+        );
+        assert!(
+            refused.to_string().contains("preload pe_crop_encoder"),
+            "{refused}"
         );
     }
 

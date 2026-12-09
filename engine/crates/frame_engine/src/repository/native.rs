@@ -96,6 +96,43 @@ impl<D: DeviceBackend> NativeRepository<D> {
     }
 }
 
+/// Why a model of the start list did not load.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("preload {model}: {reason}")]
+pub struct PreloadError {
+    /// The model that was refused.
+    pub model: String,
+    /// The repository's refusal, with the ledger's arithmetic when it was over budget.
+    pub reason: RepositoryError,
+}
+
+impl<D> NativeRepository<D>
+where
+    D: DeviceBackend,
+    D::Buffer: Sync,
+{
+    /// Load `names` in order before the engine serves, as an explicit `RepositoryModelLoad` of
+    /// each would. This is Triton's `--load-model` of explicit model control, with one difference:
+    /// Triton marks a model that fails `UNAVAILABLE` and goes on
+    /// (<https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md>),
+    /// where an engine that was told to hold these models and cannot refuses the start. The models
+    /// already loaded stay loaded; the caller drops the repository with the failed start.
+    ///
+    /// # Errors
+    ///
+    /// [`PreloadError`] for the first model that is unknown, no native family's, invalid or over the
+    /// ledger.
+    pub fn preload(&self, names: &[String]) -> Result<(), PreloadError> {
+        for name in names {
+            self.0.load_blocking(name).map_err(|reason| PreloadError {
+                model: name.clone(),
+                reason,
+            })?;
+        }
+        Ok(())
+    }
+}
+
 impl<D: DeviceBackend> Clone for NativeRepository<D> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))

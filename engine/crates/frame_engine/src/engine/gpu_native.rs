@@ -63,6 +63,7 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         families: s.native.families.clone(),
         call_timeout: Duration::from_secs_f64(s.triton_timeout_seconds),
         ocr_shapes: default_ocr_shapes(),
+        preload: s.native.preload.clone(),
     };
     let probes = Probes {
         vram: dev.clone(),

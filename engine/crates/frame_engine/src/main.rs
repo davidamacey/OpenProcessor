@@ -158,7 +158,8 @@ fn main() -> ExitCode {
                     .with_roots(roots)
                     .with_store(derived_store(&settings)?);
                 if let Some(dir) = &settings.native.model_dir {
-                    let repository = stub_repository(dir, &metrics.models)?;
+                    let repository =
+                        stub_repository(dir, &settings.native.preload, &metrics.models)?;
                     stub = stub.with_repository(Arc::new(repository));
                 }
                 if let Some(mode_file) = args.stub_mode_file {
