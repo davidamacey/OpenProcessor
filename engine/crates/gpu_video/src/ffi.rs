@@ -599,12 +599,19 @@ impl Decoder {
         check("cuvidDecodePicture", code)
     }
 
-    /// Maps a decoded picture into device memory until the returned guard drops.
+    /// Maps a decoded picture into device memory until the returned guard drops. The decoder's
+    /// post-processing of the picture into the mapped surface runs on `stream`
+    /// (`CUVIDPROCPARAMS::output_stream`): the surface is complete once `stream` is.
     ///
     /// # Errors
     ///
     /// [`VideoError::Driver`] when the picture cannot be mapped.
-    pub fn map(&self, picture_index: i32, info: &DispInfo) -> Result<Mapped<'_>, VideoError> {
+    pub fn map(
+        &self,
+        picture_index: i32,
+        info: &DispInfo,
+        stream: *mut c_void,
+    ) -> Result<Mapped<'_>, VideoError> {
         let mut params = ProcParams {
             progressive_frame: info.progressive_frame,
             second_field: 0,
@@ -618,7 +625,7 @@ impl Decoder {
             raw_output_dptr: 0,
             raw_output_pitch: 0,
             reserved1: 0,
-            output_stream: ptr::null_mut(),
+            output_stream: stream,
             reserved: [0; 46],
             histogram_dptr: ptr::null_mut(),
             reserved2: [ptr::null_mut(); 1],

@@ -3,7 +3,8 @@
 //! [`Decoder`] is what the engine's video service drives; [`NvdecDecoder`] is the one that talks to
 //! the card, and the engine's tests drive the service with a stub. A frame reaches the
 //! [`FrameSink`] as device NV12 (P016 for a 10-bit stream) mapped from NVDEC's surface for the
-//! length of the call; the sink must have finished reading it, on its stream, before it returns.
+//! length of the call, complete on the device: the sink may read it on any stream, and must have
+//! finished reading it, on that stream, before it returns.
 //!
 //! The parser runs its callbacks on the thread of [`Decoder::decode`]. The sink is lent to them
 //! for exactly that call, so the callbacks can map each picture while the parser still holds it
@@ -12,7 +13,7 @@
 use std::ffi::c_int;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cudakit::cudarc::driver::CudaContext;
+use cudakit::cudarc::driver::{CudaContext, CudaStream};
 
 use crate::demux::{Packet, VideoCodec};
 use crate::error::VideoError;
@@ -176,6 +177,10 @@ unsafe impl Send for SinkSlot {}
 
 struct Core {
     lib: Arc<Nvcuvid>,
+    /// The stream the decoder post-processes a mapped picture on (`output_stream`): its own, so a
+    /// sink's reads on any other stream can be ordered after it. The legacy default stream (a null
+    /// `output_stream`) does not order against the engine's non-blocking streams.
+    stream: Arc<CudaStream>,
     sink: SinkSlot,
     decoder: Option<Nvdec>,
     /// What the decoder was made for, to tell a new sequence that needs a new decoder.
@@ -274,7 +279,14 @@ impl Core {
                 "a picture was shown outside a decode call".into(),
             ));
         };
-        let mapped = decoder.map(info.picture_index, info)?;
+        let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
+        // the sink reads the surface on a stream of its own: the post-processing that writes it
+        // is finished first (the Video Codec SDK's `NvDecoder` synchronizes its `m_cuvidStream`
+        // after the map in the same way)
+        self.stream.synchronize().map_err(|e| VideoError::Driver {
+            call: "cuStreamSynchronize",
+            code: e.0 as i32,
+        })?;
         let clamp = |v: i32| u32::try_from(v).unwrap_or(0);
         let frame = DecodedFrame {
             pts_us: info.timestamp,
@@ -389,8 +401,12 @@ impl NvdecDecoder {
         codec: VideoCodec,
     ) -> Result<Self, VideoError> {
         bind(&context)?;
+        let stream = context
+            .new_stream()
+            .map_err(|e| VideoError::Context(e.to_string()))?;
         let core = Arc::new(Mutex::new(Core {
             lib: Arc::clone(lib),
+            stream,
             sink: SinkSlot(None),
             decoder: None,
             made_for: None,
