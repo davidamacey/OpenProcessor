@@ -5,19 +5,15 @@
 ``capture`` sends each photo straight to an engine (protocol version 1; ``--plan frame`` is the
 detector and the frame vector, ``--plan ingest`` the plan photo ingest sends: detect, the frame
 vector, the crop vectors and inline crop JPEGs; so only the engine is measured, not the API) and
-keeps every output tensor. ``--models`` names the models the plan calls: ``real``, the null
-stand-ins, or the ``capture`` stand-ins that write every input row they receive
-(``frame_engine_stand_ins.py``). ``plan`` writes the plan text, so the load generator sends the
+keeps every output tensor. ``plan`` writes the plan text, so the load generator sends the
 very text this tool does. ``compare`` sets two captures side by side, with the floor measured as
-the same engine against itself; ``compare-inputs`` decides whether two engines handed the capture
-models the same bytes.
+the same engine against itself.
 
     python scripts/bench/gpu_prep_parity.py capture --url <engine host:port> --images list.txt \\
-        --plan ingest --models real --concurrency 1 --out before.npz --crop-counts-out counts.json
+        --plan ingest --concurrency 1 --out before.npz
     python scripts/bench/gpu_prep_parity.py capture ... --out after.npz
     python scripts/bench/gpu_prep_parity.py compare before.npz after.npz \\
         --floor-run python_1.npz --floor-run python_2.npz --floor-run python_3.npz --in-flight 1
-    python scripts/bench/gpu_prep_parity.py compare-inputs capture_python/ capture_native/
 
 At one photo in flight a change that does not touch arithmetic must give identical bytes for
 everything the engine controls. Model outputs that depend on the server's batch composition do not
@@ -34,12 +30,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import dataclasses
-import hashlib
 import io
 import itertools
 import json
 import sys
-from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,7 +64,6 @@ OUTPUTS = (
 )
 EXACT = ('status', 'size', 'letterbox', 'det_classes', 'blur_sums')
 PLANS = ('frame', 'ingest')
-MODEL_SETS = ('real', 'null', 'capture')
 #: Crop JPEG sizes may differ by this share where a build or setting cannot match (plan 17 Q6).
 JPEG_SIZE_TOLERANCE = 0.005
 
@@ -85,7 +78,6 @@ def read_list(path: Path) -> list[Path]:
 
 def build_plan(
     plan: Literal['frame', 'ingest'],
-    models: Literal['real', 'null', 'capture'],
     detector: str,
     net_size: int,
     fill: int,
@@ -93,7 +85,7 @@ def build_plan(
     """The plan text. ``ingest`` is what photo ingest sends, from the API's own builder
     (``src.services.curation.ingest_gpu_decode.ingest_engine_plan``) for the one-grey letterbox
     fill and every class embedded; ``frame`` is that plan without the crop branch and without
-    inline crops. ``models`` replaces the model names with the stand-ins' (nothing else moves)."""
+    inline crops."""
     from src.services.curation.ingest_gpu_decode import ingest_engine_plan
     from src.services.curation.ingest_recipe import curation_recipe
 
@@ -116,20 +108,6 @@ def build_plan(
             crop_embed=None,
             embed_classes=None,
             crops='none',
-        )
-    if models != 'real':
-        from scripts.bench.frame_engine_stand_ins import model_names
-
-        names = model_names(models)
-        built = dataclasses.replace(
-            built,
-            detector=dataclasses.replace(built.detector, model=names['detector']),
-            embed=dataclasses.replace(built.embed, model=names['frame']),
-            crop_embed=(
-                dataclasses.replace(built.crop_embed, model=names['crop'])
-                if built.crop_embed is not None
-                else None
-            ),
         )
     return str(built.to_json())
 
@@ -204,21 +182,6 @@ def load(path: Path) -> list[dict[str, np.ndarray]]:
     z = np.load(path, allow_pickle=True)
     n = len(z['names'])
     return [{k.split('/', 1)[1]: z[k] for k in z.files if k.startswith(f'{i}/')} for i in range(n)]
-
-
-def crop_counts(rows: list[dict[str, np.ndarray]]) -> list[int]:
-    """Crops each photo had embedded: what ``op-fe-loadgen z`` replays for the ingest plan."""
-    return [int(np.count_nonzero(r['crop_embedded'])) if 'crop_embedded' in r else 0 for r in rows]
-
-
-def write_crop_counts(path: Path, list_file: Path, rows: list[dict[str, np.ndarray]]) -> None:
-    """The counts with the SHA-256 of the list file they were recorded for (the figure the load
-    generator records for its list), so a count file cannot be replayed against another list."""
-    payload = {
-        'list_sha256': hashlib.sha256(list_file.read_bytes()).hexdigest(),
-        'crops': crop_counts(rows),
-    }
-    path.write_text(json.dumps(payload))
 
 
 # ------------------------------------------------------------------------- comparing
@@ -483,96 +446,18 @@ def verdict(
     return rows
 
 
-# ---------------------------------------------------------------- the capture models' inputs
-
-
-def read_index(model_dir: Path) -> list[tuple[int, str, str]]:
-    """``(order, sha256, shape)`` of every row a capture model received, in arrival order."""
-    rows = []
-    for line in (model_dir / 'index.txt').read_text().splitlines():
-        order, digest, shape = line.split('\t')
-        rows.append((int(order), digest, shape))
-    return rows
-
-
-def _byte_diff(a: bytes, b: bytes) -> dict[str, Any]:
-    if len(a) != len(b):
-        return {'differing_bytes': max(len(a), len(b)), 'length_a': len(a), 'length_b': len(b)}
-    x, y = np.frombuffer(a, np.uint8), np.frombuffer(b, np.uint8)
-    at = np.flatnonzero(x != y)
-    return {
-        'differing_bytes': len(at),
-        'max_abs': int(np.abs(x[at].astype(int) - y[at].astype(int)).max()) if len(at) else 0,
-        'first_offset': int(at[0]) if len(at) else None,
-    }
-
-
-def compare_model_inputs(dir_a: Path, dir_b: Path, model: str) -> dict[str, Any]:
-    """One model's inputs in two captures: equal when the sorted digests of every row are equal;
-    otherwise the rows present in one capture only are matched by arrival order and diffed byte
-    by byte."""
-    a, b = read_index(dir_a / model), read_index(dir_b / model)
-    count_a, count_b = Counter(d for _, d, _ in a), Counter(d for _, d, _ in b)
-    out: dict[str, Any] = {
-        'rows_a': len(a),
-        'rows_b': len(b),
-        'equal': sorted(count_a.elements()) == sorted(count_b.elements()),
-        'only_a': 0,
-        'only_b': 0,
-        'diffs': [],
-    }
-    if out['equal']:
-        return out
-    surplus_a = _surplus(a, count_a, count_b)
-    surplus_b = _surplus(b, count_b, count_a)
-    out['only_a'], out['only_b'] = len(surplus_a), len(surplus_b)
-    for (oa, da), (ob, db) in zip(surplus_a, surplus_b, strict=False):
-        diff = _byte_diff(
-            (dir_a / model / f'{da}.bin').read_bytes(), (dir_b / model / f'{db}.bin').read_bytes()
-        )
-        out['diffs'].append({'order_a': oa, 'order_b': ob, **diff})
-    return out
-
-
-def _surplus(
-    rows: list[tuple[int, str, str]], mine: Counter[str], theirs: Counter[str]
-) -> list[tuple[int, str]]:
-    """The rows (order, digest), in arrival order, that the other capture has no match for: of a
-    digest ``mine`` holds ``k`` times and ``theirs`` ``j < k`` times, the last ``k - j``."""
-    spare = {d: mine[d] - theirs[d] for d in mine if mine[d] > theirs[d]}
-    out: list[tuple[int, str]] = []
-    for order, digest, _ in reversed(rows):
-        if spare.get(digest, 0) > 0:
-            spare[digest] -= 1
-            out.append((order, digest))
-    return sorted(out)
-
-
-def compare_inputs(dir_a: Path, dir_b: Path) -> dict[str, Any]:
-    """Every capture model both directories hold; a model in one only is unequal."""
-    models = sorted({p.parent.name for d in (dir_a, dir_b) for p in d.glob('*/index.txt')})
-    report: dict[str, Any] = {}
-    for model in models:
-        if not (dir_a / model / 'index.txt').exists() or not (dir_b / model / 'index.txt').exists():
-            report[model] = {'equal': False, 'error': 'captured in one directory only'}
-        else:
-            report[model] = compare_model_inputs(dir_a, dir_b, model)
-    return {'models': report, 'equal': bool(report) and all(m['equal'] for m in report.values())}
-
-
 # --------------------------------------------------------------------------------- CLI
 
 
 def _plan_args(p: argparse.ArgumentParser) -> None:
     p.add_argument('--plan', choices=PLANS, default='ingest')
-    p.add_argument('--models', choices=MODEL_SETS, default='real')
     p.add_argument('--detector', default='yolov11_small_trt_end2end')
     p.add_argument('--net-size', type=int, default=640)
     p.add_argument('--letterbox-fill', type=int, default=114)
 
 
 def _plan_of(args: argparse.Namespace) -> str:
-    return build_plan(args.plan, args.models, args.detector, args.net_size, args.letterbox_fill)
+    return build_plan(args.plan, args.detector, args.net_size, args.letterbox_fill)
 
 
 def _compare_main(args: argparse.Namespace) -> int:
@@ -610,7 +495,6 @@ def main(argv: list[str] | None = None) -> int:
     cap.add_argument('--limit', type=int, default=0)
     cap.add_argument('--concurrency', type=int, default=1)
     cap.add_argument('--out', type=Path, required=True)
-    cap.add_argument('--crop-counts-out', type=Path, help="record each photo's crop count")
     cap.add_argument(
         '--keys-root',
         type=Path,
@@ -637,9 +521,6 @@ def main(argv: list[str] | None = None) -> int:
         help='photos in flight in the captures: 1 binds the vector rows to the floor, more binds '
         'the minimum cosines to absolute bounds and only reports the bit-identical share',
     )
-    inp = sub.add_parser('compare-inputs', help='what two engines handed the capture models')
-    inp.add_argument('dir_a', type=Path)
-    inp.add_argument('dir_b', type=Path)
     args = ap.parse_args(argv)
     if args.cmd == 'plan':
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -647,21 +528,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f'plan written to {args.out}')
         return 0
     if args.cmd == 'capture':
-        if args.crop_counts_out and args.limit:
-            ap.error('--crop-counts-out records the whole list: do not combine it with --limit')
         images = read_list(args.images)[: args.limit or None]
         rows = asyncio.run(
             capture(args.url, images, args.concurrency, _plan_of(args), args.keys_root)
         )
         save(args.out, images, rows)
-        if args.crop_counts_out:
-            write_crop_counts(args.crop_counts_out, args.images, rows)
         print(f'{len(images)} images captured to {args.out}')
         return 0
-    if args.cmd == 'compare-inputs':
-        report = compare_inputs(args.dir_a, args.dir_b)
-        print(json.dumps(report, indent=2))
-        return 0 if report['equal'] else 1
     return _compare_main(args)
 
 

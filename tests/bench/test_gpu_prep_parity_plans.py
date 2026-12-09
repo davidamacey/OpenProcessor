@@ -1,10 +1,8 @@
-"""``scripts/bench/gpu_prep_parity.py``, the N0 extension: the plans it sends, the rows of plan 17
-section 1.2 with the engine-against-itself floor, the crop counts the load generator replays and
-the comparison of what two engines handed the capture models."""
+"""``scripts/bench/gpu_prep_parity.py``: the plans it sends and the rows of plan 17 section 1.2 with
+the engine-against-itself floor."""
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -14,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from scripts.bench import frame_engine_stand_ins as si, gpu_prep_parity as par
+from scripts.bench import gpu_prep_parity as par
 from src.domain import frame_engine_wire as wire
 
 
@@ -23,15 +21,15 @@ PLAN_CASES = json.loads((REPO / 'contracts/json/frame_engine_plan_cases.json').r
 REAL = ('yolov11_small_trt_end2end', 'pe_image_encoder', 'pe_crop_encoder')
 
 
-def plan(kind: str, models: str) -> dict[str, Any]:
-    text = par.build_plan(kind, models, 'yolov11_small_trt_end2end', 640, 114)  # type: ignore[arg-type]
+def plan(kind: str) -> dict[str, Any]:
+    text = par.build_plan(kind, 'yolov11_small_trt_end2end', 640, 114)  # type: ignore[arg-type]
     wire.parse_plan(text, has_boxes=False)  # the engine's own rule accepts it
     parsed: dict[str, Any] = json.loads(text)
     return parsed
 
 
 def test_the_ingest_plan_is_the_apis_builder_not_a_second_copy() -> None:
-    built = plan('ingest', 'real')
+    built = plan('ingest')
     # the contract's case of the plan "as built here", parsed (defaults filled in), with the
     # case's model names in place
     case = next(c for c in PLAN_CASES if c['id'] == 'ingest_plan_built_here')
@@ -43,7 +41,7 @@ def test_the_ingest_plan_is_the_apis_builder_not_a_second_copy() -> None:
 
 
 def test_the_ingest_plan_names_the_real_models_and_the_crop_recipe() -> None:
-    p = plan('ingest', 'real')
+    p = plan('ingest')
     assert p['branches'] == ['detect', 'embed_frame', 'embed_crops']
     assert p['crops'] == 'inline'
     assert p['detector'] == {'model': REAL[0], 'input_size': 640, 'letterbox_fill': 114}
@@ -55,40 +53,23 @@ def test_the_ingest_plan_names_the_real_models_and_the_crop_recipe() -> None:
 
 
 def test_the_frame_plan_is_the_detector_and_the_frame_vector_only() -> None:
-    p = plan('frame', 'real')
+    p = plan('frame')
     assert p['branches'] == ['detect', 'embed_frame']
     assert 'crop_embed' not in p
     assert p['crops'] == 'none'
-    assert p['detector'] == plan('ingest', 'real')['detector']
-
-
-@pytest.mark.parametrize('models', ['null', 'capture'])
-def test_stand_in_plans_change_only_the_model_names(models: str) -> None:
-    names = si.model_names(models)  # type: ignore[arg-type]
-    for kind in ('frame', 'ingest'):
-        real, stand_in = plan(kind, 'real'), plan(kind, models)
-        assert stand_in['detector']['model'] == names['detector']
-        assert stand_in['embed']['model'] == names['frame']
-        if kind == 'ingest':
-            assert stand_in['crop_embed']['model'] == names['crop']
-            stand_in['crop_embed']['model'] = real['crop_embed']['model']
-        stand_in['detector']['model'] = real['detector']['model']
-        stand_in['embed']['model'] = real['embed']['model']
-        assert stand_in == real
+    assert p['detector'] == plan('ingest')['detector']
 
 
 def test_the_plan_subcommand_writes_the_text_the_capture_sends(tmp_path: Path) -> None:
     out = tmp_path / 'plan.json'
-    assert par.main(['plan', '--plan', 'ingest', '--models', 'null', '--out', str(out)]) == 0
-    assert out.read_text() == par.build_plan(
-        'ingest', 'null', 'yolov11_small_trt_end2end', 640, 114
-    )
+    assert par.main(['plan', '--plan', 'ingest', '--out', str(out)]) == 0
+    assert out.read_text() == par.build_plan('ingest', 'yolov11_small_trt_end2end', 640, 114)
 
 
 def test_the_plan_subcommand_creates_the_directory_of_its_output(tmp_path: Path) -> None:
     # The hold script asks for `<out>.d/plans/<name>.json` before anything else wrote there.
     out = tmp_path / 'hold.jsonl.d' / 'plans' / 'frame_real.json'
-    assert par.main(['plan', '--plan', 'frame', '--models', 'real', '--out', str(out)]) == 0
+    assert par.main(['plan', '--plan', 'frame', '--out', str(out)]) == 0
     assert out.is_file()
 
 
@@ -328,105 +309,6 @@ def test_crop_jpeg_bytes_may_differ_only_within_half_a_percent() -> None:
     assert not passed(par.verdict(s, clean, 1))['crop_jpeg_bytes_or_size']
     assert passed(par.verdict(clean, clean, 1))['crop_jpeg_bytes_or_size']
     assert passed(par.verdict(s, clean, 1))['jpeg_pixels_differ']
-
-
-# ------------------------------------------------------------------------ crop counts
-
-
-def test_crop_counts_carry_the_lists_sha256(tmp_path: Path) -> None:
-    listing = tmp_path / 'list.txt'
-    listing.write_text('/a.jpg\n/b.jpg\n/c.jpg\n')
-    rows = [
-        row(),
-        row(crop_embedded=np.array([True, False, True])),
-        row(crop_embedded=np.array([], bool)),
-    ]
-    out = tmp_path / 'counts.json'
-    par.write_crop_counts(out, listing, rows)
-    payload = json.loads(out.read_text())
-    assert payload == {
-        'list_sha256': hashlib.sha256(listing.read_bytes()).hexdigest(),
-        'crops': [2, 2, 0],
-    }
-    frame_row = {k: v for k, v in row().items() if k != 'crop_embedded'}
-    assert par.crop_counts([frame_row]) == [0]
-
-
-def test_counts_cannot_be_recorded_for_a_limited_list(tmp_path: Path) -> None:
-    listing = tmp_path / 'list.txt'
-    listing.write_text('/a.jpg\n')
-    with pytest.raises(SystemExit):
-        par.main(['capture', '--url', 'x:1', '--images', str(listing), '--limit', '1',
-                  '--out', str(tmp_path / 'o.npz'), '--crop-counts-out', str(tmp_path / 'c.json')])  # fmt: skip
-
-
-# --------------------------------------------------------------------- compare-inputs
-
-
-def capture_dir(root: Path, rows: list[bytes], model: str = 'capture_detector_640') -> Path:
-    """What the capture model writes: one file per distinct row and the arrival-order index."""
-    (root / model).mkdir(parents=True, exist_ok=True)
-    lines = []
-    for order, data in enumerate(rows):
-        digest = hashlib.sha256(data).hexdigest()
-        (root / model / f'{digest}.bin').write_bytes(data)
-        lines.append(f'{order}\t{digest}\t{len(data)}\n')
-    (root / model / 'index.txt').write_text(''.join(lines))
-    return root
-
-
-def test_the_same_rows_in_another_order_are_equal(tmp_path: Path) -> None:
-    rows = [bytes([k]) * 8 for k in range(5)]
-    a = capture_dir(tmp_path / 'a', rows)
-    b = capture_dir(tmp_path / 'b', rows[::-1])
-    report = par.compare_inputs(a, b)
-    assert report['equal'] is True
-    assert report['models']['capture_detector_640']['rows_a'] == 5
-
-
-def test_a_differing_row_is_matched_by_order_and_diffed_byte_by_byte(tmp_path: Path) -> None:
-    rows = [bytes([k]) * 8 for k in range(4)]
-    other = list(rows)
-    other[2] = bytes([2, 2, 9, 2, 2, 2, 2, 2])
-    report = par.compare_inputs(
-        capture_dir(tmp_path / 'a', rows), capture_dir(tmp_path / 'b', other)
-    )
-    model = report['models']['capture_detector_640']
-    assert report['equal'] is False
-    assert (model['only_a'], model['only_b']) == (1, 1)
-    assert model['diffs'] == [
-        {'order_a': 2, 'order_b': 2, 'differing_bytes': 1, 'max_abs': 7, 'first_offset': 2}
-    ]
-
-
-def test_a_repeated_row_counts_by_multiplicity(tmp_path: Path) -> None:
-    row_a = bytes([1]) * 4
-    a = capture_dir(tmp_path / 'a', [row_a, row_a, row_a])
-    b = capture_dir(tmp_path / 'b', [row_a, row_a])
-    model = par.compare_inputs(a, b)['models']['capture_detector_640']
-    assert model['equal'] is False
-    assert (model['rows_a'], model['rows_b'], model['only_a'], model['only_b']) == (3, 2, 1, 0)
-
-
-def test_a_model_captured_in_one_directory_only_is_unequal(tmp_path: Path) -> None:
-    a = capture_dir(tmp_path / 'a', [b'x' * 4])
-    capture_dir(a, [b'y' * 4], model='capture_encoder_224')
-    b = capture_dir(tmp_path / 'b', [b'x' * 4])
-    report = par.compare_inputs(a, b)
-    assert report['equal'] is False
-    assert report['models']['capture_encoder_224']['error'] == 'captured in one directory only'
-    assert report['models']['capture_detector_640']['equal'] is True
-    assert par.compare_inputs(tmp_path / 'none_a', tmp_path / 'none_b')['equal'] is False
-
-
-def test_the_compare_inputs_command_exits_nonzero_on_a_difference(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    a = capture_dir(tmp_path / 'a', [b'x' * 4])
-    b = capture_dir(tmp_path / 'b', [b'z' * 4])
-    assert par.main(['compare-inputs', str(a), str(a)]) == 0
-    assert par.main(['compare-inputs', str(a), str(b)]) == 1
-    assert json.loads(capsys.readouterr().out.split('\n}\n{', 1)[0] + '\n}')['equal'] is True
 
 
 def test_the_source_document_is_the_text_the_rust_client_writes_for_every_built_case() -> None:

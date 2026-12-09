@@ -22,8 +22,7 @@ anchor centres on the stride grid, two anchors per centre, distances times the s
 A tile drops the detections that touch one of its edges inside the frame: the overlap is chosen
 so such a face is whole in a neighbouring tile or in the whole-frame pass.
 
-This is the numpy reference of ``tests/gpu/test_gpu_faces.py`` and of the null face detector test in
-``tests/bench/test_frame_engine_stand_ins.py``; the engine itself is ``engine/crates/frame_engine/``.
+This is the numpy reference of ``tests/gpu/test_gpu_faces.py``; the engine itself is ``engine/crates/frame_engine/``.
 """
 
 from __future__ import annotations

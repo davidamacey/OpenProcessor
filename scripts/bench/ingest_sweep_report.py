@@ -1,6 +1,6 @@
 """Render the ingest sweep JSON documents as the markdown tables recorded in docs/PERFORMANCE.md.
 
-    ingest_sweep_report.py sweep RESULT.json --gpu 2          # concurrency / Triton arm grid
+    ingest_sweep_report.py sweep RESULT.json --gpu 2          # concurrency grid
     ingest_sweep_report.py stages RESULT.json                 # per-endpoint stage cost
     ingest_sweep_report.py attrib RESULT.json                 # py-spy attribution
 
@@ -32,67 +32,63 @@ def point_key(point: str) -> tuple[int, int]:
 
 def sweep_table(doc: dict[str, Any], gpu: str, mode: str = 'upload') -> str:
     rows = []
-    for arm, a in doc['sweep']['arms'].items():
-        for point, modes in sorted(a['points'].items(), key=lambda kv: point_key(kv[0])):
-            if mode not in modes:
-                continue
-            s = modes[mode]['summary']
-            runs = modes[mode]['runs']
-            api_cores = [r['flat']['api_cpu_s_per_image'] * r['flat']['images_per_s'] for r in runs]
-            rows.append(
-                [
-                    arm,
-                    point.replace('_c', ' x ').removeprefix('b'),
-                    fmt(s['images_per_s'], 2),
-                    fmt(s.get('request_p50_s'), 1),
-                    fmt(s.get(f'gpu{gpu}_util_mean_pct'), 0),
-                    fmt(s.get('busy_total'), 2),
-                    fmt(s.get('api_cpu_s_per_image'), 3),
-                    fmt(s.get('front_cpu_s_per_image'), 3),
-                    f'{sorted(api_cores)[len(api_cores) // 2]:.1f}',
-                    fmt(s.get('host_busy_pct'), 0),
-                    fmt(s.get(f'gpu{gpu}_sm_mhz_mean'), 0),
-                    fmt(s.get(f'triton_{TritonModelConfig.PE_IMAGE_MODEL}_mean_batch'), 1),
-                    fmt(s.get('load_avg_1m'), 0),
-                ]
-            )
-    header = [
-        'Triton arm',
-        'batch x clients',
-        'images/s',
-        'request p50 s',
-        f'GPU {gpu} util %',
-        'model exec / wall',
-        'Python API CPU s/image',
-        'Front CPU s/image',
-        'Python API cores',
-        'host busy %',
-        'SM MHz',
-        'PE mean batch',
-        'load avg',
-    ]
-    if len(doc['sweep']['arms']) == 1:  # a single arm needs no arm column
-        header, rows = header[1:], [row[1:] for row in rows]
-    return table(header, rows)
+    for point, modes in sorted(doc['sweep']['points'].items(), key=lambda kv: point_key(kv[0])):
+        if mode not in modes:
+            continue
+        s = modes[mode]['summary']
+        runs = modes[mode]['runs']
+        api_cores = [r['flat']['api_cpu_s_per_image'] * r['flat']['images_per_s'] for r in runs]
+        rows.append(
+            [
+                point.replace('_c', ' x ').removeprefix('b'),
+                fmt(s['images_per_s'], 2),
+                fmt(s.get('request_p50_s'), 1),
+                fmt(s.get(f'gpu{gpu}_util_mean_pct'), 0),
+                fmt(s.get('busy_total'), 2),
+                fmt(s.get('api_cpu_s_per_image'), 3),
+                fmt(s.get('front_cpu_s_per_image'), 3),
+                f'{sorted(api_cores)[len(api_cores) // 2]:.1f}',
+                fmt(s.get('host_busy_pct'), 0),
+                fmt(s.get(f'gpu{gpu}_sm_mhz_mean'), 0),
+                fmt(s.get(f'engine_{TritonModelConfig.PE_IMAGE_MODEL}_mean_batch'), 1),
+                fmt(s.get('load_avg_1m'), 0),
+            ]
+        )
+    return table(
+        [
+            'batch x clients',
+            'images/s',
+            'request p50 s',
+            f'GPU {gpu} util %',
+            'model exec / wall',
+            'Python API CPU s/image',
+            'Front CPU s/image',
+            'Python API cores',
+            'host busy %',
+            'SM MHz',
+            'PE mean batch',
+            'load avg',
+        ],
+        rows,
+    )
 
 
-def stages_table(doc: dict[str, Any], arm: str = '') -> str:
+def stages_table(doc: dict[str, Any]) -> str:
     rows = []
-    st = doc['stages']['arms'][arm] if arm else doc['stages']
-    for name, by_threads in st.items():
+    for name, by_threads in doc['stages'].items():
         if not isinstance(by_threads, dict):
             continue
         for threads, v in by_threads.items():
             s = v['summary']
             models = sorted(
                 {
-                    k.removeprefix('triton_').removesuffix('_infer_ms_per_image')
+                    k.removeprefix('engine_').removesuffix('_infer_ms_per_image')
                     for k in s
                     if k.endswith('_infer_ms_per_image')
                 }
             )
             gpu_ms = ', '.join(
-                f'{m} {s[f"triton_{m}_infer_ms_per_image"]["median"]:.1f}' for m in models
+                f'{m} {s[f"engine_{m}_infer_ms_per_image"]["median"]:.1f}' for m in models
             )
             rows.append(
                 [
@@ -102,7 +98,7 @@ def stages_table(doc: dict[str, Any], arm: str = '') -> str:
                     fmt(s['p50_ms'], 0),
                     fmt(s['api_cpu_s_per_image'], 3),
                     fmt(s.get('front_cpu_s_per_image'), 3),
-                    fmt(s['triton_cpu_s_per_image'], 3),
+                    fmt(s['engine_cpu_s_per_image'], 3),
                     gpu_ms or 'n/a',
                 ]
             )
@@ -114,8 +110,8 @@ def stages_table(doc: dict[str, Any], arm: str = '') -> str:
             'p50 ms',
             'Python API CPU s/image',
             'Front CPU s/image',
-            'Triton CPU s/image',
-            'Triton exec ms/image by model',
+            'Engine CPU s/image',
+            'Engine exec ms/image by model',
         ],
         rows,
     )
@@ -189,13 +185,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('result', type=Path)
     p.add_argument('--gpu', default='2')
     p.add_argument('--mode', default='upload')
-    p.add_argument('--arm', default='', help='Triton arm of a stages document run with arms')
     args = p.parse_args(argv)
     doc = json.loads(args.result.read_text())
     if args.section == 'sweep':
         print(sweep_table(doc, args.gpu, args.mode))
     elif args.section == 'stages':
-        print(stages_table(doc, args.arm))
+        print(stages_table(doc))
     else:
         print(attrib_table(doc))
     return 0

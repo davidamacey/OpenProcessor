@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 from scripts.bench.baseline_report import metrics_delta, percentile
-from scripts.bench.suite_lib import summarize_runs, triton_stats_delta
-from scripts.bench.suite_probes import Gauges, chunks, label_batch_and_wait, scrape, triton_snapshot
+from scripts.bench.suite_lib import engine_stats_delta, summarize_runs
+from scripts.bench.suite_probes import Gauges, chunks, engine_snapshot, label_batch_and_wait, scrape
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
 from scripts.lib import api_auth_httpx
@@ -56,7 +56,7 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
             for threads in (1, args.concurrency):
                 runs: list[dict[str, Any]] = []
                 for _ in range(args.reps):
-                    before = triton_snapshot(client, args.triton_url)
+                    before = engine_snapshot(client, args.engine_metrics_url)
                     lat: list[float] = []
 
                     def one(blob: bytes, path: str = path, lat: list[float] = lat) -> None:
@@ -70,7 +70,9 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
                     with ThreadPoolExecutor(threads) as pool:
                         list(pool.map(one, blobs))
                     wall = time.monotonic() - started
-                    delta = triton_stats_delta(before, triton_snapshot(client, args.triton_url))
+                    delta = engine_stats_delta(
+                        before, engine_snapshot(client, args.engine_metrics_url)
+                    )
                     runs.append(
                         {
                             'flat': {
@@ -78,7 +80,7 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
                                 'p50_ms': statistics.median(lat) * 1000,
                                 'p95_ms': percentile(lat, 95) * 1000,
                             },
-                            'triton': delta,
+                            'engine': delta,
                         }
                     )
                 out.setdefault(name, {})[f'threads_{threads}'] = {

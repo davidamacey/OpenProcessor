@@ -4,7 +4,7 @@ Creates a project ``<slug-prefix>-<utc stamp>``, sets its ingest policy, ingests
 the manifest through ``POST /curation/projects/{slug}/ingest/batch``, waits for
 the requested later stages, and writes ``<out>.json`` and ``<out>.md``: images/s,
 items/s, bytes moved, per-stage timers (the ``op_pipeline_stage_*`` series plus
-any other ``op_*`` series scraped from the API, worker and Triton metrics
+any other ``op_*`` series scraped from the API, worker and frame engine metrics
 endpoints), and GPU utilization and memory. The report holds aggregate numbers only: no image
 content and no image paths.
 
@@ -20,7 +20,7 @@ noisy when the 1-minute average at the start was above 16 (repeat it before it d
 
     run_baseline.py MANIFEST --api-url URL --slug-prefix NAME --policy all|selected|lazy \\
         --out PATH_NO_SUFFIX [--stages ingest,embed,region,vlm,cluster] \\
-        [--worker-metrics-url URL] [--triton-metrics-url URL] \\
+        [--worker-metrics-url URL] \\
         [--frame-engine-metrics-url URL] \\
         [--reps N] [--drop-cache] [--gpu-interval 0.5]
     run_baseline.py --compare before.json after.json
@@ -74,14 +74,6 @@ API_METRIC_PREFIXES = ('op_', 'http_request_duration_seconds')
 NOISY_LOADAVG_1MIN = 16.0
 LOADAVG = Path('/proc/loadavg')
 FRAME_ENGINE_METRIC_PREFIXES = ('op_frame_engine_stage', 'op_frame_engine_model_')
-TRITON_METRIC_PREFIXES = (
-    'nv_inference_compute_input_duration_us',
-    'nv_inference_compute_infer_duration_us',
-    'nv_inference_compute_output_duration_us',
-    'nv_inference_queue_duration_us',
-    'nv_inference_exec_count',
-    'nv_inference_count',
-)
 NVIDIA_SMI = [
     'nvidia-smi',
     '--query-gpu=index,utilization.gpu,memory.used',
@@ -366,7 +358,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--path-map', action='append', default=[], metavar='HOST=CONTAINER')
     p.add_argument('--worker-metrics-url')
-    p.add_argument('--triton-metrics-url')
     p.add_argument(
         '--frame-engine-metrics-url',
         help='the frame engine metrics endpoint (stage counters), e.g. http://127.0.0.1:4613/metrics',
@@ -434,7 +425,6 @@ def run(
         sources = {
             'api': (args.api_metrics_url, API_METRIC_PREFIXES),
             'worker': (args.worker_metrics_url, API_METRIC_PREFIXES),
-            'triton': (args.triton_metrics_url, TRITON_METRIC_PREFIXES),
             'frame_engine': (args.frame_engine_metrics_url, FRAME_ENGINE_METRIC_PREFIXES),
         }
         before = {name: _scrape(client, url) for name, (url, _) in sources.items()}

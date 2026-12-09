@@ -62,7 +62,7 @@ def environment(doc: dict[str, Any]) -> str:
         ['RAM', f'{env["hardware"]["ram_gb"]:.0f} GB'],
         [
             'Stack',
-            f'OpenProcessor {sw["stack_version"]}, Triton {sw["triton_server"]}, {sw["tensorrt_runtime_lib"]}',
+            f'OpenProcessor {sw["stack_version"]}',
         ],
         ['Harness commit', sw['harness_git_sha'][:8]],
         [
@@ -94,7 +94,7 @@ def ingest_headline(doc: dict[str, Any]) -> str:
                 fmt(s['request_p50_s'], 1),
                 fmt(s['api_cpu_s_per_image'], 3),
                 fmt(s.get('front_cpu_s_per_image'), 3),
-                fmt(s['triton_cpu_s_per_image'], 3),
+                fmt(s['engine_cpu_s_per_image'], 3),
                 fmt(s['cluster_train_wall_s'], 0),
                 f'{s["failed"]["max"]:.0f}',
             ]
@@ -108,7 +108,7 @@ def ingest_headline(doc: dict[str, Any]) -> str:
             'request p50 s',
             'Python API CPU s/image',
             'Front CPU s/image',
-            'Triton CPU s/image',
+            'Engine CPU s/image',
             'cluster training s',
             'failed',
         ],
@@ -138,25 +138,21 @@ def ingest_stages(doc: dict[str, Any], mode: str = 'upload') -> str:
     return table(['Stage', 'calls/image', 'mean ms/call', 'summed ms/image', 'KiB/image'], rows)
 
 
-def triton_models(doc: dict[str, Any], mode: str = 'upload') -> str:
+def engine_models(doc: dict[str, Any], mode: str = 'upload') -> str:
     runs = doc['ingest'][mode]['runs']
     images = doc['ingest']['config']['images']
-    models = sorted({m for r in runs for m in r['triton']})
+    models = sorted({m for r in runs for m in r['engine']})
     rows = []
     for model in models:
-        got = [r['triton'][model] for r in runs if model in r['triton']]
-        wire = [r['triton_wire_bytes'].get(model, {}) for r in runs if model in r['triton']]
+        got = [r['engine'][model] for r in runs if model in r['engine']]
         rows.append(
             [
                 f'`{model}`',
                 fmt(summarize([g['inferences'] / images for g in got]), 2),
                 fmt(summarize([g['mean_batch'] for g in got]), 1),
                 fmt(summarize([g['queue_ms_per_request'] for g in got]), 0),
-                fmt(summarize([g['exec_input_ms'] for g in got]), 1),
                 fmt(summarize([g['exec_infer_ms'] for g in got]), 1),
-                fmt(summarize([g['exec_output_ms'] for g in got]), 1),
                 fmt(summarize([g['exec_infer_ms'] * g['executions'] / images for g in got]), 1),
-                fmt(summarize([w.get('request_bytes', 0) / images for w in wire]), 0, 1 / 1024),
             ]
         )
     return table(
@@ -165,11 +161,8 @@ def triton_models(doc: dict[str, Any], mode: str = 'upload') -> str:
             'inferences/image',
             'mean batch',
             'queue ms/request',
-            'exec input ms',
-            'exec infer ms',
-            'exec output ms',
-            'infer ms/image',
-            'request KiB/image',
+            'exec ms/batch',
+            'run ms/image',
         ],
         rows,
     )
@@ -190,38 +183,6 @@ def gpu_rows(doc: dict[str, Any], mode: str = 'upload', gpu: str = '0') -> str:
             'foreign SM % (pmon)',
         ],
         [[f'`{mode}`', fmt(util, 0), fmt(peak, 0), fmt(own, 0), fmt(foreign, 1)]],
-    )
-
-
-def perf_points(doc: dict[str, Any]) -> str:
-    rows = []
-    for model, by_batch in doc['triton'].items():
-        for batch, entry in sorted(by_batch.items(), key=lambda kv: int(kv[0])):
-            best = entry['best']
-            if not best:
-                rows.append([f'`{model}`', batch, 'n/a', 'n/a', 'n/a', 'n/a'])
-                continue
-            first = entry['points'][0]
-            rows.append(
-                [
-                    f'`{model}`',
-                    batch,
-                    f'{first["infer_per_sec"]:.0f}',
-                    f'{first["p50_ms"]:.1f}',
-                    f'{best["infer_per_sec"]:.0f}',
-                    f'{best["concurrency"]:.0f}',
-                ]
-            )
-    return table(
-        [
-            'Model',
-            'batch',
-            'infer/s at concurrency 1',
-            'p50 ms at concurrency 1',
-            'best infer/s',
-            'at concurrency',
-        ],
-        rows,
     )
 
 
@@ -248,9 +209,8 @@ SECTIONS: dict[str, Callable[[dict[str, Any]], str]] = {
     'env': environment,
     'ingest': ingest_headline,
     'stages': ingest_stages,
-    'models': triton_models,
+    'models': engine_models,
     'gpu': gpu_rows,
-    'perf': perf_points,
     'endpoints': endpoints,
 }
 

@@ -1,4 +1,4 @@
-"""Pure logic for the baseline suite: run statistics, Triton statistics deltas,
+"""Pure logic for the baseline suite: run statistics, engine model-statistics deltas,
 GPU attribution.
 
 No network, no subprocess, no filesystem: every number the suite reports goes
@@ -7,26 +7,12 @@ through a function here that a unit test pins down.
 
 from __future__ import annotations
 
+import re
 import statistics
 from typing import Any
 
 
 SCHEMA = 2
-DTYPE_BYTES = {
-    'BOOL': 1,
-    'UINT8': 1,
-    'INT8': 1,
-    'UINT16': 2,
-    'INT16': 2,
-    'FP16': 2,
-    'BF16': 2,
-    'UINT32': 4,
-    'INT32': 4,
-    'FP32': 4,
-    'UINT64': 8,
-    'INT64': 8,
-    'FP64': 8,
-}
 
 
 def summarize(values: list[float]) -> dict[str, float | int]:
@@ -50,110 +36,48 @@ def summarize_runs(runs: list[dict[str, float]]) -> dict[str, dict[str, float | 
     return {k: summarize([run[k] for run in runs if k in run]) for k in keys}
 
 
-def parse_triton_stats(doc: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """``GET /v2/models/stats`` -> ``{model: counters}`` with ints, not strings.
+ENGINE_SERIES = re.compile(
+    r'op_frame_engine_model_(queue_seconds|compute_seconds|inference_count|exec_count)_total'
+    r'\{[^}]*?model=([^,}]+)'
+)
 
-    ``queue_ns`` is the total time requests waited. ``batches`` holds the
-    per-execution figures keyed by batch size: ``count`` executions and the
-    ``input_ns``/``infer_ns``/``output_ns`` they took in total. (Triton's own
-    per-request compute figures credit every request in a batch with the whole
-    execution, so they overcount by the requests per batch; they are not used.)
+
+def parse_engine_stats(series: dict[str, float]) -> dict[str, dict[str, float]]:
+    """The engine's ``op_frame_engine_model_*`` counters -> ``{model: counters}``.
+
+    ``series`` is a scrape of the engine's metrics port (``parse_prometheus``): calls answered,
+    batches run, seconds calls waited in the batcher and seconds the model ran batches.
     """
-    out: dict[str, dict[str, Any]] = {}
-    for entry in doc.get('model_stats', []):
-        stats = entry.get('inference_stats', {})
-        row: dict[str, Any] = {
-            'inference_count': int(entry.get('inference_count', 0)),
-            'execution_count': int(entry.get('execution_count', 0)),
-            'request_count': int(stats.get('success', {}).get('count', 0)),
-            'batches': {
-                int(b['batch_size']): {
-                    'count': int(b['compute_infer']['count']),
-                    'input_ns': int(b['compute_input']['ns']),
-                    'infer_ns': int(b['compute_infer']['ns']),
-                    'output_ns': int(b['compute_output']['ns']),
-                }
-                for b in entry.get('batch_stats', [])
-            },
-        }
-        row['queue_ns'] = int(stats.get('queue', {}).get('ns', 0))
-        out[entry['name']] = row
+    out: dict[str, dict[str, float]] = {}
+    for key, value in series.items():
+        if m := ENGINE_SERIES.match(key):
+            out.setdefault(m.group(2), {})[m.group(1)] = value
     return out
 
 
-def triton_stats_delta(
-    before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]
+def engine_stats_delta(
+    before: dict[str, dict[str, float]], after: dict[str, dict[str, float]]
 ) -> dict[str, dict[str, Any]]:
     """Per-model change over a run; models that did no work are dropped.
 
-    Per-request: ``queue_ms_per_request`` is the time a request waited for the
-    batcher. Per-execution (``exec_*_ms``, from the batch statistics) is the
-    time of one batch in each Triton phase. The TensorRT backend overlaps one
-    batch's output wait with the next batch's enqueue, so input + infer + output
-    over-counts the device time; use ``exec_infer_ms`` x ``executions``.
+    ``queue_ms_per_request`` is the time a call waited for the batcher; ``exec_infer_ms`` is
+    the model's run time per batch.
     """
     out: dict[str, dict[str, Any]] = {}
     for model, a in after.items():
         b = before.get(model, {})
-        inferences = a['inference_count'] - b.get('inference_count', 0)
-        executions = a['execution_count'] - b.get('execution_count', 0)
-        requests = a['request_count'] - b.get('request_count', 0)
+        inferences = a.get('inference_count', 0.0) - b.get('inference_count', 0.0)
         if inferences <= 0:
             continue
-        before_batches = b.get('batches', {})
-        sizes = {
-            size: {
-                k: v[k] - before_batches.get(size, {}).get(k, 0)
-                for k in ('count', 'input_ns', 'infer_ns', 'output_ns')
-            }
-            for size, v in sorted(a['batches'].items())
-        }
-        sizes = {size: v for size, v in sizes.items() if v['count'] > 0}
-        phase_ns = {
-            ph: sum(v[f'{ph}_ns'] for v in sizes.values()) for ph in ('input', 'infer', 'output')
-        }
-        row: dict[str, Any] = {
+        executions = a.get('exec_count', 0.0) - b.get('exec_count', 0.0)
+        queue_s = a.get('queue_seconds', 0.0) - b.get('queue_seconds', 0.0)
+        compute_s = a.get('compute_seconds', 0.0) - b.get('compute_seconds', 0.0)
+        out[model] = {
             'inferences': inferences,
             'executions': executions,
-            'requests': requests,
             'mean_batch': inferences / executions if executions else 0.0,
-            'queue_ms_per_request': (a['queue_ns'] - b.get('queue_ns', 0)) / 1e6 / requests
-            if requests
-            else 0.0,
-            'batch_histogram': {str(size): v['count'] for size, v in sizes.items()},
-        }
-        for ph, ns in phase_ns.items():
-            row[f'exec_{ph}_ms'] = ns / 1e6 / executions if executions else 0.0
-        out[model] = row
-    return out
-
-
-def tensor_bytes(dims: list[int], datatype: str, batch: int = 1) -> int:
-    """Bytes of one tensor of ``batch`` x ``dims`` (variable dims, -1, count as 1)."""
-    elems = batch
-    for d in dims:
-        elems *= max(d, 1)
-    return elems * DTYPE_BYTES.get(datatype.removeprefix('TYPE_'), 4)
-
-
-def triton_wire_bytes(
-    delta: dict[str, dict[str, Any]], configs: dict[str, dict[str, Any]]
-) -> dict[str, dict[str, int]]:
-    """Estimated request/response payload bytes per model from the inference counts.
-
-    ``configs`` is ``GET /v2/models/<m>/config`` per model. Variable-size inputs
-    are counted at one element per variable dimension, so treat those as a floor.
-    """
-    out: dict[str, dict[str, int]] = {}
-    for model, row in delta.items():
-        cfg = configs.get(model)
-        if not cfg:
-            continue
-        per_in = sum(tensor_bytes(t['dims'], t['data_type']) for t in cfg.get('input', []))
-        per_out = sum(tensor_bytes(t['dims'], t['data_type']) for t in cfg.get('output', []))
-        out[model] = {
-            'request_bytes': per_in * row['inferences'],
-            'response_bytes': per_out * row['inferences'],
+            'queue_ms_per_request': queue_s * 1000.0 / inferences,
+            'exec_infer_ms': compute_s * 1000.0 / executions if executions else 0.0,
         }
     return out
 

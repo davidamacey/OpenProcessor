@@ -20,70 +20,38 @@ def test_summarize_runs_handles_missing_keys() -> None:
     assert out['b']['n'] == 1
 
 
-def _stats(
-    inf: int, exe: int, reqs: int, queue_ns: int, batches: dict[int, tuple[int, int]]
-) -> dict:
-    """Triton stats doc; ``batches`` maps batch size -> (executions, infer ns per execution)."""
+def _series(model: str, inf: float, exe: float, queue_s: float, compute_s: float) -> dict:
+    """The engine's counters as ``parse_prometheus`` keys them."""
+    labels = f'{{model={model}}}'
     return {
-        'model_stats': [
-            {
-                'name': 'm',
-                'inference_count': str(inf),
-                'execution_count': str(exe),
-                'inference_stats': {
-                    'success': {'count': reqs, 'ns': 0},
-                    'queue': {'count': reqs, 'ns': queue_ns},
-                    'compute_infer': {'count': reqs, 'ns': 999},
-                },
-                'batch_stats': [
-                    {
-                        'batch_size': str(k),
-                        'compute_input': {'count': n, 'ns': n * 1_000_000},
-                        'compute_infer': {'count': n, 'ns': n * ns},
-                        'compute_output': {'count': n, 'ns': n * 500_000},
-                    }
-                    for k, (n, ns) in batches.items()
-                ],
-            }
-        ]
+        f'op_frame_engine_model_inference_count_total{labels}': inf,
+        f'op_frame_engine_model_exec_count_total{labels}': exe,
+        f'op_frame_engine_model_queue_seconds_total{labels}': queue_s,
+        f'op_frame_engine_model_compute_seconds_total{labels}': compute_s,
+        f'op_frame_engine_model_device_bytes{labels}': 9.0,
     }
 
 
-def test_triton_delta_uses_per_execution_batch_stats() -> None:
-    before = s.parse_triton_stats(_stats(100, 50, 60, 1_000_000, {2: (50, 4_000_000)}))
-    after = s.parse_triton_stats(
-        _stats(300, 90, 100, 9_000_000, {2: (50, 4_000_000), 8: (40, 10_000_000)})
-    )
-    d = s.triton_stats_delta(before, after)['m']
+def test_engine_delta_is_per_batch_and_per_call() -> None:
+    before = s.parse_engine_stats(_series('m', 100, 50, 1.0, 2.0))
+    after = s.parse_engine_stats(_series('m', 300, 90, 9.0, 2.4))
+    d = s.engine_stats_delta(before, after)['m']
     assert d['inferences'] == 200
     assert d['executions'] == 40
-    assert d['requests'] == 40
     assert d['mean_batch'] == 5.0
-    assert d['queue_ms_per_request'] == pytest.approx(8_000_000 / 1e6 / 40)
-    assert d['exec_infer_ms'] == pytest.approx(10.0)
-    assert d['exec_input_ms'] == pytest.approx(1.0)
-    assert d['batch_histogram'] == {'8': 40}
+    assert d['queue_ms_per_request'] == pytest.approx(8000.0 / 200)
+    assert d['exec_infer_ms'] == pytest.approx(400.0 / 40)
 
 
-def test_triton_delta_drops_idle_models() -> None:
-    snap = s.parse_triton_stats(_stats(5, 5, 5, 0, {1: (5, 10)}))
-    assert s.triton_stats_delta(snap, snap) == {}
+def test_engine_delta_drops_idle_models() -> None:
+    snap = s.parse_engine_stats(_series('m', 5, 5, 0.0, 0.1))
+    assert s.engine_stats_delta(snap, snap) == {}
 
 
-def test_wire_bytes_uses_dtype_and_counts() -> None:
-    delta = {'m': {'inferences': 10}}
-    cfg = {
-        'm': {
-            'input': [{'dims': [3, 640, 640], 'data_type': 'TYPE_FP32'}],
-            'output': [
-                {'dims': [300, 4], 'data_type': 'TYPE_FP16'},
-                {'dims': [-1], 'data_type': 'TYPE_INT32'},
-            ],
-        }
-    }
-    out = s.triton_wire_bytes(delta, cfg)['m']
-    assert out['request_bytes'] == 3 * 640 * 640 * 4 * 10
-    assert out['response_bytes'] == (300 * 4 * 2 + 4) * 10
+def test_engine_stats_ignore_other_series_and_keep_models_apart() -> None:
+    both = {**_series('a', 1, 1, 0.0, 0.0), **_series('b', 2, 1, 0.0, 0.0)}
+    both['op_frame_engine_stage_seconds_total{stage=decode}'] = 3.0
+    assert sorted(s.parse_engine_stats(both)) == ['a', 'b']
 
 
 PMON = """# gpu pid type sm mem enc dec jpg ofa fb ccpm command

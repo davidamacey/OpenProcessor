@@ -15,18 +15,18 @@ import httpx
 
 from scripts.bench.baseline_report import failed_photos, metrics_delta, percentile
 from scripts.bench.run_baseline import API_METRIC_PREFIXES, JOB_TERMINAL, map_path
-from scripts.bench.suite_lib import summarize_runs, triton_stats_delta, triton_wire_bytes
+from scripts.bench.suite_lib import engine_stats_delta, summarize_runs
 from scripts.bench.suite_probes import (
+    ENGINE,
     FRONT,
     PYTHON_API,
     Gauges,
     api_cpu_fields,
     chunks,
     container_cpu_s,
+    engine_snapshot,
     scrape,
     stage_table,
-    triton_configs,
-    triton_snapshot,
     wait_idle,
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
@@ -140,7 +140,7 @@ def ingest_rep(
         ).raise_for_status()
         set_embedding_mode(client, base, getattr(args, 'embedding_mode', 'all'))
         batches = chunks(files, args.batch_size)
-        before_t = triton_snapshot(client, args.triton_url)
+        before_t = engine_snapshot(client, args.engine_metrics_url)
         before_m = scrape(client, args.api_metrics_url)
         cpu0 = container_cpu_s(args.project)
         started = time.monotonic()
@@ -155,12 +155,12 @@ def ingest_rep(
             )
         wall = time.monotonic() - started
         cpu = {c: v - cpu0[c] for c, v in container_cpu_s(args.project).items()}
-        after_t = triton_snapshot(client, args.triton_url)
+        after_t = engine_snapshot(client, args.engine_metrics_url)
         after_m = scrape(client, args.api_metrics_url)
         if warmup:
             client.delete(base, params={'confirm': slug}).raise_for_status()
             return {'slug': slug}
-        delta = triton_stats_delta(before_t, after_t)
+        delta = engine_stats_delta(before_t, after_t)
         stages = stage_table(metrics_delta(before_m, after_m, API_METRIC_PREFIXES))
         ok = sum(s['successful'] for s, _ in results)
         failed = sum(s['failed'] for s, _ in results)
@@ -172,7 +172,6 @@ def ingest_rep(
             if getattr(args, 'skip_cluster', False)
             else run_cluster_job(client, base)
         )
-        configs = triton_configs(client, args.triton_url, list(delta))
         if not keep:
             client.delete(base, params={'confirm': slug}).raise_for_status()
     flat = {
@@ -184,7 +183,7 @@ def ingest_rep(
         'request_p50_s': statistics.median(lat),
         'request_p95_s': percentile(lat, 95),
         **api_cpu_fields(cpu, ok),
-        'triton_cpu_s_per_image': cpu['triton'] / max(ok, 1),
+        'engine_cpu_s_per_image': cpu[ENGINE] / max(ok, 1),
         'client_sent_bytes_per_image': wire.sent / max(ok, 1),
         'client_received_bytes_per_image': wire.received / max(ok, 1),
         'cluster_train_wall_s': cluster['wall_s'],
@@ -200,8 +199,7 @@ def ingest_rep(
         'slug': slug,
         'flat': flat,
         'stages': stages,
-        'triton': delta,
-        'triton_wire_bytes': triton_wire_bytes(delta, configs),
+        'engine': delta,
         'failed_photos': [f for s, _ in results for f in s['failed_photos']],
         'cluster': cluster,
         **gauges.result(),
@@ -239,6 +237,3 @@ def phase_ingest(args: argparse.Namespace) -> dict[str, Any]:
             for m, rs in runs.items()
         },
     }
-
-
-# ---------------------------------------------------------------- triton
