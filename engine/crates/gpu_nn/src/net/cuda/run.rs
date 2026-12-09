@@ -8,7 +8,9 @@ use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
-use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches};
+use super::lower::{
+    ConvOp, DecodeOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp, launches,
+};
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights, i32_ids};
 use crate::kernels::NnRuntime;
@@ -485,20 +487,11 @@ impl Bound {
         let table = &mut self.table;
         for op in &plan.ops {
             match op {
-                Op::First(f) => {
-                    let mut dst = table.f32_write[f.dst.slot].view_mut();
-                    runner.conv.conv_first_u8(
-                        &runner.stream,
-                        &f.shape,
-                        &input,
-                        (&views[f.weight.0 as usize], f.wc, &views[f.bias.0 as usize]),
-                        f.act,
-                        (&mut dst, f.dst.layout),
-                    )?;
-                }
+                Op::First(f) => first_layer(runner, table, f, (&input, &views))?,
                 Op::Conv(c) => convolve(runner, table, c, &views)?,
                 Op::Pool(p) => pool(runner, table, p)?,
                 Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
+                Op::Window(w) => window(runner, table, w)?,
                 Op::Attn(a) => {
                     let qkv = table.f32_read[a.qkv.slot].view();
                     let [ctx, v] = table
@@ -631,6 +624,42 @@ fn max_blur(
         },
         &weights[m.weight.0 as usize],
         (&mut dst, m.dst.layout),
+    )?;
+    Ok(())
+}
+
+fn first_layer(
+    runner: &Runner,
+    table: &mut Table,
+    f: &FirstOp,
+    (input, views): (
+        &cudakit::cudarc::driver::CudaView<'_, u8>,
+        &[cudakit::cudarc::driver::CudaView<'_, f32>],
+    ),
+) -> Result<(), CudaRunError> {
+    let mut dst = table.f32_write[f.dst.slot].view_mut();
+    runner.conv.conv_first_u8(
+        &runner.stream,
+        &f.shape,
+        input,
+        (&views[f.weight.0 as usize], f.wc, &views[f.bias.0 as usize]),
+        f.act,
+        (&mut dst, f.dst.layout),
+    )?;
+    Ok(())
+}
+
+fn window(runner: &Runner, table: &mut Table, w: &WindowOp) -> Result<(), CudaRunError> {
+    let src = table.f32_read[w.src.slot].view();
+    let mut dst = table.f32_write[w.dst.slot].view_mut();
+    runner.conv.window(
+        &runner.stream,
+        (&w.shape, w.mode),
+        ConvOperand {
+            data: &src,
+            layout: w.src.layout,
+        },
+        (&mut dst, w.dst.layout),
     )?;
     Ok(())
 }

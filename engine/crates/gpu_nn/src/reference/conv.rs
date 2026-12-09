@@ -9,7 +9,7 @@
 //! `[batch][oh][ow][oc]`.
 
 use super::real::Real;
-use crate::shape::{Activation, ConvShape, Layout, MapShape};
+use crate::shape::{Activation, ConvShape, Layout, MapShape, WindowMode, WindowShape};
 
 /// A residual input: a view and its layout, added after the activation.
 #[derive(Debug, Clone, Copy)]
@@ -52,8 +52,21 @@ pub fn activate<R: Real>(value: R, act: Activation) -> R {
                 value
             }
         }
+        Activation::HardSigmoid => {
+            let y = value * R::from_f32(HARD_SIGMOID_SLOPE) + R::from_f32(0.5);
+            if y < R::ZERO {
+                R::ZERO
+            } else if y > R::ONE {
+                R::ONE
+            } else {
+                y
+            }
+        }
     }
 }
+
+/// The slope of [`Activation::HardSigmoid`]: the FP32 value of `0.166_666_7`.
+const HARD_SIGMOID_SLOPE: f32 = 0.166_666_7;
 
 /// Input coordinate of output coordinate `o` at tap `t`, or `None` outside `0..size`.
 fn tap(o: usize, t: usize, shape: &ConvShape, size: usize) -> Option<usize> {
@@ -233,6 +246,49 @@ pub fn max_blur<R: Real>(shape: &MapShape, src: &[R], layout: Layout, weight: &[
                         }
                     }
                     out.push(acc);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The window pool (`conv_window_f32`): the largest value (a NaN is kept) or the mean of the
+/// positions of each window that lie inside the map. Dense output `[batch][oh][ow][c]`.
+///
+/// # Panics
+///
+/// On a degenerate shape or operands shorter than the shape reads (the launcher checks both).
+pub fn window<R: Real>(shape: &WindowShape, mode: WindowMode, src: &[R], layout: Layout) -> Vec<R> {
+    let WindowShape { batch, h, w, c, .. } = *shape;
+    let (oh, ow) = shape
+        .out_size()
+        .unwrap_or_else(|e| panic!("window shape: {e}"));
+    let mut out = Vec::with_capacity(batch * oh * ow * c);
+    for n in 0..batch {
+        for y in 0..oh {
+            for x in 0..ow {
+                for ch in 0..c {
+                    let mut best = R::NEG_INFINITY;
+                    let mut sum = R::ZERO;
+                    let mut count = 0usize;
+                    for dy in 0..shape.window.0 {
+                        for dx in 0..shape.window.1 {
+                            let (iy, ix) = (y * shape.stride.0 + dy, x * shape.stride.1 + dx);
+                            if iy < h && ix < w {
+                                let v = src[layout.at(n, iy * w + ix, ch)];
+                                if v > best || v.is_nan() {
+                                    best = v;
+                                }
+                                sum = sum + v;
+                                count += 1;
+                            }
+                        }
+                    }
+                    out.push(match mode {
+                        WindowMode::Max => best,
+                        WindowMode::Mean => sum / R::from_f32(count as f32),
+                    });
                 }
             }
         }

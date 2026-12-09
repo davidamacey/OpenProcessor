@@ -25,6 +25,9 @@ pub enum Activation {
     Sigmoid,
     /// `max(x, 0)`.
     Relu,
+    /// `min(max(x * 0.166_666_7 + 0.5, 0), 1)`: ONNX `HardSigmoid` with the exporter's `alpha` (the FP32
+    /// value of `0.166_666_7`, not 1/6) and `beta`.
+    HardSigmoid,
 }
 
 impl Activation {
@@ -35,6 +38,7 @@ impl Activation {
             Self::Silu => 1,
             Self::Sigmoid => 2,
             Self::Relu => 3,
+            Self::HardSigmoid => 4,
         }
     }
 }
@@ -264,6 +268,97 @@ impl MapShape {
             return Err(ShapeError::KernelTooLarge("width"));
         }
         Ok(((self.h - 2) / 2 + 1, (self.w - 2) / 2 + 1))
+    }
+}
+
+/// What a pooling window takes of the positions it covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowMode {
+    /// The largest; a NaN is kept. A position past the end of the map is skipped.
+    Max,
+    /// The mean over the positions inside the map (`count_include_pad = 0`).
+    Mean,
+}
+
+impl WindowMode {
+    /// The kernel's `mode` code.
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Max => 0,
+            Self::Mean => 1,
+        }
+    }
+}
+
+/// The geometry of a window pool (`conv_window_f32`): a `window` moved by `stride` over images of
+/// `h * w` pixels of `c` channels, which may reach `pad_end` positions past the last row and
+/// column. A window of 1 x 1 is a strided pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Input height.
+    pub h: usize,
+    /// Input width.
+    pub w: usize,
+    /// Channels of the view.
+    pub c: usize,
+    /// Window height and width.
+    pub window: (usize, usize),
+    /// Stride down and across.
+    pub stride: (usize, usize),
+    /// Positions the last windows may reach past the end, down and across; each below the window
+    /// side, so no window is empty.
+    pub pad_end: (usize, usize),
+}
+
+impl WindowShape {
+    /// The output height and width: `(size + pad_end - window) / stride + 1` along each side.
+    ///
+    /// # Errors
+    ///
+    /// [`ShapeError`] for a zero dimension, window or stride, a pad that leaves a window empty, or
+    /// a window larger than the padded map.
+    pub fn out_size(&self) -> Result<(usize, usize), ShapeError> {
+        for (name, value) in [
+            ("batch", self.batch),
+            ("height", self.h),
+            ("width", self.w),
+            ("channels", self.c),
+            ("window height", self.window.0),
+            ("window width", self.window.1),
+            ("stride down", self.stride.0),
+            ("stride across", self.stride.1),
+        ] {
+            if value == 0 {
+                return Err(ShapeError::Zero(name));
+            }
+        }
+        if self.pad_end.0 >= self.window.0 || self.pad_end.1 >= self.window.1 {
+            return Err(ShapeError::KernelTooLarge("end padding"));
+        }
+        let along = |size: usize, pad: usize, window: usize, stride: usize, name| {
+            (size + pad)
+                .checked_sub(window)
+                .map(|v| v / stride + 1)
+                .ok_or(ShapeError::KernelTooLarge(name))
+        };
+        Ok((
+            along(
+                self.h,
+                self.pad_end.0,
+                self.window.0,
+                self.stride.0,
+                "height",
+            )?,
+            along(
+                self.w,
+                self.pad_end.1,
+                self.window.1,
+                self.stride.1,
+                "width",
+            )?,
+        ))
     }
 }
 

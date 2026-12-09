@@ -187,6 +187,11 @@ class = "fp32_reduction"
 [kernels.conv_maxblur_f32]
 class = "fp32_reduction"
 
+# The OCR pooling (card P4.3): a maximum and a pick are exact; a mean of at most six terms and one
+# division is inside the class.
+[kernels.conv_window_f32]
+class = "fp32_reduction"
+
 # The `yolo` area (P2.2). Comparisons and copies are exact.
 [kernels.yolo_maxpool5_f32]
 class = "exact"

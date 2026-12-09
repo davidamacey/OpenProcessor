@@ -14,7 +14,7 @@ use cudakit::{Error, check_len};
 
 use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
-use crate::shape::{Activation, ConvShape, Layout, MapShape};
+use crate::shape::{Activation, ConvShape, Layout, MapShape, WindowMode, WindowShape};
 
 /// The entry points the host looks up in this area.
 pub const ENTRIES: &[&str] = &[
@@ -22,6 +22,7 @@ pub const ENTRIES: &[&str] = &[
     "conv_first_u8_f32",
     "conv_dw_f32",
     "conv_maxblur_f32",
+    "conv_window_f32",
 ];
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
@@ -50,6 +51,12 @@ pub const ABI: &[(&str, &str)] = &[
         "conv_maxblur_f32",
         "src: &[f32], weight: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, width: u32, \
          c: u32, oh: u32, ow: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
+    ),
+    (
+        "conv_window_f32",
+        "src: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, width: u32, c: u32, kh: u32, \
+         kw: u32, sy: u32, sx: u32, oh: u32, ow: u32, mode: u32, src_pix: u32, src_img: u32, \
+         dst_pix: u32, dst_img: u32",
     ),
 ];
 
@@ -108,6 +115,7 @@ pub struct Conv {
     first: CudaFunction,
     depthwise: CudaFunction,
     max_blur: CudaFunction,
+    window: CudaFunction,
 }
 
 impl Conv {
@@ -123,6 +131,7 @@ impl Conv {
             first: kernels.function("conv_first_u8_f32")?,
             depthwise: kernels.function("conv_dw_f32")?,
             max_blur: kernels.function("conv_maxblur_f32")?,
+            window: kernels.function("conv_window_f32")?,
         })
     }
 
@@ -357,6 +366,70 @@ impl Conv {
         // then ten `u32` in the order of `words`; the source, the weights (`9 * c`) and the
         // destination were checked against the shape; one thread per output element, each writing
         // only its own.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+}
+
+impl Conv {
+    /// The window pool of `shape`'s map (`conv_window_f32`): the largest value or the mean of each
+    /// window, written through `dst_layout`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a degenerate shape; [`Error::BufferLength`] when a view does not
+    /// cover what the shape touches; a launch error.
+    pub fn window(
+        &self,
+        stream: &CudaStream,
+        (shape, mode): (&WindowShape, WindowMode),
+        src: Operand<'_>,
+        (dst, dst_layout): (&mut CudaViewMut<'_, f32>, Layout),
+    ) -> Result<(), Error> {
+        let context = "window";
+        let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
+        let WindowShape { batch, h, w, c, .. } = *shape;
+        check_holds(
+            context,
+            view_len(src.layout, batch, h * w, c),
+            src.data.len(),
+        )?;
+        check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
+        let words = scalars_of(
+            context,
+            &[
+                batch,
+                h,
+                w,
+                c,
+                shape.window.0,
+                shape.window.1,
+                shape.stride.0,
+                shape.stride.1,
+                oh,
+                ow,
+                mode.code() as usize,
+                src.layout.pix,
+                src.layout.img,
+                dst_layout.pix,
+                dst_layout.img,
+            ],
+        )?;
+        let grid = elements(context, batch * oh * ow * c)?;
+        let lens = [src.data.len() as u64, dst.len() as u64];
+        let mut launch = stream.launch_builder(&self.window);
+        launch
+            .arg(src.data)
+            .arg(&lens[0])
+            .arg(&mut *dst)
+            .arg(&lens[1]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `conv_window_f32` of `ABI`: two slices (pointer, `u64` length) then
+        // fifteen `u32` in the order of `words`; the source and the destination were checked against
+        // the shape; one thread per output element, each writing only its own; every window has a
+        // position inside the map (`out_size` keeps the end padding below the window).
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

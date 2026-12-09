@@ -22,7 +22,7 @@
 //! advanced the slice to the view's first channel and first row. Weights are `[oc][ky][kx][wc]`
 //! (`wc` the input-channel stride, the channel count rounded up to a multiple of 8, the padding
 //! zero); depthwise weights are `[ky * k + kx][wc]` over the output channels. The activation code
-//! is the host's `Epilogue`: 0 none, 1 SiLU, 2 sigmoid, 3 ReLU. The host reference and emulation are in
+//! is the host's `Epilogue`: 0 none, 1 SiLU, 2 sigmoid, 3 ReLU, 4 hard sigmoid. The host reference and emulation are in
 //! `gpu_nn::reference::conv`; the launchers in `gpu_nn::kernels::conv`.
 
 use cuda_device::{DisjointSlice, kernel, thread};
@@ -35,6 +35,11 @@ pub const ACT_SILU: u32 = 1;
 pub const ACT_SIGMOID: u32 = 2;
 /// `max(x, 0)`; a NaN stays a NaN, as `torch.relu`.
 pub const ACT_RELU: u32 = 3;
+/// `min(max(x * 0.166_666_7 + 0.5, 0), 1)`: ONNX `HardSigmoid` with the exporter's `alpha` (the FP32
+/// value of 0.166_666_7, not 1/6) and `beta`; a NaN stays a NaN.
+pub const ACT_HARD_SIGMOID: u32 = 4;
+/// The slope of [`ACT_HARD_SIGMOID`].
+const HARD_SIGMOID_SLOPE: f32 = 0.166_666_7;
 
 /// The epilogue after the sum and the bias: the activation, the same expressions as PyTorch's
 /// `SiLU` and `sigmoid` in FP32.
@@ -48,6 +53,16 @@ fn activate(value: f32, act: u32) -> f32 {
                 0.0
             } else {
                 value
+            }
+        }
+        ACT_HARD_SIGMOID => {
+            let y = value * HARD_SIGMOID_SLOPE + 0.5;
+            if y < 0.0 {
+                0.0
+            } else if y > 1.0 {
+                1.0
+            } else {
+                y
             }
         }
         _ => value,
@@ -73,6 +88,18 @@ fn split(i: usize, oc: usize, ow: usize, oh: usize) -> (usize, usize, usize, usi
     let (c, rest) = (i % oc, i / oc);
     let (x, rest) = (rest % ow, rest / ow);
     (c, x, rest % oh, rest / oh)
+}
+
+/// The output element this thread owns, `(channel, x, y, image)`, or `None` past the last of
+/// `batch` images of `oh * ow` pixels of `c` channels.
+#[inline(always)]
+fn thread_output(batch: u32, (oh, ow, c): (u32, u32, u32)) -> Option<(usize, usize, usize, usize)> {
+    let i = thread::index_1d().get();
+    let (c, ow, oh) = (c as usize, ow as usize, oh as usize);
+    if i >= batch as usize * oh * ow * c {
+        return None;
+    }
+    Some(split(i, c, ow, oh))
 }
 
 /// Writes `value` to the destination element.
@@ -339,13 +366,10 @@ pub fn conv_maxblur_f32(
     dst_pix: u32,
     dst_img: u32,
 ) {
-    let i = thread::index_1d().get();
-    let (c, ow, oh) = (c as usize, ow as usize, oh as usize);
-    if i >= batch as usize * oh * ow * c {
+    let Some((ch, x, y, n)) = thread_output(batch, (oh, ow, c)) else {
         return;
-    }
-    let (ch, x, y, n) = split(i, c, ow, oh);
-    let (h, width) = (h as usize, width as usize);
+    };
+    let (h, width, c, ow) = (h as usize, width as usize, c as usize, ow as usize);
     let mut acc = 0.0f32;
     let mut ky = 0;
     while ky < 3 {
@@ -376,13 +400,80 @@ pub fn conv_maxblur_f32(
         }
         ky += 1;
     }
-    // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns the
-    // element `(n, y, x, ch)` of the view.
+    // SAFETY: the thread index is below the output count the launcher sized `dst` for; this thread
+    // owns the element `(n, y, x, ch)` of the view.
     unsafe {
         store(
             &mut dst,
             n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch,
             acc,
+        )
+    };
+}
+
+/// The pooling of the OCR networks' stems and heads: a `kh x kw` window moved by `(sy, sx)`, its
+/// maximum (`mode` 0, the pad is minus infinity: a position past the end is skipped; a NaN is kept)
+/// or its mean (`mode` 1, over the positions inside the map, as `count_include_pad = 0`). A window of
+/// 1 x 1 is a strided pick, so a stride of `(2, 1)` is the same kernel. The output is
+/// `oh = (h + pad_y - kh) / sy + 1` by `ow = (width + pad_x - kw) / sx + 1` where `pad_y`, `pad_x`
+/// (below `kh`, `kw`) are the positions the last windows may reach past the end; the launcher
+/// passes `oh` and `ow`. Launch as [`conv_nhwc_f32`] with `c` threads per output pixel.
+#[kernel]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+)]
+pub fn conv_window_f32(
+    src: &[f32],
+    mut dst: DisjointSlice<f32>,
+    batch: u32,
+    h: u32,
+    width: u32,
+    c: u32,
+    kh: u32,
+    kw: u32,
+    sy: u32,
+    sx: u32,
+    oh: u32,
+    ow: u32,
+    mode: u32,
+    src_pix: u32,
+    src_img: u32,
+    dst_pix: u32,
+    dst_img: u32,
+) {
+    let Some((ch, x, y, n)) = thread_output(batch, (oh, ow, c)) else {
+        return;
+    };
+    let (h, width, ow) = (h as usize, width as usize, ow as usize);
+    let mut best = f32::NEG_INFINITY;
+    let mut sum = 0.0f32;
+    let mut count = 0u32;
+    let mut dy = 0;
+    while dy < kh as usize {
+        let mut dx = 0;
+        while dx < kw as usize {
+            let (iy, ix) = (y * sy as usize + dy, x * sx as usize + dx);
+            if iy < h && ix < width {
+                let v = src[n * src_img as usize + (iy * width + ix) * src_pix as usize + ch];
+                if v > best || v.is_nan() {
+                    best = v;
+                }
+                sum += v;
+                count += 1;
+            }
+            dx += 1;
+        }
+        dy += 1;
+    }
+    let value = if mode == 0 { best } else { sum / count as f32 };
+    // SAFETY: the thread index is below the output count the launcher sized `dst` for; this thread
+    // owns the element `(n, y, x, ch)` of the view.
+    unsafe {
+        store(
+            &mut dst,
+            n * dst_img as usize + (y * ow + x) * dst_pix as usize + ch,
+            value,
         )
     };
 }

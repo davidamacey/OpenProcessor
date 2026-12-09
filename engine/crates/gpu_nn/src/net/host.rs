@@ -6,7 +6,9 @@
 //! shows up on any machine. Each step copies its inputs out of the arena, computes densely and
 //! scatters the result into the destination view.
 
-use crate::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur};
+use crate::reference::conv::{
+    ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur, window,
+};
 use crate::reference::emulate;
 use crate::reference::obb::{self, rows_nms, rows_topk};
 use crate::reference::select::topk;
@@ -21,7 +23,7 @@ mod vit;
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError,
-    ProgramInput, RowForm, Step, View,
+    ProgramInput, RowForm, Step, View, Window,
 };
 
 /// Why a host run did not start or finish.
@@ -230,6 +232,7 @@ fn execute(
             Step::Conv(c) => convolve(&mut mem, weights, c),
             Step::MaxPool5(p) => pool(&mut mem, p, false),
             Step::MaxBlur(m) => max_blur_step(&mut mem, weights, m),
+            Step::Window(w) => window_step(&mut mem, w),
             Step::Upsample2(p) => pool(&mut mem, p, true),
             Step::Attn(a) => attention(&mut mem, a),
             Step::Decode(d) => decode(&mut mem, d),
@@ -416,6 +419,14 @@ fn max_blur_step(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) {
     );
     let (oh, ow) = shape.max_blur_size().unwrap_or((0, 0));
     mem.write(m.dst, oh * ow, &out);
+}
+
+fn window_step(mem: &mut Memory<'_>, w: &Window) {
+    let shape = w.shape(mem.batch);
+    let (src, base) = mem.read(w.src);
+    let out = window(&shape, w.mode, &src[base..], mem.layout(w.src.buf));
+    let (oh, ow) = shape.out_size().unwrap_or((0, 0));
+    mem.write(w.dst, oh * ow, &out);
 }
 
 fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
