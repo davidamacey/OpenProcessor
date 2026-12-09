@@ -150,7 +150,6 @@ def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> N
         'openprocessor',
         'openprocessor-server',
         'openprocessor-export',
-        'openprocessor-triton',
         'openprocessor-frame-engine',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
@@ -421,7 +420,6 @@ def test_local_release_dir_and_local_image_tags_install_end_to_end(shimmed: Shim
         'openprocessor',
         'openprocessor-server',
         'openprocessor-export',
-        'openprocessor-triton',
         'openprocessor-frame-engine',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
@@ -539,7 +537,6 @@ def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
         ('api', 'openprocessor'),
         ('server', 'openprocessor-server'),
         ('export', 'openprocessor-export'),
-        ('triton', 'openprocessor-triton'),
         ('frame_engine', 'openprocessor-frame-engine'),
     ):
         ref = f'davidamacey/{name}@{fake_digest(key)}'
@@ -646,7 +643,7 @@ def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     assert 'installed and healthy (--skip-models' in result.stdout
     ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in f'{ln} ']
     assert ups
-    assert all('--no-deps' in ln for ln in ups if 'triton-server' not in ln)
+    assert all('--no-deps' in ln for ln in ups)
 
 
 def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> None:

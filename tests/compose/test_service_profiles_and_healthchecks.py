@@ -40,7 +40,7 @@ def _repo_relative_command_targets(command: Any) -> list[str]:
     ``python -m dotted.module.path [args...]`` and
     ``python path/to/script.py [args...]``. A bare list or a shell
     string form (`"cmd arg arg"`) are both handled. Anything else
-    (uvicorn's ``src.main:app`` ASGI string, tritonserver/prometheus/
+    (uvicorn's ``src.main:app`` ASGI string, prometheus/
     grafana flags, binary entrypoints) is not a repo Python path
     invocation and yields nothing.
     """

@@ -193,7 +193,6 @@ def test_python_services_wait_for_migration_and_the_stores(name: str) -> None:
     assert dep.get('valkey') == 'service_healthy'
     if name != 'api-py':  # the engine waits for api-py (state volume), so api-py cannot wait for it
         assert dep.get('frame-engine') == 'service_healthy'
-    assert 'triton-server' not in dep
 
 
 def test_db_migrate_waits_on_postgres_and_runs_once() -> None:

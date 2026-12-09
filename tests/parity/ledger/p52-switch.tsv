@@ -268,3 +268,4 @@ tests/installer/test_uint8_engine_config.py::test_heal_restores_built_max_batch_
 tests/installer/test_uint8_engine_config.py::test_upgrade_with_no_start_heals_a_damaged_det_config	gone: the uint8 engine config and its heal are removed with the plan build (lane v8-p52-switch)
 tests/test_triton_keepalive.py::test_every_triton_the_stack_starts_accepts_the_clients_idle_pings	gone: no compose service starts a Triton server; the harness stand-in is retired by lane v8-py-cutover (lane v8-p52-switch)
 tests/test_triton_keepalive.py::test_the_harness_fake_model_server_accepts_the_clients_idle_pings	gone: no compose service starts a Triton server; the harness stand-in is retired by lane v8-py-cutover (lane v8-p52-switch)
+tests/test_no_triton.py::test_the_compose_files_name_no_triton_at_all	python: tests/test_no_triton.py::test_no_compose_file_of_the_product_has_a_triton_service_image_network_or_volume

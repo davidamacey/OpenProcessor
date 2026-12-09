@@ -1,8 +1,7 @@
 """Pin the Grafana Alloy log-shipper config's container filters.
 
-History: the first filters matched container names (``/triton-server.*``),
-which never matched this compose's ``${COMPOSE_PROJECT_NAME}-triton``
-names; an earlier fix matched the ``-engine`` / ``-api`` suffix, which
+History: the first filters matched bare service names, which never matched
+this compose's ``${COMPOSE_PROJECT_NAME}-<service>`` names; an earlier fix matched the ``-engine`` / ``-api`` suffix, which
 also matched every other OpenProcessor stack on the host, so one install
 collected another's logs (installer acceptance item K-4).
 

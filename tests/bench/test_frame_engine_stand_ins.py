@@ -320,7 +320,7 @@ def test_the_default_plan_command_mounts_the_stand_in_directory_writable(
         assert _flag(command, '--plan').startswith('/stand_in_build/')
         assert _flag(command, '--onnx').startswith('/stand_in_build/')
         # the plans are built where TensorRT is installed: the export image, never the model server
-        assert 'triton-server' not in command
+        assert 'frame-engine' not in command
         assert 'trtexec' not in ' '.join(command)
         assert command.index('-v') < command.index('model-export')
         assert command.index('model-export') < command.index('/app/export/build_pe_engine.py')

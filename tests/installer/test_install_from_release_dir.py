@@ -22,7 +22,6 @@ LOCAL_IMAGES = (
     'openprocessor',
     'openprocessor-server',
     'openprocessor-export',
-    'openprocessor-triton',
     'openprocessor-frame-engine',
 )
 
