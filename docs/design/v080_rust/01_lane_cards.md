@@ -642,7 +642,7 @@ retried without new evidence.
   the engine's empty `state` for a never-loaded model is normalised in Python, and the engine should emit UNAVAILABLE
   "unloaded" itself (finding for the engine); not routed: the training promote path (`triton_promote.py`,
   `triton_http.py`), the `/models` status route (`nv_inference_*` metrics) and detector tensor calls (the engine serves
-  tensor `ModelInfer` for the text towers only). `docker/test/fake_triton.py` deletion: FAKE_TRITON_PLACEHOLDER.
+  tensor `ModelInfer` for the text towers only). `docker/test/fake_triton.py` stays: the engine stub now serves the repository calls (index, load, unload, ready, config; `OP_FRAME_ENGINE_MODEL_DIR`), but its tensor `ModelInfer` is the text towers only and the promote success path (`triton_promote.py`, `triton_http.py`) still speaks Triton's HTTP, so the live harness still needs a model server for the detector, face and OCR tensor calls and the promote load and warm-up; the deletion belongs with the detector tensor routing (the stub serving those models) and the promote re-route, and the harness rows (`tests/live`, `tests/compose/test_fake_triton_*`, `tests/test_triton_keepalive.py`) are pending wave run.
   Live checks owed to the wave: load, unload, ready and statistics against a real engine, text-tower queries, `/ready`
   with `OP_FRAME_ENGINE_NATIVE_FAMILIES` set.
 
