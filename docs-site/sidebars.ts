@@ -192,7 +192,6 @@ const sidebars: SidebarsConfig = {
             'developer-guide/contracts',
             'developer-guide/code-quality',
             'developer-guide/restart-after-update',
-            'developer-guide/native-engine-comparison',
             'developer-guide/screenshots',
           ],
         },
