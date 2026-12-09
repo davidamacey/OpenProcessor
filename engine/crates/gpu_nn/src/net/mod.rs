@@ -17,6 +17,7 @@
 pub mod clip;
 pub mod cuda;
 pub mod faces;
+pub mod fp16;
 pub mod heads;
 pub mod host;
 pub mod nms;

@@ -313,6 +313,7 @@ pub fn dw_sum<A: Act>(
 /// of storage `$out`, `act(sum + bias)`.
 /// One signature for both precisions, so they cannot drift; the call site imports `kernel` and
 /// `DisjointSlice`. See [`first_u8_sum`].
+#[cfg(any(feature = "conv", feature = "convmma"))]
 macro_rules! first_u8_entry {
     ($name:ident, $w:ty, $out:ty) => {
         /// The first layer from `uint8` planes. Launch: one thread per output element.
@@ -367,11 +368,13 @@ macro_rules! first_u8_entry {
         }
     };
 }
+#[cfg(any(feature = "conv", feature = "convmma"))]
 pub(crate) use first_u8_entry;
 
 /// Defines a depthwise kernel (`conv_dw_f32`, `convmma_dw_f16`): activations of storage `$a`, FP32
 /// weights and bias, output of storage `$out`, `act(sum + bias) + residual` rounded once on the
 /// store. See [`dw_sum`].
+#[cfg(any(feature = "conv", feature = "convmma"))]
 macro_rules! dw_entry {
     ($name:ident, $a:ty, $out:ty) => {
         /// A depthwise convolution of an NHWC view, output channel `ch` reading input channel
@@ -441,10 +444,12 @@ macro_rules! dw_entry {
         }
     };
 }
+#[cfg(any(feature = "conv", feature = "convmma"))]
 pub(crate) use dw_entry;
 
 /// Defines a 5x5 max-pool kernel (`yolo_maxpool5_f32`, `convmma_maxpool5_f16`) over elements of
 /// storage `$e`: `-inf` outside the image, a NaN propagated, the winning element copied.
+#[cfg(any(feature = "yolo", feature = "convmma"))]
 macro_rules! maxpool5_entry {
     ($name:ident, $e:ty) => {
         /// The 5x5 max pool, stride 1, padding 2. Launch: one thread per output element.
@@ -499,10 +504,12 @@ macro_rules! maxpool5_entry {
         }
     };
 }
+#[cfg(any(feature = "yolo", feature = "convmma"))]
 pub(crate) use maxpool5_entry;
 
 /// Defines the nearest upsample by 2 (`yolo_upsample2_f32`, `convmma_upsample2_f16`) over elements
 /// of storage `$e`; `h` and `width` are the input size.
+#[cfg(any(feature = "yolo", feature = "convmma"))]
 macro_rules! upsample2_entry {
     ($name:ident, $e:ty) => {
         /// `dst[2y + a][2x + b] = src[y][x]`. Launch: one thread per output element.
@@ -538,4 +545,5 @@ macro_rules! upsample2_entry {
         }
     };
 }
+#[cfg(any(feature = "yolo", feature = "convmma"))]
 pub(crate) use upsample2_entry;

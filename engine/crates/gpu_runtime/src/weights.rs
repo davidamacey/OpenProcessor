@@ -231,6 +231,28 @@ impl<D: DeviceBackend> WeightStore<D> {
         self.load(owner, name, &view, Sha256Digest::of(&bytes))
     }
 
+    /// `bits` (FP16 values as `u16` bits) as the F16 tensor `name`, resident on the card: the
+    /// weights a family converts to FP16 at load. Keyed, shared and freed like [`Self::load_f32`]'s.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load`].
+    pub fn load_f16(
+        &self,
+        owner: &ModelId,
+        name: &str,
+        bits: &[u16],
+    ) -> Result<Arc<ResidentTensor<D>>, WeightError> {
+        let bytes: Vec<u8> = bits.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let view = TensorView::new(Dtype::F16, vec![bits.len()], &bytes).map_err(|e| {
+            WeightError::Format {
+                path: PathBuf::from(name),
+                message: e.to_string(),
+            }
+        })?;
+        self.load(owner, name, &view, Sha256Digest::of(&bytes))
+    }
+
     /// The tensor `name` of `view`, resident on the card, verified against `declared`.
     ///
     /// The bytes are always hashed, even when a resident copy exists: the manifest's claim about

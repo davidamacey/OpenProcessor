@@ -19,7 +19,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpu_nn::kernels::convmma::Tile;
+use gpu_nn::net::cuda::TileChoice;
 use gpu_nn::net::{Conv, ConvKind, Program, Step};
+use gpu_nn::shape::AttnShape;
 use serde::{Deserialize, Serialize};
 
 /// The shape of one convolution layer for one image: what a tile is chosen by. It has no batch
@@ -208,6 +210,35 @@ impl TuneTable {
     }
 }
 
+/// The tiles of a [`TuneTable`] as the device lowering takes them: a dense convolution's measured
+/// tile or the heuristic's, and the two products of the two-product attention by the same rule on
+/// their shapes (the scores are a `tokens x tokens` product over `key_dim`, the context a
+/// `tokens x head_dim` product over `tokens`, both one image's).
+#[derive(Debug, Clone, Copy)]
+pub struct Tiles<'a>(pub &'a TuneTable);
+
+impl TileChoice for Tiles<'_> {
+    fn conv(&self, conv: &Conv) -> Tile {
+        ConvKey::of(conv).map_or(Tile::T32x32, |key| self.0.tile(&key))
+    }
+
+    fn attention(&self, shape: &AttnShape) -> (Tile, Tile) {
+        let product = |c_in, c_out| ConvKey {
+            c_in,
+            c_out,
+            k: 1,
+            stride: 1,
+            pad: 0,
+            out_hw: (shape.tokens, 1),
+            residual: false,
+        };
+        (
+            self.0.tile(&product(shape.key_dim, shape.tokens)),
+            self.0.tile(&product(shape.tokens, shape.head_dim)),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +270,33 @@ mod tests {
             ["c_in", "c_out", "k", "out_hw", "pad", "residual", "stride"]
         );
         assert!(names.iter().all(|n| !n.contains("batch")));
+    }
+
+    #[test]
+    fn the_attention_products_take_tiles_by_their_own_shapes() {
+        let shape = AttnShape {
+            batch: 1,
+            tokens: 400,
+            heads: 1,
+            key_dim: 16,
+            head_dim: 32,
+            scale: 1.0,
+        };
+        let table = TuneTable::new();
+        let (scores, context) = Tiles(&table).attention(&shape);
+        // 400 x 400 over 16 channels; 400 x 32 over 400.
+        let product = |c_in, c_out| ConvKey {
+            c_in,
+            c_out,
+            k: 1,
+            stride: 1,
+            pad: 0,
+            out_hw: (400, 1),
+            residual: false,
+        };
+        assert_eq!(scores, choose(&product(16, 400)));
+        assert_eq!(context, choose(&product(400, 32)));
+        assert_eq!((scores, context), (Tile::T64x64W8, Tile::T32x32));
     }
 
     #[test]

@@ -1,0 +1,258 @@
+//! The FP16 lowering: an [`Fp16Program`] to launches on the arena of a memory plan, with FP16
+//! buffers as two-byte elements (card P2.3, the device lowering).
+//!
+//! It is [`super::lower::launches`] with three differences. A buffer has a format, so a span's bytes
+//! are the format's; the FP16 spans are their own pools (`u16_read`, `u16_write`). The steps with
+//! an FP16 kernel become the ops of the `convmma` area; the island steps and the attention that runs
+//! in FP32 lower exactly as the FP32 runner lowers them. And the casts of the [`Fp16Program`] become
+//! ops of their own, in front of the step they precede.
+//!
+//! The tile of each tensor-core convolution is chosen by the caller ([`TileChoice`]): `gpu_nn`
+//! cannot depend on the family crate that tunes it (plan section 4.2).
+
+use super::lower::{
+    AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
+    conv_op, first, lower_step, operand, pool_op, refuse,
+};
+use crate::kernels::convmma::Tile;
+use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
+use crate::net::host::Arena;
+use crate::net::{Attn, Conv, ConvKind, Pool, ProgramInput, Step, View, WeightId};
+use crate::shape::{Activation, AttnShape, ConvShape, MapShape};
+
+/// Which block tile a tensor-core product runs: the family's tuning, injected.
+pub trait TileChoice {
+    /// The tile of a dense convolution step.
+    fn conv(&self, conv: &Conv) -> Tile;
+
+    /// The tiles of the two products of the two-product attention: the scores and the context.
+    fn attention(&self, shape: &AttnShape) -> (Tile, Tile);
+}
+
+/// A dense convolution on the tensor cores, with the epilogue `act(sum + bias) + residual`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConvMmaOp {
+    /// The block tile.
+    pub tile: Tile,
+    /// The geometry.
+    pub shape: ConvShape,
+    /// The input view (FP16 pool).
+    pub src: Operand,
+    /// The residual view, of the output's size.
+    pub residual: Option<Operand>,
+    /// The FP16 weights `[oc][ky][kx][wc]`.
+    pub weight: WeightId,
+    /// The FP32 bias.
+    pub bias: WeightId,
+    /// The weights' channel stride.
+    pub wc: usize,
+    /// The activation.
+    pub act: Activation,
+    /// The output view (FP16 pool).
+    pub dst: Operand,
+}
+
+/// The two-product attention over the tokens of a map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttnGemmOp {
+    /// The geometry.
+    pub shape: AttnShape,
+    /// The fused `qkv` view.
+    pub qkv: Operand,
+    /// The context output.
+    pub ctx: Operand,
+    /// The value output, head-major.
+    pub v: Operand,
+    /// The scores scratch, index into the FP16 write pool.
+    pub scores: usize,
+    /// The probabilities scratch, index into the FP16 write pool.
+    pub probs: usize,
+    /// The transposed values, index into the FP16 write pool.
+    pub vt: usize,
+    /// The tiles of the scores and of the context product.
+    pub tiles: (Tile, Tile),
+}
+
+/// A copy between an FP16 and an FP32 view that flags a value the target cannot hold.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CastOp {
+    /// The format written.
+    pub to: Format,
+    /// Images, pixels (as `h`, with `w` 1) and channels.
+    pub shape: MapShape,
+    /// The view read.
+    pub src: Operand,
+    /// The view written.
+    pub dst: Operand,
+}
+
+/// Fails unless `view` starts on a 16-byte address with strides of whole 16-byte rows: what the
+/// `cp.async` copies of the tensor-core kernels need.
+fn check_rows(at: &Places<'_>, step: usize, view: View) -> Result<(), LowerError> {
+    let layout = at.layout(view.buf);
+    let start = at.view(view).byte;
+    if start.is_multiple_of(16) && layout.pix.is_multiple_of(8) && layout.img.is_multiple_of(8) {
+        Ok(())
+    } else {
+        Err(refuse(
+            step,
+            "a tensor-core kernel reads 16-byte rows: the view starts off a 16-byte address or its strides are not multiples of 8 elements",
+        ))
+    }
+}
+
+/// Lowers `fp` for `batch` images on `plan`.
+///
+/// # Errors
+///
+/// [`LowerError::EmptyBatch`] for batch 0; [`LowerError::Plan`] when a buffer is unaligned or
+/// outside the plan's arena; [`LowerError::Unsupported`] for a tensor-core input that is not on
+/// 16-byte rows (a view that starts at a channel offset that is not a multiple of 8).
+pub fn launches_fp16(
+    fp: &Fp16Program,
+    plan: &Arena,
+    batch: usize,
+    tiles: &dyn TileChoice,
+) -> Result<LaunchPlan, LowerError> {
+    if batch == 0 {
+        return Err(LowerError::EmptyBatch);
+    }
+    let program = &fp.program;
+    let at = Places::with_formats(program, Some(&fp.formats), plan, batch)?;
+    let mut pools = Pools::default();
+    let mut ops = Vec::with_capacity(program.steps.len() + fp.casts.len());
+    for (index, step) in program.steps.iter().enumerate() {
+        for cast in fp.casts_at(index) {
+            ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
+        }
+        ops.push(lower_step16(&at, &mut pools, (fp, index, step), tiles)?);
+    }
+    for cast in fp.casts_at(program.steps.len()) {
+        ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
+    }
+    Ok(LaunchPlan {
+        batch,
+        flags: !fp.casts.is_empty(),
+        ops,
+        pools,
+        weight_bytes: program
+            .weights
+            .iter()
+            .zip(&fp.weight_formats)
+            .map(|(w, f)| w.len * f.bytes() as usize)
+            .collect(),
+        weight_formats: fp.weight_formats.clone(),
+        zeros: fp.zeros,
+        input_bytes: program.input.bytes(batch),
+        vocab: match program.input {
+            ProgramInput::Tokens { vocab, .. } => Some(vocab),
+            ProgramInput::Planes { .. } => None,
+        },
+        output: at.whole(program.output),
+        arena_bytes: at.arena_bytes,
+    })
+}
+
+fn cast_op(at: &Places<'_>, pools: &mut Pools, cast: &Cast) -> CastOp {
+    let shape = MapShape {
+        batch: at.batch,
+        h: cast.pixels,
+        w: 1,
+        c: cast.src.c,
+    };
+    let (src, dst) = match cast.to {
+        Format::F32 => (
+            operand(at, &mut pools.u16_read, cast.src),
+            operand(at, &mut pools.f32_write, cast.dst),
+        ),
+        Format::F16 => (
+            operand(at, &mut pools.f32_read, cast.src),
+            operand(at, &mut pools.u16_write, cast.dst),
+        ),
+    };
+    CastOp {
+        to: cast.to,
+        shape,
+        src,
+        dst,
+    }
+}
+
+fn lower_step16(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (fp, index, step): (&Fp16Program, usize, &Step),
+    tiles: &dyn TileChoice,
+) -> Result<Op, LowerError> {
+    Ok(match step {
+        Step::First(f) => Op::First16(first(at, Roles::f16(pools), f)),
+        Step::Conv(c) => conv16(at, pools, (index, c), tiles)?,
+        Step::MaxPool5(p) => Op::Pool16(pool16(at, pools, p, false)),
+        Step::Upsample2(p) => Op::Pool16(pool16(at, pools, p, true)),
+        Step::Attn(a) if fp.formats[a.qkv.buf.0 as usize] == Format::F16 => {
+            attn16(at, pools, (fp, index, a), tiles)?
+        }
+        other => lower_step(at, pools, (index, other))?,
+    })
+}
+
+fn pool16(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> PoolOp {
+    pool_op(at, Roles::f16(pools), p, upsample)
+}
+
+fn conv16(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (index, c): (usize, &Conv),
+    tiles: &dyn TileChoice,
+) -> Result<Op, LowerError> {
+    let op: ConvOp = conv_op(at, Roles::f16(pools), c);
+    if c.kind == ConvKind::Depthwise {
+        return Ok(Op::Dw16(op));
+    }
+    check_rows(at, index, c.src)?;
+    Ok(Op::ConvMma(ConvMmaOp {
+        tile: tiles.conv(c),
+        shape: op.shape,
+        src: op.src,
+        residual: op.residual,
+        weight: op.weight,
+        bias: op.bias,
+        wc: op.wc,
+        act: op.act,
+        dst: op.dst,
+    }))
+}
+
+fn attn16(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (fp, index, a): (&Fp16Program, usize, &Attn),
+    tiles: &dyn TileChoice,
+) -> Result<Op, LowerError> {
+    check_rows(at, index, a.qkv)?;
+    let op: AttnOp = attn(at, Roles::f16(pools), a);
+    match attention_form(&op.shape) {
+        AttnForm::Flash => Ok(Op::AttnFlash(op)),
+        AttnForm::Gemm => {
+            let scratch = fp
+                .scratch_of(index)
+                .ok_or_else(|| refuse(index, "a two-product attention without its scratch"))?;
+            let mut slot = |id| pools.u16_write.slot(at.whole(id));
+            Ok(Op::AttnGemm(AttnGemmOp {
+                shape: op.shape,
+                qkv: op.qkv,
+                ctx: op.ctx,
+                v: op.v,
+                scores: slot(scratch.scores),
+                probs: slot(scratch.probs),
+                vt: slot(scratch.vt),
+                tiles: tiles.attention(&op.shape),
+            }))
+        }
+        AttnForm::Island => Err(refuse(
+            index,
+            "an attention in the FP32 island must name FP32 buffers",
+        )),
+    }
+}

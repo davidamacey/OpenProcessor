@@ -25,6 +25,10 @@ const fn shipped_ptx(path: &str) -> &'static str {
     if let Some(found) = gpu_kernels_ptx_sm75::ptx(path) {
         return found;
     }
+    #[cfg(any(feature = "kernels-sm80", feature = "kernels-sm120"))]
+    if let Some(found) = gpu_kernels_ptx_sm80::ptx(path) {
+        return found;
+    }
     panic!("no enabled tier crate ships this ptx file")
 }
 
@@ -36,6 +40,10 @@ const fn shipped_ptx(path: &str) -> &'static str {
 )]
 const fn shipped_cubin(path: &str) -> &'static [u8] {
     if let Some(found) = gpu_kernels_ptx_sm75::cubin(path) {
+        return found;
+    }
+    #[cfg(any(feature = "kernels-sm80", feature = "kernels-sm120"))]
+    if let Some(found) = gpu_kernels_ptx_sm80::cubin(path) {
         return found;
     }
     panic!("no enabled tier crate ships this cubin file")
@@ -158,7 +166,23 @@ pub(crate) const fn clip() -> AreaPtx {
         )
 }
 
-/// The embedded variants of the `convmma` area (source-only: embeds nothing).
+/// The embedded variants of the `convmma` area (built).
 pub(crate) const fn convmma() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75"],
+                "ptx/convmma.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
+        .with(
+            PtxTier::Sm80,
+            tier_ptx!(
+                ["kernels-sm80", "kernels-sm120"],
+                "ptx/convmma.sm80",
+                [80, 86, 89, 90, 120]
+            ),
+        )
 }

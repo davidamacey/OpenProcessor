@@ -23,7 +23,9 @@
 //! One stream runs everything (cudakit's `Gpu` stream), so the order of the ops is the order of the
 //! work, whatever the aliasing of the slices; cudarc's per-slice event tracking only orders work
 //! across streams, and the engine uses one. `graph` captures one graph per batch size at load and
-//! replays it (card P2.3); the FP16 programs (the `convmma` kernels) are not lowered here yet.
+//! replays it (card P2.3). The FP16 programs (the `convmma` kernels) are lowered by `lower16` from an
+//! [`crate::net::fp16::Fp16Program`] and run by the same `Bound` and graphs; a pass whose casts flag a
+//! value FP16 cannot hold ends in [`CudaRunError::Fp16Overflow`] and the caller reruns the batch in FP32.
 //!
 //! Docs read: cudarc 0.19.10 `driver::safe::core` (`CudaSlice`, `CudaView`, `CudaStream::
 //! upgrade_device_ptr` ("Useful in conjunction with `CudaSlice::leak()`"), `CudaSlice::leak`,
@@ -41,8 +43,12 @@ mod face_ops;
 mod graph;
 mod heads;
 pub mod lower;
+mod lower16;
+mod lower_vit;
 mod nms;
 mod run;
+mod run16;
+mod run_heads;
 mod segpose;
 mod transformer;
 #[expect(
@@ -60,6 +66,7 @@ pub use lower::{
     LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
     WindowOp, launches,
 };
+pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
