@@ -186,9 +186,7 @@ impl<P: Pixels> VideoAnalyser<P> {
     /// The objects the detector found on the resident frame, in frame pixels.
     fn detect_objects(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
         let model = &self.config.objects;
-        let mut canvas = detect::canvas(model.input_size, model.fill, shown.width, shown.height)
-            .map_err(fault)?;
-        canvas.resample.filter = OBJECT_FILTER;
+        let canvas = object_canvas(model, shown)?;
         let outputs = self.pixels.infer(&DeviceCall {
             model: &model.name,
             input: &canvas.input,
@@ -316,6 +314,22 @@ impl<P: Pixels> VideoAnalyser<P> {
             terminated: result.terminated,
         }
     }
+}
+
+/// The object detector's input for a shown frame: the photo path's letterbox, resampled with
+/// `OBJECT_FILTER`.
+///
+/// # Errors
+///
+/// [`AnalyseError`] for a frame size the letterbox cannot place.
+pub fn object_canvas(
+    model: &ObjectModel,
+    shown: FrameSize,
+) -> Result<detect::Canvas, AnalyseError> {
+    let mut canvas =
+        detect::canvas(model.input_size, model.fill, shown.width, shown.height).map_err(fault)?;
+    canvas.resample.filter = OBJECT_FILTER;
+    Ok(canvas)
 }
 
 fn obs(
