@@ -302,18 +302,20 @@ impl<D: DeviceBackend> Inner<D> {
     }
 }
 
-/// Triton's index states for a model's standing; a model never asked to load has none.
+/// Triton's index states for a model's standing. In explicit model control a model never asked
+/// to load is listed `UNAVAILABLE` with the reason `unloaded`, as one that was unloaded is.
 fn describe(status: Option<&gpu_runtime::ModelStatus>) -> (&'static str, String) {
+    let unloaded = || ("UNAVAILABLE", "unloaded".to_owned());
     let Some(s) = status else {
-        return ("", String::new());
+        return unloaded();
     };
     let reason = s.reason.clone().unwrap_or_default();
     match s.state {
         ResidencyState::Ready => ("READY", String::new()),
         ResidencyState::Loading => ("LOADING", String::new()),
         ResidencyState::Draining => ("UNLOADING", String::new()),
-        ResidencyState::Unloaded => ("UNAVAILABLE", "unloaded".to_owned()),
-        ResidencyState::Absent if reason.is_empty() => ("", String::new()),
+        ResidencyState::Unloaded => unloaded(),
+        ResidencyState::Absent if reason.is_empty() => unloaded(),
         ResidencyState::Absent => ("UNAVAILABLE", reason),
     }
 }

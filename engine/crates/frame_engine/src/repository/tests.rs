@@ -133,7 +133,8 @@ async fn a_model_is_on_the_card_only_after_an_explicit_load() {
     let index = c.repo.index(false).await.expect("index");
     assert_eq!(
         row(&index, "stub_a"),
-        ("1".into(), String::new(), String::new())
+        ("1".into(), "UNAVAILABLE".into(), "unloaded".into()),
+        "Triton lists a model never loaded UNAVAILABLE with the reason unloaded"
     );
     assert!(!c.repo.is_ready("stub_a"));
 
@@ -438,7 +439,7 @@ async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as
         .collect();
     assert_eq!(
         listed,
-        [("other", ""), ("stub_a", "")],
+        [("other", "UNAVAILABLE"), ("stub_a", "UNAVAILABLE")],
         "nothing loaded yet"
     );
     assert!(!is_ready("stub_a").await);

@@ -56,12 +56,12 @@ async def states(client: Any) -> dict[str, str]:
 
 
 async def test_a_model_is_listed_loaded_ready_configured_and_unloaded(client: Any) -> None:
-    assert await states(client) == {DETECTOR: '', ENCODER: ''}
+    assert await states(client) == {DETECTOR: 'UNAVAILABLE', ENCODER: 'UNAVAILABLE'}
     assert not await client.is_model_ready(DETECTOR)
 
     await client.load_model(DETECTOR)
     assert await client.is_model_ready(DETECTOR)
-    assert await states(client) == {DETECTOR: 'READY', ENCODER: ''}
+    assert await states(client) == {DETECTOR: 'READY', ENCODER: 'UNAVAILABLE'}
     config = await client.get_model_config(DETECTOR, as_json=True)
     assert config['config']['name'] == DETECTOR
 
@@ -89,7 +89,7 @@ async def test_the_preload_list_loads_at_start_and_a_refused_model_refuses_the_s
     )
     opened = aio.InferenceServerClient(engine.target)
     try:
-        assert await states(opened) == {DETECTOR: '', ENCODER: 'READY'}
+        assert await states(opened) == {DETECTOR: 'UNAVAILABLE', ENCODER: 'READY'}
     finally:
         await opened.close()
 
