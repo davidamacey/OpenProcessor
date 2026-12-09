@@ -144,7 +144,8 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    `$PY scripts/release/render_cloud_init.py` (the `cloud-init-render` hook checks it).
 4. Stage the ONNX asset set of the default models (`scripts/release/publish_onnx_assets.py --source-dir
    ... --out artifacts_local/onnx_assets/0.7.0`, then `--verify`); `build_deploy_bundle.sh` reads it from
-   there (`ONNX_ASSETS_DIR` overrides) and warns when it is missing. The points-of-interest file is a
+   there (`ONNX_ASSETS_DIR` overrides) and verifies it with the checkout's `.venv/bin/python` (`PYTHON` overrides; the
+   verifier needs numpy, pydantic and safetensors) and warns when it is missing. The points-of-interest file is a
    separate release set (`scripts/release/publish_points_asset.py`).
 5. Build, audit, Trivy-scan and dry-run the images, nothing pushed, from a clean tree at the release
    commit: `scripts/release/build_and_publish.sh --dry-run` (also `make release-dry-run`). It builds all

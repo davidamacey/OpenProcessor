@@ -138,3 +138,60 @@ def test_a_changed_file_stops_the_build(src: Path, tmp_path: Path) -> None:
     done, _ = build(src, tmp_path, ONNX_ASSETS_DIR=str(assets))
     assert done.returncode != 0
     assert 'pe_image_encoder.onnx' in done.stderr
+
+
+def _stub_interpreter(path: Path, log: Path, tag: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'#!/bin/bash\necho {tag} >> "{log}"\n')
+    path.chmod(0o755)
+
+
+def _fake_checkout(tmp_path: Path, src: Path, *, venv: bool) -> tuple[Path, Path]:
+    """A copy of the builder in its own repo tree, so the script resolves its interpreter from there."""
+    repo = tmp_path / 'repo'
+    (repo / 'scripts' / 'release').mkdir(parents=True)
+    script = repo / 'scripts' / 'release' / 'build_deploy_bundle.sh'
+    script.write_text(BUNDLE.read_text())
+    (repo / 'scripts' / 'release' / 'publish_onnx_assets.py').write_text('')
+    log = tmp_path / 'interpreter.log'
+    if venv:
+        _stub_interpreter(repo / '.venv' / 'bin' / 'python', log, 'venv')
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'manifest.json').write_text('{}')
+    (assets / 'a.onnx').write_bytes(b'x')
+    return script, log
+
+
+def _run_default(script: Path, src: Path, tmp_path: Path, assets: Path) -> None:
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHON'}
+    subprocess.run(
+        ['bash', str(script), REF, str(src), str(tmp_path / 'out')],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        env={**env, 'ALLOW_UNPINNED_LOCK': '1', 'ONNX_ASSETS_DIR': str(assets)},
+    )
+
+
+def test_the_verifier_defaults_to_the_checkouts_venv_python(src: Path, tmp_path: Path) -> None:
+    script, log = _fake_checkout(tmp_path, src, venv=True)
+    _run_default(script, src, tmp_path, tmp_path / 'assets')
+    assert log.read_text().split() == ['venv']
+
+
+def test_an_explicit_python_beats_the_venv(src: Path, tmp_path: Path) -> None:
+    script, log = _fake_checkout(tmp_path, src, venv=True)
+    other = tmp_path / 'other' / 'python'
+    _stub_interpreter(other, log, 'explicit')
+    env = {**os.environ, 'ALLOW_UNPINNED_LOCK': '1', 'PYTHON': str(other)}
+    env['ONNX_ASSETS_DIR'] = str(tmp_path / 'assets')
+    subprocess.run(
+        ['bash', str(script), REF, str(src), str(tmp_path / 'out')],
+        capture_output=True,
+        check=False,
+        timeout=120,
+        env=env,
+    )
+    assert log.read_text().split() == ['explicit']
