@@ -1206,6 +1206,24 @@ The phone apps are released with **fastlane 2.242.0** (https://github.com/fastla
 
 ---
 
+## NVDEC bindings (`engine/crates/gpu_video`)
+
+`crates/gpu_video/src/ffi.rs` declares the structs and entry points of `libnvcuvid`, the NVDEC decoder of the NVIDIA
+driver, which the crate opens at run time (`libloading`) and never links or ships.
+
+- **NVIDIA Video Codec SDK 12.1 headers** (`cuviddec.h`, `nvcuvid.h`; https://developer.nvidia.com/video-codec-sdk;
+  copy read from the `nvidia-video-codec-sdk` 0.4.0 crate, MIT, Copyright 2023 Viliam Vadocz, which vendors them): the
+  headers carry the MIT licence, "Copyright (c) 2010-2023 NVIDIA Corporation. Permission is hereby granted, free of
+  charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software ...". The struct layouts and signatures are written out
+  by hand from them (a subset; the codec-specific picture parameters stay opaque); no header file is copied. The
+  struct sizes are pinned by a unit test against the sizes bindgen derived in that crate.
+- **mp4-atom 0.17.1** (https://github.com/kixelated/mp4-atom, MIT OR Apache-2.0): reads the MP4 and MOV sample tables;
+  a dependency, not vendored.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:

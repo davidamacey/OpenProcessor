@@ -1,0 +1,4 @@
+# A phone clip coded 1920x1080 with a 90 degree display rotation: frames arrive turned, 1080x1920.
+{"ref": "phone-rot90", "t": 0.0, "w": 1080, "h": 1920, "inferred": true, "still": "none", "objects": [{"id": 11, "parent": null, "gie": 1, "class": 0, "ltwh": [540, 960, 540, 960], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "phone-rot90", "t": 0.03333333333333333, "w": 1080, "h": 1920, "inferred": true, "still": "none", "objects": [{"id": 11, "parent": null, "gie": 1, "class": 0, "ltwh": [540, 960, 540, 960], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "phone-rot90", "t": 0.06666666666666667, "w": 1080, "h": 1920, "inferred": true, "still": "none", "objects": [{"id": 11, "parent": null, "gie": 1, "class": 0, "ltwh": [540, 960, 540, 960], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}

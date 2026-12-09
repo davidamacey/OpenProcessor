@@ -1,0 +1,28 @@
+[package]
+name = "gpu_video"
+description = "Video decode for the native engine: demux of MP4 and MOV, NVDEC through libnvcuvid loaded at run time, device NV12 frames"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The tests that need a card and the driver's libnvcuvid (`tests/nvdec_device.rs`); a wave runs them.
+gpu-tests = []
+
+[dependencies]
+# The driver context NVDEC decodes in, reached as `cudakit::cudarc` (never upstream `cudarc`).
+cudakit.workspace = true
+# libnvcuvid is the driver's, not the toolkit's: it is opened at run time, so a build needs no card.
+libloading.workspace = true
+# The sample tables of the MP4 and MOV container (https://docs.rs/mp4-atom/0.17.1).
+mp4-atom.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

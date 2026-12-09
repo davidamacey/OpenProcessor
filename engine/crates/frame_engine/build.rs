@@ -48,5 +48,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .bytes(".inference.ModelInferRequest.raw_input_contents")
         .bytes(".inference.ModelInferResponse.raw_output_contents")
         .compile_fds(files)?;
+    video_service()
+}
+
+/// The video engine's contract (`op.video_engine.v1`, `video/`): the proto the Python client holds
+/// a copy of, served here by tonic. Its folder is the one the C++ engine builds from until phase 7's
+/// switch removes that engine.
+fn video_service() -> Result<(), Box<dyn std::error::Error>> {
+    const PROTO_DIR: &str = "../../video_engine/proto";
+    println!("cargo:rerun-if-changed={PROTO_DIR}");
+    let files = protox::compile(["video_engine_v1.proto"], [PROTO_DIR])?;
+    tonic_prost_build::configure()
+        .build_client(true)
+        .build_transport(false)
+        .build_server(true)
+        .compile_fds(files)?;
     Ok(())
 }
