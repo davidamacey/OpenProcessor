@@ -22,7 +22,7 @@ use super::conv::Residual;
 use super::emulate;
 use super::storage::Storage;
 use super::yolo::AttnOut;
-use crate::shape::{Activation, AttnShape, ConvShape, Layout};
+use crate::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
 
 /// Keys per tile of the fused attention (`ATTN_KEY_TILE` of the device source).
 pub const KEY_TILE: usize = 64;
@@ -403,4 +403,92 @@ pub fn attn_flash(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16
         ctx,
         v: head_major_values(shape, qkv, layout),
     }
+}
+
+/// The first layer of an FP16 network (`convmma_first_u8_f16`): `uint8` planes divided by 255, FP16
+/// weights, FP32 sums in the order of [`super::conv::conv_first_u8`], one FP16 rounding on the store.
+#[must_use]
+pub fn first_u8(
+    shape: &ConvShape,
+    src: &[u8],
+    (weight, wc): (&[f16], usize),
+    bias: &[f32],
+    act: Activation,
+) -> Vec<f16> {
+    let weight: Vec<f32> = weight.iter().map(|w| w.to_f32()).collect();
+    super::conv::conv_first_u8::<f32>(shape, src, &weight, wc, bias, act)
+        .into_iter()
+        .map(f16::store)
+        .collect()
+}
+
+/// The depthwise convolution of an FP16 view (`convmma_dw_f16`): FP32 weights and sums in the order
+/// of [`super::conv::dwconv`], the residual added in FP32, one FP16 rounding on the store.
+#[must_use]
+pub fn dw(
+    shape: &ConvShape,
+    src: (&[f16], Layout),
+    (weight, wc): (&[f32], usize),
+    bias: &[f32],
+    act: Activation,
+    residual: Option<Residual<'_, f16>>,
+) -> Vec<f16> {
+    let wide: Vec<f32> = src.0.iter().map(|v| v.to_f32()).collect();
+    let res_wide: Option<Vec<f32>> = residual
+        .as_ref()
+        .map(|r| r.data.iter().map(|v| v.to_f32()).collect());
+    let operands = super::conv::ConvOperands {
+        src: &wide,
+        src_layout: src.1,
+        weight,
+        wc,
+        bias,
+        act,
+        residual: residual
+            .as_ref()
+            .zip(res_wide.as_deref())
+            .map(|(r, data)| Residual {
+                data,
+                layout: r.layout,
+            }),
+    };
+    super::conv::dwconv::<f32>(shape, &operands)
+        .into_iter()
+        .map(f16::store)
+        .collect()
+}
+
+/// The 5x5 max pool of an FP16 view (`convmma_maxpool5_f16`): exact, the winning bits copied.
+#[must_use]
+pub fn maxpool5(shape: &MapShape, src: &[f16], layout: Layout) -> Vec<f16> {
+    let wide: Vec<f32> = src.iter().map(|v| v.to_f32()).collect();
+    super::yolo::maxpool5::<f32>(shape, &wide, layout)
+        .into_iter()
+        .map(f16::store)
+        .collect()
+}
+
+/// The upsample by 2 of an FP16 view (`convmma_upsample2_f16`): exact.
+#[must_use]
+pub fn upsample2(shape: &MapShape, src: &[f16], layout: Layout) -> Vec<f16> {
+    super::yolo::upsample2(shape, src, layout)
+}
+
+/// FP16 to FP32 and the overflow flag (`convmma_cast_f16_f32`): the values are exact; the flag is
+/// set when any element is not finite.
+#[must_use]
+pub fn cast_to_f32(src: &[f16]) -> (Vec<f32>, bool) {
+    (
+        src.iter().map(|v| v.to_f32()).collect(),
+        src.iter().any(|v| !v.is_finite()),
+    )
+}
+
+/// FP32 to FP16 and the overflow flag (`convmma_cast_f32_f16`): rounded to nearest even; the flag is
+/// set when any result is not finite (an overflow or a value that already was not).
+#[must_use]
+pub fn cast_to_f16(src: &[f32]) -> (Vec<f16>, bool) {
+    let out: Vec<f16> = src.iter().map(|v| f16::store(*v)).collect();
+    let flag = out.iter().any(|v| !v.is_finite());
+    (out, flag)
 }

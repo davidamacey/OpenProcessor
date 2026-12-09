@@ -44,7 +44,7 @@ mod body {
     };
     use cuda_device::convert::cvt_f16x2_f32;
     use cuda_device::wmma::{ldmatrix_x4, ldmatrix_x4_trans, mma_m16n8k16_f32_f16};
-    use cuda_device::{DisjointSlice, DynamicSharedArray, thread, warp};
+    use cuda_device::{DisjointSlice, DynamicSharedArray, device, thread, warp};
 
     use super::{ATTN_HEAD_DIM as VD, ATTN_KEY_DIM as KD, ATTN_KEY_TILE as TILE, ATTN_WARPS};
     use crate::common::f16_of;
@@ -91,7 +91,7 @@ mod body {
         }};
     }
 
-    #[inline(always)]
+    #[device]
     #[expect(
         clippy::too_many_lines,
         reason = "one function because the shared pointer cannot cross a call"

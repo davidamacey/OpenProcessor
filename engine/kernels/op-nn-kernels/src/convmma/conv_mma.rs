@@ -60,7 +60,7 @@ mod body {
         cp_async_cg_zfill_16, cp_async_commit_group, cp_async_wait_group,
     };
     use cuda_device::wmma::{ldmatrix_x4, mma_m16n8k16_f32_f16};
-    use cuda_device::{DynamicSharedArray, thread};
+    use cuda_device::{DynamicSharedArray, device, thread};
 
     use super::Geometry;
     use crate::common::{f16_of, f32_of};
@@ -91,7 +91,7 @@ mod body {
 
     /// One block tile: `BM x BN` outputs, `WARPS_M x WARPS_N` warps, `MI x NI` mma tiles per
     /// warp, `ASLOTS` 16-byte A slots per thread.
-    #[inline(always)]
+    #[device]
     #[expect(
         clippy::too_many_lines,
         clippy::cast_possible_wrap,

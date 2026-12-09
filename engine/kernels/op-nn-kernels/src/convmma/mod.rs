@@ -7,6 +7,8 @@
 //!   strided NHWC views. 1x1 and 3x3 (any square kernel), stride 1 or 2 (any stride).
 //! - [`attn_flash`]: `convmma_attn_f16`, the position-sensitive attention of `C2PSA` fused
 //!   flash-style (arm B of K7).
+//! - [`layers`]: the FP16 first layer, depthwise convolution, max pool, upsample and the two casts
+//!   to and from the FP32 island of the heads, which the FP16 lowering needs around the convolution.
 //! - [`vtrans`]: `convmma_vtrans_f16`, the value transpose arm A of K7 needs, so the
 //!   attention's two products run on [`conv_mma`] through the stride trick.
 //!
@@ -32,6 +34,7 @@
 
 pub mod attn_flash;
 pub mod conv_mma;
+pub mod layers;
 pub mod vtrans;
 
 /// `cp.async` pipeline stages of [`conv_mma`]; the host sizes dynamic shared memory with it.
