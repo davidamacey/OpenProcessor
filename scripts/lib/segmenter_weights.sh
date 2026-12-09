@@ -131,7 +131,7 @@ record_segmenter_licence() {
     {
         date -u +%Y-%m-%dT%H:%M:%SZ
         echo "repository ${SAM3_REPO} revision ${SAM3_REVISION}"
-        echo "licence ${SAM3_LICENCE_URL}"
+        echo "license ${SAM3_LICENCE_URL}"
         for entry in "${SAM3_FILES[@]}"; do
             IFS='|' read -r name sha bytes <<< "$entry"
             echo "${name} sha256 ${sha} bytes ${bytes}"

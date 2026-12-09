@@ -1,0 +1,2 @@
+# Wave-3 offline reds of int/v080: tests of removed Triton-era files
+tests/curation/test_pe_preprocess.py::test_build_script_normalizes_with_the_pe_core_mean_and_std	gone: export/build_pe_trt.sh is deleted with the TensorRT build; the PE-Core Normalize([0.5], [0.5]) now lives in the engine's preprocess and in the reference of export/weights/pe.py verify, held by tests/export/test_pe_converter.py

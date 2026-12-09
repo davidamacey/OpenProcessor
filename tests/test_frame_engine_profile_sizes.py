@@ -1,6 +1,6 @@
 """The frame engine's sizes per installer profile.
 
-The engine runs on Triton's card in every profile, and every photo of an ingest goes through it.
+The engine runs on the engine card in every profile, and every photo of an ingest goes through it.
 A profile whose card has room gives it its working sizes (the region every model input is a slice
 of, the CuPy pool cap, the frame budget); one without room runs it at the smallest sizes it starts
 with, one decode lane and one worker.
@@ -47,7 +47,7 @@ SETTING_RANGES = {
 }
 PROFILES = ROOT / 'config_templates' / 'profiles'
 NAMES = ('micro', 'minimal', 'small', 'standard', 'full')
-#: The profiles whose card floor and model memory the installer already knows (``_triton_need_gb``,
+#: The profiles whose card floor and model memory the installer already knows (``_engine_need_gb``,
 #: ``_profile_min_free_gb``). ``micro`` is the tiny footprint's profile: its floor is the footprint
 #: table's ``MIN_FREE_VRAM_MIB`` (lane 8 reads it into the installer) and its engines' peak on a card
 #: held to 3.2 GiB free is measured in the wave (deployment_profiles_plan sections 6.3 and 11.3).
@@ -60,7 +60,7 @@ KEYS = (
     'frame_engine_workers',
 )
 SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
-#: The free memory each profile's own models need (setup-openprocessor.sh _triton_need_gb).
+#: The free memory each profile's own models need (setup-openprocessor.sh _engine_need_gb).
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
 #: Region, pool cap, frame budget, lanes, workers: what the formulas below give for one photo of
@@ -343,9 +343,9 @@ def test_the_engine_at_the_profile_sizes_fits_beside_the_models_on_the_profiles_
     name: str,
 ) -> None:
     """The least free memory the installer picks the profile for (``_profile_for_free_gb``;
-    minimal: what its models need, ``_triton_need_gb``) holds the models and the engine, except
+    minimal: what its models need, ``_engine_need_gb``) holds the models and the engine, except
     the documented allowance on minimal."""
-    floor_gb = {'minimal': int(_sh('_triton_need_gb minimal')), 'small': 12, 'standard': 16}
+    floor_gb = {'minimal': int(_sh('_engine_need_gb minimal')), 'small': 12, 'standard': 16}
     floor_gb['full'] = int(_sh('_profile_min_free_gb full'))
     assert _sh(f'_profile_for_free_gb {floor_gb[name]}') == name
     allowance = MINIMAL_ALLOWANCE_MIB if name == 'minimal' else 0
@@ -370,7 +370,7 @@ def test_the_minimal_overrun_is_the_engines_working_size_and_is_documented() -> 
     over = (
         MODELS_MIB['minimal']
         + _resident_mib('minimal')
-        - int(_sh('_triton_need_gb minimal')) * 1024
+        - int(_sh('_engine_need_gb minimal')) * 1024
     )
     assert 0 < over <= MINIMAL_ALLOWANCE_MIB
     text = ' '.join(SIZING_DOC.read_text().split())
