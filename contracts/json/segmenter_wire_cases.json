@@ -151,7 +151,7 @@
    "width": 200
   }
  ],
- "generated_by": "scripts/codegen/segmenter_wire_cases.py",
+ "generated_by": "frozen: written once from the v0.7.0 Python segmenter (docker/segmenter/sam3_backend.py, deleted in v0.8.0); guarded by engine/crates/op_segment/tests/polygon_goldens.rs",
  "health_keys": [
   "status",
   "reason",

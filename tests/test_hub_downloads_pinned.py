@@ -61,7 +61,6 @@ def test_the_scan_covers_the_download_paths() -> None:
         'download_paddleocr.py',
         'download_pe_weights.py',
         'download.sh',
-        'sam3_backend.py',
     } <= names
 
 

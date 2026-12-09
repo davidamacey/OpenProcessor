@@ -155,8 +155,6 @@ _STAGE_PARENTS = {
     'ml': 'ml-base',
     'ffmpeg-base': '${FFMPEG_BASE_IMAGE}',
     'restic-fetch': 'builder',
-    'builder-segmenter': 'builder-ml',
-    'segmenter': 'ml-base',
     'builder-trainer': 'builder-ml',
     'trainer': 'ml-base',
     'builder-render': 'builder-ml',
@@ -168,8 +166,7 @@ _STAGE_PARENTS = {
 _STAGE_ORDER = list(_STAGE_PARENTS)
 _TARGETS = ['api', 'export', 'ml', 'trainer', 'render']
 # engine-builder is built from the Dockerfile and not published yet (the cloud box's first boot uses it).
-# Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
-_PUBLISHED_TARGETS = [*_TARGETS, 'segmenter', 'engine-builder']
+_PUBLISHED_TARGETS = [*_TARGETS, 'engine-builder']
 _RUNTIME_STAGES = [
     'base',
     'runtime-base',
@@ -177,7 +174,6 @@ _RUNTIME_STAGES = [
     'export',
     'engine-builder',
     'ml',
-    'segmenter',
     'trainer',
     'render',
     'api',
@@ -464,7 +460,6 @@ _FREEZE_OF_PARENT = {
     'builder-ml': 'runtime.freeze',
     'builder-export': 'ml.freeze',
     'builder-eval': 'ml.freeze',
-    'builder-segmenter': 'ml.freeze',
     'builder-trainer': 'ml.freeze',
     'builder-render': 'ml.freeze',
 }
@@ -913,7 +908,6 @@ def test_every_image_copies_and_installs_the_whole_import_closure_of_the_object_
 # docker/ folders; every other target copies all of src/.
 _PARTIAL_SRC_ENTRY_ROOTS = {
     'trainer': ['docker/trainer'],
-    'segmenter': ['docker/segmenter/main.py', 'docker/segmenter/sam3_backend.py'],
     'engine-builder': ['export/yolo_trt_build.py', 'export/build_pe_engine.py'],
 }
 
@@ -974,7 +968,7 @@ def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
     stages = _named_stages()
     assert stages['restic-fetch'][0][1].split()[:3] == ['builder', 'AS', 'restic-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    fetch = text.split('AS restic-fetch', 1)[1].split('AS builder-segmenter', 1)[0]
+    fetch = text.split('AS restic-fetch', 1)[1].split('AS builder-trainer', 1)[0]
     assert 'ARG RESTIC_VERSION=0.20.0' in fetch
     assert re.search(
         r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/releases/download/'
@@ -1076,15 +1070,6 @@ def test_trainer_stage_keeps_what_the_old_image_ran() -> None:
     assert 'org.opencontainers.image.title="OpenProcessor Curation Trainer"' in text
     assert '--from=builder-trainer' in text
     assert '--from=builder-ml' not in text, 'the ML set arrives once, through ml-base'
-
-
-def test_segmenter_has_no_wget_probe_or_package() -> None:
-    """The probe is Python (urllib), in the Dockerfile and in the compose override alike."""
-    stage = ' '.join(rest for _, rest in _named_stages()['segmenter'])
-    assert 'wget' not in stage.replace('`wget`', '').replace('# wget', '')
-    compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    segmenter = compose[compose.index('\n  segmenter:') :].split('\n  curation-trainer:')[0]
-    assert 'wget' not in segmenter
 
 
 def _stage_chain(target: str) -> list[str]:
@@ -1194,52 +1179,6 @@ def test_root_dockerignore_excludes_runtime_data_and_unread_trees() -> None:
         assert entry in ignored, f'.dockerignore does not exclude {entry}/'
 
 
-# --- the segmenter: SAM 3 on the shared ML layer ------------------------------------------
-# Note RS question 4: SAM 3 declares numpy<2 and ftfy==6.1.1, which the ML layer's numpy 2.5.5 and
-# ftfy 6.3.1 refuse, so the SAM 3 source installs with --no-deps and its remaining requirements are
-# pinned in docker/segmenter/requirements.txt.
-
-
-def test_segmenter_descends_from_ml_base_and_takes_its_delta_in_one_copy() -> None:
-    assert 'ml-base' in _stage_chain('segmenter')
-    copies = [
-        rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY' and '/delta/' in rest
-    ]
-    assert len(copies) == 1, copies
-    assert copies[0].split()[-2:] == ['/delta/segmenter/', '/home/appuser/.local/']
-    assert '--from=builder-segmenter' in copies[0]
-
-
-def test_segmenter_requirements_repeat_no_pin_of_a_parent_set() -> None:
-    parents = _requirement_names('requirements.txt') | _requirement_names('requirements-ml.txt')
-    extras = _requirement_names('docker/segmenter/requirements.txt')
-    assert extras, 'the segmenter has no extras of its own'
-    assert not extras & parents, sorted(extras & parents)
-
-
-def test_sam3_is_pinned_by_commit_and_installed_without_its_own_numpy_pin() -> None:
-    stage = _named_stages()['builder-segmenter']
-    sha = [r for k, r in stage if k == 'ARG' and r.startswith('SAM3_SHA=')]
-    assert len(sha) == 1, sha
-    assert re.fullmatch(r'SAM3_SHA=[0-9a-f]{40}', sha[0]), sha
-    runs = [r for k, r in stage if k == 'RUN']
-    assert any('checkout "$SAM3_SHA"' in r for r in runs)
-    sam3_installs = [r for r in runs if '/opt/sam3' in r and 'pip install' in r]
-    assert sam3_installs
-    assert all('--no-deps' in r for r in sam3_installs), sam3_installs
-
-
-def test_segmenter_ships_the_sam_license_text() -> None:
-    # SAM License 1(b)(i): distributing SAM Materials requires a copy of the licence with them.
-    copies = [rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY']
-    assert any(
-        '--from=builder-segmenter' in c
-        and '/opt/sam3/LICENSE' in c
-        and '/usr/share/licenses/sam3/LICENSE' in c
-        for c in copies
-    ), 'the segmenter stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
-
-
 def test_api_ships_the_license_and_notices_the_about_routes_serve() -> None:
     # GET /curation/about/license and /about/notices read LICENSE and ATTRIBUTION.md (src/services/about.py);
     # AGPL section 13 offers the source to network users, so the running API must carry both files.
@@ -1247,28 +1186,6 @@ def test_api_ships_the_license_and_notices_the_about_routes_serve() -> None:
     assert any('LICENSE' in c.split() and 'ATTRIBUTION.md' in c.split() for c in copies), (
         'the api stage must copy LICENSE and ATTRIBUTION.md next to VERSION'
     )
-
-
-def test_segmenter_keeps_a_c_compiler_for_torch_compile() -> None:
-    # SEGMENTER_COMPILE=1: inductor builds C extensions on the first call.
-    assert {'gcc', 'g++'} <= _apt_packages('segmenter')
-
-
-def test_segmenter_chain_has_no_pip_at_run_time() -> None:
-    runs = ' '.join(
-        r for name in _stage_chain('segmenter') for k, r in _named_stages()[name] if k == 'RUN'
-    )
-    assert re.search(r'rm -rf /usr/local/lib/python3\.13/site-packages/pip\b', runs)
-
-
-def test_segmenter_has_no_dockerfile_of_its_own() -> None:
-    assert 'docker/segmenter/Dockerfile' not in _dockerfiles()
-
-
-def test_segmenter_service_files_are_copied_from_the_root_context() -> None:
-    copied = ' '.join(r for k, r in _named_stages()['segmenter'] if k == 'COPY')
-    assert 'docker/segmenter/main.py' in copied
-    assert 'docker/segmenter/sam3_backend.py' in copied
 
 
 _FORMATS_TABLE_SOURCES = ('src/', 'src/config/', 'src/domain/')
@@ -1370,19 +1287,3 @@ def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
 @pytest.mark.parametrize('pkg', ['anyio', 'certifi'])
 def test_video_engine_runtime_pins_fixed_python_packages(pkg: str) -> None:
     assert re.search(rf'pip3 install\b[^&|;]*\b{pkg}==', _video_engine_runtime_run())
-
-
-def test_segmenter_build_imports_sam3_and_ml_layer_ships_pkg_resources() -> None:
-    """SAM 3 imports pkg_resources at module load (sam3/model_builder.py); setuptools 82 removed it.
-    The segmenter image once exited at start with ModuleNotFoundError because setuptools floated to
-    84.x: the ML layer pins setuptools below 82 and the builder imports sam3 so a slim breaks the build."""
-    ml_pin = re.search(
-        r'^setuptools==(\d+)\.', (REPO_ROOT / 'requirements-ml.txt').read_text(), re.M
-    )
-    assert ml_pin is not None, 'requirements-ml.txt must pin setuptools'
-    assert int(ml_pin.group(1)) < 82
-    dockerfile = (REPO_ROOT / 'Dockerfile').read_text()
-    seg = dockerfile.split('FROM builder-ml AS builder-segmenter', 1)[1].split(
-        'FROM ml-base AS segmenter', 1
-    )[0]
-    assert "python -c 'import sam3.model_builder'" in seg
