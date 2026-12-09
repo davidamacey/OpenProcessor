@@ -6,7 +6,9 @@
 //! ```
 //!
 //! The detectors run on every `interval + 1`-th frame (the C++ engine's `interval=1`); the frames
-//! between carry the tracker's prediction. The branches are the photo path's own: the letterbox and
+//! between carry the tracker's prediction. With the correlation-filter visual tracker on (the
+//! shipped configuration's `visualTrackerType`) every frame is converted to RGB and each target is
+//! localized in it, detector frame or not; without it only the detector frames are converted. The branches are the photo path's own: the letterbox and
 //! the settle of [`crate::branches::detect`] for the detector, the whole-frame pass, the anchor
 //! decode and the NMS of [`crate::branches::faces`] for SCRFD, so a video frame and a photo of the
 //! same pixels meet the same models the same way. Faces are tracked as a class of their own beside
@@ -21,6 +23,7 @@ use std::sync::Arc;
 use gpu_frame::OutputTensor;
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
+use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::session::DecodedFrame;
 
@@ -48,6 +51,19 @@ pub struct DeviceCall<'a> {
 
 /// What the analyser needs of the card.
 pub trait Pixels: Send {
+    /// The visual tracker's backend over the frames this card side keeps.
+    type Backend: VisualBackend<Error: std::fmt::Display> + Send;
+
+    /// A visual tracker backend for one video with `params`.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the card cannot give one.
+    fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
+
+    /// The resident frame as the backend reads it; `None` before the first [`Pixels::load`].
+    fn resident(&self) -> Option<&<Self::Backend as VisualBackend>::Frame>;
+
     /// Makes the shown frame of `frame` (the crop of `geometry`, turned by the request's rotation)
     /// the resident one. Everything that reads `frame` is finished when this returns: the decoder
     /// reuses its surface after the call.
@@ -105,6 +121,10 @@ pub struct AnalyserConfig {
     pub interval: u32,
     /// The tracker's settings.
     pub tracker: TrackerConfig,
+    /// The correlation-filter tracker's tables when `tracker` selects it (`visualTrackerType`): the
+    /// tracker then looks at every frame, so every frame is converted, not only those a detector
+    /// runs on.
+    pub dcf: Option<DcfParams>,
 }
 
 impl AnalyserConfig {
@@ -120,23 +140,37 @@ pub struct VideoAnalyser<P: Pixels> {
     config: Arc<AnalyserConfig>,
     want_faces: bool,
     tracker: SortTracker,
+    visual: Option<Dcf<P::Backend>>,
     frame_no: u64,
     resident: bool,
 }
 
 impl<P: Pixels> VideoAnalyser<P> {
     /// An analyser for one request; `want_faces` is the request's.
-    #[must_use]
-    pub fn new(pixels: P, config: Arc<AnalyserConfig>, want_faces: bool) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the card cannot give the visual tracker its state.
+    pub fn new(
+        mut pixels: P,
+        config: Arc<AnalyserConfig>,
+        want_faces: bool,
+    ) -> Result<Self, AnalyseError> {
         let tracker = SortTracker::new(config.tracker.clone());
-        Self {
+        let visual = config
+            .dcf
+            .clone()
+            .map(|params| pixels.backend(params).map(Dcf::new))
+            .transpose()?;
+        Ok(Self {
             pixels,
             config,
             want_faces,
             tracker,
+            visual,
             frame_no: 0,
             resident: false,
-        }
+        })
     }
 
     /// The objects the detector found on the resident frame, in frame pixels.
@@ -190,6 +224,30 @@ impl<P: Pixels> VideoAnalyser<P> {
             .zip(&found.dets.scores)
             .filter_map(|(b, &score)| detection(b.map(f64::from), class, score, shown))
             .collect())
+    }
+
+    /// One tracker step on the resident frame: with the visual tracker when the configuration has
+    /// one (it localizes every target on this frame and learns from the boxes the step settles on),
+    /// else on the boxes alone. `found` is empty on a frame no detector ran on.
+    fn step(&mut self, found: &[Detection], detected: bool) -> Result<FrameResult, AnalyseError> {
+        let Some(dcf) = self.visual.as_mut() else {
+            return Ok(if detected {
+                self.tracker.step(found)
+            } else {
+                self.tracker.step_predict_only()
+            });
+        };
+        let frame = self
+            .pixels
+            .resident()
+            .ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
+        let mut view = dcf.frame(frame);
+        if detected {
+            self.tracker.step_with(found, &mut view)
+        } else {
+            self.tracker.step_predict_only_with(&mut view)
+        }
+        .map_err(fault)
     }
 
     /// The boxes of a frame: each reported target (at the box of the detection it was matched to
@@ -309,18 +367,21 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
             .is_multiple_of(u64::from(self.config.interval) + 1);
         self.frame_no += 1;
         self.resident = false;
-        if !run {
+        if !run && self.visual.is_none() {
             let result = self.tracker.step_predict_only();
             return Ok(self.observation(&[], result, shown, false));
         }
         self.pixels.load(frame, geometry)?;
         self.resident = true;
-        let mut found = self.detect_objects(shown)?;
-        if self.want_faces {
-            found.extend(self.detect_faces(shown)?);
+        let mut found = Vec::new();
+        if run {
+            found = self.detect_objects(shown)?;
+            if self.want_faces {
+                found.extend(self.detect_faces(shown)?);
+            }
         }
-        let result = self.tracker.step(&found);
-        Ok(self.observation(&found, result, shown, true))
+        let result = self.step(&found, run)?;
+        Ok(self.observation(&found, result, shown, run))
     }
 
     fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {

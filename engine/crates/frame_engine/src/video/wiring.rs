@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_frame::ModelCalls;
-use gpu_track::config::TrackerConfig;
+use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_track::config::{TrackerConfig, VisualTrackerType};
+use gpu_track::dcf::DcfParams;
+use gpu_track::dcf::device::DcfKernels;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -71,6 +74,10 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
     let faces = models::face_detector(root, &s.face_model)?;
     let tracker = TrackerConfig::parse(TRACKER_CONFIG)
         .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
+    let dcf = (tracker.visual.tracker == VisualTrackerType::Dcf)
+        .then(|| DcfParams::from_config(&tracker))
+        .transpose()
+        .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
     Ok(AnalyserConfig {
         objects: ObjectModel {
             name: s.object_model.clone(),
@@ -96,7 +103,18 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
         labels: objects.labels,
         interval: DETECTOR_INTERVAL,
         tracker,
+        dcf,
     })
+}
+
+/// The correlation filter's kernels on card 0, on a kernel runtime of their own (the models' runtime
+/// is the in-process runtime's; both are the card's primary context).
+fn visual_kernels() -> Result<Arc<DcfKernels>, String> {
+    let runtime = NnRuntime::open(CARD, Options::default())
+        .map_err(|e| format!("the kernel runtime of the visual tracker: {e}"))?;
+    DcfKernels::load(Arc::new(runtime))
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
 }
 
 /// What `Status` reports, read each time from the repository: ready while both models serve.
@@ -176,8 +194,14 @@ pub fn start<M: ModelCalls + 'static>(
     res: Resources<M>,
 ) -> Result<VideoTask, String> {
     let config = analyser_config(&video, &res.model_dir).map_err(|e| e.to_string())?;
-    let card = Card::new(res.parts, res.calls, tokio::runtime::Handle::current())
-        .map_err(|e| format!("the video kernels: {e}"))?;
+    let visual = config.dcf.is_some().then(visual_kernels).transpose()?;
+    let card = Card::new(
+        res.parts,
+        res.calls,
+        tokio::runtime::Handle::current(),
+        visual,
+    )
+    .map_err(|e| format!("the video kernels: {e}"))?;
     let identity = gpu_frame::device_identity(CARD).map_err(|e| format!("no CUDA device: {e}"))?;
     let load_error = Arc::new(Mutex::new(None));
     let facts = {

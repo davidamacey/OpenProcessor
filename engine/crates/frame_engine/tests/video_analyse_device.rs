@@ -37,6 +37,8 @@ use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_frame::{ByteCount, Context, FramePool, Lanes, Region};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
+use gpu_track::config::VisualTrackerType;
+use gpu_track::dcf::device::DcfKernels;
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use tokio::net::TcpListener;
@@ -229,7 +231,7 @@ fn run_clip(
     let factory = NvdecFactory::open(0).expect("NVDEC");
     let mut decoder = NvdecDecoders(factory).create(&info).expect("decoder");
     let pixels = GpuPixels::open(card, rotation).expect("card side");
-    let analyser = VideoAnalyser::new(pixels, Arc::new(config.clone()), true);
+    let analyser = VideoAnalyser::new(pixels, Arc::new(config.clone()), true).expect("an analyser");
     let mut rec = Recorder {
         analyser: Box::new(analyser),
         container: FrameSize {
@@ -291,12 +293,22 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
         .build()
         .expect("runtime");
     load_models(&rt, &rig, &video);
-    let config = analyser_config(&video, &models).expect("detector facts");
+    let mut config = analyser_config(&video, &models).expect("detector facts");
+    // OP_VIDEO_TEST_DCF=0 runs the same clips on the tracker without the visual part
+    if std::env::var("OP_VIDEO_TEST_DCF").is_ok_and(|v| v == "0") {
+        config.tracker.visual.tracker = VisualTrackerType::None;
+        config.dcf = None;
+    }
+    let visual = config.dcf.is_some().then(|| {
+        let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+        Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
+    });
     let card = Arc::new(
         Card::new(
             rig.parts,
             Arc::clone(&rig.native.process),
             rt.handle().clone(),
+            visual,
         )
         .expect("card"),
     );

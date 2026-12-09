@@ -19,6 +19,8 @@ use gpu_frame::{
     Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputTensor,
     ModelCalls, OutputTensor, Region, Stream,
 };
+use gpu_track::dcf::DcfParams;
+use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
 use gpu_video::session::DecodedFrame;
 use tokio::runtime::Handle;
 use tokio::time::Instant;
@@ -87,16 +89,23 @@ pub struct Card<M: ModelCalls> {
     video: VideoKernels,
     calls: Arc<M>,
     runtime: Handle,
+    visual: Option<Arc<DcfKernels>>,
 }
 
 impl<M: ModelCalls + 'static> Card<M> {
     /// The card side over `parts`, calling models through `calls`; `runtime` is the tokio runtime
-    /// the calls are awaited on from the videos' blocking threads.
+    /// the calls are awaited on from the videos' blocking threads. `visual` is the correlation
+    /// filter's kernels, present when the tracker's configuration selects that tracker.
     ///
     /// # Errors
     ///
     /// The kernels cannot be loaded for the card.
-    pub fn new(parts: CardParts, calls: Arc<M>, runtime: Handle) -> Result<Self, GpuFault> {
+    pub fn new(
+        parts: CardParts,
+        calls: Arc<M>,
+        runtime: Handle,
+        visual: Option<Arc<DcfKernels>>,
+    ) -> Result<Self, GpuFault> {
         let loader = Kernels::new(&parts.ctx)?;
         let prep = PrepKernels::load(&loader)?;
         let video = VideoKernels::load(&parts.ctx)?;
@@ -106,6 +115,7 @@ impl<M: ModelCalls + 'static> Card<M> {
             video,
             calls,
             runtime,
+            visual,
         })
     }
 }
@@ -114,6 +124,8 @@ impl<M: ModelCalls + 'static> Card<M> {
 pub struct GpuPixels<M: ModelCalls> {
     // before the stream: the buffer is freed in order on it
     frame: Option<Rgb>,
+    // the visual tracker's view of `frame`
+    view: Option<FrameView>,
     weights: WeightCache<DeviceBuf>,
     encoder: Encoder,
     stream: Arc<Stream>,
@@ -138,6 +150,7 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
         let encoder = card.parts.encoders.create(&stream).map_err(fault)?;
         Ok(Self {
             frame: None,
+            view: None,
             weights: WeightCache::new(WEIGHT_CACHE_BYTES),
             encoder,
             stream,
@@ -172,9 +185,27 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
 }
 
 impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
+    type Backend = GpuBackend;
+
+    fn backend(&mut self, params: DcfParams) -> Result<GpuBackend, AnalyseError> {
+        let Some(kernels) = &self.card.visual else {
+            return Err(AnalyseError(
+                "the configuration selects the visual tracker and the card has no kernels for it"
+                    .into(),
+            ));
+        };
+        self.card.parts.ctx.bind().map_err(fault)?;
+        GpuBackend::new(kernels, params).map_err(fault)
+    }
+
+    fn resident(&self) -> Option<&FrameView> {
+        self.view.as_ref()
+    }
+
     fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError> {
         let card = Arc::clone(&self.card);
         card.parts.ctx.bind().map_err(fault)?;
+        self.view = None;
         let (width, height) = (geometry.shown.width, geometry.shown.height);
         let bytes = width as usize * height as usize * 3;
         let reuse = matches!(&self.frame, Some(f) if f.width == width && f.height == height);
@@ -193,6 +224,12 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
         card.video
             .convert(&self.stream, frame, geometry, self.rotation_deg, rgb)
             .map_err(fault)?;
+        // SAFETY: `rgb` is `width * height * 3` bytes of this card side's pool buffer; it is kept
+        // (and never written but by `load`, which makes a new view) until the next `load` or the
+        // drop of `self`, and the tracker reads the view only between those, on this thread.
+        self.view = Some(unsafe {
+            FrameView::from_device(rgb.device_addr(), width as usize, height as usize)
+        });
         // the decoder reuses its surface once this returns
         self.stream.synchronize().map_err(fault)
     }

@@ -44,7 +44,7 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
             pixels,
             Arc::clone(&self.config),
             request.want_faces,
-        )))
+        )?))
     }
 
     fn labels(&self) -> &[String] {
