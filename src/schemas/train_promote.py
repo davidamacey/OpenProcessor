@@ -34,10 +34,6 @@ class PromoteRequest(BaseModel):
         le=2048,
         description='Square input dim. Must match the ONNX export.',
     )
-    fp16: bool = Field(
-        default=True,
-        description='Use FP16 precision in the JIT-compiled TensorRT engine.',
-    )
     overwrite: bool = Field(
         default=False,
         description='If a Triton model with this name exists, delete it first.',

@@ -4,7 +4,8 @@
   /**
    * Promote-to-Triton modal. Phase 4 wiring; the labeler-side knob set
    * is intentionally minimal — Triton model name + max_batch_size +
-   * fp16 + overwrite. The backend handles ONNX → JIT TensorRT compile.
+   * overwrite. The backend converts the trained weights to the engine's weight pair; the
+   * engine's own FP16 setting decides the precision it runs them at.
    *
    * a promote-gate 422 renders the served message and every served
    * failure, and a "force" checkbox appears only when the server says
@@ -50,7 +51,6 @@
 
   let tritonName = $state<string>('');
   let maxBatch = $state<number>(8);
-  let fp16 = $state<boolean>(true);
   let overwrite = $state<boolean>(false);
   let busy = $state<boolean>(false);
   let error = $state<string | null>(null);
@@ -78,7 +78,6 @@
     if (!open) return;
     tritonName = defaultName ?? '';
     maxBatch = 8;
-    fp16 = true;
     overwrite = false;
     error = null;
     gate = null;
@@ -95,7 +94,6 @@
       const body: PromoteRequest = {
         triton_name: tritonName.trim(),
         max_batch_size: maxBatch,
-        fp16,
         overwrite,
       };
       if (force && gate?.force_allowed) body.force = true;
@@ -218,14 +216,6 @@
             />
           </label>
           <div class="flex flex-col gap-1.5 pt-5 text-meta text-fg-2">
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                bind:checked={fp16}
-                class="h-4 w-4 cursor-pointer accent-accent"
-              />
-              FP16 precision
-            </label>
             <label class="flex items-center gap-2">
               <input
                 type="checkbox"
