@@ -7,6 +7,8 @@
 //! FP32 is the only precision built so far; the FP16 plan (card P2.3) halves the activation
 //! sizes through the same function.
 
+pub mod tune;
+
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::{BufferId, Program};
 use gpu_runtime::{PlanError, TensorLife, planner};
