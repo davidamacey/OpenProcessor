@@ -964,7 +964,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `reqwest` (Rust) | 0.13.5 | MIT OR Apache-2.0 | HTTP client |
 | `rustix` (Rust) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | system calls |
 | `schemars` (Rust) | 1.2.3 | MIT | JSON schemas of the wire contracts |
-| `serde` (Rust) | 1.0.229 | MIT OR Apache-2.0 | serialisation |
+| `serde` (Rust) | 1.0.230 | MIT OR Apache-2.0 | serialisation |
 | `serde-json` (Rust) | 1.0.157 | MIT OR Apache-2.0 | JSON |
 | `sha2` (Rust) | 0.11.3 | MIT OR Apache-2.0 | SHA-256 digests |
 | `tempfile` (Rust) | 3.27.0 | MIT OR Apache-2.0 | temporary files |
