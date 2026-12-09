@@ -7,7 +7,8 @@
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
-//! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the YAML file.
+//! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
+//! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
 #![forbid(unsafe_code)]
 
@@ -16,5 +17,6 @@ mod bbox;
 pub mod config;
 pub mod kalman;
 pub mod lifecycle;
+pub mod sort;
 
 pub use bbox::BBox;
