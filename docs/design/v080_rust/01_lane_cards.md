@@ -346,17 +346,46 @@ retried without new evidence.
   registry's shared scratch slots would need one captured graph per slot and batch size); the builder leases `arena_bytes` from
   the governor and reports no scratch, and a plan of nothing asks the registry for one 256-byte slot (`ScratchArena::ensure`).
   Revisit only if WG measures VRAM pressure; the option is one captured graph per (slot, batch size). The registry's shared
-  `ScratchSlot` now has no user: a finding for the coordinator, not deleted here. Input is copied device to device into the
+  `ScratchSlot` now has no user: deleted by the next Result's lane. Input is copied device to device into the
   session's input (about 5 MB per 640 x 640 image, microseconds), not read in place: zero-copy input is a later optimisation on
-  evidence. The input slots stay region slab slices (`Region::local` or the exported region) that `prep.cu` fills; leasing them
-  from the session and the stream-wait event hand-off (`InProcess::infer_with(.., Some(Ready))` exists; `Gpu` still passes none and
-  waits for the writer's stream on the host before the call) are owed. The OCR shape buckets are a placeholder table
+  evidence. The input slots stay region slab slices (`Region::local` or the exported region) that `prep.cu` fills; their lease and the
+  stream-wait event hand-off are the next Result's. The OCR shape buckets are a placeholder table
   (`native::default_ocr_shapes`) until the wave measures them.
   **Owed (pending wave run):** a card start with each family; `tests/gpu` legs of `run_from_device` per crate (device copy then run
   equals the host reference and `run`); the frame pool's NVML per-process check (the probe reports the declaration);
   rung 4 through the engine on the 80 photos and the nsys capture that shows only the box copy crossing PCIe (the copy into
-  the session's input is on the device); the OCR buckets; preload through the repository calls (the engine loads no model by
-  itself, so with a family enabled the API must load that family's models first).
+  the session's input is on the device); the OCR buckets.
+- **Result (lane v8-p24b-handoff, CPU tiers; finishes what the previous Result owed):**
+  *Event hand-off.* `DeviceSource` (`gpu_nn::net::cuda`) carries the writer's `ReadyEvent` (a raw `CUevent`) and a `Consumed`
+  place; `Runner::copy_input_from_device` makes its stream wait for the event with `cuStreamWaitEvent` before the copy and,
+  after it, records its own event into `Consumed`. `models::Handoff` replaces `Ready` and `DeviceEvent` (host-wait based, deleted):
+  it owns the writer's event, `first_inputs` puts it on each job's device range, `InProcess::infer_after` takes it, and
+  `WiredModel` and the stub family no longer wait on the host. On the card, a launch job (round-2 crops into the PE crop slots,
+  face and text warps, late round-1 fills) records `gpu_frame::Event` on its stream and returns without the stream wait when
+  nothing on the host reads its work (no blur sums, no signals picture, no body transport, no `OP_FRAME_ENGINE_STAGE_SYNC`) and
+  the models are in process; the frame it read is fenced (its allocating stream waits on the readers' events before the
+  stream-ordered free), and a call for a model that stays on Triton waits for the event on the blocking pool first.
+  *Slot lease.* `Slice::release_after` and `Slab::give_after` return a slot behind a `Gate`; `Input` gates its slot on the model's
+  read of it (`Handoff::slot_gate`), so nothing is reused before that event completes, and a waiter looks again every 1 ms
+  (`GATE_POLL`) instead of blocking on the card. The device-to-device copy into the session's own input stays (graphs need fixed
+  addresses). *Dead code.* The registry's shared `ScratchArena`/`ScratchSlot` had one remaining user, the registry's own plumbing
+  (a slot taken for every unit; `Model::run`/`warm_up` took `&mut ScratchSlot`; `ModelBuilder::scratch_bytes`,
+  `RuntimeSettings::{slot_wait, resize_wait}`, `JobError::ScratchBusy`, `LoadError::Arena`, `Residents::arena`, the
+  `scratch_slots_busy` series and `OP_FRAME_ENGINE_SCRATCH_SLOTS`); all of it is deleted with `e833b17505` and its test. The
+  memory planner stays (`gpu_nn` plans with it). *Preload.* `OP_FRAME_ENGINE_PRELOAD` (comma list, needs `OP_FRAME_ENGINE_MODEL_DIR`)
+  loads models through `NativeRepository` before the front serves, in order, like Triton's `--load-model`; a model that is unknown,
+  of no enabled family or over the ledger refuses the start with its name and the repository's reason (Triton marks it
+  `UNAVAILABLE` and carries on). *Stub repository.* The stub pipeline serves `OP_FRAME_ENGINE_MODEL_DIR` through the same
+  `NativeRepository` with `StubFamilies` over a fake card: index, load, unload, `ModelReady`, `ModelConfig`
+  (`tests/native/test_native_repository_stub.py`), so the Python callers can test against the engine and drop
+  `docker/test/fake_triton.py`. No wire or proto change.
+  **Deviations:** the decode lanes keep their stream wait (nvJPEG frees its encoded inputs and reuses its buffers there; removing it
+  needs the decoder's lifetime reworked: a later step on measured evidence); the hand-off covers the launch pool only.
+  **Owed (pending wave run):** `yolors/tests/device_gpu.rs::a_range_handed_off_by_event_is_read_after_its_writer_and_reports_its_read`;
+  a launch job on a card handing off and the PE crop call answering equal to the host-waited one; an nsys capture showing the
+  model's wait on the writer's event and only the box copy crossing PCIe; rung 4 on the 80 photos; the native pytest
+  `test_native_repository_stub.py` (needs the release binary); the earlier owed rows (card start per family, NVML per-process
+  check, OCR buckets) stand.
 
 ## Phase 3: ViT family (`vit_rs`)
 
