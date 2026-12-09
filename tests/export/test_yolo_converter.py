@@ -52,11 +52,16 @@ URL = 'https://example.test/synthetic.pt'
 
 
 def _synthetic(
-    cfg: str, nc: int = 2, seed: int = 0, kind: type = DetectionModel, task: str = 'detect'
+    cfg: str,
+    nc: int = 2,
+    seed: int = 0,
+    kind: type = DetectionModel,
+    task: str = 'detect',
+    **kw: Any,
 ) -> Any:
     """A tiny model with random weights, batch-norm statistics and class biases."""
     torch.manual_seed(seed)
-    model: Any = kind(cfg, ch=3, nc=nc, verbose=False)
+    model: Any = kind(cfg, ch=3, nc=nc, verbose=False, **kw)
     gen = torch.Generator().manual_seed(seed)
     for name, p in model.named_parameters():
         if 'dfl' in name:  # the integral weights are the fixed ramp 0..reg_max-1
@@ -229,15 +234,6 @@ def test_task_is_read_from_the_head_class(task: str) -> None:
     assert info.task == task
     for key, value in attrs.items():
         assert info.attrs[key] == value, key
-
-
-@pytest.mark.parametrize('task', ['segment', 'pose'])
-def test_a_task_other_than_detect_is_read_then_refused_by_the_converter(
-    task: str, tmp_path: Path
-) -> None:
-    model, _ = _task_models()[task]
-    with pytest.raises(common.ConversionError, match=f'task {task} .* only detect, obb, classify'):
-        yolo.load_pt(_save(model.train(False), tmp_path / f'{task}.pt'), URL)
 
 
 def test_a_task_that_disagrees_with_the_head_is_refused() -> None:
@@ -770,3 +766,238 @@ def test_regularize_rboxes_has_no_caller_in_ultralytics_8_4_220() -> None:
     assert callers == []
     ops_text = (root / 'utils' / 'ops.py').read_text(encoding='utf-8')
     assert ops_text.count('regularize_rboxes(') == 1  # the definition only
+
+
+# ------------------------------------------------------------------------------- segmentation and pose
+
+_HEAD_CASES = [
+    ('yolo26n-seg.yaml', SegmentationModel, 'segment', 'Segment26', {}),
+    ('yolo11n-seg.yaml', SegmentationModel, 'segment', 'Segment', {}),
+    ('yolo26n-pose.yaml', PoseModel, 'pose', 'Pose26', {'data_kpt_shape': (5, 3)}),
+    ('yolo11n-pose.yaml', PoseModel, 'pose', 'Pose', {'data_kpt_shape': (4, 2)}),
+]
+_HEAD_IDS = [c[0].removesuffix('.yaml') for c in _HEAD_CASES]
+
+
+@pytest.fixture(scope='module', params=_HEAD_CASES, ids=_HEAD_IDS)
+def head_pt(request: pytest.FixtureRequest, work: Path) -> tuple[Path, tuple[Any, ...]]:
+    cfg, kind, task, _, kw = request.param
+    model = _synthetic(cfg, kind=kind, task=task, **kw)
+    return _save(model, work / f'{cfg}.pt'), request.param
+
+
+def test_segment_and_pose_convert_and_verify(
+    head_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    pt, (cfg, _, task, head_type, kw) = head_pt
+    src = yolo.load_pt(pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert done.task == task
+    assert done.architecture == cfg[:6]
+    head = done.spec['layers'][-1]
+    assert head['type'] == head_type
+    end2end = cfg.startswith('yolo26')
+    assert head['attrs']['end2end'] is end2end
+    assert done.spec['postprocess']['kind'] == ('topk' if end2end else 'nms')
+    assert done.spec['postprocess']['agnostic'] is (not end2end)
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+    assert common.require_loadable(tmp_path) == done
+    prefix = 'one2one_' if end2end else ''
+    if task == 'segment':
+        assert head['attrs']['nm'] == 32
+        assert head['attrs']['mask_branch'] == f'{prefix}cv4'
+        assert head['children']['proto']['type'] == ('Proto26' if end2end else 'Proto')
+        assert {'head.coeffs', 'head.protos'} <= set(done.verification.modules)
+        assert {'img1.coeffs', 'img2.coeffs', 'img1.masks', 'img2.masks'} <= set(
+            done.verification.outputs
+        )
+    else:
+        assert head['attrs']['kpt_shape'] == list(kw['data_kpt_shape'])
+        assert head['attrs']['kpt_form'] == ('plain' if end2end else 'scaled')
+        assert (head['attrs']['kpt_tail'] is not None) is end2end
+        assert 'head.kpts' in done.verification.modules
+        assert {'img1.kpts', 'img2.kpts'} <= set(done.verification.outputs)
+        assert ('img1.kpts_visible' in done.verification.outputs) is (kw['data_kpt_shape'][1] == 3)
+
+
+def test_segment_and_pose_manifests_match_the_schema(
+    head_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    _convert_and_verify(yolo.load_pt(head_pt[0], URL), tmp_path)
+    text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
+    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
+        json.loads(text)
+    )
+
+
+def test_the_served_rows_of_segment_and_pose_carry_their_extras(
+    head_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
+) -> None:
+    pt, (_, _, task, *_) = head_pt
+    src = yolo.load_pt(pt, URL)
+    yolo.convert(src, tmp_path, 'tiny', 1)
+    out = yolo_numpy.YoloNumpy(src.spec, yolo._file_tensors(tmp_path)).run(_images()['img1'])
+    rows = out['output']
+    head = src.spec['layers'][-1]['attrs']
+    extra = head['nm'] if task == 'segment' else head['kpt_shape'][0] * head['kpt_shape'][1]
+    assert rows.shape == (1, 84 if src.spec['postprocess']['kind'] == 'topk' else 300, 6 + extra)
+    assert (rows[0, :, 4] > 0).sum() >= 3
+    assert np.isfinite(rows).all()
+    if task == 'segment':
+        assert out['head.protos'].shape == (1, 32, SIZE // 4, SIZE // 4)
+    else:
+        assert np.abs(rows[0, :3, 6:]).max() > 0
+
+
+@pytest.mark.parametrize(
+    'suffix',
+    ['cv4.0.2.weight', 'cv4_kpts.0.weight', 'proto.cv3.conv.weight', 'proto.upsample.weight',
+     'proto.feat_refine.0.conv.weight', 'proto.feat_fuse.conv.weight'],
+)  # fmt: skip
+def test_planted_wrong_segment_or_pose_tensor_fails_the_numeric_check(
+    head_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path, suffix: str
+) -> None:
+    src = yolo.load_pt(head_pt[0], URL)
+    last = str(len(src.spec['layers']) - 1)
+    names = [n for n in src.tensors if n.endswith(suffix) and n.split('.')[1] == last]
+    if not names:
+        pytest.skip(f'{suffix} is not in this head')
+    bad = {**src.tensors, names[0]: src.tensors[names[0]] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_planted_wrong_prototype_upsample_shape_fails_the_structure_check(
+    work: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_pt(
+        _save(
+            _synthetic('yolo11n-seg.yaml', kind=SegmentationModel, task='segment'), work / 's.pt'
+        ),
+        URL,
+    )
+    name = _head_tensor(src, 'proto.upsample.weight')
+    bad = {**src.tensors, name: src.tensors[name][:, :, :1].copy()}
+    with pytest.raises(common.VerificationError, match=f'tensor {name}: shape'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_a_wrong_keypoint_form_in_the_spec_fails_the_numeric_check(
+    work: Path, tmp_path: Path
+) -> None:
+    """The two families differ in what the raw keypoint means: scaled around the cell, or an offset from it."""
+    pt = _save(
+        _synthetic('yolo11n-pose.yaml', kind=PoseModel, task='pose', data_kpt_shape=(4, 3)),
+        work / 'k.pt',
+    )
+    src = yolo.load_pt(pt, URL)
+    spec = json.loads(json.dumps(src.spec))
+    spec['layers'][-1]['attrs']['kpt_form'] = 'plain'
+    yolo.convert(src, tmp_path, 'tiny', 1)
+    with pytest.raises(common.VerificationError):
+        yolo.verify(tmp_path, dataclasses.replace(src, spec=spec), 'tiny', 1, _images())
+
+
+def test_a_prototype_upsample_that_is_not_two_by_two_is_refused(work: Path) -> None:
+    model = _synthetic('yolo11n-seg.yaml', kind=SegmentationModel, task='segment')
+    proto = model.model[-1].proto
+    proto.upsample = nn.ConvTranspose2d(
+        proto.upsample.in_channels, proto.upsample.out_channels, 4, 2, 1
+    )
+    with pytest.raises(common.ConversionError, match=r'only ConvTranspose2d\(k=2, s=2'):
+        yolo.load_pt(_save(model, work / 'ct.pt'), URL)
+
+
+def test_inconsistent_keypoint_shapes_are_refused(work: Path) -> None:
+    model = _synthetic('yolo11n-pose.yaml', kind=PoseModel, task='pose', data_kpt_shape=(4, 3))
+    model.model[-1].nk = 11
+    with pytest.raises(common.ConversionError, match='nk 11 disagrees with kpt_shape'):
+        yolo.load_pt(_save(model, work / 'nk.pt'), URL)
+    wide = _synthetic('yolo11n-pose.yaml', kind=PoseModel, task='pose', data_kpt_shape=(4, 3))
+    wide.model[-1].kpt_shape = (4, 4)
+    with pytest.raises(common.ConversionError, match=r'kpt_shape \[4, 4\]'):
+        yolo.load_pt(_save(wide, work / 'dims.pt'), URL)
+
+
+def test_a_head_subclass_is_refused_not_read_as_its_parent() -> None:
+    class Odd(yolo_spec.Segment):
+        pass
+
+    model = _synthetic('yolo11n-seg.yaml', kind=SegmentationModel, task='segment')
+    model.model[-1].__class__ = Odd
+    with pytest.raises(common.ConversionError, match='no task the converter can read'):
+        yolo_spec.describe_model(model, SIZE)
+
+
+# ------------------------------------------------------------------------- masks against Ultralytics
+
+
+def test_bilinear_resize_equals_torch() -> None:
+    rng = np.random.default_rng(7)
+    x = rng.normal(size=(5, 16, 16)).astype(np.float32)
+    want = torch.nn.functional.interpolate(torch.from_numpy(x)[None], (64, 64), mode='bilinear')[0]
+    assert np.abs(yolo_numpy.bilinear_resize(x, (64, 64)) - want.numpy()).max() < 1e-5
+    odd = rng.normal(size=(3, 7, 9)).astype(np.float32)
+    want = torch.nn.functional.interpolate(torch.from_numpy(odd)[None], (30, 50), mode='bilinear')[
+        0
+    ]
+    assert np.abs(yolo_numpy.bilinear_resize(odd, (30, 50)) - want.numpy()).max() < 1e-5
+
+
+@pytest.mark.parametrize('seed', range(3))
+def test_process_masks_equal_ultralytics(seed: int) -> None:
+    """Coefficients times prototypes, bilinear resize, ``> 0``, crop: the same pixels as ``process_mask``."""
+    from ultralytics.utils.ops import process_mask
+
+    rng = np.random.default_rng(seed)
+    nm, side, n = 8, 24, 6
+    protos = rng.normal(size=(nm, side, side)).astype(np.float32)
+    coeffs = rng.normal(size=(n, nm)).astype(np.float32)
+    xy = rng.uniform(0, 60, (n, 2))
+    boxes = np.concatenate([xy, xy + rng.uniform(8, 40, (n, 2))], axis=1).astype(np.float32)
+    want = process_mask(
+        torch.from_numpy(protos), torch.from_numpy(coeffs), torch.from_numpy(boxes.copy()),
+        (96, 96), upsample=True,
+    ).numpy()  # fmt: skip
+    got = yolo_numpy.process_masks(protos, coeffs, boxes, (96, 96))
+    assert want.sum() > 500
+    assert (want == 0).any()
+    assert (got != want).mean() < 1e-4
+    assert (got <= 1).all()
+    assert got.dtype == np.uint8
+
+
+def test_a_mask_is_zero_outside_its_box_and_an_empty_set_is_empty() -> None:
+    protos = np.ones((1, 8, 8), dtype=np.float32)
+    got = yolo_numpy.process_masks(
+        protos, np.ones((1, 1), np.float32), np.array([[16, 8, 40, 24]], np.float32), (32, 64)
+    )
+    assert got[0, 8:24, 16:40].all()
+    assert got.sum() == 16 * 24
+    assert yolo_numpy.process_masks(
+        protos, np.zeros((0, 1), np.float32), np.zeros((0, 4), np.float32), (32, 64)
+    ).shape == (0, 32, 64)
+
+
+def test_nms_rows_carry_the_extras_of_their_own_box() -> None:
+    boxes = np.array([[[0, 0, 10, 10], [1, 1, 10, 10], [30, 30, 50, 50]]], dtype=np.float32)
+    scores = np.array([[[0.9], [0.8], [0.6]]], dtype=np.float32)
+    extra = np.array([[[1, 2], [3, 4], [5, 6]]], dtype=np.float32)
+    post = {'max_det': 300, 'conf': 0.25, 'iou': 0.7, 'agnostic': True}
+    rows = yolo_numpy.nms_rows(boxes, scores, post, 64, extra=extra)
+    assert rows.shape == (1, 300, 8)
+    assert rows[0, :2, 6:].tolist() == [
+        [1, 2],
+        [5, 6],
+    ]  # the second box is suppressed with its extras
+    assert not rows[0, 2:].any()
+
+
+def test_top_k_rows_carry_the_extras_of_their_own_anchor() -> None:
+    boxes = np.arange(24, dtype=np.float32).reshape(1, 6, 4)
+    scores = np.array([[[0.1], [0.9], [0.3], [0.7], [0.2], [0.5]]], dtype=np.float32)
+    extra = np.arange(12, dtype=np.float32).reshape(1, 6, 2)
+    rows = yolo_numpy.topk_rows(boxes, scores, 3, extra=extra)
+    assert rows[0, :, 4].tolist() == pytest.approx([0.9, 0.7, 0.5])
+    assert rows[0, :, 6:].tolist() == [[2, 3], [6, 7], [10, 11]]
