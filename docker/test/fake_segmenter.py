@@ -1,7 +1,8 @@
 """Deterministic stand-in for the segmenter service (``docker/segmenter``).
 
-Answers the two routes the API calls (``GET /health``, ``POST /segment``) with a
-fixed set of wheel-shaped candidates in the submitted crop's normalized frame,
+Answers the three routes the API calls (``GET /health``, ``POST /segment`` and
+``POST /segment/prompts``, one image with up to 32 prompts) with a fixed set of
+wheel-shaped candidates in the submitted crop's normalized frame,
 so a region profile can be activated and "Test on a crop" can run on a stack
 with no GPU. The candidates are synthetic geometry, not segmentation output:
 what is real is the route, the candidate selection and the rendering of the
@@ -17,6 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 PORT = int(os.environ.get('FAKE_SEGMENTER_PORT', '8000'))
+#: The most prompts one ``POST /segment/prompts`` takes (the real service answers 422 above it).
+MAX_PROMPTS = 32
 
 # (bbox_norm in the crop frame, score): two wheels of a side-on car and a weak
 # bumper hit that a profile's score and count limits are expected to drop.
@@ -39,10 +42,8 @@ def ellipse(box: tuple[float, float, float, float], points: int = 24) -> list[li
     ]
 
 
-def segment(request: dict) -> dict:
-    limit = int(request.get('max_candidates') or len(CANDIDATES))
-    floor = request.get('min_score')
-    masks = bool(request.get('return_masks'))
+def candidates(max_candidates: int | None, min_score: float | None, masks: bool) -> list[dict]:
+    limit = int(max_candidates or len(CANDIDATES))
     found = [
         {
             'bbox_norm': list(box),
@@ -51,13 +52,41 @@ def segment(request: dict) -> dict:
             'mask_polygon': ellipse(box) if masks else None,
         }
         for box, score in CANDIDATES
-        if floor is None or score >= float(floor)
+        if min_score is None or score >= float(min_score)
     ]
+    return found[:limit]
+
+
+def segment(request: dict) -> dict:
     return {
-        'candidates': found[:limit],
+        'candidates': candidates(
+            request.get('max_candidates'),
+            request.get('min_score'),
+            bool(request.get('return_masks')),
+        ),
         'elapsed_ms': 1.0,
         'crop_size': [0, 0],
         'prompt': request.get('text_prompt', ''),
+    }
+
+
+def segment_prompts(request: dict) -> dict | None:
+    """The answer of ``POST /segment/prompts``; ``None`` for a body the real service refuses (422)."""
+    prompts = request.get('prompts')
+    if not isinstance(prompts, list) or not 1 <= len(prompts) <= MAX_PROMPTS:
+        return None
+    masks = bool(request.get('return_masks'))
+    return {
+        'results': [
+            {
+                'prompt': p.get('text_prompt', ''),
+                'candidates': candidates(p.get('max_candidates'), p.get('min_score'), masks),
+                'error': None,
+            }
+            for p in prompts
+        ],
+        'crop_size': [0, 0],
+        'elapsed_ms': 1.0,
     }
 
 
@@ -76,6 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 {
                     'status': 'healthy',
+                    'reason': None,
                     'model': 'sam3',
                     'device': 'cpu',
                     'loaded': True,
@@ -92,6 +122,12 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b'{}')
         if self.path == '/segment':
             self._send(200, segment(body))
+        elif self.path == '/segment/prompts':
+            answer = segment_prompts(body)
+            if answer is None:
+                self._send(422, {'detail': f'prompts must hold 1 to {MAX_PROMPTS} entries'})
+            else:
+                self._send(200, answer)
         else:
             self._send(404, {'detail': 'not found'})
 

@@ -9,7 +9,7 @@ that fails when the clause goes (named in its docstring). Pending the wave run (
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
@@ -32,6 +32,12 @@ from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.services.detection.segmenter_http import SegmentPrompt
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
@@ -317,10 +323,15 @@ def test_an_open_vocabulary_plan_reads_a_persons_item_as_locked_and_never_overri
     on_it = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
     elsewhere = (0.6, 0.6, 0.9, 0.9)
 
-    async def segment(*_a: Any, **_k: Any) -> list[RegionCandidate]:
+    async def segment(
+        _jpeg: bytes, prompts: Sequence[SegmentPrompt], *, return_masks: bool
+    ) -> list[list[RegionCandidate]]:
         return [
-            RegionCandidate(bbox_norm=on_it, score=0.9, source='sam3'),
-            RegionCandidate(bbox_norm=elsewhere, score=0.8, source='sam3'),
+            [
+                RegionCandidate(bbox_norm=on_it, score=0.9, source='sam3'),
+                RegionCandidate(bbox_norm=elsewhere, score=0.8, source='sam3'),
+            ]
+            for _ in prompts
         ]
 
     async def plan() -> Any:

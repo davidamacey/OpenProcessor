@@ -30,7 +30,7 @@ from src.services.curation.reprocess_models import ReprocessScope, ReprocessScop
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, active_set_for_run
 from src.services.curation.reprocess_targets import photos_for_image_ids
 from src.services.curation.training_protection import protected_by_models, protection_sentence
-from src.services.detection.segmenter_http import segment_image_http
+from src.services.detection.segmenter_http import segment_image_prompts_http
 
 
 if TYPE_CHECKING:
@@ -239,7 +239,7 @@ async def process_images(
     if 'open_vocab' in scopes:
         ov, revision = await active_set_for_run()
         ov_pass = await OpenVocabPass.start(
-            ov, revision, segment or segment_image_http, results['open_vocab']
+            ov, revision, segment or segment_image_prompts_http, results['open_vocab']
         )
     cancelled = False
     protected_models: set[str] = set()

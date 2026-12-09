@@ -67,7 +67,7 @@ def test_the_registered_task_drains_every_pending_image_once(
 
     monkeypatch.setattr(open_vocab_ingest, 'current_active_set', active)
     monkeypatch.setattr('src.tasks.jobs_a_support.worker_ingest', worker_ingest)
-    monkeypatch.setattr('src.services.detection.segmenter_http.segment_image_http', seg)
+    monkeypatch.setattr('src.services.detection.segmenter_http.segment_image_prompts_http', seg)
 
     # the fake world's indexes are the default project's: the job runs as that project
     with bind_project(record):

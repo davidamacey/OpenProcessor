@@ -86,11 +86,12 @@ async def plan_open_vocab_scope(
     targets = len(ov.enabled_targets)
     url = first_segmenter_url()
     instances = await segmenter_instances(url) if url else None
-    calls = len(photos) * targets
-    # Calls in flight are capped by the pass's image concurrency (each image
-    # fans out one call per target) and by what the segmenter can run at once.
-    parallel = max(1, min(instances or 1, open_vocab_concurrency() * max(1, targets)))
-    minutes = math.ceil(calls * segmenter_latency.seconds_per_call() / parallel / 60)
+    # One call per photo carries every target's prompt; a set with nothing enabled asks nothing.
+    calls = len(photos) if targets else 0
+    # Calls in flight are capped by the pass's image concurrency and by what the segmenter can run
+    # at once.
+    parallel = max(1, min(instances or 1, open_vocab_concurrency()))
+    minutes = math.ceil(calls * segmenter_latency.seconds_per_call(targets) / parallel / 60)
     locked = 0
     if photos:
         async with async_session_factory()() as session, project_tx(session, current_project_id()):
