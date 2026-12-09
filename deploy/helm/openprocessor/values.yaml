@@ -13,7 +13,6 @@ image:
 images:
   api: openprocessor
   front: openprocessor-server
-  triton: openprocessor-triton
   frameEngine: openprocessor-frame-engine
   postgres: openprocessor-postgres
   cropwright: cropwright
@@ -64,8 +63,8 @@ persistence:
     size: 200Gi
     storageClass: ""
     accessMode: ReadWriteMany
-  # TensorRT engines and Triton's model repository. Build them once (./openprocessor models install, or
-  # the export image) and copy the models/ folder here; Triton mounts it read-only.
+  # The model repository: each model's config.pbtxt and its verified weights pair. Fill it once
+  # (./openprocessor models install) and copy the models/ folder here; the frame engine mounts it read-only.
   models:
     existingClaim: ""
     size: 50Gi
@@ -150,7 +149,7 @@ apiPy:
 
 # GPU nodes: the extended resource the NVIDIA device plugin advertises, where GPU pods may run.
 # https://github.com/NVIDIA/k8s-device-plugin (one `nvidia.com/gpu` is one whole card unless time-slicing
-# or MIG is set up; time-slicing gives no memory isolation, so keep Triton's node to Triton).
+# or MIG is set up; time-slicing gives no memory isolation, so keep the engine's node to the engine).
 gpu:
   resource: nvidia.com/gpu
   nodeSelector: {}
@@ -159,19 +158,15 @@ gpu:
       operator: Exists
       effect: NoSchedule
 
-# Triton plus the frame engine in one pod: CUDA IPC needs both on the same GPU. One pod per GPU node.
-triton:
+# The frame engine: every model runs in its process on the card. One pod per GPU node.
+frameEngine:
   replicas: 1
   gpuCount: 1
-  # OP_MODEL_PRELOAD: the models loaded at start. Empty keeps the image's default list.
+  # OP_FRAME_ENGINE_PRELOAD: the models loaded at start. Empty loads none until a call needs one.
   preload: ""
   resources:
     requests: {cpu: "2", memory: 4Gi}
     limits: {memory: 16Gi}
-  frameEngine:
-    resources:
-      requests: {cpu: "1", memory: 2Gi}
-      limits: {memory: 8Gi}
 
 migrate:
   resources:

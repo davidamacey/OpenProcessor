@@ -120,8 +120,8 @@ capabilities:
   value: {{ include "op.queueUrl" . | quote }}
 - name: OP_QUEUE_PASSWORD_FILE
   value: /run/secrets/op_valkey/password
-- name: TRITON_URL
-  value: {{ include "op.fullname" . }}-triton:8001
+- name: OP_FRAME_ENGINE_URL
+  value: {{ include "op.fullname" . }}-frame-engine:8001
 - name: OP_SOURCE_ROOT
   value: /data/source
 - name: PROMETHEUS_MULTIPROC_DIR

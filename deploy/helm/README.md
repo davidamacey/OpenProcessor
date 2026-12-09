@@ -25,7 +25,7 @@ Needs, before install:
 |---|---|---|
 | `front` | Rust API front, 8000 (public) and 8001 (internal) | fixed `front.replicas` |
 | `api-py` | Python API, one uvicorn process per pod | HPA on CPU; `OP_API_REPLICAS` is the HPA `maxReplicas`, so the database pool shares never exceed the totals |
-| `triton` | Triton and the frame engine, `nvidia.com/gpu: 1` on both containers, `Recreate` | `triton.replicas`, one pod per GPU node |
+| `frame-engine` | the frame engine (every model in process), `nvidia.com/gpu: 1`, the model repository read-only, `Recreate` | `frameEngine.replicas`, one pod per GPU node |
 | `worker-<kind>` | one per entry of `workers` (queue, concurrency, grace) | KEDA `ScaledObject` on the queue's Valkey list |
 | `worker-periodic`, `beat` | singletons | never scaled |
 | `db-migrate` | Job, Helm hook `post-install,pre-upgrade` | |
@@ -46,7 +46,6 @@ By default the chart makes the passwords once and keeps them across upgrades (`l
 
 - Scale-up on queue length, scale-down after drain and no kill of a running long task (the `kind` wave run).
 - KEDA's Redis scaler against Valkey 9 (the protocol is the same; the pair is unconfirmed until that run).
-- CUDA IPC between the Triton and frame-engine containers of one pod.
 - Which code paths need a GPU in the API pods (`apiPy.gpu` is 0; compose reserves one).
 - Not templated: the `backup` queue (needs the restic repository secrets and a target), `gpu_export` and `gpu_train` (the export image and the trainer), the segmenter, VLM and video engine, the service-key files, SMTP and the monitoring stack.
 

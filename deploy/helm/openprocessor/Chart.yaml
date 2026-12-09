@@ -1,6 +1,6 @@
 apiVersion: v2
 name: openprocessor
-description: OpenProcessor and Cropwright on Kubernetes - the API, one Deployment per Celery queue group scaled by KEDA, Triton with the frame engine, Postgres and Valkey.
+description: OpenProcessor and Cropwright on Kubernetes - the API, one Deployment per Celery queue group scaled by KEDA, the frame engine, Postgres and Valkey.
 type: application
 version: 0.1.0
 # The release the images are pulled at; tests/deploy/test_helm_chart.py keeps it equal to the VERSION file.
@@ -12,5 +12,5 @@ sources:
 keywords:
   - photos
   - computer-vision
-  - triton
+  - frame-engine
   - keda
