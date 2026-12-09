@@ -438,6 +438,59 @@ throwaway experiment, not committed) takes that row to 6e-4, inside PyTorch's sp
 decode defect, and the score and every other row are fine; the remaining miss is a few anchors whose box distance is steep
 in the P5 level. Whether to change the kernel (blocked or pairwise accumulation) or to set the box bar at the
 measured 2.2e-3 px at 0.05 is the owner's decision, the same one as for the PP-OCRv6 detector; the bar is not widened here.
+(Wave 1d, below, changed the kernel; both rows now pass their bars.)
+
+### Wave 1d: blocked sums, the FP32 parity misses closed (9 Dec 2026, lane v8-conv-accum)
+
+Same card, inputs, references and judge as waves 1b and 1c (RTX A6000, GPU 0, FP32, batch of 8, `real_compare.py`); base
+`int/v080` a8f0c26866. Two kernels now add in blocks instead of one sequential sum: 16 terms into a block sum, 16 block sums
+into a group sum, the group sums into the total, so the rounding error grows as `16 + 16 + n / 256` instead of `n` (the
+tiled reduction of CUTLASS's split-K partial sums and NumPy's pairwise sum; NVIDIA's floating-point guide, section 2.2, says
+the order of the additions changes the result and section 5.3 that a blocked reduction rearranges them). The change is in
+`conv_nhwc_f32` (up to 4,608 terms in YOLO26 s, 1,568 in the PP-OCRv6 detector) and in `yolo_avgpool_f32`, the global mean of
+the squeeze-excite blocks (up to 25,600 pixels in the OCR detector). The host emulation (`reference::conv`,
+`reference::yolo::avgpool`) has the same order; the f64 oracle runs the same body.
+
+**The wave 1b and 1c diagnosis was half right.** Both misses were attributed to the order of the sums in `conv_nhwc_f32`.
+That holds for YOLO26 s segment. It does not for the PP-OCRv6 detector: with the convolution blocked and the global mean
+still sequential the detector's map moved from 1.84e-4 to 1.82e-4 (no change); with the mean blocked as well it went to
+4.6e-5. The detector's error came from `yolo_avgpool_f32`, one thread adding 160 x 160 pixels per channel in the first
+squeeze-excite blocks; the host emulation reproduced it because it had the same sequential sum. A float64 forward of the
+same weights (`ppocr_numpy` with float64 tensors; `torch` float64 of the `.pt` for YOLO) is the truth in the table.
+
+| Family | Inputs | Before | After | Bar | Verdict |
+|---|---|---|---|---|---|
+| PP-OCRv6 detector, map against ONNX Runtime | 16 photos at 640 x 640 | max abs 1.84e-4, 145 pixels over 1e-4 | 4.6e-5, none over | 1e-4 | pass |
+| PP-OCRv6 detector, map against ONNX Runtime | 16 photos at 736 x 960 | 5.14e-4, 1,107 over | 6.2e-5, none over | 1e-4 | pass |
+| PP-OCRv6 detector, map against float64 | photos 0, 3, 5, 9 at 640 | 7.1e-5, 5.9e-5, 1.38e-4, 2.9e-5 | 4.7e-6, 2.2e-6, 5.8e-6, 4.0e-6 (ONNX Runtime: 1.2e-5, 1.8e-5, 7.3e-6, 1.6e-5) | none | the engine is now nearer the truth than ONNX Runtime |
+| YOLO26 s segment, rows against PyTorch FP32 | 64 photos | box 8.6e-4 px at 0.25, 2.2e-3 at 0.05; score 1.18e-4; mask IoU min 0.99808 | box 5.5e-4, 1.2e-3; score 6.1e-5; mask IoU min 0.99915 | box 8.1e-4 and 1.9e-3 px, score 1.3e-4 (wave 1c) | pass |
+| YOLO26 s segment, rows against float64 | same | box 9.9e-4 and 2.5e-3; score 6.8e-5 | 2.9e-4 and 1.4e-3; 4.1e-5 | PyTorch FP32 itself: 4.0e-4 and 9.5e-4; 6.6e-5 | at 0.25 better than PyTorch |
+| YOLO26 s detect, rows against PyTorch FP32 | same | box 6.4e-4 and 8.9e-4; score 1.14e-4 | 4.3e-4 and 8.9e-4; 1.7e-5 | 1e-3 px, 1e-4 | pass (the score was over 1e-4 before) |
+| YOLO11 s detect, rows against PyTorch FP32 | same | box 6.2e-4; score 4.6e-6 | 3.7e-4; 3.3e-6 | 1e-3 px, 1e-4 | pass |
+| SCRFD 10G, nine head tensors against float64 | 8 photos at 640 | scores 5.2e-7, boxes 6.9e-6, points 5.0e-6 | 2.9e-7, 4.8e-6, 3.8e-6 | 1e-4, 1e-3 | pass |
+
+Rows found, missing and extra are unchanged (483 and 1,092 for the segmenter, 486 and 1,024 YOLO26 s, 489 YOLO11 s; none
+missing or extra), and the batch of 8 against the first image alone is bit-identical in every family (BI-1). Kernel rows:
+`conv_nhwc_f32` on the device, the five cases of the host test: relative L2 up to 9.0e-8 (was 4.9e-7), max abs up to 1.5e-5 on
+the 864-term case (was 1.07e-4); its limit is tightened to twice the new figure (2e-7, 3.1e-5; was 1.1e-6, 2e-4).
+`yolo_avgpool_f32` on 400 pixels: relative L2 1.4e-7 (was 4.4e-7), max abs 3.7e-8 (was 1.2e-7), device bit-identical to the
+emulation; limit tightened to 2.8e-7 and 7.5e-8. Device against emulation of the convolution is 1.0e-7 and 1.5e-5, as before:
+the device fuses each multiply-add (`fma.rn.f32` in the PTX) and the emulation rounds the product first, so the two never were
+bit-identical. Planted-defect tests of the rows stay far outside both limits.
+
+The OCR host reference (`ppocr_rs::reference`) sums its dense convolutions and its global mean in the same blocks and rounds the
+input normalisation as the lowered first layer does (`x / 255` times `1 / std`, plus `-mean / std`), so the lowering test's
+agreement of the map (`c0/map` 1.7e-5 before, 2.1e-5 with only the order changed, bar 2e-5) holds without touching its bar.
+
+`ptxas -v` of `conv_nhwc_f32`: sm_75 54 to 57 registers, sm_86 47 to 45, no stack frame and no spills either way.
+
+**Speed, the convolution kernel alone** (CUDA events around 4 launches, one for a kernel over a millisecond; median of 50 after a
+warm-up; batch 8; every dense convolution of the lowered programs, summed with its count; the before and after test binaries run
+back to back three times on a loaded host, `conv_speed.rs`): YOLO26 s segment 1,040 / 1,057 / 1,054 ms before, 1,050 / 1,046 /
+1,053 ms after (ratio of medians 0.996); PP-OCRv6 detector 872.1 / 872.9 / 872.1 ms before, 869.4 / 872.7 / 872.1 ms after
+(1.000). The spread of one side is 1.6 %, so the change is not slower. Layer by layer, the first OCR convolution (3 input
+channels, 640 x 640) went from 4.7 to 5.5 ms (each tap is one block of 3), and 20 to 30 microsecond layers move by their noise.
+The blocked sum is adopted: 16 and 16 was the only size tried, because the first measurement met the bar.
 
 ### Window WG and family decisions
 
