@@ -1,0 +1,4 @@
+# Lane p52-mon: the monitoring tests follow the frame engine (no model server).
+tests/test_monitoring_metrics.py::test_model_not_ready_alert_is_gone	python: tests/test_monitoring_metrics.py::test_no_alert_or_panel_reads_a_retired_model_server_series
+tests/test_monitoring_config.py::test_only_this_projects_triton_and_api_are_kept	python: tests/test_monitoring_config.py::test_only_this_projects_engine_and_api_are_kept
+tests/compose/test_monitoring_targets.py::test_api_and_triton_are_scraped_by_dns_so_every_replica_is_a_target	python: tests/compose/test_monitoring_targets.py::test_api_and_frame_engine_are_scraped_by_dns_so_every_replica_is_a_target

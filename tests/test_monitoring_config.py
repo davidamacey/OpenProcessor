@@ -2,7 +2,7 @@
 
 History: the first filters matched container names (``/triton-server.*``),
 which never matched this compose's ``${COMPOSE_PROJECT_NAME}-triton``
-names; an earlier fix matched the ``-triton`` / ``-api`` suffix, which
+names; an earlier fix matched the ``-engine`` / ``-api`` suffix, which
 also matched every other OpenProcessor stack on the host, so one install
 collected another's logs (installer acceptance item K-4).
 
@@ -66,7 +66,7 @@ def _keep_rules(block: str) -> list[tuple[str, str]]:
 
 def _blocks() -> dict[str, str]:
     blocks = {m.group('name'): m.group('body') for m in _BLOCK_RE.finditer(_read_config())}
-    assert set(blocks) == {'triton', 'fastapi', 'workers'}, blocks
+    assert set(blocks) == {'engine', 'fastapi', 'workers'}, blocks
     return blocks
 
 
@@ -82,24 +82,24 @@ def _container(project: str, service: str) -> dict[str, str]:
     return {
         _PROJECT_LABEL: project,
         _SERVICE_LABEL: service,
-        '__meta_docker_container_name': f'/{project}-{"triton" if service == "triton-server" else "api"}',
+        '__meta_docker_container_name': f'/{project}-{"engine" if service == "frame-engine" else "api"}',
     }
 
 
 @pytest.mark.parametrize('project', ['openprocessor', 'opinst-w0', 'op_fresh2'])
-def test_only_this_projects_triton_and_api_are_kept(project: str) -> None:
+def test_only_this_projects_engine_and_api_are_kept(project: str) -> None:
     blocks = _blocks()
     env = {'OP_LOG_PROJECT': project}
-    assert _kept(blocks['triton'], _container(project, 'triton-server'), env)
+    assert _kept(blocks['engine'], _container(project, 'frame-engine'), env)
     assert _kept(blocks['fastapi'], _container(project, 'api'), env)
     for other in ('openprocessor', 'opfinal', 'opinst-other'):
         if other == project:
             continue
         # Same suffixes, another stack: must not be collected.
-        assert not _kept(blocks['triton'], _container(other, 'triton-server'), env)
+        assert not _kept(blocks['engine'], _container(other, 'frame-engine'), env)
         assert not _kept(blocks['fastapi'], _container(other, 'api'), env)
-    assert not _kept(blocks['triton'], _container(project, 'api'), env)
-    assert not _kept(blocks['fastapi'], _container(project, 'triton-server'), env)
+    assert not _kept(blocks['engine'], _container(project, 'api'), env)
+    assert not _kept(blocks['fastapi'], _container(project, 'frame-engine'), env)
     assert not _kept(blocks['fastapi'], _container(project, 'curation-detection-worker'), env)
 
 
@@ -118,7 +118,7 @@ def test_worker_and_segmenter_logs_are_kept_for_this_project_only(project: str) 
     for service in _WORKER_SERVICES:
         assert _kept(block, _container(project, service), env), service
         assert not _kept(block, _container('opfinal', service), env), service
-    for service in ('api', 'triton-server', 'loki'):
+    for service in ('api', 'frame-engine', 'loki'):
         assert not _kept(block, _container(project, service), env), service
     # fullmatch: a look-alike service name must not slip through
     assert not _kept(block, _container(project, 'segmenter-extra'), env)
@@ -178,8 +178,8 @@ def test_rendered_compose_config_sets_the_alloy_project(tmp_path: Path) -> None:
     assert alloy['environment']['OP_LOG_PROJECT'] == 'opinst-test'
     blocks = _blocks()
     env = {'OP_LOG_PROJECT': alloy['environment']['OP_LOG_PROJECT']}
-    assert _kept(blocks['triton'], _container('opinst-test', 'triton-server'), env)
-    assert not _kept(blocks['triton'], _container('openprocessor', 'triton-server'), env)
+    assert _kept(blocks['engine'], _container('opinst-test', 'frame-engine'), env)
+    assert not _kept(blocks['engine'], _container('openprocessor', 'frame-engine'), env)
 
 
 def test_prometheus_scrapes_each_worker_on_the_port_it_serves() -> None:
@@ -190,7 +190,7 @@ def test_prometheus_scrapes_each_worker_on_the_port_it_serves() -> None:
         for j in yaml.safe_load((REPO_ROOT / 'monitoring' / 'prometheus.yml').read_text())[
             'scrape_configs'
         ]
-        if 'static_configs' in j  # api and triton are dns_sd (test_monitoring_targets)
+        if 'static_configs' in j  # api and the engine are dns_sd (test_monitoring_targets)
     }
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     expected = {
