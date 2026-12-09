@@ -35,7 +35,43 @@ CONTRACT = json.loads(
         encoding='utf-8'
     )
 )
-TENSOR_MODELS = {m['name']: m for m in CONTRACT['tensor_models']}
+FACES = 'arcface_w600k_r50_uint8'
+YOLO11 = 'yolov11_small_trt_end2end'
+#: The detector, face and image-encoder tensor models, as the repository serves them (``models/<name>/config.pbtxt``): uint8
+#: pixels in, the fused ``[300, 6]`` rows or the embedding out. The contract's ``tensor_models`` (lane
+#: v8-tensor-all) is the engine's own list and wins for any name it carries.
+_PIXELS = {'name': 'images', 'datatype': 'UINT8'}
+DETECTOR_TENSOR_MODELS = {
+    name: {
+        'name': name,
+        'max_batch_size': 32,
+        'inputs': [{**_PIXELS, 'shape': [3, 640, 640]}],
+        'outputs': [{'name': 'output0', 'datatype': 'FP32', 'shape': [300, 6]}],
+    }
+    for name in (YOLO, YOLO11)
+}
+FACE_TENSOR_MODELS = {
+    FACES: {
+        'name': FACES,
+        'max_batch_size': 128,
+        'inputs': [{**_PIXELS, 'shape': [3, 112, 112]}],
+        'outputs': [{'name': 'output', 'datatype': 'FP32', 'shape': [512]}],
+    }
+}
+IMAGE_TENSOR_MODELS = {
+    PE_IMAGE: {
+        'name': PE_IMAGE,
+        'max_batch_size': 32,
+        'inputs': [{**_PIXELS, 'shape': [3, 336, 336]}],
+        'outputs': [{'name': 'image_embeddings', 'datatype': 'FP32', 'shape': [1024]}],
+    }
+}
+TENSOR_MODELS = {
+    **DETECTOR_TENSOR_MODELS,
+    **FACE_TENSOR_MODELS,
+    **IMAGE_TENSOR_MODELS,
+    **{m['name']: m for m in CONTRACT['tensor_models']},
+}
 RULES = {r['id']: r['message'] for r in CONTRACT['tensor_request_rules']}
 
 
@@ -50,6 +86,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self.load_takes_s = 0.0
         self.ready_delay_s = 0.0
         self.infers: list[service_pb2.ModelInferRequest] = []
+        #: rows returned for a model's first output, ``[rows, *shape]`` or ``[*shape]`` repeated per row
+        self.results: dict[str, np.ndarray] = {}
 
     def _note(self, call: str, name: str) -> None:
         with self.lock:
@@ -133,6 +171,28 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         return service_pb2.ModelStatisticsResponse(model_stats=stats)
 
     @override
+    def ModelMetadata(self, request: Any, context: Any) -> Any:
+        self._note('metadata', request.name)
+        model = TENSOR_MODELS.get(request.name)
+        if model is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
+            raise AssertionError('abort raises')
+
+        def tensor(t: dict[str, Any]) -> Any:
+            # the engine's metadata shape carries the batch dimension first (tensor::metadata_shape)
+            return service_pb2.ModelMetadataResponse.TensorMetadata(
+                name=t['name'], datatype=t['datatype'], shape=[-1, *t['shape']]
+            )
+
+        return service_pb2.ModelMetadataResponse(
+            name=model['name'],
+            versions=['1'],
+            platform='frame_engine',
+            inputs=[tensor(t) for t in model['inputs']],
+            outputs=[tensor(t) for t in model['outputs']],
+        )
+
+    @override
     def ModelInfer(self, request: Any, context: Any) -> Any:
         self._note('infer', request.model_name)
         self.infers.append(request)
@@ -141,13 +201,30 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.model_name!r}')
             raise AssertionError('abort raises')
         rows = self._check(request, model, context)
-        out = model['outputs'][0]
-        data = np.zeros((rows, *out['shape']), dtype=np.float32)
-        tensor = service_pb2.ModelInferResponse.InferOutputTensor(
-            name=out['name'], datatype=out['datatype'], shape=list(data.shape)
-        )
+        if self.states.get(request.model_name) != 'READY':
+            context.abort(grpc.StatusCode.UNAVAILABLE, f'model {request.model_name!r} is not ready')
+        declared = {o['name']: o for o in model['outputs']}
+        wanted = [o.name for o in request.outputs] or list(declared)
+        for name in wanted:
+            if name not in declared:
+                context.abort(
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    RULES['tensor_unknown_output'].format(name=name, model=model['name']),
+                )
+        tensors, raw = [], []
+        for name in wanted:
+            out = declared[name]
+            data = np.zeros((rows, *out['shape']), dtype=np.float32)
+            if name == model['outputs'][0]['name'] and request.model_name in self.results:
+                data[:] = np.broadcast_to(self.results[request.model_name], data.shape)
+            tensors.append(
+                service_pb2.ModelInferResponse.InferOutputTensor(
+                    name=name, datatype=out['datatype'], shape=list(data.shape)
+                )
+            )
+            raw.append(data.tobytes())
         return service_pb2.ModelInferResponse(
-            model_name=request.model_name, outputs=[tensor], raw_output_contents=[data.tobytes()]
+            model_name=request.model_name, outputs=tensors, raw_output_contents=raw
         )
 
     @staticmethod

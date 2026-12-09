@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from src.clients.model_server import engine_url_for
 from src.config.settings import TritonModelConfig
 
 
@@ -64,7 +65,8 @@ def _embed(images: list[Path], triton_url: str, batch: int = 32) -> np.ndarray:
     """Embed every image with PE-Core on Triton; returns (N, 1024) L2-norm."""
     from tritonclient.grpc import InferenceServerClient, InferInput, InferRequestedOutput
 
-    client = InferenceServerClient(url=triton_url)
+    # the engine's tensor front when pe is a native family, else Triton
+    client = InferenceServerClient(url=engine_url_for(_PE_MODEL) or triton_url)
     out: list[np.ndarray] = []
     for i in range(0, len(images), batch):
         chunk = images[i : i + batch]
