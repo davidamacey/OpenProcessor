@@ -894,8 +894,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Triton queue vs compute time (per inference)",
-      "description": "Queue much larger than compute means Triton is saturated.",
+      "title": "Model server queue vs compute time (per inference)",
+      "description": "Queue much larger than compute means the model server is saturated. Triton's models, and the frame engine's own models (engine).",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -918,6 +918,24 @@
           "expr": "sum(rate(nv_inference_compute_infer_duration_us[$__rate_interval])) / clamp_min(sum(rate(nv_inference_count[$__rate_interval])),1e-9) / 1e6",
           "legendFormat": "compute",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(op_frame_engine_model_queue_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
+          "legendFormat": "queue (engine)",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(op_frame_engine_model_compute_seconds_total[$__rate_interval])) / clamp_min(sum(rate(op_frame_engine_model_inference_count_total[$__rate_interval])),1e-9)",
+          "legendFormat": "compute (engine)",
+          "refId": "D"
         }
       ],
       "fieldConfig": {

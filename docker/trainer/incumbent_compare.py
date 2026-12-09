@@ -228,7 +228,9 @@ def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
     """Return the first configured incumbent that Triton reports as READY.
 
     ``None`` when no incumbent is configured, Triton is unreachable, or none of
-    the candidates are loaded.
+    the candidates are loaded on Triton. The comparison sends the candidate's test images to the
+    incumbent as tensors (``/v2/models/<name>/infer``); the frame engine answers that call for the
+    two text towers only, so an incumbent of a natively served family is skipped with that reason.
     """
     candidates = _env_models()
     if not candidates:
@@ -248,7 +250,12 @@ def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
     for cand in candidates:
         if cand in loaded:
             return cand
-    log.info('compare: no incumbent model loaded in triton (tried %s)', list(candidates))
+    log.info(
+        'compare: no incumbent model is READY on triton (tried %s); a detector the frame engine runs '
+        'natively (OP_FRAME_ENGINE_NATIVE_FAMILIES) is not compared here: the engine serves tensor '
+        'calls to the text towers only, so the comparison is skipped',
+        list(candidates),
+    )
     return None
 
 

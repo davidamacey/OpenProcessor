@@ -1,0 +1,148 @@
+"""Model control on the frame engine's gRPC front: the repository calls of a native model.
+
+The engine serves Triton's explicit model control for the families it runs in process (plan
+``docs/design/v080_rust/00_plan.md`` 6.3 and 6.4): ``RepositoryIndex``, ``RepositoryModelLoad``,
+``RepositoryModelUnload``, ``ModelReady``, ``ModelConfig`` and ``ModelStatistics`` of the KServe v2
+model repository extension
+(https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_model_repository.md,
+https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md),
+through ``tritonclient.grpc`` (2.75), the same client every call to Triton uses.
+
+Every call has a ``client_timeout`` and fails closed: a failure raises :class:`EngineControlError`
+whose text names the gRPC status and the engine's own reason (an over-budget load carries the
+ledger's arithmetic), never a silent ``False`` or an empty index. The async calls open a short-lived
+client (control calls are rare and a gRPC aio client belongs to one event loop; a worker's job runs
+its own).
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any, Final
+
+from src.utils.retry import RetryExhaustedError
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+#: ``client_timeout`` of a readiness read, of the index, config and statistics reads, of an unload
+#: (the engine waits for the calls that hold the model, bounded by its own grace) and of a load.
+READY_TIMEOUT_S: Final = 5.0
+READ_TIMEOUT_S: Final = 10.0
+UNLOAD_TIMEOUT_S: Final = 60.0
+LOAD_TIMEOUT_S: Final = 120.0
+
+
+class EngineControlError(RetryExhaustedError):
+    """The engine refused or could not answer a control call; the text is the reason. A
+    ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
+    (``src/core/error_handlers.py``) and the callers that catch ``TRITON_CALL_ERRORS`` catch it."""
+
+
+def _failures() -> tuple[type[Exception], ...]:
+    # tritonclient is imported on the first call, not at import: the Celery app imports this module
+    # and must stay free of it (tests/tasks/test_no_cuda_import.py).
+    from tritonclient.utils import InferenceServerException
+
+    return (InferenceServerException, OSError, TimeoutError)
+
+
+def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
+    from tritonclient.utils import InferenceServerException
+
+    status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
+    subject = f' {model}' if model else ''
+    return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc)
+
+
+@asynccontextmanager
+async def _client(url: str | None) -> AsyncIterator[Any]:
+    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the Triton pool,
+    # which imports ``model_residency``, which imports this module.
+    import tritonclient.grpc.aio as grpcclient_aio
+
+    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS, frame_engine_url
+
+    client = grpcclient_aio.InferenceServerClient(
+        url=url or frame_engine_url(), channel_args=list(ENGINE_CHANNEL_OPTIONS)
+    )
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
+def _rows(index: dict[str, Any]) -> list[dict[str, str]]:
+    return [
+        {key: str(row.get(key) or '') for key in ('name', 'version', 'state', 'reason')}
+        for row in index.get('models') or ()
+    ]
+
+
+class EngineControl:
+    """The repository calls on one engine (``OP_FRAME_ENGINE_URL`` unless ``url`` is given)."""
+
+    def __init__(self, url: str | None = None) -> None:
+        self._url = url
+
+    async def index(self) -> list[dict[str, str]]:
+        """Every model in the engine's repository, one row per version (``state`` is empty for a
+        model never asked to load)."""
+        try:
+            async with _client(self._url) as client:
+                answer = await client.get_model_repository_index(
+                    as_json=True, client_timeout=READ_TIMEOUT_S
+                )
+        except _failures() as exc:
+            raise _fail('index', '', exc) from exc
+        return _rows(answer)
+
+    async def is_ready(self, name: str) -> bool:
+        """Whether the model serves now. An unknown or not-ready model is ``False``; an engine that
+        cannot be asked raises, so "not ready" is never mistaken for "cannot tell"."""
+        try:
+            async with _client(self._url) as client:
+                return bool(await client.is_model_ready(name, client_timeout=READY_TIMEOUT_S))
+        except _failures() as exc:
+            raise _fail('ready', name, exc) from exc
+
+    async def load(self, name: str) -> None:
+        """Load the model and return when it serves; raises with the engine's reason when refused."""
+        try:
+            async with _client(self._url) as client:
+                await client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
+        except _failures() as exc:
+            raise _fail('load', name, exc) from exc
+
+    async def unload(self, name: str) -> None:
+        """Unload the model, waiting for the calls that hold it; a model that is not loaded is accepted."""
+        try:
+            async with _client(self._url) as client:
+                await client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
+        except _failures() as exc:
+            raise _fail('unload', name, exc) from exc
+
+    async def config(self, name: str) -> dict[str, Any]:
+        """The model's ``config.pbtxt`` as the configuration extension's JSON (int64 as strings)."""
+        try:
+            async with _client(self._url) as client:
+                answer = await client.get_model_config(
+                    name, as_json=True, client_timeout=READ_TIMEOUT_S
+                )
+        except _failures() as exc:
+            raise _fail('config', name, exc) from exc
+        config = answer.get('config') if isinstance(answer, dict) else None
+        return config if isinstance(config, dict) else {}
+
+    async def statistics(self, name: str) -> dict[str, Any]:
+        """The statistics extension's JSON (``model_stats``: one entry per version; the engine fills
+        ``inference_count``, ``execution_count`` and the queue and compute durations)."""
+        try:
+            async with _client(self._url) as client:
+                answer = await client.get_inference_statistics(
+                    name, as_json=True, client_timeout=READ_TIMEOUT_S
+                )
+        except _failures() as exc:
+            raise _fail('statistics', name, exc) from exc
+        return answer if isinstance(answer, dict) else {}

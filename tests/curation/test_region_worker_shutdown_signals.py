@@ -125,7 +125,7 @@ class TestModelsStillLoading:
         monkeypatch.setattr(model_wait, 'read_models_state', read)
         probed_after: list[int] = []
 
-        async def crop_encoder_ready(_model: str) -> bool:
+        async def crop_encoder_ready(_model: str, client_timeout: float | None = None) -> bool:
             probed_after.append(len(asked))
             return True
 

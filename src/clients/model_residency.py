@@ -1,4 +1,9 @@
-"""Load Triton models on first use when the server preloads only some of them.
+"""Load models on first use when the server preloads only some of them.
+
+The server is the one :mod:`src.clients.model_server` picks per model: the frame engine for a model of
+a family named in ``OP_FRAME_ENGINE_NATIVE_FAMILIES`` (repository calls through
+:class:`~src.clients.engine_control.EngineControl`), Triton for every other model. The rules below hold
+for both.
 
 ``OP_TRITON_PRELOAD`` names the models Triton loads at start (``docker/triton/start.sh`` turns the
 list into ``--load-model`` flags; Triton's explicit model control mode loads only those, see
@@ -10,11 +15,12 @@ answers: the client first makes sure the model is READY and asks Triton (the mod
 ``POST /v2/repository/models/<name>/load``) to load it when it is not. A load that fails fails the
 call; nothing is skipped silently.
 
-Triton reloads a model that a load request names while it is loaded, so a READY model is never
-asked for again, and a load that errors because another API worker's load won is accepted when the
+Triton reloads a model that a load request names while it is loaded, and the engine refuses it
+(FAILED_PRECONDITION, "unload it first"), so a READY model is never asked for again, and a load that errors because another API worker's load won is accepted when the
 model is READY afterwards. Readiness is asked of Triton on every call (no process-local memo), so a
-model unloaded by hand or lost to a Triton restart is loaded again; Triton serialises loads, so
-concurrent callers need no lock here.
+model unloaded by hand or lost to a Triton restart is loaded again; Triton serialises loads, and a
+model the engine is still loading is waited for (:func:`_ready_after_failed_load`), so concurrent callers need no
+lock here.
 
 Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_TRITON_IDLE_UNLOAD_S``,
 ``src/services/models/idle_unload.py``). Triton's documentation says nothing about calls in flight
@@ -24,8 +30,11 @@ run once more after the model is loaded again (:func:`call_reloading`); a second
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.clients.model_server import ModelServer, server_for
 from src.config.env import env_int, env_str
 from src.config.footprint import triton_on_demand
 from src.config.settings import TritonModelConfig
@@ -34,16 +43,20 @@ from src.config.settings import TritonModelConfig
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
 
+    from src.clients.engine_control import EngineControl
+
 
 #: tritonclient ``client_timeout`` (the longest the call may take end to end, DEADLINE_EXCEEDED
 #: after it) of a readiness read, and of a model load (a TensorRT plan loads in tens of seconds).
 READY_TIMEOUT_S = 5.0
 LOAD_TIMEOUT_S = 120.0
+#: How often the engine's index is read while a model another caller asked to load is LOADING.
+LOADING_POLL_S = 0.5
 
 
 class _SyncClient(Protocol):
-    def is_model_ready(self, model_name: str) -> bool: ...
-    def load_model(self, model_name: str) -> None: ...
+    def is_model_ready(self, model_name: str, *, client_timeout: float) -> bool: ...
+    def load_model(self, model_name: str, *, client_timeout: float) -> None: ...
 
 
 def on_demand() -> bool:
@@ -89,23 +102,73 @@ def preloaded_models() -> frozenset[str] | None:
 
 
 def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
+    """``client`` is a sync ``tritonclient.grpc`` client on the server that serves ``model_name`` (the
+    caller routes with :func:`src.clients.model_server.url_for`); both calls are bounded by
+    ``client_timeout``."""
     if not loads_on_demand(model_name):
         return
-    if client.is_model_ready(model_name):
+    if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
         return
     try:
-        client.load_model(model_name)
+        client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
     except Exception:
-        if not client.is_model_ready(model_name):
+        if not client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
             raise
+
+
+async def _ready_after_failed_load(control: EngineControl, model_name: str) -> bool:
+    """Whether a load the engine refused left the model READY: another caller's load won, or is still
+    LOADING (the registry refuses a second load of a model that is loading), which is waited for
+    until ``LOAD_TIMEOUT_S`` has passed in all."""
+    deadline = time.monotonic() + LOAD_TIMEOUT_S
+    while True:
+        if await control.is_ready(model_name):
+            return True
+        loading = any(
+            row['name'] == model_name and row['state'] == 'LOADING' for row in await control.index()
+        )
+        if not loading or time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(LOADING_POLL_S)
+
+
+async def _ensure_loaded_on_engine(model_name: str) -> bool:
+    # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
+    # Celery app imports this module (tests/tasks/test_no_cuda_import.py).
+    from src.clients.engine_control import EngineControl, EngineControlError
+
+    control = EngineControl()
+    if await control.is_ready(model_name):
+        return False
+    try:
+        await control.load(model_name)
+    except EngineControlError:
+        if not await _ready_after_failed_load(control, model_name):
+            raise
+    return True
+
+
+async def is_ready(client: Any, model_name: str) -> bool:
+    """Whether ``model_name`` is READY on the server that serves it (``client`` is the Triton pool or
+    channel, unused for a model of a native family). A server that cannot be asked raises
+    (:class:`~src.clients.engine_control.EngineControlError` for the engine; the Triton pool answers
+    ``False`` on any error, as its ``is_model_ready`` always did)."""
+    if server_for(model_name) is ModelServer.ENGINE:
+        from src.clients.engine_control import EngineControl
+
+        return await EngineControl().is_ready(model_name)
+    return bool(await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S))
 
 
 async def ensure_loaded(client: Any, model_name: str) -> bool:
     """``client`` is a ``tritonclient.grpc.aio`` client or an ``AsyncTritonPool`` on the Triton server
-    (never the frame engine's pool: the engine answers for its own model only); both calls are
-    bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded."""
+    (never the frame engine's pool: a model of a native family is asked of the engine, whatever
+    ``client`` is); every call is bounded by ``client_timeout``. ``True`` when the model was not READY
+    and has been loaded."""
     if not loads_on_demand(model_name):
         return False
+    if server_for(model_name) is ModelServer.ENGINE:
+        return await _ensure_loaded_on_engine(model_name)
     if await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
         return False
     try:
@@ -118,12 +181,13 @@ async def ensure_loaded(client: Any, model_name: str) -> bool:
 
 async def load_unloaded(get_client: Callable[[], Any], models: Iterable[str]) -> list[str]:
     """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked, and
-    ``get_client`` is not called, for a model that does not load on demand (:func:`loads_on_demand`).
+    ``get_client`` is not called, for a model that does not load on demand (:func:`loads_on_demand`),
+    nor when every model is the engine's.
     A load that fails raises."""
     names = [n for n in dict.fromkeys(models) if loads_on_demand(n)]
     if not names:
         return []
-    client = get_client()
+    client = get_client() if any(server_for(n) is ModelServer.TRITON for n in names) else None
     return [name for name in names if await ensure_loaded(client, name)]
 
 

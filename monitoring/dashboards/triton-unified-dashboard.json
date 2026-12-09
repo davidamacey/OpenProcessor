@@ -1335,6 +1335,11 @@
           "expr": "nv_gpu_memory_total_bytes",
           "legendFormat": "GPU {{gpu_uuid}} - Total",
           "refId": "B"
+        },
+        {
+          "expr": "sum(op_frame_engine_model_device_bytes)",
+          "legendFormat": "Frame engine models (weights)",
+          "refId": "C"
         }
       ],
       "title": "GPU Memory Usage",

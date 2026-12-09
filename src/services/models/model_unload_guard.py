@@ -1,11 +1,12 @@
 """Which models may be unloaded or deleted, and when ``force`` is needed.
 
-One guard for every route that removes a model from Triton: the
+One guard for every route that removes a model from its server (Triton, or the frame engine for a
+model of a native family, ``src/clients/model_server.py``): the
 project-scoped ``DELETE /models/{name}`` and the public
 ``DELETE /models/{name}`` (which deletes a whole exported model family).
 Unloading the wrong model breaks live serving instantly, so:
 
-- an external-service entry (the segmenter, a VLM endpoint) is not a Triton
+- an external-service entry (the segmenter, a VLM endpoint) is not a repository
   model at all: 400, always;
 - the models the configured pipeline depends on (the primary item proposer,
   the optional secondary classifier, the region detector, OCR det/rec): 403,
@@ -122,7 +123,7 @@ def core_pipeline_models() -> frozenset[str]:
 def external_service_model_names(
     regions: Iterable[DetectionProfile | None] | None = None,
 ) -> frozenset[str]:
-    """Names of roster entries that are their own HTTP services, not Triton
+    """Names of roster entries that are their own HTTP services, not repository
     models: the segmenter of each of ``regions`` (default: the bound project's active
     profile), and every VLM endpoint's name and model id."""
     names: set[str] = set()
@@ -165,7 +166,7 @@ async def check_unload(model_name: str, *, force: bool, own_project: str | None 
         raise UnloadRefusedError(
             400,
             f'{model_name!r} is an external-service model (segmenter or VLM), '
-            'not a Triton model. It has no Triton repository entry to unload; '
+            'not a repository model. It has no repository entry to unload; '
             'manage it out of band.',
         )
     if is_region_protected_model(model_name, regions=regions):

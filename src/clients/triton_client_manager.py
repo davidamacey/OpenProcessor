@@ -32,6 +32,15 @@ from src.clients.triton_pool_core import GRPC_CHANNEL_OPTIONS
 logger = logging.getLogger(__name__)
 
 
+def _channel_options(url: str) -> list[tuple[str, Any]]:
+    """The gRPC channel arguments for ``url``: the frame engine's own (its ping policy and message
+    limits differ from Triton's) when ``url`` is the engine's address, else Triton's."""
+    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports this module.
+    from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS, frame_engine_url
+
+    return list(ENGINE_CHANNEL_OPTIONS if url == frame_engine_url() else GRPC_CHANNEL_OPTIONS)
+
+
 class TritonClientManager:
     """
     Unified manager for Triton gRPC client connections.
@@ -103,7 +112,7 @@ class TritonClientManager:
                         root_certificates=root_certificates,
                         private_key=private_key,
                         certificate_chain=certificate_chain,
-                        channel_args=GRPC_CHANNEL_OPTIONS,  # Optimized for throughput
+                        channel_args=_channel_options(triton_url),
                     )
 
                     cls._sync_clients[triton_url] = client
@@ -180,7 +189,7 @@ class TritonClientManager:
                         root_certificates=root_certificates,
                         private_key=private_key,
                         certificate_chain=certificate_chain,
-                        channel_args=GRPC_CHANNEL_OPTIONS,  # Optimized for throughput
+                        channel_args=_channel_options(triton_url),
                     )
 
                     cls._async_clients[triton_url] = client

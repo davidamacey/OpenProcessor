@@ -289,6 +289,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/research/**/*.py" = ["E402"]
 "scripts/datasets/*.py" = ["E402"]
 "scripts/native_parity/*.py" = ["E402"]
+"tests/export/test_engine_device_memory.py" = ["E402"]
 "tests/export/test_pe_converter.py" = ["E402"]
 "tests/export/test_mobileclip_converter.py" = ["E402"]
 "engine/crates/vit_rs/tests/fixtures/make_clip_fixtures.py" = ["E402"]

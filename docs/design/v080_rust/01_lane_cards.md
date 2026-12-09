@@ -620,6 +620,31 @@ retried without new evidence.
   `op_frame_engine_model_device_bytes`), dashboards and `monitoring/prometheus.yml`, bench readers;
   `docker/test/fake_triton.py` deleted (the engine stub serves).
 - **Tests:** the offline suite targets L0 names; red first where behaviour changes.
+- **Result (lane v8-p53-callers, CPU tiers):** built: (1) the resolver `src/clients/model_server.py` (a model goes to the
+  engine when its `model.json` architecture is in a family of `OP_FRAME_ENGINE_NATIVE_FAMILIES`, else Triton; nothing is
+  read while no family is named; a 30 s family cache) and `src/config/model_repo.py`; (2) the engine repository client
+  `src/clients/engine_control.py` (index, load, unload, ready, config, statistics over `tritonclient.grpc.aio`, every call
+  with a `client_timeout`, failing closed as `EngineControlError`); (3) residency and control dispatch
+  (`model_residency`, `TritonControlService`; readiness, the job wait, idle unload and the unload guard follow); (4) text-tower
+  routing (`sync_triton.routed_url`, `PEEncoder`, `EmbeddingService`, the engine's channel options in
+  `TritonClientManager`); (5) measurement and dashboards (`export/engine_facts.model_device_mib` reads
+  `op_frame_engine_model_device_bytes`; the ingest profile report, `run_baseline` and three Grafana dashboards read the
+  engine's `op_frame_engine_model_*`); (6) other callers (region worker readiness, bake-off backend refuses a detector Triton
+  does not serve and bounds its calls, the incumbent compare says why it skips). Tests: the new
+  `tests/clients/` suite runs against a real gRPC test engine (`tests/clients/_engine_server.py`), plus
+  `tests/export/test_engine_device_memory.py` and `test_triton_backend_readiness.py`; offline suite on the final tree
+  40282 passed, 234 skipped, 17 failed, of which 2 were this lane's (the region-worker readiness stub lacked
+  `client_timeout`; `engine_control` pulled `tritonclient` into the Celery app import) and are fixed; the other 15 are
+  not in this lane's files (engine/ docs env checks, `export/weights` pins and sample names, release bundle, UK spelling,
+  a layering plant, a Dockerfile digest) and go to the wave.
+  **Owed and deferred:** the `OP_TRITON_*` key rename is owned by P5.2 (coordinator ruling); the model-repo dir resolver
+  duplicates in `services/training/triton_repo.py` and `utils/class_names.py` retire with `OP_TRITON_MODEL_REPO` in P5.2;
+  the engine's empty `state` for a never-loaded model is normalised in Python, and the engine should emit UNAVAILABLE
+  "unloaded" itself (finding for the engine); not routed: the training promote path (`triton_promote.py`,
+  `triton_http.py`), the `/models` status route (`nv_inference_*` metrics) and detector tensor calls (the engine serves
+  tensor `ModelInfer` for the text towers only). `docker/test/fake_triton.py` stays: the engine stub now serves the repository calls (index, load, unload, ready, config; `OP_FRAME_ENGINE_MODEL_DIR`), but its tensor `ModelInfer` is the text towers only and the promote success path (`triton_promote.py`, `triton_http.py`) still speaks Triton's HTTP, so the live harness still needs a model server for the detector, face and OCR tensor calls and the promote load and warm-up; the deletion belongs with the detector tensor routing (the stub serving those models) and the promote re-route, and the harness rows (`tests/live`, `tests/compose/test_fake_triton_*`, `tests/test_triton_keepalive.py`) are pending wave run.
+  Live checks owed to the wave: load, unload, ready and statistics against a real engine, text-tower queries, `/ready`
+  with `OP_FRAME_ENGINE_NATIVE_FAMILIES` set.
 
 ### P5.4 Docs and licence (Haiku mechanical, Sonnet for architecture)
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `INSTALLATION.md`, `docs/PERFORMANCE.md` (numbers from WG),

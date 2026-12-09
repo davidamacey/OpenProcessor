@@ -3,8 +3,9 @@
 Under ``OP_TRITON_ON_DEMAND=true`` a model Triton did not preload loads when a client is about to call
 it (``src/clients/model_residency.py``), so a footprint with a small card can keep fewer models resident.
 This is the other half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for the model server: a model
-that has been idle for ``OP_TRITON_IDLE_UNLOAD_S`` is unloaded through Triton's model control API
-(``POST /v2/repository/models/<name>/unload``, "Model Management" in Triton's user guide), and the next
+that has been idle for ``OP_TRITON_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it
+(Triton ``POST /v2/repository/models/<name>/unload``, "Model Management" in Triton's user guide; the frame engine's
+``RepositoryModelUnload`` for a native family, ``src/clients/model_server.py``), and the next
 call loads it again.
 
 **It acts only on an explicit allow-list** (:data:`BASE_MODELS`, the models the installer exports), never on

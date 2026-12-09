@@ -1,8 +1,9 @@
-"""Which Triton models the deployment requires, and whether they are READY.
+"""Which models the deployment requires, and whether they are READY.
 
 ``/health`` and ``/ready`` use this so an install whose startup model failed to
 load (an empty ``models/<name>/1/``, a missing engine) reports not ready and
-names the model, instead of looking healthy because the Triton process is live.
+names the model, instead of looking healthy because the Triton process is live. The index it reads is both servers' rows, each
+model's from the server that serves it (``src/services/models/triton_control.py``).
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from src.services.core_encoder import install_encoder
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-#: What Triton's repository index says (``reason``) of a model that is in the repository and not
+#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the repository and not
 #: loaded. The model repository extension documents ``state`` and ``reason`` as free text
 #: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
 #: the server writes ``unloaded``, matched here in lower case without its ending.

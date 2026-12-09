@@ -1,0 +1,204 @@
+"""A frame engine's gRPC front for the model-control tests: a real ``grpc`` server running the
+``GRPCInferenceService`` servicer generated in ``tritonclient``, so the code under test connects,
+loads, unloads, reads and infers over a socket.
+
+It follows the engine (``engine/crates/frame_engine/src/repository/`` and ``front/tensor.rs``):
+a model never asked to load is listed with an empty state; a load of a loaded model is
+``FAILED_PRECONDITION``, of a model that is loading too; an unload of a model that is not loaded is
+accepted; a load over the card's budget is ``RESOURCE_EXHAUSTED`` with the reason in the text. ``ModelInfer``
+holds the request to the tensor rules of ``contracts/json/frame_engine_v1.json`` (``tensor_models``,
+``tensor_request_rules``), so a call that would be refused by the real front is refused here.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from concurrent import futures
+from pathlib import Path
+from typing import Any, override
+
+import grpc
+import numpy as np
+from tritonclient.grpc import model_config_pb2, service_pb2, service_pb2_grpc
+from tritonclient.utils import triton_to_np_dtype
+
+
+YOLO = 'yolo26_small_trt'
+CLIP_TEXT = 'mobileclip2_s2_text_encoder'
+PE_IMAGE = 'pe_image_encoder'
+PE_TEXT = 'pe_text_encoder'
+
+CONTRACT = json.loads(
+    (Path(__file__).resolve().parents[2] / 'contracts' / 'json' / 'frame_engine_v1.json').read_text(
+        encoding='utf-8'
+    )
+)
+TENSOR_MODELS = {m['name']: m for m in CONTRACT['tensor_models']}
+RULES = {r['id']: r['message'] for r in CONTRACT['tensor_request_rules']}
+
+
+class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
+    def __init__(self, models: dict[str, str] | None = None) -> None:
+        """``models`` maps a repository model name to its state ('' never loaded)."""
+        self.states: dict[str, str] = dict(models or {})
+        self.reasons: dict[str, str] = {}
+        self.lock = threading.Lock()
+        self.calls: list[tuple[str, str]] = []
+        self.load_error: dict[str, tuple[grpc.StatusCode, str]] = {}
+        self.load_takes_s = 0.0
+        self.ready_delay_s = 0.0
+        self.infers: list[service_pb2.ModelInferRequest] = []
+
+    def _note(self, call: str, name: str) -> None:
+        with self.lock:
+            self.calls.append((call, name))
+
+    @override
+    def ModelReady(self, request: Any, context: Any) -> Any:
+        self._note('ready', request.name)
+        time.sleep(self.ready_delay_s)
+        return service_pb2.ModelReadyResponse(ready=self.states.get(request.name) == 'READY')
+
+    @override
+    def RepositoryIndex(self, request: Any, context: Any) -> Any:
+        self._note('index', '')
+        rows = [
+            service_pb2.RepositoryIndexResponse.ModelIndex(
+                name=name,
+                version='1',
+                state=state,
+                reason=self.reasons.get(name, ''),
+            )
+            for name, state in sorted(self.states.items())
+            if state == 'READY' or not request.ready
+        ]
+        return service_pb2.RepositoryIndexResponse(models=rows)
+
+    @override
+    def RepositoryModelLoad(self, request: Any, context: Any) -> Any:
+        name = request.model_name
+        self._note('load', name)
+        if name not in self.states:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {name!r}')
+        if self.states[name] in ('READY', 'LOADING'):
+            context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                f'{name} is loaded; unload it first, then load it again',
+            )
+        if name in self.load_error:
+            code, text = self.load_error[name]
+            context.abort(code, text)
+        self.states[name] = 'LOADING'
+        time.sleep(self.load_takes_s)
+        self.states[name] = 'READY'
+        return service_pb2.RepositoryModelLoadResponse()
+
+    @override
+    def RepositoryModelUnload(self, request: Any, context: Any) -> Any:
+        name = request.model_name
+        self._note('unload', name)
+        if name not in self.states:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {name!r}')
+        if self.states[name] == 'READY':
+            self.states[name] = 'UNAVAILABLE'
+            self.reasons[name] = 'unloaded'
+        return service_pb2.RepositoryModelUnloadResponse()
+
+    @override
+    def ModelConfig(self, request: Any, context: Any) -> Any:
+        self._note('config', request.name)
+        if request.name not in self.states:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
+        config = model_config_pb2.ModelConfig(name=request.name, max_batch_size=64)
+        config.input.add(name='images', data_type=model_config_pb2.TYPE_UINT8, dims=[3, 224, 224])
+        return service_pb2.ModelConfigResponse(config=config)
+
+    @override
+    def ModelStatistics(self, request: Any, context: Any) -> Any:
+        self._note('statistics', request.name)
+        if request.name not in self.states:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
+        stats = service_pb2.ModelStatistics(
+            name=request.name, version='1', inference_count=7, execution_count=3
+        )
+        return service_pb2.ModelStatisticsResponse(model_stats=[stats])
+
+    @override
+    def ModelInfer(self, request: Any, context: Any) -> Any:
+        self._note('infer', request.model_name)
+        self.infers.append(request)
+        model = TENSOR_MODELS.get(request.model_name)
+        if model is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.model_name!r}')
+            raise AssertionError('abort raises')
+        rows = self._check(request, model, context)
+        out = model['outputs'][0]
+        data = np.zeros((rows, *out['shape']), dtype=np.float32)
+        tensor = service_pb2.ModelInferResponse.InferOutputTensor(
+            name=out['name'], datatype=out['datatype'], shape=list(data.shape)
+        )
+        return service_pb2.ModelInferResponse(
+            model_name=request.model_name, outputs=[tensor], raw_output_contents=[data.tobytes()]
+        )
+
+    @staticmethod
+    def _check(request: Any, model: dict[str, Any], context: Any) -> int:
+        """The checks of ``front/tensor.rs``, in the order of ``tensor_check_order``'s request step."""
+
+        def refuse(rule: str, **fields: object) -> None:
+            context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, RULES[rule].format(model=model['name'], **fields)
+            )
+
+        declared = model['inputs']
+        if len(request.inputs) != len(declared) or len(request.raw_input_contents) != len(
+            request.inputs
+        ):
+            refuse('tensor_input_count', expected=len(declared), got=len(request.inputs))
+        rows = 0
+        for want in declared:
+            got = next((t for t in request.inputs if t.name == want['name']), None)
+            if got is None:
+                refuse('tensor_missing_input', name=want['name'])
+            assert got is not None
+            index = list(request.inputs).index(got)
+            if got.datatype != want['datatype']:
+                refuse(
+                    'tensor_datatype', got=got.datatype, want=want['datatype'], name=want['name']
+                )
+            shape = list(got.shape)
+            fits = len(shape) == 1 + len(want['shape']) and all(
+                g >= 1 if w < 0 else g == w for g, w in zip(shape[1:], want['shape'], strict=True)
+            )
+            if not fits:
+                refuse('tensor_shape', name=want['name'], want=[-1, *want['shape']], got=shape)
+            rows = shape[0]
+            if not 1 <= rows <= model['max_batch_size']:
+                refuse('tensor_batch_size', max=model['max_batch_size'])
+            size = int(np.prod(shape)) * np.dtype(triton_to_np_dtype(want['datatype'])).itemsize
+            if len(request.raw_input_contents[index]) != size:
+                refuse(
+                    'tensor_byte_size',
+                    name=want['name'],
+                    want=size,
+                    got=len(request.raw_input_contents[index]),
+                )
+        return rows
+
+
+class Running:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+        service_pb2_grpc.add_GRPCInferenceServiceServicer_to_server(engine, self.server)
+        self.port = self.server.add_insecure_port('127.0.0.1:0')
+        self.server.start()
+
+    @property
+    def url(self) -> str:
+        return f'127.0.0.1:{self.port}'
+
+    def stop(self) -> None:
+        self.server.stop(grace=0).wait(5)

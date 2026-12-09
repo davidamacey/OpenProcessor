@@ -21,6 +21,9 @@ API_STAGE = re.compile(r'op_pipeline_stage_seconds\{stage=(\w+)\}')
 TRITON_SERIES = re.compile(
     r'(nv_inference_(?:queue_duration_us|compute_infer_duration_us|count))(?:_total)?\{[^}]*?model=([^,}]+)'
 )
+ENGINE_SERIES = re.compile(
+    r'(op_frame_engine_model_(?:queue_seconds|compute_seconds|inference_count))_total\{[^}]*?model=([^,}]+)'
+)
 
 
 def _rep_number(path: Path) -> int:
@@ -85,6 +88,32 @@ def triton_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, f
     return rows
 
 
+def engine_model_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, float]]:
+    """``(model, queue ms per request, compute ms per request)`` for every model the frame engine ran
+    itself (a family of ``OP_FRAME_ENGINE_NATIVE_FAMILIES``): its series are in seconds, not Triton's
+    microseconds."""
+    per_rep: list[dict[str, dict[str, float]]] = []
+    for r in reports:
+        models: dict[str, dict[str, float]] = {}
+        for key, value in r['metrics'].get('frame_engine', {}).get('counters', {}).items():
+            if m := ENGINE_SERIES.match(key):
+                series = models.setdefault(m.group(2), {})
+                series[m.group(1)] = series.get(m.group(1), 0.0) + value
+        per_rep.append(models)
+    rows = []
+    for model in sorted({m for rep in per_rep for m in rep}):
+        queue, compute = [], []
+        for rep in per_rep:
+            s = rep.get(model, {})
+            n = s.get('op_frame_engine_model_inference_count', 0.0)
+            if n:
+                queue.append(s.get('op_frame_engine_model_queue_seconds', 0.0) / n * 1000)
+                compute.append(s.get('op_frame_engine_model_compute_seconds', 0.0) / n * 1000)
+        if queue:
+            rows.append((model, _median(queue), _median(compute)))
+    return rows
+
+
 def prep_stage_rows(reports: list[dict[str, Any]]) -> list[tuple[str, float, float]]:
     """``(stage, mean ms per image, share)`` of the frame engine stages."""
     stages = sorted({s for r in reports for s in r.get('frame_engine_stages', {})})
@@ -117,7 +146,7 @@ def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> list[str]:
 
 
 def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -> str:
-    """Markdown for one row: headline, API stages, Triton models, frame engine stages."""
+    """Markdown for one row: headline, API stages, Triton models, frame engine models and stages."""
     rates = [r['ingest']['images_per_s'] for r in reports]
     images = reports[0]['ingest']['images']
     gpu = [r['gpu'][gpu_index] for r in reports]  # the stack's GPU; the sampler logs all of them
@@ -183,6 +212,16 @@ def render_row(name: str, reports: list[dict[str, Any]], gpu_index: str = '0') -
             [(m, f'{q:.2f}', f'{c:.2f}') for m, q, c in triton_model_rows(reports)],
         ),
     ]
+    engine_models = engine_model_rows(reports)
+    if engine_models:
+        lines += [
+            '#### Frame engine models (the families it runs itself)',
+            '',
+            *_table(
+                ('model', 'queue ms / request', 'compute ms / request'),
+                [(m, f'{q:.2f}', f'{c:.2f}') for m, q, c in engine_models],
+            ),
+        ]
     prep = prep_stage_rows(reports)
     if prep:
         lines += [

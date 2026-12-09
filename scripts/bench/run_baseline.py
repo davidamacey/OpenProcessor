@@ -73,7 +73,7 @@ STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
 API_METRIC_PREFIXES = ('op_', 'http_request_duration_seconds')
 NOISY_LOADAVG_1MIN = 16.0
 LOADAVG = Path('/proc/loadavg')
-FRAME_ENGINE_METRIC_PREFIXES = ('op_frame_engine_stage',)
+FRAME_ENGINE_METRIC_PREFIXES = ('op_frame_engine_stage', 'op_frame_engine_model_')
 TRITON_METRIC_PREFIXES = (
     'nv_inference_compute_input_duration_us',
     'nv_inference_compute_infer_duration_us',
