@@ -1,6 +1,6 @@
 # engine/kernels
 
-Device kernels of the GPU engine, written in Rust with [cuda-oxide](https://github.com/NVlabs/cuda-oxide)
+Device kernels of the GPU engine, written in Rust with [cuda-oxide](https://github.com/NVIDIA/cuda-rust)
 and built offline into committed PTX and exact-architecture cubins (plan section 4.1 and 8 of
 `docs/design/v080_rust/00_plan.md`). The toolchain is [`cudakit-build`](https://docs.rs/cudakit-build/0.3.0),
 called by `engine/xtask`.
@@ -8,7 +8,7 @@ called by `engine/xtask`.
 | Path | What it is |
 |---|---|
 | `op-nn-kernels/` | The kernel crate: its own workspace and `Cargo.lock`, one module and one Cargo feature per area (`src/<area>.rs`) |
-| `rust-toolchain.toml` | cuda-oxide's pinned nightly, used only by the kernel build |
+| `rust-toolchain.toml` | cuda-oxide's pinned stable Rust (with `rustc-dev`), used only by the kernel build |
 | `manifest.toml` | Every area's state (`source-only` or `built`) and entry points |
 | `manifests/<area>.manifest` | cudakit-build's hashes of the sources, PTX and cubins of an area; written by `build` |
 | `tolerances.toml` | One tolerance row per entry point, in the `gpu_parity` file format |
@@ -31,7 +31,7 @@ is on in a default build while an area is still `source-only`. It runs as the pr
 
 ## Adding an area
 
-1. `engine/kernels/op-nn-kernels/src/<area>.rs` with `#[kernel] pub fn <area>_<name>(..)`, a feature
+1. `engine/kernels/op-nn-kernels/src/<area>.rs` with `#[kernel] pub fn <area>_<name>(..)` (or, for several entries of one signature, a `<kind>_entry!(<area>_<name>, ..)` macro invocation per entry, the first argument naming the kernel: `convmma`'s block tiles), a feature
    `<area> = []` in its `Cargo.toml` and `#[cfg(feature = "<area>")] pub mod <area>;` in `src/lib.rs`.
 2. `Area::new("<area>", &[Tier::Sm75, ..])` in `engine/xtask/src/kernels/projects.rs` (every area ships
    the sm75 baseline).
@@ -45,15 +45,16 @@ A lane commits source only. The coordinator builds in the pinned image (below), 
 ## Building (the builder image, no GPU, once per wave)
 
 ```bash
-docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:918bbde docker/kernel-builder
+docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:oxide-v0.5.0 docker/kernel-builder
 docker/kernel-builder/run.sh fetch                # the one step with network
 docker/kernel-builder/run.sh build ncopy          # PTX and cubins of the area, then check
 docker/kernel-builder/run.sh check --rebuild      # cubins rebuilt with the pinned ptxas, byte for byte
 ```
 
-The image carries cuda-oxide at `918bbde123671153b29a89542f1781f1c7494c14`, the nightly it pins
-(`nightly-2026-08-28`), LLVM 21 and the CUDA 13.0.88 `ptxas`; the same pins as the sibling transcription
-project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
+The image carries cuda-oxide v0.5.0 (`32b93c104dc6e6445a9884f8e16f4862f2da951f`, tag `cuda-oxide/v0.5.0` of
+NVIDIA/cuda-rust), the official stable Rust `1.99.1` it pins (with `rustc-dev`; no nightly since cuda-oxide v0.3.0),
+LLVM 21 and the CUDA 13.0.88 `ptxas`. cudakit-build 0.3.0 drives it unchanged: its pin field
+`cuda_oxide_nightly` is only the `cargo +<toolchain>` string. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
 (a unit test keeps them equal), followed by a rebuild of every area.
 
 ## The areas
@@ -65,9 +66,10 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
 | `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur,prelu}_f32` | `gpu_nn::kernels::conv` |
-| `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows}_f32` | `gpu_nn::kernels::yolo` |
+| `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks}_f32` | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
+| `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16` | `gpu_nn::kernels::convmma` (card P2.3, K1 and K7: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
 
 `_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
@@ -86,7 +88,8 @@ areas are `source-only` until the first build in the builder image. Each kernel 
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
 the device source on the host (no GPU, no ptxas) with
-`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip`.
+`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo,attn,obb,clip,convmma`
+(add `tier-sm80` to type-check the tensor-core bodies of `convmma`, which the sm_75 variant replaces with a trap).
 `cargo test -p gpu_nn --test numerics` judges the emulations and planted defects against the rows
 (`OP_NUMERICS_MEASURE=1` prints the figures to re-measure a limit); `crates/gpu_nn/tests/gpu/` is the
 device leg (`--features kernels`, `CUDAKIT_REQUIRE_GPU=1`).

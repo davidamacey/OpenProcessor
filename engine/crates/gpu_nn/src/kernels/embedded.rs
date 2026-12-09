@@ -50,3 +50,8 @@ pub(crate) const fn obb() -> AreaPtx {
 pub(crate) const fn clip() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `convmma` area (source-only: embeds nothing).
+pub(crate) const fn convmma() -> AreaPtx {
+    AreaPtx::EMPTY
+}

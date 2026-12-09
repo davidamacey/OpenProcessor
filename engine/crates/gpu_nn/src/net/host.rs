@@ -17,6 +17,7 @@ use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
 mod clip;
 mod faces;
+mod segpose;
 mod vit;
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
@@ -247,6 +248,10 @@ fn execute(
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
+            Step::ConvT2(t) => segpose::convt2(&mut mem, weights, t),
+            Step::RowsExtra(r) => segpose::rows_extra(&mut mem, r),
+            Step::Keypoints(k) => segpose::keypoints(&mut mem, k),
+            Step::Masks(m) => segpose::masks(&mut mem, m),
             Step::ChannelScale(c) => clip::scale(&mut mem, c),
             Step::Gather(g) => clip::gather(&mut mem, weights, g),
             Step::PoolEot(p) => clip::eot(&mut mem, p),

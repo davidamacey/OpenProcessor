@@ -302,3 +302,99 @@ class = "exact"
 
 [kernels.clip_eot_f32]
 class = "exact"
+
+# The segmentation and pose kernels of the `yolo` area (card P4.1, K11), figures from
+# `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test numerics_segpose` on the host emulation; each limit is
+# twice the largest figure and PROVISIONAL until the wave's device legs add the device's.
+
+# 24 FP32 products summed in order and a bias: relative L2 1.0e-7, max_abs 7.2e-7 emulated.
+[kernels.yolo_convt2_f32]
+class = "fp32_reduction"
+max_rel_l2 = 2.1e-7
+max_abs = 1.5e-6
+reason = "24 FP32 products summed in order: relative L2 1.0e-7, max_abs 7.2e-7 emulated, twice that here; the device figure is pending"
+
+# Index lookups and copies.
+[kernels.yolo_rows_extra_f32]
+class = "exact"
+
+# Coordinates reach 640 pixels, so one FP32 ulp is 6.1e-5; emulated max_abs 6.0e-8 on the 250-pixel cases
+# of the test, so the limit is two ulps at the largest coordinate.
+[kernels.yolo_kpts_f32]
+class = "fp32_reduction"
+max_abs = 1.3e-4
+reason = "coordinates reach 640 pixels, so one FP32 ulp is 6.1e-5: the limit is two ulps at the largest coordinate; emulated max_abs is 6.0e-8 on the test's smaller ones, the device figure is pending"
+
+# 6 FP32 products summed in order: relative L2 6.6e-8, max_abs 2.4e-7 emulated.
+[kernels.yolo_mask_logits_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1.4e-7
+max_abs = 4.8e-7
+
+# A pixel is 0 or 1: the share of pixels that differ. None differs on the host emulation (0 of 6,144).
+[kernels.yolo_masks_f32]
+class = "fused"
+max_differing_fraction = 1e-3
+reason = "a pixel decision at the 0 threshold of an interpolated logit can flip between a fused and an unfused multiply-add: none differs on the host emulation, the limit is a tenth of a percent of the pixels; the device figure is pending"
+
+# The `convmma` area (card P2.3, K1 and K7), host emulation against the f64 oracle on the same FP16
+# values; the device's figure joins at the wave. An `mma.m16n8k16` adds 16 exact products to an FP32
+# accumulator, so the sum differs from the oracle's only by FP32 rounding of the partial sums, and the
+# output is rounded once to FP16: 1 element in 2,772 to 4,000 is one FP16 step off (relative L2 up to
+# 7.1e-9, max_abs 9.5e-7 over five convolutions of 1x1 and 3x3, stride 1 and 2, up to 864 terms).
+# Limits are twice the largest, the fraction rounded up. The five tiles run one body: one set of
+# figures, five rows.
+[kernels.convmma_f16_t64x128]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 8e-4
+max_rel_l2 = 2e-8
+max_abs = 2e-6
+reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here; the device figure is pending"
+
+[kernels.convmma_f16_t64x64w8]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 8e-4
+max_rel_l2 = 2e-8
+max_abs = 2e-6
+reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here; the device figure is pending"
+
+[kernels.convmma_f16_t64x64w4]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 8e-4
+max_rel_l2 = 2e-8
+max_abs = 2e-6
+reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here; the device figure is pending"
+
+[kernels.convmma_f16_t64x32]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 8e-4
+max_rel_l2 = 2e-8
+max_abs = 2e-6
+reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here; the device figure is pending"
+
+[kernels.convmma_f16_t32x32]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 8e-4
+max_rel_l2 = 2e-8
+max_abs = 2e-6
+reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here; the device figure is pending"
+
+# Attention over 72 tokens (two heads, key_dim 32, head_dim 64). Both arms round probabilities to FP16
+# before `P V`, which costs about 2^-11 relative per term: arm A (scores stored as FP16, FP16 softmax,
+# then the products) relative L2 4.5e-4, max_abs 4.9e-4; arm B (fused, online softmax) 3.1e-4 and 2.4e-4.
+# The row covers both arms, so it holds twice arm A's figures. The element-wise ulp distance is not a
+# meaningful figure near zero (a context value of 1e-4 has thousands of FP16 steps below 1e-3).
+[kernels.convmma_attn_f16]
+class = "fused"
+max_rel_l2 = 1e-3
+max_abs = 1e-3
+reason = "probabilities rounded to FP16 before the value product: relative L2 up to 4.5e-4 and max_abs up to 4.9e-4 emulated (arm A, the larger), twice that here; the device figure is pending"
+
+# A gather: the value transpose copies FP16 values.
+[kernels.convmma_vtrans_f16]
+class = "exact"

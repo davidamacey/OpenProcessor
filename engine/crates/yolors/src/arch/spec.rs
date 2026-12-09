@@ -14,7 +14,7 @@
 //! [`Module`] ([`SpecError::UnknownModule`]). The manifest's tensor table is held to the result
 //! by [`crate::weights::check_manifest`] (the converter rule of diana, "fail closed on a shape").
 
-use gpu_nn::shape::{AngleForm, Suppress};
+use gpu_nn::shape::{AngleForm, KeypointForm, Suppress};
 use serde::Deserialize;
 
 use super::live;
@@ -130,6 +130,23 @@ pub enum Module {
         /// What its angle branch outputs.
         angle: AngleForm,
     },
+    /// The segmentation head over the listed layers (`Segment` of YOLO11 with `Proto`, `Segment26` of
+    /// YOLO26 with `Proto26`).
+    Segment {
+        /// Mask coefficients per detection and prototype channels.
+        nm: usize,
+        /// The prototype head's hidden width, `make_divisible(min(256, max) * width, 8)`.
+        npr: usize,
+        /// `Proto26` (YOLO26: P4 and P5 added to P3 first) instead of `Proto`.
+        proto26: bool,
+    },
+    /// The pose head over the listed layers (`Pose` of YOLO11, `Pose26` of YOLO26).
+    Pose {
+        /// Keypoints per detection and values per keypoint (2, or 3 with the visibility).
+        kpt: [usize; 2],
+        /// How the raw keypoint values become pixels.
+        form: KeypointForm,
+    },
     /// The classification head: a 1x1 `Conv` to [`CLASSIFY_HIDDEN`] channels, the mean over the
     /// map, a linear layer and a softmax.
     Classify,
@@ -143,7 +160,29 @@ impl Module {
     /// Whether the module is a head: the last layer, which turns feature maps into the answer.
     #[must_use]
     pub const fn is_head(&self) -> bool {
-        matches!(self, Self::Detect | Self::Obb { .. } | Self::Classify)
+        self.reads_levels() || matches!(self, Self::Classify)
+    }
+
+    /// The task a head module serves; `None` for a module that is no head.
+    #[must_use]
+    pub const fn task(&self) -> Option<Task> {
+        match self {
+            Self::Detect => Some(Task::Detect),
+            Self::Obb { .. } => Some(Task::Obb),
+            Self::Segment { .. } => Some(Task::Segment),
+            Self::Pose { .. } => Some(Task::Pose),
+            Self::Classify => Some(Task::Classify),
+            _ => None,
+        }
+    }
+
+    /// Whether the module is a head over the three feature levels (every task but classification).
+    #[must_use]
+    pub const fn reads_levels(&self) -> bool {
+        matches!(
+            self,
+            Self::Detect | Self::Obb { .. } | Self::Segment { .. } | Self::Pose { .. }
+        )
     }
 }
 
@@ -177,7 +216,7 @@ impl Template {
     /// # Errors
     ///
     /// [`SpecError::UnknownArchitecture`] for a family this crate has no template for;
-    /// [`SpecError::TaskNotBuilt`] for a task the family has no head row for (segment, pose).
+    /// [`SpecError::TaskNotBuilt`] for a task the family has no head row for.
     pub fn builtin(architecture: &str, task: Task) -> Result<Self, SpecError> {
         let text = match (architecture, task) {
             ("yolo26" | "yolo11", Task::Classify) => include_str!("templates/cls.json"),
@@ -345,6 +384,7 @@ impl Spec {
                     family: template.family.clone(),
                     scale: manifest.scale.clone(),
                 })?;
+        let kpt = kpt_shape(manifest);
         let mut layers: Vec<Layer> = Vec::with_capacity(template.layers.len());
         for (index, (from, repeats, name, args)) in template.layers.iter().enumerate() {
             let from = resolve_from(index, from)?;
@@ -356,6 +396,7 @@ impl Spec {
                 width,
                 max_channels,
                 scale: &manifest.scale,
+                kpt,
             };
             let layer = ctx.build(&layers, from, *repeats, manifest.num_classes)?;
             layers.push(layer);
@@ -371,6 +412,18 @@ impl Spec {
             nms: None,
             layers,
         })
+    }
+}
+
+/// The `kpt_shape` of the manifest's head, when it has one.
+fn kpt_shape(manifest: &Manifest) -> Option<[usize; 2]> {
+    let head = manifest.spec.layers.last()?;
+    match head.module.attrs.get("kpt_shape")?.as_array()?.as_slice() {
+        [a, b] => Some([
+            usize::try_from(a.as_u64()?).ok()?,
+            usize::try_from(b.as_u64()?).ok()?,
+        ]),
+        _ => None,
     }
 }
 
@@ -401,6 +454,8 @@ struct Row<'a> {
     width: f64,
     max_channels: f64,
     scale: &'a str,
+    /// The keypoints of a pose model: data, not family, so the manifest's own spec says.
+    kpt: Option<[usize; 2]>,
 }
 
 impl Row<'_> {
@@ -530,6 +585,25 @@ impl Row<'_> {
                     AngleForm::SigmoidShifted
                 };
                 (Module::Obb { angle }, nc)
+            }
+            "Segment" | "Segment26" => (
+                Module::Segment {
+                    nm: self.int(1)?,
+                    npr: self.scaled(self.int(2)?),
+                    proto26: self.name == "Segment26",
+                },
+                nc,
+            ),
+            "Pose" | "Pose26" => {
+                let kpt = self
+                    .kpt
+                    .ok_or_else(|| self.bad("the manifest's head names no kpt_shape"))?;
+                let form = if self.name == "Pose26" {
+                    KeypointForm::Plain
+                } else {
+                    KeypointForm::Scaled
+                };
+                (Module::Pose { kpt, form }, nc)
             }
             "Classify" => (Module::Classify, nc),
             other => {

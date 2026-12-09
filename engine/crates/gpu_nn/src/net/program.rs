@@ -1,6 +1,7 @@
 //! The types of a [`Program`] and its validation.
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
+use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
 use crate::shape::{Activation, Levels};
 
 /// A buffer of a program: an index into [`Program::buffers`].
@@ -251,6 +252,14 @@ pub enum Step {
     ObbDecode(ObbDecode),
     /// Rotated Fast-NMS and its rows.
     ObbNms(ObbNms),
+    /// The prototype head's 2x transposed convolution.
+    ConvT2(ConvT2),
+    /// The end-to-end rows with the extras of their anchors.
+    RowsExtra(RowsExtra),
+    /// The keypoint decode of every anchor.
+    Keypoints(Keypoints),
+    /// Instance masks of the answer's rows.
+    Masks(Masks),
     /// A map times a per-channel gate, in place.
     ChannelScale(super::clip::ChannelScale),
     /// The embedding of every token id.
@@ -447,6 +456,10 @@ impl Program {
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_) => self.check_vit(step, s),
+            Step::ConvT2(t) => self.check_convt2(step, t),
+            Step::RowsExtra(r) => self.check_rows_extra(step, r),
+            Step::Keypoints(k) => self.check_keypoints(step, k),
+            Step::Masks(m) => self.check_masks(step, m),
             Step::ChannelScale(c) => self.check_scale(step, c),
             Step::Gather(g) => self.check_gather(step, g),
             Step::PoolEot(p) => self.check_eot(step, p),
@@ -742,6 +755,10 @@ impl Step {
                     b.rows,
                 ]
             }
+            Self::ConvT2(t) => vec![t.src.buf, t.dst.buf],
+            Self::RowsExtra(r) => vec![r.rows6, r.sel1, r.sel2, r.extra, r.out.buf],
+            Self::Keypoints(k) => vec![k.raw, k.out],
+            Self::Masks(m) => vec![m.protos.buf, m.rows.buf, m.logits, m.out.buf],
             Self::AddRows(r) | Self::SetRows(r) => vec![r.x.buf],
             Self::ChannelScale(c) => vec![c.x.buf, c.gate.buf],
             Self::Gather(g) => vec![g.dst.buf],

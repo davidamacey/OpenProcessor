@@ -11,12 +11,14 @@
 pub mod attn;
 pub mod clip;
 pub mod conv;
+pub mod convmma;
 pub mod elementwise;
 pub mod emulate;
 pub mod linear;
 pub mod norm;
 pub mod obb;
 pub mod real;
+pub mod segpose;
 pub mod select;
 pub mod storage;
 pub mod yolo;

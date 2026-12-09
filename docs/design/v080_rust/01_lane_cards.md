@@ -278,6 +278,20 @@ retried without new evidence.
   arm in a scratch builder image.
 - **Tests (red):** tune key never includes batch size (a unit test); graphs captured once per size.
 - **Gate:** wave 2 rung 4 on YOLO26 s, COCO mAP bar; WG timing row and family decision.
+- **Result (CPU tiers, lane v8-p23-fp16):** built and judged on the host: `gpu_nn` area `convmma` (source-only, sm_80 tier;
+  K1 as five block-tile entries `convmma_f16_t*` of one macro, K7 arm A `convmma_vtrans_f16` plus two K1 launches over strided views
+  (`ConvMma::attn_gemm`), K7 arm B `convmma_attn_f16` for key_dim 32 and head_dim 64), their host emulations
+  (`reference::convmma`), launchers, tolerance rows and ABI tests; `yolors::plan::tune` (key = one image's layer shape, never a
+  batch), `weights::fp16` (dense weights FP16 at load, refuses an overflow), `plan::arena(.., Precision)`, CLI `info --precision`
+  and `tune`; `gpu_nn::net::cuda::CapturedSession` (one graph per batch size, captured once at load) under `DeviceSession`;
+  `docker/bench/yolocu/Dockerfile` (yolo.cu at its pinned commit, the measured CUDA C arm). **Not built, owed to a follow-up lane:**
+  the FP16 *lowering* of the device runner (`net::cuda::lower` and `run` are FP32: FP16 pools and views, a `ConvMma` op, FP16
+  variants of the first-layer, depthwise, pool, upsample and decode kernels, the FP16 weight upload). Until then `DeviceSession`
+  runs FP32 and nothing launches `convmma`. **Pending wave run:** build of `convmma` in the builder image (flips the area to
+  `built`); `tests/gpu` legs of the area (device against emulation and oracle, the tolerance rows' device figures, `compute-sanitizer`);
+  graph capture and replay on a card (replay equals the eager pass, BI-1 through graphs); the measured tune (tile per layer shape,
+  persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm timed against TensorRT and `convmma` at 1, 8 and 64
+  (Y-spike decision rule); WG timing.
 
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;
@@ -364,8 +378,24 @@ retried without new evidence.
   for YOLO11 and the classification body, and `Answer`. Findings: `regularize_rboxes` is defined and never called
   in 8.4.220 (not applied); `torch.argsort(descending=True)` in `fast_nms` is unstable for ties (engine rule: lower
   index); `fast_nms` is not greedy NMS. Owed: the GPU rows (`tests/gpu/obb.rs`, `tests/device_gpu.rs`), the kernel
-  build and the provisional tolerances. Still to build for segment and pose: heads, mask assembly and keypoint decode (K11),
-  their converter readers, templates and the fixtures.
+  build and the provisional tolerances.
+- **Result (lane v8-p41b-segpose, CPU tiers):** segment and pose for YOLO26 and YOLO11. The converter writes and
+  verifies both (tiny synthetic models at 1e-4 per layer, rows, masks against Ultralytics `process_mask`;
+  `export/weights/yolo*.py`); `scripts/native_parity/oracle_yolo_task.py` is the Ultralytics oracle of masks and
+  keypoints. `gpu_nn` has the K11 kernels in the `yolo` area (`yolo_convt2_f32` for `Proto.upsample`,
+  `yolo_rows_extra_f32`, `yolo_kpts_f32`, `yolo_mask_logits_f32`, `yolo_masks_f32`, source-only), four steps and both
+  runners; `yolors` has `heads/{segment,pose,proto}.rs`, the YOLO26 and YOLO11 templates, the reference forward
+  of all four models (the YOLO11 NMS rows as `NMSModel`, the oracle of K10) and `Answer::{Segmented, Posed}`.
+  Findings: Ultralytics binarizes the mask logits (`gt_(0)`), so the kernel evaluates no sigmoid (`sigmoid(v) > 0.5` is
+  `v > 0`); `Proto26` adds P4 and P5 to P3 (a nearest upsample commutes with the 1x1 convolution, so the lowering
+  upsamples first and adds through the convolution's residual); `Pose26` has a separate `cv4_kpts` and decodes
+  `(raw + anchor) * stride`, `Pose` `(raw * 2 + (anchor - 0.5)) * stride`; segment and pose serve class-agnostic NMS
+  like detect (`export_kwargs`). **Not built:** the YOLO11 heads (detect, segment, pose) parse, agree with their
+  template and run in the reference, but the lowering refuses them naming K10, the axis-aligned suppression, which
+  no lane has built (the card lists it with the YOLO11 head; P4.1a built only the rotated one). Owed: the GPU rows
+  (`tests/gpu/segpose.rs`, `tests/device_gpu.rs`), the kernel build and the provisional tolerances, the mask buffer's
+  size at 640 x 640 (the answer holds 300 masks of input size, 123 MB an image: the engine wiring decides how many
+  rows leave the card).
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.

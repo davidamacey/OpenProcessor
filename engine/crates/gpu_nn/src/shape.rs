@@ -332,6 +332,28 @@ pub struct Suppress {
     pub agnostic: bool,
 }
 
+/// How a pose head's raw keypoint values become pixels: Ultralytics 8.4.220 `Pose.kpts_decode` (YOLO11)
+/// is `(raw * 2 + (anchor - 0.5)) * stride`, `Pose26.kpts_decode` (YOLO26) `(raw + anchor) * stride`,
+/// the anchor at the cell centre; a third value per keypoint is a sigmoid either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KeypointForm {
+    /// `(raw * 2 + (anchor - 0.5)) * stride`.
+    Scaled,
+    /// `(raw + anchor) * stride`.
+    Plain,
+}
+
+impl KeypointForm {
+    /// The kernel's code for the form (`FORM_*` in `yolo/kpts.rs` of the device crate).
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Scaled => 0,
+            Self::Plain => 1,
+        }
+    }
+}
+
 /// The shape of a rotary-embedding launch: `heads` heads of `head_dim` channels of `tokens`
 /// tokens of `batch` images, rotated in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -91,6 +91,11 @@ entry_points = [
     "yolo_avgpool_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
+    "yolo_convt2_f32",
+    "yolo_rows_extra_f32",
+    "yolo_kpts_f32",
+    "yolo_mask_logits_f32",
+    "yolo_masks_f32",
 ]
 
 [[area]]
@@ -127,4 +132,18 @@ entry_points = [
     "clip_scale_f32",
     "clip_gather_f32",
     "clip_eot_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "convmma"
+state = "source-only"
+entry_points = [
+    "convmma_f16_t64x128",
+    "convmma_f16_t64x64w8",
+    "convmma_f16_t64x64w4",
+    "convmma_f16_t64x32",
+    "convmma_f16_t32x32",
+    "convmma_attn_f16",
+    "convmma_vtrans_f16",
 ]

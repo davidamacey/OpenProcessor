@@ -32,7 +32,7 @@ members = [
     "crates/yolors",
     "xtask",
 ]
-# The kernel crates build on cuda-oxide's pinned nightly in their own workspaces (engine/kernels/README.md).
+# The kernel crates build on cuda-oxide's pinned stable Rust in their own workspaces (engine/kernels/README.md).
 exclude = ["kernels"]
 resolver = "3"
 

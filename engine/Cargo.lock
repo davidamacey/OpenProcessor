@@ -6629,6 +6629,7 @@ dependencies = [
  "clap",
  "gpu_nn",
  "gpu_runtime",
+ "half",
  "safetensors",
  "serde",
  "serde_json",

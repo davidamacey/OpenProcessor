@@ -69,7 +69,12 @@ pub(crate) fn lower(
             }
             lw.upsample2(x, out);
         }
-        Module::Concat | Module::Detect | Module::Obb { .. } | Module::Classify => {}
+        Module::Concat
+        | Module::Detect
+        | Module::Obb { .. }
+        | Module::Segment { .. }
+        | Module::Pose { .. }
+        | Module::Classify => {}
     }
     Ok(())
 }
