@@ -66,7 +66,7 @@ LLVM 21 and the CUDA 13.0.88 `ptxas`. cudakit-build 0.3.0 drives it unchanged: i
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
 | `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur}_f32` | `gpu_nn::kernels::conv` |
-| `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks}_f32` | `gpu_nn::kernels::yolo` |
+| `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks,boxes,nms,rows_nms}_f32` (the last three are K10, the YOLO11 head's axis-aligned NMS: no libdevice call, so no area of its own) | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
 | `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16`, `convmma_{first_u8,dw,maxpool5,upsample2}_f16`, `convmma_cast_{f16_f32,f32_f16}` | `gpu_nn::kernels::convmma` and `convmma_layers` (card P2.3, K1 and K7, and the FP16 layers and island casts of the FP16 lowering, which run on any tier: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |

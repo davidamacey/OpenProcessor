@@ -317,7 +317,8 @@ impl AngleForm {
 }
 
 /// What the suppression is told: the score floor, the `IoU` threshold and whether classes share one
-/// set of boxes (`agnostic`) or are offset by `reference::obb::CLASS_OFFSET` per class first.
+/// set of boxes (`agnostic`) or are offset per class first (the rotated NMS by `reference::obb::CLASS_OFFSET`
+/// pixels, the axis-aligned one by `class * multiplier` of [`Scaling`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Suppress {
     /// Candidates score strictly above this.
@@ -326,6 +327,26 @@ pub struct Suppress {
     pub iou: f32,
     /// No class offset.
     pub agnostic: bool,
+}
+
+/// How Ultralytics' `NMSModel` scales a box for the suppression (`engine/exporter.py`): `multiplier * (box / size)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Scaling {
+    /// `1 / max(classes, 1)`, as Python's double rounded to FP32.
+    pub multiplier: f32,
+    /// The longer side of the network input, in pixels.
+    pub size: f32,
+}
+
+impl Scaling {
+    /// The scaling of a model of `classes` classes over an input of `input_hw`.
+    #[must_use]
+    pub fn of(classes: usize, input_hw: (usize, usize)) -> Self {
+        Self {
+            multiplier: (1.0 / classes.max(1) as f64) as f32,
+            size: input_hw.0.max(input_hw.1) as f32,
+        }
+    }
 }
 
 /// How a pose head's raw keypoint values become pixels: Ultralytics 8.4.220 `Pose.kpts_decode` (YOLO11)

@@ -397,6 +397,19 @@ retried without new evidence.
   size at 640 x 640 (the answer holds 300 masks of input size, 123 MB an image: the engine wiring decides how many
   rows leave the card).
 
+- **Result (lane v8-k10-nms, CPU tiers):** K10, the axis-aligned NMS, and with it the YOLO11 detect, segment and pose heads. Device
+  source in the `yolo` area (no libdevice call, so no area of its own, unlike the rotated NMS): `yolo_boxes_f32`, `yolo_nms_f32` (one
+  block per image, greedy: the best live candidate is kept and the ones it overlaps above 0.7 are dropped, `k` rounds, lower anchor on
+  equal scores, boxes as `multiplier * (box / size)` with the class shift of class-wise NMS) and `yolo_rows_nms_f32`; `gpu_nn` has the
+  launchers, the steps `BoxDecode` and `Nms`, both runners, `reference::nms` and `shape::Scaling`; `yolors` has `heads/detect_dfl.rs`
+  and the NMS tail of `segment` and `pose` (the spec now records the recipe of every one-to-many head). Findings: `NMSModel` is
+  `torchvision.ops.nms`, which is greedy (the rotated head's `fast_nms` is not); the detect path has no `max_det * 5` top-k
+  (`tests/export/test_yolo_converter.py` `test_nms_export_has_no_top_k_before_nms`, Ultralytics 8.4.220 `engine/exporter.py`); two boxes
+  without area overlap as NaN and suppress nothing; `tiny_detect11` is the new YOLO11 detector fixture (`make_task_fixtures.py --only`).
+  The plate detector is YOLO26 n (one-to-one head) and lowers through the decode alone, pinned by `tests/detect_nms.rs`. Owed (pending
+  wave run): the kernel build in the builder image, the device legs (`tests/gpu/`, `tests/device_gpu.rs`) and the provisional
+  `exact` rows of `tolerances.toml`, which the device leg confirms.
+
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
 - **Files:** `engine/crates/faces_rs/**`, `export/weights/{scrfd,arcface}.py`, engine wiring.

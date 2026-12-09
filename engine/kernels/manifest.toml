@@ -95,6 +95,9 @@ entry_points = [
     "yolo_kpts_f32",
     "yolo_mask_logits_f32",
     "yolo_masks_f32",
+    "yolo_boxes_f32",
+    "yolo_nms_f32",
+    "yolo_rows_nms_f32",
 ]
 
 [[area]]

@@ -11,6 +11,7 @@ use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::{
     AttnOp, ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
 };
+use super::nms::{BoxDecodeOp, NmsOp};
 use super::segpose;
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights, i32_ids};
@@ -19,7 +20,7 @@ use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
-use crate::kernels::yolo::{DecodeInputs, Target, Yolo, YoloTask};
+use crate::kernels::yolo::{DecodeInputs, Target, Yolo, YoloNms, YoloTask};
 use crate::kernels::{NnKernels, obb, yolo};
 use crate::net::host::Arena;
 use crate::net::{Program, RowForm};
@@ -103,6 +104,7 @@ pub struct Runner {
     conv: Conv,
     yolo: Yolo,
     yolo_task: YoloTask,
+    yolo_nms: YoloNms,
     norm: Norm,
     transformer: Option<Transformer>,
     linear: Option<Linear>,
@@ -147,6 +149,7 @@ impl Runner {
             conv: Conv::load(runtime)?,
             yolo: Yolo::load(runtime)?,
             yolo_task: YoloTask::load(runtime)?,
+            yolo_nms: YoloNms::load(runtime)?,
             norm: Norm::load(runtime)?,
             transformer: None,
             linear: None,
@@ -522,6 +525,8 @@ impl Bound {
                 Op::Dfl(d) => distribution(runner, table, d)?,
                 Op::ObbDecode(d) => obb_decode(runner, table, d)?,
                 Op::ObbNms(n) => obb_nms(runner, table, n)?,
+                Op::BoxDecode(d) => box_decode(runner, table, d)?,
+                Op::Nms(n) => nms(runner, table, n)?,
                 Op::ConvT2(t) => segpose::run_convt2(runner, table, t, &views)?,
                 Op::RowsExtra(r) => segpose::run_rows_extra(runner, table, r)?,
                 Op::Keypoints(k) => segpose::run_keypoints(runner, table, k)?,
@@ -834,5 +839,49 @@ fn obb_nms(runner: &Runner, table: &mut Table, n: &ObbNmsOp) -> Result<(), CudaR
     let sel = table.u32_read[n.sel.read].view();
     let mut rows = table.f32_write[n.rows].view_mut();
     obb.rows_nms(stream, (&boxes, &class, &sel), dims, &mut rows)?;
+    Ok(())
+}
+
+fn box_decode(runner: &Runner, table: &mut Table, d: &BoxDecodeOp) -> Result<(), CudaRunError> {
+    let dist = table.f32_read[d.dist].view();
+    let mut out = table.f32_write[d.out].view_mut();
+    runner
+        .yolo_nms
+        .boxes(&runner.stream, &dist, (d.dims, d.levels), &mut out)?;
+    Ok(())
+}
+
+/// Argmax, greedy suppression and rows, in the order the host runner computes them.
+fn nms(runner: &Runner, table: &mut Table, n: &NmsOp) -> Result<(), CudaRunError> {
+    let (stream, dims) = (&runner.stream, n.dims);
+    {
+        let cls = table.f32_read[n.cls].view();
+        let mut index = table.u32_write[n.best_index.write].view_mut();
+        let mut best = table.f32_write[n.best.write].view_mut();
+        runner
+            .norm
+            .argmax::<f32>(stream, &cls, n.nc, &mut index, &mut best)?;
+    }
+    {
+        let boxes = table.f32_read[n.boxes].view();
+        let best = table.f32_read[n.best.read].view();
+        let class = table.u32_read[n.best_index.read].view();
+        let mut work = table.f32_write[n.work].view_mut();
+        let mut sel = table.u32_write[n.sel.write].view_mut();
+        runner.yolo_nms.suppress(
+            stream,
+            (&boxes, &best, &class),
+            (dims, n.rule, n.scaling),
+            (&mut work, &mut sel),
+        )?;
+    }
+    let boxes = table.f32_read[n.boxes].view();
+    let class = table.u32_read[n.best_index.read].view();
+    let extra = table.f32_read[n.extra].view();
+    let sel = table.u32_read[n.sel.read].view();
+    let mut out = table.f32_write[n.out].view_mut();
+    runner
+        .yolo_nms
+        .rows(stream, (&boxes, &class, &extra, &sel), dims, &mut out)?;
     Ok(())
 }

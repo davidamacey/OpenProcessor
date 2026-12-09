@@ -9,18 +9,18 @@
 //!   keep set and keypoints equal the reference's;
 //! - an image gives the same bits alone or in a batch;
 //! - planted defects (a scaled keypoint, coefficient or prototype tensor) are caught;
-//! - the YOLO26 programs lower on the device with the new kernels; the YOLO11 heads, whose NMS recipe needs
-//!   kernel K10, parse and agree with their template but are refused by the lowering.
+//! - the YOLO26 programs lower on the device with the new kernels, the YOLO11 ones through the DFL, the box
+//!   decode and the axis-aligned NMS (kernel K10), and a YOLO11 answer keeps what `NMSModel` keeps.
 
 mod common;
 
-use common::{assert_close, bytes, task_dir, task_model};
+use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model};
 use gpu_nn::net::cuda::launches;
 use gpu_nn::shape::KeypointForm;
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::reference::{Tensor, Weights, forward, masks_of};
-use yolors::{Answer, SpecError, plan, weights};
+use yolors::{Answer, plan, weights};
 
 const SEG: [&str; 2] = ["tiny_seg26", "tiny_seg11"];
 const POSE: [&str; 2] = ["tiny_pose26", "tiny_pose11"];
@@ -75,16 +75,36 @@ fn the_manifest_names_the_task_the_head_form_and_the_recipe_of_each_family() {
 }
 
 #[test]
-fn the_yolo11_heads_parse_but_wait_for_the_suppression_kernel() {
+fn the_yolo11_heads_lower_through_the_box_decode_and_the_suppression_kernels() {
     for name in ["tiny_seg11", "tiny_pose11"] {
         let (_, spec) = task_model(name);
+        let lowered = lower(&spec, (64, 64)).expect("lowers");
+        let arena = plan::arena(&lowered.program, 2, plan::Precision::Fp32).expect("a plan");
+        let ops = launches(&lowered.program, &arena, 2).expect("the device lowering");
+        let entries: Vec<&str> = ops
+            .ops
+            .iter()
+            .flat_map(|op| op.entries().iter().map(|(_, e)| *e))
+            .collect();
+        let has = |e: &str| entries.contains(&e);
         assert!(
-            matches!(
-                lower(&spec, (64, 64)).expect_err("not built"),
-                SpecError::NotBuilt(m) if m.contains("K10")
-            ),
+            has("yolo_dfl_f32")
+                && has("yolo_boxes_f32")
+                && has("yolo_nms_f32")
+                && has("yolo_rows_nms_f32"),
             "{name}"
         );
+        assert!(
+            !has("yolo_rows_extra_f32") && !has("yolo_decode_rows_f32"),
+            "{name}: no one-to-one decode"
+        );
+        let out = lowered.program.buffers[lowered.program.output.0 as usize];
+        let want = if name == "tiny_seg11" {
+            6 + 32 + 64 * 64 / 4
+        } else {
+            6 + 8
+        };
+        assert_eq!(out.c, want, "{name}");
     }
 }
 
@@ -148,37 +168,6 @@ fn reference_matches_pytorch(name: &str) -> (yolors::reference::Forward, Spec) {
     (out, spec)
 }
 
-/// Rows `[x1, y1, x2, y2, score, class, extras..]` as the same set, each matched by class and values.
-fn same_rows(what: &str, got: &[Vec<f32>], want: &[Vec<f32>]) -> Result<(), String> {
-    if got.len() != want.len() {
-        return Err(format!("{what}: {} rows against {}", got.len(), want.len()));
-    }
-    let mut free = vec![true; got.len()];
-    for w in want {
-        let at = got.iter().enumerate().position(|(i, g)| {
-            free[i]
-                && (g[5] - w[5]).abs() < 0.5
-                && g.iter()
-                    .zip(w)
-                    .all(|(a, b)| (a - b).abs() <= 2e-3 + 2e-4 * b.abs())
-        });
-        match at {
-            Some(i) => free[i] = false,
-            None => return Err(format!("{what}: no row matches {w:?}")),
-        }
-    }
-    Ok(())
-}
-
-fn rows_of(rows: &Tensor, image: usize) -> Vec<Vec<f32>> {
-    let (k, width) = (rows.shape[1], rows.shape[2]);
-    rows.data[image * k * width..(image + 1) * k * width]
-        .chunks(width)
-        .filter(|r| r[4] > 0.0)
-        .map(<[f32]>::to_vec)
-        .collect()
-}
-
 /// The share of pixels on which two sets of 0/1 masks differ.
 fn mask_mismatch(got: &[Vec<u8>], want: &[f32]) -> f64 {
     let flat: Vec<u8> = got.iter().flatten().copied().collect();
@@ -198,7 +187,7 @@ fn the_reference_equals_pytorch_for_every_task_and_family() {
         let want = gold.get("small/rows");
         assert_eq!(out.rows.shape, want.shape, "{name}");
         for image in 0..2 {
-            let (got, want) = (rows_of(&out.rows, image), rows_of(want, image));
+            let (got, want) = (served_rows(&out.rows, image), served_rows(want, image));
             assert!(want.len() >= 4, "{name}: a case with detections");
             same_rows(&format!("{name} image {image}"), &got, &want).expect("same keep set");
         }
@@ -227,7 +216,12 @@ fn session(name: &str) -> (HostSession, Vec<u8>) {
 
 #[test]
 fn a_segmentation_model_keeps_the_rows_and_masks_pytorch_does_through_the_host_runner() {
-    let name = "tiny_seg26";
+    for name in SEG {
+        segmentation_matches_pytorch(name);
+    }
+}
+
+fn segmentation_matches_pytorch(name: &str) {
     let (session, input) = session(name);
     let gold = golden_of(name);
     let want = gold.get("small/rows");
@@ -248,7 +242,7 @@ fn a_segmentation_model_keeps_the_rows_and_masks_pytorch_does_through_the_host_r
         same_rows(
             &format!("{name} image {image}"),
             &got,
-            &rows_of(want, image),
+            &served_rows(want, image),
         )
         .expect("the keep set of PyTorch");
         assert!(
@@ -275,7 +269,7 @@ fn a_segmentation_model_keeps_the_rows_and_masks_pytorch_does_through_the_host_r
 
 #[test]
 fn a_pose_model_keeps_the_rows_and_keypoints_pytorch_does_through_the_host_runner() {
-    for name in ["tiny_pose26"] {
+    for name in POSE {
         let (session, input) = session(name);
         let want = golden_of(name);
         let want = want.get("small/rows");
@@ -299,10 +293,11 @@ fn a_pose_model_keeps_the_rows_and_keypoints_pytorch_does_through_the_host_runne
             same_rows(
                 &format!("{name} image {image}"),
                 &got,
-                &rows_of(want, image),
+                &served_rows(want, image),
             )
             .expect("the keep set and keypoints of PyTorch");
-            assert!(found.rows.iter().all(|r| r.keypoints.len() == 5));
+            let count = if name == "tiny_pose26" { 5 } else { 4 };
+            assert!(found.rows.iter().all(|r| r.keypoints.len() == count));
         }
     }
 }
@@ -343,8 +338,9 @@ fn planted_defects_are_caught() {
             Tensor::new(t.shape.clone(), t.data.iter().map(|v| v * 1.5).collect()),
         );
         let out = forward(&spec, &w, gold.get("small/input"));
-        let mut same =
-            (0..2).all(|i| same_rows("planted", &rows_of(&out.rows, i), &rows_of(want, i)).is_ok());
+        let mut same = (0..2).all(|i| {
+            same_rows("planted", &served_rows(&out.rows, i), &served_rows(want, i)).is_ok()
+        });
         if let Some(protos) = &out.protos {
             // The prototypes only change the masks, not the rows.
             let masks = masks_of(&out.rows, protos, ((64, 64), MASK_ROWS));

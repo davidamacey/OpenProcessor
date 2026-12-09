@@ -188,6 +188,9 @@ pub struct AnswerShape {
     pub kpt_dims: usize,
     /// The network input's height and width (the masks').
     pub input_hw: (usize, usize),
+    /// Whether the rows are the NMS recipe's, zero padded to 300 (a row without a score is padding), as
+    /// against the one-to-one head's, which are all real candidates.
+    pub padded: bool,
 }
 
 impl AnswerShape {
@@ -205,6 +208,7 @@ impl AnswerShape {
             extra,
             kpt_dims,
             input_hw,
+            padded: !spec.end2end && spec.task != Task::Classify,
         }
     }
 
@@ -276,6 +280,14 @@ impl Answer {
                 Task::Obb => Self::Oriented(OrientedDetections::from_rows(image)),
                 Task::Segment => Self::Segmented(shape.segmented(image)),
                 Task::Pose => Self::Posed(shape.posed(image)),
+                Task::Detect if shape.padded => Self::Detections(Detections::from_rows(
+                    &image
+                        .chunks(6)
+                        .filter(|r| r[4] > 0.0)
+                        .flatten()
+                        .copied()
+                        .collect::<Vec<_>>(),
+                )),
                 Task::Detect => Self::Detections(Detections::from_rows(image)),
             })
             .collect()
