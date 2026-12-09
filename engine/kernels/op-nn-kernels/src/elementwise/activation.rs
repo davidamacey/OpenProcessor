@@ -5,13 +5,13 @@
 //! in both precisions; it keeps a NaN and a `-0.0` as they are, as `max(x, 0)` of ONNX's `Relu`
 //! does for a NaN and PyTorch's `relu` does for both.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// `f` over one element, written back as `A`; a thread past the buffer does nothing.
-#[inline(always)]
-fn map_in_place<A: Act>(x: &mut DisjointSlice<A>, f: impl Fn(f32) -> f32) {
+#[device]
+fn map_in_place<A: Act, F: Fn(f32) -> f32>(x: &mut DisjointSlice<A>, f: F) {
     if let Some(slot) = x.get_mut(thread::index_1d()) {
         *slot = A::store(f((*slot).load()));
     }
@@ -30,7 +30,7 @@ fn silu(value: f32) -> f32 {
 
 /// `x` where it is not negative, `x * slope` where it is. `channel` is
 /// `(i / plane) % channels`: `plane` is `H * W` for NCHW and 1 for a channels-last layout.
-#[inline(always)]
+#[device]
 fn prelu<A: Act>(x: &mut DisjointSlice<A>, slope: &[A], plane: u32, channels: u32) {
     let i = thread::index_1d().get();
     if let Some(slot) = x.get_mut(thread::index_1d()) {

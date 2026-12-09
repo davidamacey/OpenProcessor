@@ -220,6 +220,8 @@ MANIFEST
 
 # PyInstaller
 *.manifest
+# the committed hashes of the built kernel areas (engine/kernels/README.md)
+!engine/kernels/manifests/*.manifest
 *.spec
 
 # Installer logs

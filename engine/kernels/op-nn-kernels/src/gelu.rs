@@ -21,7 +21,7 @@
 //! (`release/v0.8.0`, commit `748d2d78e`, Apache-2.0), on elements instead of packed pairs and
 //! with an FP32 entry.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
@@ -38,7 +38,7 @@ fn gelu(x: f32) -> f32 {
     x * 0.5 * (1.0 + erf)
 }
 
-#[inline(always)]
+#[device]
 fn run<A: Act>(x: &mut DisjointSlice<A>) {
     if let Some(slot) = x.get_mut(thread::index_1d()) {
         *slot = A::store(gelu((*slot).load()));
