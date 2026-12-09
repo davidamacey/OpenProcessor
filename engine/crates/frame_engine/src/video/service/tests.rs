@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
-use gpu_video::session::{DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
+use gpu_video::session::{ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
 use gpu_video::{Refusal as VideoRefusal, VideoError};
 use tokio_stream::StreamExt;
 use tonic::Code;
@@ -136,6 +136,7 @@ impl Decoder for StubDecoder {
                 right: self.info.width,
                 bottom: self.info.height,
             },
+            colour: ColourSpec::from_signal([0; 4], self.info.height),
             luma_ptr: 1,
             pitch: 2048,
         })

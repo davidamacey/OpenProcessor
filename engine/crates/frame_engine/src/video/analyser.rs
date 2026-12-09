@@ -1,0 +1,396 @@
+//! The engine's [`Analyser`]: one video's frames to boxes and tracks.
+//!
+//! ```text
+//! decoded frame -> shown RGB frame (crop, rotate) -> object detector (letterbox) -> faces (SCRFD)
+//!               -> SORT tracker -> boxes with target ids
+//! ```
+//!
+//! The detectors run on every `interval + 1`-th frame (the C++ engine's `interval=1`); the frames
+//! between carry the tracker's prediction. With the correlation-filter visual tracker on (the
+//! shipped configuration's `visualTrackerType`) every frame is converted to RGB and each target is
+//! localized in it, detector frame or not; without it only the detector frames are converted. The branches are the photo path's own: the letterbox and
+//! the settle of [`crate::branches::detect`] for the detector, the whole-frame pass, the anchor
+//! decode and the NMS of [`crate::branches::faces`] for SCRFD, so a video frame and a photo of the
+//! same pixels meet the same models the same way. Faces are tracked as a class of their own beside
+//! the objects (face path F of the video engine).
+//!
+//! The card is behind [`Pixels`]: what makes the shown RGB frame, runs a model on it and encodes a
+//! still of it. The rules above are tested against a stub of it with no card; `card.rs` is the
+//! real one.
+
+use std::sync::Arc;
+
+use gpu_frame::OutputTensor;
+use gpu_track::BBox;
+use gpu_track::config::TrackerConfig;
+use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
+use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_video::session::DecodedFrame;
+
+use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
+use super::service::{AnalyseError, Analyser, Observation};
+use crate::branches::{InputSpec, detect, faces};
+use crate::kernels::Resample;
+use crate::wire::plan::FaceSpec;
+
+/// One model call on the resident frame: the input is written from the frame (a fill, then the
+/// resamples) and the named outputs come back.
+#[derive(Debug)]
+pub struct DeviceCall<'a> {
+    /// The model's name.
+    pub model: &'a str,
+    /// The input tensor.
+    pub input: &'a InputSpec,
+    /// The value the input is filled with before the resamples write into it.
+    pub fill: u8,
+    /// The resamples of the frame into the input.
+    pub resamples: &'a [Resample],
+    /// The outputs to return.
+    pub outputs: &'a [&'a str],
+}
+
+/// What the analyser needs of the card.
+pub trait Pixels: Send {
+    /// The visual tracker's backend over the frames this card side keeps.
+    type Backend: VisualBackend<Error: std::fmt::Display> + Send;
+
+    /// A visual tracker backend for one video with `params`.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the card cannot give one.
+    fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
+
+    /// The resident frame as the backend reads it; `None` before the first [`Pixels::load`].
+    fn resident(&self) -> Option<&<Self::Backend as VisualBackend>::Frame>;
+
+    /// Makes the shown frame of `frame` (the crop of `geometry`, turned by the request's rotation)
+    /// the resident one. Everything that reads `frame` is finished when this returns: the decoder
+    /// reuses its surface after the call.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] for a fault of the card.
+    fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError>;
+
+    /// One model call on the resident frame.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the call fails or the card does.
+    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError>;
+
+    /// The JPEG of the resident frame.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when no frame is resident or the encode fails.
+    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError>;
+}
+
+/// The object detector.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectModel {
+    /// The model's name.
+    pub name: String,
+    /// Side of its square input.
+    pub input_size: u32,
+    /// Letterbox padding value, 0 to 255.
+    pub fill: u32,
+    /// Detections under this score are dropped (the C++ engine's `pre-cluster-threshold`).
+    pub threshold: f32,
+}
+
+/// The face detector: the photo plan's settings for it, with the one whole-frame pass.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceModel {
+    /// The plan's face settings (the recogniser fields are not read).
+    pub spec: FaceSpec,
+}
+
+/// What every analyser of the engine shares.
+#[derive(Debug, Clone)]
+pub struct AnalyserConfig {
+    /// The object detector.
+    pub objects: ObjectModel,
+    /// The face detector.
+    pub faces: FaceModel,
+    /// The object detector's class names in index order.
+    pub labels: Vec<String>,
+    /// Frames the detectors skip between two runs.
+    pub interval: u32,
+    /// The tracker's settings.
+    pub tracker: TrackerConfig,
+    /// The correlation-filter tracker's tables when `tracker` selects it (`visualTrackerType`): the
+    /// tracker then looks at every frame, so every frame is converted, not only those a detector
+    /// runs on.
+    pub dcf: Option<DcfParams>,
+}
+
+impl AnalyserConfig {
+    /// The tracker class id of a face box: one past the object classes.
+    fn face_class(&self) -> i32 {
+        i32::try_from(self.labels.len()).unwrap_or(i32::MAX)
+    }
+}
+
+/// One video's analysis over a card.
+pub struct VideoAnalyser<P: Pixels> {
+    pixels: P,
+    config: Arc<AnalyserConfig>,
+    want_faces: bool,
+    tracker: SortTracker,
+    visual: Option<Dcf<P::Backend>>,
+    frame_no: u64,
+    resident: bool,
+}
+
+impl<P: Pixels> VideoAnalyser<P> {
+    /// An analyser for one request; `want_faces` is the request's.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the card cannot give the visual tracker its state.
+    pub fn new(
+        mut pixels: P,
+        config: Arc<AnalyserConfig>,
+        want_faces: bool,
+    ) -> Result<Self, AnalyseError> {
+        let tracker = SortTracker::new(config.tracker.clone());
+        let visual = config
+            .dcf
+            .clone()
+            .map(|params| pixels.backend(params).map(Dcf::new))
+            .transpose()?;
+        Ok(Self {
+            pixels,
+            config,
+            want_faces,
+            tracker,
+            visual,
+            frame_no: 0,
+            resident: false,
+        })
+    }
+
+    /// The objects the detector found on the resident frame, in frame pixels.
+    fn detect_objects(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
+        let model = &self.config.objects;
+        let canvas = detect::canvas(model.input_size, model.fill, shown.width, shown.height)
+            .map_err(fault)?;
+        let outputs = self.pixels.infer(&DeviceCall {
+            model: &model.name,
+            input: &canvas.input,
+            fill: canvas.fill,
+            resamples: std::slice::from_ref(&canvas.resample),
+            outputs: &[detect::OUTPUT],
+        })?;
+        let found = detect::settle(&outputs, &canvas.letterbox, shown.width, shown.height)
+            .map_err(AnalyseError)?;
+        let classes = self.config.labels.len();
+        Ok(found
+            .frame_boxes()
+            .into_iter()
+            .zip(&found.scores)
+            .zip(&found.classes)
+            .filter(|&((_, score), &class)| {
+                *score >= model.threshold && usize::try_from(class).is_ok_and(|c| c < classes)
+            })
+            .filter_map(|((b, &score), &class)| detection(b, class, score, shown))
+            .collect())
+    }
+
+    /// The faces on the resident frame, in frame pixels.
+    fn detect_faces(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
+        let spec = &self.config.faces.spec;
+        let calls = faces::detector_calls(spec, shown.width, shown.height).map_err(AnalyseError)?;
+        let mut answers = Vec::with_capacity(calls.len());
+        for call in &calls {
+            answers.push(self.pixels.infer(&DeviceCall {
+                model: &spec.detector,
+                input: &call.input,
+                fill: 0,
+                resamples: &call.resamples,
+                outputs: &faces::scrfd::OUTPUT_NAMES,
+            })?);
+        }
+        let found = faces::settle(spec, shown.width, shown.height, &calls, &answers)
+            .map_err(AnalyseError)?;
+        let class = self.config.face_class();
+        Ok(found
+            .dets
+            .boxes
+            .iter()
+            .zip(&found.dets.scores)
+            .filter_map(|(b, &score)| detection(b.map(f64::from), class, score, shown))
+            .collect())
+    }
+
+    /// One tracker step on the resident frame: with the visual tracker when the configuration has
+    /// one (it localizes every target on this frame and learns from the boxes the step settles on),
+    /// else on the boxes alone. `found` is empty on a frame no detector ran on.
+    fn step(&mut self, found: &[Detection], detected: bool) -> Result<FrameResult, AnalyseError> {
+        let Some(dcf) = self.visual.as_mut() else {
+            return Ok(if detected {
+                self.tracker.step(found)
+            } else {
+                self.tracker.step_predict_only()
+            });
+        };
+        let frame = self
+            .pixels
+            .resident()
+            .ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
+        let mut view = dcf.frame(frame);
+        if detected {
+            self.tracker.step_with(found, &mut view)
+        } else {
+            self.tracker.step_predict_only_with(&mut view)
+        }
+        .map_err(fault)
+    }
+
+    /// The boxes of a frame: each reported target (at the box of the detection it was matched to
+    /// on a frame the detectors ran, else at the tracker's), and, on such a frame, every detection
+    /// no target took as a box with no track, so a still shows what the detectors found even where
+    /// the tracker has not yet confirmed it (the C++ engine's `nvtracker` passed these through).
+    fn observation(
+        &self,
+        found: &[Detection],
+        result: FrameResult,
+        shown: FrameSize,
+        inferred: bool,
+    ) -> Observation {
+        let face_class = self.config.face_class();
+        let source_of = |class_id: i32| {
+            if class_id == face_class {
+                Source::Faces
+            } else {
+                Source::Objects
+            }
+        };
+        let mut taken = vec![false; found.len()];
+        let mut objects = Vec::new();
+        for r in &result.reports {
+            let matched = r.detection.and_then(|i| {
+                if let Some(t) = taken.get_mut(i) {
+                    *t = true;
+                }
+                found.get(i)
+            });
+            let (bbox, confidence) =
+                matched.map_or((r.bbox, r.confidence), |d| (d.bbox, d.confidence));
+            if bbox.width > 0.0 && bbox.height > 0.0 {
+                objects.push(obs(
+                    Some(r.id),
+                    r.class_id,
+                    clamp_box(bbox, shown),
+                    confidence,
+                    source_of(r.class_id),
+                ));
+            }
+        }
+        for (d, _) in found.iter().zip(&taken).filter(|(_, t)| !**t) {
+            objects.push(obs(
+                None,
+                d.class_id,
+                d.bbox,
+                d.confidence,
+                source_of(d.class_id),
+            ));
+        }
+        Observation {
+            inferred,
+            objects,
+            terminated: result.terminated,
+        }
+    }
+}
+
+fn obs(
+    target_id: Option<u64>,
+    class_id: i32,
+    b: BBox,
+    confidence: f32,
+    source: Source,
+) -> ObjectObs {
+    ObjectObs {
+        target_id,
+        parent_target_id: None,
+        source,
+        class_id,
+        left: b.left,
+        top: b.top,
+        width: b.width,
+        height: b.height,
+        confidence,
+    }
+}
+
+fn fault(e: impl std::fmt::Display) -> AnalyseError {
+    AnalyseError(e.to_string())
+}
+
+/// A detector box (`x1, y1, x2, y2`, frame pixels) as a tracker detection clamped to the frame;
+/// `None` when nothing of it is inside.
+fn detection(b: [f64; 4], class_id: i32, confidence: f32, shown: FrameSize) -> Option<Detection> {
+    let (w, h) = (f64::from(shown.width), f64::from(shown.height));
+    let (x1, y1) = (b[0].clamp(0.0, w), b[1].clamp(0.0, h));
+    let (x2, y2) = (b[2].clamp(0.0, w), b[3].clamp(0.0, h));
+    (x2 > x1 && y2 > y1).then(|| Detection {
+        bbox: BBox::new(x1 as f32, y1 as f32, (x2 - x1) as f32, (y2 - y1) as f32),
+        class_id,
+        confidence,
+    })
+}
+
+/// A tracker box cut to the frame: a target near an edge keeps predicting past it.
+fn clamp_box(b: BBox, shown: FrameSize) -> BBox {
+    let (w, h) = (shown.width as f32, shown.height as f32);
+    let left = b.left.clamp(0.0, w);
+    let top = b.top.clamp(0.0, h);
+    let right = (b.left + b.width).clamp(0.0, w);
+    let bottom = (b.top + b.height).clamp(0.0, h);
+    BBox::new(left, top, right - left, bottom - top)
+}
+
+impl<P: Pixels> Analyser for VideoAnalyser<P> {
+    fn observe(
+        &mut self,
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+        _t_s: f64,
+    ) -> Result<Observation, AnalyseError> {
+        let shown = geometry.shown;
+        let run = self
+            .frame_no
+            .is_multiple_of(u64::from(self.config.interval) + 1);
+        self.frame_no += 1;
+        self.resident = false;
+        if !run && self.visual.is_none() {
+            let result = self.tracker.step_predict_only();
+            return Ok(self.observation(&[], result, shown, false));
+        }
+        self.pixels.load(frame, geometry)?;
+        self.resident = true;
+        let mut found = Vec::new();
+        if run {
+            found = self.detect_objects(shown)?;
+            if self.want_faces {
+                found.extend(self.detect_faces(shown)?);
+            }
+        }
+        let result = self.step(&found, run)?;
+        Ok(self.observation(&found, result, shown, run))
+    }
+
+    fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {
+        if !self.resident {
+            return Err(AnalyseError("no frame was loaded for the still".into()));
+        }
+        self.pixels.encode_jpeg()
+    }
+}
+
+#[cfg(test)]
+mod tests;

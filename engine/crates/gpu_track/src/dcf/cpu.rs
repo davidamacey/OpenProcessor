@@ -43,6 +43,12 @@ impl RgbFrame {
         })
     }
 
+    /// The interleaved samples, `3 * width * height` bytes.
+    #[must_use]
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
     fn view(&self) -> Frame<'_> {
         Frame {
             data: &self.data,

@@ -8,11 +8,15 @@
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
-//! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels;
+//! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels, on the
+//!   host or (feature `device`) on the card;
 //! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
-#![forbid(unsafe_code)]
+// The device backend lends the card side's frame to the kernels (`dcf/device.rs`); without it the
+// crate has no unsafe code at all.
+#![cfg_attr(not(feature = "device"), forbid(unsafe_code))]
+#![cfg_attr(feature = "device", deny(unsafe_code))]
 
 pub mod assoc;
 mod bbox;

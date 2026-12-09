@@ -23,6 +23,7 @@ use frame_engine::pipeline::Pipeline;
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
 use frame_engine::stub::StubPipeline;
+use frame_engine::video::wiring::{self as video, VideoTask};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -148,8 +149,10 @@ fn main() -> ExitCode {
             (None, Some(PipelineChoice::Gpu)) => {
                 let metrics = Metrics::new();
                 let store = derived_store(&settings)?;
-                let pipeline = GpuPipeline::start(&settings, Arc::clone(&metrics), store)?;
-                run(settings, metrics, Arc::new(pipeline)).await
+                let pipeline =
+                    Arc::new(GpuPipeline::start(&settings, Arc::clone(&metrics), store)?);
+                let video = video::spawn(&settings, &pipeline).await?;
+                run(settings, metrics, pipeline, video).await
             }
             (None, Some(PipelineChoice::Stub) | None) => {
                 let roots = read_roots(&settings)?;
@@ -168,7 +171,7 @@ fn main() -> ExitCode {
                 if args.stub_decode {
                     stub = stub.with_decode();
                 }
-                run(settings, metrics, Arc::new(stub)).await
+                run(settings, metrics, Arc::new(stub), None).await
             }
         }
     });
@@ -190,11 +193,13 @@ fn derived_store(settings: &Settings) -> Result<Option<Arc<DerivedStore>>, Strin
     )
 }
 
-/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1).
+/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). `video` is the video
+/// service that runs beside the photos; it drains on the same signal and the card is closed after.
 async fn run<P: Pipeline>(
     settings: Settings,
     metrics: Arc<Metrics>,
     pipeline: Arc<P>,
+    video: Option<VideoTask>,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let scrape = TcpListener::bind(("0.0.0.0", settings.metrics_port)).await?;
     let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
@@ -245,6 +250,9 @@ async fn run<P: Pipeline>(
         drain: Duration::from_secs_f64(settings.drain_seconds),
     };
     serve(listener, front, handle, serve_config, shutdown).await?;
+    if let Some(video) = video {
+        video.finished().await;
+    }
     tick.abort();
     // the tick holds the pipeline: wait for its end so the close below can own it
     let _ = tick.await;

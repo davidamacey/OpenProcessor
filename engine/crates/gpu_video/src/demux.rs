@@ -10,8 +10,9 @@
 //! - H.264, HEVC, VP9 and AV1 are accepted; any other video codec is [`VideoError::Unsupported`]
 //!   (the prepared copy cures it); a file with no video track is [`VideoError::NoVideo`];
 //! - a file with no `moov`, a damaged `moov` or a sample that points outside the file is unreadable;
-//! - a fragmented file, `WebM`, Matroska and Ogg are [`VideoError::Unsupported`] here: their demuxers
-//!   are not written, and the prepared copy is an MP4;
+//! - a fragmented file (`moov` with `mvex`) takes its samples from the `moof` boxes that follow
+//!   (`crate::fragments`); `WebM` and Matroska are [`crate::matroska`] ([`open`] picks by the first
+//!   bytes); Ogg is [`VideoError::Unsupported`], and the prepared copy is an MP4;
 //! - presentation time starts at the first edit's media time, or at the earliest composition time
 //!   without an edit list.
 
@@ -26,6 +27,8 @@ use mp4_atom::{Atom, Co64, Codec, Header, Moov, ReadAtom, ReadFrom, Stbl, StszSa
 
 use crate::annexb::{length_prefixed_to_annexb, push_parameter_sets};
 use crate::error::VideoError;
+use crate::fragments;
+use crate::matroska::{EBML_MAGIC, MatroskaDemuxer};
 
 /// The largest `moov` decoded. A two-hour 60 fps video has a table of a few tens of megabytes.
 pub const MAX_MOOV_BYTES: u64 = 256 * 1024 * 1024;
@@ -96,17 +99,17 @@ pub trait PacketSource: Send {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Sample {
-    offset: u64,
-    size: u32,
+pub(crate) struct Sample {
+    pub(crate) offset: u64,
+    pub(crate) size: u32,
     /// Composition time minus the presentation start, in media timescale units.
-    pts: i64,
-    key: bool,
+    pub(crate) pts: i64,
+    pub(crate) key: bool,
 }
 
 /// How a sample's bytes become a packet.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Wire {
+pub(crate) enum Wire {
     /// Length-prefixed NAL units to Annex B, with these parameter sets (already Annex B) ahead of a key frame.
     Nal {
         length_size: u8,
@@ -114,6 +117,26 @@ enum Wire {
     },
     /// The sample as it is, with this header (AV1's sequence header OBU) ahead of a key frame.
     Raw { header: Vec<u8> },
+}
+
+/// Opens `path` with the demuxer its first bytes name: Matroska for an EBML document, the MP4
+/// demuxer for anything else (which refuses what is not an MP4 or MOV file).
+///
+/// # Errors
+///
+/// As [`Mp4Demuxer::open`] and [`MatroskaDemuxer::open`].
+pub fn open(path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+    let io = |source| VideoError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut head = [0_u8; 4];
+    let got = File::open(path).map_err(io)?.read(&mut head).map_err(io)?;
+    if head[..got] == EBML_MAGIC {
+        Ok(Box::new(MatroskaDemuxer::open(path)?))
+    } else {
+        Ok(Box::new(Mp4Demuxer::open(path)?))
+    }
 }
 
 /// A demuxer over an MP4 or MOV file.
@@ -149,12 +172,7 @@ impl Mp4Demuxer {
         Self::from_moov(file, file_len, &moov)
     }
 
-    fn from_moov(file: File, file_len: u64, moov: &Moov) -> Result<Self, VideoError> {
-        if moov.mvex.is_some() {
-            return Err(VideoError::Unsupported(
-                "a fragmented MP4 (the demuxer reads the sample tables of `moov`)".into(),
-            ));
-        }
+    fn from_moov(mut file: File, file_len: u64, moov: &Moov) -> Result<Self, VideoError> {
         let trak = first_video_track(moov)?;
         let stbl = &trak.mdia.minf.stbl;
         let timescale = trak.mdia.mdhd.timescale;
@@ -162,8 +180,25 @@ impl Mp4Demuxer {
             return Err(VideoError::Container("the track's timescale is 0".into()));
         }
         let (codec, width, height, wire) = sample_entry(&stbl.stsd.codecs)?;
-        let start = presentation_start(trak, stbl)?;
-        let samples = build_samples(stbl, start)?;
+        let samples = match &moov.mvex {
+            None => {
+                let start = presentation_start(trak, stbl)?;
+                build_samples(stbl, start)?
+            }
+            Some(mvex) => {
+                let trex = mvex.trex.iter().find(|t| t.track_id == trak.tkhd.track_id);
+                let mut samples =
+                    fragments::read_samples(&mut file, file_len, trak.tkhd.track_id, trex)?;
+                let start = fragment_start(trak, &samples)?;
+                for s in &mut samples {
+                    s.pts -= start;
+                }
+                samples
+            }
+        };
+        if !samples.iter().any(|s| s.key) {
+            return Err(VideoError::SampleTable("the track has no key frame".into()));
+        }
         let duration_s = samples
             .iter()
             .map(|s| s.pts)
@@ -279,9 +314,9 @@ fn read_moov(file: &mut File, file_len: u64, path: &Path) -> Result<Moov, VideoE
         path: path.to_path_buf(),
         source,
     })?;
-    if head[..got].starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+    if head[..got].starts_with(&EBML_MAGIC) {
         return Err(VideoError::Unsupported(
-            "WebM or Matroska (no demuxer)".into(),
+            "WebM or Matroska (open it with the Matroska demuxer)".into(),
         ));
     }
     if head[..got].starts_with(b"OggS") {
@@ -406,6 +441,21 @@ fn hevc(visual: &mp4_atom::Visual, hvcc: &mp4_atom::Hvcc) -> (VideoCodec, u32, u
             parameter_sets,
         },
     )
+}
+
+/// The presentation start of a fragmented track: its first edit's media time, else its earliest
+/// composition time.
+fn fragment_start(trak: &Trak, samples: &[Sample]) -> Result<i64, VideoError> {
+    let edit = trak
+        .edts
+        .as_ref()
+        .and_then(|e| e.elst.as_ref())
+        .and_then(|l| l.entries.iter().find_map(|e| e.media_time));
+    match edit {
+        Some(media_time) => i64::try_from(media_time)
+            .map_err(|_| VideoError::Container("an edit's media time is out of range".into())),
+        None => Ok(samples.iter().map(|s| s.pts).min().unwrap_or(0)),
+    }
 }
 
 /// The composition time (media timescale) the presentation starts at.

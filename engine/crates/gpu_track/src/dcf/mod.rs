@@ -17,7 +17,8 @@
 //!
 //! The kernels are the `track` area (`gpu_nn::kernels::track`, device code in
 //! `engine/kernels/op-nn-kernels/src/track/`); [`CpuBackend`] runs their f32 emulation, which is
-//! also the reference the device is judged against. [`Dcf`] is the [`Visual`](crate::visual::Visual)
+//! also the reference the device is judged against; with the crate's `device` feature, `device::GpuBackend`
+//! runs them on the card over a frame already in device memory. [`Dcf`] is the [`Visual`](crate::visual::Visual)
 //! the tracker takes, over any [`VisualBackend`].
 //!
 //! Choices the documentation leaves open, each a point for the black-box comparison on captured
@@ -29,6 +30,12 @@
 
 mod backend;
 mod cpu;
+#[cfg(feature = "device")]
+#[expect(
+    unsafe_code,
+    reason = "lends the card side's RGB frame to the kernels as a slice that is never freed here"
+)]
+pub mod device;
 mod params;
 
 pub use backend::{Dcf, DcfError, DcfFrame, Raw, Request, Update, VisualBackend, search_region};

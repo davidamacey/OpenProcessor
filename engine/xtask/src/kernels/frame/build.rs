@@ -70,7 +70,7 @@ fn compile_all(
     Ok(images)
 }
 
-/// Compiles the seven kernel files for every architecture and writes the cubins, the manifest and
+/// Compiles the kernel files for every architecture and writes the cubins, the manifest and
 /// the embed crate's `src/lib.rs`.
 ///
 /// # Errors
@@ -329,7 +329,7 @@ mod tests {
         }
     }
 
-    /// A root with the seven kernel files and the source-only state.
+    /// A root with the kernel files and the source-only state.
     fn root() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let sources = dir.path().join(SOURCE_DIR);

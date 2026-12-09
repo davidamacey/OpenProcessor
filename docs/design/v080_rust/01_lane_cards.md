@@ -754,6 +754,65 @@ retried without new evidence.
   Matroska (and fragmented MP4) demux: refused with `video_codec` meanwhile, which the prepared copy cures; (3) the video gate's
   rows. Names of the service's counters: `WindowCounters.decoder` is now `nvdec` (it was `nvv4l2decoder`), `host_frame_bytes` is 0 by
   construction; the Python worker reads neither.
+- **Result addendum (lane v8-p72b-analyser, 9 Dec, CPU tiers plus short device runs on GPU 2, an RTX A6000; branch
+  `lane/v8-p72b-analyser`):** owed items (1) and (2) are done; (3) is the switch lane's.
+  - *Demux:* `gpu_video` reads WebM and Matroska (`matroska` on `matroska-demuxer` 0.8.1: VP8, VP9, H.264 and HEVC, key-frame
+    seeks, the codec's parameter sets from `avcC` and `hvcC`) and fragmented MP4 (`fragments` on `mp4-atom` 0.17.1: `moof`, `traf`,
+    `tfhd`, `tfdt`, `trun` with the `trex` and `tfhd` defaults, B-frame composition offsets). `demux::open` picks the reader by the
+    file's first bytes. Fixtures in `tests/fixtures` (a few kilobytes each) decode on the card (`nvdec_device`, the five new
+    containers). Tests: gpu_video 26 unit, demux 18, fragments 3, matroska 8; of nine mutations of the new code (seek, base offset,
+    defaults, rotation, matrix, range and others) eight turned a test red, the ninth removed dead code, which was then deleted.
+  - *Colour and 10-bit:* `DecodedFrame.colour` (`ColourSpec`: matrix from the stream's matrix coefficients, else BT.709 from 720
+    rows up and BT.601 below, and the range flag). `kernels/video.cu` (a new file: `planes_to_rgb.cu` and `orient.cu` read the photo
+    path's layouts, not a pitched NV12 with a coded size larger than the crop) turns NV12 or P016 into the shown RGB frame with the
+    crop, the clockwise turn (as `nvvideoconvert` flip-method 3) and bilinear chroma; P016 is scaled by 1/256 onto the 8-bit
+    scale, so both share the coefficients. HDR (PQ, HLG) streams are converted with their own matrix and no tone mapping, as the
+    C++ engine did. The cubins (8 architectures) and their hashes are committed, built by the pinned builder image. Tests:
+    `convert` 12 on the CPU against a host reference of the same arithmetic; device leg (4 tests): the card's output equals the
+    host reference, maximum difference 0, for NV12, P016, rotated and cropped frames.
+  - *Analyser:* `video/analyser.rs` (`VideoAnalyser` over a `Pixels` seam; 16 tests with a stub and, for the visual tracker, the
+    CPU backend), `card.rs` (the card side over the photo engine's context, pool, input region, resample kernels, nvJPEG and
+    `ModelCalls`, so a video frame meets the resident models the way a photo does), `models.rs` (the detectors' manifests from the
+    repository), `settings.rs` (`OP_VIDEO_ENGINE_PORT`, `OP_VIDEO_MEDIA_ROOTS`, `OP_VIDEO_OBJECT_MODEL`, `OP_VIDEO_FACE_MODEL`),
+    `wiring.rs` (`spawn`, called from `main` when the port is set; `Facts` read from the repository each time; the drain at
+    SIGTERM). The detector runs every second frame (thresholds 0.25 and 0.5 as the C++ engine), the tracker is `gpu_track` with
+    `tracker_nvdcf_perf.yml` read in place, detections no target takes are reported as boxes with no track, stills are nvJPEG.
+    frame_engine video tests: 92 (was 54); `models` 4, `settings` 6, `convert` 12, `analyser` 16.
+  - *Visual tracker on the card:* `gpu_track::dcf::device::GpuBackend` (feature `device`; `gpu_track` is now a crate that may name
+    `cudakit`, one line in `check_layering.py`, and keeps `forbid(unsafe_code)` without the feature). It runs the six `track`
+    kernels over the shown RGB frame lent by the card side (`FrameView::from_device` is `unsafe`, with the contract and a SAFETY
+    comment at the one call). With the shipped configuration (`visualTrackerType: 2`) every frame is converted, because each
+    target is localized in each frame; detector frames and skipped frames go through `step_with` and `step_predict_only_with`.
+    Device parity (`tests/device.rs`, 2 tests): response maps, peaks and displacements of the device and the host backend agree to
+    1e-6 over four learn and localize steps on three moving textured targets.
+  - *Device figures of the `track` kernels* (`gpu_nn` `tests/gpu/track.rs`, `OP_NUMERICS_MEASURE=1`, sm_86): features relative L2
+    7.2e-7, max_abs 1.5e-6 (over the emulated limit 1.1e-6); train A 4.2e-7 and 6.1e-5, lambda 6.2e-7; weights 2.6e-7 and 2.6e-8;
+    respond 4.7e-6 and 2.7e-6 (nine times the emulated relative L2: someone should look at the kernel's division and contraction);
+    peak 6.6e-7 and 1.4e-6 on the chained response. `tolerances.toml` now holds twice the larger of the emulated and device figure
+    in each row, with the reason. The fft row has no stage of its own in the leg and stays "device figure pending".
+  - *Pipeline on the card* (debug build, one video at a time, four clips 810x1080 to 1620x1080, HEVC and H.264, one rotated 90,
+    first 400 packets each): 11 to 12 frames/s with the visual tracker on or off (decode, conversion, the detectors on every second
+    frame, stills; not a gate figure, no release build was timed). The rotated and the HDR clip's stills were looked at.
+  - *Against the P7.1 capture* (same clips; the capture's detections differ from ours because its detector, its preprocessing and
+    its confidence handling are not ours, so the figures are not an agreement test; nothing was tuned to it). Boxes carried in the
+    frames both ran, visual tracker on / off (capture): 275 / 132 (150), 859 / 296 (413), 543 / 128 (228), 1329 / 998 (870); boxes
+    matched at IoU 0.5 with the same class: 44 / 38, 371 / 225, 170 / 89, 681 / 650. Mean track length in frames, on / off
+    (capture): 15.2 / 4.0 (11.5), 162.8 / 41.3 (98.6), 126.0 / 52.0 (54.0), 15.7 / 11.3 (13.4). Id switches (one of our tracks
+    spanning several of the capture's ids; a capture track spanning several of ours), on: 16 and 1, 0 and 12, 5 and 7, 142 and 52;
+    off: 17 and 1, 1 and 4, 4 and 3, 136 and 45. The visual tracker keeps targets the detector misses, so on all four clips it
+    carries more boxes and longer tracks than the capture; the fourth clip (a busy street) switches ids a lot with either setting.
+  - *Costs to plan for (P7.5 slots):* with the filter on, every slot holds the shown RGB frame (width x height x 3, 5 MB for
+    1620x1080, 25 MB at 4K) and the filter state of 150 targets (about 5 MB with `featureImgSizeLevel: 2`, a 16-sample side).
+  - *Deviations and notes:* (a) an early device run used the RTX 3080 Ti because `CUDA_DEVICE_ORDER=PCI_BUS_ID` was not set; it
+    was rerun on GPU 2 and nothing reported here comes from it. (b) The commit that adds Matroska says eight record parsers; it
+    is seven. (c) `gpu_track` and `frame_engine` both name the tracker file as `video_engine/configs/tracker_nvdcf_perf.yml`
+    through `include_str!`; when the C++ engine directory goes at the switch, the file moves with a new home for it. (d) The device
+    backend opens its own kernel runtime on card 0 (the in-process runtime's is private to the sessions); both retain the card's
+    primary context. (e) No frame is converted twice: the photo path's resample reads the same RGB buffer the filter reads.
+  - *Owed:* the device legs ran once each on GPU 2 in this lane and are pending the wave run on the merged tree (`gpu_nn` track leg,
+    `gpu_track` device, `gpu_video` `nvdec_device`, `frame_engine` `video_convert_device` and `video_analyse_device`); the video
+    gate's rows; compose, the image and the installer's video service (the gated `OP_VIDEO_ENGINE_PORT` call in `main.rs` is the
+    one place P7.5 replaces); a release-build timing of the pipeline.
 
 ### P7.3 `gpu_track` core and NvSORT-equivalent
 - **Files:** `engine/crates/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from
@@ -788,6 +847,9 @@ retried without new evidence.
   hand-off, P7.2, and an RGB conversion of the decoded NV12 frame); replay on real DeepStream captures (lane v8-p7-video) with
   the black-box comparison of plan section 9.3, including the colour-name table, confidence definition and learning policy
   listed in the `dcf` module documentation; a measured comparison of the line FFT with a shared-memory block FFT.
+  **Since (lane v8-p72b-analyser, see the P7.2 addendum):** the device leg ran on GPU 2 and the `track_*` rows hold the device
+  figures; the device `VisualBackend` is `gpu_track::dcf::device`; the first replay on the P7.1 capture clips is reported there.
+  The colour-name table, the confidence and the learning policy were not touched by it.
 
 ### P7.5 Video switch
 - After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in

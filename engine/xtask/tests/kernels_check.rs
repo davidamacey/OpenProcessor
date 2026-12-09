@@ -232,7 +232,7 @@ fn an_entry_point_with_no_tolerance_row_fails() {
     );
 }
 
-const FRAME_PROGRAMS: [&str; 7] = [
+const FRAME_PROGRAMS: [&str; 8] = [
     "prep",
     "orient",
     "colour",
@@ -240,6 +240,7 @@ const FRAME_PROGRAMS: [&str; 7] = [
     "planes_to_rgb",
     "ocr_warp",
     "faces_warp",
+    "video",
 ];
 
 /// The frame engine's kernel files and its source-only state, as the repository commits them.

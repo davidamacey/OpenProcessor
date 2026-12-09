@@ -521,6 +521,14 @@ impl Pipeline for GpuPipeline {
     }
 }
 
+impl GpuPipeline {
+    /// The card side of the pipeline, for the video service that runs beside the photos.
+    #[must_use]
+    pub fn gpu(&self) -> &Arc<Gpu> {
+        &self.gpu
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
