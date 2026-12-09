@@ -66,7 +66,6 @@ async def test_a_model_file_over_its_cap_is_refused_as_too_large_not_a_400(
             file=_upload(11, 'm.pt'),
             triton_name=None,
             max_batch=32,
-            formats=[models_export.ExportFormat.TRT],
             auto_load=True,
         )
 

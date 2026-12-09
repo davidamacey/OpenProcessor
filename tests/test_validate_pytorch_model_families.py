@@ -1,10 +1,8 @@
-"""Uploads are routed by the checkpoint's head kind, not by ``end2end`` (U-C2).
+"""The restricted load of an uploaded checkpoint accepts every detection family and refuses the original YOLOv5.
 
-A YOLO26 checkpoint loads with ``end2end=False`` on Ultralytics 8.4.197, so the old flag sent it
-to the YOLO11 EfficientNMS toolchain. The one-to-one head is identified by its ``one2one_cv2``
-branch (YOLO26 and YOLOv10); every other Ultralytics head is exported with external NMS.
 Untrained checkpoints built from the packaged YAMLs carry the same head modules as the official
-weights, so the routing tests run offline; the ``families`` test uses the real downloads.
+weights, so these tests run offline; the ``families`` test uses the real downloads. What the
+conversion then does with the head is tested in ``tests/export/test_yolo_converter.py``.
 """
 
 from __future__ import annotations
@@ -24,15 +22,12 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.parametrize(
-    ('yaml_name', 'head_kind'),
-    [
-        ('yolo26n.yaml', 'one2one'),
-        ('yolov10n.yaml', 'one2one'),
-        ('yolo11n.yaml', 'nms'),
-        ('yolov5nu.yaml', 'nms'),
-    ],
+    'yaml_name',
+    ['yolo26n.yaml', 'yolov10n.yaml', 'yolo11n.yaml', 'yolov5nu.yaml'],
 )
-def test_head_kind_follows_the_head_module(tmp_path: Path, yaml_name: str, head_kind: str) -> None:
+def test_a_detection_checkpoint_of_every_family_loads_restricted(
+    tmp_path: Path, yaml_name: str
+) -> None:
     from ultralytics import YOLO
 
     ckpt = tmp_path / 'm.pt'
@@ -41,7 +36,8 @@ def test_head_kind_follows_the_head_module(tmp_path: Path, yaml_name: str, head_
     ok, msg, info = validate_pytorch_model(ckpt)
 
     assert ok, msg
-    assert info['head_kind'] == head_kind
+    assert info['task'] == 'detect'
+    assert info['num_classes'] == 80
     assert 'end2end' not in info
     assert 'ultralytics_version' in info
 

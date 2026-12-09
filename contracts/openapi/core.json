@@ -1526,11 +1526,6 @@
       },
       "Body_test_model_inference_models__model_name__test_post": {
         "properties": {
-          "embedded_nms": {
-            "default": true,
-            "title": "Embedded Nms",
-            "type": "boolean"
-          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Test image (JPEG or PNG)",
@@ -1546,11 +1541,6 @@
       },
       "Body_test_model_inference_v1_models__model_name__test_post": {
         "properties": {
-          "embedded_nms": {
-            "default": true,
-            "title": "Embedded Nms",
-            "type": "boolean"
-          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Test image (JPEG or PNG)",
@@ -1573,19 +1563,9 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "YOLO11 .pt model file",
+            "description": "YOLO detection model: a .pt checkpoint or an .onnx export",
             "title": "File",
             "type": "string"
-          },
-          "formats": {
-            "default": [
-              "trt"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ExportFormat"
-            },
-            "title": "Formats",
-            "type": "array"
           },
           "max_batch": {
             "default": 32,
@@ -1604,7 +1584,7 @@
                 "type": "null"
               }
             ],
-            "description": "Custom Triton model name",
+            "description": "Custom model name",
             "title": "Triton Name"
           }
         },
@@ -1623,19 +1603,9 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "YOLO11 .pt model file",
+            "description": "YOLO detection model: a .pt checkpoint or an .onnx export",
             "title": "File",
             "type": "string"
-          },
-          "formats": {
-            "default": [
-              "trt"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ExportFormat"
-            },
-            "title": "Formats",
-            "type": "array"
           },
           "max_batch": {
             "default": 32,
@@ -1654,7 +1624,7 @@
                 "type": "null"
               }
             ],
-            "description": "Custom Triton model name",
+            "description": "Custom model name",
             "title": "Triton Name"
           }
         },
@@ -2739,39 +2709,18 @@
         "title": "DuplicateStatsResponse",
         "type": "object"
       },
-      "ExportFormat": {
-        "description": "Available export formats.",
-        "enum": [
-          "trt",
-          "onnx",
-          "all"
-        ],
-        "title": "ExportFormat",
-        "type": "string"
-      },
       "ExportRequest": {
         "description": "Request body for model export.",
         "properties": {
           "auto_load": {
             "default": true,
-            "description": "Automatically load model into Triton after export",
+            "description": "Load the model into the frame engine once it is placed",
             "title": "Auto Load",
             "type": "boolean"
           },
-          "formats": {
-            "default": [
-              "trt"
-            ],
-            "description": "Export formats to generate",
-            "items": {
-              "$ref": "#/components/schemas/ExportFormat"
-            },
-            "title": "Formats",
-            "type": "array"
-          },
           "max_batch": {
             "default": 32,
-            "description": "Maximum batch size for dynamic batching",
+            "description": "The model's max_batch_size in its config: the most images the engine runs together",
             "maximum": 128.0,
             "minimum": 1.0,
             "title": "Max Batch",
@@ -2901,20 +2850,6 @@
             ],
             "description": "Total export duration in seconds",
             "title": "Export Duration Seconds"
-          },
-          "formats_completed": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Formats Completed",
-            "type": "array"
-          },
-          "formats_pending": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Formats Pending",
-            "type": "array"
           },
           "message": {
             "title": "Message",
@@ -4696,6 +4631,11 @@
             "title": "Pytorch Model",
             "type": "boolean"
           },
+          "served": {
+            "description": "Whether the frame engine's model repository holds the model",
+            "title": "Served",
+            "type": "boolean"
+          },
           "triton_status": {
             "anyOf": [
               {
@@ -4705,26 +4645,15 @@
                 "type": "null"
               }
             ],
-            "description": "Triton model status (READY, LOADING, etc)",
+            "description": "Frame engine model state (READY, LOADING, UNAVAILABLE)",
             "title": "Triton Status"
-          },
-          "triton_trt": {
-            "description": "Whether TRT model exists in Triton",
-            "title": "Triton Trt",
-            "type": "boolean"
-          },
-          "triton_trt_end2end": {
-            "description": "Whether TRT End2End model exists in Triton",
-            "title": "Triton Trt End2End",
-            "type": "boolean"
           }
         },
         "required": [
           "name",
           "exists",
           "pytorch_model",
-          "triton_trt",
-          "triton_trt_end2end"
+          "served"
         ],
         "title": "ModelStatusResponse",
         "type": "object"
@@ -5684,7 +5613,7 @@
         "description": "Response for test inference.",
         "properties": {
           "backend": {
-            "description": "Inference backend (triton)",
+            "description": "Inference backend (frame-engine)",
             "title": "Backend",
             "type": "string"
           },
@@ -5713,16 +5642,10 @@
           "num_detections": {
             "title": "Num Detections",
             "type": "integer"
-          },
-          "track": {
-            "description": "Inference track used (B or C)",
-            "title": "Track",
-            "type": "string"
           }
         },
         "required": [
           "model_name",
-          "track",
           "backend",
           "num_detections",
           "detections",
@@ -7528,7 +7451,7 @@
     },
     "/models/": {
       "get": {
-        "description": "List all models in Triton repository.\n\nReturns all models including:\n- Pre-configured models (yolov11_small, etc.)\n- Custom uploaded models\n- Model status (READY, LOADING, UNAVAILABLE)\n- Available versions\n- Class count (if labels.txt exists)",
+        "description": "List all models in the frame engine's repository.\n\nReturns all models including:\n- Pre-configured models (yolov11_small, etc.)\n- Custom uploaded models\n- Model status (READY, LOADING, UNAVAILABLE)\n- Available versions\n- Class count (if labels.txt exists)",
         "operationId": "list_models_models__get",
         "responses": {
           "200": {
@@ -7619,7 +7542,7 @@
     },
     "/models/upload": {
       "post": {
-        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO\n   detection model fails the job (the earlier weights of that name stay)\n5. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
+        "description": "Upload a YOLO detection model and have the frame engine serve it.\n\nThe conversion runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being\nconverted or when the name belongs to a model no upload created.\n\n**File Requirements:**\n- A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a .pt is a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads a .pt in the restricted mode and converts the weights to the engine's own\n   format, checked against the source model on two public photos; a model that fails either is\n   refused and leaves nothing behind (the earlier weights of that name stay)\n5. The verified weights, `config.pbtxt` and `labels.txt` are placed in the model repository\n   as a new version, and the worker loads the model into the engine (if auto_load=True)\n\nReturns task_id for status polling.",
         "operationId": "upload_model_models_upload_post",
         "requestBody": {
           "content": {
@@ -7643,7 +7566,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
           },
           "422": {
             "content": {
@@ -7667,7 +7590,7 @@
     },
     "/models/{model_name}": {
       "delete": {
-        "description": "Delete a model from the repository and unload from Triton.\n\nRemoves:\n- PyTorch model file (pytorch_models/{name}.pt)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from Triton, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.",
+        "description": "Delete a model from the repository and unload it from the frame engine.\n\nRemoves:\n- the stored weights (pytorch_models/{name}.pt or .onnx)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from the engine, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.",
         "operationId": "delete_model_models__model_name__delete",
         "parameters": [
           {
@@ -7722,7 +7645,7 @@
     },
     "/models/{model_name}/export": {
       "post": {
-        "description": "Export an uploaded PyTorch model to TensorRT.\n\nThe model must already exist in pytorch_models/ directory (from /upload).\nUse this endpoint to re-export with different settings.\n\n**Export Formats:**\n- `trt`: TensorRT engine (the fused ONNX it is built from is kept)\n- `onnx`: the fused ONNX only\n- `all`: same as `trt`\n\nEvery detection family exports to one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,\nclass` per row, in letterboxed input pixels.\n\nThe export runs in the model-export worker (503 when it is not running). Returns task_id\nfor status polling.",
+        "description": "Convert an uploaded model again and place the result as a new version.\n\nThe model's weights must already be stored in pytorch_models/ (from /upload). Use this\nendpoint to re-export with a different `max_batch`.\n\nEvery detection family is served as one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,\nclass` per row, in letterboxed input pixels.\n\nThe conversion runs in the model-export worker (503 when it is not running). Returns task_id\nfor status polling.",
         "operationId": "export_model_models__model_name__export_post",
         "parameters": [
           {
@@ -7757,7 +7680,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
           },
           "422": {
             "content": {
@@ -7781,7 +7704,7 @@
     },
     "/models/{model_name}/load": {
       "post": {
-        "description": "Load a model into Triton server.\n\nThe model must exist in the Triton model repository (models/ directory).\nUse this to load a model that was previously unloaded or just exported.\n\n**Note:** Model names include the engine suffix: `{name}_trt` for the NMS-free head\n(YOLO26, YOLOv10) and `{name}_trt_end2end` for an embedded-NMS head.",
+        "description": "Load a model into the frame engine.\n\nThe model must exist in the model repository (models/ directory).\nUse this to load a model that was previously unloaded or just exported.\n\n**Note:** A name loads its own folder in the repository; a bare name with no folder of its\nown loads the shipped detector `{name}_trt_end2end`, else `{name}_trt`.",
         "operationId": "load_model_models__model_name__load_post",
         "parameters": [
           {
@@ -7824,7 +7747,7 @@
     },
     "/models/{model_name}/status": {
       "get": {
-        "description": "Get comprehensive status of a model.\n\nReturns information about:\n- PyTorch model file presence\n- Triton TRT model status\n- Triton fused-detector (_trt_end2end) model status\n- Current export status (if exporting)\n- Model metadata (classes, file size)",
+        "description": "Get comprehensive status of a model.\n\nReturns information about:\n- the stored weights file (.pt or .onnx)\n- whether the frame engine's repository holds the model, and its state\n- Current export status (if exporting)\n- Model metadata (classes, file size)",
         "operationId": "get_model_status_models__model_name__status_get",
         "parameters": [
           {
@@ -7867,7 +7790,7 @@
     },
     "/models/{model_name}/test": {
       "post": {
-        "description": "Test inference on an uploaded/exported model.\n\nRuns a single inference to verify the model is working correctly.\nTests the `{name}_trt_end2end` engine (embedded NMS head) by default, or the `{name}_trt` engine\n(NMS-free head). Both serve the fused `output0` [300, 6] tensor.\n\n**Requirements:**\n- Model must be exported and loaded in Triton\n- Image must be JPEG or PNG format\n\n**Response includes:**\n- Detections with normalized [0,1] bounding boxes\n- Inference time in milliseconds\n- Image dimensions",
+        "description": "Test inference on an uploaded/exported model.\n\nRuns a single inference to verify the model is working correctly.\nTests the model the name addresses (its own folder in the repository, else the shipped\n`{name}_trt_end2end` or `{name}_trt` detector). Every detector serves the fused `output0`\n[300, 6] tensor.\n\n**Requirements:**\n- Model must be exported and loaded in the frame engine\n- Image must be JPEG or PNG format\n\n**Response includes:**\n- Detections with normalized [0,1] bounding boxes\n- Inference time in milliseconds\n- Image dimensions",
         "operationId": "test_model_inference_models__model_name__test_post",
         "parameters": [
           {
@@ -7920,7 +7843,7 @@
     },
     "/models/{model_name}/unload": {
       "post": {
-        "description": "Unload a model from Triton (files stay in the repository, reloadable).\n\nModel names include the engine suffix (`{name}_trt`, `{name}_trt_end2end`).\nSame guard as the delete routes: 403 for the configured detector / OCR\n(even with ``force``), 409 for core models without ``force``.",
+        "description": "Unload a model from the frame engine (files stay in the repository, reloadable).\n\nSame guard as the delete routes: 403 for the configured detector / OCR\n(even with ``force``), 409 for core models without ``force``.",
         "operationId": "unload_model_models__model_name__unload_post",
         "parameters": [
           {
@@ -10643,7 +10566,7 @@
     },
     "/v1/models/": {
       "get": {
-        "description": "List all models in Triton repository.\n\nReturns all models including:\n- Pre-configured models (yolov11_small, etc.)\n- Custom uploaded models\n- Model status (READY, LOADING, UNAVAILABLE)\n- Available versions\n- Class count (if labels.txt exists)",
+        "description": "List all models in the frame engine's repository.\n\nReturns all models including:\n- Pre-configured models (yolov11_small, etc.)\n- Custom uploaded models\n- Model status (READY, LOADING, UNAVAILABLE)\n- Available versions\n- Class count (if labels.txt exists)",
         "operationId": "list_models_v1_models__get",
         "responses": {
           "200": {
@@ -10737,7 +10660,7 @@
     },
     "/v1/models/upload": {
       "post": {
-        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO\n   detection model fails the job (the earlier weights of that name stay)\n5. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
+        "description": "Upload a YOLO detection model and have the frame engine serve it.\n\nThe conversion runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being\nconverted or when the name belongs to a model no upload created.\n\n**File Requirements:**\n- A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a .pt is a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads a .pt in the restricted mode and converts the weights to the engine's own\n   format, checked against the source model on two public photos; a model that fails either is\n   refused and leaves nothing behind (the earlier weights of that name stay)\n5. The verified weights, `config.pbtxt` and `labels.txt` are placed in the model repository\n   as a new version, and the worker loads the model into the engine (if auto_load=True)\n\nReturns task_id for status polling.",
         "operationId": "upload_model_v1_models_upload_post",
         "requestBody": {
           "content": {
@@ -10761,7 +10684,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
           },
           "422": {
             "content": {
@@ -10786,7 +10709,7 @@
     },
     "/v1/models/{model_name}": {
       "delete": {
-        "description": "Delete a model from the repository and unload from Triton.\n\nRemoves:\n- PyTorch model file (pytorch_models/{name}.pt)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from Triton, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.",
+        "description": "Delete a model from the repository and unload it from the frame engine.\n\nRemoves:\n- the stored weights (pytorch_models/{name}.pt or .onnx)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from the engine, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.",
         "operationId": "delete_model_v1_models__model_name__delete",
         "parameters": [
           {
@@ -10842,7 +10765,7 @@
     },
     "/v1/models/{model_name}/export": {
       "post": {
-        "description": "Export an uploaded PyTorch model to TensorRT.\n\nThe model must already exist in pytorch_models/ directory (from /upload).\nUse this endpoint to re-export with different settings.\n\n**Export Formats:**\n- `trt`: TensorRT engine (the fused ONNX it is built from is kept)\n- `onnx`: the fused ONNX only\n- `all`: same as `trt`\n\nEvery detection family exports to one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,\nclass` per row, in letterboxed input pixels.\n\nThe export runs in the model-export worker (503 when it is not running). Returns task_id\nfor status polling.",
+        "description": "Convert an uploaded model again and place the result as a new version.\n\nThe model's weights must already be stored in pytorch_models/ (from /upload). Use this\nendpoint to re-export with a different `max_batch`.\n\nEvery detection family is served as one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,\nclass` per row, in letterboxed input pixels.\n\nThe conversion runs in the model-export worker (503 when it is not running). Returns task_id\nfor status polling.",
         "operationId": "export_model_v1_models__model_name__export_post",
         "parameters": [
           {
@@ -10877,7 +10800,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
           },
           "422": {
             "content": {
@@ -10902,7 +10825,7 @@
     },
     "/v1/models/{model_name}/load": {
       "post": {
-        "description": "Load a model into Triton server.\n\nThe model must exist in the Triton model repository (models/ directory).\nUse this to load a model that was previously unloaded or just exported.\n\n**Note:** Model names include the engine suffix: `{name}_trt` for the NMS-free head\n(YOLO26, YOLOv10) and `{name}_trt_end2end` for an embedded-NMS head.",
+        "description": "Load a model into the frame engine.\n\nThe model must exist in the model repository (models/ directory).\nUse this to load a model that was previously unloaded or just exported.\n\n**Note:** A name loads its own folder in the repository; a bare name with no folder of its\nown loads the shipped detector `{name}_trt_end2end`, else `{name}_trt`.",
         "operationId": "load_model_v1_models__model_name__load_post",
         "parameters": [
           {
@@ -10946,7 +10869,7 @@
     },
     "/v1/models/{model_name}/status": {
       "get": {
-        "description": "Get comprehensive status of a model.\n\nReturns information about:\n- PyTorch model file presence\n- Triton TRT model status\n- Triton fused-detector (_trt_end2end) model status\n- Current export status (if exporting)\n- Model metadata (classes, file size)",
+        "description": "Get comprehensive status of a model.\n\nReturns information about:\n- the stored weights file (.pt or .onnx)\n- whether the frame engine's repository holds the model, and its state\n- Current export status (if exporting)\n- Model metadata (classes, file size)",
         "operationId": "get_model_status_v1_models__model_name__status_get",
         "parameters": [
           {
@@ -10990,7 +10913,7 @@
     },
     "/v1/models/{model_name}/test": {
       "post": {
-        "description": "Test inference on an uploaded/exported model.\n\nRuns a single inference to verify the model is working correctly.\nTests the `{name}_trt_end2end` engine (embedded NMS head) by default, or the `{name}_trt` engine\n(NMS-free head). Both serve the fused `output0` [300, 6] tensor.\n\n**Requirements:**\n- Model must be exported and loaded in Triton\n- Image must be JPEG or PNG format\n\n**Response includes:**\n- Detections with normalized [0,1] bounding boxes\n- Inference time in milliseconds\n- Image dimensions",
+        "description": "Test inference on an uploaded/exported model.\n\nRuns a single inference to verify the model is working correctly.\nTests the model the name addresses (its own folder in the repository, else the shipped\n`{name}_trt_end2end` or `{name}_trt` detector). Every detector serves the fused `output0`\n[300, 6] tensor.\n\n**Requirements:**\n- Model must be exported and loaded in the frame engine\n- Image must be JPEG or PNG format\n\n**Response includes:**\n- Detections with normalized [0,1] bounding boxes\n- Inference time in milliseconds\n- Image dimensions",
         "operationId": "test_model_inference_v1_models__model_name__test_post",
         "parameters": [
           {
@@ -11044,7 +10967,7 @@
     },
     "/v1/models/{model_name}/unload": {
       "post": {
-        "description": "Unload a model from Triton (files stay in the repository, reloadable).\n\nModel names include the engine suffix (`{name}_trt`, `{name}_trt_end2end`).\nSame guard as the delete routes: 403 for the configured detector / OCR\n(even with ``force``), 409 for core models without ``force``.",
+        "description": "Unload a model from the frame engine (files stay in the repository, reloadable).\n\nSame guard as the delete routes: 403 for the configured detector / OCR\n(even with ``force``), 409 for core models without ``force``.",
         "operationId": "unload_model_v1_models__model_name__unload_post",
         "parameters": [
           {

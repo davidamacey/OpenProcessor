@@ -19,10 +19,7 @@ ONE2ONE = 'one2one'
 NMS = 'nms'
 ONNX_OBJECTNESS = 'onnx_objectness'
 
-# The kinds an export job can carry: a ``.pt`` upload is one of these two. ``onnx_objectness`` is
-# the original YOLOv5 ONNX, which is probed and decoded but never exported here.
-HEAD_KINDS = (ONE2ONE, NMS)
-
+# ``onnx_objectness`` is the original YOLOv5 ONNX, which is probed and decoded but never converted.
 MAX_DET = 300
 NMS_IOU = 0.7
 NMS_CONF = 0.25

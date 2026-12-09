@@ -180,4 +180,6 @@ async def test_the_converter_runs_in_export_and_a_failure_raises_with_the_output
     assert seen['args'] == (tmp_path / 'best.pt', tmp_path / 'out', 'm', 1)
     assert 'conversion of best.pt failed (exit 1)' in str(err.value)
     # weights is imported from export/, so the converter runs there
-    assert str(promote_tasks.EXPORT_DIR) in str(err.value)
+    from src.services.models import convert_run
+
+    assert str(convert_run.EXPORT_DIR) in str(err.value)

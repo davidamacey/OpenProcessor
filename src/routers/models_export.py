@@ -1,12 +1,12 @@
 """
 Model upload and export routes.
 
-- POST /models/upload - Upload custom YOLO model (.pt file)
-- POST /models/{name}/export - Export uploaded model to TensorRT
+- POST /models/upload - Upload custom YOLO model (.pt or .onnx file)
+- POST /models/{name}/export - Convert an uploaded model again, as a new version
 - GET /models/export/{task_id} - Get export task status
 - GET /models/exports - List all export tasks
 
-The engine build runs in the model-export worker (the export image), not in the API: these
+The conversion runs in the model-export worker (the export image), not in the API: these
 routes start a ``model_export`` job for it and answer 503 when no worker consumes the
 ``gpu_export`` queue (409 ``feature_off`` with ``reason: footprint_off`` on a home footprint, which
 runs no export worker unless the owner starts one), 409 while the same model is being built. See
@@ -15,6 +15,7 @@ runs no export worker unless the owner starts one), 409 while the same model is 
 
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -24,20 +25,22 @@ from src.core.disk_space import DISK_GUARD
 from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
 from src.schemas.model_admin import ExportRequest
-from src.schemas.models import ExportFormat, ExportStatus, ExportTaskResponse, ExportTaskStatus
+from src.schemas.models import ExportStatus, ExportTaskResponse, ExportTaskStatus
 from src.services.models.model_export import (
     MIN_PT_BYTES,
-    PYTORCH_MODELS_DIR,
+    SOURCE_SUFFIXES,
     ExportWorkerUnavailableError,
-    check_pt_structure,
+    check_source_structure,
     check_triton_name,
     generate_triton_name,
     stage_uploaded_file,
+    stored_source,
 )
 from src.services.models.model_export_jobs import (
     ensure_not_building,
     get_export_task,
     list_export_tasks,
+    name_is_taken,
     require_export_consumer,
     start_export,
 )
@@ -53,8 +56,8 @@ MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
 _REFUSED: dict[int | str, dict[str, Any]] = {
     409: {
-        'description': 'An export of this model name is already active, or a home footprint runs '
-        'no export worker (`feature_off`)'
+        'description': 'An export of this model name is already active, the name belongs to a '
+        'model no upload created, or a home footprint runs no export worker (`feature_off`)'
     },
     503: {'description': 'The model-export worker service is not running'},
 }
@@ -92,36 +95,41 @@ def _started(job_id: uuid.UUID, params: dict[str, Any], created_at: datetime) ->
     '/upload', dependencies=[DISK_GUARD], response_model=ExportTaskResponse, responses=_REFUSED
 )
 async def upload_model(
-    file: UploadFile = File(..., description='YOLO11 .pt model file'),
-    triton_name: str | None = Form(default=None, description='Custom Triton model name'),
+    file: UploadFile = File(
+        ..., description='YOLO detection model: a .pt checkpoint or an .onnx export'
+    ),
+    triton_name: str | None = Form(default=None, description='Custom model name'),
     max_batch: int = Form(default=32, ge=1, le=128, description='Max batch size'),
-    formats: list[ExportFormat] = Form(default=[ExportFormat.TRT]),
     auto_load: bool = Form(default=True),
 ) -> ExportTaskResponse:
     """
-    Upload a YOLO11 model and start export to TensorRT.
+    Upload a YOLO detection model and have the frame engine serve it.
 
-    The export runs in the model-export worker. Use /models/export/{task_id} to check status.
-    Answers 503 when that worker service is not running and 409 while this model is being built.
+    The conversion runs in the model-export worker. Use /models/export/{task_id} to check status.
+    Answers 503 when that worker service is not running and 409 while this model is being
+    converted or when the name belongs to a model no upload created.
 
     **File Requirements:**
-    - Must be a .pt file (PyTorch checkpoint)
+    - A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)
     - Maximum size: 500MB
     - Must be a YOLO detection model (not segmentation, pose, etc.)
 
     **Export Process:**
-    1. The file's structure is checked (a zip archive with one data.pkl)
+    1. The file's structure is checked (a .pt is a zip archive with one data.pkl)
     2. It is kept beside its final path in pytorch_models/
     3. A model_export job is started for the model-export worker
-    4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO
-       detection model fails the job (the earlier weights of that name stay)
-    5. The worker loads the model into Triton (if auto_load=True)
+    4. The job loads a .pt in the restricted mode and converts the weights to the engine's own
+       format, checked against the source model on two public photos; a model that fails either is
+       refused and leaves nothing behind (the earlier weights of that name stay)
+    5. The verified weights, `config.pbtxt` and `labels.txt` are placed in the model repository
+       as a new version, and the worker loads the model into the engine (if auto_load=True)
 
     Returns task_id for status polling.
     """
     # Validate file extension
-    if not file.filename or not file.filename.endswith('.pt'):
-        raise HTTPException(status_code=400, detail='File must be a .pt model file')
+    suffix = Path(file.filename).suffix.lower() if file.filename else ''
+    if suffix not in SOURCE_SUFFIXES:
+        raise HTTPException(status_code=400, detail='File must be a .pt or an .onnx model file')
 
     # Read file content
     content = await file.read()
@@ -137,26 +145,30 @@ async def upload_model(
     await _require_worker()
 
     try:
-        name = generate_triton_name(file.filename, triton_name)
+        name = generate_triton_name(file.filename or '', triton_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    # Before the weights are replaced: a running build of this name is reading them.
     async with async_session_factory()() as session:
+        # Before the weights are replaced: a running conversion of this name is reading them.
         await ensure_not_building(session, name)
+        # A shipped or promoted model shares the repository's namespace; an upload must not become
+        # the version the engine serves in its place.
+        if await name_is_taken(session, name):
+            raise HTTPException(
+                status_code=409,
+                detail=f'{name!r} is a model in the repository that no upload created; use another name',
+            )
 
     try:
-        staged = await stage_uploaded_file(content, name)
+        staged = await stage_uploaded_file(content, name, suffix)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-
-    format_strs = [f.value for f in formats]
 
     try:
         started = await start_export(
             triton_name=name,
-            pt_file=staged.final_path,
+            source_file=staged.final_path,
             max_batch=max_batch,
-            formats=format_strs,
             auto_load=auto_load,
             new_version=True,
             staged=staged,
@@ -178,20 +190,15 @@ async def export_model(
     request: ExportRequest,
 ) -> ExportTaskResponse:
     """
-    Export an uploaded PyTorch model to TensorRT.
+    Convert an uploaded model again and place the result as a new version.
 
-    The model must already exist in pytorch_models/ directory (from /upload).
-    Use this endpoint to re-export with different settings.
+    The model's weights must already be stored in pytorch_models/ (from /upload). Use this
+    endpoint to re-export with a different `max_batch`.
 
-    **Export Formats:**
-    - `trt`: TensorRT engine (the fused ONNX it is built from is kept)
-    - `onnx`: the fused ONNX only
-    - `all`: same as `trt`
-
-    Every detection family exports to one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,
+    Every detection family is served as one output, `output0 [300, 6]`: `x1, y1, x2, y2, score,
     class` per row, in letterboxed input pixels.
 
-    The export runs in the model-export worker (503 when it is not running). Returns task_id
+    The conversion runs in the model-export worker (503 when it is not running). Returns task_id
     for status polling.
     """
     try:
@@ -200,31 +207,21 @@ async def export_model(
         raise HTTPException(status_code=400, detail=str(e)) from e
     await _require_worker()
 
-    # Find the PyTorch model file
-    pt_file = PYTORCH_MODELS_DIR / f'{model_name}.pt'
+    source = stored_source(model_name)
+    if source is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f'Model {model_name} not found. Upload it first via POST /models/upload',
+        )
 
-    if not pt_file.exists():
-        # Try with common naming patterns
-        candidates = list(PYTORCH_MODELS_DIR.glob(f'{model_name}*.pt'))
-        if candidates:
-            pt_file = candidates[0]
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail=f'PyTorch model {model_name} not found. Upload it first via POST /models/upload',
-            )
-
-    structure_error = check_pt_structure(pt_file)
+    structure_error = check_source_structure(source)
     if structure_error is not None:
         raise HTTPException(status_code=400, detail=structure_error)
 
-    format_strs = [f.value for f in request.formats]
-
     started = await start_export(
         triton_name=model_name,
-        pt_file=pt_file,
+        source_file=source,
         max_batch=request.max_batch,
-        formats=format_strs,
         auto_load=request.auto_load,
         new_version=False,
     )

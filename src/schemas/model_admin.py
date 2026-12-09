@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from src.schemas.models import ExportFormat, ExportStatus
+from src.schemas.models import ExportStatus
 
 
 class ModelStatusResponse(BaseModel):
@@ -11,10 +11,9 @@ class ModelStatusResponse(BaseModel):
     name: str = Field(description='Model name')
     exists: bool = Field(description='Whether model files exist')
     pytorch_model: bool = Field(description='Whether .pt file exists in pytorch_models/')
-    triton_trt: bool = Field(description='Whether TRT model exists in Triton')
-    triton_trt_end2end: bool = Field(description='Whether TRT End2End model exists in Triton')
+    served: bool = Field(description="Whether the frame engine's model repository holds the model")
     triton_status: str | None = Field(
-        default=None, description='Triton model status (READY, LOADING, etc)'
+        default=None, description='Frame engine model state (READY, LOADING, UNAVAILABLE)'
     )
     export_status: ExportStatus | None = Field(
         default=None, description='Current export status if exporting'
@@ -28,8 +27,7 @@ class TestInferenceResponse(BaseModel):
     """Response for test inference."""
 
     model_name: str
-    track: str = Field(description='Inference track used (B or C)')
-    backend: str = Field(description='Inference backend (triton)')
+    backend: str = Field(description='Inference backend (frame-engine)')
     num_detections: int
     detections: list[dict]
     image: dict = Field(description='Image dimensions (height, width)')
@@ -39,17 +37,13 @@ class TestInferenceResponse(BaseModel):
 class ExportRequest(BaseModel):
     """Request body for model export."""
 
-    formats: list[ExportFormat] = Field(
-        default=[ExportFormat.TRT],
-        description='Export formats to generate',
-    )
     max_batch: int = Field(
         default=32,
         ge=1,
         le=128,
-        description='Maximum batch size for dynamic batching',
+        description="The model's max_batch_size in its config: the most images the engine runs together",
     )
     auto_load: bool = Field(
         default=True,
-        description='Automatically load model into Triton after export',
+        description='Load the model into the frame engine once it is placed',
     )
