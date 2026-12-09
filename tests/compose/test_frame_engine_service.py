@@ -31,7 +31,9 @@ def test_the_engine_mounts_the_model_repository_read_only_and_serves_every_famil
     assert './models:/models:ro' in engine['volumes']
     env = {e.split('=', 1)[0]: e.split('=', 1)[1] for e in engine['environment']}
     assert env['OP_FRAME_ENGINE_MODEL_DIR'] == '/models'
-    assert env['OP_FRAME_ENGINE_NATIVE_FAMILIES'] == 'yolo,pe,clip,plate,faces,ocr'
+    assert env['OP_FRAME_ENGINE_NATIVE_FAMILIES'] == (
+        '${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}'
+    )
     assert env['OP_FRAME_ENGINE_PRELOAD'].startswith('${OP_MODEL_PRELOAD:-')
 
 

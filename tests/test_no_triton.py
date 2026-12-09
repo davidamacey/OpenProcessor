@@ -45,11 +45,13 @@ _RETIRED_HOMES = (
     'tests/test_env_surface.py',
     'tests/config/test_retired_env.py',
     'tests/config/test_retired_env_model_names.py',
+    'tests/compose/test_engine_callers_env.py',
     'tests/installer/test_env_upgrade.py',
 )
 
 _PY_CUTOVER = (
-    'v8-py-cutover: the Triton client, router, promote path, harness stand-in and their tests'
+    'the Triton-final lane (after v8-py-cutover): the Triton client, router, promote path,'
+    ' harness stand-in and their tests'
 )
 _RUST_REMOVAL = 'rust removal after tensor-dyn: the engine settings and the N0 bed still speak the Triton protocol'
 _EXPORT_LANE = 'a later export lane: the TensorRT builders of export/'
@@ -58,7 +60,6 @@ _HELM = 'the Helm chart rework: its GPU pod still runs Triton (templates/triton.
 _PY_CUTOVER_PATHS = (
     'src/services/models/server_status.py',
     'tests/clients/test_promote_on_engine.py',
-    'tests/config/test_frame_engine_url.py',
     'docker/test/README.md',
     'docker/test/compose.built.yml',
     'docker/test/compose.real-engine.yml',

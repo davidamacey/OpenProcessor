@@ -31,7 +31,7 @@ _BUILD_SHA_SERVICES = (
 _BUILD_SHA_DOCKERFILES = (
     (REPO_ROOT / 'Dockerfile', 'api'),
     (REPO_ROOT / 'Dockerfile', 'export'),
-    (REPO_ROOT / 'Dockerfile', 'segmenter'),
+    (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile', None),
     (REPO_ROOT / 'Dockerfile', 'ml'),
     (REPO_ROOT / 'Dockerfile', 'trainer'),
     (REPO_ROOT / 'Dockerfile', 'render'),

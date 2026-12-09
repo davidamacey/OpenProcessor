@@ -130,6 +130,8 @@ services:
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
       OP_MODEL_REPO: /models
       TRITON_URL: frame-engine:8001
+      OP_FRAME_ENGINE_URL: frame-engine:8001
+      OP_FRAME_ENGINE_NATIVE_FAMILIES: ${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       # The front's internal listener (never published) and bulk_ingest_run's batches.
       OP_PHOTO_PATH_URL: http://api:8001
       OP_API_LOOPBACK_URL: http://api:8000
@@ -228,6 +230,8 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
       CUDA_CACHE_MAXSIZE: "1073741824"
+      OP_FRAME_ENGINE_URL: frame-engine:8001
+      OP_FRAME_ENGINE_NATIVE_FAMILIES: ${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
       OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
       OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
