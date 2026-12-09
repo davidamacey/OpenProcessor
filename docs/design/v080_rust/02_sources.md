@@ -255,7 +255,7 @@ refuses it; the run above used a copy with `passed` forced true. The native devi
 exported graph to 5e-6, so the weights are right and the converter's NumPy reference or its limit needs a look
 (the residual stream of a 24-block ViT-L has large outlier channels; a limit relative to the maximum is tight there).
 
-Not run in stage D, and why: PP-OCRv6 det and rec, MobileCLIP image and text towers, PE text tower, the plate detector and
+Not run in stage D (all but the plate detector were run in wave 1b below), and why: PP-OCRv6 det and rec, MobileCLIP image and text towers, PE text tower, the plate detector and
 reader, YOLO11 (detect, segment, pose) and YOLO26 segment and pose on real weights: no real-weights harness exists for
 those crates yet (only the three above were written, plus the YOLO FP16 leg), and the lane's time went to the reds above.
 Their tiny-model device legs pass (stage C). The raw detection head is not exposed by the engine, so the card's raw-head
@@ -265,6 +265,128 @@ bars (box 1e-3 px, score 1e-4 on the head) were judged on the decoded rows.
 directory): `cargo test --release --lib -- --ignored attention_d256` passes on the card. `tests/parity.rs` and the other
 ignored stage tests need fixtures that `scripts/reference.py dump` writes from the PyTorch reference on `sam3.pt`, a
 checkpoint of the gated `facebook/sam3` repository (a Hugging Face token and Meta's licence acceptance); stopped there.
+Run in wave 1b below.
+
+### Wave 1b: real-weights parity for every other family (9 Dec 2026, lane v8-g1b-parity)
+
+RTX A6000 (sm_86), GPU 0 only, `CUDAKIT_REQUIRE_GPU=1`, base `int/v080` 3831142168, no kernel source changed. The
+tools are `scripts/native_parity/real_inputs.py` (planar `uint8` inputs from public photos), `real_oracle.py` (the FP32
+references) and `real_compare.py` (the judge, which reads the bars of the `native` profile); the harnesses are
+`tests/real_model_gpu.rs` of `yolors` and `ppocr_rs`, `tests/real_clip_gpu.rs` and `real_plate_gpu.rs` of `vit_rs`.
+Weights were converted by `export/weights/*.py` in `davidamacey/openprocessor-export:0.7.0` (every converter's own
+check passed, worst relative error 3.9e-5 for the PP-OCRv6 recogniser, 1.2e-5 or less for the rest), the engine ran FP32
+in batches of 8 and every row alone (BI-1). Inputs are public: 64 COCO val2017 photos letterboxed to 640 (`coco_va_200`),
+32 of them squashed to 256 for MobileCLIP, 32 COCO-Text photos at 640 x 640 and 736 x 960, 32 SVT word crops at 48 x 160
+and 48 x 320, 64 Open Images plate crops at 64 x 128, 20 fixed prompts. References: Ultralytics 8.4.220 PyTorch FP32 on
+the CPU (`.pt` of the public release assets v8.4.0) for YOLO; ONNX Runtime 1.30 CPU FP32 (`ORT_DISABLE_ALL`, one thread)
+on the graph each engine is built from, with the same in-graph `uint8` prefix, for the rest.
+
+| Family | Inputs | Measured | Bar (plan section 7) | Verdict |
+|---|---|---|---|---|
+| YOLO11 s detect | 64 photos | rows at score 0.25 (NMS recipe): 489 of 489 found, none extra, min IoU 0.99999; box max abs 6.2e-4 px; score 4.6e-6 | 1e-3 px; 1e-4; identical keep set | pass |
+| YOLO11 s segment | 64 photos | 498 of 498 rows; box 7.6e-4 px; score 4.1e-6; mask IoU min 0.99997, differing pixels at most 2.4e-6 of a mask | box and score as detect; mask: none in the profile | pass; mask figures proposed below |
+| YOLO11 s pose | 64 photos | 127 of 127 rows; box 1.5e-4 px; score 1.5e-6; key points 5.6e-4 px; visibility 4.1e-6 | box and score as detect; key points: none | pass |
+| YOLO26 s pose | 64 photos | 120 rows at 0.25, 175 at 0.05, all found; box 4.3e-4 px; score 3.9e-5; key points 5.8e-4 px; visibility 8.9e-6 | as above | pass |
+| YOLO26 s segment | 64 photos | 483 rows at 0.25, 1,092 at 0.05, all found, none extra; box 8.6e-4 px at 0.25 but 2.2e-3 px at 0.05; score 1.18e-4; mask IoU min 0.99808, differing pixels at most 6.3e-5 | 1e-3 px; 1e-4 | **miss, below** (box at 0.05 and score) |
+| MobileCLIP2 S2 image | 32 photos at 256 | cosine min 1.0000000 (0.99999999995), max abs 1.6e-6 | cosine 0.99999 | pass |
+| MobileCLIP2 S2 text | 20 prompts, 77 ids | cosine min 1.0000000, max abs 3.0e-7 | cosine 0.99999 | pass |
+| PE-Core text | 20 prompts, 32 ids | cosine min 1.0000000, max abs 2.4e-7 | cosine 0.99999 | pass |
+| PP-OCRv6 recogniser | 32 word crops at two widths | probabilities max abs 9.5e-6 (width 160), 2.6e-5 (320); greedy reading identical on every line | 1e-4; identical text | pass |
+| Plate reader | 64 plate crops | probabilities max abs 9.2e-6; reading identical on every crop | 1e-4; identical text | pass |
+| PP-OCRv6 detector | 16 + 16 photos at 640 x 640 and 736 x 960 | probability map max abs 1.8e-4 and 5.1e-4 (145 of 6.6 million pixels above 1e-4 over 16 photos at 640 x 640, 1,107 of 11.3 million at 736 x 960, all where the map is between 0.3 and 0.65); no pixel on the other side of the 0.3 cut | 1e-4 | **miss, below** |
+| Plate detector | none | not run: yolors refuses the file, below | 1e-3 px; 1e-4 | **blocked, below** |
+| BI-1 (batch of 8 against alone) | every family above | bit-identical (first image of the 8 for YOLO) | identical | pass |
+| PE-Core converter check | real L14 checkpoint | worst relative error 6.8e-6 against a float64 reference, `verification.passed` true | 1e-4 | fixed, below |
+
+The FP16 rungs were not part of this lane. The raw detection head is not exposed by the engine, so the head bars were
+judged on the decoded rows, as in wave 1. DB box decode of the OCR detector is rung 1 (bit-identical, `golden_ocr`)
+and not model dependent; here the detector is judged on its map and on the pixels either side of the 0.3 cut.
+
+**Misses, with their root cause.**
+
+- *PP-OCRv6 detector, map max abs 1.8e-4 to 5.1e-4 against the 1e-4 bar.* Not a layout or weight defect: the sorted
+  values of every map agree with ONNX Runtime to 7e-5, the batch of 8 equals each image alone bit for bit, and the
+  weights verify. The error is FP32 rounding. A float64 run of the converted weights (`ppocr_numpy` with float64 tensors,
+  images 0 and 5) gives the truth: ONNX Runtime is 1.2e-5 and 7.3e-6 from it, the NumPy FP32 forward 3.1e-6 and 3.5e-6,
+  the engine 7.1e-5 and 1.4e-4. So the engine is 6 to 19 times further from the truth than the other FP32
+  implementations. The cause is the order of its sums: the host
+  emulation of the same kernels (`HostSession`, plain sequential FP32 sums, images 0 and 5) agrees with the device to 5.4e-6
+  and is 7.0e-5 and 1.4e-4 from ONNX Runtime, so the device does what the kernels say; `conv_nhwc_f32` adds the products of
+  a window in one sequential order (up to 864 terms measured; the detector's wider convolutions have more), where ONNX
+  Runtime and NumPy sum in blocks. Where the
+  map is steep a logit error of 1e-3 shows as 2.5e-4, which is where all the pixels above 1e-4 sit. The bar was set before any
+  measurement (plan section 7) and is kept; the detector does not meet it on real photos, and nothing here decides
+  between a kernel change (blocked or pairwise accumulation in `conv_nhwc_f32`) and a bar of 6e-4 with this evidence.
+  The decision is the owner's.
+- *YOLO26 s segment, score 1.18e-4 and box 2.2e-3 px at score 0.05 against 1e-4 and 1e-3.* The reference's own FP32 noise
+  is of the same size: PyTorch FP32 against the same model in float64 gives score 5.0e-5 and box 3.0e-4 px, the engine
+  against float64 6.8e-5 and 3.4e-4 px (12 photos, rows at 0.25). Two FP32 implementations of this network cannot be told apart to better than the sum, so the bars are tighter than an FP32 against FP32
+  comparison can resolve on this head; the YOLO11 segment, YOLO11 and YOLO26 pose heads and the YOLO26 s detector of
+  wave 1 are inside them. Mask IoU of 0.998 on 483 rows has no bar yet.
+- *Plate detector blocked.* The published plate detector (`identity_text_detector`, YOLO26 n, one class) keeps the class
+  tower of the 80-class model it was trained from: `model.23.one2one_cv3.0.0.1.conv.weight` is `[80, 64, 1, 1]`.
+  Ultralytics sets the width at construction (`c3 = max(ch[0], min(nc, 100))` of the class count it was built with);
+  the converter handles it (`_skeleton(.., tower_nc)`) and the folder converted on 8 Dec records the real widths in its
+  structure, but `yolors` derives the width from the class count (`heads/branches.rs`, `branches`) and refuses the file:
+  `the architecture needs [64, 64, 1, 1]`. Both converted folders (`_pt` and `_onnx`) fail alike. A re-conversion from the
+  ONNX with the current converter stops at its own check (`faces.scores` 1.24e-4 against 1e-4, a one-class model that finds
+  nothing on the faces photo, so the relative error is taken over scores near 1e-3). Fix needed in two places: the class
+  tower width read from the manifest by `yolors`, and the converter's check of a head whose rows are all below the
+  detection threshold.
+
+**Proposed bars where none exists.** From the measured noise of FP32 against FP32 (YOLO11 and YOLO26 s, 64 photos):
+mask IoU at least 0.995 per matched row (measured at least 0.998) and differing mask pixels at most 2e-4 of a mask
+(measured at most 6.3e-5); key points 2e-3 px (measured at most 5.8e-4) and visibility 1e-4 (measured at most 8.9e-6);
+box and score as the detection bars at score 0.25, with the `yolo26s` segment head listed above as the open case.
+
+**Converter findings fixed in the lane** (tests that failed first, in `tests/export/`):
+
+- `weights.pe`: the check compared the float64 NumPy forward with PyTorch's float32 forward, whose own rounding is 1.7e-4
+  to 9e-4 at the final norm of the real ViT-L (outlier channels). The NumPy forward was right (7e-6 from a float64
+  PyTorch), the limit was right; the reference is now the float64 copy of the model.
+- `weights.yolo`: a photo the source finds no row on (the real pose model on the converter's street photo) refused the
+  whole conversion; it is now compared as empty, and refused only when no photo gives a row.
+- `weights.pe_text`: the real checkpoint is a full `CLIP`, so the file got the image tower's tensors and the check
+  called `CLIP.forward(image)`; it now writes the text tower only and calls `encode_text`.
+- The MobileCLIP converter reads the checkpoint of `apple/MobileCLIP2-S2` (`image_encoder.*`, `text_encoder.*`); the
+  `mobileclip2_s2.pt` in the model cache is the OpenCLIP packaging (`visual.trunk.*`, `text.*`) and is refused. The Apple
+  file converts, and its engine output equals the ONNX Runtime output of the OpenCLIP-based export to 1.6e-6.
+
+**Per-kernel device legs** (`crates/gpu_nn/tests/gpu/conv.rs` and `convmma.rs`; the figures are against the f64 oracle):
+
+| Kernel row | Device figure | Row |
+|---|---|---|
+| `conv_nhwc_f32` | five cases: relative L2 up to 4.9e-7, max abs up to 1.07e-4 (864 terms) | holds (1.1e-6, 2e-4) |
+| `conv_first_u8_f32` | plain and centred: relative L2 1.0e-7, max abs 4.8e-7 | holds |
+| `conv_dw_f32` | with and without a multiplier: relative L2 up to 7.5e-8, max abs 4.8e-7 | holds (class) |
+| `yolo_dfl_f32` | relative L2 7.8e-8, max abs 1.9e-6 | holds |
+| `yolo_attn_f32` | relative L2 1.3e-7, max abs 1.5e-7, value copy exact | holds (class) |
+| `convmma_f16_t*` (five tiles, five cases) | at most 2 ulp; up to 3 of 1,024 elements differ (2.9e-3); relative L2 up to 2.4e-6; max abs up to 4.9e-4 | **misses** (8e-4, 2e-8, 2e-6) |
+| `convmma_attn_f16` (arm B, fused) | relative L2 3.1e-4, max abs 2.4e-4 | holds |
+| `convmma_first_u8_f16` | plain and centred: 0 of 960 differ | holds (class) |
+| `convmma_dw_f16` | plain exact; multiplier 3 of 4,320 one step off, relative L2 1.7e-7 | holds |
+| FP16 casts and overflow flag | exact one way, rounded once the other; flag set for 70,000, an infinity and a NaN, clear otherwise | exact |
+
+The tile rows miss because their limits came from the host emulation, whose accumulation order made fewer elements cross an FP16
+rounding boundary than the tensor cores' do: at most 2 ulp, and one element in 340 flips, in line with the FP32 accumulation
+noise of an 864-term sum (about 2e-6 relative) over an FP16 step of 4.9e-4. Nothing is wrong with the kernel. The limits are
+left as they were, with the finding in each row's reason, because widening a limit is the owner's decision; twice the device
+figures would be `max_differing_fraction` 6e-3, `max_rel_l2` 5e-6, `max_abs` 1e-3 (the planted defects of the host test, a 0.5 % gain
+error and a missing scale, stay far outside them). The device test of the tiles is red against the present rows until then.
+Arm A of the attention runs through the YOLO FP16 model run only.
+
+**Stage E, sam3rs (wave 1b).** `sam3.pt` of `facebook/sam3` (3,450,062,241 bytes, sha256 `9999e234...cf8c9e`) was already in the
+segmenter's model cache; no download and no token were used, and the safetensors weights came from the ungated mirror the
+script fetches (hashes verified). `scripts/reference.py dump` (the segmenter image, FP32, TF32 off) wrote the four fixtures;
+`tests/parity.rs` passes in all three precision modes (worst over 43 checks: FP32 score 0.0008, box 0.02 px, mask IoU 0.99866;
+TF32 0.0051, 0.12 px, 0.99866; BF16 0.0098, 1.02 px, 0.99635; the gate is score 0.01, box 0.5 % of the longer side, mask IoU 0.99;
+batched points against single calls in FP32: score 0.00000, IoU 0.99991). The ignored tests pass: `stages`, `attention_d256`,
+`gpu_fill_matches_the_host_flood_fill`, and, after `scripts/fetch-clips.sh` and `scripts/video_reference.py dump` (a `git`
+stub in the container: the script only reads a commit id), `video_stages` and `video_e2e`.
+
+**GPU memory.** Sampled every 0.5 s: the sam3rs parity run reached 6,391 MiB on the card (1,570 MiB of that was other
+processes), so about 4.8 GiB for the lane; the model-crate runs peaked at about 1.8 GiB (a sample of 3,089 MiB during YOLO26 s
+segment, 1,305 MiB of it another process's video engine). The 40 GB cap was never approached.
 
 ### Window WG and family decisions
 
