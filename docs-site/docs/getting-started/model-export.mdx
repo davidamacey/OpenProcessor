@@ -15,7 +15,7 @@ build (PE-Core for curation).
 
 Every target below runs in a one-shot `model-export` container
 (`docker compose -p <project> run --rm model-export ...`): the export image
-holds TensorRT, ModelOpt and the export scripts, and the API image holds none
+holds the converters, PyTorch and the ONNX tools, and the API image holds none
 of them. It needs no running stack. On an installed directory, use
 `./openprocessor models install [--only GROUP]` instead of these targets
 (groups: `preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`).
@@ -29,15 +29,15 @@ in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face
 
 | Model | Purpose |
 |---|---|
-| `yolov11_small_trt_end2end` | Object detection (TensorRT, fused `[300, 6]` output in letterboxed pixels) |
+| `yolov11_small_trt_end2end` | Object detection (fused `[300, 6]` output in letterboxed pixels) |
 | `scrfd_10g_bnkps` | Face detection + 5-point landmarks |
 | `arcface_w600k_r50` | Face embedding, 512-dim |
-| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | The frame engine's builds of the two face models: uint8 input `images`, normalization in the graph (SCRFD `(x-127.5)/128`, ArcFace `(x-127.5)/127.5` as InsightFace `ArcFaceONNX` does). The faces group builds them with `--uint8`; the face routes run on these, so Triton loads only them at start and the installer loads and requires only them; the FP32 pair above loads on demand |
+| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | The frame engine's uint8 variants of the two face models: uint8 input `images`, normalization in the graph (SCRFD `(x-127.5)/128`, ArcFace `(x-127.5)/127.5` as InsightFace `ArcFaceONNX` does). the face routes run on these, so the engine loads only them at start and the installer loads and requires only them; the FP32 pair above loads on demand |
 | `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | CLIP image/text embeddings, 512-dim |
-| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | The frame engine's builds of the two OCR models: uint8 BGR input `x`, the normalization in the graph (detector: ImageNet mean/std; recognizer: `x/127.5 - 1`), and for the recognizer the arg-max over the 18,710 character probabilities in the graph (`indices` and `scores`, no probability tensor to the host). The `ocr` group builds only these two |
+| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | The frame engine's uint8 variants of the two OCR models: uint8 BGR input `x`, the normalization in the graph (detector: ImageNet mean/std; recognizer: `x/127.5 - 1`), and for the recognizer the arg-max over the 18,710 character probabilities in the graph (`indices` and `scores`, no probability tensor to the host). The `ocr` group installs only these two |
 | `pe_image_encoder` | PE-Core image embedding of whole frames, 1024-dim, 336 input (curation) |
 | `pe_crop_encoder` | The same PE-Core weights built at a 224 input: the embedding of each object crop (letterboxed whole), 1024-dim, a vector space of its own |
-| `pe_text_encoder` | PE-Core text embedding for semantic search (TensorRT FP16, GPU) |
+| `pe_text_encoder` | PE-Core text embedding for semantic search (GPU) |
 
 ## Core models
 
@@ -50,25 +50,23 @@ in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face
 | `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recognizer pairs |
 
 Nothing is built at install: each model's verified weights are copied into `models/<name>/1/` and the frame
-engine loads its preload list at start. `make export-onnx` writes the fused detector ONNX only;
-`make export-status` and `make models-list` show what exists and what the engine has loaded.
+engine loads its preload list at start. `make models-list` shows what exists and what the engine has loaded.
 
 A model install is a download and a hash check, so the whole set takes minutes; time it on your link.
 
 ## YOLO26 alongside YOLO11
 
-YOLO26 uses the stock Ultralytics exporter and produces a natively
-NMS-free, single-tensor engine (no plugin). One Triton instance serves
-both families; the API reads each model's output format from Triton
-metadata.
+Both families end in the same fused `[300, 6]` tensor, so the engine serves them the same way; only the
+converter's export recipe differs (`src/domain/model_families.py`). Upload a YOLO26 `.pt` (see
+[Your own models](#your-own-models)) or convert it by hand:
 
 ```bash
-docker compose -p openprocessor run --rm model-export python /app/export/export_yolo26.py --models small
-curl -X POST http://localhost:4603/models/yolo26_small_trt/load
-curl -X POST "http://localhost:4603/detect?model_name=yolo26_small_trt" -F "image=@photo.jpg"
+docker compose -p openprocessor run --rm --no-deps -T model-export bash -c \
+  'cd /app/export && python -m weights.yolo convert /app/pytorch_models/yolo26s.pt --out /app/models/yolo26_small/1 --name yolo26_small'
+curl -X POST http://localhost:4603/models/yolo26_small/load
+curl -X POST "http://localhost:4603/detect?model_name=yolo26_small" -F "image=@photo.jpg"
 ```
 
-Set `YOLO_MODEL=yolo26_small_trt` to make it the default detector.
 Models load and unload at runtime through `POST /models/{name}/load` and
 `POST /models/{name}/unload`. Loading a model that is already loaded unloads it first, waits (up
 to 30 seconds) until it is no longer ready, then loads it: a model is never reloaded in place after its files changed. That model answers unavailable for a second
@@ -78,29 +76,22 @@ or two; the export, promote, repair and setup steps follow the same rule.
 
 Curation stores a 1024-dim `pe_embedding` per item from Meta's
 PE-Core-L14-336. Semantic search, near-duplicate detection, residual
-clustering and the embedding plot all run on it. The Triton model names
-are `pe_image_encoder` (TensorRT, input `images [B,3,336,336]`,
+clustering and the embedding plot all run on it. The model names
+are `pe_image_encoder` (input `images [B,3,336,336]`,
 output `image_embeddings [B,1024]`, the vector of a whole frame), `pe_crop_encoder` (the same weights at
-`images [B,3,224,224]` by default or `[B,3,336,336]` with `PE_CROP_SIZE=336`, the vector of each object crop; `PE_CROP_MODEL` and `PE_CROP_SIZE`) and `pe_text_encoder` (a TensorRT
-FP16 plan, one GPU instance, about 0.7 GB of GPU memory). Both are already in Triton's
-default `OP_MODEL_PRELOAD` list in `docker-compose.yml`.
+`images [B,3,224,224]` by default or `[B,3,336,336]` with `PE_CROP_SIZE=336`, the vector of each object crop; `PE_CROP_MODEL` and `PE_CROP_SIZE`) and `pe_text_encoder` (one GPU instance, about 0.7 GB of GPU memory). All three are already in the
+frame engine's default `OP_MODEL_PRELOAD` list in `docker-compose.yml`.
 
 ```bash
 ./openprocessor models install --only pe
 ```
 
-The `pe` group installs the verified weights pairs of the three encoders. The steps that produce those
-pairs (run by the maintainers when a release publishes them) are:
+The `pe` group installs the verified weights pairs of the three encoders. The maintainers produce those
+pairs with the converters `weights.pe` and `weights.pe_text` when a release publishes them; `make pe-download`
+downloads and SHA-256 verifies the pinned checkpoint into the HuggingFace cache (the repo is not gated).
 
-| Target | Step |
-|---|---|
-| `make pe-download` | Download and SHA-256 verify the pinned checkpoint into the HuggingFace cache (the repo is not gated) |
-| `make pe-export-image` | Image tower to `pytorch_models/pe_image_encoder.onnx` |
-| `make pe-export-crop` | Crop tower to `pytorch_models/pe_crop_encoder.onnx` (the same weights at 224) |
-
-`make pe-text-status` (`GET /health/pe_text`) shows whether Triton's shared
-GPU `pe_text_encoder` is ready. Text encoding is Triton-only; the
-`OP_PE_TEXT_*` variables are retired.
+`make pe-text-status` (`GET /health/pe_text`) shows whether the engine's
+`pe_text_encoder` is ready. The `OP_PE_TEXT_*` variables are retired.
 
 ## Your own models
 
@@ -108,10 +99,14 @@ GPU `pe_text_encoder` is ready. Text encoding is Triton-only; the
 |---|---|
 | `POST /models/upload`, `POST /models/{name}/export` | Upload and export through the API instead of the CLI |
 
-The two API routes queue the TensorRT build for the `model-export-worker` service (the export
-image; the API image has no TensorRT). Start it with
+The two API routes queue a `model_export` job for the `model-export-worker` service (the export
+image; the API image has no PyTorch). Start it with
 `docker compose --profile export up -d model-export-worker`; while it is down both routes answer
-`503` naming it.
+`503` naming it. An upload is a `.pt` or the `.onnx` of an Ultralytics export; the worker converts it
+with the native converter of the family, checks the written weights against PyTorch (or ONNX Runtime) on two
+public photos, and places a new version of the model under its own name. A file that fails the check, is not a
+detector, or names a model no upload created is refused with a typed error and leaves nothing behind. Precision
+is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`), not an option of the job.
 
 A training run you promote from the curation subsystem is written into
 the model repository and loaded for you. The model is named for the
