@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_frame::slab::aligned;
+use gpu_frame::input_arena::free_list::aligned;
 use gpu_frame::{CallError, OutputTensor, SlabState, SliceError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;

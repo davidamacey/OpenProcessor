@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpu_frame::OutputTensor;
-use gpu_frame::{Context, FramePool, Region};
+use gpu_frame::{Context, FramePool, InputArena};
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
@@ -199,7 +199,7 @@ impl GpuPipeline {
             FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap))
         })?;
         let input_bytes = usize::try_from(u64::from(s.input_mib) * MIB).unwrap_or(usize::MAX);
-        let region = step("input region", || Region::new(&ctx, input_bytes))?;
+        let arena = step("input arena", || InputArena::new(&ctx, input_bytes))?;
         let lanes = lane_count(s, &ctx);
         let cfg = GpuConfig {
             lanes,
@@ -210,7 +210,7 @@ impl GpuPipeline {
             stage_sync: s.stage_sync,
         };
         let gpu = Arc::new(step("lanes, kernels and pools", || {
-            Gpu::start(&ctx, frames, region, &cfg, Arc::clone(&native.process))
+            Gpu::start(&ctx, frames, arena, &cfg, Arc::clone(&native.process))
         })?);
         let (major, minor, patch) = gpu.nvjpeg_version();
         tracing::info!(
@@ -322,7 +322,7 @@ impl Pipeline for GpuPipeline {
         self.ready.store(!lost, Ordering::Release);
         let m = self.metrics();
         self.native.process.sample(&m.models, &self.native.names);
-        let usage = self.gpu.region().usage();
+        let usage = self.gpu.arena().usage();
         let gauge = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
         m.slab_in_use.set(gauge(usage.in_use as u64));
         m.slab_peak.set(gauge(usage.peak as u64));

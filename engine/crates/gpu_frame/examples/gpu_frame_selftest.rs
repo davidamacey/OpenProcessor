@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use gpu_frame::{
-    ByteCount, CancelToken, Context, DeviceCap, DeviceRange, FramePool, Lanes, PinnedBuf, Region,
-    Stream,
+    ByteCount, CancelToken, Context, DeviceCap, DeviceRange, FramePool, InputArena, Lanes,
+    PinnedBuf, Stream,
 };
 
 struct Args {
@@ -307,9 +307,9 @@ async fn decode_checks(
     );
 }
 
-/// The input region: one allocation and a slice of it, given back when dropped.
+/// The input arena: one allocation and a slot of it, given back when dropped.
 async fn region_checks(r: &mut Report, args: &Args, ctx: &Arc<Context>) {
-    let region = match Region::new(ctx, args.input_mib << 20) {
+    let region = match InputArena::new(ctx, args.input_mib << 20) {
         Ok(region) => region,
         Err(e) => {
             r.line("region", Err(e.to_string()));

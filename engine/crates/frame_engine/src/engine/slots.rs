@@ -115,9 +115,9 @@ impl Drop for WaitOnDrop {
     }
 }
 
-/// One model input: its slice of the input region.
+/// One model input: its slot of the input arena.
 pub struct Input {
-    pub(super) slice: gpu_frame::Slice,
+    pub(super) slice: gpu_frame::InputSlot,
     /// Set when the job that wrote the slice handed its work off by event instead of waiting for
     /// its stream: the model's stream waits for it, and the slot goes back to the region only
     /// once the model's read of it is done.
@@ -125,8 +125,8 @@ pub struct Input {
 }
 
 impl Input {
-    /// A slot of the region, not written by a job that handed off by event.
-    pub(super) fn new(slice: gpu_frame::Slice) -> Self {
+    /// A slot of the arena, not written by a job that handed off by event.
+    pub(super) fn new(slice: gpu_frame::InputSlot) -> Self {
         Self { slice, ready: None }
     }
 }

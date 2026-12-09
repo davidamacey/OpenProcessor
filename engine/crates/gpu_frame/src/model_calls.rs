@@ -1,5 +1,5 @@
-//! The model call, behind one interface (plan 17 sections 1.5 and 2.0): inputs are slices of the
-//! input region, the answer is the named output tensors or a typed error. The engine's in-process
+//! The model call, behind one interface (plan 17 sections 1.5 and 2.0): inputs are slots of the
+//! input arena, the answer is the named output tensors or a typed error. The engine's in-process
 //! runtime is the filling (`frame_engine::models`, v0.8.0 plan section 6.1).
 //!
 //! A call's future owns nothing but borrows: the slices it reads stay with the caller, who
@@ -12,9 +12,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use tokio::time::Instant;
 
-use crate::region::Slice;
+use crate::input_arena::InputSlot;
 
-/// One input tensor read from a region slice.
+/// One input tensor read from an arena slot.
 #[derive(Debug)]
 pub struct InputTensor<'a> {
     /// The input's name in the model's configuration.
@@ -23,8 +23,8 @@ pub struct InputTensor<'a> {
     pub datatype: &'a str,
     /// The shape, batch first.
     pub shape: &'a [i64],
-    /// The region bytes read as this input; the slice stays borrowed for the call.
-    pub slice: &'a Slice,
+    /// The arena bytes read as this input; the slot stays borrowed for the call.
+    pub slice: &'a InputSlot,
     /// The same bytes on the host when the caller holds them (a tensor call's request bytes), for
     /// a model that reads its input on the host (the text towers' token ids); `None` otherwise.
     pub body: Option<&'a Bytes>,

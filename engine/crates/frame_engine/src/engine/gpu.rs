@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use gpu_frame::{
     AllocError, ByteCount, CallError, CancelToken, Context, DecodeError, DeviceBuf, DeviceRange,
-    Encoder, Encoders, FramePool, InferCall, InputTensor, Lane, Lanes, ModelCalls, OutputTensor,
-    Refused, Region, SliceError, Stream, WorkerPool,
+    Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane, Lanes, ModelCalls,
+    OutputTensor, Refused, SliceError, Stream, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
@@ -123,7 +123,7 @@ pub struct Gpu {
     lanes: Lanes,
     launch: WorkerPool<LaunchThread>,
     finish: WorkerPool<FinishThread>,
-    region: Region,
+    arena: InputArena,
     calls: Arc<InProcess<CudaDevice>>,
     pub(super) wake: Notify,
     nvjpeg_device: Arc<ByteCount>,
@@ -134,8 +134,8 @@ fn pool_failed<E: std::fmt::Display>(what: &str, e: E) -> GpuFault {
 }
 
 impl Gpu {
-    /// The lanes, the pools and the kernels of the context's card; the model inputs are slices
-    /// of `region`, and `calls` runs the models.
+    /// The lanes, the pools and the kernels of the context's card; the model inputs are slots
+    /// of `arena`, and `calls` runs the models.
     ///
     /// # Errors
     ///
@@ -143,7 +143,7 @@ impl Gpu {
     pub fn start(
         ctx: &Arc<Context>,
         frames: FramePool,
-        region: Region,
+        arena: InputArena,
         cfg: &GpuConfig,
         calls: Arc<InProcess<CudaDevice>>,
     ) -> Result<Self, GpuFault> {
@@ -189,7 +189,7 @@ impl Gpu {
             lanes,
             launch,
             finish,
-            region,
+            arena,
             calls,
             wake: Notify::new(),
             nvjpeg_device,
@@ -211,9 +211,9 @@ impl Gpu {
         self.lanes.count()
     }
 
-    /// The input region the model inputs are slices of.
-    pub fn region(&self) -> &Region {
-        &self.region
+    /// The input arena the model inputs are slots of.
+    pub fn arena(&self) -> &InputArena {
+        &self.arena
     }
 
     /// The nvJPEG library version as `(major, minor, patch)`.
@@ -671,7 +671,7 @@ impl Gpu {
             outputs,
             deadline,
         } = call;
-        let region = &self.region;
+        let region = &self.arena;
         let mut slices = Vec::with_capacity(inputs.len());
         for input in &inputs {
             let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -740,12 +740,12 @@ impl Device for Gpu {
     }
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Input, SliceError> {
-        let slice = self.region.slice(bytes, wait).await?;
+        let slice = self.arena.slice(bytes, wait).await?;
         Ok(Input::new(slice))
     }
 
     fn slice_now(&self, bytes: usize) -> Result<Input, Refused> {
-        let slice = self.region.slice_now(bytes)?;
+        let slice = self.arena.slice_now(bytes)?;
         Ok(Input::new(slice))
     }
 
@@ -868,7 +868,7 @@ impl Gpu {
         crate::video::card::CardParts {
             ctx: Arc::clone(&self.ctx),
             frames: self.shared.frames.clone(),
-            region: self.region.clone(),
+            region: self.arena.clone(),
             encoders: self.lanes.encoders(),
             body: false,
         }
