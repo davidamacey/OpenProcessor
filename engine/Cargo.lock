@@ -1445,6 +1445,7 @@ dependencies = [
  "bytes",
  "clap",
  "crc32fast",
+ "faces_rs",
  "frame_engine_cubins",
  "gpu_frame",
  "gpu_nn",

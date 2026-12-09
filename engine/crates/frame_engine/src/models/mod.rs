@@ -8,6 +8,7 @@
 
 pub mod clip;
 pub mod config;
+pub mod faces;
 pub mod identity_text;
 pub mod in_process;
 pub mod job;
