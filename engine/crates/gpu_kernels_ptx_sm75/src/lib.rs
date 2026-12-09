@@ -21,6 +21,7 @@ const PTX: &[(&str, &str)] = files! { include_str;
     "conv.sm75.ptx",
     "yolo.sm75.ptx",
     "attn.sm75.ptx",
+    "obb.sm75.ptx",
 };
 
 const CUBINS: &[(&str, &[u8])] = files! { include_bytes;
@@ -66,6 +67,12 @@ const CUBINS: &[(&str, &[u8])] = files! { include_bytes;
     "attn.sm75.sm_89.cubin",
     "attn.sm75.sm_90.cubin",
     "attn.sm75.sm_120.cubin",
+    "obb.sm75.sm_75.cubin",
+    "obb.sm75.sm_80.cubin",
+    "obb.sm75.sm_86.cubin",
+    "obb.sm75.sm_89.cubin",
+    "obb.sm75.sm_90.cubin",
+    "obb.sm75.sm_120.cubin",
 };
 
 /// The PTX at `path`, such as `ptx/ncopy.sm75.ptx`, if this tier ships it

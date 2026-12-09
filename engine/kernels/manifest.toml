@@ -115,7 +115,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "obb"
-state = "source-only"
+state = "built"
 entry_points = [
     "obb_decode_f32",
     "obb_suppress_f32",
