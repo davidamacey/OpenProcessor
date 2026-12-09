@@ -1,0 +1,108 @@
+//! The interface the service holds: one model behind a bounded queue.
+
+use tokio::sync::oneshot;
+
+use crate::candidate::{Candidate, DEFAULT_MAX_CANDIDATES, DEFAULT_MIN_SCORE, MAX_CANDIDATES};
+use crate::decode::DecodedImage;
+use crate::error::SegmentError;
+
+/// The longest prompt text accepted, in bytes (the model's tokenizer reads far fewer).
+pub const MAX_PROMPT_BYTES: usize = 512;
+
+/// One text prompt of a job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PromptSpec {
+    /// What to segment for.
+    pub text: String,
+    /// Keep instances scoring strictly above this. The model itself keeps only scores above
+    /// [`DEFAULT_MIN_SCORE`], so a lower floor changes nothing.
+    pub min_score: f32,
+    /// Keep at most this many, best first.
+    pub max_candidates: usize,
+}
+
+impl PromptSpec {
+    /// A prompt with the defaults of a request that sets neither number.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            min_score: DEFAULT_MIN_SCORE,
+            max_candidates: DEFAULT_MAX_CANDIDATES,
+        }
+    }
+
+    /// Refuse a prompt the model cannot take.
+    ///
+    /// # Errors
+    ///
+    /// [`SegmentError::BadPrompt`] for empty or over-long text, a `max_candidates` of 0 or above
+    /// [`MAX_CANDIDATES`], or a `min_score` outside `[0, 1]`.
+    pub fn validate(&self) -> Result<(), SegmentError> {
+        if self.text.trim().is_empty() {
+            return Err(SegmentError::BadPrompt("text_prompt is empty".into()));
+        }
+        if self.text.len() > MAX_PROMPT_BYTES {
+            return Err(SegmentError::BadPrompt(format!(
+                "text_prompt is over {MAX_PROMPT_BYTES} bytes"
+            )));
+        }
+        if !(1..=MAX_CANDIDATES).contains(&self.max_candidates) {
+            return Err(SegmentError::BadPrompt(format!(
+                "max_candidates must be 1 to {MAX_CANDIDATES}"
+            )));
+        }
+        if !(0.0..=1.0).contains(&self.min_score) {
+            return Err(SegmentError::BadPrompt("min_score must be 0 to 1".into()));
+        }
+        Ok(())
+    }
+}
+
+/// One image and the prompts to run on it: the image is encoded once, every prompt reads that encoding.
+#[derive(Debug)]
+pub struct Job {
+    /// The image.
+    pub image: DecodedImage,
+    /// The prompts, in the order their results come back.
+    pub prompts: Vec<PromptSpec>,
+    /// Whether each candidate carries its polygon.
+    pub return_masks: bool,
+}
+
+/// One prompt's result: its candidates, or why this prompt alone failed.
+pub type PromptOutcome = Result<Vec<Candidate>, SegmentError>;
+/// A job's results, one per prompt in order, or why the whole job failed.
+pub type JobResult = Result<Vec<PromptOutcome>, SegmentError>;
+/// The pending answer of a submitted job. It resolves once; dropping it tells the model thread to skip
+/// the job if the job has not started.
+pub type Reply = oneshot::Receiver<JobResult>;
+
+/// Whether the model can take jobs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    /// The weights are still loading.
+    Loading,
+    /// The model will not load or has stopped, and will not without an operator. The text is the reason.
+    NotReady(String),
+    /// Jobs are accepted.
+    Ready,
+}
+
+/// The model behind the service. The real one is [`crate::SegmentModel`]; the service's tests use a stub.
+pub trait Segmenter: Send + Sync + 'static {
+    /// Whether jobs are accepted now.
+    fn status(&self) -> Status;
+
+    /// The device label `GET /health` reports.
+    fn device(&self) -> String;
+
+    /// Queue a job without waiting for room.
+    ///
+    /// # Errors
+    ///
+    /// [`SegmentError::NotReady`] while the model is not [`Status::Ready`], [`SegmentError::QueueFull`]
+    /// when the queue has no room (the caller answers 503, never waits), [`SegmentError::Stopped`]
+    /// when the model thread is gone.
+    fn submit(&self, job: Job) -> Result<Reply, SegmentError>;
+}

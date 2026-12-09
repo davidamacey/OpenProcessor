@@ -24,6 +24,7 @@ members = [
     "crates/op_print",
     "crates/op_phone_core",
     "crates/op_phone_ffi",
+    "crates/op_segment",
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",
@@ -70,6 +71,9 @@ http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
+# Contours and polygon simplification of the segmenter's masks (https://docs.rs/imageproc/0.27.0); the default
+# features (rayon, text, fft) are not needed.
+imageproc = { version = "=0.27.0", default-features = false }
 img-parts = "=0.4.2"
 ipnet = "=2.12.2"
 jni = "=0.22.4"
@@ -99,6 +103,9 @@ rustls-platform-verifier = "=0.7.1"
 rustybuzz = "=0.20.1"
 # Zero-copy reader of the weight files of `gpu_runtime` (https://docs.rs/safetensors/0.8.0); `std` is its parser.
 safetensors = { version = "=0.8.0", default-features = false, features = ["std"] }
+# SAM 3 in Rust (https://docs.rs/sam3rs/0.4.0). Default features off: no Hugging Face client, the weights are a
+# local directory. The CUDA driver and cuBLAS load at run time, so it builds without a toolkit.
+sam3rs = { version = "=0.4.0", default-features = false }
 schemars = { version = "=1.2.3", default-features = false }
 serde = "=1.0.229"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
