@@ -1,30 +1,23 @@
 """Pin every metric name referenced by the Grafana dashboards and
-Prometheus alert rules to a fixture of metrics this stack's Triton,
+Prometheus alert rules to a fixture of metrics this stack's frame engine,
 DCGM-exporter and node-exporter actually export.
 
-Bug this guards against: the Triton
-unified dashboard's "Model Ready" and "GPU Temperature" panels, and the
-`ModelNotReady` alert, queried metric names this Triton version's
-``/metrics`` endpoint never exposes (``nv_model_ready_state``,
-``nv_gpu_temperature``) -- panels were always empty and the alert could
-never fire. A third instance of the same bug class was also found while
-fixing this: the "Model Track Latency Comparison" panel's P95/P99 lines
-used ``histogram_quantile(..., nv_inference_request_duration_us_bucket)``,
-but ``nv_inference_request_duration_us`` is a plain counter (confirmed
-via ``# TYPE``), not a histogram -- Triton exposes no ``_bucket`` series
-for it, so those two lines always returned no data too.
+Bug this guards against: a panel or rule that queries a metric name the
+stack never exposes is always empty and never fires (the retired model
+server's dashboards had "Model Ready" and "GPU Temperature" panels and a
+``ModelNotReady`` alert of that kind, and a ``histogram_quantile`` over a
+counter that has no ``_bucket`` series). The frame engine exports sums and
+counts, not histograms, so a quantile over its series is the same bug.
 
-The fixture below was captured 2026-09-26 from a live, already-running
-stack's exposition endpoints (read-only ``curl``/``docker exec wget``,
-never a container mutation):
-- Triton ``/metrics`` (this repo's own ``triton-server``/Dockerfile.triton
-  image, scraped on the running opfinal deployment's Triton port);
+The engine's names are read from where the engine registers them
+(``engine/crates/frame_engine/src``); the DCGM and node-exporter fixtures
+were captured 2026-09-26 from a live stack's exposition endpoints:
 - dcgm-exporter ``/metrics`` (``nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04``,
   the exact image pinned in docker-compose.yml's ``dcgm-exporter`` service);
 - node-exporter ``/metrics`` (``prom/node-exporter:v1.10.2``, the exact
   image pinned in docker-compose.yml's ``node-exporter`` service).
 
-Fixing a real drift here (a Triton/DCGM/node-exporter version bump adding
+Fixing a real drift here (a DCGM/node-exporter version bump adding
 or renaming metrics) means re-capturing this fixture against the new
 image, not just adding names to make the test pass.
 """
@@ -40,35 +33,22 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_PATHS = tuple(sorted((REPO_ROOT / 'monitoring' / 'dashboards').glob('*.json')))
-ALERT_PATH = REPO_ROOT / 'monitoring' / 'alerts' / 'triton-alerts.yml'
+ALERT_PATH = REPO_ROOT / 'monitoring' / 'alerts' / 'engine-alerts.yml'
 
-# Captured from Triton's own /metrics (this repo's Dockerfile.triton image,
-# tritonserver 26.06 branch) -- every `# HELP nv_*` / `up` name it exposes.
-_TRITON_METRICS = frozenset(
+# The synthetic series Prometheus itself adds to every scrape.
+_PROMETHEUS_METRICS = frozenset({'up'})
+
+# The frame engine's pipeline series (engine/crates/frame_engine/src/metrics.rs), as its exposition
+# names them: a counter gains `_total`, a gauge keeps its name. The model series are read from
+# models/metrics.rs below. test_the_engine_stage_series_are_registered_by_the_engine pins each one
+# to its registration.
+_ENGINE_STAGE_METRICS = frozenset(
     {
-        'up',
-        'nv_cpu_memory_total_bytes',
-        'nv_cpu_memory_used_bytes',
-        'nv_cpu_utilization',
-        'nv_energy_consumption',
-        'nv_gpu_memory_total_bytes',
-        'nv_gpu_memory_used_bytes',
-        'nv_gpu_power_limit',
-        'nv_gpu_power_usage',
-        'nv_gpu_utilization',
-        'nv_inference_compute_infer_duration_us',
-        'nv_inference_compute_input_duration_us',
-        'nv_inference_compute_output_duration_us',
-        'nv_inference_count',
-        'nv_inference_exec_count',
-        'nv_inference_pending_request_count',
-        'nv_inference_queue_duration_us',
-        'nv_inference_request_duration_us',
-        'nv_inference_request_failure',
-        'nv_inference_request_success',
-        'nv_model_load_duration_secs',
-        'nv_pinned_memory_pool_total_bytes',
-        'nv_pinned_memory_pool_used_bytes',
+        'op_frame_engine_stage_seconds_total',
+        'op_frame_engine_stage_observations_total',
+        'op_frame_engine_in_flight',
+        'op_frame_engine_overloads_total',
+        'op_frame_engine_request_deadlines_total',
     }
 )
 
@@ -184,7 +164,12 @@ def _engine_model_metrics() -> frozenset[str]:
 _ENGINE_MODEL_METRICS = _engine_model_metrics()
 
 REAL_METRIC_NAMES = (
-    _TRITON_METRICS | _DCGM_METRICS | _NODE_EXPORTER_METRICS | _API_METRICS | _ENGINE_MODEL_METRICS
+    _PROMETHEUS_METRICS
+    | _ENGINE_STAGE_METRICS
+    | _ENGINE_MODEL_METRICS
+    | _DCGM_METRICS
+    | _NODE_EXPORTER_METRICS
+    | _API_METRICS
 )
 
 # PromQL functions/aggregators/keywords that look like bare identifiers in
@@ -297,6 +282,14 @@ def test_the_engine_series_the_dashboards_query_are_registered_by_the_engine() -
     } <= _ENGINE_MODEL_METRICS
 
 
+def test_the_engine_stage_series_are_registered_by_the_engine() -> None:
+    source = (REPO_ROOT / 'engine' / 'crates' / 'frame_engine' / 'src' / 'metrics.rs').read_text(
+        encoding='utf-8'
+    )
+    for name in _ENGINE_STAGE_METRICS:
+        assert f'"{name.removesuffix("_total")}"' in source, name
+
+
 def test_fixture_is_nonempty_and_disjoint_from_promql_keywords() -> None:
     assert REAL_METRIC_NAMES
     assert not (REAL_METRIC_NAMES & _PROMQL_KEYWORDS)
@@ -327,17 +320,16 @@ def test_alert_metric_names_are_real() -> None:
     )
 
 
-def test_model_not_ready_alert_is_gone() -> None:
-    """Regression guard for the specific bug: no *rule* may query
-    nv_model_ready_state (never exported), and no dashboard panel may be
-    titled "Model Ready" backed by it. Checks parsed rule `expr` values,
-    not the raw file text, since the file's own explanatory comment about
-    this fix legitimately mentions the retired metric name."""
+def test_no_alert_or_panel_reads_a_retired_model_server_series() -> None:
+    """The model server is gone: no rule or panel may read an ``nv_*`` series, and no panel may be
+    titled "Model Ready" (there is no readiness gauge to back it)."""
     for expr in _alert_exprs(ALERT_PATH):
-        assert 'nv_model_ready_state' not in expr
+        assert 'nv_' not in expr
+    for path in DASHBOARD_PATHS:
+        assert not any('nv_' in e for e in _dashboard_exprs(path)), path.name
 
     dashboard = json.loads(
-        (REPO_ROOT / 'monitoring' / 'dashboards' / 'triton-unified-dashboard.json').read_text()
+        (REPO_ROOT / 'monitoring' / 'dashboards' / 'engine-unified-dashboard.json').read_text()
     )
     titles = {p.get('title') for p in dashboard.get('panels', [])}
     assert 'Model Ready' not in titles
@@ -345,13 +337,12 @@ def test_model_not_ready_alert_is_gone() -> None:
 
 def test_gpu_temperature_panel_uses_dcgm() -> None:
     dashboard = json.loads(
-        (REPO_ROOT / 'monitoring' / 'dashboards' / 'triton-unified-dashboard.json').read_text()
+        (REPO_ROOT / 'monitoring' / 'dashboards' / 'engine-unified-dashboard.json').read_text()
     )
     panels = {p.get('title'): p for p in dashboard.get('panels', [])}
     assert 'GPU Temperature' in panels
     exprs = [t['expr'] for t in panels['GPU Temperature']['targets']]
     assert any('DCGM_FI_DEV_GPU_TEMP' in e for e in exprs)
-    assert not any('nv_gpu_temperature' in e for e in exprs)
 
 
 def test_every_dashboard_is_provisionable_and_linked() -> None:
@@ -370,7 +361,7 @@ GRAFANA_ALERTING_PATH = REPO_ROOT / 'monitoring' / 'grafana-alerting.yml'
 
 
 def test_grafana_alert_rules_query_only_real_metrics() -> None:
-    """The Grafana rules were never checked: Triton Model Not Ready, High GPU
+    """The Grafana rules were never checked: Model Not Ready, High GPU
     Temperature and the error-rate rule (``http_requests_total``) read series nothing
     exports, so none could fire."""
     rules = _grafana_alert_exprs(GRAFANA_ALERTING_PATH)
@@ -386,7 +377,8 @@ def test_grafana_alert_rules_query_only_real_metrics() -> None:
 def test_the_gpu_temperature_rule_reads_dcgm() -> None:
     rules = dict(_grafana_alert_exprs(GRAFANA_ALERTING_PATH))
     assert 'DCGM_FI_DEV_GPU_TEMP' in rules['High GPU Temperature']
-    assert 'Triton Model Not Ready' not in rules
+    assert 'Model Not Ready' not in rules
+    assert 'up{job="frame-engine"}' in rules['Frame Engine Down']
 
 
 def test_the_grafana_folder_is_named_for_this_product() -> None:
