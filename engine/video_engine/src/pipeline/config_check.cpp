@@ -230,6 +230,29 @@ std::uint32_t read_tracker_shadow_age(const std::string& path, std::uint32_t exp
   return value;
 }
 
+void check_tracker_capture_outputs(const std::string& path, std::vector<std::string>* defects) {
+  const std::string name = name_of(path);
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(path);
+  } catch (const YAML::Exception& e) {
+    defects->push_back(name + ": cannot be read as YAML (" + e.what() + ")");
+    return;
+  }
+  for (const char* key : {"outputTerminatedTracks", "outputShadowTracks"}) {
+    const YAML::Node node = root["TargetManagement"][key];
+    bool on = false;
+    try {
+      on = node && node.as<int>() == 1;
+    } catch (const YAML::Exception&) {
+      on = false;
+    }
+    if (!on) {
+      defects->push_back(name + ": the tracker capture needs TargetManagement." + key + ": 1");
+    }
+  }
+}
+
 // -- rendering ------------------------------------------------------------------------------------
 
 namespace {

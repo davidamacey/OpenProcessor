@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "core/tracker_capture.hpp"
 #include "core/window_builder.hpp"
 #include "pipeline/config_check.hpp"
 #include "pipeline/engine.hpp"
@@ -59,6 +60,10 @@ struct PipelineOptions {
   int jpeg_quality = 95;
   // Called with every frame of a running video, as the core sees it (the CLI's --record-meta).
   std::function<void(const FrameRecord&)> record_frame;
+  // Called with every frame of a running video and what the tracker capture adds to it (the CLI's
+  // --capture-tracker). The tracker config must switch on `outputTerminatedTracks` and
+  // `outputShadowTracks` (check_tracker_capture_outputs); create refuses it when it does not.
+  std::function<void(const FrameRecord&, const CaptureExtras&)> record_capture;
 };
 
 class DeepStreamPipeline final : public VideoPipeline, private BatchListener, private SlotListener {
@@ -126,6 +131,8 @@ class DeepStreamPipeline final : public VideoPipeline, private BatchListener, pr
   GstElement* bin_ = nullptr;
   GstElement* mux_ = nullptr;
   std::unique_ptr<StillEncoder> encoder_;
+  // The detections seen at the tracker's input, while a capture runs (options_.record_capture).
+  std::unique_ptr<InputStore> capture_inputs_;
 
   mutable std::mutex mu_;
   std::vector<std::unique_ptr<Slot>> slots_;

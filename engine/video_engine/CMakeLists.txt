@@ -73,6 +73,7 @@ add_library(op_video_core STATIC
   src/core/box_math.cpp
   src/core/refusal.cpp
   src/core/still_schedule.cpp
+  src/core/tracker_capture.cpp
   src/core/track_state.cpp
   src/core/window_builder.cpp)
 target_include_directories(op_video_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -125,7 +126,8 @@ if(OP_VE_PIPELINE)
   target_include_directories(op_video_loop PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
   op_ve_strict(op_video_loop)
 
-  add_library(op_video_pipeline STATIC src/pipeline/pipeline.cpp src/pipeline/probes.cpp)
+  add_library(op_video_pipeline STATIC src/pipeline/pipeline.cpp src/pipeline/probes.cpp
+            src/pipeline/capture_probe.cpp)
   target_link_libraries(op_video_pipeline
     PUBLIC op_video_core op_video_config op_video_meta op_video_slots op_video_loop
            op_video_ds_headers
@@ -173,7 +175,8 @@ if(OP_VE_TESTS)
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
   endfunction()
 
-  op_ve_test(op_video_core_tests tests/core_window_test.cpp tests/core_track_test.cpp)
+  op_ve_test(op_video_core_tests tests/core_window_test.cpp tests/core_track_test.cpp
+             tests/tracker_capture_test.cpp)
   target_link_libraries(op_video_core_tests PRIVATE op_video_core)
   target_compile_definitions(op_video_core_tests PRIVATE
                              OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")

@@ -82,5 +82,23 @@ TEST(ConfigCheck, TheTrackerShadowAgeMustStayBelowTheExpiry) {
   EXPECT_TRUE(any_names(defects, "tracker_shadow_too_long.yml", "maxShadowTrackingAge"));
 }
 
+TEST(ConfigCheck, TheTrackerCaptureNeedsBothListsSwitchedOn) {
+  std::vector<std::string> defects;
+  check_tracker_capture_outputs(cfg("tracker_capture.yml"), &defects);
+  EXPECT_TRUE(defects.empty()) << defects.front();
+
+  check_tracker_capture_outputs(cfg("tracker_capture_half.yml"), &defects);
+  ASSERT_EQ(defects.size(), 1U);
+  EXPECT_TRUE(any_names(defects, "tracker_capture_half.yml", "outputShadowTracks"));
+
+  defects.clear();
+  check_tracker_capture_outputs(cfg("tracker_ok.yml"), &defects);
+  EXPECT_EQ(defects.size(), 2U);  // the shipped form names neither key
+
+  defects.clear();
+  check_tracker_capture_outputs(cfg("missing.yml"), &defects);
+  EXPECT_TRUE(any_names(defects, "missing.yml", "cannot be read"));
+}
+
 }  // namespace
 }  // namespace op::video_engine

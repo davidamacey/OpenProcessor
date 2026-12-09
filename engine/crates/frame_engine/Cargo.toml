@@ -26,6 +26,10 @@ gpu_frame = { path = "../gpu_frame" }
 gpu_nn = { path = "../gpu_nn" }
 gpu_runtime = { path = "../gpu_runtime" }
 gpu_sched = { path = "../gpu_sched" }
+# The tracker's safety-net expiry of the video service's track book (`video/sampling.rs`).
+gpu_track = { path = "../gpu_track" }
+# Video decode and demux of the video service (`video/`).
+gpu_video = { path = "../gpu_video" }
 # The YOLO detector family (`models/yolo.rs`).
 yolors = { path = "../yolors" }
 # The PE image encoder family (`models/pe.rs`).

@@ -1,0 +1,26 @@
+//! The video analysis service of the engine: `op.video_engine.v1`, the contract the C++ video engine
+//! served and the Python analysis worker calls (plan section 6.7, `engine/video_engine/proto/`).
+//!
+//! ```text
+//! file -> Mp4Demuxer -> NVDEC (gpu_video) -> a frame at a time into an Analyser
+//!      -> boxes and tracks -> WindowBuilder -> stills and window ends -> the gRPC stream
+//! ```
+//!
+//! - [`slots`]: K slots, some held for fresh videos, solo requests, a bounded waiting line;
+//! - [`sampling`]: which frames get a still, the geometry of a shown frame (codec crop, container
+//!   fit, rotation), the track book and the window builder: the rules of the C++ engine's `core/`,
+//!   ported with their tests;
+//! - [`stills`]: the still encoder seam and its size rule;
+//! - [`device`]: the files and decoders of the real service (an MP4 demuxer, NVDEC);
+//! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run.
+//!
+//! Decoding, analysis (orient, detect, track, encode) and demuxing are traits here, so the rules
+//! above are tested with stubs and no card; the device legs are `gpu_video::session::NvdecDecoder`
+//! and the engine's analyser over the resident detector.
+
+pub mod device;
+pub mod proto;
+pub mod sampling;
+pub mod service;
+pub mod slots;
+pub mod stills;
