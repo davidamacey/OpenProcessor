@@ -54,8 +54,7 @@ frontend/
 .install/
 export_*/
 # Runtime data, secrets, generated contracts, monitoring configs and side-car image contexts:
-# none is COPY-ed by Dockerfile (the trainer is one of its targets) or Dockerfile.triton (which copies nothing
-# from this context). docker/segmenter stays: the segmenter target of the root Dockerfile copies
+# none is COPY-ed by Dockerfile (the trainer is one of its targets). docker/segmenter stays: the segmenter target of the root Dockerfile copies
 # its service files.
 data/
 secrets/
@@ -104,7 +103,7 @@ pytorch_models/
 # The release builds from the committed tree, so this only protects local dev builds.
 models/*__*/
 
-# Model configs (keep in Docker for Triton)
+# Model configs (the repository seed the images carry)
 # Note: config.pbtxt files ARE included
 
 # Reference repos (mounted at runtime)

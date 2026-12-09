@@ -5,9 +5,8 @@ a family named in ``OP_FRAME_ENGINE_NATIVE_FAMILIES`` (repository calls through
 :class:`~src.clients.engine_control.EngineControl`), Triton for every other model. The rules below hold
 for both.
 
-``OP_MODEL_PRELOAD`` names the models Triton loads at start (``docker/triton/start.sh`` turns the
-list into ``--load-model`` flags; Triton's explicit model control mode loads only those, see
-https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md).
+``OP_MODEL_PRELOAD`` names the models the frame engine loads at start (compose hands the list to the
+engine as ``OP_FRAME_ENGINE_PRELOAD``; the engine loads only those).
 With ``OP_MODEL_ON_DEMAND=true`` every other model of the repository loads when a client is about to
 call it, which frees the GPU memory of the models a footprint does not use (the models of the embedding family
 ``OP_CORE_ENCODER`` does not name load this way whatever the switch says: :func:`inactive_encoder_models`). Every endpoint still

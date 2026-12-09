@@ -36,13 +36,14 @@ def sandbox(tmp_path: Path) -> Path:
     """A minimal repo: VERSION, one Dockerfile per image spec, git-initted."""
     repo = tmp_path / 'repo'
     (repo / 'docker' / 'frame-engine').mkdir(parents=True)
+    (repo / 'docker' / 'segmenter').mkdir(parents=True)
     (repo / 'docker' / 'op-server').mkdir(parents=True)
     (repo / 'docker' / 'postgres').mkdir(parents=True)
     (repo / 'frontend').mkdir()
     for df in [
         'Dockerfile',
-        'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
+        'docker/segmenter/Dockerfile',
         'docker/op-server/Dockerfile',
         'docker/postgres/Dockerfile',
         'frontend/Dockerfile',
@@ -50,10 +51,7 @@ def sandbox(tmp_path: Path) -> Path:
         (repo / df).write_text('FROM scratch\n')
     # the root Dockerfile is multi-target
     (repo / 'Dockerfile').write_text(
-        ''.join(
-            f'FROM scratch AS {t}\n'
-            for t in ('export', 'ml', 'segmenter', 'trainer', 'render', 'api')
-        )
+        ''.join(f'FROM scratch AS {t}\n' for t in ('export', 'ml', 'trainer', 'render', 'api'))
     )
     (repo / 'VERSION').write_text('1.2.3\n')
 
@@ -80,7 +78,6 @@ def sandbox(tmp_path: Path) -> Path:
         'build_ffmpeg_base.sh',
         'image_audit_allowlist.txt',
         'smoke_cropwright_nginx.sh',
-        'smoke_image_binaries.sh',
         'image_footprint.py',
         'image_budgets.tsv',
     ):
@@ -115,8 +112,6 @@ case "$1" in
     build) exit 0 ;;
     push) exit 0 ;;
     run)
-        # the Triton shared-library check lists libraries; every other run (nginx -t ...) just succeeds
-        case "$*" in *" ldd "*) echo "/opt/tritonserver/bin/tritonserver:"; echo "    libtritonserver.so => /opt/x (0x1)" ;; esac
         exit 0
         ;;
     save) cat "{bindir}/save.tar" ;;
@@ -169,7 +164,7 @@ def test_unknown_only_service_is_misuse(sandbox: Path, fake_bin: Path) -> None:
 
 
 def test_dry_run_builds_and_scans_never_pushes(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,triton'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,frame_engine'])
     assert result.returncode == 0, result.stderr
     calls = (fake_bin.parent / 'docker_calls.log').read_text()
     assert 'build' in calls
@@ -190,7 +185,7 @@ def test_push_writes_images_lock_with_every_key_and_leaves_the_manifest(
     sandbox: Path, fake_bin: Path
 ) -> None:
     manifest_before = (sandbox / 'release-manifest.txt').read_text()
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api,triton'])
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'api,frame_engine'])
     assert result.returncode == 0, result.stderr
 
     lock = sandbox / 'images.lock'
@@ -201,8 +196,8 @@ def test_push_writes_images_lock_with_every_key_and_leaves_the_manifest(
         capture_output=True,
         text=True,
     ).stdout.split()
-    assert set(entries) == {'api', 'triton', *keys}
-    for key in ('api', 'triton'):
+    assert set(entries) == {'api', 'frame_engine', *keys}
+    for key in ('api', 'frame_engine'):
         assert entries[key].startswith('davidamacey/openprocessor')  # default namespace
     assert entries['mlflow'].startswith('ghcr.io/mlflow/mlflow:v3.18.0@sha256:')
     for ref in entries.values():
@@ -282,7 +277,7 @@ def test_failed_docker_build_is_reported_not_logged_as_built(sandbox: Path, fake
     assert 'built ' not in result.stderr.replace('builds failed', '')
 
 
-def test_segmenter_builds_as_a_target_of_the_root_dockerfile(
+def test_segmenter_builds_from_its_own_dockerfile_with_the_wire_contract(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'segmenter,frame_engine,api'])
@@ -292,11 +287,11 @@ def test_segmenter_builds_as_a_target_of_the_root_dockerfile(
         for ln in (tmp_path / 'docker_calls.log').read_text().splitlines()
         if ln.startswith('build ')
     ]
-    seg = next(ln for ln in builds if '--target segmenter' in ln)
+    seg = next(ln for ln in builds if 'docker/segmenter/Dockerfile' in ln)
     engine = next(ln for ln in builds if 'docker/frame-engine/Dockerfile' in ln)
     api = next(ln for ln in builds if '--target api ' in ln)
-    assert '/Dockerfile ' in seg
-    assert 'docker/segmenter' not in seg
+    assert '--target' not in seg
+    assert '--build-context contracts_json=' in seg
     assert seg.endswith('/.')
     # the engine image builds engine/ from the repository root and embeds its wire contract from
     # the named build context
@@ -432,7 +427,7 @@ def test_release_lock_round_trips_through_the_installer_parser(
     by_key = {key: (env, ref) for key, env, ref in rows}
     assert by_key['api'][0] == 'OP_API_IMAGE'
     assert by_key['api'][1].startswith('davidamacey/openprocessor:1.2.3@sha256:')
-    assert by_key['triton'][1].startswith('davidamacey/openprocessor-triton:1.2.3@sha256:')
+    assert by_key['segmenter'][1].startswith('davidamacey/openprocessor-segmenter:1.2.3@sha256:')
     assert by_key['mlflow'] == ('MLFLOW_IMAGE', by_key['mlflow'][1])
     assert by_key['mlflow'][1].startswith('ghcr.io/mlflow/mlflow:v3.18.0@sha256:')
     assert len(rows) == len(lock.read_text().splitlines())
@@ -450,33 +445,6 @@ def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
     tests = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and c.endswith('nginx -t')]
     assert len(tests) >= 2
     assert all(' davidamacey/cropwright:1.2.3 -c ' in c for c in tests), tests
-
-
-def test_the_triton_image_is_checked_for_missing_shared_libraries_before_anything_is_pushed(
-    sandbox: Path, fake_bin: Path
-) -> None:
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'triton'])
-    assert result.returncode == 0, result.stderr
-    lines = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and ' ldd ' in c]
-    assert len(lines) == 1, lines
-    assert ' davidamacey/openprocessor-triton:1.2.3 -c ' in lines[0]
-
-
-def test_a_triton_image_with_a_missing_library_fails_the_release(
-    sandbox: Path, fake_bin: Path
-) -> None:
-    docker = fake_bin / 'docker'
-    docker.write_text(
-        docker.read_text().replace(
-            'case "$1" in',
-            'case "$1" in\n    run) echo "libtritonserver"; echo "libxml2.so.2 => not found"; exit 0 ;;',
-            1,
-        )
-    )
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'triton'])
-    assert result.returncode != 0
-    assert 'libxml2.so.2' in result.stderr
-    assert not any(c.startswith('push') for c in _docker_calls(fake_bin))
 
 
 def test_stable_release_pushes_latest(sandbox: Path, fake_bin: Path) -> None:
@@ -609,18 +577,17 @@ def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'ml', 'segmenter', 'trainer', 'render']
+    assert targets == ['api', 'export', 'ml', 'trainer', 'render']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
         'openprocessor:1.2.3',
         'openprocessor-export:1.2.3',
         'openprocessor-ml:1.2.3',
-        'openprocessor-segmenter:1.2.3',
         'openprocessor-trainer:1.2.3',
         'openprocessor-library-render:1.2.3',
     ]
-    # single-stage Dockerfiles are built without --target: server, triton, frame
+    # single-stage Dockerfiles are built without --target: server, segmenter, frame
     # engine, cropwright and postgres
     others = [b for b in _builds(fake_bin) if '--target' not in b]
     assert len(others) == 5
@@ -645,14 +612,13 @@ def test_every_target_image_is_audited_against_its_own_stage(
         f'import sys\nopen("{audit_args}", "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
     )
     subprocess.run(['git', 'commit', '-q', '-am', 'stub audit'], cwd=sandbox, check=True)
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml,segmenter'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
     assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
         'api',
         'export',
         'ml',
-        'segmenter',
     ]
 
 
@@ -733,14 +699,16 @@ def test_every_build_gets_todays_utc_date_as_the_os_refresh_arg(
     today = datetime.now(UTC).strftime('%Y-%m-%d')
     yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime('%Y-%m-%d')
     values = _refresh_values(fake_bin)
-    assert len(values) == 11  # every image the script builds
+    assert len(values) == 10  # every image the script builds
     assert set(values) <= {today, yesterday}  # tolerates a midnight rollover during the run
     assert len(set(values)) == 1
     assert f'OS_PACKAGES_REFRESH={values[0]}' in result.stderr
 
 
 def test_os_refresh_can_be_pinned_for_a_reproducible_rebuild(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,triton', '--os-refresh', 'pin-7'])
+    result = _run(
+        sandbox, fake_bin, ['--dry-run', '--only', 'api,frame_engine', '--os-refresh', 'pin-7']
+    )
     assert result.returncode == 0, result.stderr
     assert _refresh_values(fake_bin) == ['pin-7', 'pin-7']
     assert 'OS_PACKAGES_REFRESH=pin-7' in result.stderr

@@ -29,10 +29,7 @@ _USER_FROM_BASE = {
 }
 
 # Images built from the repository root; a path under an ignored tree cannot be COPY-ed there.
-_ROOT_CONTEXT = (
-    'Dockerfile',
-    'Dockerfile.triton',
-)
+_ROOT_CONTEXT = ('Dockerfile',)
 
 
 def _dockerfiles() -> list[str]:
@@ -114,7 +111,6 @@ def _upgrading_dockerfiles() -> list[str]:
 def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
     assert {
         'Dockerfile',
-        'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
         'frontend/Dockerfile',

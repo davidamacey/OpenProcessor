@@ -176,10 +176,8 @@ def test_the_trainer_installs_no_second_ultralytics_from_git() -> None:
     assert not re.search(r'^\s*ultralytics', extras, re.M)
 
 
-def test_tensorrt_pin_matches_the_triton_image_everywhere() -> None:
-    triton = (ROOT / 'Dockerfile.triton').read_text(encoding='utf-8')
-    (version,) = re.findall(r'^ARG TRT_VERSION=(\S+)', triton, re.M)
-    assert _pinned_trt('requirements-export.txt') == version
+def test_the_tensorrt_pin_is_one_version_in_every_export_manifest() -> None:
+    version = _pinned_trt('requirements-export.txt')
     assert _pyproject_specs('export')['tensorrt-cu13'] == f'=={version}'
 
 
