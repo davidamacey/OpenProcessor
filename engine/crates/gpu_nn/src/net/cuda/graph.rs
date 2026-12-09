@@ -17,6 +17,8 @@
 //! `gpu_runtime::graphs::CapturedGraph`, which needs `&mut Gpu` and so cannot take a shared
 //! runtime.
 
+mod device_input;
+
 use std::any::Any;
 use std::sync::Arc;
 

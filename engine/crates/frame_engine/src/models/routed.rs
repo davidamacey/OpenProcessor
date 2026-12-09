@@ -57,3 +57,21 @@ impl<N: ModelCalls, S: ModelCalls> ModelCalls for Routed<N, S> {
         }
     }
 }
+
+/// A shared filling: the model server's, held by the engine and by the repository's calls at once.
+pub struct Held<T>(pub std::sync::Arc<T>);
+
+impl<T> Clone for Held<T> {
+    fn clone(&self) -> Self {
+        Self(std::sync::Arc::clone(&self.0))
+    }
+}
+
+impl<T: ModelCalls> ModelCalls for Held<T> {
+    fn infer<'a>(
+        &'a self,
+        call: InferCall<'a>,
+    ) -> impl Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a {
+        self.0.infer(call)
+    }
+}

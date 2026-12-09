@@ -89,6 +89,19 @@ fn ensure_leases_k_slots_of_the_planned_size_and_never_shrinks() {
 }
 
 #[test]
+fn a_model_that_needs_no_scratch_still_gets_a_slot_to_run_in() {
+    // a session that owns its activations plans no scratch; the runner still takes a slot per unit
+    let (arena, gov, _dev) = arena(1000, 2);
+    arena.ensure(0, WAIT).unwrap();
+    let slot = arena.acquire(WAIT).expect("a slot of the floor size");
+    assert_eq!(slot.bytes(), gpu_runtime::ALIGNMENT);
+    assert_eq!(
+        gov.snapshot().leased_workspace_bytes,
+        2 * gpu_runtime::ALIGNMENT
+    );
+}
+
+#[test]
 fn slots_are_taken_and_returned_and_the_wait_is_bounded() {
     let (arena, _gov, _dev) = arena(1000, 2);
     arena.ensure(100, WAIT).unwrap();

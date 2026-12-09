@@ -1,0 +1,470 @@
+//! The wiring every family shares (card P2.4): the registry's model over a family's forward pass.
+//!
+//! A family crate owns its session ([`vit_rs::exec::DeviceSession`], [`yolors::exec::DeviceSession`],
+//! ...): it holds its weights through the card's weight store and its activations in an arena of
+//! its own, captured in CUDA graphs at fixed addresses, so the registry's shared scratch slots
+//! cannot be its activations (a graph would need one capture per slot and batch size). The builder
+//! therefore leases the session's arena from the governor for the model's life and reports no
+//! scratch; the registry's slot is a floor-sized formality.
+//!
+//! [`Forward`] is the seam: a batch of jobs (device ranges the frame kernels wrote, already waited
+//! for) in, every output of the model for each job out. [`WiredModel`] does what is the same for
+//! every family: waits for the writers, refuses an input of the wrong size, gives each job the
+//! outputs it asked for in its order. The engine opens the real `Forward` (a device session);
+//! tests open one over the family's CPU reference.
+
+use std::sync::Arc;
+
+use gpu_frame::OutputTensor;
+use gpu_nn::net::cuda::DeviceSource;
+use gpu_runtime::{
+    DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
+    ModelId, PlanError, ScratchSlot,
+};
+use gpu_sched::Batch;
+
+use super::job::{InferJob, InputSpan, Outputs, ShapeKey};
+
+/// A family's forward pass over a batch of jobs.
+pub trait Forward: Send + 'static {
+    /// One answer per job, in order: every output of the model for that job's rows.
+    ///
+    /// # Errors
+    ///
+    /// [`Fault::OutOfMemory`] to have the runtime shrink the unit and retry once;
+    /// [`Fault::Failed`] otherwise.
+    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault>;
+}
+
+/// Opens a family's session on the card being loaded (weights through `ctx.weights`).
+pub type Open<D> =
+    Arc<dyn Fn(&LoadContext<'_, D>) -> Result<Box<dyn Forward>, LoadError> + Send + Sync>;
+
+/// What a wired builder needs from the engine beyond its manifest.
+pub struct Wiring<D: DeviceBackend> {
+    /// The card's ledger: the session's arena is a lease of it.
+    pub governor: Arc<EvictingGovernor>,
+    /// The batch the session is built for (the batcher's `max_batch`).
+    pub max_batch: u32,
+    /// Opens the session.
+    pub open: Open<D>,
+}
+
+impl<D: DeviceBackend> Clone for Wiring<D> {
+    fn clone(&self) -> Self {
+        Self {
+            governor: Arc::clone(&self.governor),
+            max_batch: self.max_batch,
+            open: Arc::clone(&self.open),
+        }
+    }
+}
+
+impl<D: DeviceBackend> Wiring<D> {
+    /// Lease the session's `arena_bytes`, then open it: a model that does not fit is refused by
+    /// the governor's arithmetic before anything is allocated.
+    ///
+    /// # Errors
+    ///
+    /// [`LoadError::Vram`] for a refused lease; whatever the opener says.
+    pub fn load(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        arena_bytes: u64,
+    ) -> Result<WiredModel<D>, LoadError> {
+        let lease = self.governor.lease_workspace(ctx.id, arena_bytes)?;
+        let forward = (self.open)(ctx)?;
+        Ok(WiredModel {
+            forward,
+            id: ctx.id.clone(),
+            _lease: lease,
+            _device: std::marker::PhantomData,
+        })
+    }
+}
+
+/// What a family knows about its session's memory before it is opened.
+pub trait SessionPlan: Send + Sync + 'static {
+    /// The bytes of the session's arena for batches of up to `max_batch`.
+    ///
+    /// # Errors
+    ///
+    /// The memory plan overflowed.
+    fn arena_bytes(&self, max_batch: u32) -> Result<u64, String>;
+}
+
+/// The largest arena `arena` plans for any of `programs` at a batch size of `1..=max_batch`.
+///
+/// # Errors
+///
+/// The first plan that fails.
+pub fn largest_arena<'a, E: std::fmt::Display>(
+    programs: impl IntoIterator<Item = &'a gpu_nn::net::Program>,
+    max_batch: u32,
+    arena: impl Fn(&gpu_nn::net::Program, usize) -> Result<u64, E>,
+) -> Result<u64, String> {
+    let mut most = 0;
+    for program in programs {
+        for batch in 1..=max_batch as usize {
+            most = most.max(arena(program, batch).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok(most)
+}
+
+/// The builder every family shares: it plans its session's arena, then leases it and opens the
+/// session through the wiring.
+pub struct WiredBuilder<D: DeviceBackend, P: SessionPlan> {
+    plan: P,
+    wiring: Wiring<D>,
+}
+
+impl<D: DeviceBackend, P: SessionPlan> WiredBuilder<D, P> {
+    /// A builder of the session `plan` describes.
+    pub fn with_plan(plan: P, wiring: Wiring<D>) -> Self {
+        Self { plan, wiring }
+    }
+
+    /// The family's plan.
+    #[must_use]
+    pub fn plan(&self) -> &P {
+        &self.plan
+    }
+
+    /// The bytes of the session's arena: the largest plan of any batch size it serves.
+    ///
+    /// # Errors
+    ///
+    /// The memory plan overflowed.
+    pub fn session_bytes(&self) -> Result<u64, String> {
+        self.plan.arena_bytes(self.wiring.max_batch)
+    }
+}
+
+impl<D: DeviceBackend, P: SessionPlan> ModelBuilder<D> for WiredBuilder<D, P> {
+    type Model = WiredModel<D>;
+
+    fn scratch_bytes(&self, _batch_size: u32) -> Result<u64, PlanError> {
+        Ok(0)
+    }
+
+    fn build(&self, ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
+        let bytes = self.session_bytes().map_err(LoadError::Failed)?;
+        self.wiring.load(ctx, bytes)
+    }
+}
+
+/// The registry's model over a [`Forward`].
+pub struct WiredModel<D: DeviceBackend> {
+    forward: Box<dyn Forward>,
+    id: ModelId,
+    _lease: Lease,
+    _device: std::marker::PhantomData<fn() -> D>,
+}
+
+impl<D: DeviceBackend> Model<D> for WiredModel<D> {
+    type Job = InferJob;
+    type Key = ShapeKey;
+
+    fn run(
+        &mut self,
+        _scratch: &mut ScratchSlot<D>,
+        batch: &Batch<InferJob, ShapeKey>,
+    ) -> Result<Vec<Outputs>, Fault> {
+        let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
+        for job in &jobs {
+            job.wait_ready().map_err(Fault::Failed)?;
+            check_inputs(&self.id, job)?;
+        }
+        let full = self.forward.forward(&jobs)?;
+        if full.len() != jobs.len() {
+            return Err(Fault::Failed(format!(
+                "{}: the forward pass answered {} jobs of {}",
+                self.id,
+                full.len(),
+                jobs.len()
+            )));
+        }
+        jobs.iter()
+            .zip(full)
+            .map(|(job, all)| pick(&self.id, job, &all))
+            .collect()
+    }
+}
+
+/// Refuse an input whose bytes are not what its shape and datatype call for.
+fn check_inputs(model: &ModelId, job: &InferJob) -> Result<(), Fault> {
+    for input in &job.inputs {
+        if input.expected_bytes() != Some(input.len) {
+            return Err(Fault::Failed(format!(
+                "{model}: input {:?} holds {} bytes but its shape {:?} of {} calls for {:?}",
+                input.name,
+                input.len,
+                input.shape,
+                input.datatype,
+                input.expected_bytes()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The outputs `job` asked for, in its order.
+fn pick(model: &ModelId, job: &InferJob, all: &[OutputTensor]) -> Result<Outputs, Fault> {
+    job.outputs
+        .iter()
+        .map(|name| {
+            all.iter()
+                .find(|t| &t.name == name)
+                .cloned()
+                .ok_or_else(|| Fault::Failed(format!("{model} has no output {name:?}")))
+        })
+        .collect()
+}
+
+/// A session's failure as the runtime's: the card's out-of-memory error asks for the shrink and
+/// retry rule, everything else fails the unit.
+#[must_use]
+pub fn fault(error: &dyn std::error::Error) -> Fault {
+    let text = error.to_string();
+    if text.contains("CUDA_ERROR_OUT_OF_MEMORY") {
+        Fault::OutOfMemory
+    } else {
+        Fault::Failed(text)
+    }
+}
+
+/// The device ranges of each job's first input, in job order, and the rows they hold together.
+///
+/// # Errors
+///
+/// [`Fault::Failed`] for a job with no input or one whose batch dimension is not a positive count.
+pub fn first_inputs(jobs: &[&InferJob]) -> Result<(Vec<DeviceSource>, Vec<usize>), Fault> {
+    let mut parts = Vec::with_capacity(jobs.len());
+    let mut rows = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let span: &InputSpan = job
+            .inputs
+            .first()
+            .ok_or_else(|| Fault::Failed("a call with no input".into()))?;
+        let n = span
+            .shape
+            .first()
+            .copied()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n > 0)
+            .ok_or_else(|| {
+                Fault::Failed(format!("input {:?}: shape {:?}", span.name, span.shape))
+            })?;
+        parts.push(DeviceSource {
+            addr: span.addr,
+            bytes: span.len,
+        });
+        rows.push(n);
+    }
+    Ok((parts, rows))
+}
+
+/// An `FP32` tensor of `shape` from `values`.
+#[must_use]
+pub fn fp32(name: &str, shape: Vec<i64>, values: &[f32]) -> OutputTensor {
+    OutputTensor {
+        name: name.to_owned(),
+        datatype: "FP32".to_owned(),
+        shape,
+        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+    }
+}
+
+/// An `INT32` tensor of `shape` from `values`.
+#[must_use]
+pub fn int32(name: &str, shape: Vec<i64>, values: &[i32]) -> OutputTensor {
+    OutputTensor {
+        name: name.to_owned(),
+        datatype: "INT32".to_owned(),
+        shape,
+        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+    }
+}
+
+/// `n` as a tensor dimension.
+#[must_use]
+pub fn dim(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// The rows of each job cut from `buffer` (`[sum of rows][row_len]`), in job order.
+///
+/// # Errors
+///
+/// [`Fault::Failed`] when the buffer is not exactly the rows of the jobs.
+pub fn split_rows<'a>(
+    buffer: &'a [f32],
+    rows: &[usize],
+    row_len: usize,
+) -> Result<Vec<&'a [f32]>, Fault> {
+    let total: usize = rows.iter().sum();
+    if buffer.len() != total * row_len {
+        return Err(Fault::Failed(format!(
+            "{} output values for {total} rows of {row_len}",
+            buffer.len()
+        )));
+    }
+    let mut at = 0;
+    Ok(rows
+        .iter()
+        .map(|&n| {
+            let part = &buffer[at..at + n * row_len];
+            at += n * row_len;
+            part
+        })
+        .collect())
+}
+
+/// What the tests of the families share: calls over made-up device ranges and a session that
+/// answers from the ranges' order instead of from a card.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::{Arc, Mutex};
+
+    use gpu_nn::net::cuda::DeviceSource;
+    use gpu_runtime::fake::{FakeDevice, FakeProbe};
+    use gpu_runtime::{EvictingGovernor, Fault, LoadContext, VramBudget};
+
+    use super::super::job::{InferJob, InputSpan};
+    use super::super::rows::{EmbedForward, RowsRun};
+    use super::{Forward, Wiring};
+
+    /// A call of `shape` (batch first, `UINT8`) whose bytes sit at device address `addr`.
+    pub(crate) fn job_of(id: u64, shape: &[i64], addr: u64) -> InferJob {
+        let bytes: i64 = shape.iter().product();
+        let span = InputSpan {
+            name: "images".into(),
+            datatype: "UINT8".into(),
+            shape: shape.to_vec(),
+            addr,
+            len: usize::try_from(bytes).expect("a size"),
+            host: None,
+        };
+        InferJob::new(id, vec![span], vec![], None).0
+    }
+
+    /// What a [`FakeRows`] was asked: the batch and the addresses of the parts.
+    pub(crate) type Seen = Arc<Mutex<Vec<(usize, Vec<u64>)>>>;
+
+    /// A width of an output row from the call's trailing shape.
+    type Width = Box<dyn Fn(&[i64]) -> usize + Send>;
+
+    /// A session whose output for image `i` of a run is `width(trailing)` values, all `i`.
+    pub(crate) struct FakeRows {
+        width: Width,
+        seen: Seen,
+    }
+
+    impl RowsRun for FakeRows {
+        fn rows(
+            &mut self,
+            trailing: &[i64],
+            batch: usize,
+            parts: &[DeviceSource],
+        ) -> Result<Vec<f32>, Fault> {
+            let width = (self.width)(trailing);
+            self.seen
+                .lock()
+                .expect("lock")
+                .push((batch, parts.iter().map(|p| p.addr).collect()));
+            Ok((0..batch)
+                .flat_map(|i| std::iter::repeat_n(i as f32, width))
+                .collect())
+        }
+    }
+
+    /// A session's arena is the largest memory plan `plan` gives up to the wiring's batch (4), the
+    /// plan grows with the batch, and the builder reports no scratch (the session owns its arena).
+    pub(crate) fn assert_arena_follows_plan<P: super::SessionPlan>(
+        what: &str,
+        builder: &super::WiredBuilder<FakeDevice, P>,
+        plan: impl Fn(usize) -> u64,
+    ) {
+        use gpu_runtime::ModelBuilder;
+        assert_eq!(builder.session_bytes().expect("a plan"), plan(4), "{what}");
+        assert!(plan(4) > plan(1), "{what}");
+        assert_eq!(
+            ModelBuilder::<FakeDevice>::scratch_bytes(builder, 4).expect("a plan"),
+            0,
+            "{what}: a session owns its arena"
+        );
+    }
+
+    /// A governor over `budget` bytes of a fake card.
+    pub(crate) fn governor(budget: u64) -> Arc<EvictingGovernor> {
+        Arc::new(
+            EvictingGovernor::new(
+                VramBudget {
+                    budget_bytes: budget,
+                    headroom_bytes: 0,
+                    reserved_external_bytes: 0,
+                },
+                Arc::new(FakeProbe::new(budget, budget)),
+            )
+            .expect("a budget"),
+        )
+    }
+
+    /// A wiring of `max_batch` whose session answers embeddings of width 4 from a [`FakeRows`].
+    pub(crate) fn wiring(max_batch: u32) -> Wiring<FakeDevice> {
+        Wiring {
+            governor: governor(1 << 30),
+            max_batch,
+            open: Arc::new(|_ctx: &LoadContext<'_, FakeDevice>| {
+                Ok(
+                    Box::new(EmbedForward::new(rows_of_run(4).0, "image_embeddings"))
+                        as Box<dyn Forward>,
+                )
+            }),
+        }
+    }
+
+    /// A [`FakeRows`] of `width` and the record of what it was asked.
+    pub(crate) fn rows_of_run(width: usize) -> (FakeRows, Seen) {
+        rows_by(move |_| width)
+    }
+
+    /// A [`FakeRows`] whose width follows the call's trailing shape.
+    pub(crate) fn rows_by(width: impl Fn(&[i64]) -> usize + Send + 'static) -> (FakeRows, Seen) {
+        let seen = Seen::default();
+        (
+            FakeRows {
+                width: Box::new(width),
+                seen: Arc::clone(&seen),
+            },
+            seen,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_cut_per_job_and_a_wrong_buffer_is_refused() {
+        let buffer = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let cut = split_rows(&buffer, &[1, 2], 2).expect("cuts");
+        assert_eq!((cut[0], cut[1]), (&buffer[..2], &buffer[2..]));
+        assert!(split_rows(&buffer, &[1, 1], 2).is_err());
+        assert!(split_rows(&buffer, &[4], 2).is_err());
+    }
+
+    #[test]
+    fn tensors_are_little_endian_with_their_datatype() {
+        let t = fp32("a", vec![1, 2], &[1.0, -2.0]);
+        assert_eq!((t.datatype.as_str(), t.data.len()), ("FP32", 8));
+        assert_eq!(&t.data[..4], &1.0f32.to_le_bytes());
+        let t = int32("b", vec![2], &[7, -1]);
+        assert_eq!(
+            (t.datatype.as_str(), &t.data[4..]),
+            ("INT32", &(-1i32).to_le_bytes()[..])
+        );
+    }
+}

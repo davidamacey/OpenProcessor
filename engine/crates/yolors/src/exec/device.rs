@@ -18,6 +18,8 @@
 //! The model registry's scratch slots and the governor lease for the arena come with the engine
 //! wiring (card P2.4); until then the arena is allocated here and not counted by the governor.
 
+mod from_device;
+
 use std::path::Path;
 use std::sync::Arc;
 

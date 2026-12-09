@@ -9,6 +9,8 @@
 //! before anything is read or allocated, and there is no fallback to the host path. The model
 //! registry's scratch slot and governor lease come with the engine wiring (card P2.4).
 
+mod from_device;
+
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;

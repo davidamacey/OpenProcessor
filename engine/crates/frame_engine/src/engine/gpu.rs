@@ -21,6 +21,7 @@ use gpu_frame::{
     Encoder, Encoders, FramePool, InferCall, InputTensor, Lane, Lanes, ModelCalls, ModelServer,
     OutputTensor, Refused, SliceError, Stream, WorkerPool,
 };
+use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
 use crate::admission::Overload;
@@ -33,6 +34,7 @@ use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
+use crate::models::{Held, InProcess, Routed};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
     CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
@@ -190,6 +192,33 @@ pub struct GpuConfig {
     pub body: bool,
 }
 
+/// Where a model call goes: to the model server, or (while the families are gated) by model name
+/// to the in-process runtime or the server ([`Routed`]). The branches call [`ModelCalls`] and
+/// cannot tell.
+pub(super) enum Calls {
+    /// Every model on the model server.
+    Server(Held<ModelServer>),
+    /// The models of the enabled families in process, the rest on the model server.
+    Routed(Routed<Held<InProcess<CudaDevice>>, Held<ModelServer>>),
+}
+
+impl ModelCalls for Calls {
+    async fn infer<'a>(&'a self, call: InferCall<'a>) -> Result<Vec<OutputTensor>, CallError> {
+        match self {
+            Self::Server(server) => server.infer(call).await,
+            Self::Routed(routed) => routed.infer(call).await,
+        }
+    }
+}
+
+/// The in-process runtime a [`Gpu`] routes to: the filling and the models it serves.
+pub struct NativeCalls {
+    /// The in-process filling.
+    pub process: Arc<InProcess<CudaDevice>>,
+    /// The models that go to it.
+    pub names: Vec<String>,
+}
+
 /// The card's decode lanes, kernels, launch and finish pools and the model-server connection; the device side of the photo flow.
 pub struct Gpu {
     ctx: Arc<Context>,
@@ -198,6 +227,7 @@ pub struct Gpu {
     launch: WorkerPool<LaunchThread>,
     finish: WorkerPool<FinishThread>,
     pub(super) server: Arc<ModelServer>,
+    calls: Calls,
     pub(super) wake: Notify,
     nvjpeg_device: Arc<ByteCount>,
 }
@@ -217,6 +247,7 @@ impl Gpu {
         frames: FramePool,
         server: ModelServer,
         cfg: &GpuConfig,
+        native: Option<NativeCalls>,
     ) -> Result<Self, GpuFault> {
         let host = Arc::new(ByteCount::default());
         let nvjpeg_device = Arc::new(ByteCount::default());
@@ -255,13 +286,21 @@ impl Gpu {
             })
             .map_err(|e| pool_failed("finish pool", e))?
         };
+        let server = Arc::new(server);
+        let calls = match native {
+            Some(NativeCalls { process, names }) => {
+                Calls::Routed(Routed::new(Held(process), Held(Arc::clone(&server)), names))
+            }
+            None => Calls::Server(Held(Arc::clone(&server))),
+        };
         Ok(Self {
             ctx: Arc::clone(ctx),
             shared,
             lanes,
             launch,
             finish,
-            server: Arc::new(server),
+            server,
+            calls,
             wake: Notify::new(),
             nvjpeg_device,
         })
@@ -788,7 +827,7 @@ impl Gpu {
             .collect();
         let wanted: Vec<&str> = outputs.iter().map(String::as_str).collect();
         // the slices stay alive until the call is over (they are dropped after this await)
-        self.server
+        self.calls
             .infer(InferCall {
                 model: &model,
                 inputs: &tensors,
@@ -910,7 +949,7 @@ impl Device for Gpu {
                 slice: &slice.slice,
                 body: slice.body.as_ref(),
             }];
-            self.server
+            self.calls
                 .infer(InferCall {
                     model: &model,
                     inputs: &inputs,

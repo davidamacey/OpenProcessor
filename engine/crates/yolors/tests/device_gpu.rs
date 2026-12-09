@@ -316,3 +316,45 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
     .expect("an FP32 session");
     assert!(plain.run_at(Precision::Fp16, 1, &image[..one]).is_err());
 }
+
+#[test]
+fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
+    use cudakit::cudarc::driver::DevicePtr;
+    use gpu_nn::net::cuda::DeviceSource;
+    use gpu_runtime::DeviceSelection;
+
+    let Some(card) = card() else { return };
+    let image = bytes(golden().get("small/input"));
+    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
+    let dev = CudaDevice::open(&selected).expect("the device");
+    let on_card = dev.stream().clone_htod(&image).expect("an upload");
+    let (addr, _held) = on_card.device_ptr(dev.stream());
+    let mut device = session(&card, 2);
+    let want = rows(&device.run(2, &image).expect("uploaded"));
+    // two calls of one image each, as two ranges of the card's memory
+    let half = image.len() / 2;
+    let parts = [
+        DeviceSource { addr, bytes: half },
+        DeviceSource {
+            addr: addr + half as u64,
+            bytes: half,
+        },
+    ];
+    let got = device
+        .run_from_device_at(Precision::Fp32, 2, &parts)
+        .expect("from the card");
+    assert!(!got.fell_back);
+    for (i, (g, w)) in rows(&got.answers).iter().zip(&want).enumerate() {
+        assert_same_rows(&format!("image {i}"), g, w);
+    }
+    // a range of another size is refused before a kernel runs
+    let short = [DeviceSource {
+        addr,
+        bytes: half - 1,
+    }];
+    assert!(
+        device
+            .run_from_device_at(Precision::Fp32, 1, &short)
+            .is_err()
+    );
+}

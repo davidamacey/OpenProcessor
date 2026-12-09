@@ -1513,6 +1513,7 @@ dependencies = [
  "turbojpeg",
  "turbojpeg-sys",
  "vit_rs",
+ "yolors",
 ]
 
 [[package]]
@@ -6796,6 +6797,7 @@ name = "yolors"
 version = "0.7.0"
 dependencies = [
  "clap",
+ "cudakit",
  "gpu_nn",
  "gpu_runtime",
  "half",

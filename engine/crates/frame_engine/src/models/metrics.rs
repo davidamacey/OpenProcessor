@@ -56,6 +56,8 @@ pub struct ModelMetrics {
     pub loads: Family<ByModel, Counter>,
     /// Models unloaded (`op_frame_engine_model_unloads`).
     pub unloads: Family<ByModel, Counter>,
+    /// FP16 batches that overflowed and were rerun in FP32 (`op_frame_engine_model_fp16_fallbacks`).
+    pub fp16_fallbacks: Family<ByModel, Counter>,
     /// Scratch slots in use (`op_frame_engine_scratch_slots_busy`).
     pub scratch_slots_busy: Gauge,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
@@ -80,6 +82,11 @@ impl ModelMetrics {
                 "model_loads",
                 "In-process models made ready, by model",
                 &self.loads,
+            ),
+            (
+                "model_fp16_fallbacks",
+                "FP16 batches that overflowed and were rerun in FP32, by model",
+                &self.fp16_fallbacks,
             ),
             (
                 "model_unloads",

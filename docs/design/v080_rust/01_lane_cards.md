@@ -188,7 +188,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 - **Files:** `engine/crates/frame_engine/src/models/**`, `src/settings.rs`, `src/health.rs`, `src/metrics.rs`;
   `CallError::Overload` in `engine/crates/gpu_frame/src/model_calls.rs`; `env.template`; `src/config/` env
   surface tests if they list engine variables.
-- **Settings:** `OP_FRAME_ENGINE_NATIVE_MODELS`, `OP_FRAME_ENGINE_MODEL_DIR`,
+- **Settings:** `OP_FRAME_ENGINE_NATIVE_FAMILIES`, `OP_FRAME_ENGINE_MODEL_DIR`,
   `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`.
 - **Library:** the existing stub pattern (`engine/crates/frame_engine/src/stub*.rs`); tonic 0.14 docs.
 - **Tests (red):** the same answers through `Routed` and the old filling on the stub; settings refusals;
@@ -324,6 +324,39 @@ retried without new evidence.
 - **Tests (red):** the engine answers identically through both fillings on the stub.
 - **Gate (wave 2):** rung 4 through the engine on the 80 photos; an nsys capture shows only the box copy
   crossing PCIe.
+- **Result (lane v8-p24-wiring, CPU tiers):** every family is wired. `frame_engine::models::wired` is the seam: `Forward`
+  (device ranges in, every output out), `WiredModel` (the writers' `Ready` waited, an input of the wrong size refused, the outputs
+  in the order asked) and `WiredBuilder`/`Wiring` (the governor leases the session's arena, then the session opens through the
+  registry's weight store, so a model that does not fit is refused with the governor's arithmetic before anything is allocated).
+  Each family is a `SessionPlan` and a constructor: `yolo.rs` (new; `output0` as `[rows, 300, 6]` padded rows; precision from
+  `OP_FRAME_ENGINE_YOLO_PRECISION`, an FP16 batch that overflows reruns in FP32 and is counted in
+  `op_frame_engine_model_fp16_fallbacks_total`), `pe.rs`, `clip.rs` (the text towers read the host copy of the INT64 ids, padded to
+  the context), `identity_text.rs`, `faces.rs`, `ocr.rs`; `rows.rs` turns a session's output rows into the model server's
+  tensors (embeddings, plate `indices`/`scores`, the nine SCRFD heads, the OCR map and CTC read); `families.rs` is `Families`
+  for `NativeRepository` (a model's family is its `model.json` architecture; a family not enabled answers `NotNative` and stays
+  with Triton) and `device.rs` is `CudaSessions`, the card's sessions. Each crate got an additive `run_from_device` in a new
+  file (`gpu_nn::net::cuda::Runner::copy_input_from_device`, a device-to-device copy of one range per call of a batch into the
+  session's own input; `yolors` as `run_from_device_at` with the FP32 rerun). Engine start (`engine/native.rs`,
+  `engine/gpu_native.rs`): the ledger, the frame pool through `lease_frame_pool` (a pool that does not fit refuses the start),
+  staging, weight store, arena, registry, `InProcess`, `NativeFamilies`, `NativeRepository`; the `Gpu` routes by model name
+  (`Routed` over `Held<ModelServer>`), the front serves the repository, the health tick samples the gauges. Setting:
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES` (yolo, pe, clip, plate, faces, ocr; an unknown family refuses the start) replaces
+  `OP_FRAME_ENGINE_NATIVE_MODELS`, which never shipped. `Routed` stays until P5.2.
+  **Deviations, decided with the coordinator:** a session keeps its own arena (captured graphs bake device addresses, so the
+  registry's shared scratch slots would need one captured graph per slot and batch size); the builder leases `arena_bytes` from
+  the governor and reports no scratch, and a plan of nothing asks the registry for one 256-byte slot (`ScratchArena::ensure`).
+  Revisit only if WG measures VRAM pressure; the option is one captured graph per (slot, batch size). The registry's shared
+  `ScratchSlot` now has no user: a finding for the coordinator, not deleted here. Input is copied device to device into the
+  session's input (about 5 MB per 640 x 640 image, microseconds), not read in place: zero-copy input is a later optimisation on
+  evidence. The input slots stay region slab slices (`Region::local` or the exported region) that `prep.cu` fills; leasing them
+  from the session and the stream-wait event hand-off (`InProcess::infer_with(.., Some(Ready))` exists; `Gpu` still passes none and
+  waits for the writer's stream on the host before the call) are owed. The OCR shape buckets are a placeholder table
+  (`native::default_ocr_shapes`) until the wave measures them.
+  **Owed (pending wave run):** a card start with each family; `tests/gpu` legs of `run_from_device` per crate (device copy then run
+  equals the host reference and `run`); the frame pool's NVML per-process check (the probe reports the declaration);
+  rung 4 through the engine on the 80 photos and the nsys capture that shows only the box copy crossing PCIe (the copy into
+  the session's input is on the device); the OCR buckets; preload through the repository calls (the engine loads no model by
+  itself, so with a family enabled the API must load that family's models first).
 
 ## Phase 3: ViT family (`vit_rs`)
 
@@ -545,7 +578,7 @@ retried without new evidence.
   `contracts/json/retired_env.json`, `engine/crates/op_config/src/retired.rs`.
 - **Delete:** `Dockerfile.triton`, `docker/triton/`, `engine/crates/gpu_frame/src/model_server.rs` and
   `model_server/`, `region.rs` and `slab.rs` IPC export (if L0 found no other user), `Routed`,
-  `OP_FRAME_ENGINE_NATIVE_MODELS`, the `.plan` build path and TensorRT build settings for every native
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES`, the `.plan` build path and TensorRT build settings for every native
   family.
 - **Tests (red):** `tests/test_no_triton.py` (`git grep` finds no Triton server path outside
   `CHANGELOG.md` and `docs/design/`); compose, installer, release and retired-env tests.

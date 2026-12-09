@@ -243,8 +243,8 @@ photo bytes (gRPC Bytes, or a store key read in place)
 
 Rules: **no branch code changes** (the in-process filling takes the same `InferCall` and returns the same
 `OutputTensor`s; only slice hand-out changes); the slice-release rule is kept (a slice returns only after
-its writer's stream was waited for and the call ended); during gating the filling is `Routed`: models in
-`OP_FRAME_ENGINE_NATIVE_MODELS` go `InProcess`, the rest to today's `ModelServer`; `Routed` and the
+its writer's stream was waited for and the call ended); during gating the filling is `Routed`: the families in
+`OP_FRAME_ENGINE_NATIVE_FAMILIES` go `InProcess`, the rest to today's `ModelServer`; `Routed` and the
 Triton filling are deleted at the switch.
 
 ### 6.2 Batcher (Triton's semantics, the subset used; `config.pbtxt` stays the serving config)
@@ -302,7 +302,7 @@ passing verification and whose hashes match (fail closed, naming both hashes).
 - New metrics (Triton's names are not imitated): `op_frame_engine_model_inference_count`, `_exec_count`,
   `_queue_seconds`, `_compute_seconds`, `_device_bytes`, `_load_seconds`, `_loads_total`,
   `_unloads_total`, `op_frame_engine_scratch_slots_busy`, `op_frame_engine_weight_store_bytes`.
-- New settings: `OP_FRAME_ENGINE_NATIVE_MODELS` (gating only, retired at the switch),
+- New settings: `OP_FRAME_ENGINE_NATIVE_FAMILIES` (gating only, retired at the switch),
   `OP_FRAME_ENGINE_MODEL_DIR`, `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`,
   `OP_MODEL_PRELOAD`, `OP_MODEL_ON_DEMAND`, `OP_MODEL_IDLE_UNLOAD_S`.
 - Retired at the switch (into `src/config/retired_env.py` with "removed:" messages, refused by the

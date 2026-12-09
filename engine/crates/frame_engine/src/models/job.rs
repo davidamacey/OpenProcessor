@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use bytes::Bytes;
 use gpu_frame::{DeviceRange, OutputTensor};
 use gpu_runtime::{Job, JobError};
 use tokio::sync::oneshot;
@@ -26,6 +27,10 @@ pub struct InputSpan {
     pub addr: u64,
     /// The bytes the slice holds.
     pub len: usize,
+    /// The same bytes on the host, when the caller has them (a request tensor such as token ids):
+    /// a model that reads its input on the host (a text tower) takes them from here instead of
+    /// copying the slice back.
+    pub host: Option<Bytes>,
 }
 
 impl InputSpan {
@@ -37,7 +42,15 @@ impl InputSpan {
             shape: shape.to_vec(),
             addr: range.device_addr(),
             len: range.byte_len(),
+            host: None,
         }
+    }
+
+    /// This input with its bytes on the host as well.
+    #[must_use]
+    pub fn with_host(mut self, host: Option<Bytes>) -> Self {
+        self.host = host;
+        self
     }
 
     /// Bytes the shape and datatype call for; `None` for a datatype the engine does not carry or

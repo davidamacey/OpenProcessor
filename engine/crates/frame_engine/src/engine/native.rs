@@ -1,0 +1,428 @@
+//! The in-process runtime of the engine, built once at start (card P2.4, plan 6.3): the card's one
+//! ledger, the weight store, the scratch arena, the model registry, the `InProcess` filling of
+//! [`gpu_frame::ModelCalls`] and the repository the front serves.
+//!
+//! Generic over the card, so the order of the start and its refusals are tested on a fake one;
+//! `GpuPipeline::start` passes the real card ([`gpu_runtime::CudaDevice`]) and the card's sessions
+//! ([`crate::models::device::CudaSessions`]).
+//!
+//! The start leases the frame pool from the ledger first ([`crate::models::ledger`]): a pool that
+//! does not fit the card refuses the start with the governor's arithmetic, and every model loaded
+//! afterwards is refused the same way when it does not fit beside the pool. The engine loads no
+//! model by itself: preload, on demand and idle unload are the API's policy and arrive as
+//! repository calls.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpu_runtime::{
+    ArenaError, DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink,
+    PinnedPool, RuntimeSettings, ScratchArena, VramBudget, VramError, VramProbe, WeightStore,
+};
+use gpu_sched::SystemClock;
+use ppocr_rs::buckets::Shape;
+
+use crate::models::families::{Family, NativeFamilies, Sessions};
+use crate::models::ledger::{FramePool, lease_frame_pool};
+use crate::models::{InProcess, ModelEvents, ModelMetrics, Queueing, Residents};
+use crate::repository::NativeRepository;
+
+/// Bytes of each pinned staging block the weight upload goes through.
+const STAGING_BLOCK_BYTES: usize = 4 << 20;
+/// Staging blocks: weights are uploaded one tensor at a time, so a few keep the copy engine busy.
+const STAGING_BLOCKS: usize = 4;
+/// How long a weight upload waits for a staging block.
+const STAGING_WAIT: Duration = Duration::from_secs(30);
+/// How long an unload waits for the calls that hold the model before it reports it.
+const UNLOAD_GRACE: Duration = Duration::from_secs(30);
+
+/// What the start needs from the settings.
+#[derive(Debug, Clone)]
+pub struct NativeConfig {
+    /// The frame pool's cap in bytes, leased from the ledger.
+    pub pool_bytes: u64,
+    /// Card memory left out of the ledger (the CUDA context, the libraries' workspaces).
+    pub reserve_bytes: u64,
+    /// Concurrent forward passes the scratch arena serves.
+    pub scratch_slots: usize,
+    /// The model repository: `<name>/config.pbtxt` and `<name>/<version>/model.json`.
+    pub model_dir: PathBuf,
+    /// The families that run in this process.
+    pub families: Vec<Family>,
+    /// How long one model call may take.
+    pub call_timeout: Duration,
+    /// The OCR shape buckets the detector and recogniser are lowered at.
+    pub ocr_shapes: Vec<Shape>,
+}
+
+/// What reads the card's memory: the ledger's view of other processes, and the frame pool's own
+/// figure.
+pub struct Probes {
+    /// Free and total device memory, for the ledger's budget.
+    pub vram: Arc<dyn VramProbe>,
+    /// What the frame pool holds, checked against its declaration.
+    pub pool: Arc<dyn MemoryProbe>,
+}
+
+/// Why the start was refused.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum StartError {
+    /// The card's memory could not be read, or the budget leaves nothing.
+    #[error("the card's ledger: {0}")]
+    Ledger(String),
+    /// The frame pool does not fit the card's ledger.
+    #[error("the frame pool of {bytes} bytes does not fit the card's ledger: {source}")]
+    FramePool {
+        /// The pool asked for.
+        bytes: u64,
+        /// The governor's arithmetic.
+        source: VramError,
+    },
+    /// Pinned staging could not be allocated.
+    #[error("pinned staging: {0}")]
+    Staging(GpuError),
+    /// The scratch arena could not be built.
+    #[error("scratch arena: {0}")]
+    Arena(ArenaError),
+    /// The model repository cannot be read.
+    #[error("model repository {path}: {why}")]
+    Repository {
+        /// The directory.
+        path: PathBuf,
+        /// What failed.
+        why: String,
+    },
+}
+
+/// The in-process runtime of one card.
+pub struct Native<D: DeviceBackend> {
+    /// The `InProcess` filling of [`gpu_frame::ModelCalls`].
+    pub process: Arc<InProcess<D>>,
+    /// The repository calls of the front.
+    pub repository: NativeRepository<D>,
+    /// The frame pool's cap and its lease on the ledger.
+    pub frame_pool: FramePool,
+    /// The models of the enabled families, which [`crate::models::Routed`] sends here.
+    pub names: Vec<String>,
+}
+
+impl Native<gpu_runtime::CudaDevice> {
+    /// What the pipeline's [`crate::engine::Gpu`] routes to: the filling and the models it serves.
+    #[must_use]
+    pub fn calls(&self) -> super::NativeCalls {
+        super::NativeCalls {
+            process: Arc::clone(&self.process),
+            names: self.names.clone(),
+        }
+    }
+}
+
+impl<D> Native<D>
+where
+    D: DeviceBackend,
+    D::Buffer: Sync,
+{
+    /// Build the ledger, lease the frame pool, build the store, the arena, the registry and the
+    /// repository.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError`]: the pool does not fit, the card cannot be read, or the repository is not a
+    /// directory.
+    pub fn start(
+        dev: Arc<D>,
+        probes: Probes,
+        cfg: &NativeConfig,
+        sessions: Arc<dyn Sessions<D>>,
+        metrics: &ModelMetrics,
+    ) -> Result<Self, StartError> {
+        let (_, total) = dev
+            .mem_info()
+            .map_err(|e| StartError::Ledger(e.to_string()))?;
+        let governor = Arc::new(
+            EvictingGovernor::new(
+                VramBudget {
+                    budget_bytes: total,
+                    headroom_bytes: cfg.reserve_bytes,
+                    reserved_external_bytes: 0,
+                },
+                probes.vram,
+            )
+            .map_err(|e| StartError::Ledger(e.to_string()))?
+            .with_events(Arc::new(ModelEvents(metrics.clone()))),
+        );
+        let frame_pool = lease_frame_pool(&governor, cfg.pool_bytes, probes.pool).map_err(|e| {
+            StartError::FramePool {
+                bytes: cfg.pool_bytes,
+                source: e,
+            }
+        })?;
+        let staging = Arc::new(
+            PinnedPool::new(Arc::clone(&dev), STAGING_BLOCK_BYTES, STAGING_BLOCKS)
+                .map_err(StartError::Staging)?,
+        );
+        let weights = Arc::new(WeightStore::new(
+            Arc::clone(&dev),
+            Arc::clone(&governor),
+            staging,
+            Arc::new(NoSink),
+            STAGING_WAIT,
+        ));
+        let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&governor), cfg.scratch_slots)
+            .map_err(StartError::Arena)?;
+        let registry = ModelRegistry::new(
+            Arc::clone(&dev),
+            Arc::clone(&governor),
+            Arc::clone(&weights),
+            arena.clone(),
+            Arc::new(SystemClock),
+            RuntimeSettings::default(),
+        );
+        let names = native_models(&cfg.model_dir, &cfg.families)?;
+        let families = NativeFamilies::new(
+            sessions,
+            Arc::clone(&governor),
+            cfg.families.iter().copied(),
+            cfg.ocr_shapes.clone(),
+        );
+        let repository = NativeRepository::new(
+            cfg.model_dir.clone(),
+            registry.clone(),
+            Arc::new(families),
+            metrics.clone(),
+            UNLOAD_GRACE,
+        );
+        let process = Arc::new(InProcess::new(
+            registry,
+            Residents {
+                governor,
+                weights,
+                arena,
+            },
+            cfg.call_timeout,
+            Queueing::default(),
+        ));
+        Ok(Self {
+            process,
+            repository,
+            frame_pool,
+            names,
+        })
+    }
+}
+
+/// The models of the repository whose latest version is of an enabled family, by name.
+///
+/// # Errors
+///
+/// [`StartError::Repository`] when `dir` cannot be read.
+pub fn native_models(dir: &Path, families: &[Family]) -> Result<Vec<String>, StartError> {
+    let refused = |why: String| StartError::Repository {
+        path: dir.to_owned(),
+        why,
+    };
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir)
+        .map_err(|e| refused(e.to_string()))?
+        .flatten()
+    {
+        let path = entry.path();
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !path.join("config.pbtxt").is_file() {
+            continue;
+        }
+        let latest = fs::read_dir(&path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|v| v.path().is_dir())
+            .filter_map(|v| Some((v.file_name().to_str()?.parse::<u64>().ok()?, v.path())))
+            .max_by_key(|(version, _)| *version);
+        let architecture = latest
+            .and_then(|(_, v)| fs::read_to_string(v.join("model.json")).ok())
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|v| v.get("architecture")?.as_str().map(str::to_owned));
+        if architecture
+            .as_deref()
+            .and_then(Family::of_architecture)
+            .is_some_and(|f| families.contains(&f))
+        {
+            names.push(name);
+        }
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
+/// The OCR shape buckets the engine lowers the networks at when nothing else is asked: detector
+/// canvases of the common sides (multiples of 32) and the recogniser's line widths. The set is a
+/// placeholder for the buckets the wave measures (card P4.3: the engine's use of the native
+/// detector at batch above 1); a shape outside it is refused by the session, not served by guess.
+#[must_use]
+pub fn default_ocr_shapes() -> Vec<Shape> {
+    const DET_SIDES: [usize; 3] = [480, 640, 960];
+    const REC_WIDTHS: [usize; 8] = [96, 160, 224, 320, 480, 640, 960, 1280];
+    let det = DET_SIDES
+        .iter()
+        .flat_map(|&h| DET_SIDES.iter().map(move |&w| Shape::det(h, w)));
+    let rec = REC_WIDTHS.iter().map(|&w| Shape::rec(w));
+    det.chain(rec).filter_map(Result::ok).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpu_runtime::VramError;
+    use gpu_runtime::fake::{FakeDevice, FakeMemoryProbe, FakeProbe};
+
+    use super::*;
+    use crate::models::tests::family::FakeSessions;
+
+    const MIB: u64 = 1 << 20;
+
+    /// A repository of `pe_crop_encoder` (the tiny PE fixture), a detector and a folder that is no
+    /// model; `second_version` adds a newer version of the PE model that is another family.
+    fn repository(second_version: bool) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("a folder");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let config = |name: &str| {
+            fs::read_to_string(root.join("../models").join(name).join("config.pbtxt"))
+                .expect("a tracked config")
+        };
+        let model = |name: &str, version: &str, json: &str| {
+            let at = dir.path().join(name).join(version);
+            fs::create_dir_all(&at).expect("a version");
+            fs::write(at.join("model.json"), json).expect("a manifest");
+        };
+        let pe = dir.path().join("pe_crop_encoder");
+        fs::create_dir_all(&pe).expect("a model");
+        fs::write(
+            pe.join("config.pbtxt"),
+            config("pe_crop_encoder").replace("3, 224, 224", "3, 32, 32"),
+        )
+        .expect("a config");
+        let tiny = fs::read_to_string(root.join("crates/vit_rs/tests/fixtures/tiny_pe/model.json"))
+            .expect("the PE fixture");
+        model("pe_crop_encoder", "1", &tiny);
+        if second_version {
+            model("pe_crop_encoder", "2", r#"{"architecture": "yolo11"}"#);
+        }
+        let det = dir.path().join("yolov11_small_trt_end2end");
+        fs::create_dir_all(&det).expect("a model");
+        fs::write(
+            det.join("config.pbtxt"),
+            config("yolov11_small_trt_end2end"),
+        )
+        .expect("a config");
+        model(
+            "yolov11_small_trt_end2end",
+            "1",
+            r#"{"architecture": "yolo11"}"#,
+        );
+        fs::create_dir_all(dir.path().join("not_a_model/1")).expect("a folder");
+        dir
+    }
+
+    fn config(dir: &Path, pool_mib: u64, families: &[Family]) -> NativeConfig {
+        NativeConfig {
+            pool_bytes: pool_mib * MIB,
+            reserve_bytes: 0,
+            scratch_slots: 1,
+            model_dir: dir.to_owned(),
+            families: families.to_vec(),
+            call_timeout: Duration::from_secs(10),
+            ocr_shapes: default_ocr_shapes(),
+        }
+    }
+
+    fn start(cfg: &NativeConfig, card_mib: u64) -> Result<Native<FakeDevice>, StartError> {
+        let bytes = card_mib * MIB;
+        Native::start(
+            Arc::new(FakeDevice::new(bytes, bytes)),
+            Probes {
+                vram: Arc::new(FakeProbe::new(bytes, bytes)),
+                pool: Arc::new(FakeMemoryProbe::new(0)),
+            },
+            cfg,
+            FakeSessions::new(),
+            &ModelMetrics::default(),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_start_leases_the_frame_pool_and_serves_the_models_of_the_enabled_families() {
+        let dir = repository(false);
+        let native = start(&config(dir.path(), 16, &[Family::Pe]), 64).expect("starts");
+        assert_eq!(native.frame_pool.cap.limit(), (16 * MIB) as usize);
+        assert_eq!(
+            native.names,
+            ["pe_crop_encoder"],
+            "the detector stays with the server"
+        );
+        // the repository the front serves loads through the families and the registry
+        use crate::repository::ModelRepository;
+        native
+            .repository
+            .load("pe_crop_encoder")
+            .await
+            .expect("loads");
+        assert!(native.repository.is_ready("pe_crop_encoder"));
+        let refused = native.repository.load("yolov11_small_trt_end2end").await;
+        assert!(
+            matches!(
+                refused,
+                Err(crate::repository::RepositoryError::NotNative(_))
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_pool_that_does_not_fit_the_ledger_refuses_the_start_with_the_arithmetic() {
+        let dir = repository(false);
+        let error = start(&config(dir.path(), 80, &[Family::Pe]), 64)
+            .err()
+            .expect("refused");
+        let StartError::FramePool { bytes, source } = &error else {
+            panic!("a pool refusal: {error}");
+        };
+        assert_eq!(*bytes, 80 * MIB);
+        assert!(
+            matches!(source, VramError::OverBudget { requested, usable, .. }
+                if *requested == 80 * MIB && *usable == 64 * MIB),
+            "{source}"
+        );
+        assert!(error.to_string().contains("does not fit"), "{error}");
+    }
+
+    #[test]
+    fn a_repository_that_is_not_a_directory_refuses_the_start() {
+        let dir = repository(false);
+        let missing = dir.path().join("nowhere");
+        let error = start(&config(&missing, 16, &[Family::Pe]), 64)
+            .err()
+            .expect("refused");
+        assert!(matches!(error, StartError::Repository { .. }), "{error}");
+    }
+
+    #[test]
+    fn a_model_is_of_the_family_its_latest_version_says() {
+        let dir = repository(false);
+        let all = native_models(dir.path(), &Family::ALL).expect("reads");
+        assert_eq!(all, ["pe_crop_encoder", "yolov11_small_trt_end2end"]);
+        assert_eq!(
+            native_models(dir.path(), &[Family::Yolo]).expect("reads"),
+            ["yolov11_small_trt_end2end"]
+        );
+        let newer = repository(true);
+        assert_eq!(
+            native_models(newer.path(), &[Family::Pe]).expect("reads"),
+            Vec::<String>::new(),
+            "version 2 is a detector"
+        );
+    }
+}

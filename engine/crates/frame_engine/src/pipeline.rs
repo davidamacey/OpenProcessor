@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bytes::Bytes;
@@ -15,6 +15,7 @@ use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
 use crate::photo::derived_files::DerivedRequest;
+use crate::repository::ModelRepository;
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::BranchState;
 pub use crate::wire::request::ImageInput;
@@ -230,6 +231,12 @@ pub trait Pipeline: Send + Sync + 'static {
     /// Notified when a model call failed, so the health tick probes at once instead of waiting
     /// out its period (readiness follows the probe, never one failed call).
     fn wake(&self) -> &Notify;
+
+    /// The model repository the front serves (`RepositoryIndex`, `RepositoryModelLoad`, ...); none
+    /// answers those calls `UNIMPLEMENTED`.
+    fn repository(&self) -> Option<Arc<dyn ModelRepository>> {
+        None
+    }
 
     /// One health probe (model server, region re-registration), run every
     /// `OP_FRAME_ENGINE_HEALTH_SECONDS` and at once after a failed call; it refreshes what

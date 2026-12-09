@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::GpuError;
 use crate::device::DeviceBackend;
 use crate::governor::{EvictingGovernor, Lease, ModelId, VramError};
+use crate::planner::ALIGNMENT;
 
 /// Why the arena could not serve a request.
 #[derive(Debug, thiserror::Error)]
@@ -131,7 +132,7 @@ impl<D: DeviceBackend> ScratchArena<D> {
         self.0.lock().busy
     }
 
-    /// Make every slot at least `bytes` large. A bigger size waits up to `wait` for every slot to
+    /// Make every slot at least `bytes` large (a request of nothing is one [`ALIGNMENT`]). A bigger size waits up to `wait` for every slot to
     /// come back, then swaps the old slots for new ones; when the new ones are refused the old
     /// size is restored, so a refused load changes nothing.
     ///
@@ -140,6 +141,9 @@ impl<D: DeviceBackend> ScratchArena<D> {
     /// [`ArenaError::Busy`] when a slot stayed in use; [`ArenaError::Vram`] when the budget or the
     /// device cannot hold the slots; [`ArenaError::Gpu`] when an allocation failed.
     pub fn ensure(&self, bytes: u64, wait: Duration) -> Result<(), ArenaError> {
+        // A model that owns its activations plans no scratch, but its runner still takes a slot
+        // for every unit, so a plan of nothing asks for one allocation unit.
+        let bytes = if bytes == 0 { ALIGNMENT } else { bytes };
         let start = Instant::now();
         let mut st = self.0.lock();
         if bytes <= st.slot_bytes {
