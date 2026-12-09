@@ -26,6 +26,7 @@ const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decod
 const AVGPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/avgpool.rs");
 const CONVT: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/convt.rs");
 const ROWS_EXTRA: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/rows_extra.rs");
+const NMS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/nms.rs");
 const KPTS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/kpts.rs");
 const MASKS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/masks.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
@@ -41,7 +42,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 28] = [
+const SOURCES: [&str; 29] = [
     ACTIVATION,
     EPILOGUE,
     LAYOUT,
@@ -61,6 +62,7 @@ const SOURCES: [&str; 28] = [
     ROWS_EXTRA,
     KPTS,
     MASKS,
+    NMS,
     CLIP_PIXELS,
     CLIP_TOKENS,
     OBB_DECODE,
@@ -252,6 +254,15 @@ fn the_attention_launch_shape_shares_the_device_constants() {
     );
     // A block must be whole warps for the shuffle reductions.
     assert_eq!(yolo::ATTN_THREADS % 32, 0);
+}
+
+#[test]
+fn the_nms_block_is_the_device_constant_and_whole_warps() {
+    assert_eq!(
+        constant(YOLO_MOD, "NMS_THREADS"),
+        yolo::NMS_THREADS as usize
+    );
+    assert_eq!(yolo::NMS_THREADS % 32, 0);
 }
 
 fn constant(source: &str, name: &str) -> usize {

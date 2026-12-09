@@ -255,6 +255,18 @@ class = "exact"
 [kernels.attn_setrows_f32]
 class = "exact"
 
+# K10, the axis-aligned NMS of the YOLO11 head (card P4.1). The box decode is one IEEE operation per
+# coordinate, as `yolo_decode_rows_f32`; the suppression's output is a selection (anchor and score
+# bits) that must equal the f64 oracle's, and the rows are index lookups and copies.
+[kernels.yolo_boxes_f32]
+class = "exact"
+
+[kernels.yolo_nms_f32]
+class = "exact"
+
+[kernels.yolo_rows_nms_f32]
+class = "exact"
+
 # The `obb` area and the pooling of the classification head (card P4.1), figures from
 # `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test numerics_obb` on the host emulation; each limit
 # is twice the largest figure and PROVISIONAL until the wave's device legs add the device's (the

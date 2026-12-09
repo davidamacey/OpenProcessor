@@ -14,6 +14,7 @@ pub mod conv;
 pub mod elementwise;
 pub mod emulate;
 pub mod linear;
+pub mod nms;
 pub mod norm;
 pub mod obb;
 pub mod real;

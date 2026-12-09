@@ -16,6 +16,7 @@ use crate::reference::yolo::{
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
 mod clip;
+mod nms;
 mod segpose;
 mod vit;
 
@@ -247,6 +248,8 @@ fn execute(
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
+            Step::BoxDecode(d) => nms::box_decode(&mut mem, d),
+            Step::Nms(n) => nms::nms(&mut mem, n),
             Step::ConvT2(t) => segpose::convt2(&mut mem, weights, t),
             Step::RowsExtra(r) => segpose::rows_extra(&mut mem, r),
             Step::Keypoints(k) => segpose::keypoints(&mut mem, k),

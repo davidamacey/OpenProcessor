@@ -18,6 +18,7 @@ use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
+use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
 };
@@ -340,6 +341,10 @@ pub enum Op {
     ObbDecode(ObbDecodeOp),
     /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
     ObbNms(ObbNmsOp),
+    /// `yolo_boxes_f32`.
+    BoxDecode(BoxDecodeOp),
+    /// Argmax, `yolo_nms_f32` and `yolo_rows_nms_f32`.
+    Nms(NmsOp),
     /// `yolo_convt2_f32`.
     ConvT2(ConvT2Op),
     /// `yolo_rows_extra_f32`.
@@ -445,6 +450,12 @@ impl Op {
                 (Norm, "norm_topk_chunks"),
                 (Norm, "norm_topk_merge"),
                 (Obb, "obb_rows_nms_f32"),
+            ],
+            Self::BoxDecode(_) => &[(Yolo, "yolo_boxes_f32")],
+            Self::Nms(_) => &[
+                (Norm, "norm_argmax_f32"),
+                (Yolo, "yolo_nms_f32"),
+                (Yolo, "yolo_rows_nms_f32"),
             ],
             Self::ConvT2(_) => &[(Yolo, "yolo_convt2_f32")],
             Self::RowsExtra(_) => &[(Yolo, "yolo_rows_extra_f32")],
@@ -651,6 +662,8 @@ fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
+        Step::BoxDecode(d) => Op::BoxDecode(box_decode(at, pools, d)),
+        Step::Nms(n) => Op::Nms(nms(at, pools, n)),
         Step::ConvT2(t) => Op::ConvT2(convt2(at, pools, t)),
         Step::RowsExtra(r) => Op::RowsExtra(rows_extra(at, pools, r)),
         Step::Keypoints(k) => Op::Keypoints(keypoints(at, pools, k)),
