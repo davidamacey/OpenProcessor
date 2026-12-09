@@ -15,7 +15,7 @@
 [[area]]
 project = "op-nn"
 name = "ncopy"
-state = "source-only"
+state = "built"
 entry_points = ["ncopy_u32"]
 
 [[area]]
