@@ -6,7 +6,7 @@
       {
         "id": "system-overview",
         "title": "System Overview",
-        "description": "Every part of the stack and how they talk: the Rust API front, the FastAPI app, the image engine and Triton, PostgreSQL as the one datastore, Valkey as the job broker, the worker families and the opt-in curation and GPU job tiers. Start here.",
+        "description": "Every part of the stack and how they talk: the Rust API front, the FastAPI app, the image engine, PostgreSQL as the one datastore, Valkey as the job broker, the worker families and the opt-in curation and GPU job tiers. Start here.",
         "height": 1000
       },
       {
@@ -36,7 +36,7 @@
       {
         "id": "inference-and-ingest",
         "title": "Inference and Ingest",
-        "description": "One photo from request to stored: landing in the store, dedup, the plan, route and decode once in the engine, the branches calling Triton, then the single commit into PostgreSQL.",
+        "description": "One photo from request to stored: landing in the store, dedup, the plan, route and decode once in the engine, the branches running in the engine, then the single commit into PostgreSQL.",
         "height": 1000
       },
       {

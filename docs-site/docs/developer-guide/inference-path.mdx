@@ -93,4 +93,4 @@ path through `src/services/training/triton_promote.py`.
 
 `tests/clients/` and `tests/models/` cover the pool, router and residency offline; `tests/ocr/` the OCR
 mapping; `tests/gpu` (`-m gpu`) drives a running engine on real GPUs; the live harness answers
-model-server calls with `docker/test/fake_triton.py`. See [Testing and gates](./testing.mdx).
+model-server calls with the harness's model-server stand-in (`docker/test/`). See [Testing and gates](./testing.mdx).

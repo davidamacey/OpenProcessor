@@ -230,7 +230,7 @@ Every flag also has an environment variable (the flag wins).
 | `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research license for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
 | `--backup-dir` | `OP_BACKUP_DIR` | folder of the default backup place (absolute; another disk than the database); written to `.env`, so every `backup` command uses it; a re-run keeps it |
-| `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
+| `--skip-models` | | do not install model weights (the model groups and the segmenter's SAM 3 files; run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
 | `--no-start` | | configure and pull only; start nothing |
 | `--unattended` | `OP_UNATTENDED` | never prompt (automatic when there is no terminal) |
 | `--dry-run` | `OP_DRY_RUN` | print every state-changing command and run none |
@@ -920,7 +920,7 @@ To run the steps yourself instead of `setup.sh`:
 3. `cp env.template .env` and edit it.
 4. `./openprocessor start` (or `make up`): this starts the core stack, including the
    `frame-engine` container.
-5. `./openprocessor export all` (or `essential`; `export status` checks it). Commands are in
+5. `./openprocessor models install` (`models status` checks it). Commands are in
    the [CLI table](#the-openprocessor-cli).
 6. `./openprocessor start` again, then `make curation-up` if you want the curation workers.
 7. Verify: `./openprocessor status`, `./openprocessor test quick`,

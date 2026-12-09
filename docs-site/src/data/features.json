@@ -2,7 +2,7 @@
   {
     "title": "Object detection",
     "icon": "box",
-    "desc": "YOLO11 and YOLO26, each a fused `[300, 6]` engine, served side by side from one Triton instance. POST /detect, /detect/batch; pick a model per request."
+    "desc": "YOLO11 and YOLO26, each a fused `[300, 6]` engine, served side by side from one frame engine. POST /detect, /detect/batch; pick a model per request."
   },
   {
     "title": "Faces",
@@ -30,13 +30,13 @@
     "desc": "A domain-agnostic active-learning subsystem under /curation: item ingest, clustering, review queues, VLM-assisted labeling, region cascades, export, training and model comparison."
   },
   {
-    "title": "TensorRT on Triton",
+    "title": "A native GPU engine",
     "icon": "cpu",
-    "desc": "Every core model is exported to TensorRT FP16 with dynamic batching; Triton runs in explicit model-control mode so models load, unload and promote at runtime."
+    "desc": "Every core model is installed as a verified weights pair and served by the frame engine, which loads, unloads and promotes models at runtime."
   },
   {
     "title": "Monitoring and MLOps",
     "icon": "chart",
-    "desc": "An opt-in monitoring profile: Prometheus scraping Triton, the API, host and DCGM GPU metrics, with alert rules; provisioned Grafana dashboards; Loki for container logs. MLflow tracks every training run's parameters, per-epoch metrics, lineage and artifacts."
+    "desc": "An opt-in monitoring profile: Prometheus scraping the frame engine, the API, host and DCGM GPU metrics, with alert rules; provisioned Grafana dashboards; Loki for container logs. MLflow tracks every training run's parameters, per-epoch metrics, lineage and artifacts."
   }
 ]

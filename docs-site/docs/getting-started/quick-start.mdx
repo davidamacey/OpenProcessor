@@ -174,7 +174,7 @@ Curation needs the PE-Core encoders and the `curation` compose profile.
 - **Source checkout.** `scripts/setup.sh` does not build the PE-Core encoders:
 
   ```bash
-  make export-pe
+  ./openprocessor models install --only pe
   ```
 
   Expected: `pe_image_encoder`, `pe_crop_encoder` and `pe_text_encoder` are READY in

@@ -234,7 +234,7 @@ the manifest's lineage, then the weights directory) before writing
 
 Triton runs in explicit model-control mode, so a restart forgets promoted
 models that aren't in its `OP_MODEL_PRELOAD` list. `POST /train/reload_promoted`
-(or `make reload-promoted`, which `make restart-triton` runs for you) loads
+(or `make reload-promoted`) loads
 them again.
 
 :::note[Promoted models and ingest]

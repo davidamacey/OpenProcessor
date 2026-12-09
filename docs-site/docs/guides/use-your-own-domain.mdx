@@ -18,7 +18,7 @@ step 1.
   to start and keeps its full vocabulary (do not set a class-id filter). Activate an
   [ingest profile](./ingest-profiles.mdx) for the project, or set
   `OP_INGEST_PRIMARY_DETECTOR_MODEL`. See [Model export](../getting-started/model-export.mdx).
-- **The PE image encoder** (`make export-pe`). Without it ingest writes no embeddings, and
+- **The PE image encoder** (`./openprocessor models install --only pe`). Without it ingest writes no embeddings, and
   search, near-duplicates and clustering have nothing to work on.
 - Optional: the segmenter service (`OP_SEGMENTER_URL`) for a region stage; a VLM for
   verification and labeling.
