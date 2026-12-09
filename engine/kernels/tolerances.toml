@@ -133,9 +133,14 @@ max_abs = 9.6e-7
 
 # Probabilities rounded once to FP16; 1 of 12,000 differs by 1 ulp emulated (the class's figure).
 # L2 normalisation (card P3.1): one division per element after a sum of squares. FP16 rounds once:
-# 0 of 7,680 to 28,000 values differ on the host emulation, the class's limit stands.
+# 0 of 7,680 to 28,000 values differ on the host emulation's data (a shifted mean), but on the device
+# test's data (values in [-3, 4), no shift) the device and the emulation are bit-equal and both differ
+# from the f64 oracle in 1 of 7,680, 0 of 9,000 and 3 of 12,012 values, 1 ulp each (A6000, wave 1):
+# a result within an FP32 sum-order error of an FP16 rounding boundary. Twice the largest, 2.5e-4.
 [kernels.norm_l2_f16]
 class = "one_rounding"
+max_differing_fraction = 5e-4
+reason = "the data decides how many results sit within an FP32 sum-order error of an FP16 rounding boundary: device and host emulation are bit-equal on the device test's data and differ from the oracle in 3 of 12,012 values by 1 ulp (2.5e-4), against 0 on the emulation test's shifted data; twice the measured device figure"
 
 # FP32: relative L2 4.8e-8, max_abs 3.0e-8 emulated over rows of 64, 300 and 1,001; twice that.
 [kernels.norm_l2_f32]
@@ -241,8 +246,8 @@ max_abs = 1e-6
 # Online softmax over 41 to 257 keys, FP16 out: 19 of 15,744 values differ (1.2e-3), by 1 ulp.
 [kernels.attn_sdpa_f16]
 class = "one_rounding"
-max_differing_fraction = 2.5e-3
-reason = "a dot product, a running exp and a weighted sum before one FP16 rounding: 1.2e-3 of the results differ by 1 ulp on the emulation, against 1e-4 for one operation; emulated figure x 2, device figure pending"
+max_differing_fraction = 1.2e-2
+reason = "a dot product, a running exp and a weighted sum before one FP16 rounding: 1.2e-3 of the results differ by 1 ulp on the emulation, against 1e-4 for one operation. Device (A6000, wave 1), all within 1 ulp: 7e-4 to 1.8e-3 on the four larger shapes and 5.9e-3 (3 of 512) on one query over 257 keys, whose small pooled outputs sit near FP16 rounding boundaries more often; twice the largest"
 
 # FP32 over 41, 53 and 257 keys: relative L2 up to 3.2e-7 (small outputs of the pooling head), max_abs
 # 2.7e-7 emulated; twice that.
