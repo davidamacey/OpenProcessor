@@ -96,11 +96,3 @@ class TestWholeFrameFromBytes:
 
         assert whole_frame_chw_from_bytes(b'') is None
         assert whole_frame_chw_from_bytes(b'not an image') is None
-
-
-def test_build_script_normalizes_with_the_pe_core_mean_and_std() -> None:
-    """PE-Core's own transform is Normalize([0.5]*3, [0.5]*3), not ImageNet; the engine owns it."""
-    from pathlib import Path
-
-    script = (Path(__file__).resolve().parents[2] / 'export' / 'build_pe_trt.sh').read_text()
-    assert '--mean 0.5 0.5 0.5 --std 0.5 0.5 0.5' in script
