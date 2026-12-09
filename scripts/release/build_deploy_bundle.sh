@@ -23,6 +23,9 @@
 # named in ONNX_ASSETS_ONLY, space separated); a set that fails stops the build. With no set the bundle is
 # built without one and says so: its install reports the plate detector group unavailable.
 #
+# The verifier imports numpy, pydantic and safetensors: it runs with $PYTHON (default python3), so a
+# release host points PYTHON at the project interpreter (.venv/bin/python).
+#
 # Refuses an images.lock that is not fully digest-pinned, or that lacks a key of
 # scripts/lib/image_keys.sh, unless ALLOW_UNPINNED_LOCK=1 (used only by the test
 # fixtures and the local proof builds, which install by --image-tag).
@@ -70,7 +73,7 @@ if [[ -f "${assets}/manifest.json" ]]; then
     read -r -a only <<< "${ONNX_ASSETS_ONLY:-}"
     verify_args=(--verify "$assets")
     ((${#only[@]})) && verify_args+=(--only "${only[@]}")
-    python3 "$(dirname "${BASH_SOURCE[0]}")/publish_onnx_assets.py" "${verify_args[@]}" || {
+    "${PYTHON:-python3}" "$(dirname "${BASH_SOURCE[0]}")/publish_onnx_assets.py" "${verify_args[@]}" || {
         echo "the ONNX asset set in ${assets} failed verification; nothing was built" >&2
         exit 1
     }

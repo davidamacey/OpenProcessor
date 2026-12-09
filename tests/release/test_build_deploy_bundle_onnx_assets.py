@@ -65,7 +65,7 @@ def build(src: Path, tmp_path: Path, **env: str) -> tuple[subprocess.CompletedPr
         text=True,
         check=False,
         timeout=120,
-        env={**os.environ, 'ALLOW_UNPINNED_LOCK': '1', **env},
+        env={**os.environ, 'ALLOW_UNPINNED_LOCK': '1', 'PYTHON': sys.executable, **env},
     )
     return done, out
 
