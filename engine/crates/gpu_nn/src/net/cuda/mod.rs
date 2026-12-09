@@ -39,6 +39,7 @@ mod clip_ops;
 mod heads;
 pub mod lower;
 mod run;
+mod segpose;
 mod transformer;
 #[expect(
     unsafe_code,
@@ -54,3 +55,4 @@ pub use lower::{
     launches,
 };
 pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
+pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
