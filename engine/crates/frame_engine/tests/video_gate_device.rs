@@ -1,0 +1,724 @@
+//! The video gate's native side (plan `docs/design/v080_rust/00_plan.md` section 9.3, "Video gate").
+//!
+//! Three device tests, all `#[ignore]`d because they need a card, the two detectors' weights and
+//! clips. They write the native engine's figures as JSONL that `scripts/research/video/video_gate.py`
+//! scores against the `DeepStream` runs:
+//!
+//! * `replay_capture_through_the_trackers`: the clips of a `DeepStream` tracker capture are decoded
+//!   on the card; the capture's own detections (the ones that entered `nvtracker`) are fed to
+//!   `gpu_track`, once with no visual tracker (SORT) and once with the correlation filter on the
+//!   card (the shipped configuration); the native detector also runs on every frame the capture
+//!   ran its detectors on, so detections can be compared at the same frames.
+//! * `analyse_clips_to_a_dump`: the full analyser over a clip list, one thread per slot, in the
+//!   dump format of run RV6 (`scripts/research/video/trackers_eval.py`).
+//! * `serve_clips_through_the_service`: the real service over gRPC with `slots` slots and one
+//!   request per clip, wall time and media seconds.
+//!
+//! ```text
+//! CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 \
+//! OP_VIDEO_TEST_MODELS=<repository> OP_VIDEO_TEST_CLIPS=<tsv of path and rotation> \
+//! OP_GATE_CAPTURE=<capture.jsonl> OP_GATE_OUT=<folder> \
+//!   cargo test --release -p frame_engine --features gpu-tests --test video_gate_device -- \
+//!   --ignored --nocapture replay_capture_through_the_trackers
+//! ```
+//!
+//! `OP_GATE_SLOTS` is the thread (or slot) count, `OP_GATE_OUT` a folder the tests create files in.
+#![cfg(feature = "gpu-tests")]
+
+mod video_rig;
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use frame_engine::branches::{detect, faces};
+use frame_engine::repository::ModelRepository;
+use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, Pixels, VideoAnalyser};
+use frame_engine::video::card::{Card, GpuPixels};
+use frame_engine::video::device::{FileSources, NvdecDecoders};
+use frame_engine::video::proto::video_engine_client::VideoEngineClient;
+use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
+use frame_engine::video::sampling::{FrameSize, frame_geometry};
+use frame_engine::video::service::{Analyser, Decoders, Sources};
+use frame_engine::video::wiring::{Resources, analyser_config, start};
+use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_track::BBox;
+use gpu_track::dcf::Dcf;
+use gpu_track::dcf::device::DcfKernels;
+use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_video::VideoError;
+use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use video_rig::{clips, load_models, models_dir, rig, settings_with};
+
+type Cuda = frame_engine::models::InProcess<gpu_runtime::CudaDevice>;
+
+fn out_dir() -> PathBuf {
+    let dir = PathBuf::from(std::env::var("OP_GATE_OUT").expect("OP_GATE_OUT"));
+    std::fs::create_dir_all(&dir).expect("the output folder");
+    dir
+}
+
+fn slots() -> usize {
+    std::env::var("OP_GATE_SLOTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+}
+
+fn writer(path: &Path) -> BufWriter<File> {
+    BufWriter::new(File::create(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+}
+
+/// Runs `f` on every clip, `threads` at a time, in list order; results come back by clip index.
+fn run_pool<T: Send>(
+    list: &[(PathBuf, i32)],
+    threads: usize,
+    f: impl Fn(usize, &Path, i32) -> T + Sync,
+) -> Vec<T> {
+    let queue = Mutex::new((0..list.len()).collect::<VecDeque<_>>());
+    let done = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1) {
+            scope.spawn(|| {
+                loop {
+                    // the guard is dropped before the clip runs, so the threads overlap
+                    let next = queue.lock().expect("queue").pop_front();
+                    let Some(i) = next else { break };
+                    let (path, rotation) = &list[i];
+                    let r = f(i, path, *rotation);
+                    done.lock().expect("done").push((i, r));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("done");
+    done.sort_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, r)| r).collect()
+}
+
+/// The card with the visual tracker's kernels, and the analyser's settings from the repository.
+struct Setup {
+    card: Arc<Card<Cuda>>,
+    config: AnalyserConfig,
+    // keeps the tokio runtime that the card's calls block on
+    rt: tokio::runtime::Runtime,
+    _native: frame_engine::engine::native::Native<gpu_runtime::CudaDevice>,
+}
+
+fn setup(slots_setting: Option<u32>) -> Setup {
+    let models = models_dir();
+    let rig = rig(&models);
+    let first = clips().remove(0).0;
+    let video = settings_with(
+        first.ancestors().nth(2).expect("a folder two levels up"),
+        slots_setting,
+    );
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .expect("runtime");
+    load_models(&rt, &rig, &video);
+    let config = analyser_config(&video, &models).expect("detector facts");
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+    let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));
+    let card = Arc::new(
+        Card::new(
+            rig.parts,
+            Arc::clone(&rig.native.process),
+            rt.handle().clone(),
+            Some(visual),
+        )
+        .expect("card"),
+    );
+    Setup {
+        card,
+        config,
+        rt,
+        _native: rig.native,
+    }
+}
+
+/// Decodes `path` and hands each frame, with its shown geometry, to `each`.
+fn decode_clip(
+    path: &Path,
+    rotation: i32,
+    mut each: impl FnMut(
+        &DecodedFrame,
+        &frame_engine::video::sampling::Geometry,
+    ) -> Result<(), VideoError>,
+) -> (u64, FrameSize) {
+    struct Sink<'a, F> {
+        container: FrameSize,
+        rotation: i32,
+        frames: u64,
+        each: &'a mut F,
+    }
+    impl<F> FrameSink for Sink<'_, F>
+    where
+        F: FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry) -> Result<(), VideoError>,
+    {
+        fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+            if frame.pts_us < 0 {
+                return Ok(());
+            }
+            let d = frame.display;
+            let geometry = frame_geometry(
+                (d.left, d.top, d.right, d.bottom),
+                self.container,
+                self.rotation,
+            );
+            self.frames += 1;
+            (self.each)(frame, &geometry)
+        }
+    }
+    let mut source = FileSources.open(path).expect("demux");
+    let info = source.info().clone();
+    let factory = NvdecFactory::open(0).expect("NVDEC");
+    let mut decoder = NvdecDecoders(factory).create(&info).expect("decoder");
+    let container = FrameSize {
+        width: info.width,
+        height: info.height,
+    };
+    let mut sink = Sink {
+        container,
+        rotation,
+        frames: 0,
+        each: &mut each,
+    };
+    while let Some(packet) = source.next_packet().expect("packet") {
+        decoder.decode(&packet, &mut sink).expect("decode");
+    }
+    decoder.flush(&mut sink).expect("flush");
+    (sink.frames, container)
+}
+
+// ------------------------------------------------------------------------------------------ replay
+
+/// One capture line: the detections that entered the tracker, and the frame's own facts.
+struct Captured {
+    inferred: bool,
+    t: f64,
+    detections: Vec<Detection>,
+}
+
+/// The capture's lines of each `ref`, in frame order. A face detection (second detector) takes the
+/// tracker class the analyser gives faces, one past the object classes.
+fn read_capture(path: &Path, face_class: i32) -> Vec<Vec<Captured>> {
+    let text = std::fs::read_to_string(path).expect("the capture");
+    let mut by_ref: Vec<Vec<Captured>> = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let row: Value = serde_json::from_str(line).expect("a capture line");
+        let r: usize = row["ref"]
+            .as_str()
+            .expect("ref")
+            .parse()
+            .expect("ref number");
+        if by_ref.len() <= r {
+            by_ref.resize_with(r + 1, Vec::new);
+        }
+        let detections = row["detections"]
+            .as_array()
+            .expect("detections")
+            .iter()
+            .map(|d| {
+                let b = &d["ltwh"];
+                let class = if d["gie"] == 2 {
+                    face_class
+                } else {
+                    i32::try_from(d["class"].as_i64().expect("class")).expect("class id")
+                };
+                Detection {
+                    bbox: BBox::new(
+                        b[0].as_f64().expect("l") as f32,
+                        b[1].as_f64().expect("t") as f32,
+                        b[2].as_f64().expect("w") as f32,
+                        b[3].as_f64().expect("h") as f32,
+                    ),
+                    class_id: class,
+                    confidence: d["conf"].as_f64().expect("conf") as f32,
+                }
+            })
+            .collect();
+        by_ref[r].push(Captured {
+            inferred: row["inferred"].as_bool().expect("inferred"),
+            t: row["t"].as_f64().expect("t"),
+            detections,
+        });
+    }
+    by_ref
+}
+
+fn report_json(result: &FrameResult, face_class: i32) -> Value {
+    Value::Array(
+        result
+            .reports
+            .iter()
+            .filter(|r| r.bbox.width > 0.0 && r.bbox.height > 0.0)
+            .map(|r| {
+                json!({
+                    "id": r.id,
+                    "class": r.class_id,
+                    "face": r.class_id == face_class,
+                    "ltwh": [r.bbox.left, r.bbox.top, r.bbox.width, r.bbox.height],
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The native detectors on the resident frame, the way the analyser calls them (same canvas,
+/// settle, threshold and class filter), as `(class, score, [x1, y1, x2, y2])`.
+fn native_detections(
+    pixels: &mut GpuPixels<Cuda>,
+    config: &AnalyserConfig,
+    shown: FrameSize,
+) -> Vec<(i32, f32, [f64; 4])> {
+    let model = &config.objects;
+    let canvas =
+        detect::canvas(model.input_size, model.fill, shown.width, shown.height).expect("canvas");
+    let outputs = pixels
+        .infer(&DeviceCall {
+            model: &model.name,
+            input: &canvas.input,
+            fill: canvas.fill,
+            resamples: std::slice::from_ref(&canvas.resample),
+            outputs: &[detect::OUTPUT],
+        })
+        .expect("object detector");
+    let found =
+        detect::settle(&outputs, &canvas.letterbox, shown.width, shown.height).expect("settle");
+    let classes = config.labels.len();
+    let mut out: Vec<(i32, f32, [f64; 4])> = found
+        .frame_boxes()
+        .into_iter()
+        .zip(&found.scores)
+        .zip(&found.classes)
+        .filter(|&((_, s), &c)| {
+            *s >= model.threshold && usize::try_from(c).is_ok_and(|c| c < classes)
+        })
+        .map(|((b, &s), &c)| (c, s, b))
+        .collect();
+    let spec = &config.faces.spec;
+    let calls = faces::detector_calls(spec, shown.width, shown.height).expect("face calls");
+    let answers: Vec<_> = calls
+        .iter()
+        .map(|call| {
+            pixels
+                .infer(&DeviceCall {
+                    model: &spec.detector,
+                    input: &call.input,
+                    fill: 0,
+                    resamples: &call.resamples,
+                    outputs: &faces::scrfd::OUTPUT_NAMES,
+                })
+                .expect("face detector")
+        })
+        .collect();
+    let faces_found =
+        faces::settle(spec, shown.width, shown.height, &calls, &answers).expect("face settle");
+    let face_class = i32::try_from(classes).expect("class count");
+    out.extend(
+        faces_found
+            .dets
+            .boxes
+            .iter()
+            .zip(&faces_found.dets.scores)
+            .map(|(b, &s)| (face_class, s, b.map(f64::from))),
+    );
+    out
+}
+
+/// One line of the native detectors' output on the resident frame.
+fn write_detections(
+    out: &mut impl Write,
+    clip: usize,
+    frame: usize,
+    t: f64,
+    pixels: &mut GpuPixels<Cuda>,
+    config: &AnalyserConfig,
+    shown: FrameSize,
+) {
+    let dets: Vec<Value> = native_detections(pixels, config, shown)
+        .into_iter()
+        .map(|(c, score, b)| json!({"class": c, "conf": score, "xyxy": b}))
+        .collect();
+    writeln!(
+        out,
+        "{}",
+        json!({"ref": clip, "frame": frame, "t": t, "detections": dets})
+    )
+    .expect("write");
+}
+
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_GATE_CAPTURE and OP_GATE_OUT"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one device scenario, read top to bottom"
+)]
+fn replay_capture_through_the_trackers() {
+    let mut s = setup(None);
+    // OP_GATE_DETECT_ONLY=1 runs the detectors on the capture's detector frames and nothing else;
+    // OP_GATE_FILL overrides the object detector's letterbox padding value
+    let detect_only = std::env::var("OP_GATE_DETECT_ONLY").is_ok_and(|v| v == "1");
+    if let Some(fill) = std::env::var("OP_GATE_FILL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        s.config.objects.fill = fill;
+    }
+    let face_class = i32::try_from(s.config.labels.len()).expect("classes");
+    let capture = read_capture(
+        Path::new(&std::env::var("OP_GATE_CAPTURE").expect("OP_GATE_CAPTURE")),
+        face_class,
+    );
+    let out = out_dir();
+    let mut dcf_out = writer(&out.join("tracks_dcf.jsonl"));
+    let mut sort_out = writer(&out.join("tracks_sort.jsonl"));
+    let mut det_out = writer(&out.join("detections.jsonl"));
+    let list = clips();
+    assert_eq!(list.len(), capture.len(), "one capture ref per clip");
+    let started = Instant::now();
+    for (r, (path, rotation)) in list.iter().enumerate() {
+        let lines = &capture[r];
+        let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let params = s
+            .config
+            .dcf
+            .clone()
+            .expect("the shipped config has the visual tracker");
+        let mut dcf = Dcf::new(pixels.backend(params).expect("a backend"));
+        let mut sort = SortTracker::new({
+            let mut c = s.config.tracker.clone();
+            c.visual.tracker = gpu_track::config::VisualTrackerType::None;
+            c
+        });
+        let mut dcf_tracker = SortTracker::new(s.config.tracker.clone());
+        let mut k = 0usize;
+        let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
+            let line = lines.get(k).ok_or_else(|| {
+                VideoError::Sink(format!("clip {r}: more frames than the capture"))
+            })?;
+            let t = frame.pts_us as f64 / 1e6;
+            if detect_only && !line.inferred {
+                k += 1;
+                return Ok(());
+            }
+            assert!(
+                (t - line.t).abs() < 1e-3,
+                "clip {r} frame {k}: pts {t} against {}",
+                line.t
+            );
+            pixels
+                .load(frame, geometry)
+                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            if detect_only {
+                write_detections(
+                    &mut det_out,
+                    r,
+                    k,
+                    t,
+                    &mut pixels,
+                    &s.config,
+                    geometry.shown,
+                );
+                k += 1;
+                return Ok(());
+            }
+            let (sort_result, dcf_result);
+            {
+                let frame_ref = pixels
+                    .resident()
+                    .ok_or_else(|| VideoError::Sink("no resident frame".into()))?;
+                let mut view = dcf.frame(frame_ref);
+                dcf_result = if line.inferred {
+                    dcf_tracker.step_with(&line.detections, &mut view)
+                } else {
+                    dcf_tracker.step_predict_only_with(&mut view)
+                }
+                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            }
+            sort_result = if line.inferred {
+                sort.step(&line.detections)
+            } else {
+                sort.step_predict_only()
+            };
+            let head = |objects: Value| json!({"ref": r, "frame": k, "t": t, "inferred": line.inferred, "objects": objects});
+            writeln!(dcf_out, "{}", head(report_json(&dcf_result, face_class))).expect("write");
+            writeln!(sort_out, "{}", head(report_json(&sort_result, face_class))).expect("write");
+            if line.inferred {
+                write_detections(
+                    &mut det_out,
+                    r,
+                    k,
+                    t,
+                    &mut pixels,
+                    &s.config,
+                    geometry.shown,
+                );
+            }
+            k += 1;
+            Ok(())
+        });
+        println!(
+            "clip {r} {}: {frames} frames against {} captured",
+            path.display(),
+            lines.len()
+        );
+        assert_eq!(
+            frames as usize,
+            lines.len(),
+            "clip {r}: the capture has as many frames"
+        );
+    }
+    println!("replay took {:.1} s", started.elapsed().as_secs_f64());
+    drop(s.rt);
+}
+
+// ------------------------------------------------------------------------------------------ dump
+
+struct Dumper<'a> {
+    analyser: Box<dyn Analyser + 'a>,
+    clip: usize,
+    lines: Vec<String>,
+    inferred: u64,
+    media_end: f64,
+    first_pts: Option<f64>,
+}
+
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS and OP_GATE_OUT"]
+fn analyse_clips_to_a_dump() {
+    let slots = slots();
+    let s = setup(None);
+    let list = clips();
+    let out = out_dir();
+    let started = Instant::now();
+    let per_clip = run_pool(&list, slots, |i, path, rotation| {
+        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
+        let analyser =
+            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
+        let mut d = Dumper {
+            analyser: Box::new(analyser),
+            clip: i,
+            lines: Vec::new(),
+            inferred: 0,
+            media_end: 0.0,
+            first_pts: None,
+        };
+        let t0 = Instant::now();
+        let (frames, _) = decode_clip(path, rotation, |frame, geometry| {
+            let t = frame.pts_us as f64 / 1e6;
+            let seen = d
+                .analyser
+                .observe(frame, geometry, t)
+                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            d.inferred += u64::from(seen.inferred);
+            d.media_end = t;
+            d.first_pts.get_or_insert(t);
+            let rows: Vec<Value> = seen
+                .objects
+                .iter()
+                .map(|o| {
+                    let face = matches!(o.source, frame_engine::video::sampling::Source::Faces);
+                    json!([
+                        if face { 2 } else { 1 },
+                        o.target_id
+                            .map_or(-1_i64, |id| i64::try_from(id).unwrap_or(-1)),
+                        -1,
+                        o.class_id,
+                        o.left,
+                        o.top,
+                        o.left + o.width,
+                        o.top + o.height,
+                        o.confidence,
+                    ])
+                })
+                .collect();
+            d.lines.push(
+                json!({"s": d.clip, "pts": t, "w": geometry.shown.width, "h": geometry.shown.height, "o": rows})
+                    .to_string(),
+            );
+            Ok(())
+        });
+        let wall = t0.elapsed().as_secs_f64();
+        println!(
+            "clip {i} {}: {frames} frames in {wall:.1} s",
+            path.display()
+        );
+        (
+            d.lines,
+            frames,
+            d.media_end - d.first_pts.unwrap_or(0.0),
+            wall,
+        )
+    });
+    let total_wall = started.elapsed().as_secs_f64();
+    let mut dump = writer(&out.join("dump.jsonl"));
+    let mut result = writer(&out.join("result.jsonl"));
+    let (mut frames_all, mut media) = (0u64, 0f64);
+    for (i, ((path, _), (lines, frames, media_s, wall))) in list.iter().zip(&per_clip).enumerate() {
+        for l in lines {
+            writeln!(dump, "{l}").expect("write");
+        }
+        writeln!(
+            result,
+            "{}",
+            json!({"type": "file", "index": i, "path": path, "frames": frames, "media_s": media_s, "wall_ms": wall * 1000.0})
+        )
+        .expect("write");
+        frames_all += frames;
+        media += media_s;
+    }
+    writeln!(
+        result,
+        "{}",
+        json!({"type": "run", "face_path": "F", "interval": s.config.interval, "precision":
+            if std::env::var("OP_VIDEO_TEST_FP16").is_ok() { "fp16" } else { "fp32" },
+            "k": slots, "files": list.len(), "frames": frames_all, "media_s": media, "wall_s": total_wall})
+    )
+    .expect("write");
+    println!("{frames_all} frames, {media:.1} s of media, {total_wall:.1} s wall, {slots} threads");
+    drop(s.rt);
+}
+
+// ------------------------------------------------------------------------------------------ service
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS and OP_GATE_OUT"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one device scenario, read top to bottom"
+)]
+async fn serve_clips_through_the_service() {
+    let slots = slots();
+    let models = models_dir();
+    let rig = rig(&models);
+    let list = clips();
+    let video = settings_with(
+        list[0]
+            .0
+            .ancestors()
+            .nth(2)
+            .expect("a folder two levels up"),
+        Some(u32::try_from(slots).expect("slots")),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let task = start(
+        video,
+        listener,
+        Resources {
+            parts: rig.parts,
+            calls: Arc::clone(&rig.native.process),
+            repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
+            model_dir: models,
+            precision: if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
+                "fp16"
+            } else {
+                "fp32"
+            },
+        },
+    )
+    .expect("start");
+    let channel = tonic::transport::Channel::from_shared(format!("http://{addr}"))
+        .expect("uri")
+        .connect()
+        .await
+        .expect("connect");
+    let mut client = VideoEngineClient::new(channel);
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        let status = client
+            .status(StatusRequest {})
+            .await
+            .expect("status")
+            .into_inner();
+        if status.ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "not ready: {}",
+            status.not_ready_reason
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let started = Instant::now();
+    let queue = Arc::new(tokio::sync::Mutex::new(
+        list.iter().cloned().enumerate().collect::<VecDeque<_>>(),
+    ));
+    let mut workers = Vec::new();
+    for _ in 0..slots {
+        let (queue, mut client) = (Arc::clone(&queue), client.clone());
+        workers.push(tokio::spawn(async move {
+            let mut done = Vec::new();
+            loop {
+                let Some((i, (path, rotation))) = queue.lock().await.pop_front() else {
+                    break;
+                };
+                let t0 = Instant::now();
+                let mut stream = client
+                    .analyse(AnalyseRequest {
+                        video_ref: i.to_string(),
+                        path: path.to_string_lossy().into_owned(),
+                        rotation_deg: rotation,
+                        sample_every_s: 1.0,
+                        max_stills: 3600,
+                        want_faces: true,
+                        priority: Priority::Backlog as i32,
+                        ..AnalyseRequest::default()
+                    })
+                    .await
+                    .unwrap_or_else(|e| panic!("clip {i}: {e}"))
+                    .into_inner();
+                let (mut stills, mut tracks, mut frames, mut finished) = (0u64, 0u64, 0u64, false);
+                while let Some(event) = stream.message().await.expect("event") {
+                    match event.event {
+                        Some(analyse_event::Event::Still(_)) => stills += 1,
+                        Some(analyse_event::Event::WindowEnd(w)) => {
+                            tracks += w.tracks.len() as u64;
+                            frames += w.counters.as_ref().map_or(0, |c| c.frames_decoded);
+                            finished |= w.done;
+                        }
+                        Some(analyse_event::Event::Refusal(r)) => panic!("clip {i} refused: {r:?}"),
+                        None => {}
+                    }
+                }
+                assert!(finished, "clip {i} ended without the last window");
+                done.push((i, stills, tracks, frames, t0.elapsed().as_secs_f64()));
+            }
+            done
+        }));
+    }
+    let mut rows = Vec::new();
+    for w in workers {
+        rows.extend(w.await.expect("worker"));
+    }
+    let wall = started.elapsed().as_secs_f64();
+    rows.sort_by_key(|r| r.0);
+    let out = out_dir();
+    let mut f = writer(&out.join("service.jsonl"));
+    for (i, stills, tracks, frames, secs) in &rows {
+        writeln!(
+            f,
+            "{}",
+            json!({"clip": i, "stills": stills, "tracks": tracks, "frames": frames, "wall_s": secs})
+        )
+        .expect("write");
+    }
+    let frames: u64 = rows.iter().map(|r| r.3).sum();
+    writeln!(f, "{}", json!({"type": "run", "slots": slots, "clips": rows.len(), "frames": frames, "wall_s": wall}))
+        .expect("write");
+    println!(
+        "{} clips, {frames} frames, {wall:.1} s wall on {slots} slots",
+        rows.len()
+    );
+    task.finished().await;
+}

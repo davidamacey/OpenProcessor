@@ -509,6 +509,44 @@ def cost_per_media_second(
     return cost / media
 
 
+@dataclass
+class ClipScore:
+    """What one clip adds to an arm's score: its accumulator, the labelled boxes, the appearance hits and the counts."""
+
+    acc: mm.MOTAccumulator
+    purity_boxes: list[tuple[tuple[str, int], str | None]]
+    appearances: dict[tuple[str, str], list[int | None]]
+    matched: int
+    total: int
+    missing: int
+
+
+def score_clip(
+    clip: str,
+    truth: Mapping[str, Any],
+    identities: Mapping[float, Mapping[str, Box]],
+    ignore: Mapping[float, Sequence[Box]],
+    frames: Sequence[Mapping[str, Any]],
+    path: str,
+) -> ClipScore:
+    """Score one clip of an arm against its judged moments and identities."""
+    jframes = judged_frames_of_clip(clip, truth, identities, ignore, frames, path)
+    purity_boxes: list[tuple[tuple[str, int], str | None]] = []
+    appearances: dict[tuple[str, str], list[int | None]] = defaultdict(list)
+    matched = total = 0
+    for f in jframes:
+        taken = take_identities(f.hyps, f.truth)
+        purity_boxes += [((clip, track), identity) for track, identity in taken.items()]
+        for name, jbox in f.truth.items():
+            total += 1
+            best = max(((iou(jbox, b), t) for t, b in f.hyps.items()), default=(0.0, None))
+            hit = best[1] if best[0] >= BARS['iou_min'] else None
+            matched += hit is not None
+            appearances[(clip, name)].append(hit)
+    missing = sum(1 for f in jframes if nearest_frame(frames, f.t_s) is None)
+    return ClipScore(accumulate_clip(jframes), purity_boxes, appearances, matched, total, missing)
+
+
 def score_arm(
     dump: Path, result: Path, truth_path: Path, truth_dir: Path, min_px: float = MIN_FACE_PX
 ) -> ArmScore:
@@ -519,30 +557,22 @@ def score_arm(
     truth_ids = read_truth(truth_path, min_px)
     accs: list[mm.MOTAccumulator] = []
     purity_boxes: list[tuple[tuple[str, int], str | None]] = []
-    appearances: dict[tuple[str, str], list[int | None]] = defaultdict(list)
+    appearances: dict[tuple[str, str], list[int | None]] = {}
     matched = total = missing = 0
     for index, clip in sorted(clips.items()):
         truth = json.loads((truth_dir / f'{clip}.json').read_text())
-        frames = by_source.get(index, [])
-        jframes = judged_frames_of_clip(
+        part = score_clip(
             clip,
             truth,
             truth_ids.identities.get(clip, {}),
             truth_ids.ignore.get(clip, {}),
-            frames,
+            by_source.get(index, []),
             path,
         )
-        missing += sum(1 for f in jframes if nearest_frame(frames, f.t_s) is None)
-        accs.append(accumulate_clip(jframes))
-        for f in jframes:
-            taken = take_identities(f.hyps, f.truth)
-            purity_boxes += [((clip, track), identity) for track, identity in taken.items()]
-            for name, jbox in f.truth.items():
-                total += 1
-                best = max(((iou(jbox, b), t) for t, b in f.hyps.items()), default=(0.0, None))
-                hit = best[1] if best[0] >= BARS['iou_min'] else None
-                matched += hit is not None
-                appearances[(clip, name)].append(hit)
+        accs.append(part.acc)
+        purity_boxes += part.purity_boxes
+        appearances.update(part.appearances)
+        matched, total, missing = matched + part.matched, total + part.total, missing + part.missing
     regions = sum(
         len(boxes) for per_clip in truth_ids.ignore.values() for boxes in per_clip.values()
     )

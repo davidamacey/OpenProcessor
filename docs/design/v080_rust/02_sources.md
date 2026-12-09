@@ -526,6 +526,45 @@ is not reported: a first frame with detections and no object is normal. `run_cap
 The capture line is the `--record-meta` line plus `detections`, `shadow`, `terminated_info` and each object's `tracker_conf`
 (`engine/video_engine/src/core/tracker_capture.hpp`).
 
+**Video gate** (lane `v8-video-gate`, 9 Dec 2026, one RTX A6000 (sm_86), GPU 2, driver 620.70.10, release build, base `int/v080`
+681a2db6ca, harness commits e93eb06e9d and 39f9943526: `frame_engine/tests/video_gate_device.rs`, `scripts/research/video/video_gate.py`,
+`gate_vram.py`). Set V public clips only. The comparison with DeepStream is private by its licence: every figure that involves it is in
+`artifacts_local/native_runtime/video_gate/` (`RESULTS.md`); this section carries the native figure where one exists on its own and a
+verdict per row. The native engine ran with the harness's photo-engine configuration (2 GiB frame pool, 256 MiB input region) and FP16
+detectors (the detection row also in FP32); weights converted by `export/weights` from the same sources the video engine's models use.
+
+| Row | Bar | Native figure | Verdict |
+|---|---|---|---|
+| 1 Tracker on replayed detections (the P7.1 capture, 12 clips, 6,358 frames, the same detections into `gpu_track`) | IDF1 at least 0.95 against DeepStream's tracks, ID switches not above | the shipped configuration (SORT plus the correlation filter on the card) reports 21,826 boxes, SORT alone 11,335 | fail, both configurations |
+| 2 Judged truth of RV6 (91 clips, 155,712 frames, face path F), paired bootstrap over clips | purity, coverage and tracks per appearance not worse than NvDCF's, on either reading | faces of at least 40 px: purity 0.989, coverage 0.776, 1.29 tracks per appearance; faces of at least 96 px: 0.997, 0.873, 1.27 | fail: purity not worse on both readings; coverage significantly worse on both; tracks per appearance significantly worse on the 40 px reading |
+| 3 Detection F1 against `nvinfer` at the same frames | at least 0.97 | not published (a comparison) | fail, in FP32 and FP16 and with letterbox padding 114 and 0 |
+| 4a Video hours per wall hour (12 clips, 6 slots, ABAB) | not worse than DeepStream's | 0.94 (185.0 s of media in 196.7 s and 197.7 s; one slot 26 frames per second) | fail; the timing claim is formally pending a quiet window (the ABAB spread rule was not met by the other arm) |
+| 4b VRAM per slot (process memory through `nvidia-smi`) | not worse than DeepStream's | one slot 3,937 MiB, six slots 4,410 MiB, 95 MiB per slot | fail |
+
+Host load average (1 minute) was 12.9 to 13.9 at the start and end of every timed run of the table; the card was shared with other sessions'
+processes.
+
+What was and was not found:
+
+- **Row 1.** The tracks differ in where targets begin and end and in which targets are reported at all, not only in how they are numbered; the visual
+  tracker keeps targets alive that the other tracker does not report. `gpu_track` is written from the documentation and not from the binary (the
+  licence), so identical lifecycle decisions cannot be assumed, and the 0.95 bar against another tracker's own output asks for that. Nothing was tuned
+  to the capture.
+- **Row 2.** Purity is not worse on either reading. Coverage is: the native face detector finds fewer of the judged faces, which is detector work, not tracker
+  work. The run was FP16, where the native face detector agrees less with `nvinfer` than in FP32 (row 3); a rerun of the 91 clips in FP32, about 100
+  minutes, would separate precision from the tracker and was not made.
+- **Row 3.** Not the precision and not the padding value: all four native settings fail. The detectors agree where an object is clear and differ in the
+  low-confidence band. On the one frame checked in detail, a nearest-neighbour downscale of the frame to the model input on the same ONNX graph
+  reproduces the other engine's detection and an antialiased or bilinear downscale (what the photo path and `Filter::Antialias` do) does not; over 240
+  sampled frames nearest-neighbour is the closer filter but not the whole cause.
+- **Row 4.** Not the correlation filter (26 to 27 frames per second on one clip with it on or off) and not the slot count (4 or 6 usable slots, 200 and
+  197 s). One analyser runs at 26 frames per second and six together at 32, so the limit is shared work in the detector call path (the detectors run on every
+  second frame), not decode (P7.0 measured 500 to 1,300 frames per second) and not the tracker. It was not profiled.
+
+Verdict for P7.5: the gate does not pass, so DeepStream stays. Rows 2 and 3 have a known cause to work on first (the face detector's precision and the
+resample filter), row 4 needs a profile of the detector calls, and row 1's bar compares against another tracker's output, which a reimplementation written
+from the documentation cannot be expected to match; the coordinator may prefer to read row 2 (truth, not an imitation) as the tracker's gate.
+
 ## F. Kernel language record
 
 Which kernels are cuda-oxide Rust and which are CUDA C, with the reason for each CUDA C kernel.
