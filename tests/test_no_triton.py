@@ -56,6 +56,9 @@ _EXPORT_LANE = 'a later export lane: the TensorRT builders of export/'
 _HELM = 'the Helm chart rework: its GPU pod still runs Triton (templates/triton.yaml)'
 
 _PY_CUTOVER_PATHS = (
+    'src/services/models/server_status.py',
+    'tests/clients/test_promote_on_engine.py',
+    'tests/config/test_frame_engine_url.py',
     'docker/test/README.md',
     'docker/test/compose.built.yml',
     'docker/test/compose.real-engine.yml',
