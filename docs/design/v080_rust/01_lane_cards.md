@@ -428,6 +428,23 @@ retried without new evidence.
 - **Library:** insightface ONNX graphs (the shipped ones); the frame engine's anchors, NMS, alignment, L2
   norm stay as they are.
 - **Gate (wave 3):** rung 3 (SCRFD scores 1e-4, boxes 1e-3 px; ArcFace cosine 0.99999); face bars plan §9.3.
+- **Result (lane v8-p42-faces, CPU tiers):** `export/weights/{scrfd,arcface}.py` convert the shipped graphs by walking
+  them node by node (`face_onnx.py`; the real files verify at 3.7e-6 and 1.4e-6 against ONNX Runtime) with exact folds
+  only (the box scale, the pixel normalisation as a scale of the first layer, the classifier's two batch norms). The
+  crate `faces_rs` has the manifest, weights, recipes, `lower` and the FP32 reference of each network, `HostSession` and
+  `DeviceSession`; the lowered programs equal the reference and ONNX Runtime on committed tiny fixtures (scores `1e-4`,
+  box and keypoint distances `1e-3` px, cosine `0.99999`) and an image alone is the same bits as in a batch. Reused
+  without a new kernel: the stem's max pool is the max-blur step with a one-tap kernel, a shortcut's average pool plus
+  1 x 1 convolution is one 2 x 2 stride-2 convolution, an ArcFace block batch norm (ahead of a padded convolution, so it
+  cannot fold) is a 1 x 1 depthwise convolution. New in `gpu_nn`: `Activation::ReluAfterResidual` (the ResNet block's
+  ReLU after the shortcut), `FirstConv.centred` (a mean of 127.5 cannot fold into a bias under zero padding),
+  `Step::Prelu` with `conv_prelu_f32`, and `Step::MapLinear` (the classifier over a whole map on cuBLASLt, lowered to
+  the existing product with rows 1); the `conv` area stays source-only. Engine wiring: `models/faces.rs`, a
+  `ModelBuilder` that refuses to build until P2.4. Owed (wave run): the `conv` area build (the epilogue, the centred
+  first layer, `conv_prelu_f32`), `gpu_nn` `tests/gpu/net_cuda.rs` and `faces_rs` `tests/device_gpu.rs` (`--features
+  kernels`), the provisional tolerance of `conv_first_u8_f32` with centring, and the wave-3 gate on LFW, CALFW, CPLFW and
+  WIDER FACE. Not built here: an FP16 plan; the SCRFD anchors, NMS, alignment and the embedding's normalisation stay in
+  `frame_engine`.
 
 ### P4.3 OCR (`ppocr_rs`)
 - **Goal:** PP-OCRv6 medium det (conv stack, dynamic H and W in shape buckets) and rec (conv + SVTR).

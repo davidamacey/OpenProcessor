@@ -207,6 +207,7 @@ fn stem(b: &mut B, spec: &CctSpec) -> View {
         stride: 1,
         pad: 1,
         act: Activation::Silu,
+        centred: false,
         in_hw: hw,
     }));
     let blurred = b.buffer(half.0 * half.1, c[0]);

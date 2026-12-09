@@ -76,6 +76,7 @@ entry_points = [
     "conv_first_u8_f32",
     "conv_dw_f32",
     "conv_maxblur_f32",
+    "conv_prelu_f32",
 ]
 
 [[area]]

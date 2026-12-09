@@ -25,6 +25,9 @@ pub enum Activation {
     Sigmoid,
     /// `max(x, 0)`.
     Relu,
+    /// `max(x + residual, 0)`: the `ReLU` of a `ResNet` basic block, after the shortcut is added. Only
+    /// a convolution that has a residual may use it (the step is refused otherwise).
+    ReluAfterResidual,
 }
 
 impl Activation {
@@ -35,6 +38,7 @@ impl Activation {
             Self::Silu => 1,
             Self::Sigmoid => 2,
             Self::Relu => 3,
+            Self::ReluAfterResidual => 4,
         }
     }
 }

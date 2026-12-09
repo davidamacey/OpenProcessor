@@ -37,6 +37,7 @@
 
 mod clip;
 mod clip_ops;
+mod face_ops;
 mod graph;
 mod heads;
 pub mod lower;
@@ -51,6 +52,7 @@ mod transformer;
 mod views;
 
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
+pub use face_ops::PreluOp;
 pub use graph::{BatchOutOfRange, CapturedSession, PerBatch};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{

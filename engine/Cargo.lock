@@ -1287,6 +1287,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "faces_rs"
+version = "0.7.0"
+dependencies = [
+ "gpu_nn",
+ "gpu_runtime",
+ "safetensors",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1451,6 +1464,7 @@ dependencies = [
  "bytes",
  "clap",
  "crc32fast",
+ "faces_rs",
  "frame_engine_cubins",
  "gpu_frame",
  "gpu_nn",
