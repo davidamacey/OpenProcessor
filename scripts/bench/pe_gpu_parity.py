@@ -1,6 +1,6 @@
 """Do the cards agree? PE embeddings of the same crops, captured on one GPU at a time.
 
-    pe_gpu_parity.py capture --triton-url triton-server:8001 --images DIR --label gpu1 \\
+    pe_gpu_parity.py capture --triton-url frame-engine:8001 --images DIR --label gpu1 \\
         --out artifacts_local/bench/pe_gpu/gpu1.npz [--count 256]
     pe_gpu_parity.py compare A.npz B.npz [C.npz ...]
 

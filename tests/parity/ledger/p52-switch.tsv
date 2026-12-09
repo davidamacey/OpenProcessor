@@ -30,3 +30,7 @@ tests/test_triton_dockerfile_composition.py::test_the_min_image_cuda_matches_the
 tests/test_triton_dockerfile_composition.py::test_the_removed_triton_side_folders_are_gone	gone: Dockerfile.triton and docker/triton/ are deleted (lane v8-p52-switch)
 tests/test_triton_dockerfile_composition.py::test_the_server_runtime_libraries_the_min_image_lacks_are_installed	gone: Dockerfile.triton and docker/triton/ are deleted (lane v8-p52-switch)
 tests/test_triton_dockerfile_composition.py::test_the_user_is_uid_1000_and_the_final_user_is_not_root	gone: Dockerfile.triton and docker/triton/ are deleted (lane v8-p52-switch)
+tests/bench/test_baseline_suite.py::test_perf_analyzer_defaults_keep_the_full_tier	gone: the bench suite measures the engine, not a Triton perf_analyzer run; the perf_analyzer knobs and CSV reader are removed with Triton (lane v8-p52-switch)
+tests/bench/test_baseline_suite.py::test_perf_analyzer_quick_knobs	gone: the bench suite measures the engine, not a Triton perf_analyzer run; the perf_analyzer knobs and CSV reader are removed with Triton (lane v8-p52-switch)
+tests/bench/test_suite_lib.py::test_parse_perf_csv_converts_microseconds_to_ms	gone: the bench suite measures the engine, not a Triton perf_analyzer run; the perf_analyzer knobs and CSV reader are removed with Triton (lane v8-p52-switch)
+tests/test_script_port_resolution.py::TestNoStrayHardcodedPorts::test_export_paddleocr_sh_has_no_bare_localhost_ports	gone: scripts/export_paddleocr.sh is deleted with the TensorRT plan build (lane v8-p52-switch)
