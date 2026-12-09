@@ -855,6 +855,10 @@
     "src/domain/derived_keys.py",
     "src/domain/decode_route.py",
     "src/clients/frame_engine.py",
+    "src/clients/pe_text_backends.py",
+    "models/pe_text_encoder/config.pbtxt",
+    "models/mobileclip2_s2_text_encoder/config.pbtxt",
+    "engine/crates/frame_engine/src/front/tensor.rs",
     "engine/crates/frame_engine/src/front/mod.rs",
     "scripts/codegen/frame_engine_plan_cases.py",
     "scripts/codegen/frame_engine_source_cases.py"
@@ -885,6 +889,104 @@
     "derivative_render",
     "derivative_jpeg",
     "signals"
+  ],
+  "tensor_check_order": [
+    {
+      "check": "unknown_model",
+      "status": "NOT_FOUND"
+    },
+    {
+      "check": "request",
+      "status": "INVALID_ARGUMENT"
+    },
+    {
+      "check": "not_ready",
+      "status": "UNAVAILABLE"
+    }
+  ],
+  "tensor_models": [
+    {
+      "inputs": [
+        {
+          "datatype": "INT64",
+          "name": "text_tokens",
+          "shape": [
+            -1
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_text_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "text_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "INT64",
+          "name": "text_tokens",
+          "shape": [
+            77
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "mobileclip2_s2_text_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "text_embeddings",
+          "shape": [
+            512
+          ]
+        }
+      ]
+    }
+  ],
+  "tensor_request_rules": [
+    {
+      "id": "tensor_input_count",
+      "message": "expected {expected} inputs but got {got} inputs for model '{model}'"
+    },
+    {
+      "id": "tensor_unknown_input",
+      "message": "unexpected inference input '{name}' for model '{model}'"
+    },
+    {
+      "id": "tensor_missing_input",
+      "message": "missing inference input '{name}' for model '{model}'"
+    },
+    {
+      "id": "tensor_unknown_output",
+      "message": "unexpected inference output '{name}' for model '{model}'"
+    },
+    {
+      "id": "tensor_datatype",
+      "message": "inference input data-type is '{got}', model expects '{want}' for '{name}'"
+    },
+    {
+      "id": "tensor_shape",
+      "message": "unexpected shape for input '{name}' for model '{model}'. Expected {want}, got {got}"
+    },
+    {
+      "id": "tensor_batch_size",
+      "message": "inference request batch-size must be from 1 to {max} for '{model}'"
+    },
+    {
+      "id": "tensor_batch_mismatch",
+      "message": "input '{name}' batch size does not match the other inputs for '{model}'"
+    },
+    {
+      "id": "tensor_byte_size",
+      "message": "input byte size mismatch for input '{name}' for model '{model}'. Expected {want}, got {got}"
+    }
   ],
   "unimplemented_calls_status": "UNIMPLEMENTED"
 }
