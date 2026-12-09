@@ -55,7 +55,10 @@ _IMAGE_ARCHITECTURE = 'mobileclip'
 _IMAGE_SIZE = 256
 _INPUT_SCALE = 255.0  # image_mean 0, image_std 1: the whole preprocessing is v / 255
 _BN_EPS = 1e-5
-_CHECKPOINT_URL = 'https://huggingface.co/apple/MobileCLIP2-S2/resolve/main/mobileclip2_s2.pt'
+_CHECKPOINT_URL = (
+    'https://huggingface.co/apple/MobileCLIP2-S2/resolve/'
+    '72424e7025436db18f15c3eff6ee8c7c15ad4481/mobileclip2_s2.pt'
+)
 _TEXT_LN_EPS = 1e-5
 
 
