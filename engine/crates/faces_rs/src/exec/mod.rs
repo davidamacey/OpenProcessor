@@ -10,10 +10,10 @@ mod device;
 pub use device::{DeviceError, DeviceSession};
 
 use gpu_nn::net::Program;
-use gpu_nn::net::host::{self, HostError};
+use gpu_nn::net::host::HostError;
+use gpu_nn::net::session::{SessionError, run_host};
 
 use crate::Lowered;
-use crate::plan;
 use crate::recipe::build;
 use crate::weights::{Checkpoint, LoadError};
 
@@ -33,6 +33,16 @@ pub enum RunError {
     /// The batch is empty.
     #[error("a batch has at least one image")]
     EmptyBatch,
+}
+
+impl From<SessionError> for RunError {
+    fn from(error: SessionError) -> Self {
+        match error {
+            SessionError::EmptyBatch => Self::EmptyBatch,
+            SessionError::Plan(e) => Self::Plan(e),
+            SessionError::Host(e) => Self::Host(e),
+        }
+    }
 }
 
 /// A lowered network with its weights, ready to run on the host.
@@ -69,10 +79,6 @@ impl HostSession {
     ///
     /// [`RunError`] for an empty batch or an input of the wrong size.
     pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<f32>, RunError> {
-        let arena = match batch {
-            0 => return Err(RunError::EmptyBatch),
-            n => plan::arena(&self.program, n)?,
-        };
-        host::run(&self.program, &self.weights, &arena, batch, input).map_err(RunError::from)
+        Ok(run_host(&self.program, &self.weights, batch, input)?)
     }
 }

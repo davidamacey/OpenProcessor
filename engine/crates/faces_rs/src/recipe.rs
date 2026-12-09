@@ -4,6 +4,8 @@
 //! names the one tensor and the re-layout the program's step reads.
 
 use crate::builder::WeightPlan;
+use gpu_runtime::checkpoint::{build_weights, layout};
+
 use crate::weights::{Checkpoint, LoadError};
 
 /// How a weight of the program is made.
@@ -57,25 +59,6 @@ pub enum Recipe {
     },
 }
 
-fn refuse(name: &str, reason: String) -> LoadError {
-    LoadError::Tensor {
-        name: name.to_owned(),
-        reason,
-    }
-}
-
-/// The tensor `name` of `ckpt`, which must hold `want` values.
-fn exact<'a>(ckpt: &'a Checkpoint, name: &str, want: usize) -> Result<&'a [f32], LoadError> {
-    let values = ckpt.get(name)?;
-    if values.len() != want {
-        return Err(refuse(
-            name,
-            format!("{} values, the recipe reads {want}", values.len()),
-        ));
-    }
-    Ok(values)
-}
-
 /// The values of `recipe`.
 fn make(recipe: &Recipe, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
     Ok(match recipe {
@@ -86,20 +69,9 @@ fn make(recipe: &Recipe, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
             ic,
             k,
             wc,
-        } => {
-            let w = exact(ckpt, name, oc * ic * k * k)?;
-            let mut out = vec![0.0; oc * k * k * wc];
-            for o in 0..*oc {
-                for c in 0..*ic {
-                    for tap in 0..k * k {
-                        out[(o * k * k + tap) * wc + c] = w[(o * ic + c) * k * k + tap];
-                    }
-                }
-            }
-            out
-        }
+        } => layout::dense_taps(ckpt.exact(name, oc * ic * k * k)?, (*oc, *ic, k * k), *wc),
         Recipe::PooledTaps { name, oc, ic, wc } => {
-            let w = exact(ckpt, name, oc * ic)?;
+            let w = ckpt.exact(name, oc * ic)?;
             let mut out = vec![0.0; oc * 4 * wc];
             for o in 0..*oc {
                 for tap in 0..4 {
@@ -117,7 +89,7 @@ fn make(recipe: &Recipe, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
         }
         Recipe::MapRows { name, n, c, hw } => {
             let pixels = hw.0 * hw.1;
-            let w = exact(ckpt, name, n * c * pixels)?;
+            let w = ckpt.exact(name, n * c * pixels)?;
             let mut out = vec![0.0; w.len()];
             for o in 0..*n {
                 for ch in 0..*c {
@@ -139,20 +111,5 @@ fn make(recipe: &Recipe, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
 /// another size than the recipe reads, or a built weight whose length is not the one the program
 /// declared.
 pub fn build(plan: &[WeightPlan], ckpt: &Checkpoint) -> Result<Vec<Vec<f32>>, LoadError> {
-    let mut weights = Vec::with_capacity(plan.len());
-    for entry in plan {
-        let values = make(&entry.recipe, ckpt)?;
-        if values.len() != entry.len {
-            return Err(refuse(
-                &format!("{:?}", entry.recipe),
-                format!(
-                    "{} values, the program declares {}",
-                    values.len(),
-                    entry.len
-                ),
-            ));
-        }
-        weights.push(values);
-    }
-    Ok(weights)
+    build_weights(plan, |w| (&w.recipe, w.len), |recipe, _| make(recipe, ckpt))
 }

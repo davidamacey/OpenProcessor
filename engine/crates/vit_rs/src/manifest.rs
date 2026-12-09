@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
+use gpu_runtime::manifest::{self, FileEntry, TensorEntry, Verification};
 use serde::Deserialize;
 
 use crate::SpecError;
@@ -48,10 +48,7 @@ impl Manifest {
     /// [`SpecError::Manifest`] when the file is missing or malformed; [`SpecError::Unverified`]
     /// when its verification did not pass.
     pub fn read(folder: &Path) -> Result<Self, SpecError> {
-        let path = folder.join("model.json");
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| SpecError::Manifest(format!("{}: {e}", path.display())))?;
-        Self::parse(&text)
+        Self::parse(&manifest::read_text(folder)?)
     }
 
     /// The family's own `spec` as `T`, after checking that this manifest is of `architecture`.
@@ -64,10 +61,11 @@ impl Manifest {
         &self,
         architecture: &str,
     ) -> Result<T, SpecError> {
-        if self.architecture != architecture {
-            return Err(SpecError::UnknownArchitecture(self.architecture.clone()));
-        }
-        serde_json::from_value(self.spec.clone()).map_err(|e| SpecError::Spec(e.to_string()))
+        Ok(manifest::spec_of(
+            &self.architecture,
+            architecture,
+            &self.spec,
+        )?)
     }
 
     /// Parses and checks manifest text.
@@ -76,14 +74,9 @@ impl Manifest {
     ///
     /// As [`Self::read`]; also [`SpecError::UnknownArchitecture`] for a family this crate does not build.
     pub fn parse(text: &str) -> Result<Self, SpecError> {
-        let manifest: Self =
-            serde_json::from_str(text).map_err(|e| SpecError::Manifest(e.to_string()))?;
-        if !ARCHITECTURES.contains(&manifest.architecture.as_str()) {
-            return Err(SpecError::UnknownArchitecture(manifest.architecture));
-        }
-        if !manifest.verification.passed {
-            return Err(SpecError::Unverified);
-        }
+        let manifest: Self = manifest::parse_json(text)?;
+        manifest::ensure_built(&manifest.architecture, &ARCHITECTURES)?;
+        manifest::ensure_verified(manifest.verification.passed)?;
         Ok(manifest)
     }
 }

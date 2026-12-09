@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
+use gpu_runtime::manifest::{self, FileEntry, TensorEntry, Verification};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -47,15 +47,10 @@ impl Manifest {
     /// [`SpecError::Manifest`] for text that is not a manifest; [`SpecError::UnknownArchitecture`]
     /// for another model; [`SpecError::Unverified`] when verification did not pass.
     pub fn parse(text: &str) -> Result<Self, SpecError> {
-        let parsed: Self =
-            serde_json::from_str(text).map_err(|e| SpecError::Manifest(e.to_string()))?;
-        match (&parsed.architecture, parsed.verification.passed) {
-            (a, _) if !BUILT.contains(&a.as_str()) => {
-                Err(SpecError::UnknownArchitecture(a.clone()))
-            }
-            (_, false) => Err(SpecError::Unverified),
-            _ => Ok(parsed),
-        }
+        let manifest: Self = manifest::parse_json(text)?;
+        manifest::ensure_built(&manifest.architecture, &BUILT)?;
+        manifest::ensure_verified(manifest.verification.passed)?;
+        Ok(manifest)
     }
 
     /// Reads and checks `folder/model.json`.
@@ -64,10 +59,7 @@ impl Manifest {
     ///
     /// [`SpecError::Manifest`] when the file is missing; otherwise as [`Self::parse`].
     pub fn read(folder: &Path) -> Result<Self, SpecError> {
-        let path = folder.join("model.json");
-        std::fs::read_to_string(&path)
-            .map_err(|e| SpecError::Manifest(format!("{}: {e}", path.display())))
-            .and_then(|text| Self::parse(&text))
+        Self::parse(&manifest::read_text(folder)?)
     }
 
     /// The model's `spec` as `T`, once this manifest is known to be of `architecture`.
@@ -77,9 +69,10 @@ impl Manifest {
     /// [`SpecError::UnknownArchitecture`] for another model; [`SpecError::Spec`] for a `spec` that
     /// is not a `T`.
     pub fn spec_of<T: DeserializeOwned>(&self, architecture: &str) -> Result<T, SpecError> {
-        if self.architecture != architecture {
-            return Err(SpecError::UnknownArchitecture(self.architecture.clone()));
-        }
-        T::deserialize(&self.spec).map_err(|e| SpecError::Spec(e.to_string()))
+        Ok(manifest::spec_of(
+            &self.architecture,
+            architecture,
+            &self.spec,
+        )?)
     }
 }

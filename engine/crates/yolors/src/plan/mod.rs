@@ -1,19 +1,21 @@
 //! The memory plan of a forward pass: liveness of every buffer, packed into one arena per batch
 //! size and precision (plan section 6.3).
 //!
-//! [`gpu_runtime::planner::plan`] places buffers whose steps do not overlap on the same bytes
-//! ("greedy by size", as TensorFlow Lite's and ONNX Runtime's planners do); the arena a model needs
-//! for a batch is exactly [`Arena::total_bytes`], which `ModelBuilder::scratch_bytes` returns.
-//! The FP16 plan packs the buffers of an [`Fp16Program`] (two bytes for what the tensor-core
-//! kernels touch, four for the FP32 island, plus the casts' and the attention's scratch) through the
-//! same function.
+//! `gpu_nn`'s [`session`] packs the buffers (through [`gpu_runtime::planner::plan`]: buffers whose
+//! steps do not overlap share bytes, "greedy by size" as TensorFlow Lite's and ONNX Runtime's
+//! planners do); the arena a model needs for a batch is exactly [`Arena::total_bytes`], which
+//! `ModelBuilder::scratch_bytes` returns. The FP16 plan packs the buffers of an [`Fp16Program`] (two
+//! bytes for what the tensor-core kernels touch, four for the FP32 island, plus the casts' and the
+//! attention's scratch) through the same function.
 
 pub mod tune;
 
 use gpu_nn::net::Program;
 use gpu_nn::net::fp16::{Fp16Error, Fp16Program};
 use gpu_nn::net::host::Arena;
-use gpu_runtime::{PlanError, TensorLife, planner};
+use gpu_nn::net::session;
+pub use gpu_nn::net::session::arena_fp16;
+use gpu_runtime::PlanError;
 
 /// The precision of the activations a forward pass keeps in the arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,30 +60,9 @@ pub enum ArenaError {
 /// program has no FP16 form (the max-blur pool, a convolution input off a multiple of 8 channels).
 pub fn arena(program: &Program, batch: usize, precision: Precision) -> Result<Arena, ArenaError> {
     match precision {
-        Precision::Fp32 => Ok(pack(&program.buffer_lives(batch))?),
-        Precision::Fp16 => Ok(arena_fp16(&Fp16Program::new(program)?, batch)?),
+        Precision::Fp32 => Ok(session::arena(program, batch)?),
+        Precision::Fp16 => Ok(session::arena_fp16(&Fp16Program::new(program)?, batch)?),
     }
-}
-
-/// The arena of an FP16 program for `batch` images.
-///
-/// # Errors
-///
-/// [`PlanError`] when a size overflows.
-pub fn arena_fp16(fp: &Fp16Program, batch: usize) -> Result<Arena, PlanError> {
-    pack(&fp.buffer_lives(batch))
-}
-
-fn pack(lives: &[(u64, u32, u32)]) -> Result<Arena, PlanError> {
-    let lives: Vec<TensorLife> = lives
-        .iter()
-        .map(|&(bytes, first, last)| TensorLife { bytes, first, last })
-        .collect();
-    let plan = planner::plan(&lives)?;
-    Ok(Arena {
-        offsets: plan.offsets,
-        total_bytes: plan.total_bytes,
-    })
 }
 
 #[cfg(test)]
@@ -123,6 +104,20 @@ mod tests {
             input: ProgramInput::Planes { hw: (4, 4) },
             output: BufferId(2),
         }
+    }
+
+    /// The detector family once packed its FP32 buffers with its own element sizes; the FP32 plan
+    /// is now the program arena every family shares, and the two agree byte for byte.
+    #[test]
+    fn the_fp32_arena_is_the_shared_program_arena() {
+        let p = program(vec![
+            conv(0, 1, ConvKind::Dense),
+            conv(1, 2, ConvKind::Dense),
+        ]);
+        assert_eq!(
+            arena(&p, 3, Precision::Fp32).expect("a plan"),
+            session::arena(&p, 3).expect("a plan")
+        );
     }
 
     #[test]

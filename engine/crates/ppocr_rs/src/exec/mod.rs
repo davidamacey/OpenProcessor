@@ -8,11 +8,11 @@ mod device;
 
 pub use device::{DeviceError, DeviceSession};
 
-use gpu_nn::net::host::{self, HostError};
+use gpu_nn::net::host::HostError;
+use gpu_nn::net::session::{SessionError, run_host};
 use gpu_nn::net::{Program, ProgramInput};
 
 use crate::graph::Lowered;
-use crate::plan;
 use crate::weights::{Checkpoint, LoadError, build};
 
 /// Why a session could not be built or a run failed.
@@ -48,6 +48,16 @@ pub enum RunError {
     /// The host runner refused the program or its operands.
     #[error(transparent)]
     Host(#[from] HostError),
+}
+
+impl From<SessionError> for RunError {
+    fn from(error: SessionError) -> Self {
+        match error {
+            SessionError::EmptyBatch => Self::EmptyBatch,
+            SessionError::Plan(e) => Self::Plan(e),
+            SessionError::Host(e) => Self::Host(e),
+        }
+    }
 }
 
 /// A lowered network with its weights, ready to run on the host.
@@ -103,7 +113,6 @@ impl HostSession {
                 w,
             });
         }
-        let arena = plan::arena(&self.program, batch)?;
-        host::run(&self.program, &self.weights, &arena, batch, input).map_err(RunError::from)
+        Ok(run_host(&self.program, &self.weights, batch, input)?)
     }
 }

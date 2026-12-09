@@ -3,15 +3,10 @@
 
 use super::graph::CctWeight;
 use super::spec::CctSpec;
+use gpu_runtime::checkpoint::{build_weights, layout};
+
 use crate::arch::builder::WeightPlan;
 use crate::weights::{Checkpoint, LoadError};
-
-fn missing(what: &str, reason: String) -> LoadError {
-    LoadError::Tensor {
-        name: what.to_owned(),
-        reason,
-    }
-}
 
 /// The weights of a program (a lowering's `weights`, in order).
 ///
@@ -24,23 +19,11 @@ pub fn build(
     ckpt: &Checkpoint,
     spec: &CctSpec,
 ) -> Result<Vec<Vec<f32>>, LoadError> {
-    plan.iter()
-        .map(|weight| {
-            let values = one(&weight.source, weight.len, ckpt, spec)?;
-            if values.len() == weight.len {
-                Ok(values)
-            } else {
-                Err(missing(
-                    &format!("{:?}", weight.source),
-                    format!(
-                        "{} values, the program declares {}",
-                        values.len(),
-                        weight.len
-                    ),
-                ))
-            }
-        })
-        .collect()
+    build_weights(
+        plan,
+        |w| (&w.source, w.len),
+        |source, len| one(source, len, ckpt, spec),
+    )
 }
 
 fn one(
@@ -70,26 +53,12 @@ fn one(
 
 /// `[oc][ic][ky][kx]` to `[oc][ky][kx][ic]`.
 fn conv_kernel(kernel: &[f32], (oc, ic, k): (usize, usize, usize)) -> Vec<f32> {
-    let mut out = vec![0.0; kernel.len()];
-    for o in 0..oc {
-        for c in 0..ic {
-            for tap in 0..k * k {
-                out[(o * k * k + tap) * ic + c] = kernel[(o * ic + c) * k * k + tap];
-            }
-        }
-    }
-    out
+    layout::dense_taps(kernel, (oc, ic, k * k), ic)
 }
 
 /// `[c][1][3][3]` to `[ky * 3 + kx][c]`, the depthwise layout.
 fn blur(kernel: &[f32], c: usize) -> Vec<f32> {
-    let mut out = vec![0.0; kernel.len()];
-    for ch in 0..c {
-        for tap in 0..9 {
-            out[tap * c + ch] = kernel[ch * 9 + tap];
-        }
-    }
-    out
+    layout::depthwise_taps(kernel, (c, 9), c)
 }
 
 /// `query * Wq^T + bq`, accumulated in f64: what the learned queries become after the query

@@ -27,6 +27,7 @@
 pub mod arena;
 pub mod caps;
 pub mod card;
+pub mod checkpoint;
 #[expect(
     unsafe_code,
     reason = "pinned allocation and asynchronous copies are driver FFI"

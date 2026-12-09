@@ -14,6 +14,7 @@ use serde::Deserialize;
 use crate::SpecError;
 use crate::arch::LiveSpec;
 
+use gpu_runtime::manifest;
 pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
 /// `model.json`.
@@ -53,10 +54,7 @@ impl Manifest {
     /// [`SpecError::Manifest`] when the file is missing or malformed or the class counts differ;
     /// [`SpecError::Unverified`] when its verification did not pass.
     pub fn read(folder: &Path) -> Result<Self, SpecError> {
-        let path = folder.join("model.json");
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| SpecError::Manifest(format!("{}: {e}", path.display())))?;
-        Self::parse(&text)
+        Self::parse(&manifest::read_text(folder)?)
     }
 
     /// Parses and checks manifest text.
@@ -65,8 +63,7 @@ impl Manifest {
     ///
     /// As [`Self::read`].
     pub fn parse(text: &str) -> Result<Self, SpecError> {
-        let manifest: Self =
-            serde_json::from_str(text).map_err(|e| SpecError::Manifest(e.to_string()))?;
+        let manifest: Self = manifest::parse_json(text)?;
         if manifest.class_names.len() != manifest.num_classes {
             return Err(SpecError::Manifest(format!(
                 "num_classes {} but {} class names",
@@ -74,9 +71,7 @@ impl Manifest {
                 manifest.class_names.len()
             )));
         }
-        if !manifest.verification.passed {
-            return Err(SpecError::Unverified);
-        }
+        manifest::ensure_verified(manifest.verification.passed)?;
         Ok(manifest)
     }
 

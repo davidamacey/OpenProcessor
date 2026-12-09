@@ -88,7 +88,7 @@ impl Weights {
                     reason: "not F32".to_owned(),
                 });
             }
-            let data = crate::weights::layout::f32_le(view.data());
+            let data = gpu_runtime::checkpoint::f32_le(view.data());
             set.insert(&name, Tensor::new(view.shape().to_vec(), data));
         }
         Ok(set)

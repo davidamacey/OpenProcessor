@@ -2,11 +2,11 @@
 //! the arena laid out by the memory plan: the same steps, views and offsets the device runs.
 
 use gpu_nn::net::Program;
-use gpu_nn::net::host::{self};
+use gpu_nn::net::host;
+use gpu_nn::net::session::{arena_for_batch, run_host};
 
 use super::recipe::{Lowered, build};
 use crate::exec::RunError;
-use crate::plan;
 use crate::weights::Checkpoint;
 
 /// A lowered tower with its weights, ready to run on the host.
@@ -43,14 +43,7 @@ impl HostSession {
     ///
     /// [`RunError`] for an empty batch, an input of the wrong size or a program fed token ids.
     pub fn run_image(&self, batch: usize, input: &[u8]) -> Result<Vec<f32>, RunError> {
-        let arena = self.arena(batch)?;
-        Ok(host::run(
-            &self.program,
-            &self.weights,
-            &arena,
-            batch,
-            input,
-        )?)
+        Ok(run_host(&self.program, &self.weights, batch, input)?)
     }
 
     /// Runs `batch` rows of token ids (`[batch][len]`) and returns the output buffer.
@@ -60,7 +53,7 @@ impl HostSession {
     /// [`RunError`] for an empty batch, ids of the wrong count or outside the vocabulary, or a
     /// program fed pixels.
     pub fn run_text(&self, batch: usize, ids: &[i32]) -> Result<Vec<f32>, RunError> {
-        let arena = self.arena(batch)?;
+        let arena = arena_for_batch(&self.program, batch)?;
         Ok(host::run_tokens(
             &self.program,
             &self.weights,
@@ -68,12 +61,5 @@ impl HostSession {
             batch,
             ids,
         )?)
-    }
-
-    fn arena(&self, batch: usize) -> Result<gpu_nn::net::host::Arena, RunError> {
-        if batch == 0 {
-            return Err(RunError::EmptyBatch);
-        }
-        Ok(plan::arena(&self.program, batch)?)
     }
 }
