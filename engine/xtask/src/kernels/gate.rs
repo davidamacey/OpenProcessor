@@ -129,7 +129,10 @@ pub(crate) fn default_kernel_features(
     found
 }
 
-/// Names of the `#[kernel]` functions in a cuda-oxide source file.
+/// Names of the `#[kernel]` functions in a cuda-oxide source file: the `pub fn` after each
+/// `#[kernel]` line, and the first argument of every invocation of a macro named `*_entry!` that
+/// defines a kernel per invocation (the block tiles of the `convmma` area share one signature
+/// that way). A `pub fn $name(` inside such a macro is a template and names nothing.
 pub(crate) fn kernel_functions(source: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut pending = false;
@@ -141,14 +144,31 @@ pub(crate) fn kernel_functions(source: &str) -> BTreeSet<String> {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            names.insert(name);
+            if !name.is_empty() {
+                names.insert(name);
+            }
             pending = false;
+        } else if let Some(name) = entry_macro_name(line) {
+            names.insert(name);
         } else if !(line.is_empty() || line.starts_with("#[") || line.starts_with("//")) {
             // An attribute's continuation lines (`clippy::lint,`, `)]`) keep the kernel pending.
             pending &= !line.ends_with('{') && !line.ends_with(';');
         }
     }
     names
+}
+
+/// The entry named by an invocation line `<macro>_entry!(<name>, ...)`.
+fn entry_macro_name(line: &str) -> Option<String> {
+    let (macro_name, rest) = line.split_once("!(")?;
+    if !macro_name.ends_with("_entry") || macro_name.contains(' ') {
+        return None;
+    }
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 /// Names of the `.entry` directives of a PTX module, ignoring `//` comments.
@@ -268,6 +288,13 @@ mod tests {
         let source = "#[kernel]\npub fn a(x: u32) {}\n\n#[kernel]\n#[expect(\n    clippy::x,\n    reason = \"y\"\n)]\npub fn b(\n    x: u32,\n) {}\nfn helper() {}\npub fn not_a_kernel() {}\n";
         let names: Vec<String> = kernel_functions(source).into_iter().collect();
         assert_eq!(names, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_macro_that_defines_a_kernel_per_invocation_names_them_by_its_first_argument() {
+        let source = "macro_rules! tile_entry {\n    ($name:ident, $bm:literal) => {\n        #[kernel]\n        pub fn $name(x: u32) {}\n    };\n}\n\ntile_entry!(big, 64);\ntile_entry!(small, 32);\nother!(not_a_kernel, 1);\n";
+        let names: Vec<String> = kernel_functions(source).into_iter().collect();
+        assert_eq!(names, ["big", "small"]);
     }
 
     #[test]

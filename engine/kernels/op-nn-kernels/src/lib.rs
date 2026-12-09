@@ -29,6 +29,8 @@ pub mod attn;
 pub mod clip;
 #[cfg(feature = "conv")]
 pub mod conv;
+#[cfg(feature = "convmma")]
+pub mod convmma;
 #[cfg(feature = "elementwise")]
 pub mod elementwise;
 #[cfg(feature = "gelu")]
