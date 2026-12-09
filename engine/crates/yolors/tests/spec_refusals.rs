@@ -90,7 +90,7 @@ fn a_manifest_without_a_task_is_not_read_as_a_detector() {
 }
 
 #[test]
-fn segment_and_pose_are_a_typed_refusal_not_a_detector() {
+fn a_detectors_head_under_a_segment_or_pose_task_is_a_typed_refusal_not_a_detector() {
     let template = Template::builtin("yolo26", Task::Detect)
         .expect("template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
@@ -115,16 +115,11 @@ fn segment_and_pose_are_a_typed_refusal_not_a_detector() {
 }
 
 #[test]
-fn no_family_has_a_template_for_segment_or_pose_and_no_yolo11_detect_is_lowered() {
-    for task in [Task::Segment, Task::Pose] {
-        assert_eq!(
-            Template::builtin("yolo26", task).expect_err("no head row"),
-            SpecError::TaskNotBuilt { task }
-        );
-        assert_eq!(
-            Template::builtin("yolo11", task).expect_err("no head row"),
-            SpecError::TaskNotBuilt { task }
-        );
+fn every_family_has_a_template_for_every_task_and_no_yolo11_detect_is_lowered() {
+    for task in [Task::Detect, Task::Segment, Task::Pose, Task::Obb] {
+        for family in ["yolo26", "yolo11"] {
+            assert!(Template::builtin(family, task).is_ok(), "{family} {task:?}");
+        }
     }
     assert_eq!(
         Template::builtin("yolo99", Task::Obb).expect_err("no such family"),

@@ -78,6 +78,31 @@ pub fn conv2d(
     Tensor::new(vec![n, o, oh, ow], out)
 }
 
+/// `ConvTranspose2d(c, c, 2, 2)` with a bias: `w` is `[ic, oc, 2, 2]`, the output `[n, oc, 2h, 2w]`; each
+/// output pixel is one input pixel times its tap's matrix. The sum is in `f64`.
+#[must_use]
+pub fn conv_transpose2(x: &Tensor, w: &Tensor, b: &Tensor) -> Tensor {
+    let (n, c, h, wd) = x.dims();
+    let o = w.shape[1];
+    let mut out = Vec::with_capacity(n * o * 4 * h * wd);
+    for ni in 0..n {
+        for oc in 0..o {
+            for y in 0..2 * h {
+                for xx in 0..2 * wd {
+                    let acc: f64 = (0..c)
+                        .map(|ic| {
+                            f64::from(x.data[((ni * c + ic) * h + y / 2) * wd + xx / 2])
+                                * f64::from(w.data[((ic * o + oc) * 2 + y % 2) * 2 + xx % 2])
+                        })
+                        .sum();
+                    out.push((acc + f64::from(b.data[oc])) as f32);
+                }
+            }
+        }
+    }
+    Tensor::new(vec![n, o, 2 * h, 2 * wd], out)
+}
+
 /// `x + y`.
 ///
 /// # Panics
