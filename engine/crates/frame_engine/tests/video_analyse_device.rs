@@ -20,128 +20,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
-use frame_engine::metrics::Metrics;
-use frame_engine::models::device::CudaSessions;
-use frame_engine::models::families::Family;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::analyser::{AnalyserConfig, VideoAnalyser};
-use frame_engine::video::card::{Card, CardParts, GpuPixels};
+use frame_engine::video::card::{Card, GpuPixels};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, StatusRequest, analyse_event};
 use frame_engine::video::sampling::{FrameSize, frame_geometry};
 use frame_engine::video::service::{Analyser, Decoders, Sources};
-use frame_engine::video::settings::VideoSettings;
 use frame_engine::video::wiring::{Resources, analyser_config, start};
-use gpu_frame::{ByteCount, Context, FramePool, Lanes, Region};
 use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
+use gpu_runtime::CudaDevice;
 use gpu_track::config::VisualTrackerType;
 use gpu_track::dcf::device::DcfKernels;
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use tokio::net::TcpListener;
-use yolors::plan::Precision;
 
-const MIB: u64 = 1 << 20;
+mod video_rig;
 
-struct Declared;
-
-impl MemoryProbe for Declared {
-    fn bytes(&self) -> Result<u64, GpuError> {
-        Ok(0)
-    }
-}
-
-fn models_dir() -> PathBuf {
-    PathBuf::from(std::env::var("OP_VIDEO_TEST_MODELS").expect("OP_VIDEO_TEST_MODELS"))
-}
-
-fn clips() -> Vec<(PathBuf, i32)> {
-    let list =
-        std::fs::read_to_string(std::env::var("OP_VIDEO_TEST_CLIPS").expect("OP_VIDEO_TEST_CLIPS"))
-            .expect("the clip list");
-    list.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            let mut f = l.split('\t');
-            let path = PathBuf::from(f.next().expect("a path"));
-            let rotation = f.next().and_then(|r| r.parse().ok()).unwrap_or(0);
-            (path, rotation)
-        })
-        .collect()
-}
-
-/// The photo engine's in-process runtime on the card, and the resources the service borrows.
-struct Rig {
-    native: Native<CudaDevice>,
-    parts: CardParts,
-}
-
-fn rig(models: &Path) -> Rig {
-    let metrics = Metrics::new();
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let dev = Arc::new(CudaDevice::open(&selected).expect("the card"));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
-    let precision = if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
-        Precision::Fp16
-    } else {
-        Precision::Fp32
-    };
-    let sessions = Arc::new(CudaSessions::new(
-        runtime,
-        precision,
-        metrics.models.clone(),
-    ));
-    let cfg = NativeConfig {
-        pool_bytes: 2048 * MIB,
-        reserve_bytes: 1024 * MIB,
-        model_dir: models.to_path_buf(),
-        families: vec![Family::Yolo, Family::Faces],
-        call_timeout: Duration::from_secs(30),
-        ocr_shapes: default_ocr_shapes(),
-        preload: Vec::new(),
-    };
-    let probes = Probes {
-        vram: dev.clone(),
-        pool: Arc::new(Declared),
-    };
-    let native = Native::start(dev, probes, &cfg, sessions, &metrics.models).expect("native start");
-    let ctx = Context::new(0).expect("context");
-    let frames = FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap)).expect("pool");
-    let lanes = Lanes::new(
-        &frames,
-        &Arc::new(ByteCount::default()),
-        &Arc::new(ByteCount::default()),
-        1,
-        None,
-    )
-    .expect("nvJPEG");
-    let parts = CardParts {
-        encoders: lanes.encoders(),
-        region: Region::local(&ctx, 256 * MIB as usize).expect("region"),
-        frames,
-        ctx,
-        body: false,
-    };
-    // the lanes' nvJPEG state lives as long as the encoders it made
-    std::mem::forget(lanes);
-    Rig { native, parts }
-}
-
-fn load_models(rt: &tokio::runtime::Runtime, rig: &Rig, settings: &VideoSettings) {
-    for name in [&settings.object_model, &settings.face_model] {
-        rt.block_on(rig.native.repository.load(name))
-            .unwrap_or_else(|e| panic!("loading {name}: {e}"));
-    }
-}
-
-fn settings(clips_root: &Path) -> VideoSettings {
-    let root = clips_root.to_string_lossy().into_owned();
-    VideoSettings::read(&|name| (name == "OP_VIDEO_MEDIA_ROOTS").then(|| root.clone()))
-        .expect("settings")
-}
+use video_rig::{clips, load_models, models_dir, rig, settings};
 
 /// Records one line per frame: what the analyser made of it.
 struct Recorder<'a> {
