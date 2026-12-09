@@ -187,6 +187,11 @@ class = "fp32_reduction"
 [kernels.conv_maxblur_f32]
 class = "fp32_reduction"
 
+# One FP32 multiply of the negative values by their channel's slope (card P4.2): the same
+# correctly rounded product on the host and on the device.
+[kernels.conv_prelu_f32]
+class = "exact"
+
 # The `yolo` area (P2.2). Comparisons and copies are exact.
 [kernels.yolo_maxpool5_f32]
 class = "exact"

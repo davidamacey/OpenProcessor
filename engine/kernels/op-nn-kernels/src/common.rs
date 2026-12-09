@@ -169,6 +169,23 @@ pub fn activate(value: f32, act: u32) -> f32 {
     }
 }
 
+/// The value of an element after the sum and the bias: the activation, then the residual when
+/// `has_res`; with act 4 (`conv::ACT_RELU_AFTER_RESIDUAL`) the residual is added first and the ReLU
+/// follows, as the shortcut of a `ResNet` basic block.
+#[inline(always)]
+pub fn epilogue(sum_bias: f32, act: u32, residual: f32, has_res: bool) -> f32 {
+    if act == 4 {
+        let total = if has_res {
+            sum_bias + residual
+        } else {
+            sum_bias
+        };
+        return activate(total, 3);
+    }
+    let value = activate(sum_bias, act);
+    if has_res { value + residual } else { value }
+}
+
 /// The input coordinate of output coordinate `o`, tap `t`: `o * stride + t - pad`, negative or
 /// past `size` when the tap falls outside the image (the caller tests with [`inside`]).
 #[inline(always)]
@@ -209,7 +226,8 @@ pub struct Taps {
 }
 
 /// The sum of the first layer at output `(y, x)` of image `n`, channel `o`: planar `uint8` input of
-/// 3 channels, each value divided by 255 (one correctly rounded FP32 division), weights
+/// 3 channels, each value divided by 255 (one correctly rounded FP32 division; with `centred`,
+/// `(2 v - 255) / 510` = `(v - 127.5) / 255`, also one division), weights
 /// `[oc][ky][kx][wc]` in either storage, FP32 products added in the order kernel row, kernel column,
 /// channel. Shared by `conv_first_u8_f32` and `convmma_first_u8_f16`, so the two cannot drift.
 #[inline(always)]
@@ -218,6 +236,7 @@ pub fn first_u8_sum<W: Act>(
     weight: &[W],
     t: Taps,
     (o, x, y, n): (usize, usize, usize, usize),
+    centred: bool,
 ) -> f32 {
     let plane = t.h * t.width;
     let base = o * t.k * t.k * t.wc;
@@ -232,7 +251,13 @@ pub fn first_u8_sum<W: Act>(
                 let wt = base + (ky * t.k + kx) * t.wc;
                 let mut c = 0;
                 while c < 3 {
-                    acc += (src[s + c * plane] as f32 / 255.0) * weight[wt + c].load();
+                    let byte = src[s + c * plane] as f32;
+                    let v = if centred {
+                        (byte * 2.0 - 255.0) / 510.0
+                    } else {
+                        byte / 255.0
+                    };
+                    acc += v * weight[wt + c].load();
                     c += 1;
                 }
             }
@@ -273,7 +298,8 @@ pub fn dw_sum<A: Act>(
 }
 
 /// Defines a first-layer kernel (`conv_first_u8_f32`, `convmma_first_u8_f16`): planar `uint8` input
-/// of 3 channels over 1 / 255, weights of storage `$w`, output of storage `$out`, `act(sum + bias)`.
+/// of 3 channels over 1 / 255 (or centred, see [`first_u8_sum`]), weights of storage `$w`, output
+/// of storage `$out`, `act(sum + bias)`.
 /// One signature for both precisions, so they cannot drift; the call site imports `kernel` and
 /// `DisjointSlice`. See [`first_u8_sum`].
 macro_rules! first_u8_entry {
@@ -302,6 +328,7 @@ macro_rules! first_u8_entry {
             dst_pix: u32,
             dst_img: u32,
             act: u32,
+            centred: u32,
         ) {
             let i = cuda_device::thread::index_1d().get();
             let (oc, ow, oh) = (oc as usize, ow as usize, oh as usize);
@@ -317,7 +344,7 @@ macro_rules! first_u8_entry {
                 stride: stride as usize,
                 pad: pad as usize,
             };
-            let acc = $crate::common::first_u8_sum(src, weight, taps, (o, x, y, n));
+            let acc = $crate::common::first_u8_sum(src, weight, taps, (o, x, y, n), centred != 0);
             let value = $crate::common::activate(acc + bias[o], act);
             // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns
             // the element `(n, y, x, o)` of the view.
@@ -385,13 +412,15 @@ macro_rules! dw_entry {
             };
             let strides = (src_pix as usize, src_img as usize, mult as usize);
             let acc = $crate::common::dw_sum(src, weight, taps, strides, (ch, x, y, n));
-            let mut value = $crate::common::activate(acc + bias[ch], act);
             let pixel = y * ow + x;
-            if has_res != 0 {
-                value += <$a as $crate::common::Act>::load(
+            let res = if has_res != 0 {
+                <$a as $crate::common::Act>::load(
                     residual[n * res_img as usize + pixel * res_pix as usize + ch],
-                );
-            }
+                )
+            } else {
+                0.0
+            };
+            let value = $crate::common::epilogue(acc + bias[ch], act, res, has_res != 0);
             // SAFETY: as in the first-layer kernel.
             unsafe {
                 *dst.as_mut_ptr()

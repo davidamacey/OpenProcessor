@@ -274,6 +274,7 @@ pub fn forward(
         3,
         &to_f64(ckpt.get("stem.0.bias")?),
         Activation::None,
+        false,
     );
     let side = out_side(size, 3, 2);
     let x = gelu_map(Map {

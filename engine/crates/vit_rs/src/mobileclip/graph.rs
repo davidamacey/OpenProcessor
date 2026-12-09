@@ -275,6 +275,7 @@ impl Tower<'_> {
             stride: 2,
             pad: 1,
             act: Activation::None,
+            centred: false,
             in_hw: (size, size),
         }));
         self.gelu(a, first_hw.0 * first_hw.1);

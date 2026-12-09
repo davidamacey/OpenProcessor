@@ -14,7 +14,7 @@ use gpu_nn::net::host;
 
 use crate::device::open;
 
-use crate::net_programs::{BATCH, concat, maxblur, transformer};
+use crate::net_programs::{BATCH, concat, faces, maxblur, transformer};
 
 #[test]
 fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), cudakit::Error> {
@@ -207,5 +207,44 @@ fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), 
             .upload_ids(&runner, &[1, 2, 6, 0, 3, 3, 4, 5], &mut staged)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn the_device_runner_matches_the_host_runner_on_the_face_steps() -> Result<(), cudakit::Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let (program, weights, arena) = faces();
+    let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 53 % 251) as u8).collect();
+    let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
+    let runtime = std::sync::Arc::new(runtime);
+    let runner = Runner::load(&runtime)
+        .and_then(Runner::with_linear)
+        .expect("the areas are built and cuBLASLt loads");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(input.len()).expect("an input buffer");
+    runner.upload_input(&input, &mut staged).expect("upload");
+    let stream = runner.stream();
+    let uploaded: Vec<CudaSlice<u8>> = weights
+        .iter()
+        .map(|w| {
+            let bytes: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stream.clone_htod(&bytes).expect("a weight")
+        })
+        .collect();
+    let refs: Vec<&CudaSlice<u8>> = uploaded.iter().collect();
+    bound.run(&runner, &staged, &refs).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    assert_eq!(got.len(), want.len());
+    // The convolutions' and the product's summation orders differ from the host's sequential sums;
+    // a mis-addressed view, a wrong centring or a missed PReLU would be off by far more.
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-4, "worst relative difference {worst}");
     Ok(())
 }

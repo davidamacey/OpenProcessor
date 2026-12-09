@@ -46,6 +46,7 @@ fn chain(c_mid: usize) -> (Program, Vec<Vec<f32>>) {
                 stride: 1,
                 pad: 1,
                 act: Activation::Silu,
+                centred: false,
                 in_hw: (8, 8),
             }),
             Step::Conv(Conv {
@@ -127,7 +128,7 @@ fn a_program_in_fp16_is_the_composition_of_the_kernels_emulations() {
         &input(batch),
         (&half(&weights[0]), 8),
         &weights[1],
-        Activation::Silu,
+        (Activation::Silu, false),
     );
     let conv_shape = ConvShape {
         batch,
@@ -198,4 +199,21 @@ fn a_convolution_input_that_is_not_a_multiple_of_8_channels_is_refused() {
         }
         other => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+#[test]
+fn a_relu_after_the_residual_has_no_fp16_convolution_and_is_refused() {
+    let (mut program, weights) = chain(8);
+    let Step::Conv(conv) = &mut program.steps[1] else {
+        panic!("the second step is the convolution");
+    };
+    conv.act = Activation::ReluAfterResidual;
+    conv.residual = Some(view(2, 16));
+    match run_fp16(&program, &weights, &arena(1), 1, &input(1)) {
+        Err(HostError::Operands(message)) => {
+            assert!(message.contains("ReLU after the residual"), "{message}");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(run(&program, &weights, &arena(1), 1, &input(1)).is_ok());
 }

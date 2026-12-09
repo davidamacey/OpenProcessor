@@ -426,7 +426,7 @@ fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
     let src = bytes(2 * 3 * 11 * 9, 3);
     let weight = halves(&values(16 * 9 * wc, 4, -0.5, 0.5));
     let bias = values(16, 5, -1.0, 1.0);
-    let got = convmma::first_u8(&s, &src, (&weight, wc), &bias, Activation::Silu);
+    let got = convmma::first_u8(&s, &src, (&weight, wc), &bias, (Activation::Silu, false));
     let want = round16(
         conv_first_u8::<f64>(
             &s,
@@ -435,10 +435,39 @@ fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
             wc,
             &wide32(&bias),
             Activation::Silu,
+            false,
         )
         .into_iter(),
     );
     passes("convmma_first_u8_f16", "3x3 s2 silu", &cmp16(&got, &want));
+    // The centred form `(v - 127.5) / 255` is its own row (its own pixels: the FP32 sums of the
+    // kernel and the f64 oracle can land on opposite sides of an FP16 rounding boundary, which on
+    // 960 values the row's differing fraction does not allow for), and differs from the plain one.
+    let src_c = bytes(2 * 3 * 11 * 9, 13);
+    let centred = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, true));
+    let centred_want = round16(
+        conv_first_u8::<f64>(
+            &s,
+            &src_c,
+            &wide(&weight),
+            wc,
+            &wide32(&bias),
+            Activation::Silu,
+            true,
+        )
+        .into_iter(),
+    );
+    passes(
+        "convmma_first_u8_f16",
+        "3x3 s2 silu centred",
+        &cmp16(&centred, &centred_want),
+    );
+    let plain = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, false));
+    caught(
+        "convmma_first_u8_f16",
+        "the plain scale where the centred one is asked",
+        &cmp16(&plain, &centred_want),
+    );
     // A kernel that divides by 256 instead of 255 is 0.4 % off.
     let scaled: Vec<f16> = got
         .iter()

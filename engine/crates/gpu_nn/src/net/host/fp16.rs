@@ -25,7 +25,7 @@ use crate::net::{Conv, WeightId};
 use crate::reference::convmma;
 use crate::reference::storage::Storage;
 use crate::reference::yolo::attn_emulate;
-use crate::shape::AttnShape;
+use crate::shape::{Activation, AttnShape};
 
 /// Whether a step runs in FP16 (the others are the FP32 island).
 pub(super) fn is_fp16_step(step: &Step) -> bool {
@@ -72,7 +72,7 @@ pub(super) fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, i
         input,
         (&halves(weights, f.weight), f.wc),
         &weights[f.bias.0 as usize],
-        f.act,
+        (f.act, f.centred),
     );
     let (oh, ow) = shape.out_size().unwrap_or((0, 0));
     write(mem, f.dst, oh * ow, &out);
@@ -103,6 +103,12 @@ pub(super) fn convolve(
     let bias = &weights[c.bias.0 as usize];
     let out = match c.kind {
         ConvKind::Dense => {
+            if c.act == Activation::ReluAfterResidual {
+                return Err(HostError::Operands(
+                    "the FP16 tensor-core convolution has no ReLU after the residual; use FP32"
+                        .to_owned(),
+                ));
+            }
             if !c.src.c.is_multiple_of(8) {
                 return Err(HostError::Operands(format!(
                     "an FP16 convolution reads a multiple of 8 channels, not {}",

@@ -33,7 +33,7 @@ pub const ABI: &[(&str, &str)] = &[
         "convmma_first_u8_f16",
         "src: &[u8], weight: &[u16], bias: &[f32], dst: DisjointSlice<u16>, batch: u32, h: u32, \
          width: u32, wc: u32, oh: u32, ow: u32, oc: u32, k: u32, stride: u32, pad: u32, \
-         dst_pix: u32, dst_img: u32, act: u32",
+         dst_pix: u32, dst_img: u32, act: u32, centred: u32",
     ),
     (
         "convmma_dw_f16",
@@ -167,8 +167,8 @@ impl Layers {
         })
     }
 
-    /// The first layer from planar NCHW `uint8` pixels: `dst = act(conv(src / 255) + bias)`, FP16
-    /// weights `[oc][ky][kx][wc]` over 3 channels, FP32 bias; `src` holds `batch * 3 * h * w` bytes.
+    /// The first layer from planar NCHW `uint8` pixels: `dst = act(conv(src / 255) + bias)` (with
+    /// `centred`, over `(src - 127.5) / 255`), FP16 weights `[oc][ky][kx][wc]` over 3 channels, FP32 bias; `src` holds `batch * 3 * h * w` bytes.
     ///
     /// # Errors
     ///
@@ -180,7 +180,7 @@ impl Layers {
         shape: &ConvShape,
         src: &CudaView<'_, u8>,
         weights: (&CudaView<'_, u16>, usize, &CudaView<'_, f32>),
-        act: Activation,
+        act: (Activation, bool),
         (dst, dst_layout): (&mut CudaViewMut<'_, u16>, Layout),
     ) -> Result<(), Error> {
         launch_first_u8(

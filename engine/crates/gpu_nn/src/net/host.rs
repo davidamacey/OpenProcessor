@@ -16,6 +16,7 @@ use crate::reference::yolo::{
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
 mod clip;
+mod faces;
 mod fp16;
 mod nms;
 mod segpose;
@@ -328,6 +329,8 @@ fn execute(
             Step::ChannelScale(c) => clip::scale(&mut mem, c),
             Step::Gather(g) => clip::gather(&mut mem, weights, g),
             Step::PoolEot(p) => clip::eot(&mut mem, p),
+            Step::Prelu(p) => faces::prelu_step(&mut mem, weights, p),
+            Step::MapLinear(l) => faces::map_linear(&mut mem, weights, l),
         }
     }
     if mem.overflow {
@@ -444,6 +447,7 @@ fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, input: &[u8]
         f.wc,
         &weights[f.bias.0 as usize],
         f.act,
+        f.centred,
     );
     let (oh, ow) = shape.out_size().unwrap_or((0, 0));
     mem.write(f.dst, oh * ow, &out);

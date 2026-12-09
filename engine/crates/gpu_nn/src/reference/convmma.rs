@@ -405,18 +405,18 @@ pub fn attn_flash(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16
     }
 }
 
-/// The first layer of an FP16 network (`convmma_first_u8_f16`): `uint8` planes divided by 255, FP16
-/// weights, FP32 sums in the order of [`super::conv::conv_first_u8`], one FP16 rounding on the store.
+/// The first layer of an FP16 network (`convmma_first_u8_f16`): `uint8` planes divided by 255 (with
+/// `centred`, `(v - 127.5) / 255`), FP16 weights, FP32 sums in the order of [`super::conv::conv_first_u8`], one FP16 rounding on the store.
 #[must_use]
 pub fn first_u8(
     shape: &ConvShape,
     src: &[u8],
     (weight, wc): (&[f16], usize),
     bias: &[f32],
-    act: Activation,
+    (act, centred): (Activation, bool),
 ) -> Vec<f16> {
     let weight: Vec<f32> = weight.iter().map(|w| w.to_f32()).collect();
-    super::conv::conv_first_u8::<f32>(shape, src, &weight, wc, bias, act)
+    super::conv::conv_first_u8::<f32>(shape, src, &weight, wc, bias, act, centred)
         .into_iter()
         .map(f16::store)
         .collect()
