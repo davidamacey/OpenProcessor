@@ -20,8 +20,10 @@ gpu-tests = []
 cudakit.workspace = true
 # libnvcuvid is the driver's, not the toolkit's: it is opened at run time, so a build needs no card.
 libloading.workspace = true
-# The sample tables of the MP4 and MOV container (https://docs.rs/mp4-atom/0.17.1).
+# The sample tables and fragments of the MP4 and MOV container (https://docs.rs/mp4-atom/0.17.1).
 mp4-atom.workspace = true
+# WebM and Matroska (https://docs.rs/matroska-demuxer/0.8.1).
+matroska-demuxer.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

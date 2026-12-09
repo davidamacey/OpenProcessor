@@ -198,3 +198,43 @@ fn prores_is_refused_before_any_decode() {
     let err = Mp4Demuxer::open(&path).expect_err("ProRes is not an NVDEC codec");
     assert!(matches!(err, VideoError::Unsupported(_)), "{err}");
 }
+
+/// The containers the crate demuxes besides plain MP4 (`tests/fixtures/card_*`, 256x192, 20 frames,
+/// made by FFmpeg): each decodes to 20 device frames, the 10-bit one as P016.
+#[test]
+fn webm_matroska_and_fragmented_files_decode_into_device_frames() {
+    let (factory, ctx) = setup();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let cases = [
+        ("card_vp9.webm", PixelFormat::Nv12),
+        ("card_h264.mkv", PixelFormat::Nv12),
+        ("card_hevc.mkv", PixelFormat::Nv12),
+        ("card_frag.mp4", PixelFormat::Nv12),
+        ("card_hevc10.mp4", PixelFormat::P016),
+    ];
+    for (name, format) in cases {
+        let mut source =
+            gpu_video::demux::open(&dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut decoder = factory
+            .decoder(source.info().codec)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut sink = Counting::default();
+        while let Some(p) = source
+            .next_packet()
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+        {
+            decoder
+                .decode(&p, &mut sink)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        decoder
+            .flush(&mut sink)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        ctx.bind_to_thread().expect("bind");
+        result::ctx::synchronize().expect("sync");
+        let first = sink.first.expect("a frame");
+        println!("{name}: {} frames, {:?}", sink.frames, first.format);
+        assert_eq!(sink.frames, 20, "{name}");
+        assert_eq!(first.format, format, "{name}");
+    }
+}

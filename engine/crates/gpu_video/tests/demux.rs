@@ -445,15 +445,23 @@ fn a_file_with_no_video_track_shows_no_stream() {
 }
 
 #[test]
-fn webm_and_ogg_and_fragmented_files_are_a_codec_refusal_the_prepared_copy_cures() {
-    let (refusal, text) = refusal_of(&[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 1]);
-    assert_eq!(refusal, Refusal::Codec, "{text}");
+fn ogg_is_a_codec_refusal_the_prepared_copy_cures() {
     let (refusal, _) = refusal_of(b"OggS\0\x02\0\0\0\0\0\0\0\0");
     assert_eq!(refusal, Refusal::Codec);
+}
+
+#[test]
+fn the_mp4_demuxer_leaves_matroska_to_its_own() {
+    let (refusal, text) = refusal_of(&[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 1]);
+    assert_eq!(refusal, Refusal::Codec, "{text}");
+}
+
+#[test]
+fn a_fragmented_file_with_no_fragment_shows_no_stream() {
     let mut b = Build::new(key_every(1, 3));
     b.fragmented = true;
     let (refusal, text) = refusal_of(&file_bytes(&b));
-    assert_eq!(refusal, Refusal::Codec, "{text}");
+    assert_eq!(refusal, Refusal::NoStream, "{text}");
 }
 
 #[test]

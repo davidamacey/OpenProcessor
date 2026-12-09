@@ -1,21 +1,21 @@
-//! The device legs of the service's seams: files as MP4 demuxers, streams as NVDEC decoders.
-//! (The third seam, the analyser, is the engine's detector session and the tracker.)
+//! The device legs of the service's seams: files as MP4 or Matroska demuxers, streams as NVDEC
+//! decoders. (The third seam, the analyser, is `analyser.rs` over `card.rs`.)
 
 use std::path::Path;
 
 use gpu_video::VideoError;
-use gpu_video::demux::{Mp4Demuxer, PacketSource, StreamInfo};
+use gpu_video::demux::{self, PacketSource, StreamInfo};
 use gpu_video::session::{Decoder, NvdecFactory};
 
 use super::service::{Decoders, Sources};
 
-/// Opens files with [`Mp4Demuxer`].
+/// Opens files with the demuxer their first bytes name ([`demux::open`]).
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Mp4Sources;
+pub struct FileSources;
 
-impl Sources for Mp4Sources {
+impl Sources for FileSources {
     fn open(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
-        Ok(Box::new(Mp4Demuxer::open(path)?))
+        demux::open(path)
     }
 }
 
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_there_is_unreadable() {
-        let err = Mp4Sources
+        let err = FileSources
             .open(Path::new("/nonexistent/clip.mp4"))
             .map(|_| ())
             .expect_err("no such file");
@@ -49,7 +49,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notes.mp4");
         std::fs::write(&path, b"plain text, not a movie").expect("write");
-        let err = Mp4Sources.open(&path).map(|_| ()).expect_err("not a video");
+        let err = FileSources
+            .open(&path)
+            .map(|_| ())
+            .expect_err("not a video");
         assert_eq!(err.refusal(), Some(Refusal::Unreadable));
     }
 }
