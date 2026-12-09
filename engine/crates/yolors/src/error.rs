@@ -80,3 +80,5 @@ pub enum SpecError {
     #[error("the manifest's verification did not pass")]
     Unverified,
 }
+
+gpu_runtime::spec_error_from_manifest!(SpecError, Live);

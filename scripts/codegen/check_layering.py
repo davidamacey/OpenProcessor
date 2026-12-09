@@ -207,8 +207,15 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'gpu_kernels_ptx_sm80': frozenset(),
     'gpu_kernels_ptx_sm120': frozenset(),
     # `gpu_parity` is the dev-dependency of the kernel numerics tests (its README: a GPU test crate uses it).
+    # `gpu_runtime` for the memory planner the program arenas are packed by (`net::session`).
     'gpu_nn': frozenset(
-        {'gpu_kernels_ptx_sm75', 'gpu_kernels_ptx_sm80', 'gpu_kernels_ptx_sm120', 'gpu_parity'}
+        {
+            'gpu_kernels_ptx_sm75',
+            'gpu_kernels_ptx_sm80',
+            'gpu_kernels_ptx_sm120',
+            'gpu_parity',
+            'gpu_runtime',
+        }
     ),
     'gpu_runtime': frozenset({'gpu_sched'}),
     # The model families never name each other and never the driver.

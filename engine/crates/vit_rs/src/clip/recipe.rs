@@ -7,6 +7,8 @@
 use gpu_nn::net::vit::{LayerNorm, Linear};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step, View, WeightId};
 
+use gpu_runtime::checkpoint::{build_weights, layout};
+
 use crate::arch::builder::{Builder, WeightPlan};
 use crate::weights::{Checkpoint, LoadError};
 
@@ -127,64 +129,26 @@ impl Builder<Recipe> {
     }
 }
 
-fn refuse(name: &str, reason: String) -> LoadError {
-    LoadError::Tensor {
-        name: name.to_owned(),
-        reason,
-    }
-}
-
 /// The values of `recipe`, checking the tensor holds the elements its shape says.
 fn make(recipe: &Recipe, len: usize, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
-    let tensor = |name: &str, want: usize| -> Result<&[f32], LoadError> {
-        let values = ckpt.get(name)?;
-        if values.len() == want {
-            Ok(values)
-        } else {
-            Err(refuse(
-                name,
-                format!("{} values, the recipe reads {want}", values.len()),
-            ))
-        }
-    };
     Ok(match recipe {
         Recipe::Plain(name) => ckpt.get(name)?.to_vec(),
         Recipe::DenseTaps { name, oc, ic, k } => {
-            let w = tensor(name, oc * ic * k * k)?;
-            let mut out = vec![0.0; w.len()];
-            for o in 0..*oc {
-                for c in 0..*ic {
-                    for tap in 0..k * k {
-                        out[(o * k * k + tap) * ic + c] = w[(o * ic + c) * k * k + tap];
-                    }
-                }
-            }
-            out
+            layout::dense_taps(ckpt.exact(name, oc * ic * k * k)?, (*oc, *ic, k * k), *ic)
         }
         Recipe::DepthwiseTaps { name, oc, k } => {
-            let w = tensor(name, oc * k * k)?;
-            let mut out = vec![0.0; w.len()];
-            for o in 0..*oc {
-                for tap in 0..k * k {
-                    out[tap * oc + o] = w[o * k * k + tap];
-                }
-            }
-            out
+            layout::depthwise_taps(ckpt.exact(name, oc * k * k)?, (*oc, k * k), *oc)
         }
         Recipe::Transposed { name, rows, cols } => {
-            let w = tensor(name, rows * cols)?;
-            (0..*cols)
-                .flat_map(|c| (0..*rows).map(move |r| (r, c)))
-                .map(|(r, c)| w[r * cols + c])
-                .collect()
+            layout::transpose(ckpt.exact(name, rows * cols)?, (*rows, *cols))
         }
         Recipe::Head { name, rows, width } => {
             let all = ckpt.get(name)?;
             if all.len() < rows * width || !all.len().is_multiple_of(*width) {
-                return Err(refuse(
-                    name,
-                    format!("{} values for {rows} rows of {width}", all.len()),
-                ));
+                return Err(LoadError::Tensor {
+                    name: name.clone(),
+                    reason: format!("{} values for {rows} rows of {width}", all.len()),
+                });
             }
             all[..rows * width].to_vec()
         }
@@ -200,21 +164,9 @@ fn make(recipe: &Recipe, len: usize, ckpt: &Checkpoint) -> Result<Vec<f32>, Load
 /// another size than the recipe reads, or a built weight whose length is not the one the program
 /// declared.
 pub fn build(plan: &[WeightPlan<Recipe>], ckpt: &Checkpoint) -> Result<Vec<Vec<f32>>, LoadError> {
-    plan.iter()
-        .map(|weight| {
-            let values = make(&weight.source, weight.len, ckpt)?;
-            if values.len() == weight.len {
-                Ok(values)
-            } else {
-                Err(refuse(
-                    &format!("{:?}", weight.source),
-                    format!(
-                        "{} values, the program declares {}",
-                        values.len(),
-                        weight.len
-                    ),
-                ))
-            }
-        })
-        .collect()
+    build_weights(
+        plan,
+        |w| (&w.source, w.len),
+        |recipe, len| make(recipe, len, ckpt),
+    )
 }

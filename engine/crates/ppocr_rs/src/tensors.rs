@@ -1,26 +1,13 @@
 //! The tensors each network needs, by the converter's names (`export/weights/ppocr.py`
 //! `expected_shapes` is the same table): the names and shapes a manifest and a weight file are held to.
 
-use gpu_runtime::manifest::check_tensor_table;
-
-use crate::manifest::Manifest;
+use crate::BlockSpec;
 use crate::spec::{DetSpec, RecSpec};
-use crate::{BlockSpec, SpecError};
 
-/// One tensor of the weight file: its name and shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TensorPlan {
-    /// The name in the weight file.
-    pub name: String,
-    /// The shape in the file.
-    pub shape: Vec<usize>,
-}
+pub use gpu_runtime::checkpoint::TensorPlan;
 
 fn t(name: impl Into<String>, shape: &[usize]) -> TensorPlan {
-    TensorPlan {
-        name: name.into(),
-        shape: shape.to_vec(),
-    }
+    TensorPlan::new(name, shape)
 }
 
 /// A layer's `.weight` and, when `bias` is given, its `.bias`.
@@ -166,18 +153,4 @@ pub fn rec_tensors(spec: &RecSpec) -> Vec<TensorPlan> {
     layer(&mut out, "norm", &[w], Some(w));
     layer(&mut out, "head", &[spec.classes, w], Some(spec.classes));
     out
-}
-
-/// Checks that the manifest's tensor table is exactly the tensors the architecture needs, with the
-/// shapes it needs, all FP32.
-///
-/// # Errors
-///
-/// [`SpecError::Tensors`] naming the first difference: a missing tensor, an extra one, a shape.
-pub fn check_manifest(manifest: &Manifest, plan: &[TensorPlan]) -> Result<(), SpecError> {
-    check_tensor_table(
-        &manifest.tensors,
-        plan.iter().map(|p| (p.name.as_str(), p.shape.as_slice())),
-    )
-    .map_err(|e| SpecError::Tensors(e.to_string()))
 }

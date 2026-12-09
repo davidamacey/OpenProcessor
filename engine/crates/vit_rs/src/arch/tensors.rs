@@ -1,26 +1,16 @@
 //! The tensors the architecture needs, by the checkpoint's own names (`visual.` stripped by the
 //! converter): the names and shapes a manifest and a weight file are held to.
 
-use gpu_runtime::manifest::check_tensor_table;
+use gpu_runtime::checkpoint;
 
 use super::PeSpec;
 use crate::SpecError;
 use crate::manifest::Manifest;
 
-/// One tensor of the checkpoint: its name and shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TensorPlan {
-    /// The name in the weight file.
-    pub name: String,
-    /// The shape in the checkpoint.
-    pub shape: Vec<usize>,
-}
+pub use gpu_runtime::checkpoint::TensorPlan;
 
 pub(crate) fn t(name: impl Into<String>, shape: &[usize]) -> TensorPlan {
-    TensorPlan {
-        name: name.into(),
-        shape: shape.to_vec(),
-    }
+    TensorPlan::new(name, shape)
 }
 
 /// A multi-head attention's fused projection and output projection under `prefix`.
@@ -95,9 +85,5 @@ pub fn expected_tensors(spec: &PeSpec) -> Vec<TensorPlan> {
 ///
 /// [`SpecError::Tensors`] naming the first difference: a missing tensor, an extra one, a shape.
 pub fn check_manifest(manifest: &Manifest, plan: &[TensorPlan]) -> Result<(), SpecError> {
-    check_tensor_table(
-        &manifest.tensors,
-        plan.iter().map(|p| (p.name.as_str(), p.shape.as_slice())),
-    )
-    .map_err(|e| SpecError::Tensors(e.to_string()))
+    checkpoint::check_table(&manifest.tensors, plan)
 }

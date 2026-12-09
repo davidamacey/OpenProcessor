@@ -103,7 +103,7 @@ pub fn forward(
     let projected = linear(
         &pooled,
         w,
-        &transpose(ckpt.get("proj")?, w, spec.output_dim),
+        &gpu_runtime::checkpoint::layout::transpose(ckpt.get("proj")?, (w, spec.output_dim)),
         &vec![0.0; spec.output_dim],
     );
     Ok(Stages {
@@ -238,11 +238,4 @@ fn attention_pool(spec: &PeSpec, ckpt: &Checkpoint, tokens: &[f32]) -> Result<Ve
         spec.ln_eps,
     );
     Ok(add(&out, &mlp(ckpt, "attn_pool.mlp", &normed, w)?))
-}
-
-/// `[rows][cols]` to `[cols][rows]`.
-fn transpose(values: &[f32], rows: usize, cols: usize) -> Vec<f32> {
-    (0..cols)
-        .flat_map(|c| (0..rows).map(move |r| values[r * cols + c]))
-        .collect()
 }

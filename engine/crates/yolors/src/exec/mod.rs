@@ -11,6 +11,7 @@ pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};
+use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
 use crate::arch::{Lowered, Spec, lower};
 use crate::plan;
@@ -40,6 +41,16 @@ pub enum RunError {
     /// The batch is empty.
     #[error("a batch has at least one image")]
     EmptyBatch,
+}
+
+impl From<SessionError> for RunError {
+    fn from(error: SessionError) -> Self {
+        match error {
+            SessionError::EmptyBatch => Self::EmptyBatch,
+            SessionError::Plan(e) => Self::Plan(e.into()),
+            SessionError::Host(e) => Self::Host(e),
+        }
+    }
 }
 
 /// What a run at a requested precision produced.
@@ -86,11 +97,7 @@ impl HostSession {
     ///
     /// [`RunError`] for an empty batch or an input of the wrong size.
     pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<Answer>, RunError> {
-        if batch == 0 {
-            return Err(RunError::EmptyBatch);
-        }
-        let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
-        let rows = host::run(&self.program, &self.weights, &arena, batch, input)?;
+        let rows = run_host(&self.program, &self.weights, batch, input)?;
         Ok(Answer::split(&self.shape, &rows, batch))
     }
 
@@ -108,10 +115,7 @@ impl HostSession {
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, RunError> {
-        if batch == 0 {
-            return Err(RunError::EmptyBatch);
-        }
-        let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
+        let arena = arena_for_batch(&self.program, batch)?;
         let (answers, precision, fell_back) = at_precision(
             precision,
             || match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {

@@ -18,6 +18,7 @@ workspace = true
 # `libraries` for the cuBLASLt products of the linear layers ([`kernels::linear`]); it loads at run time only.
 cudakit = { workspace = true, features = ["libraries"] }
 # Host references and emulations of the kernels (`reference`): FP16 values and `erf`.
+gpu_runtime = { path = "../gpu_runtime" }
 half.workspace = true
 libm.workspace = true
 thiserror.workspace = true

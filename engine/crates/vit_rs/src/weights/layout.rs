@@ -1,20 +1,13 @@
 //! The program's weights from the checkpoint's tensors: the kernels' layouts and the tables made
 //! at load. The checkpoint stays as `PyTorch` has it; one file serves every bucket and precision.
 
+use gpu_runtime::checkpoint::layout;
+
 use super::tables::{head_permutation, interpolate_grid, rope_tables_half_split};
 use super::{Checkpoint, LoadError};
 use crate::arch::{Bucket, PeSpec, WeightSource};
 
-/// Little-endian `f32` values of a safetensors tensor's bytes.
-#[must_use]
-pub fn f32_le(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect()
-}
+pub use gpu_runtime::checkpoint::f32_le;
 
 /// The weight `source` names, in the layout the program's step reads.
 ///
@@ -58,7 +51,7 @@ pub fn build(
         WeightSource::PoolQuery => pool_query(ckpt, w)?,
         WeightSource::PoolKvWeight => ckpt.get("attn_pool.attn.in_proj_weight")?[w * w..].to_vec(),
         WeightSource::PoolKvBias => ckpt.get("attn_pool.attn.in_proj_bias")?[w..].to_vec(),
-        WeightSource::ProjWeight => transpose(ckpt.get("proj")?, w, spec.output_dim),
+        WeightSource::ProjWeight => layout::transpose(ckpt.get("proj")?, (w, spec.output_dim)),
         WeightSource::Zeros => vec![0.0; spec.output_dim],
     })
 }
@@ -118,11 +111,4 @@ fn pool_query(ckpt: &Checkpoint, w: usize) -> Result<Vec<f32>, LoadError> {
             (dot + f64::from(bias[o])) as f32
         })
         .collect())
-}
-
-/// `[rows][cols]` to `[cols][rows]`.
-fn transpose(values: &[f32], rows: usize, cols: usize) -> Vec<f32> {
-    (0..cols)
-        .flat_map(|c| (0..rows).map(move |r| values[r * cols + c]))
-        .collect()
 }
