@@ -1,6 +1,6 @@
 # engine/kernels
 
-Device kernels of the GPU engine, written in Rust with [cuda-oxide](https://github.com/NVlabs/cuda-oxide)
+Device kernels of the GPU engine, written in Rust with [cuda-oxide](https://github.com/NVIDIA/cuda-rust)
 and built offline into committed PTX and exact-architecture cubins (plan section 4.1 and 8 of
 `docs/design/v080_rust/00_plan.md`). The toolchain is [`cudakit-build`](https://docs.rs/cudakit-build/0.3.0),
 called by `engine/xtask`.
@@ -8,7 +8,7 @@ called by `engine/xtask`.
 | Path | What it is |
 |---|---|
 | `op-nn-kernels/` | The kernel crate: its own workspace and `Cargo.lock`, one module and one Cargo feature per area (`src/<area>.rs`) |
-| `rust-toolchain.toml` | cuda-oxide's pinned nightly, used only by the kernel build |
+| `rust-toolchain.toml` | cuda-oxide's pinned stable Rust (with `rustc-dev`), used only by the kernel build |
 | `manifest.toml` | Every area's state (`source-only` or `built`) and entry points |
 | `manifests/<area>.manifest` | cudakit-build's hashes of the sources, PTX and cubins of an area; written by `build` |
 | `tolerances.toml` | One tolerance row per entry point, in the `gpu_parity` file format |
@@ -45,15 +45,16 @@ A lane commits source only. The coordinator builds in the pinned image (below), 
 ## Building (the builder image, no GPU, once per wave)
 
 ```bash
-docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:918bbde docker/kernel-builder
+docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:oxide-v0.5.0 docker/kernel-builder
 docker/kernel-builder/run.sh fetch                # the one step with network
 docker/kernel-builder/run.sh build ncopy          # PTX and cubins of the area, then check
 docker/kernel-builder/run.sh check --rebuild      # cubins rebuilt with the pinned ptxas, byte for byte
 ```
 
-The image carries cuda-oxide at `918bbde123671153b29a89542f1781f1c7494c14`, the nightly it pins
-(`nightly-2026-08-28`), LLVM 21 and the CUDA 13.0.88 `ptxas`; the same pins as the sibling transcription
-project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
+The image carries cuda-oxide v0.5.0 (`32b93c104dc6e6445a9884f8e16f4862f2da951f`, tag `cuda-oxide/v0.5.0` of
+NVIDIA/cuda-rust), the official stable Rust `1.99.1` it pins (with `rustc-dev`; no nightly since cuda-oxide v0.3.0),
+LLVM 21 and the CUDA 13.0.88 `ptxas`. cudakit-build 0.3.0 drives it unchanged: its pin field
+`cuda_oxide_nightly` is only the `cargo +<toolchain>` string. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
 (a unit test keeps them equal), followed by a rebuild of every area.
 
 ## The areas
