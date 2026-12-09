@@ -3,7 +3,7 @@
 loads, unloads, reads and infers over a socket.
 
 It follows the engine (``engine/crates/frame_engine/src/repository/`` and ``front/tensor.rs``):
-a model never asked to load is listed with an empty state; a load of a loaded model is
+a model never asked to load is listed UNAVAILABLE with the reason "unloaded", as Triton lists it; a load of a loaded model is
 ``FAILED_PRECONDITION``, of a model that is loading too; an unload of a model that is not loaded is
 accepted; a load over the card's budget is ``RESOURCE_EXHAUSTED`` with the reason in the text. ``ModelInfer``
 holds the request to the tensor rules of ``contracts/json/frame_engine_v1.json`` (``tensor_models``,
@@ -35,7 +35,43 @@ CONTRACT = json.loads(
         encoding='utf-8'
     )
 )
-TENSOR_MODELS = {m['name']: m for m in CONTRACT['tensor_models']}
+FACES = 'arcface_w600k_r50_uint8'
+YOLO11 = 'yolov11_small_trt_end2end'
+#: The detector, face and image-encoder tensor models, as the repository serves them (``models/<name>/config.pbtxt``): uint8
+#: pixels in, the fused ``[300, 6]`` rows or the embedding out. The contract's ``tensor_models`` (lane
+#: v8-tensor-all) is the engine's own list and wins for any name it carries.
+_PIXELS = {'name': 'images', 'datatype': 'UINT8'}
+DETECTOR_TENSOR_MODELS = {
+    name: {
+        'name': name,
+        'max_batch_size': 32,
+        'inputs': [{**_PIXELS, 'shape': [3, 640, 640]}],
+        'outputs': [{'name': 'output0', 'datatype': 'FP32', 'shape': [300, 6]}],
+    }
+    for name in (YOLO, YOLO11)
+}
+FACE_TENSOR_MODELS = {
+    FACES: {
+        'name': FACES,
+        'max_batch_size': 128,
+        'inputs': [{**_PIXELS, 'shape': [3, 112, 112]}],
+        'outputs': [{'name': 'output', 'datatype': 'FP32', 'shape': [512]}],
+    }
+}
+IMAGE_TENSOR_MODELS = {
+    PE_IMAGE: {
+        'name': PE_IMAGE,
+        'max_batch_size': 32,
+        'inputs': [{**_PIXELS, 'shape': [3, 336, 336]}],
+        'outputs': [{'name': 'image_embeddings', 'datatype': 'FP32', 'shape': [1024]}],
+    }
+}
+TENSOR_MODELS = {
+    **DETECTOR_TENSOR_MODELS,
+    **FACE_TENSOR_MODELS,
+    **IMAGE_TENSOR_MODELS,
+    **{m['name']: m for m in CONTRACT['tensor_models']},
+}
 RULES = {r['id']: r['message'] for r in CONTRACT['tensor_request_rules']}
 
 
@@ -50,6 +86,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self.load_takes_s = 0.0
         self.ready_delay_s = 0.0
         self.infers: list[service_pb2.ModelInferRequest] = []
+        #: rows returned for a model's first output, ``[rows, *shape]`` or ``[*shape]`` repeated per row
+        self.results: dict[str, np.ndarray] = {}
 
     def _note(self, call: str, name: str) -> None:
         with self.lock:
@@ -68,8 +106,9 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             service_pb2.RepositoryIndexResponse.ModelIndex(
                 name=name,
                 version='1',
-                state=state,
-                reason=self.reasons.get(name, ''),
+                # a model never asked to load is UNAVAILABLE "unloaded", as Triton lists it
+                state=state or 'UNAVAILABLE',
+                reason=self.reasons.get(name, '' if state else 'unloaded'),
             )
             for name, state in sorted(self.states.items())
             if state == 'READY' or not request.ready
@@ -118,12 +157,41 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
     @override
     def ModelStatistics(self, request: Any, context: Any) -> Any:
         self._note('statistics', request.name)
-        if request.name not in self.states:
+        if request.name and request.name not in self.states:
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
-        stats = service_pb2.ModelStatistics(
-            name=request.name, version='1', inference_count=7, execution_count=3
+        # an empty name is every loaded model, as the engine answers it (repository/native.rs)
+        names = [request.name] if request.name else sorted(self.states)
+        stats = []
+        for name in names:
+            row = service_pb2.ModelStatistics(
+                name=name, version='1', inference_count=7, execution_count=3
+            )
+            row.inference_stats.compute_infer.count = 3
+            row.inference_stats.compute_infer.ns = 2_500_000
+            stats.append(row)
+        return service_pb2.ModelStatisticsResponse(model_stats=stats)
+
+    @override
+    def ModelMetadata(self, request: Any, context: Any) -> Any:
+        self._note('metadata', request.name)
+        model = TENSOR_MODELS.get(request.name)
+        if model is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.name!r}')
+            raise AssertionError('abort raises')
+
+        def tensor(t: dict[str, Any]) -> Any:
+            # the engine's metadata shape carries the batch dimension first (tensor::metadata_shape)
+            return service_pb2.ModelMetadataResponse.TensorMetadata(
+                name=t['name'], datatype=t['datatype'], shape=[-1, *t['shape']]
+            )
+
+        return service_pb2.ModelMetadataResponse(
+            name=model['name'],
+            versions=['1'],
+            platform='frame_engine',
+            inputs=[tensor(t) for t in model['inputs']],
+            outputs=[tensor(t) for t in model['outputs']],
         )
-        return service_pb2.ModelStatisticsResponse(model_stats=[stats])
 
     @override
     def ModelInfer(self, request: Any, context: Any) -> Any:
@@ -134,13 +202,30 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.model_name!r}')
             raise AssertionError('abort raises')
         rows = self._check(request, model, context)
-        out = model['outputs'][0]
-        data = np.zeros((rows, *out['shape']), dtype=np.float32)
-        tensor = service_pb2.ModelInferResponse.InferOutputTensor(
-            name=out['name'], datatype=out['datatype'], shape=list(data.shape)
-        )
+        if self.states.get(request.model_name) != 'READY':
+            context.abort(grpc.StatusCode.UNAVAILABLE, f'model {request.model_name!r} is not ready')
+        declared = {o['name']: o for o in model['outputs']}
+        wanted = [o.name for o in request.outputs] or list(declared)
+        for name in wanted:
+            if name not in declared:
+                context.abort(
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    RULES['tensor_unknown_output'].format(name=name, model=model['name']),
+                )
+        tensors, raw = [], []
+        for name in wanted:
+            out = declared[name]
+            data = np.zeros((rows, *out['shape']), dtype=np.float32)
+            if name == model['outputs'][0]['name'] and request.model_name in self.results:
+                data[:] = np.broadcast_to(self.results[request.model_name], data.shape)
+            tensors.append(
+                service_pb2.ModelInferResponse.InferOutputTensor(
+                    name=name, datatype=out['datatype'], shape=list(data.shape)
+                )
+            )
+            raw.append(data.tobytes())
         return service_pb2.ModelInferResponse(
-            model_name=request.model_name, outputs=[tensor], raw_output_contents=[data.tobytes()]
+            model_name=request.model_name, outputs=tensors, raw_output_contents=raw
         )
 
     @staticmethod
@@ -191,7 +276,11 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
 class Running:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
-        self.server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+        # the engine's own receive limit (OP_FRAME_ENGINE_MAX_MESSAGE_MIB, default 256): a warm-up batch is tens of MiB
+        self.server = grpc.server(
+            futures.ThreadPoolExecutor(max_workers=8),
+            options=[('grpc.max_receive_message_length', 256 * 1024 * 1024)],
+        )
         service_pb2_grpc.add_GRPCInferenceServiceServicer_to_server(engine, self.server)
         self.port = self.server.add_insecure_port('127.0.0.1:0')
         self.server.start()

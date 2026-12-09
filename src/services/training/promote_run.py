@@ -33,7 +33,11 @@ if TYPE_CHECKING:
 
     from src.services.training.class_remap import ClassRemapResult
     from src.services.training.job_models import TrainJobStatus
-    from src.services.training.triton_promote import EngineBuilder, PromotionRecorder
+    from src.services.training.triton_promote import (
+        EngineBuilder,
+        NativeConverter,
+        PromotionRecorder,
+    )
 
 logger = get_logger(__name__)
 
@@ -313,8 +317,11 @@ async def execute_promote(
     recorder: PromotionRecorder,
     engine_builder: EngineBuilder,
     on_phase: Callable[[str], Awaitable[None]] | None = None,
+    *,
+    native_converter: NativeConverter | None = None,
 ) -> PromoteResponse:
-    """Build the TensorRT engine for ``plan``, serve it, and stamp the run's lineage."""
+    """Build the engine for ``plan`` (a TensorRT plan, or the frame engine's converted model), serve
+    it, and stamp the run's lineage."""
     from src.services.training.promote_errors import (
         CheckpointNotFoundError,
         ModelNameConflictError,
@@ -329,6 +336,7 @@ async def execute_promote(
             triton_name=plan.triton_name,
             recorder=recorder,
             engine_builder=engine_builder,
+            native_converter=native_converter,
             max_batch_size=payload.max_batch_size,
             input_size=payload.input_size,
             fp16=payload.fp16,

@@ -7,6 +7,10 @@ run's ONNX is copied next to the plan (the run directory is mounted read-only, a
 writes beside its input) and ``yolo_trt_build.py`` builds it in its own process, like the
 ``model_export`` build (``export_tasks.py``), so TensorRT and Ultralytics never touch the worker's
 process state.
+
+For a family the frame engine runs natively the handler is given a converter instead of a plan:
+``weights.yolo convert`` (``export/weights/yolo.py``) reads the run's ``best.pt`` and writes the
+verified ``model.json`` and ``model.safetensors`` the engine loads, in its own process for the same reason.
 """
 
 from __future__ import annotations
@@ -49,6 +53,25 @@ def build_command(
     return [*cmd, '--fp32'] if not fp16 else cmd
 
 
+def convert_command(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> list[str]:
+    """The conversion subprocess of one promoted model (convert, then verify against the checkpoint)."""
+    return [
+        sys.executable,
+        '-m',
+        'weights.yolo',
+        'convert',
+        str(checkpoint),
+        '--out',
+        str(out_dir),
+        '--name',
+        name,
+        '--version',
+        str(version),
+        '--source-url',
+        f'training-run:{checkpoint.parent.name}',
+    ]
+
+
 async def build_engine(
     onnx: Path, plan: Path, *, max_batch: int, input_size: int, fp16: bool
 ) -> None:
@@ -56,11 +79,23 @@ async def build_engine(
     source = plan.parent / 'model.onnx'
     await asyncio.to_thread(shutil.copyfile, onnx, source)
     cmd = build_command(source, plan, max_batch=max_batch, input_size=input_size, fp16=fp16)
+    await _run(cmd, cwd=APP_DIR, what=f'TensorRT build of {onnx.name}')
+
+
+async def convert_native(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> None:
+    """Convert ``checkpoint`` to the engine's model folder at ``out_dir``, verified;
+    :class:`EngineBuildError` with the output's tail. ``weights`` is run from ``export/`` with the
+    repository root on ``PYTHONPATH``, as its own docstring says."""
+    cmd = convert_command(checkpoint, out_dir, name=name, version=version)
+    await _run(cmd, cwd=EXPORT_DIR, what=f'conversion of {checkpoint.name}')
+
+
+async def _run(cmd: list[str], *, cwd: Path, what: str) -> None:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
-        cwd=APP_DIR,
+        cwd=cwd,
         env={**os.environ, 'PYTHONPATH': str(APP_DIR)},
         limit=READ_LIMIT,
     )
@@ -76,9 +111,7 @@ async def build_engine(
             proc.kill()
             await proc.wait()
     if returncode != 0:
-        raise EngineBuildError(
-            f'TensorRT build of {onnx.name} failed (exit {returncode}):\n' + '\n'.join(tail)
-        )
+        raise EngineBuildError(f'{what} failed (exit {returncode}):\n' + '\n'.join(tail))
 
 
-register_job('promote', make_promote_handler(build_engine))
+register_job('promote', make_promote_handler(build_engine, convert_native))

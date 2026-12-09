@@ -1,7 +1,7 @@
 """Side-by-side comparison of a freshly trained run against the incumbent.
 
 After a run finishes, the trainer can evaluate whichever model is *currently*
-served by Triton on the same frozen test split the candidate was scored on, and
+served (by the frame engine for a native family, by Triton for any other) on the same frozen test split the candidate was scored on, and
 emit a per-class delta. The frontend renders that as a "does this beat what we
 serve today?" panel.
 
@@ -16,8 +16,9 @@ Configuration (all optional; comparison is skipped entirely when the incumbent
 list is empty, which is the default):
 
 ``OP_TRAIN_INCUMBENT_MODELS``
-    Comma-separated Triton model names to probe, in preference order. The first
-    one reported ``READY`` by Triton's repository index is used. Unset means "no
+    Comma-separated model names to probe, in preference order. The first
+    one reported ``READY`` by the server that holds it (Triton's repository index, or the
+    engine's ``ModelReady``) is used. Unset means "no
     incumbent configured" -- the comparison is skipped and ``compare`` stays
     ``null``, which is what a fresh deployment with nothing to compare against
     should see.
@@ -40,7 +41,13 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
+
+from src.clients.model_server import ModelServer, engine_url_for, server_for
+
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 log = logging.getLogger('incumbent_compare')
@@ -63,8 +70,20 @@ SCORE_THRESHOLD = 0.25
 _LETTERBOX_FILL = 114
 
 
+#: Seconds a readiness or metadata read and one inference may take over gRPC.
+READY_TIMEOUT_S = 10.0
+INFER_TIMEOUT_S = 30.0
+
+
 class IncumbentInferenceError(RuntimeError):
     """The incumbent could not be scored; the comparison must fail, not read as "no detections"."""
+
+
+def _require_feedable(model: str, datatype: str | None) -> None:
+    if datatype not in ('FP32', 'UINT8'):
+        raise IncumbentInferenceError(
+            f'{model} takes {datatype} images; only FP32 and UINT8 can be fed'
+        )
 
 
 def incumbent_input_datatype(triton_model: str, http_url: str = TRITON_HTTP_URL) -> str:
@@ -85,10 +104,7 @@ def incumbent_input_datatype(triton_model: str, http_url: str = TRITON_HTTP_URL)
         raise IncumbentInferenceError(
             f'cannot read the input metadata of {triton_model}: {exc}'
         ) from exc
-    if datatype not in ('FP32', 'UINT8'):
-        raise IncumbentInferenceError(
-            f'{triton_model} takes {datatype} images; only FP32 and UINT8 can be fed'
-        )
+    _require_feedable(triton_model, datatype)
     return str(datatype)
 
 
@@ -224,18 +240,25 @@ def per_class_from_val_results(val_results: Any) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
-    """Return the first configured incumbent that Triton reports as READY.
+def _engine_ready(model: str) -> bool:
+    """Whether the frame engine serves ``model`` now; an engine that cannot be asked is "not ready"."""
+    import tritonclient.grpc as grpcclient
+    from tritonclient.utils import InferenceServerException
 
-    ``None`` when no incumbent is configured, Triton is unreachable, or none of
-    the candidates are loaded on Triton. The comparison sends the candidate's test images to the
-    incumbent as tensors (``/v2/models/<name>/infer``); the frame engine answers that call for the
-    two text towers only, so an incumbent of a natively served family is skipped with that reason.
-    """
-    candidates = _env_models()
-    if not candidates:
-        log.info('compare: no OP_TRAIN_INCUMBENT_MODELS configured; skipping comparison')
-        return None
+    url = engine_url_for(model)
+    try:
+        return bool(
+            grpcclient.InferenceServerClient(url=url).is_model_ready(
+                model, client_timeout=READY_TIMEOUT_S
+            )
+        )
+    except (InferenceServerException, OSError) as exc:
+        log.warning('compare: frame engine readiness probe of %s failed: %s', model, exc)
+        return False
+
+
+def _triton_ready_names(http_url: str) -> set[str] | None:
+    """The models Triton lists READY; ``None`` when it cannot be asked."""
     try:
         import requests
     except ImportError:  # pragma: no cover - requests is in the trainer image
@@ -243,19 +266,32 @@ def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
     try:
         resp = requests.post(f'{http_url}/v2/repository/index', timeout=5)
         resp.raise_for_status()
-        loaded = {entry.get('name') for entry in resp.json() if entry.get('state') == 'READY'}
+        return {entry.get('name') for entry in resp.json() if entry.get('state') == 'READY'}
     except (requests.RequestException, ValueError) as exc:  # a failed probe means "no incumbent"
         log.warning('compare: triton repository probe failed: %s', exc)
         return None
+
+
+def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
+    """Return the first configured incumbent that its server reports as READY.
+
+    A model is asked of the server that holds it: the frame engine for a native family
+    (:func:`src.clients.model_server.server_for`), Triton otherwise. ``None`` when no incumbent is
+    configured, a server cannot be asked, or none of the candidates is loaded.
+    """
+    candidates = _env_models()
+    if not candidates:
+        log.info('compare: no OP_TRAIN_INCUMBENT_MODELS configured; skipping comparison')
+        return None
+    on_triton = [c for c in candidates if server_for(c) is ModelServer.TRITON]
+    triton_ready = _triton_ready_names(http_url) if on_triton else set()
     for cand in candidates:
-        if cand in loaded:
+        if server_for(cand) is ModelServer.ENGINE:
+            if _engine_ready(cand):
+                return cand
+        elif triton_ready is not None and cand in triton_ready:
             return cand
-    log.info(
-        'compare: no incumbent model is READY on triton (tried %s); a detector the frame engine runs '
-        'natively (OP_FRAME_ENGINE_NATIVE_FAMILIES) is not compared here: the engine serves tensor '
-        'calls to the text towers only, so the comparison is skipped',
-        list(candidates),
-    )
+    log.info('compare: no incumbent model is READY (tried %s)', list(candidates))
     return None
 
 
@@ -319,19 +355,108 @@ def list_test_images(data_yaml_path: Path) -> tuple[list[Path], list[Path]]:
 Detection = tuple[float, float, float, float, float, int]
 
 
+class _Incumbent(Protocol):
+    """One incumbent over one transport: the pixel type it takes and one inference."""
+
+    datatype: str
+
+    def infer(self, chw: np.ndarray) -> np.ndarray:
+        """The fused ``output0`` rows of one image, ``[rows, 6]``."""
+        ...
+
+
+class _HttpIncumbent:
+    """Triton's HTTP v2 ``infer`` with a JSON envelope, so the trainer image needs no gRPC client for it."""
+
+    def __init__(self, model: str, http_url: str) -> None:
+        self.model = model
+        self.url = f'{http_url}/v2/models/{model}/infer'
+        self.datatype = incumbent_input_datatype(model, http_url)
+
+    def infer(self, chw: np.ndarray) -> np.ndarray:
+        import numpy as np
+        import requests
+
+        payload = {
+            'inputs': [
+                {
+                    'name': 'images',
+                    'shape': list(chw.shape),
+                    'datatype': self.datatype,
+                    'data': chw.flatten().tolist(),
+                }
+            ],
+            'outputs': [{'name': 'output0'}],
+        }
+        resp = requests.post(self.url, json=payload, timeout=INFER_TIMEOUT_S)
+        resp.raise_for_status()
+        outputs_by_name = {o['name']: o for o in resp.json().get('outputs', [])}
+        if 'output0' not in outputs_by_name:
+            raise IncumbentInferenceError(f'{self.model} returned no output0 tensor')
+        return np.asarray(outputs_by_name['output0']['data'], dtype=np.float64).reshape(-1, 6)
+
+
+class _EngineIncumbent:
+    """The frame engine's tensor ``ModelInfer`` (KServe v2 gRPC): the engine has no HTTP front."""
+
+    def __init__(self, model: str) -> None:
+        import tritonclient.grpc as grpcclient
+        from tritonclient.utils import InferenceServerException
+
+        self.model = model
+        self._grpc = grpcclient
+        self._client = grpcclient.InferenceServerClient(url=engine_url_for(model))
+        try:
+            metadata = self._client.get_model_metadata(model, client_timeout=READY_TIMEOUT_S)
+        except InferenceServerException as exc:
+            raise IncumbentInferenceError(
+                f'cannot read the input metadata of {model}: {exc}'
+            ) from exc
+        datatype = {t.name: t.datatype for t in metadata.inputs}.get('images')
+        _require_feedable(model, datatype)
+        self.datatype = str(datatype)
+
+    def infer(self, chw: np.ndarray) -> np.ndarray:
+        import numpy as np
+        from tritonclient.utils import InferenceServerException
+
+        tensor = self._grpc.InferInput('images', list(chw.shape), self.datatype)
+        tensor.set_data_from_numpy(chw)
+        try:
+            result = self._client.infer(
+                self.model,
+                [tensor],
+                outputs=[self._grpc.InferRequestedOutput('output0')],
+                client_timeout=INFER_TIMEOUT_S,
+            )
+        except InferenceServerException as exc:
+            raise IncumbentInferenceError(f'{self.model} infer failed: {exc}') from exc
+        output = result.as_numpy('output0')
+        if output is None:
+            raise IncumbentInferenceError(f'{self.model} returned no output0 tensor')
+        return np.asarray(output, dtype=np.float64).reshape(-1, 6)
+
+
+def _open_incumbent(model: str, http_url: str) -> _Incumbent:
+    """The transport of the server that holds ``model``."""
+    if server_for(model) is ModelServer.ENGINE:
+        return _EngineIncumbent(model)
+    return _HttpIncumbent(model, http_url)
+
+
 def run_incumbent_inference(
     image_paths: list[Path],
     triton_model: str,
     http_url: str = TRITON_HTTP_URL,
     max_images: int = COMPARE_MAX_IMAGES,
 ) -> list[list[Detection]]:
-    """Run Triton inference over a sample of the test images.
+    """Run the incumbent over a sample of the test images.
 
     Returns per-image detections as ``[(x1, y1, x2, y2, score, class_id), ...]``
-    in the *original* image's pixel space. Uses Triton's HTTP v2 ``infer``
-    endpoint with a JSON envelope so the trainer image doesn't need
-    ``tritonclient``, and sends the pixels in the datatype the incumbent's metadata
-    declares. Any inference error raises :class:`IncumbentInferenceError`. Reads the fused ``output0`` tensor (``[1, 300, 6]`` rows
+    in the *original* image's pixel space. The call goes to the server that holds the model (the
+    frame engine over gRPC for a native family, Triton over its HTTP v2 ``infer`` otherwise), and
+    sends the pixels in the datatype the incumbent's metadata declares. Any inference error raises
+    :class:`IncumbentInferenceError`. Reads the fused ``output0`` tensor (``[1, 300, 6]`` rows
     ``x1, y1, x2, y2, score, class`` in letterbox pixels, zero-padded) this repo's
     promote path emits.
     """
@@ -342,10 +467,9 @@ def run_incumbent_inference(
     except ImportError as exc:
         raise IncumbentInferenceError(f'missing deps for incumbent inference: {exc}') from exc
 
-    datatype = incumbent_input_datatype(triton_model, http_url)
+    incumbent = _open_incumbent(triton_model, http_url)
     out: list[list[Detection]] = []
     sample = image_paths[:max_images]
-    url = f'{http_url}/v2/models/{triton_model}/infer'
 
     for img_path in sample:
         try:
@@ -364,28 +488,13 @@ def run_incumbent_inference(
             pad_h = (COMPARE_INPUT_SIZE - new_h) // 2
             canvas[pad_h : pad_h + new_h, pad_w : pad_w + new_w] = resized
             rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-            if datatype == 'UINT8':
-                chw = np.transpose(rgb, (2, 0, 1))[None, ...]
+            if incumbent.datatype == 'UINT8':
+                chw = np.ascontiguousarray(np.transpose(rgb, (2, 0, 1))[None, ...])
             else:
-                chw = np.transpose(rgb.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
-
-            payload = {
-                'inputs': [
-                    {
-                        'name': 'images',
-                        'shape': list(chw.shape),
-                        'datatype': datatype,
-                        'data': chw.flatten().tolist(),
-                    }
-                ],
-                'outputs': [{'name': 'output0'}],
-            }
-            resp = requests.post(url, json=payload, timeout=30)
-            resp.raise_for_status()
-            outputs_by_name = {o['name']: o for o in resp.json().get('outputs', [])}
-            if 'output0' not in outputs_by_name:
-                raise IncumbentInferenceError(f'{triton_model} returned no output0 tensor')
-            rows = np.asarray(outputs_by_name['output0']['data'], dtype=np.float64).reshape(-1, 6)
+                chw = np.ascontiguousarray(
+                    np.transpose(rgb.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
+                )
+            rows = incumbent.infer(chw)
             dets: list[Detection] = [
                 (
                     (row[0] - pad_w) / scale,

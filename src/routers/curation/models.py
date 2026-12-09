@@ -12,10 +12,8 @@ guard for free.
 
 from __future__ import annotations
 
-import re
 from typing import Annotated, Any
 
-import httpx
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -46,6 +44,7 @@ from src.services.models.model_unload_guard import (
     is_region_protected_model,
     models_run_by_other_projects,
 )
+from src.services.models.server_status import probe_servers
 from src.services.training.promote_errors import ModelNotPromotedError, PromoteError
 from src.services.training.promoted_models import (
     _core_models,
@@ -54,44 +53,6 @@ from src.services.training.promoted_models import (
 )
 from src.services.training.triton_promote import UnloadResult, unload_triton_model
 from src.services.training.triton_repo import resolve_triton_http_url
-
-
-_TRITON_METRIC_KEYS: dict[str, str] = {
-    'nv_inference_count': 'inference_count',
-    'nv_inference_exec_count': 'exec_count',
-    'nv_inference_request_duration_us': 'request_duration_us',
-    'nv_inference_compute_infer_duration_us': 'compute_infer_us',
-    'nv_inference_request_failure': 'inference_failed',
-}
-
-# Matches `nv_inference_count{model="foo",version="1"} 123.0` and similar.
-_TRITON_METRIC_LINE_RE = re.compile(
-    r'^(?P<key>nv_inference_\w+)\{(?P<labels>[^}]*)\}\s+(?P<value>\S+)$'
-)
-
-
-def _parse_triton_metrics(text: str) -> dict[str, dict[str, float]]:
-    """Parse Triton's Prometheus /metrics text into per-model counter sums."""
-    out: dict[str, dict[str, float]] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith('#'):
-            continue
-        m = _TRITON_METRIC_LINE_RE.match(line)
-        if not m:
-            continue
-        out_key = _TRITON_METRIC_KEYS.get(m.group('key'))
-        if out_key is None:
-            continue
-        labels = dict(re.findall(r'(\w+)="([^"]*)"', m.group('labels')))
-        model = labels.get('model')
-        if not model:
-            continue
-        try:
-            out.setdefault(model, {})[out_key] = float(m.group('value'))
-        except ValueError:
-            continue
-    return out
 
 
 async def _models_other_projects_run() -> frozenset[str]:
@@ -106,33 +67,6 @@ async def _models_other_projects_run() -> frozenset[str]:
             'config_store_unavailable',
             'could not read every project to see which models are in use; retry',
         ) from exc
-
-
-async def _probe_triton(
-    triton_http: str, triton_metrics_url: str
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, float]], bool]:
-    """Triton repository index by model name, per-model metrics, and whether Triton answered."""
-    state_by_name: dict[str, dict[str, Any]] = {}
-    metrics_by_model: dict[str, dict[str, float]] = {}
-    triton_reachable = False
-
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        try:
-            r = await client.post(f'{triton_http}/v2/repository/index')
-            if r.status_code == 200:
-                triton_reachable = True
-                for entry in r.json():
-                    state_by_name[entry['name']] = entry
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning('models_status_repo_index_failed', error=str(exc))
-
-        try:
-            r = await client.get(triton_metrics_url)
-            if r.status_code == 200:
-                metrics_by_model = _parse_triton_metrics(r.text)
-        except httpx.HTTPError as exc:
-            logger.warning('models_status_metrics_failed', error=str(exc))
-    return state_by_name, metrics_by_model, triton_reachable
 
 
 async def _attach_listing_fields(models: list[dict[str, Any]]) -> None:
@@ -174,11 +108,9 @@ async def models_status(
     ``project``, ``shared`` and ``class_mapping`` (§5.5: its classes
     matched by name onto this project's registry).
     """
-    triton_http = resolve_triton_http_url()
-    triton_metrics_url = env_str('TRITON_METRICS_URL', 'http://triton-server:8002/metrics')
-
-    state_by_name, metrics_by_model, triton_reachable = await _probe_triton(
-        triton_http, triton_metrics_url
+    probes = await probe_servers(
+        resolve_triton_http_url(),
+        env_str('TRITON_METRICS_URL', 'http://triton-server:8002/metrics'),
     )
 
     used_elsewhere = await _models_other_projects_run()
@@ -193,14 +125,16 @@ async def models_status(
         promoted_at: str | None = None,
         optional: bool = False,
     ) -> dict[str, Any]:
-        in_index = name in state_by_name
-        state = state_by_name.get(name, {})
+        # each model's row comes from the server that holds it (the frame engine for a native family)
+        probe = probes.for_model(name)
+        in_index = name in probe.states
+        state = probe.states.get(name, {})
         ready = state.get('state') == 'READY'
-        m = metrics_by_model.get(name, {})
+        m = probe.metrics.get(name, {})
         ic = int(m.get('inference_count', 0))
         compute_us = float(m.get('compute_infer_us', 0.0))
         avg_ms: float | None = (compute_us / ic / 1000.0) if ic > 0 else None
-        if not triton_reachable:
+        if not probe.reachable:
             status = 'unavailable'
         elif ready:
             status = 'ready'
@@ -229,7 +163,7 @@ async def models_status(
             'inference_failed': int(m.get('inference_failed', 0)),
             'avg_latency_ms': round(avg_ms, 2) if avg_ms is not None else None,
             'last_error': None,
-            'endpoint': triton_http,
+            'endpoint': probe.endpoint,
             # Unload guard flags — same source of truth the
             # DELETE /models/{name} endpoint enforces (see
             # src/services/models/model_unload_guard.py).

@@ -1,4 +1,4 @@
-"""Re-load promoted models into Triton after a Triton restart.
+"""Re-load promoted models into the server that holds them after it restarts (Triton or the frame engine).
 
 Split out of :mod:`src.services.training.triton_promote`.
 """
@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.clients.engine_control import EngineControl, EngineControlError
+from src.clients.model_server import ModelFamilyError, ModelServer, server_for
 from src.core.logging import get_logger
 from src.services.training import model_registry
 from src.services.training.promote_errors import TritonLoadError
@@ -20,12 +22,42 @@ from src.services.training.triton_repo import UNLOADED_MARKER
 logger = get_logger(__name__)
 
 
+async def _ready_names(promoter: TritonPromoter, names: list[str]) -> set[str]:
+    """The READY models among ``names``, each from the server that holds it (Triton's repository
+    index, the engine's); a server is asked only when it holds one of them.
+
+    Raises:
+        httpx.HTTPError: Triton cannot be reached.
+        EngineControlError: the engine cannot be asked.
+    """
+    held = {name: _server(name) for name in names}
+    ready: set[str] = set()
+    if ModelServer.TRITON in held.values():
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(f'{promoter.triton_http_url}/v2/repository/index')
+        if resp.status_code == 200:
+            ready |= {entry['name'] for entry in resp.json() if entry.get('state') == 'READY'}
+        else:
+            logger.warning('reload_promoted_models_index_failed', status=resp.status_code)
+    if ModelServer.ENGINE in held.values():
+        ready |= {row['name'] for row in await EngineControl().index() if row['state'] == 'READY'}
+    return ready
+
+
+def _server(name: str) -> ModelServer:
+    try:
+        return server_for(name)
+    except ModelFamilyError:
+        # a model whose model.json cannot be read is the engine's: its load will say why
+        return ModelServer.ENGINE
+
+
 async def reload_promoted_models(
     promoter: TritonPromoter | None = None, *, honor_unloaded: bool = True
 ) -> dict[str, Any]:
-    """Re-``/load`` every promoted model Triton doesn't report READY.
+    """Re-load every promoted model its server doesn't report READY.
 
-    Triton in explicit-control mode only loads its ``--load-model`` list
+    A server in explicit-control mode (Triton, the frame engine) only loads its start list
     at startup. A model promoted through this module stays on disk (its live
     ``promotions`` row is how it is found) but drops to UNAVAILABLE after
     any Triton restart until someone POSTs ``/load`` again. Call this
@@ -56,15 +88,9 @@ async def reload_promoted_models(
     if not promoted_names:
         return {'status': 'ok', 'reloaded': [], 'failed': []}
 
-    ready_names: set[str] = set()
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(f'{p.triton_http_url}/v2/repository/index')
-        if resp.status_code == 200:
-            ready_names = {entry['name'] for entry in resp.json() if entry.get('state') == 'READY'}
-        else:
-            logger.warning('reload_promoted_models_index_failed', status=resp.status_code)
-    except httpx.HTTPError as exc:
+        ready_names = await _ready_names(p, promoted_names)
+    except (httpx.HTTPError, EngineControlError) as exc:
         logger.warning('reload_promoted_models_index_unreachable', error=str(exc))
         return {'status': 'error', 'error': str(exc), 'reloaded': [], 'failed': []}
 

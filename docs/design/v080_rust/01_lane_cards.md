@@ -681,6 +681,31 @@ retried without new evidence.
   tensor `ModelInfer` for the text towers only). `docker/test/fake_triton.py` stays: the engine stub now serves the repository calls (index, load, unload, ready, config; `OP_FRAME_ENGINE_MODEL_DIR`), but its tensor `ModelInfer` is the text towers only and the promote success path (`triton_promote.py`, `triton_http.py`) still speaks Triton's HTTP, so the live harness still needs a model server for the detector, face and OCR tensor calls and the promote load and warm-up; the deletion belongs with the detector tensor routing (the stub serving those models) and the promote re-route, and the harness rows (`tests/live`, `tests/compose/test_fake_triton_*`, `tests/test_triton_keepalive.py`) are pending wave run.
   Live checks owed to the wave: load, unload, ready and statistics against a real engine, text-tower queries, `/ready`
   with `OP_FRAME_ENGINE_NATIVE_FAMILIES` set.
+- **Result (lane v8-py-cutover, CPU tiers; what P5.3 left as "not routed", now routed):**
+  (1) the config home of the engine's address (`src.config.frame_engine.frame_engine_url`, so the trainer image and the
+  bake-off reach the resolver without `src.core`); (2) the `/models` status route (`src/services/models/server_status.py`):
+  each model's index row and counters come from the server that holds it, the engine's `RepositoryIndex` and one
+  all-models `ModelStatistics` call for a native family (counters `inference_count`, `execution_count`,
+  `compute_infer`; the engine counts no failed inferences, so `inference_failed` is 0), Triton's index and `nv_inference_*`
+  otherwise; same response schema, no contract change; (3) detector tensor calls: the bake-off backend (and the cluster
+  sample's PE embed) and the trainer's incumbent comparison use the resolver and the engine's tensor `ModelInfer`,
+  `ModelMetadata` and `ModelReady`; the P5.3 refuse and skip paths are gone; the backend decodes the fused `[300, 6]`
+  rows with the shared `decode_output` (it decoded a raw head before); the trainer image copies
+  `src/clients/model_server.py`; (4) the training promote path: with `yolo` native the promote converts the run's
+  `best.pt` (export image, `weights.yolo convert`, verified) instead of building a plan, places `model.json` and
+  `model.safetensors`, and the engine loads, warms and serves it; unload, the periodic reload and the family cache follow
+  the model's server; a refusal of the model is a 502 with a rollback, an unreachable engine is the soft not-loaded
+  result. Tests: `tests/clients/test_{models_status_servers,detector_tensor_on_engine,incumbent_compare_on_engine,
+  promote_on_engine}.py` against the real gRPC test engine (`tests/clients/_engine_server.py`, now serving the
+  detector, face and PE image tensor models, all-models statistics, `ModelMetadata` and the not-ready refusal; the
+  contract's `tensor_models` of lane v8-tensor-all wins for any name it lists), plus export-worker and trainer-image tests.
+  **Owed:** `docker/test/fake_triton.py` stays (the engine stub binary must serve the detector, face and OCR tensor
+  models first: lane v8-tensor-all; then repoint `docker/test/compose.yml`, `tests/test_triton_keepalive.py` and
+  `tests/compose/test_fake_triton_*`, and delete it last); the trainer compose service needs `OP_FRAME_ENGINE_URL` and
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES` (lane v8-p52-switch owns compose); the converter's verification fetches two public
+  COCO photos once (network, cached under the temp dir), so an offline export worker fails a native promote closed;
+  a live native promote with a real trained run, the real engine's tensor warm-up and the status page against a real
+  engine are pending wave run.
 
 ### P5.4 Docs and licence (Haiku mechanical, Sonnet for architecture)
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `INSTALLATION.md`, `docs/PERFORMANCE.md` (numbers from WG),

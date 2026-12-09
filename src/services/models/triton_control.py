@@ -167,7 +167,7 @@ class TritonControlService:
             raise UpstreamError('frame_engine', 'engine_unavailable') from e
         return [
             *(r for r in rows if _served_by(r, ModelServer.TRITON)),
-            *(_engine_row(r) for r in engine_rows if _served_by(r, ModelServer.ENGINE)),
+            *(_manifest_reason(r) for r in engine_rows if _served_by(r, ModelServer.ENGINE)),
         ]
 
     async def _triton_index(self) -> list[dict[str, Any]]:
@@ -240,15 +240,11 @@ def _served_by(row: dict[str, Any], server: ModelServer) -> bool:
         return server is ModelServer.ENGINE
 
 
-def _engine_row(row: dict[str, str]) -> dict[str, Any]:
-    """The engine's index row in Triton's words. The engine leaves ``state`` empty for a model never
-    asked to load; Triton's explicit mode lists such a model ``UNAVAILABLE`` with the reason ``unloaded``,
-    which is what :mod:`src.services.models.model_readiness` reads as "loadable". A model whose
-    ``model.json`` cannot be read is ``UNAVAILABLE`` with that reason (it will not load by waiting)."""
+def _manifest_reason(row: dict[str, str]) -> dict[str, Any]:
+    """The engine's index row, or ``UNAVAILABLE`` with the reason when the model's ``model.json`` cannot
+    be read (the engine will not load it by waiting)."""
     try:
         server_for(row['name'])
     except ModelFamilyError as e:
         return {**row, 'state': 'UNAVAILABLE', 'reason': str(e)}
-    if row['state']:
-        return dict(row)
-    return {**row, 'state': 'UNAVAILABLE', 'reason': 'unloaded'}
+    return dict(row)
