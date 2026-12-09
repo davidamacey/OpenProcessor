@@ -11,7 +11,6 @@ the reference reading of the ``source`` rules.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -285,35 +284,44 @@ REPO = Path(__file__).resolve().parents[1]
 TENSOR_MODELS = {m['name']: m for m in PROTOCOL['tensor_models']}
 
 
-def _config_tensors(text: str, section: str) -> list[dict[str, Any]]:
-    """The ``input`` or ``output`` entries of a Triton ``config.pbtxt``: name, datatype, dims."""
-    block = re.search(rf'^{section}\s*\[(.*?)^\]', text, re.DOTALL | re.MULTILINE)
-    assert block, section
-    found = re.findall(
-        r'name:\s*"([^"]+)"\s*data_type:\s*TYPE_(\w+)\s*dims:\s*\[([^\]]*)\]', block.group(1)
-    )
-    return [
-        {'name': n, 'datatype': d, 'shape': [int(x) for x in dims.split(',')]}
-        for n, d, dims in found
-    ]
+TRACKED_CONFIGS = sorted((REPO / 'models').glob('*/config.pbtxt'))
+
+
+def _parsed(path: Path) -> Any:
+    """The model's ``config.pbtxt`` as Triton's own ``ModelConfig`` message."""
+    from google.protobuf import text_format
+    from tritonclient.grpc import model_config_pb2
+
+    return text_format.Parse(path.read_text(encoding='utf-8'), model_config_pb2.ModelConfig())
 
 
 def test_the_two_text_towers_are_the_models_the_python_callers_name() -> None:
     from src.clients.pe_text_backends import PE_TEXT_TRITON_MODEL
     from src.config.settings import TritonModelConfig
 
-    assert set(TENSOR_MODELS) == {PE_TEXT_TRITON_MODEL, TritonModelConfig.CLIP_TEXT_MODEL}
+    assert {PE_TEXT_TRITON_MODEL, TritonModelConfig.CLIP_TEXT_MODEL} <= set(TENSOR_MODELS)
 
 
-@pytest.mark.parametrize('name', sorted(TENSOR_MODELS))
-def test_each_tensor_model_is_what_its_triton_config_declares(name: str) -> None:
-    text = (REPO / 'models' / name / 'config.pbtxt').read_text(encoding='utf-8')
-    model = TENSOR_MODELS[name]
-    batch = re.search(r'max_batch_size:\s*(\d+)', text)
-    assert batch
-    assert model['max_batch_size'] == int(batch.group(1))
-    for section, key in (('input', 'inputs'), ('output', 'outputs')):
-        assert model[key] == _config_tensors(text, section), (name, key)
+def test_every_tracked_model_config_is_a_tensor_model() -> None:
+    assert len(TRACKED_CONFIGS) >= 15
+    assert set(TENSOR_MODELS) == {p.parent.name for p in TRACKED_CONFIGS}
+
+
+@pytest.mark.parametrize('path', TRACKED_CONFIGS, ids=lambda p: p.parent.name)
+def test_each_tensor_model_is_what_its_triton_config_declares(path: Path) -> None:
+    config = _parsed(path)
+    assert config.name == path.parent.name
+    model = TENSOR_MODELS[config.name]
+    assert model['max_batch_size'] == config.max_batch_size >= 1
+    for key, entries in (('inputs', config.input), ('outputs', config.output)):
+        assert [(t['name'], t['shape']) for t in model[key]] == [
+            (e.name, list(e.dims)) for e in entries
+        ], (config.name, key)
+        assert [t['datatype'] for t in model[key]] == [_KSERVE[e.data_type] for e in entries]
+
+
+# TYPE_* of ``model_config.proto`` that the tracked configs use, as KServe names
+_KSERVE = {2: 'UINT8', 8: 'INT32', 9: 'INT64', 11: 'FP32'}
 
 
 def test_the_tensor_rules_are_distinct_from_the_photo_rules_and_name_every_refusal() -> None:

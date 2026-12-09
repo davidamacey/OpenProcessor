@@ -1,5 +1,6 @@
-//! `ModelInfer` for the tensor models (card P4.4): the two text towers, called as plain tensor
-//! models beside `frame_engine`. A request carries its inputs in `raw_input_contents`, one entry
+//! `ModelInfer` for the tensor models (card P4.4): every model of the native families (the text
+//! towers, detectors, SCRFD, ArcFace, PP-OCR, the image encoders, the plate reader), called as plain
+//! tensor models beside `frame_engine`. A request carries its inputs in `raw_input_contents`, one entry
 //! per input in the order of `inputs`, each the tensor's elements little-endian, row-major, no
 //! padding; the answer carries its outputs the same way in `raw_output_contents`
 //! (Open Inference Protocol, `inference_grpc.md`, "Raw contents"; the models' tensor table is
@@ -13,8 +14,8 @@
 //! answer is checked against the table again, since a model that answers another datatype or shape
 //! than its configuration says is the engine's fault (`INTERNAL`), not the caller's.
 //!
-//! A tensor call takes no slot of the photo cap (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`): a text query
-//! must not be refused because photos fill it. It is bounded by the request deadline and by the
+//! A tensor call takes no slot of the photo cap (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`): a text query or
+//! a probe of a model must not be refused because photos fill it. It is bounded by the request deadline and by the
 //! model's own queue, which answers `RESOURCE_EXHAUSTED` when full.
 
 use std::sync::Arc;
@@ -283,7 +284,8 @@ fn answer(
             .chain(declared.shape.iter().copied())
             .collect();
         let sized = byte_size(&output.datatype, &output.shape) == Some(output.data.len());
-        if output.datatype != declared.datatype || output.shape != want_shape || !sized {
+        let shaped = output.shape.first() == Some(&rows) && shape_fits(declared, &output.shape);
+        if output.datatype != declared.datatype || !shaped || !sized {
             return Err(engine_error(format!(
                 "{}: output {name} is {} {} with {} bytes, the contract says {} {}",
                 model.name,
@@ -364,5 +366,7 @@ impl<P: Pipeline> Front<P> {
     }
 }
 
+#[cfg(test)]
+mod families_tests;
 #[cfg(test)]
 mod tests;

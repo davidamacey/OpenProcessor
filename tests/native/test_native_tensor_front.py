@@ -1,7 +1,7 @@
-"""The tensor ``ModelInfer`` of the engine's front (the two text towers), on the wire.
+"""The tensor ``ModelInfer`` of the engine's front (every model of the native families), on the wire.
 
 The release binary runs ``--pipeline stub`` (no GPU, no model server), and ``tritonclient`` drives
-it the way the API's text callers do (``src/clients/pe_text_backends.py``, ``src/clients/
+it the way the API's text callers and the detector and face callers do (``src/clients/pe_text_backends.py``, ``src/clients/
 triton_client.py``): int64 token ids in the raw binary layout, float32 embeddings back. The stub
 answers each row with ``(sum of the row's bytes + column) % 97 / 97``, so a changed or reordered
 byte shows in the answer. The table, the messages and the order of the checks are
@@ -39,6 +39,9 @@ MODELS = {m['name']: m for m in PROTOCOL['tensor_models']}
 RULES = {r['id']: r['message'] for r in PROTOCOL['tensor_request_rules']}
 PE = 'pe_text_encoder'
 CLIP = 'mobileclip2_s2_text_encoder'
+DETECTOR = 'yolov11_small_trt_end2end'
+FACES = 'scrfd_10g_bnkps_uint8'
+ARCFACE = 'arcface_w600k_r50_uint8'
 
 
 def stub_embeddings(tokens: np.ndarray, width: int) -> np.ndarray:
@@ -168,3 +171,65 @@ async def test_a_wrong_request_is_refused_before_readiness_and_a_ready_one_waits
     assert err.value.message() == f"model '{PE}' is not ready"
     await engine.set_ready(True)
     assert await client.is_model_ready(PE)
+
+
+def planes(rows: int, height: int, width: int) -> np.ndarray:
+    """Planar uint8 images ``[rows, 3, height, width]`` that differ from row to row."""
+    flat = (np.arange(rows * 3 * height * width, dtype=np.int64) * 31 + 7) % 251
+    return flat.astype(np.uint8).reshape(rows, 3, height, width)
+
+
+def stub_rows(batch: np.ndarray, width: int) -> np.ndarray:
+    """What the stub answers for uint8 rows: the byte sum of each row seeds the same series."""
+    seeds = batch.reshape(len(batch), -1).sum(axis=1, dtype=np.int64)
+    return np.asarray(
+        [[((int(seed) + c) % 97) / 97 for c in range(width)] for seed in seeds], dtype=np.float32
+    )
+
+
+async def test_a_detector_takes_uint8_planes_and_answers_its_300_padded_rows(client: Any) -> None:
+    """What ``triton_trt`` and the incumbent comparison send: ``images`` UINT8, ``output0`` back."""
+    images = planes(2, 640, 640)
+    inp = InferInput('images', list(images.shape), 'UINT8')
+    inp.set_data_from_numpy(images)
+    result = await client.infer(DETECTOR, [inp])
+    got = result.as_numpy('output0')
+    assert (got.dtype, got.shape) == (np.float32, (2, 300, 6))
+    expected = stub_rows(images, 300 * 6).reshape(2, 300, 6)
+    np.testing.assert_array_equal(got, expected)
+    assert await client.is_model_ready(DETECTOR)
+
+
+async def test_a_face_call_gets_the_scrfd_heads_and_the_arcface_embeddings(client: Any) -> None:
+    images = planes(1, 640, 640)
+    inp = InferInput('images', list(images.shape), 'UINT8')
+    inp.set_data_from_numpy(images)
+    wanted = [InferRequestedOutput('kps_8'), InferRequestedOutput('score_32')]
+    heads = await client.infer(FACES, [inp], outputs=wanted)
+    assert heads.as_numpy('kps_8').shape == (1, 12800, 10)
+    assert heads.as_numpy('score_32').shape == (1, 800, 1)
+    assert [o.name for o in heads.get_response().outputs] == ['kps_8', 'score_32']
+    full = await client.infer(FACES, [inp])
+    assert [o.name for o in full.get_response().outputs] == [
+        f'{kind}_{stride}' for kind in ('score', 'bbox', 'kps') for stride in (8, 16, 32)
+    ]
+
+    crops = planes(3, 112, 112)
+    aligned = InferInput('images', list(crops.shape), 'UINT8')
+    aligned.set_data_from_numpy(crops)
+    embeddings = await client.infer(ARCFACE, [aligned])
+    np.testing.assert_array_equal(embeddings.as_numpy('output'), stub_rows(crops, 512))
+
+
+async def test_a_tensor_of_the_wrong_kind_for_a_family_model_is_refused_with_the_contracts_text(
+    client: Any,
+) -> None:
+    floats = np.zeros((1, 3, 640, 640), dtype=np.float32)
+    inp = InferInput('images', list(floats.shape), 'FP32')
+    inp.set_data_from_numpy(floats)
+    with pytest.raises(InferenceServerException) as err:
+        await client.infer(DETECTOR, [inp])
+    assert str(err.value.status()) == 'StatusCode.INVALID_ARGUMENT'
+    assert err.value.message() == RULES['tensor_datatype'].format(
+        name='images', got='FP32', want='UINT8'
+    )

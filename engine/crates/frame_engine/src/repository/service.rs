@@ -19,7 +19,9 @@ pub struct IndexEntry {
     pub name: String,
     /// The version directory this row is about; empty for a model with none.
     pub version: String,
-    /// `READY`, `LOADING`, `UNLOADING`, `UNAVAILABLE`, or empty for a model never asked to load.
+    /// `READY`, `LOADING`, `UNLOADING` or `UNAVAILABLE` (a model never asked to load is
+    /// `UNAVAILABLE` with the reason `unloaded`, as in Triton's explicit mode); empty only for a
+    /// version that is on disk and not the one served.
     pub state: &'static str,
     /// Why the model is in that state, when the engine knows.
     pub reason: String,
