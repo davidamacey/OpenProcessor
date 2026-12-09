@@ -11,10 +11,14 @@ use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_runtime::{
     DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
+    ModelId, ModelRegistry,
 };
 use gpu_sched::Batch;
 
 use super::job::{InferJob, Outputs, ShapeKey, datatype_size, rows};
+use super::metrics::{Metered, ModelMetrics};
+use crate::proto::DataType;
+use crate::repository::{Families, FamilyError, LoadRequest};
 
 /// One output tensor the stub gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +133,78 @@ fn check_inputs(job: &InferJob) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+/// The families of a stub engine: every model of the repository loads as the stub family, whose
+/// outputs are the ones its `config.pbtxt` declares. It reads no weights and runs no kernel, so a
+/// repository of configs alone (the tracked `models/` folders, or a test's) can be loaded,
+/// unloaded and listed through the same [`crate::repository::NativeRepository`] as the real one.
+pub struct StubFamilies {
+    governor: Arc<EvictingGovernor>,
+    metrics: ModelMetrics,
+    workspace_bytes: u64,
+}
+
+impl StubFamilies {
+    /// The stub family over `governor`, counting loads in `metrics`.
+    pub fn new(governor: Arc<EvictingGovernor>, metrics: ModelMetrics) -> Self {
+        Self {
+            governor,
+            metrics,
+            workspace_bytes: 0,
+        }
+    }
+
+    /// The same, each model leasing `bytes` from the ledger while loaded, so a card too small for
+    /// it refuses the load as the real families do.
+    #[must_use]
+    pub fn leasing(mut self, bytes: u64) -> Self {
+        self.workspace_bytes = bytes;
+        self
+    }
+}
+
+/// The KServe name of a config's data type (`TYPE_FP32` is `FP32`).
+fn kserve_datatype(data_type: i32) -> String {
+    DataType::try_from(data_type)
+        .map_or("INVALID", |t| t.as_str_name())
+        .trim_start_matches("TYPE_")
+        .to_owned()
+}
+
+impl<D: DeviceBackend> Families<D> for StubFamilies {
+    fn load(
+        &self,
+        registry: &ModelRegistry<D>,
+        request: LoadRequest<'_>,
+    ) -> Result<(), FamilyError> {
+        let outputs = request
+            .config
+            .proto()
+            .output
+            .iter()
+            .map(|o| StubOutput {
+                name: o.name.clone(),
+                datatype: kserve_datatype(o.data_type),
+                trailing: o.dims.clone(),
+            })
+            .collect();
+        let spec = StubSpec {
+            outputs,
+            workspace_bytes: self.workspace_bytes,
+        };
+        registry
+            .load(
+                &ModelId::new(request.name),
+                Metered::new(
+                    StubBuilder::new(spec, Arc::clone(&self.governor)),
+                    request.name,
+                    self.metrics.clone(),
+                ),
+                request.batcher,
+            )
+            .map_err(FamilyError::Registry)
+    }
 }
 
 /// Builds the stub model; it reads no weights.

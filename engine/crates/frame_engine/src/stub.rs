@@ -66,6 +66,7 @@ use crate::photo::read::KeyedRoots;
 use crate::pipeline::{
     ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor, TensorCall,
 };
+use crate::repository::ModelRepository;
 use crate::stub_picture::{self, RenderError, Rendered};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, IMAGE_FAILED};
@@ -537,6 +538,7 @@ pub struct StubPipeline {
     wake: Notify,
     roots: Arc<KeyedRoots>,
     store: Option<Arc<DerivedStore>>,
+    repository: Option<Arc<dyn ModelRepository>>,
 }
 
 impl StubPipeline {
@@ -550,6 +552,7 @@ impl StubPipeline {
             wake: Notify::new(),
             roots: Arc::new(KeyedRoots::none()),
             store: None,
+            repository: None,
         }
     }
 
@@ -567,6 +570,14 @@ impl StubPipeline {
     #[must_use]
     pub fn with_store(mut self, store: Option<Arc<DerivedStore>>) -> Self {
         self.store = store;
+        self
+    }
+
+    /// The same stub, serving `repository` for the repository calls (index, load, unload, model
+    /// config and readiness), as the real engine does; without one they answer `UNIMPLEMENTED`.
+    #[must_use]
+    pub fn with_repository(mut self, repository: Arc<dyn ModelRepository>) -> Self {
+        self.repository = Some(repository);
         self
     }
 
@@ -735,6 +746,10 @@ impl Pipeline for StubPipeline {
             .as_ref()
             .map(|_| ())
             .ok_or_else(RequestError::missing_store)
+    }
+
+    fn repository(&self) -> Option<Arc<dyn ModelRepository>> {
+        self.repository.clone()
     }
 
     fn tensor_model_ready(&self, model: &str) -> bool {

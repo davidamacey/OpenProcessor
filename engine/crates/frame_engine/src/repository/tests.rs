@@ -15,11 +15,13 @@ use tonic::{Code, Request};
 use super::{
     Families, FamilyError, LoadRequest, ModelRepository, NativeRepository, RepositoryError,
 };
+use crate::engine::native::stub_repository;
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
+use crate::models::ModelEvents;
 use crate::models::job::{InferJob, ShapeKey};
-use crate::models::stub::{StubBuilder, StubOutput, StubSpec};
-use crate::models::{Metered, ModelEvents};
+use crate::models::stub::StubFamilies;
+use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::{
     ModelConfigRequest, ModelReadyRequest, ModelStatisticsRequest, RepositoryIndexRequest,
@@ -37,13 +39,11 @@ dynamic_batching { preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100
 instance_group [ { count: 1 kind: KIND_GPU } ]
 "#;
 
-/// Serves every model named `stub*` with the stub family (a workspace of 4000 bytes).
-struct StubFamilies {
-    metrics: crate::models::ModelMetrics,
-    governor: Arc<EvictingGovernor>,
-}
+/// Serves every model named `stub*` with the stub family (a workspace of 4000 bytes); the
+/// others are no native family's.
+struct OnlyStubs(StubFamilies);
 
-impl Families<FakeDevice> for StubFamilies {
+impl Families<FakeDevice> for OnlyStubs {
     fn load(
         &self,
         registry: &ModelRegistry<FakeDevice>,
@@ -52,25 +52,7 @@ impl Families<FakeDevice> for StubFamilies {
         if !request.name.starts_with("stub") {
             return Err(FamilyError::NotNative);
         }
-        let spec = StubSpec {
-            outputs: vec![StubOutput {
-                name: "output0".into(),
-                datatype: "FP32".into(),
-                trailing: vec![2],
-            }],
-            workspace_bytes: 4000,
-        };
-        registry
-            .load(
-                &ModelId::new(request.name),
-                Metered::new(
-                    StubBuilder::new(spec, Arc::clone(&self.governor)),
-                    request.name,
-                    self.metrics.clone(),
-                ),
-                request.batcher,
-            )
-            .map_err(FamilyError::Registry)
+        self.0.load(registry, request)
     }
 }
 
@@ -124,10 +106,9 @@ fn card(budget: u64, models: &[&str]) -> Card {
     let repo = NativeRepository::new(
         dir.path().to_path_buf(),
         registry.clone(),
-        Arc::new(StubFamilies {
-            metrics: metrics.models.clone(),
-            governor: Arc::clone(&gov),
-        }),
+        Arc::new(OnlyStubs(
+            StubFamilies::new(Arc::clone(&gov), metrics.models.clone()).leasing(4000),
+        )),
         metrics.models.clone(),
         Duration::from_secs(30),
     );
@@ -402,6 +383,119 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
         .model_config(Request::new(ModelConfigRequest {
             name: "nope".into(),
             version: String::new(),
+        }))
+        .await
+        .expect_err("unknown");
+    assert_eq!(missing.code(), Code::NotFound);
+}
+
+/// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
+fn stub_front(dir: &std::path::Path) -> Front<StubPipeline> {
+    let metrics = Metrics::new();
+    let repository = stub_repository(dir, &metrics.models).expect("a stub repository");
+    let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));
+    let repository = pipeline.repository().expect("the stub serves one");
+    Front::with_repository(
+        pipeline,
+        metrics,
+        FrontConfig {
+            max_in_flight: 4,
+            request_deadline_seconds: 30.0,
+        },
+        repository,
+    )
+    .0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as_the_real_one() {
+    let c = card(8 * MIB, &["stub_a", "other"]);
+    let front = stub_front(c.dir.path());
+    let ready = |name: &str| ModelReadyRequest {
+        name: name.into(),
+        version: String::new(),
+    };
+    let is_ready = |name: &'static str| {
+        let front = &front;
+        async move {
+            front
+                .model_ready(Request::new(ready(name)))
+                .await
+                .unwrap()
+                .into_inner()
+                .ready
+        }
+    };
+    let index = front
+        .repository_index(Request::new(RepositoryIndexRequest::default()))
+        .await
+        .expect("index")
+        .into_inner();
+    let listed: Vec<(&str, &str)> = index
+        .models
+        .iter()
+        .map(|m| (m.name.as_str(), m.state.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [("other", ""), ("stub_a", "")],
+        "nothing loaded yet"
+    );
+    assert!(!is_ready("stub_a").await);
+
+    // any model of the repository loads: the stub family has no file to read
+    for model in ["stub_a", "other"] {
+        front
+            .repository_model_load(Request::new(RepositoryModelLoadRequest {
+                model_name: model.into(),
+                ..Default::default()
+            }))
+            .await
+            .expect("loads");
+    }
+    assert!(is_ready("stub_a").await && is_ready("other").await);
+    let ready_only = front
+        .repository_index(Request::new(RepositoryIndexRequest {
+            ready: true,
+            ..Default::default()
+        }))
+        .await
+        .expect("index")
+        .into_inner();
+    assert_eq!(ready_only.models.len(), 2);
+    let config = front
+        .model_config(Request::new(ModelConfigRequest {
+            name: "stub_a".into(),
+            version: String::new(),
+        }))
+        .await
+        .expect("config")
+        .into_inner()
+        .config
+        .expect("a config");
+    assert_eq!(config.name, "stub_a");
+
+    let again = front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: "stub_a".into(),
+            ..Default::default()
+        }))
+        .await
+        .expect_err("loaded already");
+    assert_eq!(again.code(), Code::FailedPrecondition);
+
+    front
+        .repository_model_unload(Request::new(RepositoryModelUnloadRequest {
+            model_name: "stub_a".into(),
+            ..Default::default()
+        }))
+        .await
+        .expect("unloads");
+    assert!(!is_ready("stub_a").await && is_ready("other").await);
+    let missing = front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: "nope".into(),
+            ..Default::default()
         }))
         .await
         .expect_err("unknown");

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use frame_engine::engine::native::stub_repository;
 use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
 use frame_engine::health;
@@ -152,16 +153,21 @@ fn main() -> ExitCode {
             }
             (None, Some(PipelineChoice::Stub) | None) => {
                 let roots = read_roots(&settings)?;
+                let metrics = Metrics::new();
                 let mut stub = StubPipeline::new(args.stub_not_ready_file)
                     .with_roots(roots)
                     .with_store(derived_store(&settings)?);
+                if let Some(dir) = &settings.native.model_dir {
+                    let repository = stub_repository(dir, &metrics.models)?;
+                    stub = stub.with_repository(Arc::new(repository));
+                }
                 if let Some(mode_file) = args.stub_mode_file {
                     stub = stub.with_mode_file(mode_file);
                 }
                 if args.stub_decode {
                     stub = stub.with_decode();
                 }
-                run(settings, Metrics::new(), Arc::new(stub)).await
+                run(settings, metrics, Arc::new(stub)).await
             }
         }
     });

@@ -9,14 +9,16 @@
 //! The start leases the frame pool from the ledger first ([`crate::models::ledger`]): a pool that
 //! does not fit the card refuses the start with the governor's arithmetic, and every model loaded
 //! afterwards is refused the same way when it does not fit beside the pool. The engine loads no
-//! model by itself: preload, on demand and idle unload are the API's policy and arrive as
-//! repository calls.
+//! model unasked: on demand and idle unload are the API's policy and arrive as repository calls,
+//! and the models of `OP_FRAME_ENGINE_PRELOAD` load before the front serves, each refused one
+//! refusing the start.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink, PinnedPool,
     RuntimeSettings, VramBudget, VramError, VramProbe, WeightStore,
@@ -26,6 +28,7 @@ use ppocr_rs::buckets::Shape;
 
 use crate::models::families::{Family, NativeFamilies, Sessions};
 use crate::models::ledger::{FramePool, lease_frame_pool};
+use crate::models::stub::StubFamilies;
 use crate::models::{InProcess, ModelEvents, ModelMetrics, Queueing, Residents};
 use crate::repository::NativeRepository;
 
@@ -37,6 +40,9 @@ const STAGING_BLOCKS: usize = 4;
 const STAGING_WAIT: Duration = Duration::from_secs(30);
 /// How long an unload waits for the calls that hold the model before it reports it.
 const UNLOAD_GRACE: Duration = Duration::from_secs(30);
+
+/// The memory of the fake card a stub engine's repository loads onto.
+const STUB_CARD_BYTES: u64 = 1 << 30;
 
 /// What the start needs from the settings.
 #[derive(Debug, Clone)]
@@ -134,45 +140,14 @@ where
         sessions: Arc<dyn Sessions<D>>,
         metrics: &ModelMetrics,
     ) -> Result<Self, StartError> {
-        let (_, total) = dev
-            .mem_info()
-            .map_err(|e| StartError::Ledger(e.to_string()))?;
-        let governor = Arc::new(
-            EvictingGovernor::new(
-                VramBudget {
-                    budget_bytes: total,
-                    headroom_bytes: cfg.reserve_bytes,
-                    reserved_external_bytes: 0,
-                },
-                probes.vram,
-            )
-            .map_err(|e| StartError::Ledger(e.to_string()))?
-            .with_events(Arc::new(ModelEvents(metrics.clone()))),
-        );
+        let governor = ledger_of(&*dev, probes.vram, cfg.reserve_bytes, metrics)?;
         let frame_pool = lease_frame_pool(&governor, cfg.pool_bytes, probes.pool).map_err(|e| {
             StartError::FramePool {
                 bytes: cfg.pool_bytes,
                 source: e,
             }
         })?;
-        let staging = Arc::new(
-            PinnedPool::new(Arc::clone(&dev), STAGING_BLOCK_BYTES, STAGING_BLOCKS)
-                .map_err(StartError::Staging)?,
-        );
-        let weights = Arc::new(WeightStore::new(
-            Arc::clone(&dev),
-            Arc::clone(&governor),
-            staging,
-            Arc::new(NoSink),
-            STAGING_WAIT,
-        ));
-        let registry = ModelRegistry::new(
-            Arc::clone(&dev),
-            Arc::clone(&governor),
-            Arc::clone(&weights),
-            Arc::new(SystemClock),
-            RuntimeSettings::default(),
-        );
+        let (registry, weights) = registry_over(&dev, &governor)?;
         let names = native_models(&cfg.model_dir, &cfg.families)?;
         let families = NativeFamilies::new(
             sessions,
@@ -200,6 +175,95 @@ where
             names,
         })
     }
+}
+
+/// The card's one ledger: its whole memory less `reserve_bytes`, counting loads and unloads in
+/// `metrics`.
+///
+/// # Errors
+///
+/// [`StartError::Ledger`] when the card's memory cannot be read or the budget leaves nothing.
+pub(crate) fn ledger_of<D: DeviceBackend>(
+    dev: &D,
+    vram: Arc<dyn VramProbe>,
+    reserve_bytes: u64,
+    metrics: &ModelMetrics,
+) -> Result<Arc<EvictingGovernor>, StartError> {
+    let (_, total) = dev
+        .mem_info()
+        .map_err(|e| StartError::Ledger(e.to_string()))?;
+    let governor = EvictingGovernor::new(
+        VramBudget {
+            budget_bytes: total,
+            headroom_bytes: reserve_bytes,
+            reserved_external_bytes: 0,
+        },
+        vram,
+    )
+    .map_err(|e| StartError::Ledger(e.to_string()))?
+    .with_events(Arc::new(ModelEvents(metrics.clone())));
+    Ok(Arc::new(governor))
+}
+
+/// The repository a stub engine serves: a fake card of 1 GiB, the stub family over it
+/// ([`StubFamilies`]) and the same [`NativeRepository`] as the real engine, over `dir`, with
+/// nothing loaded. A model loads and unloads, lists and answers `ModelReady` and `ModelConfig`
+/// from its `config.pbtxt` alone; no card, kernel or weight file is involved.
+///
+/// # Errors
+///
+/// [`StartError`]: the card's ledger cannot be built.
+pub fn stub_repository(
+    dir: &Path,
+    metrics: &ModelMetrics,
+) -> Result<NativeRepository<FakeDevice>, StartError> {
+    let dev = Arc::new(FakeDevice::new(STUB_CARD_BYTES, STUB_CARD_BYTES));
+    let vram = Arc::new(FakeProbe::new(STUB_CARD_BYTES, STUB_CARD_BYTES));
+    let governor = ledger_of(&*dev, vram, 0, metrics)?;
+    let (registry, _) = registry_over(&dev, &governor)?;
+    let repository = NativeRepository::new(
+        dir.to_owned(),
+        registry,
+        Arc::new(StubFamilies::new(governor, metrics.clone())),
+        metrics.clone(),
+        UNLOAD_GRACE,
+    );
+    Ok(repository)
+}
+
+/// The weight store and the registry of one card over its governor: pinned staging, then the store
+/// that uploads through it, then the registry that loads into both.
+///
+/// # Errors
+///
+/// [`StartError::Staging`] when the pinned blocks cannot be allocated.
+pub(crate) fn registry_over<D>(
+    dev: &Arc<D>,
+    governor: &Arc<EvictingGovernor>,
+) -> Result<(ModelRegistry<D>, Arc<WeightStore<D>>), StartError>
+where
+    D: DeviceBackend,
+    D::Buffer: Sync,
+{
+    let staging = Arc::new(
+        PinnedPool::new(Arc::clone(dev), STAGING_BLOCK_BYTES, STAGING_BLOCKS)
+            .map_err(StartError::Staging)?,
+    );
+    let weights = Arc::new(WeightStore::new(
+        Arc::clone(dev),
+        Arc::clone(governor),
+        staging,
+        Arc::new(NoSink),
+        STAGING_WAIT,
+    ));
+    let registry = ModelRegistry::new(
+        Arc::clone(dev),
+        Arc::clone(governor),
+        Arc::clone(&weights),
+        Arc::new(SystemClock),
+        RuntimeSettings::default(),
+    );
+    Ok((registry, weights))
 }
 
 /// The models of the repository whose latest version is of an enabled family, by name.
