@@ -319,17 +319,6 @@ impl RowsRun for vit_rs::cct::exec::DeviceSession {
     }
 }
 
-impl RowsRun for faces_rs::exec::DeviceSession {
-    fn rows(
-        &mut self,
-        _trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        self.run_from_device(batch, parts).map_err(|e| fault(&e))
-    }
-}
-
 impl RowsRun for ppocr_rs::exec::DeviceSession {
     fn rows(
         &mut self,

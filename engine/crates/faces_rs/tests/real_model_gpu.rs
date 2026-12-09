@@ -2,26 +2,21 @@
 //! outputs are written for the parity gate to judge against ONNX Runtime off the card. Not a
 //! pass/fail test: it skips unless `OP_REAL_KIND` (`scrfd` or `arcface`), `OP_REAL_MODEL_DIR`,
 //! `OP_REAL_INPUT` (`n * 3 * h * w` bytes), `OP_REAL_HW` (`HxW`), `OP_REAL_OUT` and
-//! `CUDAKIT_REQUIRE_GPU=1` are set.
+//! `CUDAKIT_REQUIRE_GPU=1` are set; `OP_REAL_PRECISION` (`fp32`, the default, or `fp16`) picks the session.
 //!
 //! Files written: `<out>.b8.f32` (batch of 8 per run: SCRFD per image and level `scores`, `boxes`,
 //! `points`; ArcFace the embeddings) and `<out>.b1.f32` (every image alone, for batch invariance).
 
 mod common;
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::exec::DeviceSession;
 use faces_rs::manifest::Manifest;
+use faces_rs::plan::Precision;
 use faces_rs::scrfd::{self, Heads, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
-use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_runtime::{
-    CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
-    WeightStore,
-};
+use gpu_nn::net::tune::TuneTable;
+use gpu_runtime::ModelId;
 
 fn write(path: String, values: &[f32]) {
     let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -57,25 +52,8 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
     let n = bytes.len() / pixels;
     assert_eq!(bytes.len(), n * pixels, "whole images");
 
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
-    let dev = Arc::new(
-        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
-    );
-    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
-    let gov = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: total / 2,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            dev.clone(),
-        )
-        .expect("a governor"),
-    );
-    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
+    let card = common::card().expect("CUDAKIT_REQUIRE_GPU=1 is set above");
+    let (runtime, store) = (&card.runtime, &card.store);
     let batch = 8usize;
     let lowered_and_ckpt = |kind: &str| -> (faces_rs::Lowered, Checkpoint, Option<ScrfdSpec>) {
         if kind == "scrfd" {
@@ -89,11 +67,17 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
         }
     };
     let (lowered, ckpt, scrfd_spec) = lowered_and_ckpt(&kind);
-    let mut session = DeviceSession::new(
-        &runtime,
-        (&store, &ModelId::new("real_face")),
+    let precision = match var("OP_REAL_PRECISION").as_deref() {
+        None | Some("fp32") => Precision::Fp32,
+        Some("fp16") => Precision::Fp16,
+        Some(other) => panic!("OP_REAL_PRECISION={other}: fp32 or fp16"),
+    };
+    let mut session = DeviceSession::with_precision(
+        runtime,
+        (store, &ModelId::new("real_face")),
         (lowered, &ckpt),
         batch,
+        (precision, &TuneTable::new()),
     )
     .expect("a device session");
     let flatten = |rows: &[f32], b: usize| -> Vec<f32> {
@@ -114,19 +98,25 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
                 .collect(),
         }
     };
+    let mut fell_back = 0usize;
     let mut all = Vec::new();
     for chunk in bytes.chunks(batch * pixels) {
         let b = chunk.len() / pixels;
-        all.extend(flatten(&session.run(b, chunk).expect("a batch"), b));
+        let out = session.run_at(precision, b, chunk).expect("a batch");
+        fell_back += usize::from(out.fell_back);
+        all.extend(flatten(&out.rows, b));
     }
     write(format!("{out}.b8.f32"), &all);
     let mut alone = Vec::new();
     for image in bytes.chunks(pixels) {
-        alone.extend(flatten(&session.run(1, image).expect("one image"), 1));
+        let out = session.run_at(precision, 1, image).expect("one image");
+        fell_back += usize::from(out.fell_back);
+        alone.extend(flatten(&out.rows, 1));
     }
     write(format!("{out}.b1.f32"), &alone);
     eprintln!(
-        "{kind}: {n} images, batch 8 and alone identical: {}",
+        "{kind} {}: {n} images, batch 8 and alone identical: {}, batches rerun in FP32: {fell_back}",
+        precision.name(),
         all == alone
     );
 }

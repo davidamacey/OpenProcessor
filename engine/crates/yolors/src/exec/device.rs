@@ -25,15 +25,13 @@ use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{CudaRunError, Model, PrecisionError, PrecisionSessions};
-use gpu_nn::net::fp16::Fp16Error;
-use gpu_runtime::{CudaDevice, ModelId, WeightError, WeightStore};
+use gpu_nn::net::cuda::{Model, PrecisionError, PrecisionSessions};
+use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use super::Outcome;
 use crate::arch::{Spec, lower};
 use crate::manifest::Manifest;
 use crate::plan::tune::{Tiles, TuneTable};
-use crate::weights::fp16::HalfError;
 use crate::weights::{self, LoadError};
 use crate::{Answer, AnswerShape, SpecError, plan};
 
@@ -47,38 +45,11 @@ pub enum DeviceError {
     /// The weights were refused (missing, wrong shape or digest).
     #[error(transparent)]
     Load(#[from] LoadError),
-    /// The weight store refused a tensor (budget, hash, card).
+    /// The card's session refused or failed: a refused tensor, a plan that overflows, a program with
+    /// no FP16 form, a weight FP16 cannot hold, a kernel area that is not built, a batch or an input
+    /// of the wrong size.
     #[error(transparent)]
-    Store(#[from] WeightError),
-    /// The memory plan overflowed.
-    #[error(transparent)]
-    Plan(#[from] gpu_runtime::PlanError),
-    /// The program has no FP16 form.
-    #[error(transparent)]
-    Fp16(#[from] Fp16Error),
-    /// A weight cannot be held in FP16 (named).
-    #[error(transparent)]
-    Half(#[from] HalfError),
-    /// The device runner refused or failed.
-    #[error(transparent)]
-    Cuda(#[from] CudaRunError),
-    /// The batch is empty, larger than the session was built for, or the input is the wrong size.
-    #[error("{0}")]
-    Batch(String),
-}
-
-impl From<PrecisionError> for DeviceError {
-    fn from(error: PrecisionError) -> Self {
-        match error {
-            PrecisionError::Store(e) => Self::Store(e),
-            PrecisionError::Plan(e) => Self::Plan(e),
-            PrecisionError::Fp16(e) => Self::Fp16(e),
-            PrecisionError::Half(e) => Self::Half(e),
-            PrecisionError::Cuda(e) => Self::Cuda(e),
-            PrecisionError::Batch(m) => Self::Batch(m),
-            other => Self::Batch(other.to_string()),
-        }
-    }
+    Session(#[from] PrecisionError),
 }
 
 /// A model resident on a card.
@@ -116,9 +87,9 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Cuda`] naming an area that is not built, before anything is allocated;
-    /// [`DeviceError::Spec`], [`DeviceError::Load`] and [`DeviceError::Store`] for an architecture
-    /// or weights that are refused; [`DeviceError::Batch`] for `max_batch == 0`; [`DeviceError::Cuda`]
+    /// [`DeviceError::Session`] naming an area that is not built, before anything is allocated;
+    /// [`DeviceError::Spec`], [`DeviceError::Load`] and [`DeviceError::Session`] for an architecture
+    /// or weights that are refused; [`DeviceError::Session`] for `max_batch == 0`; [`DeviceError::Session`]
     /// for a failed eager pass or capture of any batch size.
     pub fn new(
         runtime: &Arc<NnRuntime>,
@@ -142,8 +113,8 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// As [`Self::new`]; also [`DeviceError::Fp16`] for a program with no FP16 form,
-    /// [`DeviceError::Half`] naming a weight FP16 cannot hold, and [`DeviceError::Cuda`] when the
+    /// As [`Self::new`]; also [`DeviceError::Session`] for a program with no FP16 form,
+    /// [`DeviceError::Session`] naming a weight FP16 cannot hold, and [`DeviceError::Session`] when the
     /// `convmma` area is not built or the card is below compute capability 8.0 (there is no fallback
     /// to another path).
     pub fn with_precision(
@@ -154,9 +125,7 @@ impl DeviceSession {
         (precision, tiles): (plan::Precision, &TuneTable),
     ) -> Result<Self, DeviceError> {
         if max_batch == 0 {
-            return Err(DeviceError::Batch(
-                "a session serves at least one image".into(),
-            ));
+            return Err(PrecisionError::Batch("a session serves at least one image".into()).into());
         }
         let lowered = lower(model.spec, input_hw)?;
         let host = weights::load(model.folder, model.manifest, &lowered.weights)?;
@@ -213,8 +182,8 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Batch`] for an empty or too large batch, an input of the wrong size, or FP16
-    /// asked of a session not built for it; [`DeviceError::Cuda`] when a launch, the copy or the
+    /// [`DeviceError::Session`] for an empty or too large batch, an input of the wrong size, or FP16
+    /// asked of a session not built for it; [`DeviceError::Session`] when a launch, the copy or the
     /// replay fails.
     pub fn run_at(
         &mut self,
@@ -224,10 +193,11 @@ impl DeviceSession {
     ) -> Result<Outcome, DeviceError> {
         let (h, w) = self.input_hw;
         if input.len() != batch * 3 * h * w {
-            return Err(DeviceError::Batch(format!(
+            return Err(PrecisionError::Batch(format!(
                 "{} input bytes for {batch} images of 3x{h}x{w}",
                 input.len()
-            )));
+            ))
+            .into());
         }
         let run = self.sessions.run_at(precision, batch, input)?;
         Ok(self.outcome(run, batch))

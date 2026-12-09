@@ -10,10 +10,12 @@ mod device;
 pub use device::{DeviceError, DeviceSession};
 
 use gpu_nn::net::Program;
-use gpu_nn::net::host::HostError;
-use gpu_nn::net::session::{SessionError, run_host};
+use gpu_nn::net::cuda::{Attempt, at_precision};
+use gpu_nn::net::host::{self, HostError};
+use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
 use crate::Lowered;
+use crate::plan::Precision;
 use crate::recipe::build;
 use crate::weights::{Checkpoint, LoadError};
 
@@ -43,6 +45,17 @@ impl From<SessionError> for RunError {
             SessionError::Host(e) => Self::Host(e),
         }
     }
+}
+
+/// What a run at a requested precision produced.
+#[derive(Debug)]
+pub struct Outcome {
+    /// The output buffer, `[batch][rows][c]`.
+    pub rows: Vec<f32>,
+    /// The precision the rows were computed in.
+    pub precision: Precision,
+    /// Whether an FP16 run overflowed and the batch was rerun in FP32 (then `precision` is FP32).
+    pub fell_back: bool,
 }
 
 /// A lowered network with its weights, ready to run on the host.
@@ -80,5 +93,35 @@ impl HostSession {
     /// [`RunError`] for an empty batch or an input of the wrong size.
     pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<f32>, RunError> {
         Ok(run_host(&self.program, &self.weights, batch, input)?)
+    }
+
+    /// [`Self::run`] at `precision`. An FP16 run whose activations overflow (a result that is not
+    /// finite) is rerun in FP32 and says so in [`Outcome::fell_back`]: a typed result, never an FP16
+    /// answer computed from infinities.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError`] for an empty batch, an input of the wrong size, or a program with no FP16 form.
+    pub fn run_at(
+        &self,
+        precision: Precision,
+        batch: usize,
+        input: &[u8],
+    ) -> Result<Outcome, RunError> {
+        let arena = arena_for_batch(&self.program, batch)?;
+        let (rows, precision, fell_back) = at_precision(
+            precision,
+            || match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
+                Ok(rows) => Ok(Attempt::Done(rows)),
+                Err(HostError::Fp16Overflow) => Ok(Attempt::Overflow),
+                Err(other) => Err(other.into()),
+            },
+            || self.run(batch, input),
+        )?;
+        Ok(Outcome {
+            rows,
+            precision,
+            fell_back,
+        })
     }
 }

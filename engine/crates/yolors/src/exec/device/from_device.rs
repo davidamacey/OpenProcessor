@@ -14,7 +14,7 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// As [`Self::run_at`]; parts of another total size are [`DeviceError::Cuda`].
+    /// As [`Self::run_at`]; parts of another total size are [`DeviceError::Session`].
     pub fn run_from_device_at(
         &mut self,
         precision: plan::Precision,

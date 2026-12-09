@@ -9,10 +9,13 @@
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
+use gpu_nn::net::cuda::PrecisionError;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
 use prometheus_client::metrics::counter::Counter;
 use yolors::plan::Precision;
 use yolors::plan::tune::TuneTable;
+
+use super::config::FacesPrecision;
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
@@ -26,6 +29,7 @@ use super::yolo::DetectRun;
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
+    faces: FacesPrecision,
     tiles: TuneTable,
     metrics: ModelMetrics,
 }
@@ -37,8 +41,39 @@ impl CudaSessions {
         Self {
             runtime,
             precision,
+            faces: FacesPrecision::default(),
             tiles: TuneTable::new(),
             metrics,
+        }
+    }
+
+    /// The face networks run at `faces` (`auto` until named).
+    #[must_use]
+    pub fn with_faces_precision(mut self, faces: FacesPrecision) -> Self {
+        self.faces = faces;
+        self
+    }
+
+    /// The precision the face networks load at: FP16 on compute capability 8.0 and newer, where the
+    /// tensor-core convolution exists, unless FP32 was named. An older card keeps FP32 under `auto`
+    /// and says so; naming FP16 there is refused when the session loads.
+    fn faces_precision(&self) -> Precision {
+        match self.faces {
+            FacesPrecision::Fp32 => Precision::Fp32,
+            FacesPrecision::Fp16 => Precision::Fp16,
+            FacesPrecision::Auto => {
+                let capability = self.runtime.gpu().compute_capability();
+                if capability.major >= 8 {
+                    Precision::Fp16
+                } else {
+                    tracing::info!(
+                        "face networks stay FP32: compute capability {}.{} is below 8.0, which the FP16 tensor-core convolution needs",
+                        capability.major,
+                        capability.minor
+                    );
+                    Precision::Fp32
+                }
+            }
         }
     }
 }
@@ -75,6 +110,31 @@ impl DetectRun for YoloDevice {
     }
 }
 
+/// A face network's device session at one precision, counting the batches that fell back to FP32.
+struct FacesDevice {
+    session: faces_rs::exec::DeviceSession,
+    precision: Precision,
+    fallbacks: Counter,
+}
+
+impl RowsRun for FacesDevice {
+    fn rows(
+        &mut self,
+        _trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Vec<f32>, Fault> {
+        let out = self
+            .session
+            .run_from_device_at(self.precision, batch, parts)
+            .map_err(|e| fault(&e))?;
+        if out.fell_back {
+            self.fallbacks.inc();
+        }
+        Ok(out.rows)
+    }
+}
+
 impl Sessions<CudaDevice> for CudaSessions {
     fn yolo(
         &self,
@@ -96,7 +156,7 @@ impl Sessions<CudaDevice> for CudaSessions {
             (self.precision, &self.tiles),
         )
         .map_err(|e| match e {
-            yolors::exec::DeviceError::Store(w) => LoadError::Weights(w),
+            yolors::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
         let fallbacks = self
@@ -224,17 +284,30 @@ impl Sessions<CudaDevice> for CudaSessions {
             )
         };
         let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
-        let session = faces_rs::exec::DeviceSession::new(
+        let precision = self.faces_precision();
+        let session = faces_rs::exec::DeviceSession::with_precision(
             &self.runtime,
             (ctx.weights, ctx.id),
             (lowered, &ckpt),
             at.max_batch,
+            (precision, &self.tiles),
         )
         .map_err(|e| match e {
-            faces_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
+            faces_rs::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        Ok(Box::new(session))
+        let fallbacks = self
+            .metrics
+            .fp16_fallbacks
+            .get_or_create(&ByModel {
+                model: ctx.id.as_str().to_owned(),
+            })
+            .clone();
+        Ok(Box::new(FacesDevice {
+            session,
+            precision,
+            fallbacks,
+        }))
     }
 
     fn ocr(
