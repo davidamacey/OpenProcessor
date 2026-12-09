@@ -248,10 +248,15 @@ fn frame_files(fixture: &Fixture) {
             "// kernel\n",
         );
     }
-    fixture.write(
-        "kernels/frame_cubins.toml",
-        include_str!("../../kernels/frame_cubins.toml"),
-    );
+    // The committed file is `built` with the hashes of the real cubins; this fixture has neither,
+    // so it starts from the committed header (NVRTC build, options, architectures) as `source-only`.
+    let committed = include_str!("../../kernels/frame_cubins.toml");
+    let header = committed
+        .split("[[program]]")
+        .next()
+        .expect("split yields a first piece")
+        .replace("state = \"built\"", "state = \"source-only\"");
+    fixture.write("kernels/frame_cubins.toml", &header);
 }
 
 #[test]

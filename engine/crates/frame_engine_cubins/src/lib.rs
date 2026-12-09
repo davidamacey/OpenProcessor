@@ -7,22 +7,85 @@
 #![no_std]
 
 /// The cubins of `prep.cu`.
-pub static PREP: &[(u32, &[u8])] = &[];
+pub static PREP: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/prep.cubin")),
+    (80, include_bytes!("../cubins/sm_80/prep.cubin")),
+    (86, include_bytes!("../cubins/sm_86/prep.cubin")),
+    (89, include_bytes!("../cubins/sm_89/prep.cubin")),
+    (90, include_bytes!("../cubins/sm_90/prep.cubin")),
+    (100, include_bytes!("../cubins/sm_100/prep.cubin")),
+    (120, include_bytes!("../cubins/sm_120/prep.cubin")),
+    (121, include_bytes!("../cubins/sm_121/prep.cubin")),
+];
 
 /// The cubins of `orient.cu`.
-pub static ORIENT: &[(u32, &[u8])] = &[];
+pub static ORIENT: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/orient.cubin")),
+    (80, include_bytes!("../cubins/sm_80/orient.cubin")),
+    (86, include_bytes!("../cubins/sm_86/orient.cubin")),
+    (89, include_bytes!("../cubins/sm_89/orient.cubin")),
+    (90, include_bytes!("../cubins/sm_90/orient.cubin")),
+    (100, include_bytes!("../cubins/sm_100/orient.cubin")),
+    (120, include_bytes!("../cubins/sm_120/orient.cubin")),
+    (121, include_bytes!("../cubins/sm_121/orient.cubin")),
+];
 
 /// The cubins of `colour.cu`.
-pub static COLOUR: &[(u32, &[u8])] = &[];
+pub static COLOUR: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/colour.cubin")),
+    (80, include_bytes!("../cubins/sm_80/colour.cubin")),
+    (86, include_bytes!("../cubins/sm_86/colour.cubin")),
+    (89, include_bytes!("../cubins/sm_89/colour.cubin")),
+    (90, include_bytes!("../cubins/sm_90/colour.cubin")),
+    (100, include_bytes!("../cubins/sm_100/colour.cubin")),
+    (120, include_bytes!("../cubins/sm_120/colour.cubin")),
+    (121, include_bytes!("../cubins/sm_121/colour.cubin")),
+];
 
 /// The cubins of `signals.cu`.
-pub static SIGNALS: &[(u32, &[u8])] = &[];
+pub static SIGNALS: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/signals.cubin")),
+    (80, include_bytes!("../cubins/sm_80/signals.cubin")),
+    (86, include_bytes!("../cubins/sm_86/signals.cubin")),
+    (89, include_bytes!("../cubins/sm_89/signals.cubin")),
+    (90, include_bytes!("../cubins/sm_90/signals.cubin")),
+    (100, include_bytes!("../cubins/sm_100/signals.cubin")),
+    (120, include_bytes!("../cubins/sm_120/signals.cubin")),
+    (121, include_bytes!("../cubins/sm_121/signals.cubin")),
+];
 
 /// The cubins of `planes_to_rgb.cu`.
-pub static PLANES_TO_RGB: &[(u32, &[u8])] = &[];
+pub static PLANES_TO_RGB: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/planes_to_rgb.cubin")),
+    (80, include_bytes!("../cubins/sm_80/planes_to_rgb.cubin")),
+    (86, include_bytes!("../cubins/sm_86/planes_to_rgb.cubin")),
+    (89, include_bytes!("../cubins/sm_89/planes_to_rgb.cubin")),
+    (90, include_bytes!("../cubins/sm_90/planes_to_rgb.cubin")),
+    (100, include_bytes!("../cubins/sm_100/planes_to_rgb.cubin")),
+    (120, include_bytes!("../cubins/sm_120/planes_to_rgb.cubin")),
+    (121, include_bytes!("../cubins/sm_121/planes_to_rgb.cubin")),
+];
 
 /// The cubins of `ocr_warp.cu`.
-pub static OCR_WARP: &[(u32, &[u8])] = &[];
+pub static OCR_WARP: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/ocr_warp.cubin")),
+    (80, include_bytes!("../cubins/sm_80/ocr_warp.cubin")),
+    (86, include_bytes!("../cubins/sm_86/ocr_warp.cubin")),
+    (89, include_bytes!("../cubins/sm_89/ocr_warp.cubin")),
+    (90, include_bytes!("../cubins/sm_90/ocr_warp.cubin")),
+    (100, include_bytes!("../cubins/sm_100/ocr_warp.cubin")),
+    (120, include_bytes!("../cubins/sm_120/ocr_warp.cubin")),
+    (121, include_bytes!("../cubins/sm_121/ocr_warp.cubin")),
+];
 
 /// The cubins of `faces_warp.cu`.
-pub static FACES_WARP: &[(u32, &[u8])] = &[];
+pub static FACES_WARP: &[(u32, &[u8])] = &[
+    (75, include_bytes!("../cubins/sm_75/faces_warp.cubin")),
+    (80, include_bytes!("../cubins/sm_80/faces_warp.cubin")),
+    (86, include_bytes!("../cubins/sm_86/faces_warp.cubin")),
+    (89, include_bytes!("../cubins/sm_89/faces_warp.cubin")),
+    (90, include_bytes!("../cubins/sm_90/faces_warp.cubin")),
+    (100, include_bytes!("../cubins/sm_100/faces_warp.cubin")),
+    (120, include_bytes!("../cubins/sm_120/faces_warp.cubin")),
+    (121, include_bytes!("../cubins/sm_121/faces_warp.cubin")),
+];
