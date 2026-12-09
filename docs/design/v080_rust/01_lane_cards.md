@@ -675,17 +675,49 @@ retried without new evidence.
   with `mp4-atom`; VRAM per slot; whether `libnvcuvid` comes from the driver mount. Read the Gst-nvtracker
   page and the DeepStream licence clause on reverse engineering; record both in 02_sources §E.
   Docs: NVIDIA Video Codec SDK "NVDEC Video Decoder API Programming Guide"; the SDK header licence.
+- **Result (lane v8-p7-video, 9 Dec):** NVDEC decodes H.264, HEVC (also 10-bit, as P016) and AV1 through the driver's
+  `libnvcuvid.so.1` opened with `libloading`, into device NV12 on GPU 2: 392 to 1,303 decoded frames per second on a
+  loaded host, 33 MiB per 1080p H.264 slot; `mp4-atom` demuxes 462 of the 468 MP4 and MOV files of set V (the six refusals
+  are ProRes, a missing, a truncated and a damaged `moov`, and two bad sample tables). `libnvcuvid` comes from the
+  driver mount. The Video Codec SDK headers are MIT, so layouts were written from them; the DeepStream licences forbid
+  reverse engineering (container 4.b, SDK 2.1), so `gpu_track` stays documentation-only. All numbers, with the
+  Gst-nvtracker reading, are in 02_sources section E. The spike is kept as the crate's device tests.
 
 ### P7.1 Tracker capture (C++)
 - A capture option in `engine/video_engine/src/cli/batch_main.cpp` writing per frame the detections that
   enter the tracker and its targets (id, box, state, terminated list) as JSONL under
   `artifacts_local/native_runtime/tracker_capture/` (private by the DeepStream licence); C++ test.
+- **Result (lane v8-p7-video, 9 Dec, `f344d5407b`):** `video_engine_batch --capture-tracker FILE`: the
+  `--record-meta` line plus `detections` (read at the nvtracker sink pad), `shadow`, `terminated_info` (the tracker's
+  two lists, with state and age) and each object's `tracker_conf`; the pipeline refuses a capture whose tracker config
+  lacks `outputTerminatedTracks` and `outputShadowTracks`. ctest 127 of 127 in the video-engine build image. One capture
+  of 12 clips (6,358 frames, 228 targets) is in `artifacts_local/native_runtime/tracker_capture/` (`capture.jsonl`,
+  `frames.jsonl`, `events.jsonl`, `list.tsv`, `run_capture.sh`) for P7.3's and P7.4's replay tests.
 
 ### P7.2 `gpu_video` and the engine's video service
 - **Files:** `engine/crates/gpu_video/{src/{lib,ffi,session,demux}.rs}`;
   `engine/crates/frame_engine/src/video/{slots,sampling,stills,service}.rs` serving `op.video_engine.v1` (proto
   unchanged); compose service points at the engine image.
 - **Tests (red):** slot admission, seek-resume, refusal codes, rotation, all with a stub decoder.
+- **Result (lane v8-p7-video, 9 Dec, CPU tiers plus the spike's card runs on GPU 2):** `engine/crates/gpu_video` (`annexb`,
+  `demux`, `ffi`, `session`, `error`): MP4 and MOV sample tables with key-frame seeks, the NAL forms the parser takes, NVDEC
+  through `libnvcuvid` (parser and decoder as owning types, frames mapped as device NV12, P016 for 10-bit, the codec's crop and
+  coded size reported), `PacketSource` and `Decoder` as traits. `engine/crates/frame_engine/src/video/` serves `op.video_engine.v1`
+  from the unchanged proto (`build.rs` compiles `engine/video_engine/proto`): `slots` (the admission rules of the C++ engine, as
+  guards that release on drop), `sampling` (still schedule, container fit and rotation, track book on `gpu_track`'s expiry net,
+  windows; the C++ `core/` tests ported on the same fixtures, copied to `tests/fixtures/video/`), `stills` (quality 95, the 8 MiB
+  skip rule), `service` (request checks, refusal mapping, per-video run on a blocking thread, bounded event queue, drain with
+  the time to resume at, a TCP round trip test), `device` (the MP4 source and the NVDEC decoder factory). Tests: gpu_video 24
+  (annexb 7 seen red on a stub; demux 16 and set V coverage, seek and discontinuity red under mutation), frame_engine video 54
+  (slots 10, sampling 21, service 18, stills 3, device 2; six red under a mutation of the solo hold, the slot test, the window length,
+  the rotation and the cancel check); fmt, clippy `-D warnings`, doc and the layering checks clean. NVDEC device legs
+  (`tests/nvdec_device.rs`, feature `gpu-tests`) ran on GPU 2 for the spike: pending wave run on the merged tree.
+  **Owed, in order:** (1) the real `Analyser` (planes to RGB with crop and rotate kernels on the NV12 or P016 frame, the resident
+  `yolors` and `faces_rs` sessions, `gpu_track` on the boxes, nvJPEG still encode through `gpu_frame`) and the server wiring
+  (settings, listener, `Facts` from the model repository; `main.rs` and compose belong to the switch lane, P7.5); (2) WebM and
+  Matroska (and fragmented MP4) demux: refused with `video_codec` meanwhile, which the prepared copy cures; (3) the video gate's
+  rows. Names of the service's counters: `WindowCounters.decoder` is now `nvdec` (it was `nvv4l2decoder`), `host_frame_bytes` is 0 by
+  construction; the Python worker reads neither.
 
 ### P7.3 `gpu_track` core and NvSORT-equivalent
 - **Files:** `engine/crates/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from

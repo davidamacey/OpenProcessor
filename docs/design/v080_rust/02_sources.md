@@ -196,7 +196,31 @@ Empty until each wave runs (correctness rows only).
 
 ### Video (V0 and the video gate)
 
-Empty until P7.0 runs.
+**V0 spike and tracker capture** (lane `v8-p7-video`, 9 Dec 2026, one RTX A6000 (sm_86), driver 620.70.10, NVDEC through the
+driver's `libnvcuvid.so.1` opened with `libloading`, public data of video set V only; the host was at load average 60 to 100, so
+every rate below is a lower bound). The tests are kept as the crate's device legs (`engine/crates/gpu_video/tests/nvdec_device.rs`,
+feature `gpu-tests`, and `set_v_demux.rs`).
+
+| Question | Result |
+|---|---|
+| NVDEC into device NV12 on `video_set_v`'s codecs | H.264, HEVC (also 10-bit HDR10, as P016), AV1 1080p and 4K decode, 240 packets each, frames mapped as device pointers; the luma of the H.264 and the AV1 4K frames was dumped and looked at, correct. First 240 frames, decode only: H.264 phone 1920x1088 (shown 1920x1078) 568 fps (includes the lazy start of the card's decoder), HEVC phone 1303, H.264 rot90 1632x1088 (shown 1620x1080) 699, H.264 60 fps 713, AV1 1080p 1112, AV1 4K 392, HEVC 10-bit 1180 |
+| The codec's own crop | NVDEC reports it as `display_area` (1078 rows of a 1088-row surface, 1620 columns of 1632); the surface keeps the coded size and pitch 2048 or 4096 (256-aligned); the service crops by the rectangle, then by the container fit (`sampling::frame_geometry`) |
+| VRAM per decode slot | 1080p H.264, 40 packets each, `cuMemGetInfo` before and after: 36 MiB for 1, 133 MiB for 4, 264 MiB for 8, 529 MiB for 16 decoders (33 MiB each) |
+| Seek and resume | a key-frame seek in the sample table and a parser discontinuity, then decode to the end: from 16.667 s for a target of 17.367 s, 543 frames |
+| Demux coverage with `mp4-atom` 0.17.1 | 468 MP4 and MOV files of set V: 462 demux (337 H.264, 115 HEVC, 10 AV1), the slowest `moov` read 122 ms. Refused: 1 ProRes (unsupported codec), 3 with no `moov`, a truncated `moov` or no video (unreadable), 2 whose sample table points outside the file or lists a 2 GiB sample (unreadable). Not covered: WebM, Matroska, Ogg and fragmented MP4 (no demuxer; they answer `video_codec`, which the prepared copy cures) |
+| Does `libnvcuvid` come from the driver mount? | Yes: `/usr/lib/x86_64-linux-gnu/libnvcuvid.so.1` on the host, and inside a plain `debian:bookworm-slim` container started with `--gpus` (present with `NVIDIA_DRIVER_CAPABILITIES` `compute,utility` and with `compute,utility,video` on this host). The toolkit documents `video` as the capability that carries it, and the compose services already set `compute,video,utility` |
+| SDK header licence | The Video Codec SDK 12.1 headers (`cuviddec.h`, `nvcuvid.h`) carry the MIT licence ("Permission is hereby granted, free of charge ..."), so layouts may be written from them: `gpu_video/src/ffi.rs` declares the subset it calls by hand and pins the struct sizes with a test against bindgen's (`ATTRIBUTION.md`) |
+| DeepStream licence, reverse engineering | Container licence (`LicenseAgreementContainer.pdf` of the pinned image) 4.b: "You may not reverse engineer, decompile or disassemble, or remove copyright or other proprietary notices from any portion of the DeepStream Deliverables or copies of the DeepStream Deliverables"; SDK licence (`LicenseAgreement.pdf`) 2.1 says the same. So `gpu_track` is written from the documentation and the papers, and compared black-box on captured output; no binary is read |
+| Gst-nvtracker page | Read (DeepStream 9.2 guide, `DS_plugin_gst-nvtracker.html`): the target lifecycle (tentative with `probationAge` and `earlyTerminationAge`, active, inactive in shadow tracking until `maxShadowTrackingAge`, terminated), NvSORT (Kalman filter and cascaded association on boxes) and NvDCF (correlation-filter visual tracker whose response is the visual-similarity term of the association), the miscellaneous data (`outputTerminatedTracks`, `outputShadowTracks`: `NvDsTargetMiscDataBatch`), and `TRACKER_STATE` of `nvds_tracker_meta.h` (EMPTY 0, ACTIVE 1, INACTIVE 2, TENTATIVE 3, PROJECTED 4, QUASIACTIVE 5). The shipped `tracker_nvdcf_perf.yml` runs the NvDCF (`visualTrackerType: 2`) and does not set the two output keys, so the engine's `terminated` list is empty in service today and the track book's expiry (150 frames over a shadow age of 51) is what ends tracks |
+
+**Tracker capture** (P7.1, `video_engine_batch --capture-tracker`, private by the DeepStream licence: files under
+`artifacts_local/native_runtime/tracker_capture/`, never committed): 12 clips of set V (6 phone H.264, 2 60 fps, 2 rotated by 90 degrees,
+2 phone HEVC; `list.tsv`), 6 slots, the shipped detector and face path F, the shipped tracker config with `outputTerminatedTracks: 1`
+and `outputShadowTracks: 1` added. 6,358 frames (3,180 inferred), 6,895 detections entering the tracker, 12,042 object records of 228
+targets, 15,553 shadow-mode records (all `INACTIVE`) and 196 ended targets with their last record; no capture error. A tentative target
+is not reported: a first frame with detections and no object is normal. `run_capture.sh` in the same folder reproduces the run.
+The capture line is the `--record-meta` line plus `detections`, `shadow`, `terminated_info` and each object's `tracker_conf`
+(`engine/video_engine/src/core/tracker_capture.hpp`).
 
 ## F. Kernel language record
 
