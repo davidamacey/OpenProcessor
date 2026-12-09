@@ -101,7 +101,7 @@ For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESID
 ResNet block's ReLU after its shortcut), `conv_first_u8_f32` takes `centred` (pixels read as `(v - 127.5) / 255`, so zero
 padding stays mid-grey after a normalisation with a mean of 127.5) and `conv_prelu_f32` is the per-channel PReLU in place.
 All
-nine areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0, with a full `check --rebuild` byte-for-byte proof).
+ten areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0; `convmma` 9 Dec 2026, which ships an `sm75` and an `sm80` variant; a full `check --rebuild` byte-for-byte proof). `convmma` under `ptxas -v` for `sm_80`: no spills, 61 to 100 registers for the five tile entries, 140 for the fused attention, 22 for the casts; the local frames of the tile and attention entries are 48 to 160 bytes.
 Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check

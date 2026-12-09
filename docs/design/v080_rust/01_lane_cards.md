@@ -292,18 +292,30 @@ retried without new evidence.
   FP32 island behind cast kernels (ranking and ties are where FP16 loses; the cost is small); a conv with `c_in % 8 != 0` is refused
   (no tensor-core form); attention takes arm B at key_dim 32 and head_dim 64, arm A where tokens and key_dim are multiples of 8,
   else the FP32 kernel with casts. Measured on the `tiny_detect_w8` fixture: FP16 vs FP32 score within 1e-3, box within 3.5e-2.
-  **Not built, owed (slice 3, the device lowering):** `net::cuda::lower` and `run` are FP32 (span byte math assumes 4 bytes per
-  element). Needed: a per-buffer element size in the places and span checks; u16 pools and views; a `ConvMma` op with the tile
-  injected by `yolors` (`gpu_nn` cannot depend on it); ops for the FP16 first/depthwise/pool/upsample/attention steps; f32 island
-  scratch in the arena for the casts; FP16 weight upload from `weights::fp16` (refusals by tensor name); the overflow flag read after
-  a replay and the FP32 rerun through `CapturedSession`; `Precision::Fp16` in `DeviceSession`; red-first tests (device lowering equals
-  the host FP16 emulation per step, spans fit the arena, upload refusals, an overflowing activation yields the typed result).
-  Until then `DeviceSession` runs FP32 and nothing launches `convmma`. **Follow-up:** coalesced FP16 epilogue stores (the speakrs
-  author measured 5.3%). **Pending wave run:** build of `convmma` (area and layers) in the builder image on both cuda-oxide pins
-  (918bbde and v0.5.0), which flips the area to `built`; `tests/gpu` legs of the area (device against emulation and oracle, the
-  tolerance rows' device figures, `compute-sanitizer`); graph capture and replay on a card (replay equals the eager pass, BI-1 through
-  graphs); the measured tune (tile per layer shape, persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm
-  timed against TensorRT and `convmma` at 1, 8 and 64 (Y-spike decision rule); WG timing.
+  **Slice 3 (lane v8-p23c-fp16dev, the device lowering, CPU tiers):** `gpu_nn::net::fp16::Fp16Program` rewrites a program for the
+  card: a format per buffer (two-byte FP16 or four-byte FP32), an FP16 twin plus a cast for every buffer both an FP16 step and an
+  island step touch (the cast target is the f32 island scratch, planned in the arena), the attention as the fused kernel, the
+  two-product form (three FP16 scratch buffers and a zero bias) or the FP32 kernel between casts (`attention_form`, shared with the
+  host runner), FP16 weights for the dense and first-layer convolutions. `launches_fp16` lowers it (per-buffer element sizes in the
+  places, `u16` pools and views, ops `ConvMma` with the tile injected through `TileChoice`, `First16`, `Dw16`, `Pool16`, `AttnFlash`,
+  `AttnGemm`, `Cast`; typed refusals for a view off a 16-byte row, a ReLU after the residual, the max-blur pool and the pooling
+  window). `Bound` owns the pass's overflow word and `CapturedSession::run` returns `Fp16Overflow` after a replay that flagged it.
+  `yolors`: `plan::arena_fp16` (replaces the element-size heuristic), `plan::tune::Tiles`, `weights::fp16::for_program` and
+  `WeightStore::load_f16` (a weight FP16 cannot hold, or one read in the other format, is refused by tensor name),
+  `DeviceSession::with_precision` / `run_at` returning `Outcome {answers, precision, fell_back}` with the FP32 graphs as the rerun
+  (one arena, the FP32 weights shared), the fallback control flow shared with `HostSession::run_at`. The `convmma` area is **built**
+  on v0.5.0 (sm75 and sm80 variants, no spills, `check --rebuild` byte for byte) and the FP16 entry macros are scoped to their
+  areas. Red-first: 16 tests in `gpu_nn/tests/net_fp16_device.rs`, 6 in `yolors/tests/device_fp16_lowering.rs`, the control flow in
+  `exec/mod.rs`, `load_f16` in `gpu_runtime`. **Limits, owed:** the device flags overflow only in the casts at the island boundary
+  (the host flags every FP16 step), so a non-finite value that a later ReLU clamps goes unseen: a per-step flag in the K1 epilogue
+  is the fix; a buffer an island step writes and an FP16 step reads has no cast and is refused (`Interleaved`); the two-product
+  attention's scratch is sized per image times the batch. **Follow-up not done:** coalesced FP16 epilogue stores in K1 (the speakrs
+  author measured 5.3%): a change to the mma fragment store order that cannot be proved without a card. **Pending wave run:** build
+  of `convmma` on the 918bbde pin (v0.5.0 done); `tests/gpu` legs of the area (device against emulation and oracle, the tolerance
+  rows' device figures, `compute-sanitizer`), `yolors/tests/device_gpu.rs::the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant`;
+  the device overflow rerun on a fixture whose weights overflow an activation; graph capture and replay on a card (replay equals the
+  eager pass, BI-1 through graphs); the measured tune (tile per layer shape, persisted table); rungs 2 to 4 and the COCO mAP bar on
+  YOLO26 s; the yolo.cu arm timed against TensorRT and `convmma` at 1, 8 and 64 (Y-spike decision rule); WG timing.
 
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;

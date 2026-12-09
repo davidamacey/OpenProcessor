@@ -1,0 +1,240 @@
+//! The launches of the FP16 ops ([`super::Op::ConvMma`] and its siblings): the `convmma` area's
+//! launchers on the FP16 spans of the arena, the FP16 and FP32 weight views of the pass and the
+//! pass's overflow word.
+
+use cudakit::cudarc::driver::{CudaSlice, CudaView};
+
+use super::lower::{AttnOp, ConvOp, FirstOp, PoolOp};
+use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
+use super::run::{CudaRunError, Runner};
+use super::views::Table;
+use crate::kernels::NnRuntime;
+use crate::kernels::convmma::{ConvArgs, ConvMma, Geometry, Operand};
+use crate::kernels::convmma_layers::{DwArgs, Layers};
+use crate::net::fp16::Format;
+
+/// The `convmma` area's launchers, loaded for one device.
+#[derive(Debug)]
+pub(super) struct Fp16Kernels {
+    conv: ConvMma,
+    layers: Layers,
+}
+
+impl Fp16Kernels {
+    pub(super) fn load(runtime: &NnRuntime) -> Result<Self, cudakit::Error> {
+        Ok(Self {
+            conv: ConvMma::load(runtime)?,
+            layers: Layers::load(runtime)?,
+        })
+    }
+}
+
+/// What one pass gives every FP16 launch: the runner, the weights in both formats, the input
+/// planes and the zero bias.
+pub(super) struct Pass<'a> {
+    pub(super) runner: &'a Runner,
+    pub(super) wide: &'a [CudaView<'a, f32>],
+    pub(super) halves: &'a [CudaView<'a, u16>],
+    pub(super) input: &'a CudaView<'a, u8>,
+    pub(super) zeros: Option<&'a CudaSlice<f32>>,
+}
+
+fn wrong(what: &str) -> CudaRunError {
+    CudaRunError::Operands(format!("{what} names one span twice"))
+}
+
+impl Pass<'_> {
+    fn kernels(&self) -> Result<&Fp16Kernels, CudaRunError> {
+        self.runner.convmma()
+    }
+
+    pub(super) fn first(&self, table: &mut Table, f: &FirstOp) -> Result<(), CudaRunError> {
+        let mut dst = table.u16_write[f.dst.slot].view_mut();
+        self.kernels()?.layers.first_u8(
+            self.runner.stream(),
+            &f.shape,
+            self.input,
+            (
+                &self.halves[f.weight.0 as usize],
+                f.wc,
+                &self.wide[f.bias.0 as usize],
+            ),
+            (f.act, f.centred),
+            (&mut dst, f.dst.layout),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn conv(&self, table: &mut Table, c: &ConvMmaOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[c.src.slot].view();
+        let residual = c
+            .residual
+            .map(|r| (table.u16_read[r.slot].view(), r.layout));
+        let args = ConvArgs {
+            geometry: Geometry {
+                shape: c.shape,
+                wc: c.wc,
+                w_stride: c.shape.k * c.shape.k * c.wc,
+                src_z: 0,
+                w_z: 0,
+                dst_z: 0,
+                groups: 1,
+            },
+            src: Operand {
+                data: &src,
+                layout: c.src.layout,
+            },
+            weight: &self.halves[c.weight.0 as usize],
+            bias: &self.wide[c.bias.0 as usize],
+            act: c.act,
+            alpha: 1.0,
+            residual: residual.as_ref().map(|(data, layout)| Operand {
+                data,
+                layout: *layout,
+            }),
+        };
+        let mut dst = table.u16_write[c.dst.slot].view_mut();
+        self.kernels()?.conv.conv(
+            self.runner.stream(),
+            c.tile,
+            &args,
+            (&mut dst, c.dst.layout),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn depthwise(&self, table: &mut Table, c: &ConvOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[c.src.slot].view();
+        let residual = c
+            .residual
+            .map(|r| (table.u16_read[r.slot].view(), r.layout));
+        let args = DwArgs {
+            shape: c.shape,
+            src: Operand {
+                data: &src,
+                layout: c.src.layout,
+            },
+            weight: &self.wide[c.weight.0 as usize],
+            wc: c.wc,
+            bias: &self.wide[c.bias.0 as usize],
+            act: c.act,
+            residual: residual.as_ref().map(|(data, layout)| Operand {
+                data,
+                layout: *layout,
+            }),
+        };
+        let mut dst = table.u16_write[c.dst.slot].view_mut();
+        self.kernels()?
+            .layers
+            .depthwise(self.runner.stream(), &args, (&mut dst, c.dst.layout))?;
+        Ok(())
+    }
+
+    pub(super) fn pool(&self, table: &mut Table, p: &PoolOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[p.src.slot].view();
+        let mut dst = table.u16_write[p.dst.slot].view_mut();
+        let from = Operand {
+            data: &src,
+            layout: p.src.layout,
+        };
+        let layers = &self.kernels()?.layers;
+        let to = (&mut dst, p.dst.layout);
+        if p.upsample {
+            layers.upsample2(self.runner.stream(), &p.shape, from, to)?;
+        } else {
+            layers.maxpool5(self.runner.stream(), &p.shape, from, to)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn attn_flash(&self, table: &mut Table, a: &AttnOp) -> Result<(), CudaRunError> {
+        let qkv = table.u16_read[a.qkv.slot].view();
+        let [ctx, v] = table
+            .u16_write
+            .get_disjoint_mut([a.ctx.slot, a.v.slot])
+            .map_err(|_| wrong("the fused attention"))?;
+        let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
+        self.kernels()?.conv.attn_flash(
+            self.runner.stream(),
+            &a.shape,
+            Operand {
+                data: &qkv,
+                layout: a.qkv.layout,
+            },
+            (&mut ctx_view, a.ctx.layout),
+            (&mut v_view, a.v.layout),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn attn_gemm(&self, table: &mut Table, a: &AttnGemmOp) -> Result<(), CudaRunError> {
+        let qkv = table.u16_read[a.qkv.slot].view();
+        let [ctx, v, scores, probs, vt] = table
+            .u16_write
+            .get_disjoint_mut([a.ctx.slot, a.v.slot, a.scores, a.probs, a.vt])
+            .map_err(|_| wrong("the two-product attention"))?;
+        let zeros = self
+            .zeros
+            .ok_or_else(|| CudaRunError::Operands("no zero bias for the attention".into()))?
+            .as_view();
+        self.kernels()?.conv.attn_gemm(
+            (self.runner.stream(), self.runner.norm()),
+            &a.shape,
+            Operand {
+                data: &qkv,
+                layout: a.qkv.layout,
+            },
+            (&mut ctx.view_mut(), a.ctx.layout),
+            (&mut v.view_mut(), a.v.layout),
+            (
+                &mut scores.view_mut(),
+                &mut probs.view_mut(),
+                &mut vt.view_mut(),
+            ),
+            &zeros,
+            a.tiles,
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn cast(
+        &self,
+        table: &mut Table,
+        c: &CastOp,
+        flag: Option<&mut CudaSlice<u32>>,
+    ) -> Result<(), CudaRunError> {
+        let flag =
+            flag.ok_or_else(|| CudaRunError::Operands("a cast without a flag word".into()))?;
+        let mut flag = flag.as_view_mut();
+        let layers = &self.kernels()?.layers;
+        let stream = self.runner.stream();
+        match c.to {
+            Format::F32 => {
+                let src = table.u16_read[c.src.slot].view();
+                let mut dst = table.f32_write[c.dst.slot].view_mut();
+                layers.cast_to_f32(
+                    stream,
+                    &c.shape,
+                    Operand {
+                        data: &src,
+                        layout: c.src.layout,
+                    },
+                    (&mut dst, c.dst.layout),
+                    &mut flag,
+                )?;
+            }
+            Format::F16 => {
+                let src = table.f32_read[c.src.slot].view();
+                let mut dst = table.u16_write[c.dst.slot].view_mut();
+                layers.cast_to_f16(
+                    stream,
+                    &c.shape,
+                    (&src, c.src.layout),
+                    (&mut dst, c.dst.layout),
+                    &mut flag,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}

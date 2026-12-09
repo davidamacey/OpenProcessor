@@ -12,7 +12,9 @@ impl CapturedSession {
     /// # Errors
     ///
     /// [`CudaRunError::Operands`] for a batch the session was not built for or parts of the wrong
-    /// total size; the driver's error for a failed copy, replay or read.
+    /// total size; [`CudaRunError::Fp16Overflow`] when an FP16 pass flagged a value FP16 cannot
+    /// hold (nothing is returned: the caller reruns the batch in FP32); the driver's error for a
+    /// failed copy, replay or read.
     pub fn run_from_device(
         &mut self,
         batch: usize,
@@ -25,6 +27,9 @@ impl CapturedSession {
         expect_total(parts, bound.plan().input_bytes)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
         graph.launch()?;
+        if bound.overflowed(&self.runner)? {
+            return Err(CudaRunError::Fp16Overflow);
+        }
         bound.read_output(&self.runner)
     }
 }
