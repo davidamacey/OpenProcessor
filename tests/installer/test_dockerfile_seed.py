@@ -67,18 +67,11 @@ def test_dockerfile_copies_config_templates_for_preflight_profile() -> None:
         assert not line.strip().rstrip('/').startswith('config_templates'), line
 
 
-def test_segmenter_stage_runs_on_the_fixed_runtime_set_and_installs_nothing_at_run_time() -> None:
-    """The segmenter no longer has a PyTorch base whose system python ships stale pillow, certifi,
-    filelock, dnspython and uv: it descends from ml-base on python:slim, so there are no stale system
-    copies to delete. What still has to hold is that the fixed copies come from the one pinned set
-    (the root requirements.txt), the extras install in the builder, and the runtime stage runs no pip."""
+def test_the_runtime_set_pins_the_versions_a_scan_once_flagged() -> None:
+    """The images descend from python:slim, so no stale system copy of these packages exists to delete;
+    what has to hold is that the fixed copies come from the one pinned set (the root requirements.txt)."""
     text = (REPO_ROOT / 'Dockerfile').read_text()
     assert 'pytorch/pytorch' not in text
-    assert re.search(r'^FROM ml-base AS segmenter$', text, re.M)
-    builder = _stage('builder-segmenter')
-    assert 'pip install --user --no-warn-script-location' in builder
-    assert '-r segmenter-requirements.txt' in builder
-    assert 'pip install' not in _stage('segmenter')
     pins = (REPO_ROOT / 'requirements.txt').read_text()
     floors = {
         'fastapi': (0, 162, 0),

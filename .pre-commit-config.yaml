@@ -47,7 +47,7 @@ repos:
       - id: python-check-blanket-type-ignore
       - id: python-no-eval
         # PyTorch model.eval() is safe; it is not the eval() builtin.
-        exclude: ^(export/|docker/segmenter/sam3_backend\.py)
+        exclude: ^export/
       - id: python-use-type-annotations
 
   # Every coded noqa says why. A bare `# noqa: CODE` is how a silenced rule is forgotten.
