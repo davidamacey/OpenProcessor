@@ -11,6 +11,7 @@ the reference reading of the ``source`` rules.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -276,3 +277,67 @@ def test_every_document_fault_has_a_case_and_the_root_fault_is_the_engines_own()
     assert faults[-1] == 'root_not_configured'
     assert {c['fault'] for c in SOURCE_CASES if 'fault' in c} == set(faults[:-1])
     assert sum('fault' not in c for c in SOURCE_CASES) >= 5
+
+
+# --- the tensor models of the front (card P4.4) ---------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[1]
+TENSOR_MODELS = {m['name']: m for m in PROTOCOL['tensor_models']}
+
+
+def _config_tensors(text: str, section: str) -> list[dict[str, Any]]:
+    """The ``input`` or ``output`` entries of a Triton ``config.pbtxt``: name, datatype, dims."""
+    block = re.search(rf'^{section}\s*\[(.*?)^\]', text, re.DOTALL | re.MULTILINE)
+    assert block, section
+    found = re.findall(
+        r'name:\s*"([^"]+)"\s*data_type:\s*TYPE_(\w+)\s*dims:\s*\[([^\]]*)\]', block.group(1)
+    )
+    return [
+        {'name': n, 'datatype': d, 'shape': [int(x) for x in dims.split(',')]}
+        for n, d, dims in found
+    ]
+
+
+def test_the_two_text_towers_are_the_models_the_python_callers_name() -> None:
+    from src.clients.pe_text_backends import PE_TEXT_TRITON_MODEL
+    from src.config.settings import TritonModelConfig
+
+    assert set(TENSOR_MODELS) == {PE_TEXT_TRITON_MODEL, TritonModelConfig.CLIP_TEXT_MODEL}
+
+
+@pytest.mark.parametrize('name', sorted(TENSOR_MODELS))
+def test_each_tensor_model_is_what_its_triton_config_declares(name: str) -> None:
+    text = (REPO / 'models' / name / 'config.pbtxt').read_text(encoding='utf-8')
+    model = TENSOR_MODELS[name]
+    batch = re.search(r'max_batch_size:\s*(\d+)', text)
+    assert batch
+    assert model['max_batch_size'] == int(batch.group(1))
+    for section, key in (('input', 'inputs'), ('output', 'outputs')):
+        assert model[key] == _config_tensors(text, section), (name, key)
+
+
+def test_the_tensor_rules_are_distinct_from_the_photo_rules_and_name_every_refusal() -> None:
+    ids = [r['id'] for r in PROTOCOL['tensor_request_rules']]
+    assert len(ids) == len(set(ids))
+    assert set(ids).isdisjoint(r['id'] for r in PROTOCOL['request_rules'])
+    assert {
+        'tensor_input_count', 'tensor_unknown_input', 'tensor_missing_input',
+        'tensor_unknown_output', 'tensor_datatype', 'tensor_shape', 'tensor_batch_size',
+        'tensor_batch_mismatch', 'tensor_byte_size',
+    } <= set(ids)  # fmt: skip
+    assert [c['status'] for c in PROTOCOL['tensor_check_order']] == [
+        'NOT_FOUND',
+        'INVALID_ARGUMENT',
+        'UNAVAILABLE',
+    ]
+
+
+def test_the_committed_frame_engine_contract_is_what_the_script_renders() -> None:
+    """Contract drift: a table edited in the script and not regenerated (or the file by hand)."""
+    import sys
+
+    sys.path.insert(0, str(REPO / 'scripts' / 'codegen'))
+    import frame_engine_contract
+
+    committed = (CONTRACTS / 'frame_engine_v1.json').read_text(encoding='utf-8')
+    assert committed == frame_engine_contract.render_protocol_json()

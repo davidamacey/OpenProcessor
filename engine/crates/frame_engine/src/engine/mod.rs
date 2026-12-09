@@ -21,6 +21,7 @@ use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use gpu_frame::OutputTensor;
 use gpu_frame::model_server::RegistrationCause;
 use gpu_frame::{Context, DeviceCap, FramePool, InputMode, ModelServer, ModelServerConfig, Region};
 use tokio::sync::Notify;
@@ -34,8 +35,9 @@ use crate::photo::budget::{GpuBudget, HostDecodeBudget};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
-use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError};
+use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use crate::settings::{Settings, Transport, parse_bus_id};
+use crate::wire::contract::contract;
 use crate::wire::request::RequestError;
 use op_local_file::FileRef;
 use op_storage::local::prepare_landing;
@@ -414,6 +416,19 @@ impl Pipeline for GpuPipeline {
                 self.gpu.lane_count()
             );
         }
+    }
+
+    fn tensor_model_ready(&self, model: &str) -> bool {
+        contract().tensor_model(model).is_some()
+    }
+
+    async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+        let answer = self.gpu.infer_host(call).await;
+        if let Err(PipelineError::ContextLost(why)) = &answer {
+            self.ready.store(false, Ordering::Release);
+            self.count_lost(why);
+        }
+        answer
     }
 
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {

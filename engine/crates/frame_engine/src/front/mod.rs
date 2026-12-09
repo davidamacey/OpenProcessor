@@ -23,6 +23,7 @@
 
 mod response;
 mod serve;
+mod tensor;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -179,7 +180,10 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
     ) -> Result<Response<ModelReadyResponse>, Status> {
         let request = request.into_inner();
         let c = contract();
-        let ready = request.name == c.model.name
+        let served = request.name == c.model.name
+            || (tensor::model(&request.name).is_some()
+                && self.state.pipeline.tensor_model_ready(&request.name));
+        let ready = served
             && c.model_ready.versions_accepted.contains(&request.version)
             && self.state.ready();
         Ok(Response::new(ModelReadyResponse { ready }))
@@ -191,6 +195,18 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
     ) -> Result<Response<ModelMetadataResponse>, Status> {
         let request = request.into_inner();
         let c = contract();
+        if let Some(model) = tensor::model(&request.name) {
+            let shaped = |t: &crate::wire::contract::Tensor| {
+                tensor_metadata(&t.name, &t.datatype, &tensor::metadata_shape(t))
+            };
+            return Ok(Response::new(ModelMetadataResponse {
+                name: model.name.clone(),
+                versions: vec![c.model.version.clone()],
+                platform: c.model.platform.clone(),
+                inputs: model.inputs.iter().map(shaped).collect(),
+                outputs: model.outputs.iter().map(shaped).collect(),
+            }));
+        }
         if request.name != c.model.name {
             return Err(unknown_model(&request.name));
         }
@@ -219,6 +235,12 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         let arrived = Instant::now();
         let request = request.into_inner();
         let state = &self.state;
+        if let Some(model) = tensor::model(&request.model_name) {
+            return self
+                .infer_tensor(model, request, arrived)
+                .await
+                .map(Response::new);
+        }
         if request.model_name != contract().model.name {
             return Err(unknown_model(&request.model_name));
         }
