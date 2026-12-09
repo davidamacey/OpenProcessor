@@ -16,6 +16,7 @@ use crate::reference::yolo::{
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
 mod clip;
+mod fp16;
 mod nms;
 mod segpose;
 mod vit;
@@ -36,6 +37,10 @@ pub enum HostError {
     /// The weights, offsets or input do not fit the program.
     #[error("{0}")]
     Operands(String),
+    /// An FP16 step produced a value that is not finite (a sum past 65504): the batch needs the FP32
+    /// path. A typed result, never a silently wrong answer.
+    #[error("an FP16 activation overflowed; rerun the batch in FP32")]
+    Fp16Overflow,
 }
 
 /// A buffer's byte offset in the arena for each [`BufferId`], and the arena's size: the result
@@ -74,6 +79,8 @@ struct Memory<'a> {
     batch: usize,
     /// The token ids of a token program, `[batch][len]`; empty for planar input.
     ids: &'a [i32],
+    /// Whether an FP16 step produced a value that is not finite (FP16 runs only).
+    overflow: bool,
 }
 
 impl Memory<'_> {
@@ -166,6 +173,32 @@ pub fn run(
     run_with(program, weights, arena, batch, input, &[])
 }
 
+/// [`run`] in FP16: the steps that have FP16 kernels run their emulations (module `fp16`), the heads
+/// stay the FP32 island. The weights are the FP32 host list; dense convolution weights are rounded to
+/// FP16 as the device holds them. The arena is the FP32 plan (values are FP16-valued words).
+///
+/// # Errors
+///
+/// As [`run`]; [`HostError::Operands`] also for a convolution input that is not a multiple of 8
+/// channels or a step with no FP16 form (the max-blur pool); [`HostError::Fp16Overflow`] when an FP16
+/// step's result is not finite.
+pub fn run_fp16(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: &[u8],
+) -> Result<Vec<f32>, HostError> {
+    execute(
+        program,
+        weights,
+        arena,
+        batch,
+        (Input::Planes(input), Mode::Fp16),
+        &[],
+    )
+}
+
 /// [`run`] with `feeds` written into their buffers first.
 ///
 /// # Errors
@@ -180,7 +213,14 @@ pub fn run_with(
     input: &[u8],
     feeds: &[Feed<'_>],
 ) -> Result<Vec<f32>, HostError> {
-    execute(program, weights, arena, batch, Input::Planes(input), feeds)
+    execute(
+        program,
+        weights,
+        arena,
+        batch,
+        (Input::Planes(input), Mode::Fp32),
+        feeds,
+    )
 }
 
 /// Runs a program fed token ids (`[batch][len]`, each in `0..vocab`) and returns the output buffer.
@@ -196,7 +236,21 @@ pub fn run_tokens(
     batch: usize,
     ids: &[i32],
 ) -> Result<Vec<f32>, HostError> {
-    execute(program, weights, arena, batch, Input::Tokens(ids), &[])
+    execute(
+        program,
+        weights,
+        arena,
+        batch,
+        (Input::Tokens(ids), Mode::Fp32),
+        &[],
+    )
+}
+
+/// The precision of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Fp32,
+    Fp16,
 }
 
 fn execute(
@@ -204,7 +258,7 @@ fn execute(
     weights: &[Vec<f32>],
     arena: &Arena,
     batch: usize,
-    input: Input<'_>,
+    (input, mode): (Input<'_>, Mode),
     feeds: &[Feed<'_>],
 ) -> Result<Vec<f32>, HostError> {
     program.validate()?;
@@ -221,12 +275,29 @@ fn execute(
         program,
         batch,
         ids,
+        overflow: false,
     };
     for feed in feeds {
         let bits: Vec<u32> = feed.data.iter().map(|v| v.to_bits()).collect();
         mem.write_words(feed.buffer, &bits);
     }
     for step in &program.steps {
+        if mode == Mode::Fp16 && fp16::is_fp16_step(step) {
+            match step {
+                Step::First(f) => fp16::first(&mut mem, weights, f, planes),
+                Step::Conv(c) => fp16::convolve(&mut mem, weights, c)?,
+                Step::MaxPool5(p) => fp16::pool(&mut mem, p, false),
+                Step::Upsample2(p) => fp16::pool(&mut mem, p, true),
+                Step::Attn(a) => fp16::attention(&mut mem, a),
+                _ => {}
+            }
+            continue;
+        }
+        if mode == Mode::Fp16 && matches!(step, Step::MaxBlur(_)) {
+            return Err(HostError::Operands(
+                "the max-blur pool has no FP16 form".to_owned(),
+            ));
+        }
         match step {
             Step::First(f) => first(&mut mem, weights, f, planes),
             Step::Conv(c) => convolve(&mut mem, weights, c),
@@ -258,6 +329,9 @@ fn execute(
             Step::Gather(g) => clip::gather(&mut mem, weights, g),
             Step::PoolEot(p) => clip::eot(&mut mem, p),
         }
+    }
+    if mem.overflow {
+        return Err(HostError::Fp16Overflow);
     }
     let out = program.output;
     Ok(mem

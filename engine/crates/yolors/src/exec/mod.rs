@@ -42,6 +42,17 @@ pub enum RunError {
     EmptyBatch,
 }
 
+/// What a run at a requested precision produced.
+#[derive(Debug)]
+pub struct Outcome {
+    /// Each image's answer.
+    pub answers: Vec<Answer>,
+    /// The precision the answers were computed in.
+    pub precision: plan::Precision,
+    /// Whether an FP16 run overflowed and the batch was rerun in FP32 (then `precision` is FP32).
+    pub fell_back: bool,
+}
+
 impl HostSession {
     /// A session for `spec` at `input_hw` with the weights (re-laid, in the lowering's order).
     ///
@@ -81,5 +92,49 @@ impl HostSession {
         let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
         let rows = host::run(&self.program, &self.weights, &arena, batch, input)?;
         Ok(Answer::split(&self.shape, &rows, batch))
+    }
+
+    /// [`Self::run`] at `precision`. An FP16 run whose activations overflow (a result that is not finite)
+    /// is rerun in FP32 and says so in [`Outcome::fell_back`]: a typed result, never an FP16 answer
+    /// computed from infinities.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError`] for an empty batch, an input of the wrong size, or a program with no FP16 form
+    /// (a convolution input that is not a multiple of 8 channels, the max-blur pool).
+    pub fn run_at(
+        &self,
+        precision: plan::Precision,
+        batch: usize,
+        input: &[u8],
+    ) -> Result<Outcome, RunError> {
+        if batch == 0 {
+            return Err(RunError::EmptyBatch);
+        }
+        let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
+        if precision == plan::Precision::Fp16 {
+            match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
+                Ok(rows) => {
+                    return Ok(Outcome {
+                        answers: Answer::split(&self.shape, &rows, batch),
+                        precision,
+                        fell_back: false,
+                    });
+                }
+                Err(HostError::Fp16Overflow) => {
+                    return Ok(Outcome {
+                        answers: self.run(batch, input)?,
+                        precision: plan::Precision::Fp32,
+                        fell_back: true,
+                    });
+                }
+                Err(other) => return Err(other.into()),
+            }
+        }
+        Ok(Outcome {
+            answers: self.run(batch, input)?,
+            precision,
+            fell_back: false,
+        })
     }
 }
