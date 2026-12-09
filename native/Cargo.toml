@@ -41,23 +41,23 @@ clap = { version = "=4.6.10", default-features = false }
 crossbeam-channel = "=0.5.17"
 crc32fast = "=1.5.6"
 cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cuda-13020", "dynamic-loading"] }
-deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
+deadpool-postgres = { version = "=0.15.0", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }
-http = "=1.5.0"
+http = "=1.6.0"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
 img-parts = "=0.4.2"
-ipnet = "=2.12.2"
+ipnet = "=2.12.3"
 jni = "=0.22.4"
 krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
-lopdf = { version = "=0.47.0", default-features = false }
+lopdf = { version = "=0.48.0", default-features = false }
 mp4-atom = { version = "=0.17.1", default-features = false, features = ["tokio"] }
-murmur3 = "=0.5.2"
+murmur3 = "=0.6.1"
 nvml-wrapper = "=0.13.0"
 object_store = { version = "=0.14.2", default-features = false }
 png = "=0.18.1"
@@ -65,11 +65,11 @@ prometheus-client = "=0.26.0"
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 prost = "=0.14.6"
 protox = "=0.10.0"
-rcgen = { version = "=0.14.10", default-features = false }
+rcgen = { version = "=0.14.11", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false }
 rusqlite = { version = "=0.43.0", default-features = false }
 rustix = "=1.1.6"
-rustls = { version = "=0.23.46", default-features = false }
+rustls = { version = "=0.23.48", default-features = false }
 rustls-platform-verifier = "=0.7.1"
 rustybuzz = "=0.20.1"
 schemars = { version = "=1.2.3", default-features = false }
@@ -86,7 +86,7 @@ thiserror = "=2.0.21"
 thumbhash = "=0.1.0"
 tiff = "=0.11.3"
 tokio = { version = "=1.54.1", default-features = false }
-tokio-postgres = "=0.7.18"
+tokio-postgres = "=0.7.19"
 tokio-postgres-rustls = { version = "=0.14.0", default-features = false }
 tokio-rustls = { version = "=0.26.6", default-features = false }
 tokio-stream = "=0.1.19"
@@ -109,7 +109,7 @@ unicode-general-category = "=1.1.0"
 uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
 # The certificate parser the phone core reads a pinned key with (already in the lock through other crates).
-x509-cert = { version = "=0.2.5", default-features = false }
+x509-cert = { version = "=0.3.1", default-features = false }
 xmp-writer = "=0.3.3"
 # The JPEG decoder krilla and `image` already use: `op_print ground` reads the pixels under a caption with it.
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std", "x86", "neon"] }

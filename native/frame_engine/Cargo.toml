@@ -42,7 +42,7 @@ libheif-rs = { version = "=3.0.0", default-features = false, features = ["v1_17"
 # Reads the size of an embedded `data:` raster from its header before resvg decodes it (`host/svg.rs`);
 # already in the lock through `usvg` (MIT).
 imagesize = "=0.15.0"
-memchr = "=2.8.3"
+memchr = "=2.8.4"
 # the SVD, determinant, rank and inverse of the face alignment (plan 17 section 3)
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
 # PNG pixels with the checksum policy Pillow has (`host/png.rs`); the `image` crate fixes it.
@@ -83,7 +83,7 @@ turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
-http = "=1.5.0"
+http = "=1.6.0"
 hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
