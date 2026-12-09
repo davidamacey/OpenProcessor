@@ -32,6 +32,27 @@ pub fn tiny() -> (Manifest, Spec) {
     (manifest, spec)
 }
 
+/// The one-class tiny YOLO26 model whose class tower keeps the width of a 20-class model (`make_fixtures.py
+/// --wide-cls`): the weights' width is 20, the width `Detect.__init__` builds for one class is 8.
+pub fn wide_cls_dir() -> PathBuf {
+    fixtures().join("tiny_detect_wide_cls")
+}
+
+/// Its manifest and architecture.
+pub fn wide_cls() -> (Manifest, Spec) {
+    let manifest = Manifest::read(&wide_cls_dir()).expect("the fixture's model.json");
+    let template = Template::builtin("yolo26", Task::Detect)
+        .expect("the yolo26 template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+    (manifest, spec)
+}
+
+/// The goldens `PyTorch` wrote for the one-class wide-tower model.
+pub fn wide_cls_golden() -> Weights {
+    Weights::read(&wide_cls_dir().join("golden.safetensors")).expect("golden.safetensors")
+}
+
 /// The tiny YOLO26 model with every channel count a multiple of 8 (width 0.25, depth 0.33, at most 256 channels: the
 /// tensor-core convolution needs it), written by `make_fixtures.py` with `SCALE = [0.33, 0.25, 256]`;
 /// only its manifest and weights are committed (no goldens: the FP16 tests compare against the

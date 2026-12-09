@@ -374,9 +374,9 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
         .last()
         .map(|l| l.module.clone())
         .ok_or_else(|| SpecError::Live("the model has no layers".to_owned()))?;
-    let (reg_max, end2end, strides) = match (&last, head) {
-        (Module::Classify, None) => (1, false, Vec::new()),
-        (m, Some(h)) if m.reads_levels() => (h.reg_max, h.end2end, h.strides),
+    let (reg_max, end2end, strides, class_hidden) = match (&last, head) {
+        (Module::Classify, None) => (1, false, Vec::new(), None),
+        (m, Some(h)) if m.reads_levels() => (h.reg_max, h.end2end, h.strides, Some(h.class_hidden)),
         _ => return live_error("the last layer is not a head of the task".to_owned()),
     };
     let nms = postprocess(&live.postprocess, (&last, end2end))?;
@@ -388,6 +388,7 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
         reg_max,
         end2end,
         strides,
+        class_hidden,
         nms,
         layers,
     })
@@ -440,6 +441,48 @@ struct Head {
     reg_max: usize,
     end2end: bool,
     strides: Vec<usize>,
+    class_hidden: usize,
+}
+
+/// The hidden width of the class towers, read from the converter's description of the class branch.
+///
+/// Ultralytics 8.4.220 `nn/modules/head.py` builds each level's tower
+/// (`Sequential(Sequential(DWConv, Conv 1x1), Sequential(DWConv, Conv 1x1), Conv2d 1x1)`) with
+/// `c3 = max(ch[0], min(nc, 100))` at construction (`Detect.__init__`, `v10Detect`'s `one2one_cv3` the same), but a
+/// trained model that is given other classes keeps the tower it was built with and has only its last convolution
+/// replaced, so the formula of the class count is not the width the weights have. The tower itself is the source:
+/// every pointwise convolution of every level must have one width, and the last convolution reads it and writes
+/// the classes.
+fn class_hidden(
+    at: &At<'_>,
+    m: &LiveModule,
+    (branch, levels, nc): (&str, usize, usize),
+) -> Result<usize, SpecError> {
+    let mut width = None;
+    for tower in numbered(at, at.child(m, branch)?, levels, "the class branch")? {
+        let parts = numbered(at, tower, 3, "a class tower")?;
+        for block in &parts[..2] {
+            let pair = numbered(at, block, 2, "a class tower block")?;
+            at.expect(pair[0], "DWConv", "a class tower's depthwise convolution")?;
+            let point = conv(at, pair[1], "a class tower's pointwise convolution", "silu")?;
+            at.same("a class tower's pointwise kernel", point.k, 1)?;
+            at.same("a class tower's pointwise stride", point.s, 1)?;
+            let first = *width.get_or_insert(point.c2);
+            at.same("a class tower's hidden width", point.c2, first)?;
+        }
+        at.expect(parts[2], "Conv2d", "a class tower's output convolution")?;
+    }
+    let hidden = width.ok_or_else(|| at.bad("the class branch has no levels".to_owned()))?;
+    for tower in numbered(at, at.child(m, branch)?, levels, "the class branch")? {
+        let out = at.child(tower, "2")?;
+        at.same(
+            "the class convolution's inputs",
+            at.count(out, "c1")?,
+            hidden,
+        )?;
+        at.same("the class convolution's outputs", at.count(out, "c2")?, nc)?;
+    }
+    Ok(hidden)
 }
 
 fn detect_attrs(
@@ -479,10 +522,16 @@ fn detect_attrs(
         .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
         .collect();
     at.same("the stride count", strides.len(), inputs)?;
+    let class_hidden = class_hidden(
+        at,
+        m,
+        (&format!("{prefix}cv3"), inputs, manifest.num_classes),
+    )?;
     Ok(Head {
         reg_max: at.count(m, "reg_max")?,
         end2end,
         strides,
+        class_hidden,
     })
 }
 
