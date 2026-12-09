@@ -2,6 +2,7 @@
 # Workspace layout and inheritance: https://doc.rust-lang.org/cargo/reference/workspaces.html
 [workspace]
 members = [
+    "crates/faces_rs",
     "crates/gpu_frame",
     "crates/gpu_kernels_ptx_sm75",
     "crates/gpu_kernels_ptx_sm80",

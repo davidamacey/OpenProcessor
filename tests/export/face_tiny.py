@@ -41,13 +41,13 @@ class _Builder:
         self.inits.append(numpy_helper.from_array(np.asarray(array), name))
         return name
 
-    def weights(self, oc: int, ic: int, k: int) -> tuple[str, str]:
-        w = (self.rng.standard_normal((oc, ic, k, k)) * (1.6 / np.sqrt(ic * k * k))).astype(_F32)
+    def weights(self, oc: int, ic: int, k: int, gain: float = 1.1) -> tuple[str, str]:
+        w = (self.rng.standard_normal((oc, ic, k, k)) * (gain / np.sqrt(ic * k * k))).astype(_F32)
         b = (self.rng.standard_normal(oc) * 0.1).astype(_F32)
         return self.const(w), self.const(b)
 
-    def conv(self, x: str, oc: int, ic: int, k: int, stride: int = 1) -> str:
-        w, b = self.weights(oc, ic, k)
+    def conv(self, x: str, oc: int, ic: int, k: int, stride: int = 1, gain: float = 1.1) -> str:
+        w, b = self.weights(oc, ic, k, gain)
         out = self.name()
         self.nodes.append(
             helper.make_node(
@@ -171,11 +171,12 @@ def build_scrfd(cfg: ScrfdConfig = ScrfdConfig(), *, batched: bool = True) -> on
         for _ in range(cfg.tower):
             t = b.op('Relu', [b.conv(t, cfg.feat, ic, 3)])
             ic = cfg.feat
-        cls = b.conv(t, cfg.anchors, ic, 3)
-        reg = b.conv(t, 4 * cfg.anchors, ic, 3)
+        # Output convolutions of a trained head are small: distances of a few strides, not hundreds.
+        cls = b.conv(t, cfg.anchors, ic, 3, gain=0.6)
+        reg = b.conv(t, 4 * cfg.anchors, ic, 3, gain=0.3)
         scale = b.const(np.asarray(0.7 + 0.2 * level, dtype=_F32), 'scale')
         reg = b.op('Mul', [reg, scale])
-        kps = b.conv(t, 10 * cfg.anchors, ic, 3)
+        kps = b.conv(t, 10 * cfg.anchors, ic, 3, gain=0.3)
 
         def flat(src: str, per: int, name: str, sigmoid: bool = False) -> None:
             perm = [0, 2, 3, 1] if batched else [2, 3, 0, 1]
