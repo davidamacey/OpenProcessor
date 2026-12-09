@@ -13,17 +13,8 @@ rule_files:
 # `service` label (the compose service name, set below from the DNS name) is the stable key:
 # dashboards and alerts aggregate by `service` or `job`, never by `instance` or `container`.
 scrape_configs:
-  - job_name: 'triton'
-    dns_sd_configs:
-      - names: ['triton-server']
-        type: A
-        port: 8002
-    relabel_configs:
-      - source_labels: [__meta_dns_name]
-        target_label: service
-
-  # The frame engine (GPU decode and prep): op_frame_engine_stage_* and its overload,
-  # region and outcome counters. One target per engine replica.
+  # The frame engine (GPU decode and prep, and every model, in process): op_frame_engine_stage_*,
+  # op_frame_engine_model_* and its overload, region and outcome counters. One target per engine replica.
   - job_name: 'frame-engine'
     dns_sd_configs:
       - names: ['frame-engine']

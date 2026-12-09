@@ -2,9 +2,9 @@ apiVersion: 1
 
 providers:
   # Dashboards from the 'dashboards' directory
-  - name: 'Triton Dashboards'
+  - name: 'OpenProcessor Dashboards'
     orgId: 1
-    folder: 'Triton Inference Server'
+    folder: 'OpenProcessor'
     type: file
     disableDeletion: false
     updateIntervalSeconds: 10

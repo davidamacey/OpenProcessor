@@ -1121,7 +1121,7 @@
     },
     {
       "type": "row",
-      "title": "Triton view",
+      "title": "Frame engine view",
       "id": 23,
       "collapsed": false,
       "gridPos": {
@@ -1144,14 +1144,14 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "What Triton itself reports; compare with DCGM to see how much of the card is not Triton."
+        "content": "What the frame engine itself reports (its models, in process); compare with DCGM to see how much of the card is not the engine."
       },
       "transparent": true
     },
     {
       "type": "timeseries",
-      "title": "Triton GPU memory used",
-      "description": "",
+      "title": "Engine model device memory",
+      "description": "Device bytes of weights leased to each model of the frame engine.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -1162,8 +1162,8 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "nv_gpu_memory_used_bytes",
-          "legendFormat": "{{gpu_uuid}}",
+          "expr": "sum by (model) (op_frame_engine_model_device_bytes)",
+          "legendFormat": "{{model}}",
           "refId": "A"
         }
       ],
@@ -1211,8 +1211,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Triton GPU utilization",
-      "description": "",
+      "title": "Engine model busy share",
+      "description": "Seconds per second each model of the frame engine spent running batches, as a percentage.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -1223,8 +1223,8 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "100 * nv_gpu_utilization",
-          "legendFormat": "{{gpu_uuid}}",
+          "expr": "100 * sum by (model) (rate(op_frame_engine_model_compute_seconds_total[$__rate_interval]))",
+          "legendFormat": "{{model}}",
           "refId": "A"
         }
       ],

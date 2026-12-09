@@ -2,12 +2,12 @@
 //
 // Replaces the former Promtail setup (Promtail is EOL since 2026-03-02).
 // Same topology: discover containers over the Docker socket, keep only
-// the Triton, FastAPI and worker services, label with container + stream, and
+// the frame engine, FastAPI and worker services, label with container + stream, and
 // push to Loki.
 //
 // Scope: only containers of THIS compose project. The Docker socket shows
 // every container on the host, and container-name suffixes such as
-// "-triton" / "-api" also match other stacks, so the filter is the
+// "-frame-engine" / "-api" also match other stacks, so the filter is the
 // com.docker.compose.project label, compared with OP_LOG_PROJECT (set from
 // COMPOSE_PROJECT_NAME in docker-compose.yml), then the compose service.
 
@@ -16,8 +16,8 @@ discovery.docker "containers" {
   refresh_interval = "5s"
 }
 
-// Triton server logs
-discovery.relabel "triton" {
+// Frame engine logs
+discovery.relabel "engine" {
   targets = discovery.docker.containers.targets
 
   rule {
@@ -27,7 +27,7 @@ discovery.relabel "triton" {
   }
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "triton-server"
+    regex         = "frame-engine"
     action        = "keep"
   }
   rule {
@@ -40,7 +40,7 @@ discovery.relabel "triton" {
   }
   rule {
     target_label = "job"
-    replacement  = "triton"
+    replacement  = "frame-engine"
   }
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
@@ -114,9 +114,9 @@ discovery.relabel "workers" {
   }
 }
 
-loki.source.docker "triton" {
+loki.source.docker "engine" {
   host       = "unix:///var/run/docker.sock"
-  targets    = discovery.relabel.triton.output
+  targets    = discovery.relabel.engine.output
   forward_to = [loki.write.default.receiver]
 }
 
