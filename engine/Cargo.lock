@@ -1804,6 +1804,7 @@ name = "gpu_track"
 version = "0.7.0"
 dependencies = [
  "nalgebra",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
