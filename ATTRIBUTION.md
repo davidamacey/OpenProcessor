@@ -1212,6 +1212,19 @@ The phone apps are released with **fastlane 2.242.0** (https://github.com/fastla
 
 ---
 
+## WebM and Matroska reader (`engine/crates/gpu_video`, video)
+
+### Repository Information
+
+- **Crate (exact pin, `engine/Cargo.toml`):** `matroska-demuxer` 0.8.1 (https://docs.rs/matroska-demuxer/0.8.1/matroska_demuxer/)
+- **License:** Zlib OR MIT OR Apache-2.0, used under MIT.
+
+### Usage in This Project
+
+- `engine/crates/gpu_video/src/matroska.rs` reads the first video track of a WebM or Matroska file into decoder packets in decode order and seeks to the key frame at or before a time. The crate is not vendored or modified; the codec records (`avcC`, `hvcC`, `av1C`) and the packet framing are this project's.
+
+---
+
 ## Caption files (Python package of video)
 
 ### Repository Information
