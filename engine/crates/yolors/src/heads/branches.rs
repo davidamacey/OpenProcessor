@@ -64,6 +64,8 @@ pub(super) struct Trunk {
     pub prefix: &'static str,
     /// Box channels: `4 * reg_max` bins, or the four distances.
     pub bins: usize,
+    /// The class towers' hidden width, as the weights have it.
+    pub class_hidden: usize,
 }
 
 impl Trunk {
@@ -80,12 +82,16 @@ impl Trunk {
     ) -> Result<Self, SpecError> {
         let levels: Vec<Map> = from.iter().map(|f| values[*f]).collect();
         let geometry = three_levels(lw, spec, &levels)?;
+        let class_hidden = spec.class_hidden.ok_or_else(|| {
+            SpecError::NotBuilt("a head whose spec records no class tower width".to_owned())
+        })?;
         Ok(Self {
             nc: spec.class_names.len(),
             anchors: geometry.anchors(),
             name: format!("model.{index}"),
             prefix: if spec.end2end { "one2one_" } else { "" },
             bins: 4 * spec.reg_max,
+            class_hidden,
             levels,
             geometry,
         })
@@ -93,8 +99,8 @@ impl Trunk {
 
     /// The branches every head has, per level: the box branch (`cv2`) into `raw` and the class branch
     /// (`cv3`) into `cls`; `more` adds the head's own (`cv4`) with the level's index, its input map and its
-    /// first row in the flat buffers. The hidden widths come from the first level's channels, for every
-    /// level (`Detect.__init__`).
+    /// first row in the flat buffers. The box branch's hidden width comes from the first level's channels, for every
+    /// level (`Detect.__init__`); the class towers' is [`Spec::class_hidden`](crate::arch::spec::Spec::class_hidden).
     pub(super) fn branches(
         &self,
         lw: &mut Lowering,
@@ -102,10 +108,7 @@ impl Trunk {
         mut more: impl FnMut(&mut Lowering, (usize, Map, usize)),
     ) {
         let first = self.geometry.maps[0].view.c;
-        let (c2, c3) = (
-            16.max(first / 4).max(self.bins),
-            first.max(self.nc.min(100)),
-        );
+        let (c2, c3) = (16.max(first / 4).max(self.bins), self.class_hidden);
         let (name, prefix) = (&self.name, self.prefix);
         let mut row_off = 0;
         for (l, x) in self.levels.iter().enumerate() {

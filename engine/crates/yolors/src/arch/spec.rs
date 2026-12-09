@@ -282,6 +282,9 @@ pub struct Spec {
     /// The head's stride per level; empty for a spec built from a template alone, which knows no
     /// input size.
     pub strides: Vec<usize>,
+    /// The hidden width of the head's class towers, which the weights fix (a model given other classes keeps
+    /// its tower); `None` for a classifier and for a spec built from a template alone, which knows no weights.
+    pub class_hidden: Option<usize>,
     /// The suppression of a head that needs one (every one-to-many head: YOLO11's detect, segment, pose and
     /// oriented-box heads); `None` for
     /// the NMS-free heads and a template alone, which does not know the recipe.
@@ -410,6 +413,7 @@ impl Spec {
             reg_max: template.reg_max,
             end2end: template.end2end,
             strides: Vec::new(),
+            class_hidden: None,
             nms: None,
             layers,
         })

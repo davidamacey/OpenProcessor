@@ -1,0 +1,959 @@
+{
+  "architecture": "yolo26",
+  "end2end": true,
+  "layers": [
+    "Conv",
+    "Conv",
+    "C3k2",
+    "Conv",
+    "C3k2",
+    "Conv",
+    "C3k2",
+    "Conv",
+    "C3k2",
+    "SPPF",
+    "C2PSA",
+    "Upsample",
+    "Concat",
+    "C3k2",
+    "Upsample",
+    "Concat",
+    "C3k2",
+    "Conv",
+    "Concat",
+    "C3k2",
+    "Conv",
+    "Concat",
+    "C3k2",
+    "Detect"
+  ],
+  "nc": 1,
+  "reg_max": 1,
+  "scale": "t",
+  "strides": [
+    8.0,
+    16.0,
+    32.0
+  ],
+  "task": "detect",
+  "tensors": {
+    "model.0.conv.bias": [
+      8
+    ],
+    "model.0.conv.weight": [
+      8,
+      3,
+      3,
+      3
+    ],
+    "model.1.conv.bias": [
+      8
+    ],
+    "model.1.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.10.cv1.conv.bias": [
+      32
+    ],
+    "model.10.cv1.conv.weight": [
+      32,
+      32,
+      1,
+      1
+    ],
+    "model.10.cv2.conv.bias": [
+      32
+    ],
+    "model.10.cv2.conv.weight": [
+      32,
+      32,
+      1,
+      1
+    ],
+    "model.10.m.0.attn.pe.conv.bias": [
+      16
+    ],
+    "model.10.m.0.attn.pe.conv.weight": [
+      16,
+      1,
+      3,
+      3
+    ],
+    "model.10.m.0.attn.proj.conv.bias": [
+      16
+    ],
+    "model.10.m.0.attn.proj.conv.weight": [
+      16,
+      16,
+      1,
+      1
+    ],
+    "model.10.m.0.attn.qkv.conv.bias": [
+      32
+    ],
+    "model.10.m.0.attn.qkv.conv.weight": [
+      32,
+      16,
+      1,
+      1
+    ],
+    "model.10.m.0.ffn.0.conv.bias": [
+      32
+    ],
+    "model.10.m.0.ffn.0.conv.weight": [
+      32,
+      16,
+      1,
+      1
+    ],
+    "model.10.m.0.ffn.1.conv.bias": [
+      16
+    ],
+    "model.10.m.0.ffn.1.conv.weight": [
+      16,
+      32,
+      1,
+      1
+    ],
+    "model.13.cv1.conv.bias": [
+      16
+    ],
+    "model.13.cv1.conv.weight": [
+      16,
+      48,
+      1,
+      1
+    ],
+    "model.13.cv2.conv.bias": [
+      16
+    ],
+    "model.13.cv2.conv.weight": [
+      16,
+      24,
+      1,
+      1
+    ],
+    "model.13.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.13.m.0.cv1.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.13.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.13.m.0.cv2.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.13.m.0.cv3.conv.bias": [
+      8
+    ],
+    "model.13.m.0.cv3.conv.weight": [
+      8,
+      8,
+      1,
+      1
+    ],
+    "model.13.m.0.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.13.m.0.m.0.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.13.m.0.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.13.m.0.m.0.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.13.m.0.m.1.cv1.conv.bias": [
+      4
+    ],
+    "model.13.m.0.m.1.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.13.m.0.m.1.cv2.conv.bias": [
+      4
+    ],
+    "model.13.m.0.m.1.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.16.cv1.conv.bias": [
+      8
+    ],
+    "model.16.cv1.conv.weight": [
+      8,
+      32,
+      1,
+      1
+    ],
+    "model.16.cv2.conv.bias": [
+      8
+    ],
+    "model.16.cv2.conv.weight": [
+      8,
+      12,
+      1,
+      1
+    ],
+    "model.16.m.0.cv1.conv.bias": [
+      2
+    ],
+    "model.16.m.0.cv1.conv.weight": [
+      2,
+      4,
+      1,
+      1
+    ],
+    "model.16.m.0.cv2.conv.bias": [
+      2
+    ],
+    "model.16.m.0.cv2.conv.weight": [
+      2,
+      4,
+      1,
+      1
+    ],
+    "model.16.m.0.cv3.conv.bias": [
+      4
+    ],
+    "model.16.m.0.cv3.conv.weight": [
+      4,
+      4,
+      1,
+      1
+    ],
+    "model.16.m.0.m.0.cv1.conv.bias": [
+      2
+    ],
+    "model.16.m.0.m.0.cv1.conv.weight": [
+      2,
+      2,
+      3,
+      3
+    ],
+    "model.16.m.0.m.0.cv2.conv.bias": [
+      2
+    ],
+    "model.16.m.0.m.0.cv2.conv.weight": [
+      2,
+      2,
+      3,
+      3
+    ],
+    "model.16.m.0.m.1.cv1.conv.bias": [
+      2
+    ],
+    "model.16.m.0.m.1.cv1.conv.weight": [
+      2,
+      2,
+      3,
+      3
+    ],
+    "model.16.m.0.m.1.cv2.conv.bias": [
+      2
+    ],
+    "model.16.m.0.m.1.cv2.conv.weight": [
+      2,
+      2,
+      3,
+      3
+    ],
+    "model.17.conv.bias": [
+      8
+    ],
+    "model.17.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.19.cv1.conv.bias": [
+      16
+    ],
+    "model.19.cv1.conv.weight": [
+      16,
+      24,
+      1,
+      1
+    ],
+    "model.19.cv2.conv.bias": [
+      16
+    ],
+    "model.19.cv2.conv.weight": [
+      16,
+      24,
+      1,
+      1
+    ],
+    "model.19.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.19.m.0.cv1.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.19.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.19.m.0.cv2.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.19.m.0.cv3.conv.bias": [
+      8
+    ],
+    "model.19.m.0.cv3.conv.weight": [
+      8,
+      8,
+      1,
+      1
+    ],
+    "model.19.m.0.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.19.m.0.m.0.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.19.m.0.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.19.m.0.m.0.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.19.m.0.m.1.cv1.conv.bias": [
+      4
+    ],
+    "model.19.m.0.m.1.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.19.m.0.m.1.cv2.conv.bias": [
+      4
+    ],
+    "model.19.m.0.m.1.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.2.cv1.conv.bias": [
+      4
+    ],
+    "model.2.cv1.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.2.cv2.conv.bias": [
+      8
+    ],
+    "model.2.cv2.conv.weight": [
+      8,
+      6,
+      1,
+      1
+    ],
+    "model.2.m.0.cv1.conv.bias": [
+      1
+    ],
+    "model.2.m.0.cv1.conv.weight": [
+      1,
+      2,
+      3,
+      3
+    ],
+    "model.2.m.0.cv2.conv.bias": [
+      2
+    ],
+    "model.2.m.0.cv2.conv.weight": [
+      2,
+      1,
+      3,
+      3
+    ],
+    "model.20.conv.bias": [
+      16
+    ],
+    "model.20.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.22.cv1.conv.bias": [
+      32
+    ],
+    "model.22.cv1.conv.weight": [
+      32,
+      48,
+      1,
+      1
+    ],
+    "model.22.cv2.conv.bias": [
+      32
+    ],
+    "model.22.cv2.conv.weight": [
+      32,
+      48,
+      1,
+      1
+    ],
+    "model.22.m.0.0.cv1.conv.bias": [
+      8
+    ],
+    "model.22.m.0.0.cv1.conv.weight": [
+      8,
+      16,
+      3,
+      3
+    ],
+    "model.22.m.0.0.cv2.conv.bias": [
+      16
+    ],
+    "model.22.m.0.0.cv2.conv.weight": [
+      16,
+      8,
+      3,
+      3
+    ],
+    "model.22.m.0.1.attn.pe.conv.bias": [
+      16
+    ],
+    "model.22.m.0.1.attn.pe.conv.weight": [
+      16,
+      1,
+      3,
+      3
+    ],
+    "model.22.m.0.1.attn.proj.conv.bias": [
+      16
+    ],
+    "model.22.m.0.1.attn.proj.conv.weight": [
+      16,
+      16,
+      1,
+      1
+    ],
+    "model.22.m.0.1.attn.qkv.conv.bias": [
+      32
+    ],
+    "model.22.m.0.1.attn.qkv.conv.weight": [
+      32,
+      16,
+      1,
+      1
+    ],
+    "model.22.m.0.1.ffn.0.conv.bias": [
+      32
+    ],
+    "model.22.m.0.1.ffn.0.conv.weight": [
+      32,
+      16,
+      1,
+      1
+    ],
+    "model.22.m.0.1.ffn.1.conv.bias": [
+      16
+    ],
+    "model.22.m.0.1.ffn.1.conv.weight": [
+      16,
+      32,
+      1,
+      1
+    ],
+    "model.23.one2one_cv2.0.0.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.0.0.conv.weight": [
+      16,
+      8,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.0.1.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.0.1.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.0.2.bias": [
+      4
+    ],
+    "model.23.one2one_cv2.0.2.weight": [
+      4,
+      16,
+      1,
+      1
+    ],
+    "model.23.one2one_cv2.1.0.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.1.0.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.1.1.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.1.1.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.1.2.bias": [
+      4
+    ],
+    "model.23.one2one_cv2.1.2.weight": [
+      4,
+      16,
+      1,
+      1
+    ],
+    "model.23.one2one_cv2.2.0.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.2.0.conv.weight": [
+      16,
+      32,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.2.1.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv2.2.1.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.23.one2one_cv2.2.2.bias": [
+      4
+    ],
+    "model.23.one2one_cv2.2.2.weight": [
+      4,
+      16,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.0.0.0.conv.bias": [
+      8
+    ],
+    "model.23.one2one_cv3.0.0.0.conv.weight": [
+      8,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.0.0.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.0.0.1.conv.weight": [
+      20,
+      8,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.0.1.0.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.0.1.0.conv.weight": [
+      20,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.0.1.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.0.1.1.conv.weight": [
+      20,
+      20,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.0.2.bias": [
+      1
+    ],
+    "model.23.one2one_cv3.0.2.weight": [
+      1,
+      20,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.1.0.0.conv.bias": [
+      16
+    ],
+    "model.23.one2one_cv3.1.0.0.conv.weight": [
+      16,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.1.0.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.1.0.1.conv.weight": [
+      20,
+      16,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.1.1.0.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.1.1.0.conv.weight": [
+      20,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.1.1.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.1.1.1.conv.weight": [
+      20,
+      20,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.1.2.bias": [
+      1
+    ],
+    "model.23.one2one_cv3.1.2.weight": [
+      1,
+      20,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.2.0.0.conv.bias": [
+      32
+    ],
+    "model.23.one2one_cv3.2.0.0.conv.weight": [
+      32,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.2.0.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.2.0.1.conv.weight": [
+      20,
+      32,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.2.1.0.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.2.1.0.conv.weight": [
+      20,
+      1,
+      3,
+      3
+    ],
+    "model.23.one2one_cv3.2.1.1.conv.bias": [
+      20
+    ],
+    "model.23.one2one_cv3.2.1.1.conv.weight": [
+      20,
+      20,
+      1,
+      1
+    ],
+    "model.23.one2one_cv3.2.2.bias": [
+      1
+    ],
+    "model.23.one2one_cv3.2.2.weight": [
+      1,
+      20,
+      1,
+      1
+    ],
+    "model.3.conv.bias": [
+      8
+    ],
+    "model.3.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.4.cv1.conv.bias": [
+      8
+    ],
+    "model.4.cv1.conv.weight": [
+      8,
+      8,
+      1,
+      1
+    ],
+    "model.4.cv2.conv.bias": [
+      16
+    ],
+    "model.4.cv2.conv.weight": [
+      16,
+      12,
+      1,
+      1
+    ],
+    "model.4.m.0.cv1.conv.bias": [
+      2
+    ],
+    "model.4.m.0.cv1.conv.weight": [
+      2,
+      4,
+      3,
+      3
+    ],
+    "model.4.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.4.m.0.cv2.conv.weight": [
+      4,
+      2,
+      3,
+      3
+    ],
+    "model.5.conv.bias": [
+      16
+    ],
+    "model.5.conv.weight": [
+      16,
+      16,
+      3,
+      3
+    ],
+    "model.6.cv1.conv.bias": [
+      16
+    ],
+    "model.6.cv1.conv.weight": [
+      16,
+      16,
+      1,
+      1
+    ],
+    "model.6.cv2.conv.bias": [
+      16
+    ],
+    "model.6.cv2.conv.weight": [
+      16,
+      24,
+      1,
+      1
+    ],
+    "model.6.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.6.m.0.cv1.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.6.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.6.m.0.cv2.conv.weight": [
+      4,
+      8,
+      1,
+      1
+    ],
+    "model.6.m.0.cv3.conv.bias": [
+      8
+    ],
+    "model.6.m.0.cv3.conv.weight": [
+      8,
+      8,
+      1,
+      1
+    ],
+    "model.6.m.0.m.0.cv1.conv.bias": [
+      4
+    ],
+    "model.6.m.0.m.0.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.6.m.0.m.0.cv2.conv.bias": [
+      4
+    ],
+    "model.6.m.0.m.0.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.6.m.0.m.1.cv1.conv.bias": [
+      4
+    ],
+    "model.6.m.0.m.1.cv1.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.6.m.0.m.1.cv2.conv.bias": [
+      4
+    ],
+    "model.6.m.0.m.1.cv2.conv.weight": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "model.7.conv.bias": [
+      32
+    ],
+    "model.7.conv.weight": [
+      32,
+      16,
+      3,
+      3
+    ],
+    "model.8.cv1.conv.bias": [
+      32
+    ],
+    "model.8.cv1.conv.weight": [
+      32,
+      32,
+      1,
+      1
+    ],
+    "model.8.cv2.conv.bias": [
+      32
+    ],
+    "model.8.cv2.conv.weight": [
+      32,
+      48,
+      1,
+      1
+    ],
+    "model.8.m.0.cv1.conv.bias": [
+      8
+    ],
+    "model.8.m.0.cv1.conv.weight": [
+      8,
+      16,
+      1,
+      1
+    ],
+    "model.8.m.0.cv2.conv.bias": [
+      8
+    ],
+    "model.8.m.0.cv2.conv.weight": [
+      8,
+      16,
+      1,
+      1
+    ],
+    "model.8.m.0.cv3.conv.bias": [
+      16
+    ],
+    "model.8.m.0.cv3.conv.weight": [
+      16,
+      16,
+      1,
+      1
+    ],
+    "model.8.m.0.m.0.cv1.conv.bias": [
+      8
+    ],
+    "model.8.m.0.m.0.cv1.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.8.m.0.m.0.cv2.conv.bias": [
+      8
+    ],
+    "model.8.m.0.m.0.cv2.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.8.m.0.m.1.cv1.conv.bias": [
+      8
+    ],
+    "model.8.m.0.m.1.cv1.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.8.m.0.m.1.cv2.conv.bias": [
+      8
+    ],
+    "model.8.m.0.m.1.cv2.conv.weight": [
+      8,
+      8,
+      3,
+      3
+    ],
+    "model.9.cv1.conv.bias": [
+      16
+    ],
+    "model.9.cv1.conv.weight": [
+      16,
+      32,
+      1,
+      1
+    ],
+    "model.9.cv2.conv.bias": [
+      32
+    ],
+    "model.9.cv2.conv.weight": [
+      32,
+      64,
+      1,
+      1
+    ]
+  }
+}
