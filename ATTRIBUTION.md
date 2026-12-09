@@ -698,6 +698,16 @@ beside them).
   per-image author/license/URL to `data/samples/coco_va/ATTRIBUTION.csv`.
 - **Used for:** the main 10-class vehicle+animal sample set (`make sample-coco`) and the README quick-start subset (`make sample-coco-readme`).
 
+### COCO 2017 converter check photos
+
+- **What:** two val2017 photos (ids 1584 and 11051) committed unchanged in `export/weights/public_photos/` and copied into
+  the export image, the inputs of the converters' numerical reference checks (`export/weights/public_images.py`).
+  They are bundled so a promote or a conversion needs no network.
+- **Images:** Flickr uploads, each under its own Creative Commons licence (the `license` id of its entry in
+  `instances_val2017.json`); the notice that travels with them is `export/weights/public_photos/README.md`. The per-image
+  author, licence and Flickr URL are still to be copied from the annotation file into that notice.
+- **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
+
 ### COCO 2017 car subset (wheel example)
 
 - **What:** the pinned 60-image car subset behind the vehicle/wheel example
