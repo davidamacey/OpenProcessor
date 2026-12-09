@@ -113,8 +113,8 @@ class EngineControl:
         self._url = url
 
     async def index(self) -> list[dict[str, str]]:
-        """Every model in the engine's repository, one row per version (``state`` is empty for a
-        model never asked to load)."""
+        """Every model in the engine's repository, one row per version; a model never asked to load is
+        ``UNAVAILABLE`` with the reason ``unloaded``, as Triton lists it."""
         try:
             async with _client(self._url) as client:
                 answer = await client.get_model_repository_index(
