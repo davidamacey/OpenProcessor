@@ -308,10 +308,11 @@ def test_onnx_export_converts_and_verifies_against_onnx_runtime(
     assert from_onnx.spec == from_pt.spec
 
 
-def test_nms_export_has_no_top_k_before_nms(work: Path) -> None:
+def test_nms_export_has_no_top_k_before_nms(tmp_path: Path) -> None:
     """Ultralytics 8.4.220's ONNX detect export filters by confidence only (the 5 x max_det top-k is the
     TensorFlow and OBB-ONNX path of ``NMSModel``); the NumPy post-processing has none either."""
-    ops = {n.op_type for n in onnx.load(str(_export_onnx(work / 'yolo11n_x.pt', True))).graph.node}
+    pt = _save(_synthetic('yolo11n.yaml'), tmp_path / 'yolo11n_x.pt')
+    ops = {n.op_type for n in onnx.load(str(_export_onnx(pt, True))).graph.node}
     assert 'NonMaxSuppression' in ops
     assert 'TopK' not in ops
 
