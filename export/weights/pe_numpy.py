@@ -6,9 +6,11 @@ imports torch or reads a pickle. It runs the model the way the native engine doe
 layout is proved against PyTorch here too: the query and key channels of every head are permuted
 (even channels, then odd: ``export/pe_rope_layout.py``) and the rotary embedding is the half-split
 form ``x * cos + concat(-x[half:], x[:half]) * sin`` over tables permuted the same way. The file
-itself keeps PyTorch's layouts and FP32 tensors. The arithmetic is float64 on purpose: PyTorch's float32 forward carries about 3e-5 of
-its own rounding noise relative to the largest value after 24 blocks (measured on the real checkpoint at the final norm), and
-an FP32 NumPy forward adds its own, which together left no room under the 1e-4 bar. The Rust ``reference`` module of ``vit_rs`` mirrors these
+itself keeps PyTorch's layouts and FP32 tensors. The arithmetic is float64 on purpose, and
+``weights.pe`` judges it against a float64 copy of the PyTorch model (``reference_model``): PyTorch's float32
+forward carries about 1e-3 of its own rounding noise, relative to the largest value, at the final norm of the
+real ViT-L (measured: float32 against float64 1.7e-4 to 9e-4, this forward against float64 7e-6), so it is
+not an exact reference at the 1e-4 bar. The Rust ``reference`` module of ``vit_rs`` mirrors these
 functions op by op, but in PyTorch's interleaved form.
 
 Sources: ``perception_models`` at 3e352cc, ``core/vision_encoder/pe.py`` (``VisionTransformer``,

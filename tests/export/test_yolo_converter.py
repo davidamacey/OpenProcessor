@@ -595,6 +595,29 @@ def test_the_served_rows_of_an_oriented_model_are_not_an_empty_comparison(
     assert np.isfinite(rows).all()
 
 
+def _served(scores: list[float]) -> np.ndarray:
+    rows = np.zeros((1, len(scores), 7), dtype=np.float32)
+    rows[0, :, 4] = scores
+    return rows
+
+
+def test_an_image_the_source_finds_nothing_on_is_compared_as_empty_not_refused() -> None:
+    """A pose or segmentation model on a photo with no person has no rows; the file's forward must also find
+    none (the real yolo11s-pose found nothing on the converter's street photo and the whole check refused)."""
+    head = {'type': 'Detect', 'attrs': {}}
+    assert yolo._solid_rows(_served([0.0, 0.0, 0.0])) == 0
+    errors = yolo._output_errors('street', _served([0.0] * 3), _served([0.0] * 3), head)
+    assert errors
+    assert set(errors.values()) == {0.0}
+    found = yolo._output_errors('street', _served([0.0] * 3), _served([0.0, 0.0, 0.6]), head)
+    assert found['street.scores'] > 0.5
+
+
+def test_rows_that_are_all_tied_are_still_refused() -> None:
+    with pytest.raises(common.ConversionError, match='well-separated'):
+        yolo._solid_rows(_served([0.9, 0.9, 0.9]))
+
+
 def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
     return next(n for n in src.tensors if n.endswith(suffix))
 
