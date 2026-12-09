@@ -14,4 +14,6 @@ pub use service::{IndexEntry, ModelRepository, RepositoryError};
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]
+mod dynamic_tests;
+#[cfg(test)]
 mod tests;

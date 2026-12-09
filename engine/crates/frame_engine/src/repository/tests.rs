@@ -392,7 +392,7 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
 }
 
 /// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
-fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
+pub(super) fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
     let metrics = Metrics::new();
     let repository = stub_repository(dir, preload, &metrics.models).expect("a stub repository");
     let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));

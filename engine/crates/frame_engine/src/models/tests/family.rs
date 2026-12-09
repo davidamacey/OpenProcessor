@@ -680,3 +680,45 @@ fn a_detector_manifest_outside_the_builtin_scales_is_refused_by_name() {
     );
     assert!(sessions.opened.lock().expect("lock").is_empty());
 }
+
+#[test]
+fn a_promoted_model_whose_manifest_did_not_verify_is_refused_and_opens_no_session() {
+    // a model the contract does not pin, written as a promote writes it: the family reads the
+    // manifest first and a verdict that is not `passed` refuses the load, whatever the config says
+    let case = &CASES[0];
+    let manifest = std::fs::read_to_string(tiny(case.fixture).join("model.json")).expect("fixture");
+    assert!(manifest.contains("\"passed\": true"));
+    let dir = tempfile::tempdir().expect("a version folder");
+    std::fs::write(
+        dir.path().join("model.json"),
+        manifest.replace("\"passed\": true", "\"passed\": false"),
+    )
+    .expect("manifest");
+    let c = card_of(4096 * MIB);
+    let sessions = FakeSessions::new();
+    let f = families(&c, &sessions, &Family::ALL);
+    let config = config_of(case.model, case.edit);
+    let error = f
+        .load(
+            &c.registry,
+            LoadRequest {
+                name: "promoted_encoder",
+                version_dir: dir.path(),
+                config: &config,
+                batcher: config.batcher().expect("batcher"),
+            },
+        )
+        .expect_err("refused");
+    assert!(
+        matches!(&error, FamilyError::Registry(RegistryError::Load { source, .. })
+            if source.to_string().contains("verification did not pass")),
+        "{error:?}"
+    );
+    assert!(sessions.opened.lock().expect("lock").is_empty());
+    assert!(
+        c.registry
+            .state(&ModelId::new("promoted_encoder"))
+            .is_none(),
+        "nothing is held for it"
+    );
+}

@@ -173,3 +173,42 @@ fn a_message_list_without_its_colon_reads_as_triton_writes_it_and_strings_and_co
     assert_eq!((c.name(), c.platform()), ("a [ b", "c' [ d"));
     assert_eq!(c.proto().input[0].dims, [2]);
 }
+
+fn tracked(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../models")
+        .join(name)
+        .join("config.pbtxt");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn a_config_gives_the_tensor_table_the_contract_pins_for_every_shipped_model() {
+    let pinned = &crate::wire::contract::contract().tensor_models;
+    assert!(!pinned.is_empty());
+    for want in pinned {
+        let got = parse(&tracked(&want.name))
+            .expect("a tracked config parses")
+            .tensor_model()
+            .expect("a table");
+        assert_eq!(&got, want, "{}", want.name);
+    }
+}
+
+#[test]
+fn a_tensor_table_needs_a_tensor_of_a_datatype_with_a_size() {
+    let no_inputs = "name: \"m\"\nmax_batch_size: 4\noutput [ { name: \"o\" data_type: TYPE_FP32 dims: [ 2 ] } ]\n";
+    let no_outputs = "name: \"m\"\nmax_batch_size: 4\ninput [ { name: \"i\" data_type: TYPE_FP32 dims: [ 2 ] } ]\n";
+    let text = BASE.replace("TYPE_FP32", "TYPE_STRING");
+    for (case, config) in [
+        ("no inputs", no_inputs.to_owned()),
+        ("no outputs", no_outputs.to_owned()),
+        ("a string tensor", text),
+    ] {
+        let parsed = parse(&config).expect("parses");
+        assert!(
+            matches!(parsed.tensor_model(), Err(ConfigError::Invalid { .. })),
+            "{case}"
+        );
+    }
+}

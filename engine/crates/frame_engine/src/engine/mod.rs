@@ -471,13 +471,19 @@ impl Pipeline for GpuPipeline {
     }
 
     fn tensor_model_ready(&self, model: &str) -> bool {
-        contract().tensor_model(model).is_some()
-            && self.native.as_ref().is_none_or(|n| {
-                n.names
-                    .binary_search_by(|name| name.as_str().cmp(model))
-                    .is_err()
-                    || n.repository.is_ready(model)
-            })
+        if contract().tensor_model(model).is_none() {
+            // not shipped: a repository model (promoted, bake-off) serves once it is loaded
+            return self
+                .native
+                .as_ref()
+                .is_some_and(|n| n.repository.is_ready(model));
+        }
+        self.native.as_ref().is_none_or(|n| {
+            n.names
+                .binary_search_by(|name| name.as_str().cmp(model))
+                .is_err()
+                || n.repository.is_ready(model)
+        })
     }
 
     async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
