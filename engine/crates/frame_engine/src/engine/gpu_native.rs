@@ -42,9 +42,14 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     let selected = DeviceSelection::new(0)
         .resolve_system()
         .map_err(|e| format!("card 0: {e}"))?;
-    let dev = Arc::new(CudaDevice::open(&selected).map_err(|e| format!("card 0: {e}"))?);
+    // One context for the kernels and the weight store: a graph capture pauses cudarc's event
+    // tracking on the runtime's context only (`CudaDevice::open_on`).
     let runtime = Arc::new(
         NnRuntime::open(0, Options::default()).map_err(|e| format!("the kernel runtime: {e}"))?,
+    );
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone())
+            .map_err(|e| format!("card 0: {e}"))?,
     );
     let precision = if s.native.yolo_fp16 {
         Precision::Fp16
