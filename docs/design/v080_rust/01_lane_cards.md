@@ -657,6 +657,11 @@ from the Python service instead (ask the owner).
   compose healthcheck `op-segmenter health`, measured `start_period`, model dir read-only, no `HF_TOKEN`;
   installer fetches the three files against our pinned hashes, shows and records the SAM licence; release
   files, security-scan matrix, Trivy allow-list; docs-site segmenter pages; `env.template`.
+- **Retired names (from S2):** S2 already refuses `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,
+  `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS` and `SEGMENTER_DEVICE` at start, but the installer still writes
+  `SEGMENTER_INSTANCES` into `.env`. S5b stops writing them and, on upgrade, removes them from an existing `.env`
+  (test: an upgrade of a 0.7.0 `.env` starts clean). Until S5b merges, no compose stack runs from `int/v080`;
+  Gate 2 runs `op-segmenter` on its own.
 
 ### S6 Docs
 - `docker/segmenter/README.md`, `NOTICE`, `ATTRIBUTION.md` (sam3rs Apache-2.0, weights under the SAM

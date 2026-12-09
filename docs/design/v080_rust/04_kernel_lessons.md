@@ -46,6 +46,36 @@ reporting upstream go to [03_upstream_ledger.md](03_upstream_ledger.md) instead.
 - **Never read out of bounds.** A position outside its table writes a NaN row or is clamped (OpenTranscribe
   18081f4d5, 4a9327694, 27c14f3cb).
 
+## What changed with cuda-oxide v0.5.0
+
+Both projects moved to v0.5.0 (commit `32b93c104dc6`) on stable Rust 1.99.1. OpenTranscribe rebuilt every area
+byte-identical with no source change; our wave-1 build needed only the `#[device]` fixes below.
+
+- **A `&[T]` parameter is a read-only load** (`ld.global.nc`). Never write a buffer passed as `&[T]` in the same
+  launch, and never alias source and destination. Registers rose on some OpenTranscribe kernels for this reason
+  (72 to 87 at most on sm_86); try `#[launch_bounds]` if one slows down.
+- **`SharedArray` indexing is bounds-checked** and emits `trap`. `#[kernel(unchecked_indexing)]` opts out; use it
+  only where the index is proven in range, with a comment saying why.
+- **A helper that reads the thread index must be `#[device]`**, and a `#[device]` function takes no `impl Trait`
+  parameter (use a named generic). `#[inline(always)]` beside `#[device]` is a warning, because `#[device]`
+  already inlines.
+- **Native `max.f32`/`min.f32`** are emitted with no source change; a `+0`/`-0` tie returns `+0`.
+- **libdevice is reflected with `PREC_SQRT`/`PREC_DIV` = 1.** Explicit `_rn` libdevice operations still stop FMA
+  contraction (OpenTranscribe 42571def4).
+- **`redux.sync` helps only `u32`/`i32` reductions on sm_80+**; its `f32` form needs sm_100a/103a, so softmax
+  and layer-norm keep the shuffle butterfly.
+- **Host `cargo check`/`clippy` of a kernel crate on stable needs `RUSTC_BOOTSTRAP=1`** (E0554 otherwise);
+  `cargo oxide` sets it itself.
+- **The hidden unroll marker changed form** to `__unroll_config(const { __unroll_factor(N) })` (found in sam3rs).
+- **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
+  `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
+  (ledger U1).
+- **Still true:** `mma`/`ldmatrix`/`cp.async` are sm_80 only (sm_75 variants are typed refusals or stubs);
+  shared-memory pointers cannot cross function, closure or struct boundaries (OpenTranscribe uses macros);
+  fragment loops need `seq!` to unroll; a libdevice call changes area linking (OpenTranscribe gave GELU its own
+  area, b9026a6fd); slice parameters are a pointer and a `u64` length in the ABI (1f5711de5); dynamic shared
+  memory above 48 KiB needs a host opt-in.
+
 ## Shipping
 
 - **Ship exact cubins for every target beside the PTX.** PTX-only cost a 1.9 s cold JIT against 5 ms warm
