@@ -6,12 +6,14 @@
 //! - [`kalman`]: the constant-velocity bbox filter of the documentation's "simple bbox" estimator;
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
-//!   video service's safety-net expiry rule.
+//!   video service's safety-net expiry rule;
+//! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the YAML file.
 
 #![forbid(unsafe_code)]
 
 pub mod assoc;
 mod bbox;
+pub mod config;
 pub mod kalman;
 pub mod lifecycle;
 
